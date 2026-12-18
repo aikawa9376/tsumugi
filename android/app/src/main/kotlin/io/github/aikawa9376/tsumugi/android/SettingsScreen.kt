@@ -33,6 +33,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -212,6 +213,7 @@ private fun WorkMachineStatusStrip(
     onApplyConflictLatest: () -> Unit,
     onDiscard: () -> Unit,
 ) {
+    val fields = checkNotNull(LocalTextFields.current)
     val validationError = state.draft?.let(::validateDraft)
     if (state.status == MachineSettingsStatus.Loading || state.status == MachineSettingsStatus.Saving) {
         LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -270,7 +272,7 @@ private fun WorkMachineStatusStrip(
     validationError?.let {
         SettingsNoticeBanner(text = it, isError = true)
     }
-    if (state.hasChanges) {
+    if (state.hasChanges || fields.pending) {
         Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
@@ -284,12 +286,12 @@ private fun WorkMachineStatusStrip(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 TextButton(
-                    onClick = onDiscard,
+                    onClick = { fields.flush(); onDiscard() },
                     enabled = state.status != MachineSettingsStatus.Saving,
                 ) { Text("Discard") }
                 Button(
-                    onClick = onSave,
-                    enabled = state.editable && validationError == null,
+                    onClick = { fields.flush(); onSave() },
+                    enabled = state.editable && (validationError == null || fields.pending),
                 ) { Text(if (state.status == MachineSettingsStatus.Saving) "Saving…" else "Save") }
             }
         }
@@ -801,7 +803,7 @@ private fun AgentProfileSettingsPage(
                 externalRevision = externalRevision,
                 onUserEdit = { value -> updateProfile { it.copy(name = value) } },
             )
-            val emptyName = nameField.text.trim().isEmpty()
+            val emptyName by remember(nameField) { derivedStateOf { nameField.state.text.isBlank() } }
             OutlinedTextField(
                 state = nameField.state,
                 label = { Text("Name") },
@@ -896,7 +898,7 @@ private fun AgentProfileSettingsPage(
                 agentEfforts = agentEfforts,
                 effortEditable = effortEditable,
                 editable = editable,
-                onChange = { next -> updateProfile { it.copy(options = next) } },
+                onChange = { change -> updateProfile { it.copy(options = change(it.options)) } },
             )
         }
         item {
@@ -909,6 +911,13 @@ private fun AgentProfileSettingsPage(
     }
 }
 
+// Several fields can flush together. Apply each change to the latest options in the model.
+internal inline fun <reified T : MachineAgentOptions> optionEditor(
+    noinline onChange: ((MachineAgentOptions) -> MachineAgentOptions) -> Unit,
+): ((T) -> T) -> Unit = { change ->
+    onChange { if (it is T) change(it) else it }
+}
+
 @Composable
 private fun AgentOptionsEditor(
     fieldScope: String,
@@ -918,7 +927,7 @@ private fun AgentOptionsEditor(
     agentEfforts: List<String>,
     effortEditable: Boolean,
     editable: Boolean,
-    onChange: (MachineAgentOptions) -> Unit,
+    onChange: ((MachineAgentOptions) -> MachineAgentOptions) -> Unit,
 ) {
     /** The effort held after the model became [model]: kept when that model still takes it, else cleared. */
     fun effortFor(model: String, held: String): String =
@@ -927,6 +936,8 @@ private fun AgentOptionsEditor(
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         when (options) {
             is MachineAgentOptions.Claude -> {
+                val update = optionEditor<MachineAgentOptions.Claude>(onChange)
+
                 val choices = modelChoices.ifEmpty {
                     listOf("opus", "sonnet", "haiku").map { editorChoice(it, it) }
                 }
@@ -937,7 +948,7 @@ private fun AgentOptionsEditor(
                     choices = choices,
                     enabled = editable,
                     onChoice = { model ->
-                        onChange(options.copy(model = model.orEmpty(), effort = effortFor(model.orEmpty(), options.effort)))
+                        update { current -> current.copy(model = model.orEmpty(), effort = effortFor(model.orEmpty(), current.effort)) }
                     },
                 )
                 AgentEffortField(
@@ -949,7 +960,7 @@ private fun AgentOptionsEditor(
                     options = effortOptions(choices, agentEfforts, options.model.ifEmpty { null }),
                     effortEditable = effortEditable,
                     enabled = editable,
-                    onValueChange = { onChange(options.copy(effort = it)) },
+                    onValueChange = { update { current -> current.copy(effort = it) } },
                 )
                 EditorDropdown(
                     label = "Permission mode",
@@ -962,13 +973,13 @@ private fun AgentOptionsEditor(
                         editorChoice("bypassPermissions", "Bypass permissions"),
                     ),
                     enabled = editable,
-                    onChoice = { onChange(options.copy(permissionMode = it.orEmpty())) },
+                    onChoice = { update { current -> current.copy(permissionMode = it.orEmpty()) } },
                 )
                 val toolsField = rememberSyncedTextFieldState(
                     key = "$fieldScope/claude/disallowedTools",
                     text = formatCommaList(options.disallowedTools),
                     externalRevision = externalRevision,
-                    onUserEdit = { onChange(options.copy(disallowedTools = parseCommaList(it))) },
+                    onUserEdit = { update { current -> current.copy(disallowedTools = parseCommaList(it)) } },
                 )
                 OutlinedTextField(
                     state = toolsField.state,
@@ -984,10 +995,12 @@ private fun AgentOptionsEditor(
                     detail = "Confirm Claude Code's development channel warning once per launch when it names Tsumugi's channel alone.",
                     checked = options.confirmChannelWarning,
                     enabled = editable,
-                    onCheckedChange = { onChange(options.copy(confirmChannelWarning = it)) },
+                    onCheckedChange = { update { current -> current.copy(confirmChannelWarning = it) } },
                 )
             }
             is MachineAgentOptions.Codex -> {
+                val update = optionEditor<MachineAgentOptions.Codex>(onChange)
+
                 ModelPicker(
                     label = "Model",
                     default = "Codex's own",
@@ -995,12 +1008,12 @@ private fun AgentOptionsEditor(
                     choices = modelChoices,
                     enabled = editable,
                     onChoice = { model ->
-                        onChange(
-                            options.copy(
+                        update { current ->
+                            current.copy(
                                 model = model.orEmpty(),
-                                reasoningEffort = effortFor(model.orEmpty(), options.reasoningEffort),
-                            ),
-                        )
+                                reasoningEffort = effortFor(model.orEmpty(), current.reasoningEffort),
+                            )
+                        }
                     },
                 )
                 AgentEffortField(
@@ -1013,7 +1026,7 @@ private fun AgentOptionsEditor(
                     options = effortOptions(modelChoices, agentEfforts, options.model.ifEmpty { null }),
                     effortEditable = effortEditable,
                     enabled = editable,
-                    onValueChange = { onChange(options.copy(reasoningEffort = it)) },
+                    onValueChange = { update { current -> current.copy(reasoningEffort = it) } },
                 )
                 EditorDropdown(
                     label = "Approval policy",
@@ -1024,7 +1037,7 @@ private fun AgentOptionsEditor(
                         editorChoice("never", "Never ask"),
                     ),
                     enabled = editable,
-                    onChoice = { onChange(options.copy(approvalPolicy = it.orEmpty())) },
+                    onChoice = { update { current -> current.copy(approvalPolicy = it.orEmpty()) } },
                 )
                 EditorDropdown(
                     label = "Sandbox",
@@ -1036,10 +1049,12 @@ private fun AgentOptionsEditor(
                         editorChoice("danger-full-access", "Full access"),
                     ),
                     enabled = editable,
-                    onChoice = { onChange(options.copy(sandboxMode = it.orEmpty())) },
+                    onChoice = { update { current -> current.copy(sandboxMode = it.orEmpty()) } },
                 )
             }
             is MachineAgentOptions.Pi -> {
+                val update = optionEditor<MachineAgentOptions.Pi>(onChange)
+
                 ModelPicker(
                     label = "Model",
                     default = "provider/id",
@@ -1047,7 +1062,7 @@ private fun AgentOptionsEditor(
                     choices = modelChoices,
                     enabled = editable,
                     onChoice = { model ->
-                        onChange(options.copy(model = model.orEmpty(), thinking = effortFor(model.orEmpty(), options.thinking)))
+                        update { current -> current.copy(model = model.orEmpty(), thinking = effortFor(model.orEmpty(), current.thinking)) }
                     },
                 )
                 AgentEffortField(
@@ -1059,13 +1074,13 @@ private fun AgentOptionsEditor(
                     options = effortOptions(modelChoices, agentEfforts, options.model.ifEmpty { null }),
                     effortEditable = effortEditable,
                     enabled = editable,
-                    onValueChange = { onChange(options.copy(thinking = it)) },
+                    onValueChange = { update { current -> current.copy(thinking = it) } },
                 )
                 val toolsField = rememberSyncedTextFieldState(
                     key = "$fieldScope/pi/tools",
                     text = formatCommaList(options.tools),
                     externalRevision = externalRevision,
-                    onUserEdit = { onChange(options.copy(tools = parseCommaList(it))) },
+                    onUserEdit = { update { current -> current.copy(tools = parseCommaList(it)) } },
                 )
                 OutlinedTextField(
                     state = toolsField.state,
@@ -1078,19 +1093,21 @@ private fun AgentOptionsEditor(
                 )
             }
             is MachineAgentOptions.OpenCode -> {
+                val update = optionEditor<MachineAgentOptions.OpenCode>(onChange)
+
                 ModelPicker(
                     label = "Model",
                     default = "provider/model",
                     value = options.model,
                     choices = modelChoices,
                     enabled = editable,
-                    onChoice = { onChange(options.copy(model = it.orEmpty())) },
+                    onChoice = { update { current -> current.copy(model = it.orEmpty()) } },
                 )
                 val agentField = rememberSyncedTextFieldState(
                     key = "$fieldScope/opencode/agent",
                     text = options.agent,
                     externalRevision = externalRevision,
-                    onUserEdit = { onChange(options.copy(agent = it)) },
+                    onUserEdit = { update { current -> current.copy(agent = it) } },
                 )
                 OutlinedTextField(
                     state = agentField.state,
@@ -1104,7 +1121,7 @@ private fun AgentOptionsEditor(
                     key = "$fieldScope/opencode/permissionRules",
                     text = options.permissionRules,
                     externalRevision = externalRevision,
-                    onUserEdit = { onChange(options.copy(permissionRules = it)) },
+                    onUserEdit = { update { current -> current.copy(permissionRules = it) } },
                 )
                 OutlinedTextField(
                     state = rulesField.state,
@@ -1120,23 +1137,25 @@ private fun AgentOptionsEditor(
                     detail = "Allow every tool call not denied by a rule without asking.",
                     checked = options.auto,
                     enabled = editable,
-                    onCheckedChange = { onChange(options.copy(auto = it)) },
+                    onCheckedChange = { update { current -> current.copy(auto = it) } },
                 )
             }
             is MachineAgentOptions.Cursor -> {
+                val update = optionEditor<MachineAgentOptions.Cursor>(onChange)
+
                 ModelPicker(
                     label = "Model",
                     default = "Cursor's own",
                     value = options.model,
                     choices = modelChoices,
                     enabled = editable,
-                    onChoice = { onChange(options.copy(model = it.orEmpty())) },
+                    onChoice = { update { current -> current.copy(model = it.orEmpty()) } },
                 )
                 val modeField = rememberSyncedTextFieldState(
                     key = "$fieldScope/cursor/mode",
                     text = options.mode,
                     externalRevision = externalRevision,
-                    onUserEdit = { onChange(options.copy(mode = it)) },
+                    onUserEdit = { update { current -> current.copy(mode = it) } },
                 )
                 OutlinedTextField(
                     state = modeField.state,
@@ -1155,10 +1174,12 @@ private fun AgentOptionsEditor(
                         editorChoice("disabled", "Disabled"),
                     ),
                     enabled = editable,
-                    onChoice = { onChange(options.copy(sandbox = it.orEmpty())) },
+                    onChoice = { update { current -> current.copy(sandbox = it.orEmpty()) } },
                 )
             }
             is MachineAgentOptions.Antigravity -> {
+                val update = optionEditor<MachineAgentOptions.Antigravity>(onChange)
+
                 ModelPicker(
                     label = "Model",
                     default = "Antigravity's own",
@@ -1166,7 +1187,7 @@ private fun AgentOptionsEditor(
                     choices = modelChoices,
                     enabled = editable,
                     onChoice = { model ->
-                        onChange(options.copy(model = model.orEmpty(), effort = effortFor(model.orEmpty(), options.effort)))
+                        update { current -> current.copy(model = model.orEmpty(), effort = effortFor(model.orEmpty(), current.effort)) }
                     },
                 )
                 AgentEffortField(
@@ -1178,13 +1199,13 @@ private fun AgentOptionsEditor(
                     options = effortOptions(modelChoices, agentEfforts, options.model.ifEmpty { null }),
                     effortEditable = effortEditable,
                     enabled = editable,
-                    onValueChange = { onChange(options.copy(effort = it)) },
+                    onValueChange = { update { current -> current.copy(effort = it) } },
                 )
                 val modeField = rememberSyncedTextFieldState(
                     key = "$fieldScope/antigravity/mode",
                     text = options.mode,
                     externalRevision = externalRevision,
-                    onUserEdit = { onChange(options.copy(mode = it)) },
+                    onUserEdit = { update { current -> current.copy(mode = it) } },
                 )
                 OutlinedTextField(
                     state = modeField.state,
@@ -1199,10 +1220,12 @@ private fun AgentOptionsEditor(
                     detail = "Run with terminal restrictions enabled (--sandbox).",
                     checked = options.sandbox,
                     enabled = editable,
-                    onCheckedChange = { onChange(options.copy(sandbox = it)) },
+                    onCheckedChange = { update { current -> current.copy(sandbox = it) } },
                 )
             }
             is MachineAgentOptions.Generic -> {
+                val update = optionEditor<MachineAgentOptions.Generic>(onChange)
+
                 EditorDropdown(
                     label = "First prompt",
                     default = "Last argument",
@@ -1213,14 +1236,14 @@ private fun AgentOptionsEditor(
                         editorChoice("typed", "Not sent"),
                     ),
                     enabled = editable,
-                    onChoice = { onChange(options.copy(promptDelivery = it ?: "argv")) },
+                    onChoice = { update { current -> current.copy(promptDelivery = it ?: "argv") } },
                 )
                 if (options.promptDelivery == "flag") {
                     val flagField = rememberSyncedTextFieldState(
                         key = "$fieldScope/generic/promptFlag",
                         text = options.promptFlag,
                         externalRevision = externalRevision,
-                        onUserEdit = { onChange(options.copy(promptFlag = it)) },
+                        onUserEdit = { update { current -> current.copy(promptFlag = it) } },
                     )
                     OutlinedTextField(
                         state = flagField.state,

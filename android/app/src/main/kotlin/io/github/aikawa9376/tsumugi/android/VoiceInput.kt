@@ -32,7 +32,7 @@ internal class VoiceInput(val enabled: Boolean, val start: () -> Unit)
 
 @Composable
 internal fun rememberVoiceInput(
-    draft: String,
+    currentDraft: () -> String,
     enabled: Boolean,
     onDraft: (String) -> Unit,
 ): VoiceInput? {
@@ -48,6 +48,7 @@ internal fun rememberVoiceInput(
     val launcher = rememberLauncherForActivityResult(contract) { result ->
         listening = false
         if (result.resultCode == Activity.RESULT_OK) {
+            val draft = currentDraft()
             val text = appendDictation(draft, result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS))
             if (text != draft) onDraft(text)
         } else if (result.resultCode == RecognizerIntent.RESULT_NETWORK_ERROR) {

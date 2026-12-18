@@ -8,6 +8,11 @@ directly over the local network, a VPN you already run, or Tailcat over the
 internet. Tailcat is built into the app and needs no separate VPN or account.
 The app opens no public port.
 
+Typing leaves conversion under the keyboard’s control. Sending or saving
+includes the latest text shown in the field, even immediately after typing.
+Drafts kept across screens also keep the last edit when you switch sessions
+or put the app in the background.
+
 ## Pairing
 
 On Android versions that require local network permission, the app asks for

@@ -1650,8 +1650,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    internal fun editIssue(slot: IssueSlot, title: String? = null, body: String? = null) {
-        val machine = state.value.machine ?: return
+    internal fun editIssue(machine: String, slot: IssueSlot, title: String?, body: String?) {
         state.update { it.copy(issueDrafts = it.issueDrafts.edited(slot.key(machine), title, body)) }
     }
 

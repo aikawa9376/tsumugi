@@ -28,6 +28,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -418,6 +419,7 @@ private fun SkillAddPage(
     modifier: Modifier,
 ) {
     val scope = rememberCoroutineScope()
+    val fields = checkNotNull(LocalTextFields.current)
     val form = state.form
     val page = state.page
     LazyColumn(
@@ -433,6 +435,7 @@ private fun SkillAddPage(
                 externalRevision = form.externalRevision,
                 onUserEdit = { text -> controller.form { it.copy(query = text) } },
             )
+            val hasQuery by remember(queryField) { derivedStateOf { queryField.state.text.isNotBlank() } }
             val runSearch = {
                 queryField.flush { text -> controller.form { it.copy(query = text) } }
                 controller.search(source)
@@ -450,7 +453,7 @@ private fun SkillAddPage(
                     )
                     Button(
                         onClick = runSearch,
-                        enabled = state.available(source) && queryField.text.isNotBlank() && !state.search.running,
+                        enabled = state.available(source) && hasQuery && !state.search.running,
                     ) { Text("Search") }
                 }
                 if (state.search.running) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -467,7 +470,10 @@ private fun SkillAddPage(
                     shape = MaterialTheme.shapes.small,
                     color = MaterialTheme.colorScheme.surface,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.fillMaxWidth().clickable(enabled = hit.fetchable, role = Role.Button) { controller.pickHit(hit) },
+                    modifier = Modifier.fillMaxWidth().clickable(enabled = hit.fetchable, role = Role.Button) {
+                        fields.flush()
+                        controller.pickHit(hit)
+                    },
                 ) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(hit.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
@@ -547,15 +553,13 @@ private fun SkillAddPage(
                         Text(place.title, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodyMedium)
                     }
                 }
+                val hasSource by remember(sourceField) { derivedStateOf { sourceField.state.text.isNotBlank() } }
                 Button(
                     onClick = {
-                        sourceField.flush { text -> controller.form { it.copy(source = text) } }
-                        skillField.flush { text -> controller.form { it.copy(skill = text) } }
-                        referenceField.flush { text -> controller.form { it.copy(reference = text) } }
-                        nameField.flush { text -> controller.form { it.copy(name = text) } }
+                        fields.flush()
                         scope.launch { if (controller.check(source) == Checked.Proposal) onNavigate(SettingsRoute.SkillConfirm) }
                     },
-                    enabled = state.mayChange(source) && sourceField.text.isNotBlank() && form.target != null,
+                    enabled = state.mayChange(source) && hasSource && form.target != null,
                 ) { Text(if (state.checking) "Checking…" else "Check") }
                 if (state.checking) LinearProgressIndicator(Modifier.fillMaxWidth())
                 Text(
@@ -582,6 +586,7 @@ private fun SkillAddPage(
                         }
                         OutlinedButton(
                             onClick = {
+                                fields.flush()
                                 scope.launch {
                                     if (controller.check(source, candidate.pick) == Checked.Proposal) {
                                         onNavigate(SettingsRoute.SkillConfirm)

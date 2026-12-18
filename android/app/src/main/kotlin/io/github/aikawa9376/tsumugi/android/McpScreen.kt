@@ -30,6 +30,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -306,6 +307,7 @@ private fun McpFormScreen(
     modifier: Modifier,
 ) {
     val scope = rememberCoroutineScope()
+    val fields = checkNotNull(LocalTextFields.current)
     val draft = state.draft
     val page = state.page
     val editable = state.change == null
@@ -356,13 +358,13 @@ private fun McpFormScreen(
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 FilterChip(
                     selected = draft.kind == McpKind.Remote,
-                    onClick = { controller.editDraft { it.copy(kind = McpKind.Remote) } },
+                    onClick = { fields.flush(); controller.editDraft { it.copy(kind = McpKind.Remote) } },
                     label = { Text("Remote address") },
                     enabled = editable,
                 )
                 FilterChip(
                     selected = draft.kind == McpKind.Stdio,
-                    onClick = { controller.editDraft { it.copy(kind = McpKind.Stdio) } },
+                    onClick = { fields.flush(); controller.editDraft { it.copy(kind = McpKind.Stdio) } },
                     label = { Text("Command") },
                     enabled = editable,
                 )
@@ -429,7 +431,7 @@ private fun McpFormScreen(
                     externalRevision = draft.externalRevision,
                     enabled = editable,
                     onEdit = { edit -> controller.editDraft { it.editEntry(index, edit) } },
-                    onRemove = { controller.editDraft { it.removeEntry(index) } },
+                    onRemove = { fields.flush(); controller.editDraft { it.removeEntry(index) } },
                 )
             }
         }
@@ -464,7 +466,10 @@ private fun McpFormScreen(
         item(key = "save") {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Button(
-                    onClick = { scope.launch { mcpDestination(controller.save(source), route)?.let(onNavigate) } },
+                    onClick = {
+                        fields.flush()
+                        scope.launch { mcpDestination(controller.save(source), route)?.let(onNavigate) }
+                    },
                     enabled = state.maySave(source),
                 ) { Text(if (state.change != null) "Saving…" else "Save") }
                 Muted("Before a new or changed server is turned on, the work machine asks you to confirm what it runs. $MCP_APPLIES_LATER")
@@ -482,6 +487,7 @@ private fun McpEntryEditor(
     onEdit: ((McpEntryDraft) -> McpEntryDraft) -> Unit,
     onRemove: () -> Unit,
 ) {
+    val fields = checkNotNull(LocalTextFields.current)
     val nameField = rememberSyncedTextFieldState(
         key = "$fieldScope/name",
         text = entry.name,
@@ -501,7 +507,7 @@ private fun McpEntryEditor(
                 for ((how, label) in listOf(McpEntryHow.PLAIN to "Plain", McpEntryHow.SECRET to "Secret", McpEntryHow.INHERIT to "From environment")) {
                     FilterChip(
                         selected = entry.how == how,
-                        onClick = { onEdit { it.withHow(how) } },
+                        onClick = { fields.flush(); onEdit { it.withHow(how) } },
                         label = { Text(label) },
                         enabled = enabled,
                     )
@@ -643,10 +649,19 @@ private fun McpSearchScreen(
     onNavigate: (SettingsRoute) -> Unit,
     modifier: Modifier,
 ) {
-    val search = state.search
+    val queryField = rememberSyncedTextFieldState(
+        key = source,
+        text = state.search.query,
+        onUserEdit = controller::query,
+    )
+    val changed by remember(queryField, state.search.query) {
+        derivedStateOf { queryField.text != state.search.query }
+    }
+    val search = if (changed) McpSearchState() else state.search
     val available = state.available(source)
     // Typing that stops at three or more characters asks; the explicit submit asks at once.
-    LaunchedEffect(search.query, available) {
+    LaunchedEffect(search.query, available, changed) {
+        if (changed) return@LaunchedEffect
         delay(600)
         controller.searchIfDue(source)
     }
@@ -657,11 +672,6 @@ private fun McpSearchScreen(
     ) {
         item(key = "banners") { McpBanners(state, source, unavailable, controller) }
         item(key = "search") {
-            val queryField = rememberSyncedTextFieldState(
-                key = source,
-                text = search.query,
-                onUserEdit = controller::query,
-            )
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 OutlinedTextField(
                     state = queryField.state,
@@ -675,7 +685,8 @@ private fun McpSearchScreen(
                         controller.search(source)
                     },
                 )
-                if (queryField.text.trim().length < MCP_SEARCH_MIN) Muted(search.hint ?: MCP_SEARCH_HINT)
+                val short by remember(queryField) { derivedStateOf { queryField.text.trim().length < MCP_SEARCH_MIN } }
+                if (short) Muted(search.hint ?: MCP_SEARCH_HINT)
                 if (search.running) LinearProgressIndicator(Modifier.fillMaxWidth())
                 search.error?.let { InfoCard(it, isError = true) }
                 val found = search.candidates
