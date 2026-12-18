@@ -23,6 +23,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -214,11 +216,9 @@ private fun ModelSearchDialog(
     onDismiss: () -> Unit,
     onChoice: (String?) -> Unit,
 ) {
-    var query by remember { mutableStateOf("") }
+    val search = remember { TextFieldState() }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
-    val shown = filterModels(query, choices)
-    val custom = customModelId(query, choices)
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
             shape = MaterialTheme.shapes.extraLarge,
@@ -228,14 +228,16 @@ private fun ModelSearchDialog(
             Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 20.dp))
                 OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
+                    state = search,
                     label = { Text("Search models") },
-                    singleLine = true,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).focusRequester(focus),
                 )
                 LazyColumn(Modifier.weight(1f, fill = false)) {
+                    val query = search.text.toString()
+                    val shown = filterModels(query, choices)
+                    val custom = customModelId(query, choices)
                     if (query.isBlank()) {
                         item(key = "default") {
                             ModelRow(default, "", selected = held == null) { onChoice(null) }

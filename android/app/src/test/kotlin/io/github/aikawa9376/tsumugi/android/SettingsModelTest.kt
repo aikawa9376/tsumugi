@@ -223,6 +223,9 @@ class SettingsModelTest {
         val clean = MachineSettingsState()
             .beginRead(sourceA, 1uL)
             .loaded(sampleSnapshot("sha256:1"), sourceA, 1uL)
+        val (pending, refreshPending) = clean.noteHostConfigRevision(2uL, pendingEdits = true)
+        assertFalse(refreshPending)
+        assertTrue(pending.hostUpdatedWhileEditing)
         val (_, shouldRefresh) = clean.noteHostConfigRevision(2uL)
         assertTrue(shouldRefresh)
 

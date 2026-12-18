@@ -138,7 +138,7 @@ internal fun WorkScreen(
     settingsActions: MachineSettingsActions,
     manageActions: ManageActions,
     issueActions: IssueActions,
-    onDraft: (SessionKey, String) -> Unit,
+    draftFields: DraftFields,
     onPickImage: (SessionKey, ImageSource) -> Unit,
     onRemoveImage: (SessionKey, DraftAttachment) -> Unit,
     onReplaceImage: (SessionKey, DraftImage, DraftImage) -> Unit,
@@ -369,7 +369,7 @@ internal fun WorkScreen(
                         },
                         onOpenDrawer = { scope.launch { drawer.open() } },
                         onAdd, onEdit, onBots = { choosingBot = true },
-                        onDraft, onPickImage, onRemoveImage, onReplaceImage, onSend, onAllowAnotherSend, onChoose,
+                        draftFields, onPickImage, onRemoveImage, onReplaceImage, onSend, onAllowAnotherSend, onChoose,
                         onDownloadUpdate, onInstallUpdate, onAgentLogin, notifications,
                     )
                     readinessPlaces.lastOrNull()?.let { place ->
@@ -447,7 +447,7 @@ private fun WorkContent(
     onAdd: () -> Unit,
     onEdit: (MachineEntry) -> Unit,
     onBots: () -> Unit,
-    onDraft: (SessionKey, String) -> Unit,
+    draftFields: DraftFields,
     onPickImage: (SessionKey, ImageSource) -> Unit,
     onRemoveImage: (SessionKey, DraftAttachment) -> Unit,
     onReplaceImage: (SessionKey, DraftImage, DraftImage) -> Unit,
@@ -537,7 +537,9 @@ private fun WorkContent(
                 if (screen.openingBot) LinearProgressIndicator(Modifier.fillMaxWidth())
                 when (view) {
                     WorkView.Settings -> CompositionLocalProvider(
-                        LocalTextFields provides remember(machine.key, settingsRoute) { TextFieldGroup() },
+                        LocalTextFields provides if (isManagePage(settingsRoute)) {
+                            remember(machine.key, settingsRoute) { TextFieldGroup() }
+                        } else settingsActions.fields(machine.key),
                     ) {
                         SettingsScreen(
                             screen = screen,
@@ -602,7 +604,7 @@ private fun WorkContent(
                                             onPageOpened = onPageOpened,
                                             showTitle = split,
                                             modifier = Modifier.fillMaxSize(),
-                                            onDraft = onDraft,
+                                            draftFields = draftFields,
                                             onPickImage = onPickImage,
                                             onRemoveImage = onRemoveImage,
                                             onReplaceImage = onReplaceImage,

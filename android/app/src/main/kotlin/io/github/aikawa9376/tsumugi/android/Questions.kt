@@ -20,7 +20,11 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.listSaver
@@ -100,11 +104,23 @@ internal fun questionNotificationActions(questions: List<PendingQuestion>): Ques
 internal fun showsContinueButton(question: PendingQuestion): Boolean =
     question.multiple || showsAnswerField(question)
 
-private val draftsSaver = listSaver<List<QuestionDraft>, String>(
-    save = { drafts -> drafts.flatMap { listOf(it.picked.sorted().joinToString(","), it.own) } },
+private class Answer(picked: Set<Int> = emptySet(), own: String = "") {
+    var picked by mutableStateOf(picked)
+    var field by mutableStateOf(TextFieldState(own))
+
+    fun draft() = QuestionDraft(picked, field.text.toString())
+
+    fun choose(question: PendingQuestion, index: Int) {
+        picked = ticked(question, draft(), index).picked
+        if (!question.multiple) field = TextFieldState()
+    }
+}
+
+private val draftsSaver = listSaver<List<Answer>, String>(
+    save = { drafts -> drafts.flatMap { listOf(it.picked.sorted().joinToString(","), it.field.text.toString()) } },
     restore = { saved ->
         saved.chunked(2).map { (picked, own) ->
-            QuestionDraft(picked.split(",").mapNotNull(String::toIntOrNull).toSet(), own)
+            Answer(picked.split(",").mapNotNull(String::toIntOrNull).toSet(), own)
         }
     },
 )
@@ -144,19 +160,14 @@ internal fun QuestionPanel(
     val colors = MaterialTheme.colorScheme
     val enabled = connected && status?.sending != true
     val key = questions.joinToString("\u0000") { it.text }
-    var drafts by rememberSaveable(key, stateSaver = draftsSaver) {
-        mutableStateOf(List(questions.size) { QuestionDraft() })
-    }
+    val answers = rememberSaveable(key, saver = draftsSaver) { List(questions.size) { Answer() } }
     var step by rememberSaveable(key) { mutableStateOf(0) }
     val at = step.coerceIn(0, questions.lastIndex)
     val question = questions[at]
-    val draft = drafts.getOrElse(at) { QuestionDraft() }
+    val answer = answers[at]
     val last = at == questions.lastIndex
-    fun draftAt(index: Int, to: QuestionDraft) {
-        drafts = List(questions.size) { if (it == index) to else drafts.getOrElse(it) { QuestionDraft() } }
-    }
-    fun goOn(drafted: List<QuestionDraft>) {
-        if (last) choicesOf(questions, drafted)?.let(onChoose) else step = at + 1
+    fun goOn() {
+        if (last) choicesOf(questions, answers.map { it.draft() })?.let(onChoose) else step = at + 1
     }
     Surface(color = colors.surface) {
         Column(
@@ -177,24 +188,25 @@ internal fun QuestionPanel(
             )
             question.options.forEachIndexed { index, option ->
                 if (question.multiple) {
-                    OptionCheckbox(index + 1, option, index in draft.picked, enabled) {
-                        draftAt(at, ticked(question, draft, index))
+                    OptionCheckbox(index + 1, option, index in answer.picked, enabled) {
+                        answer.choose(question, index)
                     }
                 } else {
-                    OptionButton(index + 1, option, index in draft.picked, enabled) {
-                        val chosen = ticked(question, draft, index)
-                        draftAt(at, chosen)
-                        goOn(List(questions.size) { if (it == at) chosen else drafts.getOrElse(it) { QuestionDraft() } })
+                    OptionButton(index + 1, option, index in answer.picked, enabled) {
+                        answer.choose(question, index)
+                        goOn()
                     }
                 }
             }
             if (showsAnswerField(question)) {
                 OutlinedTextField(
-                    value = draft.own,
-                    onValueChange = { draftAt(at, worded(question, draft, it)) },
+                    state = answer.field,
+                    inputTransformation = androidx.compose.foundation.text.input.InputTransformation {
+                        if (!question.multiple) answer.picked = emptySet()
+                    },
                     label = { Text(if (question.multiple) "Also write your own" else "Or write your own answer") },
                     enabled = enabled,
-                    maxLines = 3,
+                    lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 3),
                     shape = MaterialTheme.shapes.medium,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -210,8 +222,10 @@ internal fun QuestionPanel(
                     }
                     if (showsContinueButton(question)) {
                         Button(
-                            onClick = { goOn(drafts) },
-                            enabled = enabled && choiceOf(question, draft) != null,
+                            onClick = { goOn() },
+                            enabled = enabled && remember(answer, question) {
+                                derivedStateOf { choiceOf(question, answer.draft()) != null }
+                            }.value,
                         ) { Text(if (status?.sending == true) "Sending…" else if (last) "Send" else "Next") }
                     }
                 }

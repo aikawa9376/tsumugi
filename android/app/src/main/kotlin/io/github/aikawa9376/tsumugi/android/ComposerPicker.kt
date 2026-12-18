@@ -20,6 +20,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberBottomSheetState
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -233,7 +235,7 @@ private fun PromptPickerSheet(
     onDismiss: () -> Unit,
     content: @Composable ColumnScope.(String) -> Unit,
 ) {
-    var query by remember { mutableStateOf("") }
+    val search = remember { TextFieldState() }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberBottomSheetState(
@@ -244,13 +246,12 @@ private fun PromptPickerSheet(
         Column(Modifier.fillMaxWidth().imePadding().padding(bottom = 8.dp)) {
             Text(title, Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.titleLarge)
             OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
+                state = search,
                 label = { Text(searchLabel) },
-                singleLine = true,
+                lineLimits = TextFieldLineLimits.SingleLine,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             )
-            content(query)
+            content(search.text.toString())
         }
     }
 }

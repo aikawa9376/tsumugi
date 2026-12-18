@@ -108,7 +108,11 @@ private fun SkillsListPage(
     modifier: Modifier,
 ) {
     val page = state.page
-    val groups = remember(page, state.filter) { page?.let { skillGroups(it, state.filter) }.orEmpty() }
+    val filterField = rememberSyncedTextFieldState(
+        key = state.machine,
+        text = state.filter.words,
+        onUserEdit = { text -> controller.filter { it.copy(words = text) } },
+    )
     LazyColumn(
         modifier = modifier,
         contentPadding = PaddingValues(16.dp),
@@ -125,11 +129,13 @@ private fun SkillsListPage(
                 ) { Text("Reload") }
             }
         }
-        item(key = "filter") { SkillsFilterBar(state, controller) }
+        item(key = "filter") { SkillsFilterBar(state, controller, filterField) }
+        val filter = state.filter.copy(words = filterField.text)
+        val groups = skillGroups(page, filter)
         if (groups.isEmpty()) {
             item(key = "nothing") {
                 Text(
-                    if (state.filter.active) "No skill matches." else "No skills are listed.",
+                    if (filter.active) "No skill matches." else "No skills are listed.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -240,13 +246,8 @@ private fun SkillsListPage(
 }
 
 @Composable
-private fun SkillsFilterBar(state: SkillsState, controller: SkillsController) {
+private fun SkillsFilterBar(state: SkillsState, controller: SkillsController, filterField: SyncedTextField) {
     val page = state.page ?: return
-    val filterField = rememberSyncedTextFieldState(
-        key = state.machine,
-        text = state.filter.words,
-        onUserEdit = { text -> controller.filter { it.copy(words = text) } },
-    )
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         OutlinedTextField(
             state = filterField.state,

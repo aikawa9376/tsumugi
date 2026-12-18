@@ -13,6 +13,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextObfuscationMode
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -24,7 +28,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.aikawa9376.tsumugi.core.MachineEntry
@@ -171,7 +174,7 @@ internal fun App(
                         bulk = model::bulkIssues,
                     )
                 },
-                onDraft = model::edit,
+                draftFields = model.draftFields,
                 onPickImage = { session, source -> pickImage(ImageTarget.Prompt(session), source) },
                 onRemoveImage = model::removeAttachment,
                 onReplaceImage = { session, old, new -> model.replaceImage(ImageTarget.Prompt(session), old, new) },
@@ -221,9 +224,9 @@ private fun MachineDialog(
     onForget: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var name by remember { mutableStateOf(machine.name) }
-    var address by remember { mutableStateOf(machine.address) }
-    var tailcat by remember { mutableStateOf("") }
+    val name = remember(machine.key) { TextFieldState(machine.name) }
+    val address = remember(machine.key) { TextFieldState(machine.address) }
+    val tailcat = remember(machine.key) { TextFieldState("") }
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = { IconTile(R.drawable.ic_device_desktop, size = 48.dp) },
@@ -233,14 +236,12 @@ private fun MachineDialog(
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = address, onValueChange = { address = it }, label = { Text("Address") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(
-                    value = tailcat,
-                    onValueChange = { tailcat = it },
+                OutlinedTextField(state = name, label = { Text("Name") }, lineLimits = TextFieldLineLimits.SingleLine, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(state = address, label = { Text("Address") }, lineLimits = TextFieldLineLimits.SingleLine, modifier = Modifier.fillMaxWidth())
+                OutlinedSecureTextField(
+                    state = tailcat,
                     label = { Text("Add or update Tailcat address") },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
+                    textObfuscationMode = TextObfuscationMode.Hidden,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -254,7 +255,7 @@ private fun MachineDialog(
                 )
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(name, address, tailcat) }) { Text("Save") } },
+        confirmButton = { TextButton(onClick = { onSave(name.text.toString(), address.text.toString(), tailcat.text.toString()) }) { Text("Save") } },
         dismissButton = {
             Row {
                 TextButton(onClick = onForget) { Text("Forget") }

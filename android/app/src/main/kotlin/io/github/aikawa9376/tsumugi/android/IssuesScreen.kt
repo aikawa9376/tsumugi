@@ -626,9 +626,6 @@ private fun ComposeSheet(
         text = shown.body,
         onUserEdit = { actions.edit(slot, null, it) },
     )
-    val left = remember(titleField, group.kind, most) {
-        derivedStateOf { titleLeft(titleField.text, group.kind, most) }
-    }.value
     val unsure = shown.note is IssueNote.Unknown
     // Only an issue still open has its words changed; any other shows them.
     val wordsChange = slot.issue?.editable() ?: true
@@ -657,17 +654,7 @@ private fun ComposeSheet(
                 Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge,
             )
             slot.issue?.let { StateMenu(it, connected, actions.move) }
-            OutlinedTextField(
-                state = titleField.state,
-                label = { Text("Title") },
-                lineLimits = TextFieldLineLimits.SingleLine,
-                readOnly = locked,
-                isError = left != null && left < 0,
-                supportingText = if (left != null) {
-                    { Text(if (left >= 0) "$left characters left" else "${-left} characters too many") }
-                } else null,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            IssueTitleField(titleField, group.kind, most, locked)
             OutlinedTextField(
                 state = bodyField.state,
                 label = { Text("Request") },
@@ -734,6 +721,22 @@ private fun ComposeSheet(
             }
         }
     }
+}
+
+@Composable
+private fun IssueTitleField(titleField: SyncedTextField, kind: GroupKind, most: Int, locked: Boolean) {
+    val remaining = titleLeft(titleField.text, kind, most)
+    OutlinedTextField(
+        state = titleField.state,
+        label = { Text("Title") },
+        lineLimits = TextFieldLineLimits.SingleLine,
+        readOnly = locked,
+        isError = remaining != null && remaining < 0,
+        supportingText = if (remaining != null) {
+            { Text(if (remaining >= 0) "$remaining characters left" else "${-remaining} characters too many") }
+        } else null,
+        modifier = Modifier.fillMaxWidth(),
+    )
 }
 
 /** The state of an issue, with the moves its state offers, each asked of the work host as soon as it is chosen. */

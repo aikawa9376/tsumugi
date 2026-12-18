@@ -267,6 +267,8 @@ private fun CommentDraft(line: ReviewDraftLine, draft: String, content: ReviewDi
         key = line,
         text = draft,
         externalRevision = content.drafts.externalRevision,
+        // A save can finish after the reviewer has already started the next comment.
+        keepPending = true,
         onUserEdit = { content.actions.edit(line, it) },
     )
     OutlinedTextField(

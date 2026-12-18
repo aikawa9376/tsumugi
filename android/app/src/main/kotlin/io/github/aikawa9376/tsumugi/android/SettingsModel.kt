@@ -276,12 +276,12 @@ data class MachineSettingsState(
         externalRevision = externalRevision + 1,
     )
 
-    fun noteHostConfigRevision(nextConfigRev: ULong): Pair<MachineSettingsState, Boolean> {
+    fun noteHostConfigRevision(nextConfigRev: ULong, pendingEdits: Boolean = false): Pair<MachineSettingsState, Boolean> {
         if (nextConfigRev == 0uL || nextConfigRev == configRevision) return this to false
         if (status == MachineSettingsStatus.Loading || status == MachineSettingsStatus.Saving || status == MachineSettingsStatus.Unsupported) {
             return this to false
         }
-        return if (hasChanges) {
+        return if (hasChanges || pendingEdits) {
             copy(configRevision = nextConfigRev, hostUpdatedWhileEditing = true) to false
         } else {
             this to true
@@ -295,7 +295,10 @@ internal class MachineSettingsActions(
     val save: (String) -> Unit,
     val applyConflictLatest: (String) -> Unit,
     val discard: (String) -> Unit,
-)
+) {
+    private val forms = mutableMapOf<String, TextFieldGroup>()
+    fun fields(machine: String) = forms.getOrPut(machine) { TextFieldGroup() }
+}
 
 /** Matches desktop SuggestionsPane `cheap`: first Claude profile + `haiku`, else default profile & model. */
 internal fun cheapSuggestionGenerator(profiles: List<MachineAgentProfile>): MachineModelTarget {

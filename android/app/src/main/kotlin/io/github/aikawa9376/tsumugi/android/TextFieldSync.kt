@@ -19,9 +19,6 @@ import androidx.compose.ui.text.TextRange
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 
 /**
@@ -51,27 +48,17 @@ internal class TextFieldSync(
         externalText: String,
         externalRevision: Long,
         composing: Boolean = state.composition != null,
+        keepPending: Boolean = false,
     ): Boolean {
         if (composing) return false
         if (externalRevision == appliedRevision) return false
         appliedRevision = externalRevision
+        if (keepPending && state.text.toString() != lastReportedText) return true
         lastReportedText = externalText
         if (state.text.toString() != externalText) {
             state.setTextAndPlaceCursorAtEnd(externalText)
         }
         return true
-    }
-
-    /**
-     * Replaces [state]'s text immediately from a local UI action (such as tapping a suggestion
-     * chip, accepting voice dictation, or choosing from a companion dropdown) without waiting
-     * for a [kotlinx.coroutines.flow.StateFlow] round-trip.
-     */
-    fun applyLocalExternal(state: TextFieldState, text: String) {
-        lastReportedText = text
-        if (state.text.toString() != text) {
-            state.setTextAndPlaceCursorAtEnd(text)
-        }
     }
 
     /**
@@ -93,33 +80,20 @@ internal class TextFieldSync(
 internal class SyncedTextField(
     val state: TextFieldState,
     val sync: TextFieldSync,
+    validate: (String) -> Boolean = { true },
 ) {
+    val valid by derivedStateOf { validate(text) }
     val text: String get() = state.text.toString()
-
-    fun applyExternal(text: String, onUserEdit: (String) -> Unit) {
-        if (state.composition != null) return
-        sync.applyLocalExternal(state, text)
-        onUserEdit(text)
-    }
 
     fun flush(onUserEdit: (String) -> Unit) {
         sync.flush(state, onUserEdit)
     }
 }
 
-/** A composing event also cancels any pending report of the previous committed text. */
-internal suspend fun Flow<String?>.afterTyping(report: (String) -> Unit) {
-    collectLatest { text ->
-        if (text != null) {
-            delay(250)
-            report(text)
-        }
-    }
-}
-
 /** A form can span multiple lazy items. Read each live field before acting on the model. */
 internal class TextFieldGroup {
     private val fields = mutableStateMapOf<SyncedTextField, () -> Unit>()
+    val valid by derivedStateOf { fields.keys.all { it.valid } }
     val pending by derivedStateOf { fields.keys.any { it.text != it.sync.lastReportedText } }
 
     fun register(field: SyncedTextField, edit: (String) -> Unit): () -> Unit {
@@ -138,18 +112,20 @@ internal fun rememberSyncedTextFieldState(
     text: String,
     externalRevision: Long = 0L,
     onUserEdit: (String) -> Unit,
-    onExternalSync: (() -> Unit)? = null,
+    validate: (String) -> Boolean = { true },
+    keepPending: Boolean = false,
     group: TextFieldGroup? = LocalTextFields.current,
 ): SyncedTextField = key(key) {
+    val currentValidate by rememberUpdatedState(validate)
     val synced = remember {
         SyncedTextField(
             state = TextFieldState(initialText = text, initialSelection = TextRange(text.length)),
             sync = TextFieldSync(initialText = text, initialExternalRevision = externalRevision),
+            validate = { currentValidate(it) },
         )
     }
     // Keep the callback inside the key so disposal still writes to the outgoing session.
     val currentOnUserEdit by rememberUpdatedState(onUserEdit)
-    val currentOnExternalSync by rememberUpdatedState(onExternalSync)
     val currentText by rememberUpdatedState(text)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(synced, lifecycle, group) {
@@ -165,19 +141,10 @@ internal fun rememberSyncedTextFieldState(
     }
 
     LaunchedEffect(synced, externalRevision) {
+        if (synced.sync.appliedRevision == externalRevision) return@LaunchedEffect
         snapshotFlow { synced.state.composition }.first { it == null }
-        if (synced.sync.syncExternal(synced.state, currentText, externalRevision)) {
-            currentOnExternalSync?.invoke()
-        }
+        synced.sync.syncExternal(synced.state, currentText, externalRevision, keepPending = keepPending)
     }
 
-    LaunchedEffect(synced) {
-        snapshotFlow {
-            if (synced.state.composition == null) synced.text else null
-        }.afterTyping { typed ->
-            // A send, external clear or new keystroke may have beaten snapshot delivery.
-            if (synced.state.composition == null && synced.text == typed) synced.flush(currentOnUserEdit)
-        }
-    }
     synced
 }

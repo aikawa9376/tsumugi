@@ -210,6 +210,14 @@ class Drafts(private val bySession: Map<SessionKey, Draft> = emptyMap()) {
             (target.wait == null || delivery != Delivery.Sent)
     }
 
+    internal fun withText(session: SessionKey, text: String) =
+        change(session) { it.copy(text = text) }
+
+    internal fun metadata(session: SessionKey, draft: Draft): Drafts {
+        val next = draft.copy(text = "", externalRevision = 0)
+        return if (get(session) == next) this else change(session) { next }
+    }
+
     private fun change(session: SessionKey, update: (Draft) -> Draft) =
         Drafts(bySession + (session to update(get(session))))
 }

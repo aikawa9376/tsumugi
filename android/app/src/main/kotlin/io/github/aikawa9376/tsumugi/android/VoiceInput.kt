@@ -32,9 +32,8 @@ internal class VoiceInput(val enabled: Boolean, val start: () -> Unit)
 
 @Composable
 internal fun rememberVoiceInput(
-    currentDraft: () -> String,
     enabled: Boolean,
-    onDraft: (String) -> Unit,
+    onResults: (List<String?>?) -> Unit,
 ): VoiceInput? {
     val context = LocalContext.current
     val action = RecognizerIntent.ACTION_RECOGNIZE_SPEECH
@@ -48,9 +47,7 @@ internal fun rememberVoiceInput(
     val launcher = rememberLauncherForActivityResult(contract) { result ->
         listening = false
         if (result.resultCode == Activity.RESULT_OK) {
-            val draft = currentDraft()
-            val text = appendDictation(draft, result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS))
-            if (text != draft) onDraft(text)
+            onResults(result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS))
         } else if (result.resultCode == RecognizerIntent.RESULT_NETWORK_ERROR) {
             Toast.makeText(context, "Speech recognizer could not connect", Toast.LENGTH_SHORT).show()
         }

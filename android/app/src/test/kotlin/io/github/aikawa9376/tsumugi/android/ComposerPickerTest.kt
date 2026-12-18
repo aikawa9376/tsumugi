@@ -93,7 +93,7 @@ class ComposerPickerTest {
             generation = "host:terminal",
         )
         val source = checkNotNull(screen.promptPickerSource())
-        assertEquals("picked", screen.withPickedPrompt(source, "picked").drafts[session].text)
+        assertEquals("picked", screen.pickedPrompt(source, "picked")[session].text)
         for (changed in listOf(
             screen.copy(session = "b"),
             screen.copy(watchId = 1),
@@ -102,7 +102,7 @@ class ComposerPickerTest {
             screen.copy(standing = Standing.Connecting),
             screen.copy(sessions = listOf(testSession("a", cwd = "/other"))),
         )) {
-            assertEquals("", changed.withPickedPrompt(source, "picked").drafts[session].text)
+            assertEquals("", changed.pickedPrompt(source, "picked")[session].text)
         }
     }
 
@@ -125,8 +125,8 @@ class ComposerPickerTest {
         assertEquals(original.selection, refreshed.selection)
         assertNull(offline.generation)
         assertEquals(original.generation, refreshed.generation)
-        assertEquals("", reconnected.withPickedPrompt(original, "old result").drafts[session].text)
-        assertEquals("new result", reconnected.withPickedPrompt(refreshed, "new result").drafts[session].text)
+        assertEquals("", reconnected.pickedPrompt(original, "old result")[session].text)
+        assertEquals("new result", reconnected.pickedPrompt(refreshed, "new result")[session].text)
 
         val switchedAwayAndBack = reconnected.showSession("b").showSession("a")
         val reselected = checkNotNull(switchedAwayAndBack.promptPickerSource())

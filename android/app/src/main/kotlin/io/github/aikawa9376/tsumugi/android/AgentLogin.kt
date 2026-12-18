@@ -12,6 +12,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextObfuscationMode
+import androidx.compose.material3.OutlinedSecureTextField
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -21,7 +25,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
@@ -74,7 +77,7 @@ internal fun AgentLoginDialog(
 ) {
     val uriHandler = LocalUriHandler.current
     val progress = attempt?.progress
-    var code by remember(attempt?.key, progress is AgentLoginProgress.PasteCode) { mutableStateOf("") }
+    val code = remember(attempt?.key, progress is AgentLoginProgress.PasteCode) { TextFieldState() }
     var browserProblem by remember(attempt?.key) { mutableStateOf<String?>(null) }
     val ready = connected && attempt?.inFlight != true
     val url = when (progress) {
@@ -140,15 +143,13 @@ internal fun AgentLoginDialog(
                         ) { Text("Open sign-in page") }
                     }
                     if (progress is AgentLoginProgress.PasteCode) {
-                        OutlinedTextField(
-                            value = code,
-                            onValueChange = { code = it },
+                        OutlinedSecureTextField(
+                            state = code,
                             modifier = Modifier.fillMaxWidth(),
                             enabled = ready,
                             label = { Text("Authorization code") },
-                            singleLine = true,
+                            textObfuscationMode = TextObfuscationMode.Hidden,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                            visualTransformation = PasswordVisualTransformation(),
                         )
                     }
                 }
@@ -167,7 +168,7 @@ internal fun AgentLoginDialog(
         },
         confirmButton = {
             if (connected && progress is AgentLoginProgress.PasteCode) {
-                TextButton(enabled = ready && code.isNotBlank(), onClick = { onSubmit(code) }) {
+                TextButton(enabled = ready && remember(code) { derivedStateOf { code.text.isNotBlank() } }.value, onClick = { onSubmit(code.text.toString()) }) {
                     Text("Send code")
                 }
             } else {

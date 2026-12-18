@@ -22,6 +22,9 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -242,10 +245,19 @@ internal fun BotEditor(
             actions.switch(source, force)
         }
     }
-    val cleaned = draft.copy(
-        name = if (draft.name == was.name) was.name else draft.name.trim(),
-        description = if (draft.description == was.description) was.description else draft.description.trim(),
-    )
+    val name = remember(target, was) { TextFieldState(was.name) }
+    val description = remember(target, was) { TextFieldState(was.description) }
+    fun cleaned(): BotFields {
+        val title = name.text.toString()
+        val body = description.text.toString()
+        return draft.copy(
+            name = if (title == was.name) title else title.trim(),
+            description = if (body == was.description) body else body.trim(),
+        )
+    }
+    val changed by remember(draft, was, name, description) {
+        derivedStateOf { cleaned().let { it.name.isNotEmpty() && it != was } }
+    }
     val canDismiss by rememberUpdatedState(!busy && !switching.sending)
     ModalBottomSheet(
         onDismissRequest = close,
@@ -267,20 +279,18 @@ internal fun BotEditor(
             if (choices == null && catalogError == null && source != null) LinearProgressIndicator(Modifier.fillMaxWidth())
             catalogError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             OutlinedTextField(
-                value = draft.name,
-                onValueChange = { draft = draft.copy(name = it) },
+                state = name,
                 label = { Text("Name") },
                 modifier = Modifier.fillMaxWidth(),
                 enabled = enabled,
-                singleLine = true,
+                lineLimits = TextFieldLineLimits.SingleLine,
             )
             OutlinedTextField(
-                value = draft.description,
-                onValueChange = { draft = draft.copy(description = it) },
+                state = description,
                 label = { Text("Description") },
                 modifier = Modifier.fillMaxWidth(),
                 enabled = enabled,
-                minLines = 2,
+                lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 2),
             )
             EditorDropdown("Role", "None", draft.role, choices?.roles.orEmpty(), enabled) {
                 draft = draft.copy(role = it)
@@ -311,8 +321,8 @@ internal fun BotEditor(
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
-                    onClick = { update(BotAction.Save(was, cleaned)) },
-                    enabled = enabled && cleaned.name.isNotEmpty() && cleaned != was,
+                    onClick = { update(BotAction.Save(was, cleaned())) },
+                    enabled = enabled && changed,
                 ) { Text("Save") }
                 TextButton(onClick = close, enabled = !busy && !switching.sending) { Text("Close") }
             }
