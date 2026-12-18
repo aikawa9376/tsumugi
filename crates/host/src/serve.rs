@@ -196,6 +196,7 @@ impl Served {
         let mut bot_connector_login = false;
         let mut skills = false;
         let mut mcp_servers = false;
+        let mut oauth = false;
         let mut review_resume = false;
         let mut review_scope = false;
         let _ = out.send(encode(&hello));
@@ -378,7 +379,9 @@ impl Served {
                         }));
                         continue;
                     }
-                    if mcp_servers_refused(&ask, negotiated, mcp_servers) {
+                    if oauth_refused(&ask, negotiated, oauth)
+                        || mcp_servers_refused(&ask, negotiated, mcp_servers)
+                    {
                         let _ = out.send(encode(&Event::Answer {
                             asked,
                             answer: Answer::Failed {
@@ -533,6 +536,7 @@ impl Served {
                         advertised_connector_login,
                         advertised_skills,
                         advertised_mcp_servers,
+                        advertised_oauth,
                         advertised_review_resume,
                         advertised_review_scope,
                     ) = match &request {
@@ -543,10 +547,13 @@ impl Served {
                             versions.contains(&tsumugi_protocol::BOT_CONNECTOR_LOGIN),
                             versions.contains(&tsumugi_protocol::SKILLS),
                             versions.contains(&tsumugi_protocol::MCP_SERVERS),
+                            versions.contains(&tsumugi_protocol::MCP_OAUTH),
                             versions.contains(&tsumugi_protocol::REVIEW_RESUME),
                             versions.contains(&tsumugi_protocol::REVIEW_SCOPE),
                         ),
-                        _ => (false, false, false, false, false, false, false, false),
+                        _ => (
+                            false, false, false, false, false, false, false, false, false,
+                        ),
                     };
                     let sent = host.handle(window, request);
                     let welcomed = sent.iter().find_map(|(to, event)| match event {
@@ -570,6 +577,7 @@ impl Served {
                         bot_connector_login = advertised_connector_login
                             && hello.supports_bot_connector_login(version);
                         skills = advertised_skills && hello.supports_skills(version);
+                        oauth = advertised_oauth && hello.supports_mcp_oauth(version);
                         mcp_servers = advertised_mcp_servers && hello.supports_mcp_servers(version);
                         review_resume =
                             advertised_review_resume && hello.supports_review_resume(version);
@@ -768,6 +776,20 @@ fn skills_refused(
             Request::Ask { ask, .. } => skills_refused(ask, negotiated, advertised),
             _ => false,
         },
+        _ => false,
+    }
+}
+
+fn oauth_refused(
+    ask: &Ask,
+    negotiated: Option<tsumugi_protocol::Version>,
+    advertised: bool,
+) -> bool {
+    match ask {
+        Ask::McpOAuth { .. } => !advertised || negotiated < Some(tsumugi_protocol::MCP_OAUTH),
+        Ask::Apply { request, .. } => {
+            matches!(&**request,Request::Ask{ask,..} if oauth_refused(ask,negotiated,advertised))
+        }
         _ => false,
     }
 }
@@ -1301,6 +1323,23 @@ fn mcp_servers_reject_old_peers_and_check_every_stamped_ask() {
             assert!(mcp_servers_refused(&ask, Some(MCP_SERVERS), false));
             assert!(!mcp_servers_refused(&ask, Some(MCP_SERVERS), true));
         }
+    }
+    let login = Ask::McpOAuth {
+        id: "a".into(),
+        action: Box::new(tsumugi_protocol::McpOAuthAction::Status),
+    };
+    for ask in [login.clone(), wrap(login)] {
+        assert!(oauth_refused(&ask, Some(MCP_SERVERS), true));
+        assert!(oauth_refused(
+            &ask,
+            Some(tsumugi_protocol::MCP_OAUTH),
+            false
+        ));
+        assert!(!oauth_refused(
+            &ask,
+            Some(tsumugi_protocol::MCP_OAUTH),
+            true
+        ));
     }
     assert!(!mcp_servers_refused(&Ask::ReadCatchUp, None, false));
 }

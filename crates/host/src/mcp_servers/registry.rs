@@ -448,6 +448,8 @@ fn package_command(package: &Package) -> Result<(String, Vec<String>), String> {
 pub(crate) fn curl(url: &str) -> Result<Reply, FetchError> {
     let mut child = Command::new("curl")
         .args([
+            "-q",
+            "--globoff",
             "--silent",
             "--max-time",
             TIMEOUT_SECONDS,

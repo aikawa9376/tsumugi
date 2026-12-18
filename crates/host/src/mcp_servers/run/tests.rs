@@ -234,10 +234,12 @@ fn a_remote_server_is_reached_with_its_headers_on_every_request_and_its_replies_
     );
     serve_remote(
         &url,
-        vec![
-            ("X-Api-Key".into(), SECRET.into()),
-            ("Authorization".into(), "Bearer abc".into()),
-        ],
+        Box::new(|| {
+            Ok(vec![
+                ("X-Api-Key".into(), SECRET.into()),
+                ("Authorization".into(), "Bearer abc".into()),
+            ])
+        }),
         "files",
         &Nobody,
         Duration::from_secs(5),
@@ -274,7 +276,7 @@ fn a_remote_server_that_refuses_the_headers_is_answered_with_an_error_that_names
     let mut out = Vec::new();
     serve_remote(
         &url,
-        vec![("X-Api-Key".into(), SECRET.into())],
+        Box::new(|| Ok(vec![("X-Api-Key".into(), SECRET.into())])),
         "files",
         &Nobody,
         Duration::from_secs(5),

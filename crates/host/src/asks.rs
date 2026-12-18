@@ -294,6 +294,7 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
         ask @ (Ask::ReadMcpServers
         | Ask::SaveMcpServers { .. }
         | Ask::SearchMcpRegistry { .. }
+        | Ask::McpOAuth { .. }
         | Ask::ProbeMcpServer { .. }) => crate::mcp_servers::answer(ask).await,
         Ask::DiscoverMcpServers => crate::mcp_servers::discovery::answer(watched).await,
         Ask::ReadBotTidy { id } => crate::bots::tidy_state(id)

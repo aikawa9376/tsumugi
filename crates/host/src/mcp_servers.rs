@@ -97,7 +97,7 @@ fn write(dir: &Path, held: &Held) -> Result<(), String> {
 /// The one lock of the folder, held until the returned file is dropped.
 /// A change takes it exclusively; a launch reading the two files takes it
 /// shared so that it never sees one of a save and not the other.
-fn locked(dir: &Path, exclusive: bool) -> Result<std::fs::File, String> {
+pub(crate) fn locked(dir: &Path, exclusive: bool) -> Result<std::fs::File, String> {
     use tsumugi_sys::fs::OpenOptionsExt;
     tsumugi_sys::fs::private_dir(dir).map_err(|e| e.to_string())?;
     let lock = std::fs::OpenOptions::new()
@@ -115,6 +115,14 @@ fn locked(dir: &Path, exclusive: bool) -> Result<std::fs::File, String> {
     }
     .map_err(|e| e.to_string())?;
     Ok(lock)
+}
+
+pub(crate) fn definition(dir: &Path, id: &str) -> Result<McpServer, String> {
+    load(dir)?
+        .servers
+        .into_iter()
+        .find(|s| s.id == id)
+        .ok_or_else(|| "Server no longer exists".into())
 }
 
 fn secret_set(held: &Held, server: &McpServer) -> Vec<String> {
@@ -140,7 +148,7 @@ fn revision(held: &Held) -> String {
     hex(&hash.finalize())
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
@@ -363,6 +371,20 @@ pub(crate) fn save(
     if !needs.is_empty() {
         return Ok(refused(McpRefusal::NeedsReview { reviews: needs }, &held));
     }
+    for old in &held.servers {
+        if let McpTransport::Remote { url, .. } = &old.transport
+            && !next.servers.iter().any(|s| {
+                s.id == old.id
+                    && matches!(
+                        &s.transport,
+                        McpTransport::Remote { url: new, headers }
+                            if url == new && !headers.iter().any(|entry| entry.name.eq_ignore_ascii_case("authorization"))
+                    )
+            })
+        {
+            crate::connectors::remote::forget(dir, &old.id)?;
+        }
+    }
     write(dir, &next)?;
     Ok(Answer::McpServersSaved(Box::new(list(&next))))
 }
@@ -371,6 +393,7 @@ pub(crate) fn save(
 /// launch has one, and it prints no value.
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct ResolvedServer {
+    pub id: String,
     pub name: String,
     pub transport: ResolvedTransport,
     /// The environment variables whose values are taken from the environment
@@ -523,6 +546,7 @@ fn resolve(
         return Err(Unrunnable::MissingSecret(missing));
     }
     Ok(ResolvedServer {
+        id: server.id.clone(),
         name: server.name.clone(),
         transport,
         inherited: server
@@ -613,6 +637,12 @@ pub(crate) async fn answer(ask: Ask) -> Result<Answer, String> {
             .map_err(|error| error.to_string())?
     };
     match ask {
+        Ask::McpOAuth { id, action } => {
+            blocking(Box::new(move || {
+                crate::connectors::remote::answer(&root(), &id, *action)
+            }))
+            .await
+        }
         Ask::ReadMcpServers => blocking(Box::new(|| read(&root()))).await,
         Ask::SaveMcpServers {
             expected_revision,

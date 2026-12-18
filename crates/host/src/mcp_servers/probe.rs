@@ -392,18 +392,39 @@ pub(crate) fn probe_in(
     start: Begin,
     budget: Budget,
 ) -> McpProbeStatus {
-    let server = match super::resolved_in(dir, key, environment) {
+    let mut server = match super::resolved_in(dir, key, environment) {
         Ok(server) => server,
         Err(why) => return unrunnable(&why),
     };
     let until = Instant::now() + budget.within;
+    let mut oauth = false;
+    if let ResolvedTransport::Remote { url, headers } = &mut server.transport {
+        let supply = crate::connectors::remote::headers(dir, &server.id, url, headers.clone());
+        let Ok(current) = supply() else {
+            return McpProbeStatus::NeedsAuth {
+                status: 401,
+                auth_header_set: false,
+            };
+        };
+        oauth = *headers != current;
+        *headers = current;
+    }
     let values = server.transport.values();
-    let told = |text: &str| scrubbed(text, &values);
+    let told = |text: &str| {
+        if oauth {
+            "Remote server response withheld".to_string()
+        } else {
+            scrubbed(text, &values)
+        }
+    };
     let outcome = start(&server, budget).and_then(|mut talk| converse(&mut *talk, until));
     match outcome {
         Ok(found) => McpProbeStatus::Reachable {
-            server_name: found.name.map(|name| told(&name)),
-            server_version: found.version.map(|version| told(&version)),
+            server_name: found.name.filter(|_| !oauth).map(|name| told(&name)),
+            server_version: found
+                .version
+                .filter(|_| !oauth)
+                .map(|version| told(&version)),
             tools: found.tools,
         },
         Err(Trouble::Refused(status)) => McpProbeStatus::NeedsAuth {

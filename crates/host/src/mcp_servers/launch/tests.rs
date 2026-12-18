@@ -12,6 +12,7 @@ const DIR: &str = "/data/mcp";
 
 fn files() -> ResolvedServer {
     ResolvedServer {
+        id: "a".into(),
         name: "files".into(),
         transport: ResolvedTransport::Stdio {
             command: "npx".into(),
@@ -24,6 +25,7 @@ fn files() -> ResolvedServer {
 
 fn api() -> ResolvedServer {
     ResolvedServer {
+        id: "a".into(),
         name: "api".into(),
         transport: ResolvedTransport::Remote {
             url: "https://example.com/mcp".into(),
