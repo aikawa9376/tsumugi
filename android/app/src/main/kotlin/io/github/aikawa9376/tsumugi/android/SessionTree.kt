@@ -68,8 +68,10 @@ internal fun caption(tree: SessionTree, session: SessionEntry): String? =
         ?: tree.path(session).takeIf { it.isNotEmpty() }?.let(::lineage)
 
 /** The sessions waiting on the user, then the rest of the rows the list shows. */
-internal fun sessionSections(sessions: List<SessionEntry>): Pair<List<SessionEntry>, List<SessionEntry>> {
-    val tree = SessionTree(sessions)
+internal fun sessionSections(
+    sessions: List<SessionEntry>,
+    tree: SessionTree = SessionTree(sessions),
+): Pair<List<SessionEntry>, List<SessionEntry>> {
     return sessions.filter(::needsUser) to tree.roots().filterNot(::needsUser)
 }
 
@@ -80,3 +82,36 @@ internal fun lineage(path: List<SessionEntry>): String {
 }
 
 private const val MOST_NAMES = 2
+
+internal data class SessionGroup(val key: String, val title: String, val roots: List<SessionEntry>)
+
+internal data class SessionPage(
+    val tree: SessionTree,
+    val filters: Map<String, String>,
+    val selected: String?,
+    val waiting: List<SessionEntry>,
+    val groups: List<SessionGroup>,
+)
+
+// Null selects all sessions. The empty key selects those without a project.
+internal fun sessionPage(sessions: List<SessionEntry>, requested: String?): SessionPage {
+    val projects = sessions.groupBy { it.projectId.orEmpty() }
+    val working = projects.filterValues { rows -> rows.any { sessionStatus(it).tone == StatusTone.Working } }.keys
+    val order = projects.keys.sortedWith(
+        compareBy<String> { it.isEmpty() }
+            .thenByDescending { it in working },
+    )
+    val titles = order.associateWith { projects.getValue(it).first().projectLabel ?: "Other" }
+    val filters = if (titles.size > 1) titles else emptyMap()
+    val selected = requested?.takeIf { it in filters }
+    // Filtering before folding gives a task its own row when its holder belongs to another project.
+    val visible = selected?.let(projects::getValue) ?: sessions
+    val tree = SessionTree(visible)
+    val (waiting, roots) = sessionSections(visible, tree)
+    val byProject = roots.groupBy { it.projectId.orEmpty() }
+    val groups = titles.mapNotNull { (key, title) ->
+        val rows = byProject[key] ?: return@mapNotNull null
+        SessionGroup(key, title, rows.sortedByDescending { sessionStatus(it).tone == StatusTone.Working })
+    }
+    return SessionPage(tree, filters, selected, waiting, groups)
+}

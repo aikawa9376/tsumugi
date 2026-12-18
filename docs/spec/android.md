@@ -44,7 +44,12 @@ revoke` or Settings on the work machine does.
 ## Sessions
 
 The app lists the sessions on the selected machine and calls out those waiting
-on you as a group. It shows the last words of you and your agent where the host
+on you across projects first. You can browse the remaining sessions by
+project and filter the list when more than one group is present. Sessions
+without a clear project stay together under Other. The list, conversation
+header and details sheet identify the project even for a bot's Home Chat.
+
+The app shows the last words of you and your agent where the host
 reads them. A session waits on you only when you must answer or reply: when it
 asks a question or for permission, which any session does, a worker too, or
 when the turn of a session that answers to you ends waiting for your reply. A

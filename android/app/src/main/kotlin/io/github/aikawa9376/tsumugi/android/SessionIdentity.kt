@@ -62,16 +62,20 @@ private val ID_LIKE = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-
 internal fun sessionCode(session: SessionEntry): String = session.code ?: session.session.take(SHORT_ID)
 
 /**
- * What a session's second line says: the model it runs, the bot it runs as, its code, and the workspace when that is a name.
+ * What a session's second line says: its project, the model it runs, the bot it runs as, its code, and the workspace when that is a name.
  * The bot is left out where the session is named as the bot already, as a Home Chat is, which its title says.
  */
-internal data class SessionLine(val model: String?, val bot: String?, val code: String, val workspace: String?)
+internal data class SessionLine(val model: String?, val bot: String?, val code: String, val workspace: String?, val project: String? = null)
+
+internal val SessionEntry.projectLabel: String?
+    get() = projectName?.let { if (projectArchived) "$it · archived" else it }
 
 /** [liveModel] is what the conversation reports, which beats the model the session was listed with. */
 internal fun sessionLine(session: SessionEntry, liveModel: String?): SessionLine = SessionLine(
     model = liveModel?.takeIf(String::isNotBlank) ?: session.model?.takeIf(String::isNotBlank),
     bot = session.bot?.takeIf { it.isNotBlank() && !it.equals(session.name.trim(), ignoreCase = true) },
     code = sessionCode(session),
+    project = session.projectLabel,
     workspace = session.workspace.takeIf { it.isNotBlank() && !ID_LIKE.matches(it) },
 )
 
@@ -89,6 +93,7 @@ internal fun agentInitial(label: String): String = label.trim().firstOrNull()?.u
 
 /** What the details sheet lists of a session, in order, without what is not known. */
 internal fun sessionFacts(session: SessionEntry, liveModel: String?): List<Pair<String, String>> = listOf(
+    "Project" to session.projectLabel.orEmpty(),
     "Directory" to session.cwd,
     "Code" to session.code.orEmpty(),
     "ID" to session.session,
@@ -131,7 +136,7 @@ internal fun AgentGlyph(session: SessionEntry, size: Dp = 16.dp) {
     }
 }
 
-/** A session's second line: its agent's mark, the model it runs, the bot it runs as, its code and where it works. */
+/** A session's second line: its agent's mark, its project, the model it runs, the bot it runs as, its code and where it works. */
 @Composable
 internal fun SessionContext(
     session: SessionEntry,
@@ -149,6 +154,7 @@ internal fun SessionContext(
         AgentGlyph(session)
         Text(
             buildAnnotatedString {
+                line.project?.let { append("$it  ·  ") }
                 line.model?.let {
                     withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)) { append(it) }
                     append("  ·  ")

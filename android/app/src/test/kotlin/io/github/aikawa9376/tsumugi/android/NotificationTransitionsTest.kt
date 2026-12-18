@@ -55,9 +55,9 @@ class NotificationTransitionsTest {
     @Test
     fun a_leader_s_turn_waiting_for_a_reply_notifies_as_a_question_and_not_as_a_worker() {
         val workersOnly = NotificationKinds(asks = false, workers = true)
-        val leader = SessionEntry(
-            "leader", "Task", "test", "Claude Code", "claude", "done", 4uL, Prompt.Reply(4uL), null, null,
-            "home", "Reviewer", "Reviewer", null, "", "", null, null, null,
+        val leader = testSession(
+            "leader", "done", Prompt.Reply(4uL), 4uL, name = "Task",
+            parent = testSession("home", name = "Reviewer"), requestedBy = "Reviewer",
         )
         tracker.take("host", listOf(leader.copy(state = "working", prompt = Prompt.Message, wait = null)), null, everything)
         val alert = tracker.take("host", listOf(leader), null, everything).single()
@@ -204,5 +204,5 @@ class NotificationTransitionsTest {
         tracker.take("host", listOf(entry), viewing, kinds)
 
     private fun session(state: String, prompt: Prompt = Prompt.Unavailable, wait: ULong? = null) =
-        SessionEntry("session", "Session", "test", "Claude Code", "claude", state, wait, prompt, null, null, null, null, null, null, "", "", null, null, null)
+        testSession("session", state, prompt, wait, name = "Session")
 }

@@ -3,7 +3,6 @@ package io.github.aikawa9376.tsumugi.android
 import io.github.aikawa9376.tsumugi.core.MobileStatusTone
 import io.github.aikawa9376.tsumugi.core.PendingQuestion
 import io.github.aikawa9376.tsumugi.core.Prompt
-import io.github.aikawa9376.tsumugi.core.SessionEntry
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -102,25 +101,5 @@ class SessionStatusTest {
         }
     }
 
-    private fun session(state: String, prompt: Prompt) = SessionEntry(
-        session = state,
-        name = state,
-        workspace = "test",
-        agent = "Claude Code",
-        agentKey = "claude",
-        state = state,
-        wait = null,
-        prompt = prompt,
-        lastUser = null,
-        lastAgent = null,
-        parent = null,
-        parentName = null,
-        requestedBy = null,
-        code = null,
-        cwd = "",
-        profile = "",
-        model = null,
-        bot = null,
-        homeChat = null,
-    )
+    private fun session(state: String, prompt: Prompt) = testSession(state, state, prompt)
 }

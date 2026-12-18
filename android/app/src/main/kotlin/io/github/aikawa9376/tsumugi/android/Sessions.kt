@@ -3,6 +3,8 @@ package io.github.aikawa9376.tsumugi.android
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -35,6 +37,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
@@ -574,10 +577,13 @@ private fun WorkContent(
                         }
                     }
                     WorkView.Sessions -> Row(Modifier.weight(1f).fillMaxWidth()) {
+                        var project by rememberSaveable(machine.key) { mutableStateOf<String?>(null) }
                         if (!detailsOnly) {
                             val list = if (split) Modifier.width(352.dp) else Modifier.weight(1f)
                             paneState.SaveableStateProvider("list/${machine.key}") {
                                 SessionList(
+                                    project = project,
+                                    onProject = { project = it },
                                     screen = screen,
                                     selectedId = selection?.session,
                                     modifier = list.fillMaxHeight(),
@@ -856,17 +862,22 @@ private fun TsumugiBar(
 
 @Composable
 private fun SessionList(
+    project: String?,
+    onProject: (String?) -> Unit,
     screen: Screen,
     selectedId: String?,
     modifier: Modifier,
     onBots: () -> Unit,
     onOpen: (String) -> Unit,
 ) {
-    val tree = remember(screen.sessions) { SessionTree(screen.sessions) }
-    val (waiting, other) = remember(screen.sessions) { sessionSections(screen.sessions) }
+    val page = remember(screen.sessions, project) { sessionPage(screen.sessions, project) }
+    LaunchedEffect(project, page.selected) {
+        if (project != page.selected) onProject(page.selected)
+    }
+    val waiting = page.waiting
     var opened by rememberSaveable { mutableStateOf(ArrayList<String>()) }
     val rows = SessionRows(
-        tree = tree,
+        tree = page.tree,
         selectedId = selectedId,
         opened = opened,
         onToggle = { id -> opened = ArrayList(if (id in opened) opened - id else opened + id) },
@@ -892,7 +903,19 @@ private fun SessionList(
                     Text("Bots", Modifier.padding(start = 7.dp))
                 }
             }
+            if (page.filters.isNotEmpty()) {
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FilterChip(selected = page.selected == null, onClick = { onProject(null) }, label = { Text("All") })
+                    page.filters.forEach { (key, title) ->
+                        FilterChip(selected = page.selected == key, onClick = { onProject(key) }, label = { Text(title) })
+                    }
+                }
+            }
             LazyColumn(
+                state = key(page.selected) { rememberLazyListState() },
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -903,13 +926,11 @@ private fun SessionList(
                     }
                     items(waiting, key = { "session/${it.session}" }) { rows.Branch(it, depth = 0) }
                 }
-                if (other.isNotEmpty()) {
-                    if (waiting.isNotEmpty()) {
-                        item(key = "other-heading") {
-                            SectionHeading("Other sessions", Modifier.padding(top = 12.dp, bottom = 2.dp))
-                        }
+                for (group in page.groups) {
+                    item(key = "project/${group.key}") {
+                        SectionHeading(group.title, Modifier.padding(top = 12.dp, bottom = 2.dp))
                     }
-                    items(other, key = { "session/${it.session}" }) { rows.Branch(it, depth = 0) }
+                    items(group.roots, key = { "session/${it.session}" }) { rows.Branch(it, depth = 0) }
                 }
                 if (screen.sessions.isEmpty() && screen.standing == Standing.Live) {
                     item(key = "empty") {
