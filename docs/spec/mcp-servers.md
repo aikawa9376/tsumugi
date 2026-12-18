@@ -65,7 +65,9 @@ machine. If that fails, paste the final address into the window.
 
 The work host keeps the client secret and tokens private. The bridge adds
 the bearer token alongside other headers and renews it before expiry when
-possible. The page shows when to sign in again. Sign out forgets tokens and
+possible. Saving a static Authorization header replaces OAuth and clears
+the registration. A probe using OAuth reports the tool count but omits
+server-supplied text. The page shows when to sign in again. Sign out forgets tokens and
 any unfinished login. Changing the server address discards the registration
 and sign-in. Authorization endpoints are pinned to the review. Changing
 them requires a fresh confirmation and sign-in, and never forwards the old
