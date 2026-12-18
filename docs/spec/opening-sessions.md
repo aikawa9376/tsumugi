@@ -576,7 +576,8 @@ none follows `--`.
   own default. The agent's TUI can still change its model after launch.
 - `--effort <effort>` selects the reasoning effort for this launch in the same
   way: Claude Code's `--effort`, Codex's reasoning effort, Pi's thinking level
-  and Antigravity's `--effort`.
+  and Antigravity's `--effort`. When an Antigravity model ID ends in an
+  effort, the model fixes the effort and any saved choice is ignored.
 - `--permissions default|read_only` selects the launch's permission profile.
   What read-only keeps a session to depends on its agent
   ([agents](sessions.md#agents)).
@@ -619,8 +620,7 @@ run as the same user and set out to impersonate a session.
 - a model's efforts come from what its provider reports: Claude Code's
   `supportsEffort` and `supportedEffortLevels`, and Codex's
   `supportedReasoningEfforts` and `defaultReasoningEffort`; Pi's models that
-  do no reasoning take none; Antigravity names none, so each takes what its
-  `--effort` accepts; a list from a host that names no efforts reads as
+  do no reasoning take none; a list from a host that names no efforts reads as
   before
 - an effort chosen for a start is applied under the agent's own name and
   refused when the provider says the model does not take it

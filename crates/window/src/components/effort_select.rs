@@ -15,6 +15,8 @@ fn efforts_of(
 ) -> Vec<String> {
     if catalog.iter().any(|entry| &entry.profile == profile) {
         efforts_for(catalog, profile, model)
+    } else if tsumugi_model::model_fixes_effort(agent, model) {
+        Vec::new()
     } else {
         agent_efforts(agent).iter().map(|e| e.to_string()).collect()
     }
@@ -60,7 +62,7 @@ pub fn kept_effort(
 
 /// The reasoning effort of a session, one of `choices`, telling `onchange`
 /// the effort, or empty for Default. Nothing is drawn when the model takes
-/// none and none is held; an effort held that the choices lack is still shown.
+/// none, even if a previous choice is still saved.
 #[component]
 pub fn EffortSelect(
     #[props(default)] label: Option<String>,
@@ -71,7 +73,7 @@ pub fn EffortSelect(
     choices: Vec<Choice>,
     onchange: EventHandler<String>,
 ) -> Element {
-    if choices.is_empty() && value.is_empty() {
+    if choices.is_empty() {
         return rsx! {};
     }
     rsx! {
@@ -138,6 +140,34 @@ mod tests {
             models: None,
         }];
         assert!(effort_choices(&cursor, &"cursor".parse().unwrap(), Agent::Cursor, "").is_empty());
+    }
+
+    #[test]
+    fn a_saved_effort_does_not_show_a_picker_when_the_model_takes_none() {
+        use dioxus::core::Mutation;
+
+        let mut dom = VirtualDom::new(|| {
+            rsx! {
+                EffortSelect { value: "xhigh", choices: vec![], onchange: |_| {} }
+            }
+        });
+        let edits = dom.rebuild_to_vec();
+        assert!(
+            !edits
+                .edits
+                .iter()
+                .any(|edit| matches!(edit, Mutation::NewEventListener { .. }))
+        );
+    }
+
+    #[test]
+    fn a_typed_antigravity_model_can_fix_the_effort_before_the_catalog_arrives() {
+        let profile = "agy".parse().unwrap();
+        assert!(effort_choices(&[], &profile, Agent::Antigravity, "neon-high").is_empty());
+        assert_eq!(
+            kept_effort(&[], &profile, Agent::Antigravity, "neon-high", "xhigh"),
+            ""
+        );
     }
 
     #[test]

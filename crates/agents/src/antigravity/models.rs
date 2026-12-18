@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use tsumugi_model::{Agent, ProviderModel, agent_efforts};
+use tsumugi_model::{Agent, ProviderModel, agent_efforts, model_fixes_effort};
 
 /// Parse the lines `agy models` prints into provider models.
 /// `agy models` writes spinner updates terminated by `\r` before each real
@@ -28,12 +28,14 @@ pub(super) fn parse(out: &str) -> Vec<ProviderModel> {
             resolved: None,
             name: name.to_string(),
             description: String::new(),
-            // `agy models` says nothing of effort; `--effort` takes these for
-            // any model.
-            efforts: agent_efforts(Agent::Antigravity)
-                .iter()
-                .map(|e| e.to_string())
-                .collect(),
+            efforts: if model_fixes_effort(Agent::Antigravity, id) {
+                Vec::new()
+            } else {
+                agent_efforts(Agent::Antigravity)
+                    .iter()
+                    .map(|e| e.to_string())
+                    .collect()
+            },
             default_effort: None,
         });
     }
@@ -94,7 +96,16 @@ mod tests {
                 ("gpt-oss-120b-medium", "GPT-OSS 120B (Medium)"),
             ]
         );
-        // `agy models` names no efforts, so each takes what `--effort` does.
+        assert!(got.iter().all(|model| model.efforts.is_empty()));
+    }
+
+    #[test]
+    fn only_a_final_effort_suffix_fixes_the_effort() {
+        for effort in agent_efforts(Agent::Antigravity) {
+            let got = parse(&format!("model-{effort}  Model"));
+            assert!(got[0].efforts.is_empty());
+        }
+        let got = parse("model-high-preview  Preview");
         assert_eq!(
             got[0].efforts,
             ["none", "low", "medium", "high", "xhigh", "max"]

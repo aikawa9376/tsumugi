@@ -77,6 +77,9 @@ pub struct EditorProfile {
     /// The efforts the profile's agent takes for a model the provider did not
     /// list or while it has not answered.
     pub agent_efforts: Vec<String>,
+    /// Model ID endings that disable the separate effort picker.
+    #[uniffi(default = [])]
+    pub effort_suffixes: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -120,6 +123,7 @@ impl BotChoices {
                         .iter()
                         .map(EditorChoice::of_model)
                         .collect(),
+                    effort_suffixes: tsumugi_model::effort_suffixes(profile.agent()).to_vec(),
                     agent_efforts: tsumugi_model::agent_efforts(profile.agent())
                         .iter()
                         .map(|effort| effort.to_string())

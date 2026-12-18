@@ -81,17 +81,18 @@ internal fun withHeldModel(choices: List<EditorChoice>, held: String?): List<Edi
 internal fun customModelId(query: String, choices: List<EditorChoice>): String? =
     query.trim().takeIf { typed -> typed.isNotEmpty() && choices.none { it.id == typed } }
 
-/**
- * The efforts to offer for [model]: those the catalog lists for it when it lists any, else the [agentEfforts]
- * the profile's agent takes. What the host says is used as it is; nothing is worked out here.
- */
-internal fun effortOptions(models: List<EditorChoice>, agentEfforts: List<String>, model: String?): List<String> =
-    models.firstOrNull { it.id == model }?.efforts?.takeIf { it.isNotEmpty() } ?: agentEfforts
+internal fun EditorProfile?.fixesEffort(model: String?): Boolean =
+    this != null && model != null && effortSuffixes.any { model.trim().endsWith(it) }
 
-internal fun editorEfforts(profiles: List<EditorProfile>, defaultProfile: String?, profile: String?, model: String?): List<String> {
-    val chosen = editorProfile(profiles, defaultProfile, profile) ?: return emptyList()
-    return effortOptions(chosen.models, chosen.agentEfforts, model)
+/** Listed models own their choices, including an empty list. A typed ID can already fix the effort. */
+internal fun EditorProfile?.effortOptions(model: String?): List<String> {
+    if (this == null || fixesEffort(model)) return emptyList()
+    val id = model?.trim()
+    return models.firstOrNull { it.id == id }?.efforts ?: agentEfforts
 }
+
+internal fun editorEfforts(profiles: List<EditorProfile>, defaultProfile: String?, profile: String?, model: String?): List<String> =
+    editorProfile(profiles, defaultProfile, profile).effortOptions(model)
 
 /**
  * The effort to go on with after the profile or model changed: the one held when the new options still

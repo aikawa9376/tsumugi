@@ -443,7 +443,7 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
                             }
                         },
                     }
-                    if !efforts.is_empty() || !chosen_effort.is_empty() {
+                    if !efforts.is_empty() {
                         label { r#for: "bot-effort", "Effort" }
                         div { onkeydown: field_key,
                             EffortSelect {

@@ -222,7 +222,8 @@ chosen. Changing the profile lists that profile's models.
 Beside it, a reasoning effort is chosen from the efforts the chosen model
 takes, with Default, which leaves the choice to the profile, first. An agent
 with no effort option of its own, such as OpenCode, Cursor or a command agent,
-shows none. Changing the model clears an effort it does not take.
+shows none. An Antigravity model whose ID fixes the effort also hides the
+picker. Changing the model clears an effort it does not take.
 
 ## Closing
 

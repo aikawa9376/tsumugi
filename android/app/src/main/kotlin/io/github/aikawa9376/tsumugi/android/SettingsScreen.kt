@@ -757,8 +757,6 @@ private fun AgentProfileSettingsPage(
     }
     val isDefault = current.defaultProfile == profile.id
     val profileChoices = catalog.firstOrNull { it.id == profile.id }
-    val modelChoices = profileChoices?.models.orEmpty()
-    val agentEfforts = profileChoices?.agentEfforts.orEmpty()
     val signedOut = loginProfiles.orEmpty().any { it.id == profile.id && it.loggedOut }
     val supportsPhoneLogin = profile.agentKey == "claude" || profile.agentKey == "codex"
 
@@ -894,8 +892,7 @@ private fun AgentProfileSettingsPage(
                 fieldScope = "$machineKey/profile/${profile.id}",
                 options = profile.options,
                 externalRevision = externalRevision,
-                modelChoices = modelChoices,
-                agentEfforts = agentEfforts,
+                profileChoices = profileChoices,
                 effortEditable = effortEditable,
                 editable = editable,
                 onChange = { change -> updateProfile { it.copy(options = change(it.options)) } },
@@ -923,15 +920,17 @@ private fun AgentOptionsEditor(
     fieldScope: String,
     options: MachineAgentOptions,
     externalRevision: Long,
-    modelChoices: List<EditorChoice>,
-    agentEfforts: List<String>,
+    profileChoices: EditorProfile?,
     effortEditable: Boolean,
     editable: Boolean,
     onChange: ((MachineAgentOptions) -> MachineAgentOptions) -> Unit,
 ) {
+    val modelChoices = profileChoices?.models.orEmpty()
+
     /** The effort held after the model became [model]: kept when that model still takes it, else cleared. */
     fun effortFor(model: String, held: String): String =
-        effortAfterChange(effortEditable, held, effortOptions(modelChoices, agentEfforts, model.ifEmpty { null })).orEmpty()
+        if (profileChoices.fixesEffort(model)) ""
+        else effortAfterChange(effortEditable, held, profileChoices.effortOptions(model.ifEmpty { null })).orEmpty()
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         when (options) {
@@ -957,7 +956,7 @@ private fun AgentOptionsEditor(
                     legacyPlaceholder = null,
                     value = options.effort,
                     externalRevision = externalRevision,
-                    options = effortOptions(choices, agentEfforts, options.model.ifEmpty { null }),
+                    options = profileChoices.effortOptions(options.model.ifEmpty { null }),
                     effortEditable = effortEditable,
                     enabled = editable,
                     onValueChange = { update { current -> current.copy(effort = it) } },
@@ -1023,7 +1022,7 @@ private fun AgentOptionsEditor(
                     legacySupporting = "Empty for Codex's own.",
                     value = options.reasoningEffort,
                     externalRevision = externalRevision,
-                    options = effortOptions(modelChoices, agentEfforts, options.model.ifEmpty { null }),
+                    options = profileChoices.effortOptions(options.model.ifEmpty { null }),
                     effortEditable = effortEditable,
                     enabled = editable,
                     onValueChange = { update { current -> current.copy(reasoningEffort = it) } },
@@ -1071,7 +1070,7 @@ private fun AgentOptionsEditor(
                     legacyPlaceholder = "off, minimal, low, medium, high, xhigh, max",
                     value = options.thinking,
                     externalRevision = externalRevision,
-                    options = effortOptions(modelChoices, agentEfforts, options.model.ifEmpty { null }),
+                    options = profileChoices.effortOptions(options.model.ifEmpty { null }),
                     effortEditable = effortEditable,
                     enabled = editable,
                     onValueChange = { update { current -> current.copy(thinking = it) } },
@@ -1193,10 +1192,10 @@ private fun AgentOptionsEditor(
                 AgentEffortField(
                     fieldKey = "$fieldScope/antigravity/effort",
                     label = "Reasoning effort",
-                    legacyPlaceholder = "low, medium, high, xhigh, max",
+                    legacyPlaceholder = if (profileChoices.fixesEffort(options.model)) null else "low, medium, high, xhigh, max",
                     value = options.effort,
                     externalRevision = externalRevision,
-                    options = effortOptions(modelChoices, agentEfforts, options.model.ifEmpty { null }),
+                    options = profileChoices.effortOptions(options.model.ifEmpty { null }),
                     effortEditable = effortEditable,
                     enabled = editable,
                     onValueChange = { update { current -> current.copy(effort = it) } },
