@@ -4,6 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
+pub mod display;
 pub mod mirror;
 pub mod rollup;
 
@@ -756,6 +757,25 @@ mod tests {
 
     fn timeline(ops: Vec<Op>) -> Timeline {
         Timeline::replay(&[at(1, ops)])
+    }
+
+    #[test]
+    fn cards_separate_finished_trees_and_point_to_the_blocked_leaf() {
+        let t = timeline(vec![
+            add("goal", None, 1.),
+            add("a", Some("goal"), 1.),
+            set("a", Status::Completed),
+            add("b", Some("goal"), 1.),
+            set("b", Status::Blocked),
+            add("old", None, 1.),
+            set("old", Status::Completed),
+        ]);
+        let cards = t.cards();
+        assert_eq!(cards.completed.len(), 1);
+        assert!(!cards.completed[0].open());
+        assert_eq!(cards.active.len(), 1);
+        assert_eq!(cards.active[0].progress.label(), "1/2 · 50%");
+        assert_eq!(cards.active[0].progress.current.as_deref(), Some("✕ B"));
     }
 
     fn close(a: f64, b: f64) -> bool {

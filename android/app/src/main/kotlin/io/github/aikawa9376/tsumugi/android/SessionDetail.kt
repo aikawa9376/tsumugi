@@ -1,6 +1,9 @@
 package io.github.aikawa9376.tsumugi.android
 
 import android.text.format.DateUtils
+import androidx.compose.foundation.clickable
+import io.github.aikawa9376.tsumugi.core.TimelineCards
+import io.github.aikawa9376.tsumugi.core.TimelineTree
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -40,6 +43,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -294,14 +298,18 @@ internal fun SessionPane(
 
 @Composable
 private fun TimelineContent(
-    tasks: List<TimelineTask>?,
+    tasks: TimelineCards?,
     rollup: TimelineRollup?,
     loading: Boolean,
     onOpenSession: (String) -> Unit,
 ) {
     // A session with nothing below it, or a host that does not tell, shows its own timeline alone.
-    val own = tasks.orEmpty()
-    if (own.isEmpty() && rollup == null) {
+    val own = tasks?.active.orEmpty()
+    val completed = tasks?.completed.orEmpty()
+    var history by rememberSaveable { mutableStateOf(false) }
+    var all by rememberSaveable { mutableStateOf(false) }
+    val recent = tasks?.recent ?: 0u
+    if (own.isEmpty() && completed.isEmpty() && rollup == null) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             WorkspaceEmpty(R.drawable.ic_timeline_event, if (loading) "Loading timeline…" else "No tasks recorded")
         }
@@ -321,7 +329,7 @@ private fun TimelineContent(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         if (rollup != null) {
-            item(key = "rollup-summary") { RollupSummaryBar(rollup.summary, rollup.overall) }
+            if (rollup.showSummary) item(key = "rollup-summary") { RollupSummaryBar(rollup.summary, rollup.overall) }
             items(rollupItems(rollup, chosen), key = { it.key }) { item ->
                 when (item) {
                     is RollupItem.Card -> RollupCardView(
@@ -333,7 +341,7 @@ private fun TimelineContent(
                     is RollupItem.More -> RollupMoreRow(item)
                 }
             }
-            if (own.isNotEmpty()) {
+            if (own.isNotEmpty() || completed.isNotEmpty()) {
                 item(key = "own-timeline") {
                     Text(
                         "This session",
@@ -344,20 +352,41 @@ private fun TimelineContent(
                 }
             }
         }
-        items(own, key = { "task:${it.id}" }) { task -> TimelineCard(task) }
+        items(own, key = { "tree:${it.top.id}" }) { TimelineCard(it) }
+        if (completed.isNotEmpty()) {
+            item(key = "completed") {
+                Text(
+                    "${if (history) "▾" else "▸"} Completed (${completed.size})",
+                    Modifier.fillMaxWidth().clickable {
+                        history = !history
+                        all = false
+                    }.padding(vertical = 12.dp),
+                    style = MaterialTheme.typography.titleSmall,
+                )
+            }
+            val page = completedPage(completed, history, if (all) UInt.MAX_VALUE else recent)
+            items(page, key = { "tree:${it.top.id}" }) { TimelineCard(it) }
+            if (history && page.size < completed.size) item(key = "more") {
+                Text("Show all", Modifier.fillMaxWidth().clickable { all = true }.padding(vertical = 12.dp))
+            }
+        }
     }
 }
+
+internal fun <T> completedPage(trees: List<T>, open: Boolean, limit: UInt): List<T> =
+    if (open) trees.take(minOf(limit, trees.size.toUInt()).toInt()) else emptyList()
 
 private const val ROLLUP_CLOCK_MS = 30_000L
 
 @Composable
-private fun TimelineCard(task: TimelineTask) {
-    val depth = task.depth.coerceAtMost(4u).toInt()
-    var expanded by rememberSaveable { mutableStateOf(false) }
+private fun TimelineCard(tree: TimelineTree) {
+    val task = tree.top
+    val hasSteps = tree.steps.isNotEmpty()
+    var expanded by rememberSaveable(tree.open, hasSteps) { mutableStateOf(tree.open && hasSteps) }
     val colors = MaterialTheme.colorScheme
     Surface(
         onClick = { expanded = !expanded },
-        modifier = Modifier.padding(start = (depth * 12).dp).fillMaxWidth().semantics {
+        modifier = Modifier.fillMaxWidth().semantics {
             stateDescription = if (expanded) "Expanded" else "Collapsed"
         },
         shape = MaterialTheme.shapes.medium,
@@ -370,31 +399,74 @@ private fun TimelineCard(task: TimelineTask) {
                     task.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
                     maxLines = 3, overflow = TextOverflow.Ellipsis,
                 )
-                WorkspaceIcon(R.drawable.ic_chevron_down, Modifier.size(18.dp).rotate(if (expanded) 180f else 0f))
+                if (hasSteps) {
+                    WorkspaceIcon(R.drawable.ic_chevron_down, Modifier.size(18.dp).rotate(if (expanded) 180f else 0f))
+                }
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.weight(1f)) {
                     StatusBadge(task.status.replaceFirstChar(Char::uppercaseChar), timelineTaskTone(task.status))
                 }
-                Text(percent(task.percent), style = MaterialTheme.typography.labelLarge, color = colors.primary)
+                Text(tree.progressLabel, style = MaterialTheme.typography.labelLarge, color = colors.primary)
             }
             LinearProgressIndicator(
                 progress = { (task.percent / 100.0).toFloat().coerceIn(0f, 1f) },
                 modifier = Modifier.fillMaxWidth(),
             )
+            tree.current?.let { CurrentStep(it) }
             if (expanded) {
-                task.description?.takeIf(String::isNotBlank)?.let { SelectableText(it) }
-                task.note?.takeIf(String::isNotBlank)?.let { SelectableText(it) }
-                task.history.forEach { change ->
-                    HorizontalDivider()
-                    Caption(recordedTime(change.atMs))
-                    val status = change.status.replaceFirstChar(Char::uppercaseChar)
-                    Text("$status · ${percent(change.beforePercent)} → ${percent(change.afterPercent)}")
-                    change.description?.takeIf(String::isNotBlank)?.let { SelectableText(it) }
-                    change.note?.takeIf(String::isNotBlank)?.let { SelectableText(it) }
+                TimelineSteps(tree.steps)
+                if (!hasSteps) TaskHistory(task)
+                else {
+                    var details by rememberSaveable { mutableStateOf(false) }
+                    Text("Task details", Modifier.clickable { details = !details }.padding(vertical = 4.dp),
+                        style = MaterialTheme.typography.labelMedium, color = colors.primary)
+                    if (details) TaskHistory(task)
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun CurrentStep(text: String) {
+    Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+}
+
+@Composable
+internal fun TimelineSteps(steps: List<TimelineTask>) {
+    for (step in steps) key(step.id) {
+        var details by rememberSaveable { mutableStateOf(false) }
+        val tone = timelineTaskTone(step.status)
+        val prominent = tone == StatusTone.Working || tone == StatusTone.Error
+        val color = if (prominent) LocalStatusColors.current.of(tone).content else MaterialTheme.colorScheme.onSurfaceVariant
+        Row(
+            Modifier.fillMaxWidth().clickable { details = !details }
+                .padding(start = (step.depth.coerceAtMost(4u).toInt() * 12).dp, top = 6.dp, bottom = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(step.symbol, color = color, modifier = Modifier.semantics { stateDescription = step.status })
+            Text(step.title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodyMedium, color = color,
+                fontWeight = if (prominent) FontWeight.SemiBold else FontWeight.Normal)
+            Text(percent(step.percent), style = MaterialTheme.typography.labelSmall, color = color)
+        }
+        if (details) TaskHistory(step)
+    }
+}
+
+@Composable
+private fun TaskHistory(task: TimelineTask) {
+    task.description?.takeIf(String::isNotBlank)?.let { SelectableText(it) }
+    task.note?.takeIf(String::isNotBlank)?.let { SelectableText(it) }
+    task.history.forEach { change ->
+        HorizontalDivider()
+        Caption(recordedTime(change.atMs))
+        val status = change.status.replaceFirstChar(Char::uppercaseChar)
+        Text("$status · ${percent(change.beforePercent)} → ${percent(change.afterPercent)}")
+        change.description?.takeIf(String::isNotBlank)?.let { SelectableText(it) }
+        change.note?.takeIf(String::isNotBlank)?.let { SelectableText(it) }
     }
 }
 

@@ -42,6 +42,9 @@ class TimelineRollupTest {
         below = below,
         cut = cut,
         steps = emptyList(),
+        expandable = below > 0u,
+        progressLabel = null,
+        current = null,
         open = standing in listOf(RollupStanding.RUNNING, RollupStanding.AWAITING_USER, RollupStanding.BLOCKED),
     )
 
@@ -51,7 +54,13 @@ class TimelineRollupTest {
     ) = RollupSummary(running, awaiting, blocked, waiting, done, failed)
 
     private fun rollup(vararg cards: RollupCard, cut: UInt = 0u, overall: UInt? = null) =
-        TimelineRollup(summary(), cards.toList(), overall, cut)
+        TimelineRollup(summary(), cards.toList(), overall, cut, cards.size > 1)
+
+    @Test
+    fun completed_trees_are_hidden_until_requested_then_limited_to_the_recent_page() {
+        assertEquals(emptyList<Int>(), completedPage(listOf(1,2,3), false, 2u))
+        assertEquals(listOf(1,2), completedPage(listOf(1,2,3), true, 2u))
+    }
 
     private fun keys(items: List<RollupItem>) = items.map {
         when (it) {

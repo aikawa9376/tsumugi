@@ -14,16 +14,6 @@ use tsumugi_model::timeline::{Status, percent};
 use crate::bridge::AppCtx;
 use crate::components::{Breadcrumbs, Fact, Facts, ListRow};
 
-/// The mark a status is listed with.
-fn mark(status: Status) -> &'static str {
-    match status {
-        Status::Pending => "○",
-        Status::InProgress => "◐",
-        Status::Completed => "●",
-        Status::Blocked => "✕",
-    }
-}
-
 /// A bar split by the status of the work, drawn in each status's tone.
 #[component]
 fn StackBar(bar: Bar, #[props(default)] kind: String) -> Element {
@@ -68,10 +58,18 @@ pub(super) fn TimelineRows(
     selected: Option<usize>,
     now_ms: u64,
 ) -> Element {
+    let app = use_context::<AppCtx>();
     rsx! {
         div { class: "details-block details-links timeline",
             for (at , entry) in rows.into_iter() {
                 match entry {
+                    Entry::Completed{count,open}=>rsx!{
+                        ListRow {kind:"details-link details-more", selected:selected==Some(at),
+                            onclick:move |_|app.dispatch(Msg::DetailsClick(at)),
+                            crate::icons::IconView {icon:if open {crate::icons::Icon::ChevronDown} else {crate::icons::Icon::ChevronRight},size:12}
+                            span {class:"list-row-name","Completed ({count})"}
+                        }
+                    },
                     Entry::Tree(card) => rsx! {
                         TreeRow { key: "{card.key}", card, at, selected: selected == Some(at), now_ms }
                     },
@@ -126,7 +124,7 @@ fn StandingChip(standing: Standing) -> Element {
 
 /// A share completed, from 0 to 100, as a bar and its figure.
 #[component]
-fn ShareBar(progress: u8, #[props(default)] kind: String) -> Element {
+fn ShareBar(progress: u8, label: String) -> Element {
     let bar = Bar {
         completed: u16::from(progress.min(100)) * 100,
         pending: (100 - u16::from(progress.min(100))) * 100,
@@ -134,8 +132,8 @@ fn ShareBar(progress: u8, #[props(default)] kind: String) -> Element {
     };
     rsx! {
         div { class: "timeline-tree-bar",
-            StackBar { bar, kind }
-            span { class: "timeline-share", "{progress}%" }
+            StackBar { bar }
+            span { class: "timeline-share", "{label}" }
         }
     }
 }
@@ -156,7 +154,7 @@ fn SummaryRow(bar: SummaryBar, at: usize, selected: bool) -> Element {
                 }
             }
             if let Some(progress) = bar.progress {
-                ShareBar { progress }
+                ShareBar { progress, label:"{progress}%" }
             }
         }
     }
@@ -222,7 +220,10 @@ fn NodeRow(card: NodeCard, at: usize, selected: bool, now_ms: u64) -> Element {
                 StandingChip { standing: card.standing }
             }
             if let Some(progress) = card.progress {
-                ShareBar { progress }
+                ShareBar { progress, label:card.label }
+            }
+            if let Some(current)=&card.current {
+                span {class:"timeline-current",title:"{current}","{current}"}
             }
             span { class: "details-link-tag timeline-tree-tag", "{tag}" }
         }
@@ -231,21 +232,7 @@ fn NodeRow(card: NodeCard, at: usize, selected: bool, now_ms: u64) -> Element {
 
 #[component]
 fn StepRow(step: StepLine, at: usize, selected: bool) -> Element {
-    let app = use_context::<AppCtx>();
-    let line = step.line;
-    rsx! {
-        ListRow {
-            kind: "details-link timeline-task",
-            selected,
-            title: "{line.title}",
-            style: "padding-left:{indent(line.depth) + 10}px",
-            onclick: move |_| app.dispatch(Msg::DetailsClick(at)),
-            span { class: "timeline-mark {status_tone(line.status)}", title: "{status_label(line.status)}", "{mark(line.status)}" }
-            span { class: "list-row-name", "{line.title}" }
-            StackBar { bar: line.bar, kind: "small" }
-            span { class: "timeline-share", "{line.bar.percent()}" }
-        }
-    }
+    rsx! { TaskRow {line:step.line,at,selected} }
 }
 
 #[component]
@@ -269,23 +256,28 @@ fn TreeRow(card: TreeCard, at: usize, selected: bool, now_ms: u64) -> Element {
         ListRow {
             kind: "timeline-tree",
             selected,
-            title: if card.folded {
+            title: if !card.expandable {""} else if card.folded {
                 "Show its tasks"
             } else {
                 "Hide its tasks"
             },
             onclick: move |_| app.dispatch(Msg::DetailsClick(at)),
             div { class: "timeline-tree-head",
+                if card.expandable {
                 crate::icons::IconView {
                     icon: if card.folded { crate::icons::Icon::ChevronRight } else { crate::icons::Icon::ChevronDown },
                     size: 12,
+                }
                 }
                 span { class: "list-row-name timeline-tree-title", "{card.title}" }
                 Chip { status: card.status }
             }
             div { class: "timeline-tree-bar",
                 StackBar { bar: card.bar }
-                span { class: "timeline-share", "{card.bar.percent()}" }
+                span { class: "timeline-share", "{card.label}" }
+            }
+            if let Some(current)=&card.current {
+                span {class:"timeline-current",title:"{current}","{current}"}
             }
             span { class: "details-link-tag timeline-tree-tag", "{card.tag(now_ms)}" }
         }
@@ -303,7 +295,7 @@ fn TaskRow(line: TaskLine, at: usize, selected: bool) -> Element {
             title: "{line.title}",
             style: "padding-left:{indent}px",
             onclick: move |_| app.dispatch(Msg::DetailsClick(at)),
-            span { class: "timeline-mark {status_tone(line.status)}", title: "{status_label(line.status)}", "{mark(line.status)}" }
+            span { class: "timeline-mark {status_tone(line.status)}", title: "{status_label(line.status)}", "{line.status.symbol()}" }
             span { class: "list-row-name", "{line.title}" }
             StackBar { bar: line.bar, kind: "small" }
             span { class: "timeline-share", "{line.bar.percent()}" }
@@ -354,7 +346,7 @@ pub(super) fn TaskView(
             for (n , r) in detail.history.into_iter().enumerate() {
                 div { key: "{n}", class: "timeline-revision",
                     div { class: "timeline-revision-head",
-                        span { class: "timeline-mark {status_tone(r.to)}", "{mark(r.to)}" }
+                        span { class: "timeline-mark {status_tone(r.to)}", "{r.to.symbol()}" }
                         span { class: "timeline-revision-status", "{status_label(r.to)}" }
                         span { class: "details-link-tag", "{ago(now_ms.saturating_sub(r.at_ms))}" }
                     }

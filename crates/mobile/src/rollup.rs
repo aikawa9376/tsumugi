@@ -1,12 +1,11 @@
 //! The work below a session, as the phone's timeline page draws it: a summary
 //! and a card for each session and task, in the order they read down the page.
 
-use tsumugi_model::timeline::Timeline;
 use tsumugi_model::timeline::rollup::{Kind, Node, Rollup, Standing, Summary};
 
 use tsumugi_core::tone;
 
-use crate::sessions::{TimelineTask, timeline_tasks};
+use crate::sessions::{TimelineTask, steps};
 use crate::tone::{MobileStatusTone, rollup_word};
 
 /// How a card stands. Its words are in [`RollupCard::word`].
@@ -89,6 +88,9 @@ pub struct RollupCard {
     pub steps: Vec<TimelineTask>,
     /// Whether it starts unfolded: it runs, is blocked or awaits the user.
     pub open: bool,
+    pub expandable: bool,
+    pub progress_label: Option<String>,
+    pub current: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -100,6 +102,7 @@ pub struct TimelineRollup {
     pub overall: Option<u32>,
     /// How many finished ones were left out of the cards of the top level.
     pub cut: u32,
+    pub show_summary: bool,
 }
 
 pub(crate) fn rollup(rollup: &Rollup) -> TimelineRollup {
@@ -109,6 +112,7 @@ pub(crate) fn rollup(rollup: &Rollup) -> TimelineRollup {
     }
     TimelineRollup {
         summary: rollup.summary.into(),
+        show_summary: rollup.show_summary(),
         cards,
         overall: rollup.overall().map(u32::from),
         cut: rollup.cut,
@@ -123,6 +127,7 @@ fn push(node: &Node, parent: &str, depth: u32, cards: &mut Vec<RollupCard>) -> u
     };
     let key = format!("{parent}/{kind}:{}", node.id);
     let at = cards.len();
+    let display = node.display();
     cards.push(RollupCard {
         key: key.clone(),
         depth,
@@ -138,12 +143,11 @@ fn push(node: &Node, parent: &str, depth: u32, cards: &mut Vec<RollupCard>) -> u
         ended_ms: node.ended_ms,
         below: 0,
         cut: node.cut,
-        steps: if node.entries.is_empty() {
-            Vec::new()
-        } else {
-            timeline_tasks(&Timeline::replay(&node.entries))
-        },
-        open: node.standing.is_active(),
+        steps: steps(&display.timeline, &display.steps),
+        open: display.open,
+        expandable: display.expandable,
+        progress_label: node.progress.map(|_| display.progress.label()),
+        current: display.progress.current,
     });
     let mut below = node.cut;
     for child in &node.children {
@@ -313,7 +317,28 @@ mod tests {
     }
 
     #[test]
-    fn a_card_keeps_its_share_its_time_and_its_agents_own_steps() {
+    fn a_single_worker_lists_only_steps_from_active_trees() {
+        let mut worker = node("worker", Standing::Blocked);
+        worker.progress = Some(50);
+        worker.entries = serde_json::from_value(serde_json::json!([{"at_ms":1,"ops":[
+          {"op":"add","id":"past","title":"Past"},
+          {"op":"add","id":"old","title":"Old","parent":"past","status":"completed"},
+          {"op":"add","id":"now","title":"Now"},
+          {"op":"add","id":"check","title":"Check","parent":"now","status":"blocked"}
+        ]}]))
+        .unwrap();
+        let read = rollup(&rolled(vec![worker]));
+        assert!(!read.show_summary);
+        let card = &read.cards[0];
+        assert!(card.expandable);
+        assert_eq!(card.steps.len(), 1);
+        assert_eq!(card.steps[0].id, "check");
+        assert_eq!(card.current.as_deref(), Some("✕ Check"));
+        assert_eq!(card.progress_label.as_deref(), Some("1/2 · 50%"));
+    }
+
+    #[test]
+    fn a_card_keeps_its_share_and_time_without_repeating_a_lone_top_task() {
         let mut worker = node("w", Standing::Running);
         worker.progress = Some(130);
         worker.started_ms = Some(1_000);
@@ -334,8 +359,9 @@ mod tests {
         let card = &read.cards[0];
         assert_eq!(card.percent, Some(100.0));
         assert_eq!((card.started_ms, card.ended_ms), (Some(1_000), None));
-        assert_eq!(card.steps.len(), 1);
-        assert!((card.steps[0].percent - 40.0).abs() < 1e-9);
+        assert!(card.steps.is_empty());
+        assert!(!card.expandable);
+        assert!(read.show_summary);
         assert_eq!(read.cards[1].percent, None);
         assert!(read.cards[1].steps.is_empty());
     }

@@ -546,12 +546,16 @@ has its timeline settled to match: its summary becomes the note of each tree
 settled, a success completes every task not completed, and a failure blocks
 the tasks in progress and leaves those not started.
 
+The Timeline shows unfinished trees first. Completed trees share a folded
+group with a count. Open it to review recent work and show more for older
+trees. Even folded, a card shows the current or blocked step when there is one.
+
 Each tree is a card: its title, its status, a bar split into what is
 completed, in progress, blocked and not started, the share completed, how
 many of its leaf tasks are completed and how long it has taken, until it was
 completed or until now. Under the card are its tasks, each step under the
 task it is a step of, each with its status, a bar and its share. The newest
-tree comes first. A completed tree shows its card alone
+unfinished tree comes first. A completed tree shows its card alone
 until it is unfolded, any other its tasks until it is folded, and a card
 opened folds or unfolds it. Opening a task shows what it is for, what came of
 it, its share, its weight and its leaf tasks completed, and its history,
@@ -576,8 +580,8 @@ four levels, and of the finished children of one node only the eight newest are
 listed, the rest said by a count. A session with nothing below it has no
 rollup, and its Timeline is as before.
 
-A summary bar on top counts the nodes that are running, done, not started,
-blocked, failed and awaiting the user, over everything listed below the
+For several nodes, a summary counts those running, done, not started, blocked,
+failed and awaiting the user, over everything listed below the
 session and the finished nodes left out of the list, and leaves out what is
 zero. It also shows the share of the work completed, with a bar: the average of
 the shares of the nodes of the session shown, in which a done node and a
@@ -597,11 +601,10 @@ session's its name. How a node stands is one of:
 
 A card that is running, blocked or awaiting the user is marked so that it
 stands out from the rest. Running, blocked and awaiting cards start unfolded,
-and done and failed cards start folded, which shows the title line alone;
-waiting ones start folded. A card opened folds or unfolds it, and unfolded it
-shows its children and what its own agent recorded, as the tasks of its trees
-the way a session's own Timeline shows them. The finished children left out of
-a node are said by a row, "N more finished", that shows no more. A click on a
+and the others start folded. Only cards with content can unfold. Each shows progress
+and the current step as on the session's own timeline. Unfold it to see its
+children and the steps of its unfinished trees. Open a step for its history.
+The finished children left out of a node are said by a row, "N more finished", that shows no more. A click on a
 card's title, or its key, shows the session the card stands for in its own tab
 as any session is opened, and a task that has no session yet cannot be opened.
 The rollup follows what happens below the session while it is shown.

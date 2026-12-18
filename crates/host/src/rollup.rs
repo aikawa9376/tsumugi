@@ -36,6 +36,22 @@ pub struct Facts<'a> {
     pub live: &'a HashMap<SessionId, Live>,
 }
 
+/// Check the same first level as the display without reading child journals.
+pub fn has_work(root: SessionId, sessions: &[Session], issues: &[LocalIssue]) -> bool {
+    let facts = Facts {
+        sessions,
+        issues,
+        live: &HashMap::new(),
+    };
+    let mut builder = Builder {
+        facts: &facts,
+        timeline: &mut |_| Vec::new(),
+        seen: HashSet::from([root.to_string()]),
+        summary: Summary::default(),
+    };
+    !builder.candidates(root).is_empty()
+}
+
 /// What is below `root`; none when nothing is.
 pub fn build(
     root: SessionId,

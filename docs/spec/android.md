@@ -148,7 +148,9 @@ the list. Resizing keeps the selected session and its draft.
 Open a session to read the conversation the work host makes available, in its
 original order, and the session's recorded timeline, including task status,
 progress and changes. What appears depends on what the session and its agent
-recorded.
+recorded. As in the [window](details.md#the-timeline), each tree has one
+card with its progress and current step. Tap a step for details or open
+the completed group to review finished trees.
 
 Icon buttons beside the workers switch between the session's pages, and so
 does swiping the content sideways. Content that scrolls sideways itself,
@@ -163,14 +165,12 @@ returns to the conversation.
 
 A session that opened sessions or queued tasks shows on its timeline page, above
 its own trees, how the work below it stands, as the window's Timeline does
-([below the session](details.md#below-the-session)). A summary on top counts
-the nodes running, done, waiting, blocked, failed and awaiting the user, and
-leaves out what is zero; it also shows the share of the work completed, with a
-bar. Under it each node is a card that folds and unfolds
-with a tap on its arrow: its title, its standing named in words as well as
-colored, a bar with the share completed, how long it has taken and how many
-nodes are below it. Running, blocked and awaiting cards start unfolded and
-stand out, done and failed ones start folded. Tapping a card's title opens the
+([below the session](details.md#below-the-session)). A summary shows the overall
+progress and counts by standing when several nodes are present. Each card
+names its standing, shows its progress, elapsed time and number of descendants,
+and has an arrow only when it can reveal steps or children. Running, blocked
+and awaiting cards stand out and start unfolded. Other cards start folded.
+Tapping a card's title opens the
 session it stands for, as tapping a worker does, and a waiting task with no
 session is not tappable. A host that does not speak the rollup is not asked for
 it, and the page shows the session's own timeline alone.
@@ -1181,7 +1181,7 @@ using the same signing key to begin receiving updates.
 - Hide, Mark done, Close and Change priority ask the work host through hide, move and order of the issue, and need a live connection
 - the overview rows leave out what is zero and name what waits on the user
 - only a conversation with a reply target moves its waiting status into the input field
-- the rollup on the timeline page shows a summary, then a card for each session and task below
+- only a rollup with several nodes shows a summary before a card for each session and task below
 - the summary shows the share of the work completed with a bar
 - a card that is running, blocked or awaiting starts unfolded, and a done or failed one folded
 - a tap on a card's arrow folds or unfolds it, and a tap on its title opens its session

@@ -659,7 +659,7 @@ fn short(text: &str) -> String {
 pub struct SessionDetail {
     pub session: String,
     pub conversation: Option<Conversation>,
-    pub timeline: Option<Vec<TimelineTask>>,
+    pub timeline: Option<TimelineCards>,
     /// How the sessions it opened and the tasks it queued stand; none for a
     /// session with nothing below it, and from a host that does not tell.
     pub rollup: Option<TimelineRollup>,
@@ -685,6 +685,7 @@ pub struct PromptCommand {
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct TimelineTask {
+    pub symbol: String,
     pub id: String,
     pub title: String,
     pub depth: u32,
@@ -713,6 +714,7 @@ fn timeline_task(
     completed: f64,
 ) -> TimelineTask {
     TimelineTask {
+        symbol: status.symbol().into(),
         id: task.id.clone(),
         title: task.title.clone(),
         depth: depth as u32,
@@ -734,29 +736,58 @@ fn timeline_task(
     }
 }
 
-pub(crate) fn timeline_tasks(timeline: &Timeline) -> Vec<TimelineTask> {
-    let mut tasks = Vec::new();
-    for tree in timeline.trees().into_iter().rev() {
-        if let Some(top) = timeline.task(&tree.id) {
-            tasks.push(timeline_task(
-                timeline,
-                top,
-                0,
-                tree.status,
-                tree.shares.completed,
-            ));
-        }
-        tasks.extend(timeline.rows(&tree.id).into_iter().map(|row| {
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct TimelineCards {
+    pub active: Vec<TimelineTree>,
+    pub completed: Vec<TimelineTree>,
+    pub recent: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct TimelineTree {
+    pub top: TimelineTask,
+    pub steps: Vec<TimelineTask>,
+    pub progress_label: String,
+    pub current: Option<String>,
+    pub open: bool,
+}
+
+pub(crate) fn steps(
+    timeline: &Timeline,
+    rows: &[tsumugi_model::timeline::Row],
+) -> Vec<TimelineTask> {
+    rows.iter()
+        .map(|row| {
             timeline_task(
                 timeline,
                 &row.task,
-                row.depth + 1,
+                row.depth,
                 row.status,
                 row.shares.completed,
             )
-        }));
+        })
+        .collect()
+}
+
+fn timeline_cards(timeline: &Timeline) -> TimelineCards {
+    use tsumugi_model::timeline::display::{Card, RECENT};
+    let cards = timeline.cards();
+    let convert = |card: Card| {
+        let tree = &card.tree;
+        let top = timeline.task(&tree.id).expect("tree has a top task");
+        TimelineTree {
+            top: timeline_task(timeline, top, 0, tree.status, tree.shares.completed),
+            steps: steps(timeline, &card.steps),
+            open: card.open(),
+            progress_label: card.progress.label(),
+            current: card.progress.current,
+        }
+    };
+    TimelineCards {
+        active: cards.active.into_iter().map(convert).collect(),
+        completed: cards.completed.into_iter().map(convert).collect(),
+        recent: RECENT as u32,
     }
-    tasks
 }
 
 /// Whether the session is at its turn, whose last calls may still run.
@@ -832,7 +863,7 @@ pub(crate) fn detail(work: &WorkSnapshot, id: &str) -> Option<SessionDetail> {
             .sessions
             .get(id)
             .and_then(|read| read.timeline.as_deref())
-            .map(|entries| timeline_tasks(&Timeline::replay(entries))),
+            .map(|entries| timeline_cards(&Timeline::replay(entries))),
         rollup: work
             .details
             .sessions
@@ -1646,9 +1677,9 @@ mod tests {
             matches!(&parts[2], ConversationPart::Said { user: false, text, .. } if text == "done")
         );
         let tasks = detail.timeline.unwrap();
-        assert!((tasks[0].percent - 30.0).abs() < 1e-9);
-        assert_eq!(tasks[1].depth, 1);
-        assert_eq!(tasks[1].history[0].at_ms, 42);
+        assert!((tasks.active[0].top.percent - 30.0).abs() < 1e-9);
+        assert_eq!(tasks.active[0].steps[0].depth, 0);
+        assert_eq!(tasks.active[0].steps[0].history[0].at_ms, 42);
 
         work.details
             .sessions

@@ -381,8 +381,9 @@ for its workers.
 
 The leader of a task, a supervised worker that has not reported and a session
 working a local issue are also held at that hook, once for each reason, when
-their [timeline](details.md#the-timeline) is empty and when a task is still in
-progress though the turn that ends recorded nothing on it, and told to record
+their [timeline](details.md#the-timeline) is empty with no work below them and
+when a task is still in progress though the turn that ends recorded nothing
+on it, and told to record
 their plan or bring it up to date, or else to end their turn again, which is then
 let be. A worker that is held for its report is not also held for its timeline
 in the same stop, and one that has reported is not held for it at all; reporting
@@ -491,11 +492,13 @@ what it did; it neither waits for their answer nor takes a lock. A session
 asks another that knows something rather than working it out again, and
 plans nothing on an answer coming. Sessions send only what the recipient has
 to act on or answer: no progress notes and no replies that only acknowledge.
-Before work of several steps, a session records its plan on its
+The rollup tracks delegated work. A parent records only its own steps and
+gets no empty timeline reminder while sessions or tasks appear below it.
+Before work of several steps, a session records its own plan on its
 [timeline](details.md#the-timeline) and keeps it current as it goes; the plan
 its agent keeps in a tool of its own is followed there too, until the session
 records with Tsumugi's own tool. A Claude Code, Codex or Antigravity session
-whose timeline is empty is reminded of it, once for each prompt you send in
+with an empty timeline and no work below it gets a reminder per prompt in
 Claude Code and Codex and once for each turn in Antigravity, until a plan is
 recorded or followed. OpenCode and Pi sessions are not reminded.
 A [scratch session](tree.md#scratch-sessions) is told besides to hand work on

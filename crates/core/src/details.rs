@@ -816,6 +816,10 @@ pub enum Entry {
     Image(Shot),
     /// A tree of the timeline, heading its tasks.
     Tree(TreeCard),
+    Completed {
+        count: usize,
+        open: bool,
+    },
     /// A task of a tree, which opens its history.
     Task(TaskLine),
     /// A row of the work below the session shown.
@@ -879,6 +883,7 @@ impl Entry {
             Entry::Link(l) => l.target.as_str(),
             Entry::Pinned(r) => r.id.as_str(),
             Entry::Image(s) => s.key.as_str(),
+            Entry::Completed { .. } => COMPLETED,
             Entry::Tree(card) => card.key.as_str(),
             Entry::Task(line) => line.id.as_str(),
             Entry::Below(below) => below.key(),
@@ -927,7 +932,9 @@ impl Entry {
             Entry::Link(l) => Group::of(&l.kind),
             Entry::Pinned(_) => Group::Pinned,
             Entry::Image(_) => Group::Images,
-            Entry::Tree(_) | Entry::Task(_) | Entry::Below(_) => Group::Timeline,
+            Entry::Completed { .. } | Entry::Tree(_) | Entry::Task(_) | Entry::Below(_) => {
+                Group::Timeline
+            }
             Entry::TurnSnapshots => Group::TurnSnapshots,
             Entry::Changed(_) | Entry::Branch(_) | Entry::Operation(_) => Group::Changed,
             Entry::Compared(_) => Group::Branch,
@@ -1738,6 +1745,9 @@ impl Drill {
                 Entry::Agent(a) => Opened::Agent(a.call.clone(), shown_agent(a, 0).0),
                 Entry::Message(n) => Opened::Message(n.id.clone(), n.summary().to_owned()),
                 Entry::Process(p) => Opened::Process(p.key.clone(), p.name.clone()),
+                Entry::Below(Below::Step(step)) => {
+                    Opened::Task(step.key.clone(), step.line.title.clone())
+                }
                 Entry::Task(t) => Opened::Task(t.id.clone(), t.title.clone()),
                 Entry::Changed(c) => Opened::File(c.clone()),
                 Entry::Compared(c) => Opened::Compared(c.clone()),
