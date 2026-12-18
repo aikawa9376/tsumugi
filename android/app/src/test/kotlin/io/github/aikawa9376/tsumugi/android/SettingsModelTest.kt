@@ -357,12 +357,25 @@ class SettingsModelTest {
     @Test
     fun the_efforts_offered_are_the_models_own_else_the_agents() {
         val agent = listOf("low", "medium", "high")
-        assertEquals(listOf("low", "high", "max"), effortOptions(catalog, agent, "opus"))
-        assertEquals(agent, effortOptions(catalog, agent, "haiku"))
-        assertEquals(agent, effortOptions(catalog, agent, "not-listed"))
-        assertEquals(agent, effortOptions(catalog, agent, null))
-        assertEquals(agent, effortOptions(emptyList(), agent, "opus"))
-        assertEquals(emptyList<String>(), effortOptions(catalog, emptyList(), "haiku"))
+        val profile = EditorProfile("work", "Work", catalog, agent)
+        assertEquals(listOf("low", "high", "max"), profile.effortOptions("opus"))
+        assertEquals(emptyList<String>(), profile.effortOptions("haiku"))
+        assertEquals(agent, profile.effortOptions("not-listed"))
+        assertEquals(agent, profile.effortOptions(null))
+        assertEquals(agent, profile.copy(models = emptyList()).effortOptions("opus"))
+        assertEquals(emptyList<String>(), profile.copy(agentEfforts = emptyList()).effortOptions("haiku"))
+    }
+
+    @Test
+    fun a_typed_model_can_fix_the_effort_before_the_catalog_arrives() {
+        val efforts = listOf("high", "xhigh")
+        val agy = EditorProfile("work", "Work", emptyList(), efforts, listOf("-high", "-xhigh"))
+        val profiles = listOf(agy)
+        assertTrue(agy.fixesEffort("gemini-4-neon-high"))
+        assertFalse(agy.fixesEffort("gemini-4-neon"))
+        assertEquals(efforts, editorEfforts(profiles, "work", null, "gemini-4-neon"))
+        assertEquals(emptyList<String>(), editorEfforts(profiles, "work", null, "gemini-4-neon-high"))
+        assertNull(editorEffortAfterChange(true, "xhigh", profiles, "work", null, "gemini-4-neon-high"))
     }
 
     @Test

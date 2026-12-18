@@ -342,7 +342,7 @@ fn DraftLaunchOptions(
                     }
                 },
             }
-            if !efforts.is_empty() || !effort.is_empty() {
+            if !efforts.is_empty() {
                 label { class: "launch-form-label", r#for: "launch-effort", "Effort" }
                 EffortSelect {
                     id: "launch-effort",

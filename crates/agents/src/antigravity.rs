@@ -249,11 +249,16 @@ impl AgentAdapter for Antigravity {
 /// How a session runs, as `context` says.
 fn options(context: &AgentContext) -> Vec<String> {
     let options = context.antigravity();
+    let effort = if tsumugi_model::model_fixes_effort(Agent::Antigravity, &options.model) {
+        ""
+    } else {
+        options.effort.as_str()
+    };
     let mut args = Vec::new();
     for (flag, value) in [
-        ("--model", &options.model),
-        ("--effort", &options.effort),
-        ("--mode", &options.mode),
+        ("--model", options.model.as_str()),
+        ("--effort", effort),
+        ("--mode", options.mode.as_str()),
     ] {
         if !value.trim().is_empty() {
             args.extend([flag.into(), value.trim().into()]);
@@ -301,7 +306,7 @@ mod tests {
     #[test]
     fn a_profile_s_model_effort_mode_and_sandbox_are_agy_s_own_flags() {
         let context = with(AntigravityOptions {
-            model: " gemini-4-neon-high ".into(),
+            model: " gemini-4-neon ".into(),
             effort: "high".into(),
             mode: "accept-edits".into(),
             sandbox: true,
@@ -310,7 +315,7 @@ mod tests {
             Antigravity.start_args(&context, "", "", "--help"),
             [
                 "--model",
-                "gemini-4-neon-high",
+                "gemini-4-neon",
                 "--effort",
                 "high",
                 "--mode",
@@ -319,6 +324,19 @@ mod tests {
                 "--prompt-interactive",
                 "--help"
             ]
+        );
+    }
+
+    #[test]
+    fn a_model_with_a_fixed_effort_overrides_a_saved_effort() {
+        let context = with(AntigravityOptions {
+            model: " gemini-4-neon-high ".into(),
+            effort: "xhigh".into(),
+            ..Default::default()
+        });
+        assert_eq!(
+            Antigravity.start_args(&context, "", "", ""),
+            ["--model", "gemini-4-neon-high"]
         );
     }
 

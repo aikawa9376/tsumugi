@@ -50,7 +50,7 @@ fn model_row(
 }
 
 /// The effort row of an agent's group, called `label` there by the agent;
-/// none for a model that takes no effort, with none chosen.
+/// none for a model that takes no effort.
 fn effort_row(
     label: &str,
     hint: &str,
@@ -58,7 +58,7 @@ fn effort_row(
     choices: Vec<crate::components::Choice>,
     onchange: impl FnMut(String) + 'static,
 ) -> Element {
-    if choices.is_empty() && value.is_empty() {
+    if choices.is_empty() {
         return rsx! {};
     }
     rsx! {

@@ -202,6 +202,7 @@ pub(crate) fn editor_profiles_from_mobile(catalog: Vec<MobileProfileModels>) -> 
                 })
                 .collect(),
             agent_efforts: entry.agent_efforts,
+            effort_suffixes: tsumugi_model::effort_suffixes(entry.agent).to_vec(),
         })
         .collect()
 }
@@ -888,6 +889,17 @@ mod tests {
         assert_eq!(choice.description, "Strongest");
         assert_eq!(new.profile_choices[0].agent_efforts, ["low", "high"]);
         assert!(new.effort_editable);
+        assert!(new.profile_choices[0].effort_suffixes.is_empty());
+
+        let mut agy = wire(&["low", "high"]);
+        agy.profile_models[0].agent = tsumugi_model::Agent::Antigravity;
+        let agy = MachineSettingsSnapshot::of(agy, true);
+        assert!(
+            agy.profile_choices[0]
+                .effort_suffixes
+                .iter()
+                .any(|s| s == "-high")
+        );
 
         // What an old host sends has no efforts, and the phone offers none.
         let old = MachineSettingsSnapshot::of(wire(&[]), false);

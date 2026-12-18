@@ -850,13 +850,13 @@ chosen by typing its id; a value already held stays shown and selectable when
 the list lacks it.
 
 Effort is a dropdown beside the model, Default first, offering what the work
-host lists for the chosen model, or what the agent takes when it lists none;
-nothing is drawn when neither names any. It is offered for a Claude profile,
-Codex, Pi and Antigravity, the leader's worker tiers and a bot. Changing the
-model or agent drops an effort the new choice does not take, since the host
-refuses it. A work host that does not take efforts from the phone gets no
-effort field that is new, and what the Codex, Pi and Antigravity pages typed
-before stays as it was. The phone never works efforts out itself.
+host lists for the chosen model. An unlisted model uses the agent's choices.
+An empty list or an Antigravity model ID that fixes the effort hides the
+dropdown. It is offered for a Claude profile, Codex, Pi and Antigravity,
+the leader's worker tiers and a bot. Changing the model or agent drops an
+effort the new choice does not take. For older hosts the Codex, Pi and
+Antigravity pages keep their text field unless the model fixes the effort.
+No other effort fields appear for those hosts.
 
 Under **This phone**, **Notifications** switches background notifications and
 each notification type (sharing state with the top bar menu), and **Saved work

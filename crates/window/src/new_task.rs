@@ -299,7 +299,7 @@ pub(crate) fn launch_fields<'a>(
                     onpick.call(next);
                 },
             }
-            if !efforts.is_empty() || !chosen_effort.is_empty() {
+            if !efforts.is_empty() {
                 label { r#for: "{prefix}-effort", "Effort" }
                 div { onkeydown: field_key,
                     EffortSelect {

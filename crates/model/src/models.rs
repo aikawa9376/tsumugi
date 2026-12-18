@@ -41,6 +41,28 @@ pub fn agent_efforts(agent: Agent) -> &'static [&'static str] {
     }
 }
 
+/// Model ID endings that fix the effort even before the catalog arrives.
+pub fn effort_suffixes(agent: Agent) -> &'static [String] {
+    static AGY: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| {
+        agent_efforts(Agent::Antigravity)
+            .iter()
+            .map(|e| format!("-{e}"))
+            .collect()
+    });
+    if agent == Agent::Antigravity {
+        &AGY
+    } else {
+        &[]
+    }
+}
+
+/// Whether the model ID already selects the effort, overriding any saved choice.
+pub fn model_fixes_effort(agent: Agent, model: &str) -> bool {
+    effort_suffixes(agent)
+        .iter()
+        .any(|suffix| model.trim().ends_with(suffix))
+}
+
 /// The efforts a session of `profile` can be given for `model`; `model` empty
 /// is the profile's own choice. A model its provider listed answers for
 /// itself, with none meaning it takes no effort; a profile with no list, or a
@@ -49,6 +71,9 @@ pub fn efforts_for(models: &[ProfileModels], profile: &ProfileId, model: &str) -
     let Some(entry) = models.iter().find(|p| &p.profile == profile) else {
         return Vec::new();
     };
+    if model_fixes_effort(entry.agent, model) {
+        return Vec::new();
+    }
     let listed = entry
         .models
         .as_deref()
@@ -238,6 +263,10 @@ impl ModelCatalog {
         else {
             return Ok(());
         };
+        // A saved bot or tier can still carry an effort the launcher ignores.
+        if model_fixes_effort(entry.asked.agent, &listed.id) {
+            return Ok(());
+        }
         if listed.efforts.iter().any(|e| e == effort) {
             return Ok(());
         }
@@ -537,6 +566,23 @@ mod tests {
         assert_eq!(of("codex", "gpt-6-sol"), ["low", "medium", "high", "xhigh"]);
         assert_eq!(of("claude", "unlisted").len(), 5);
         assert!(of("claude-work", "x").len() == 5);
+    }
+
+    #[test]
+    fn a_saved_effort_cannot_block_an_antigravity_model_with_its_own_effort() {
+        let mut catalog = ModelCatalog::default();
+        catalog.configure(
+            vec![asked("agy", Agent::Antigravity, None, "own")],
+            id("agy"),
+        );
+        let model = "gemini-4-neon-high";
+        let generation = generation(&catalog, "agy");
+        assert!(efforts_for(&catalog.view(), &id("agy"), model).is_empty());
+        catalog.learn(generation, vec![effortful(model, &[])]);
+        assert_eq!(
+            catalog.check_effort(&id("agy"), Some(model), Some("xhigh")),
+            Ok(())
+        );
     }
 
     #[test]
