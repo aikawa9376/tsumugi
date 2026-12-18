@@ -2,7 +2,7 @@
 .sidebar-fixed-find { flex: none; }
 .sidebar-sections { display: grid; grid-template-rows: minmax(80px, 4fr) minmax(80px, 1fr); flex: 1; min-height: 0; transition: grid-template-rows 180ms ease; }
 .sidebar-sections.agents-focused { grid-template-rows: minmax(80px, 1fr) minmax(80px, 4fr); }
-.sidebar-section { display: flex; flex-direction: column; min-height: 0; overflow: hidden; padding-inline: 4px; }
+.sidebar-section { display: flex; flex-direction: column; min-height: 0; overflow: hidden; padding-inline: 4px; position: relative; }
 .sidebar-section-header { flex: none; display: flex; align-items: center; height: 34px; }
 .sidebar-section-title { display: flex; align-items: center; justify-content: space-between; width: 100%; height: 100%; padding: 0 12px; border: 0; background: transparent; color: var(--text-3); font: inherit; font-size: var(--ui-font-tiny); font-weight: 600; letter-spacing: .08em; text-transform: uppercase; cursor: pointer; }
 .sidebar-section.active .sidebar-section-title { color: var(--text); box-shadow: inset 2px 0 var(--run); }
@@ -40,3 +40,7 @@
 .agent-directory { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .agent-origin { margin: 3px 0 0 19px; font-size: var(--ui-font-tiny); color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .agent-family { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; margin: 5px 0 0 19px; font-size: var(--ui-font-tiny); color: var(--text-3); }
+/* The tree's issue selection sits beside its title, so showing it moves no row. */
+.sidebar-tree-body > .issue-selection-bar { position: absolute; top: 0; right: 8px; height: 34px; max-width: calc(100% - 64px); flex-wrap: nowrap; overflow: hidden; padding: 0; z-index: 1; }
+.sidebar-tree-body > .issue-selection-bar > span { white-space: nowrap; }
+.sidebar-section:has(.sidebar-tree-body > .issue-selection-bar) .sidebar-section-key { display: none; }
