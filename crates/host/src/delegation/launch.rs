@@ -240,7 +240,7 @@ pub fn naming_at_prompt(name: &str) -> String {
 
 /// What the agent is told as each prompt arrives while nothing is on its
 /// timeline.
-pub const TIMELINE_AT_PROMPT: &str = "Your timeline is empty: if this prompt asks for work of several steps, record its plan with `timeline_tasks` before you start.";
+pub const TIMELINE_AT_PROMPT: &str = "Your timeline is empty: if you have several steps of your own, record only those steps with `timeline_tasks` before you start.";
 
 const SCRATCH: &str = "\
 You run in Tsumugi's scratch folder, which every scratch session shares, for talk that belongs to no project; keep what you write here small. \
@@ -261,7 +261,7 @@ To learn how it ends, open it with `supervised: true`: it reports with `report_d
 Close a session you opened with `close_session` and its `target` once you have what you need of it. \
 When your first prompt says you are a worker supervised by another session, or that a session queued the task you lead, call `report_done` once when your work is done or you cannot go on. \
 \n\n\
-Before work of several steps, record its plan with `timeline_tasks` and keep it current, in place of a todo list. \
+The rollup tracks sessions you open and tasks you queue. Never duplicate delegated steps on your timeline. Before work of several steps of your own, record a brief plan with `timeline_tasks` and keep it current, in place of a todo list. \
 When the user wants one issue or a few done now, rather than queued, you may lead them yourself instead of queueing them: open supervised workers in worktrees whose first prompts split the files between them, and merge their branches with the user's agreement. \
 Where the user set a gate command for the repository, do not run the full check yourself: commit, then call `request_gate`. \
 Each Tsumugi tool's description says when to use it and what it refuses; read it before calling the tool. \

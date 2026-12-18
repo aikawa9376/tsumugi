@@ -213,40 +213,46 @@ async fn usage_stops(context: &Context, id: SessionId) -> Result<bool> {
 /// any other session.
 async fn timeline_to_bring_up(context: &Context, caller: &Session) -> Result<Option<Why>> {
     let (id, code) = (caller.id, caller.code.clone());
-    let entries = context
+    let began = context.holds.turn_began_at(id);
+    context
         .call(move |store| {
             if !store.answers_with_timeline(id)? {
                 return Ok(None);
             }
-            store.timeline_of(&code).map(Some)
+            let entries = store.timeline_of(&code)?;
+            let timeline = Timeline::replay(&entries);
+            if timeline.tasks().is_empty() {
+                return Ok((!has_rollup(store, id)?).then_some(Why::Empty));
+            }
+            Ok(began
+                .filter(|&at| left_in_progress(&timeline, &entries, at))
+                .map(|_| Why::Stale))
         })
-        .await?;
-    let Some(entries) = entries else {
-        return Ok(None);
-    };
-    if bare(&entries) {
-        return Ok(Some(Why::Empty));
-    }
-    Ok(context
-        .holds
-        .turn_began_at(id)
-        .filter(|&began| left_in_progress(&entries, began))
-        .map(|_| Why::Stale))
+        .await
 }
 
-/// Whether `entries` leave no task: a journal can be long and still leave
-/// none, once a followed plan that went empty was removed.
-pub(super) fn bare(entries: &[Entry]) -> bool {
-    Timeline::replay(entries).tasks().is_empty()
+pub(super) fn needs_plan(
+    store: &crate::delegation::store::Store,
+    id: SessionId,
+    entries: &[Entry],
+) -> Result<bool> {
+    Ok(Timeline::replay(entries).tasks().is_empty() && !has_rollup(store, id)?)
+}
+
+fn has_rollup(store: &crate::delegation::store::Store, id: SessionId) -> Result<bool> {
+    Ok(crate::rollup::has_work(
+        id,
+        &store.session_records()?,
+        &store.local_issue_records()?,
+    ))
 }
 
 /// Whether a task is in progress after `entries` though none of them was
 /// made since `began`.
-fn left_in_progress(entries: &[Entry], began: u64) -> bool {
+fn left_in_progress(timeline: &Timeline, entries: &[Entry], began: u64) -> bool {
     if entries.iter().any(|entry| entry.at_ms >= began) {
         return false;
     }
-    let timeline = Timeline::replay(entries);
     timeline.tasks().iter().any(|task| {
         timeline.status_of(&task.id) == Some(Status::InProgress)
             && timeline.children(Some(&task.id)).next().is_none()
@@ -254,7 +260,7 @@ fn left_in_progress(entries: &[Entry], began: u64) -> bool {
 }
 
 const EMPTY: &str = "Before you stop: your timeline is empty. \
-    If your work took several steps, record its plan with `timeline_tasks` and mark each task as it stands. \
+    If your own work took several steps, record only those steps with `timeline_tasks` and mark each task as it stands. \
     If it was a single quick step, end your turn again: this is said once.";
 
 const STALE: &str = "Before you stop: a task on your timeline is still in progress, and this turn recorded nothing on it. \
@@ -682,6 +688,25 @@ mod tests {
         let held = hold_of(&context, &caller, FIRST).await.unwrap();
 
         assert!(held.contains("timeline is empty"), "{held}");
+        assert_eq!(hold_of(&context, &caller, FIRST).await, None);
+    }
+
+    #[tokio::test]
+    async fn a_parent_with_a_worker_gets_no_empty_timeline_reminder_at_prompt_or_stop() {
+        let (dir, context, caller) = issue_session();
+        register_under(
+            &mut context.store.lock().unwrap(),
+            Some(caller.id),
+            Agent::Claude,
+            "child",
+            dir.path(),
+        );
+        assert!(
+            super::super::commands::timeline_at_prompt(&context, &caller)
+                .await
+                .unwrap()
+                .is_none()
+        );
         assert_eq!(hold_of(&context, &caller, FIRST).await, None);
     }
 

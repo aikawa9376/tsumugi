@@ -2492,6 +2492,12 @@ async fn an_agent_saves_and_queues_a_new_task_in_the_projects_own_folder() {
     .unwrap();
     assert_eq!(queued["issue"]["state"], "queued");
     assert_eq!(queued["issue"]["waiting_on"], json!([1]));
+    assert!(
+        timeline_at_prompt(&context, &caller)
+            .await
+            .unwrap()
+            .is_none()
+    );
     let mut store = context.store.lock().unwrap();
     let task = store
         .local_issue_named(queued["issue"]["id"].as_str().unwrap())

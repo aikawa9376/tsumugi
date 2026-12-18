@@ -1229,8 +1229,10 @@ pub(super) async fn timeline_at_prompt(
     caller: &Session,
 ) -> Result<Option<String>> {
     let code = caller.code.clone();
-    let entries = context.call(move |store| store.timeline_of(&code)).await?;
-    let empty = super::stopping::bare(&entries);
+    let id = caller.id;
+    let empty = context
+        .call(move |store| super::stopping::needs_plan(store, id, &store.timeline_of(&code)?))
+        .await?;
     Ok(empty.then(|| crate::delegation::launch::TIMELINE_AT_PROMPT.to_owned()))
 }
 
