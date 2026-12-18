@@ -3,9 +3,12 @@ package io.github.aikawa9376.tsumugi.android
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.text.TextRange
+import io.github.aikawa9376.tsumugi.core.MachineAgentOptions
 import io.github.aikawa9376.tsumugi.core.ReviewSide
 import io.github.aikawa9376.tsumugi.core.ReviewTarget
 import io.github.aikawa9376.tsumugi.core.SkillHitView
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -195,6 +198,57 @@ class TextFieldSyncTest {
         val started = signIn.starting()
         assertEquals(1L, started.externalRevision)
         assertEquals("", started.clientSecret)
+    }
+
+    @Test
+    fun rapid_edits_report_only_the_last_committed_value() = runBlocking {
+        val edits = mutableListOf<String>()
+        flowOf("は", "ば", "ぱ").afterTyping { edits += it }
+        assertEquals(listOf("ぱ"), edits)
+        flowOf("か", null).afterTyping { edits += it }
+        assertEquals(listOf("ぱ"), edits)
+    }
+
+    @Test
+    fun leaving_or_backgrounding_flushes_once_even_before_the_collector_runs() {
+        val edits = mutableListOf<String>()
+        val group = TextFieldGroup()
+        val field = SyncedTextField(TextFieldState(), TextFieldSync(""))
+        val leave = group.register(field) { edits += it }
+        field.state.edit { append("先") }
+        group.flush()
+        field.state.edit { append("へ") }
+        leave()
+        field.state.edit { append("別") }
+        group.flush()
+        assertEquals(listOf("先", "先へ"), edits)
+    }
+
+    @Test
+    fun active_composition_defers_replacement_without_consuming_the_revision() {
+        val state = TextFieldState("かな")
+        val sync = TextFieldSync("かな")
+        assertFalse(sync.syncExternal(state, "next", 1, composing = true))
+        assertEquals("かな", state.text.toString())
+        assertTrue(sync.syncExternal(state, "next", 1))
+    }
+
+    @Test
+    fun saving_two_pending_settings_keeps_both_changes_and_the_latest_toggle() {
+        var options: MachineAgentOptions = MachineAgentOptions.OpenCode("", "", "", false)
+        val update = optionEditor<MachineAgentOptions.OpenCode> { change -> options = change(options) }
+        val fields = TextFieldGroup()
+        val agent = SyncedTextField(TextFieldState(), TextFieldSync(""))
+        val rules = SyncedTextField(TextFieldState(), TextFieldSync(""))
+        fields.register(agent) { value -> update { it.copy(agent = value) } }
+        fields.register(rules) { value -> update { it.copy(permissionRules = value) } }
+        agent.state.edit { append("plan") }
+        rules.state.edit { append("ask") }
+        update { it.copy(auto = true) }
+        assertTrue(fields.pending)
+        fields.flush()
+        assertFalse(fields.pending)
+        assertEquals(MachineAgentOptions.OpenCode("", "plan", "ask", true), options)
     }
 
     private fun countSnapshotWrites(block: () -> Unit): Int {

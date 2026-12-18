@@ -45,6 +45,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -625,17 +626,23 @@ private fun ComposeSheet(
         text = shown.body,
         onUserEdit = { actions.edit(slot, null, it) },
     )
-    val currentTitle = titleField.text
-    val left = titleLeft(currentTitle, group.kind, most)
+    val left = remember(titleField, group.kind, most) {
+        derivedStateOf { titleLeft(titleField.text, group.kind, most) }
+    }.value
     val unsure = shown.note is IssueNote.Unknown
     // Only an issue still open has its words changed; any other shows them.
     val wordsChange = slot.issue?.editable() ?: true
     val locked = shown.locked || draft == null || !wordsChange
-    val canSave = connected && wordsChange && draft != null &&
-        shown.copy(title = currentTitle, body = bodyField.text).savable(group.kind, most)
-    val saveNow = {
+    val savable by remember(titleField, shown, group.kind, most) {
+        derivedStateOf { shown.copy(title = titleField.text).savable(group.kind, most) }
+    }
+    val canSave = connected && wordsChange && draft != null && savable
+    fun flushFields() {
         titleField.flush { actions.edit(slot, it, null) }
         bodyField.flush { actions.edit(slot, null, it) }
+    }
+    val saveNow = {
+        flushFields()
         actions.save(slot)
     }
     ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
@@ -717,7 +724,7 @@ private fun ComposeSheet(
                 if (!wordsChange) {
                     // Nothing to save: the words are only shown.
                 } else if (unsure) {
-                    if (!editing) OutlinedButton(onClick = { actions.saveAsNew(slot) }) { Text("Save as new") }
+                    if (!editing) OutlinedButton(onClick = { flushFields(); actions.saveAsNew(slot) }) { Text("Save as new") }
                     FilledTonalButton(onClick = saveNow, enabled = canSave) { Text("Ask again") }
                 } else {
                     Button(onClick = saveNow, enabled = canSave) {

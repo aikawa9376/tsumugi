@@ -117,10 +117,12 @@ internal fun App(
                 )
             },
             LocalAnswerPermission provides model::answerPermission,
-            LocalSessionUsage provides SessionUsageSource(
-                screen.sessionAccount, screen.usageProfiles, screen.usage,
-                model::showSessionUsage, model::refreshUsageProfiles,
-            ),
+            LocalSessionUsage provides remember(model, screen.sessionAccount, screen.usageProfiles, screen.usage) {
+                SessionUsageSource(
+                    screen.sessionAccount, screen.usageProfiles, screen.usage,
+                    model::showSessionUsage, model::refreshUsageProfiles,
+                )
+            },
             LocalComposerPickerActions provides remember(model) {
                 ComposerPickerActions(model::recentPromptCommands, model::promptHistory, model::pickPrompt)
             },
@@ -133,35 +135,42 @@ internal fun App(
                 onOpen = model::openSession,
                 onOpenBot = model::openBotFor,
                 botEditorActions = model.botEditorActions,
-                feedbackActions = PullFeedbackActions(
-                    model::openPullFeedback, model::closePullFeedback, model::readPullFeedback,
-                    model::sendPullFeedback, model::askPullFeedbackBot,
-                ),
-                usageActions = UsageActions(model::showUsage, model::refreshUsageProfiles),
+                feedbackActions = remember(model) {
+                    PullFeedbackActions(
+                        model::openPullFeedback, model::closePullFeedback, model::readPullFeedback,
+                        model::sendPullFeedback, model::askPullFeedbackBot,
+                    )
+                },
+                usageActions = remember(model) { UsageActions(model::showUsage, model::refreshUsageProfiles) },
                 catchUpActions = model.catchUpActions,
                 readiness = model.readiness,
                 settingsActions = model.machineSettingsActions,
                 manageActions = model.manageActions,
-                issueActions = IssueActions(
-                    open = model::openIssueDraft,
-                    edit = model::editIssue,
-                    save = model::saveIssue,
-                    saveAsNew = model::saveIssueAsNew,
-                    discard = model::discardIssue,
-                    hide = model::hideIssue,
-                    move = model::moveIssue,
-                    setPredecessors = model::setPredecessors,
-                    pickImage = { slot, source ->
-                        screen.machine?.let { pickImage(ImageTarget.Issue(slot.key(it)), source) }
-                    },
-                    removeImage = model::removeIssueAttachment,
-                    replaceImage = { slot, old, new ->
-                        screen.machine?.let { model.replaceImage(ImageTarget.Issue(slot.key(it)), old, new) }
-                    },
-                    showTaskUsage = model::showTaskUsage,
-                    showIssuePulls = model::showIssuePulls,
-                    bulk = model::bulkIssues,
-                ),
+                issueActions = remember(model, screen.machine, pickImage) {
+                    val machine = screen.machine
+                    IssueActions(
+                        open = model::openIssueDraft,
+                        edit = { slot, title, body ->
+                            machine?.let { model.editIssue(it, slot, title, body) }
+                        },
+                        save = model::saveIssue,
+                        saveAsNew = model::saveIssueAsNew,
+                        discard = model::discardIssue,
+                        hide = model::hideIssue,
+                        move = model::moveIssue,
+                        setPredecessors = model::setPredecessors,
+                        pickImage = { slot, source ->
+                            machine?.let { pickImage(ImageTarget.Issue(slot.key(it)), source) }
+                        },
+                        removeImage = model::removeIssueAttachment,
+                        replaceImage = { slot, old, new ->
+                            machine?.let { model.replaceImage(ImageTarget.Issue(slot.key(it)), old, new) }
+                        },
+                        showTaskUsage = model::showTaskUsage,
+                        showIssuePulls = model::showIssuePulls,
+                        bulk = model::bulkIssues,
+                    )
+                },
                 onDraft = model::edit,
                 onPickImage = { session, source -> pickImage(ImageTarget.Prompt(session), source) },
                 onRemoveImage = model::removeAttachment,

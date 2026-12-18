@@ -20,6 +20,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -276,12 +277,12 @@ private fun CommentDraft(line: ReviewDraftLine, draft: String, content: ReviewDi
     )
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
         TextButton(onClick = { content.selectLine(null) }) { Text("閉じる") }
-        val current = field.text
+        val hasWords = remember(field) { derivedStateOf { field.state.text.isNotBlank() } }
         TextButton(
-            enabled = current.isNotBlank() && content.canChange,
+            enabled = hasWords.value && content.canChange,
             onClick = {
                 field.flush { content.actions.edit(line, it) }
-                content.change(ReviewAction.Add(line.path, line.side, line.number, line.quoted, current), line)
+                content.change(ReviewAction.Add(line.path, line.side, line.number, line.quoted, field.text), line)
             },
         ) { Text("保存") }
     }

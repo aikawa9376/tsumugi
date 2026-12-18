@@ -536,19 +536,23 @@ private fun WorkContent(
                 UpdateLine(screen, onDownloadUpdate, onInstallUpdate)
                 if (screen.openingBot) LinearProgressIndicator(Modifier.fillMaxWidth())
                 when (view) {
-                    WorkView.Settings -> SettingsScreen(
-                        screen = screen,
-                        machine = machine,
-                        route = settingsRoute,
-                        onNavigate = onSettingsRoute,
-                        settingsActions = settingsActions,
-                        manageActions = manageActions,
-                        notifications = notifications,
-                        onAgentLogin = onAgentLogin,
-                        onEditMachine = onEdit,
-                        onAddMachine = onAdd,
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
-                    )
+                    WorkView.Settings -> CompositionLocalProvider(
+                        LocalTextFields provides remember(machine.key, settingsRoute) { TextFieldGroup() },
+                    ) {
+                        SettingsScreen(
+                            screen = screen,
+                            machine = machine,
+                            route = settingsRoute,
+                            onNavigate = onSettingsRoute,
+                            settingsActions = settingsActions,
+                            manageActions = manageActions,
+                            notifications = notifications,
+                            onAgentLogin = onAgentLogin,
+                            onEditMachine = onEdit,
+                            onAddMachine = onAdd,
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                        )
+                    }
                     WorkView.Overview -> Box(Modifier.weight(1f).fillMaxWidth()) {
                         paneState.SaveableStateProvider("overview/${machine.key}") {
                             OverviewScreen(

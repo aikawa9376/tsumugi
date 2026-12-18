@@ -49,6 +49,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.produceState
@@ -546,9 +547,13 @@ private fun Composer(
                 if (draft.canAllowAnotherSend) {
                     TextButton(onClick = onAllowAnotherSend) { Text("Allow another send") }
                 }
-                val currentText = field.text
+                val typing by remember(field) { derivedStateOf { field.state.text.isNotEmpty() } }
+                val sendEnabled by remember(field, canSend) { derivedStateOf { canSend(field.text) } }
+                val offered by remember(field, suggestions, draft) {
+                    derivedStateOf { offeredSuggestions(suggestions, draft.copy(text = field.text)) }
+                }
                 ComposerImages(draft.attachments, draft.sending, compactHeight, onRemoveImage, onReplaceImage)
-                SuggestionChips(offeredSuggestions(suggestions, draft.copy(text = currentText))) { suggestion ->
+                SuggestionChips(offered) { suggestion ->
                     field.applyExternal(suggestion, onSuggestion)
                 }
                 // Send always sits beside the field at the right, grey while there is nothing
@@ -556,7 +561,6 @@ private fun Composer(
                 // left and dictation at the right; once typed, dictation folds into the plus
                 // menu and the plus floats over the field's top left corner, taking no room
                 // from the text.
-                val typing = currentText.isNotEmpty()
                 var justSent by remember { mutableStateOf(false) }
                 LaunchedEffect(note) {
                     if (note == Delivery.Sent) {
@@ -565,7 +569,7 @@ private fun Composer(
                         justSent = false
                     }
                 }
-                val voice = rememberVoiceInput(currentText, enabled = !draft.sending) { dictated ->
+                val voice = rememberVoiceInput({ field.text }, enabled = !draft.sending) { dictated ->
                     field.applyExternal(dictated, onDraft)
                 }
                 val menu: @Composable () -> Unit = {
@@ -576,8 +580,8 @@ private fun Composer(
                         canChoose = canChoose,
                         canReadCommands = pickerSource.generation != null,
                         voice = if (typing) voice else null,
-                        onCommands = { showCommands = true },
-                        onHistory = { showHistory = true },
+                        onCommands = { field.flush(onDraft); showCommands = true },
+                        onHistory = { field.flush(onDraft); showHistory = true },
                         onPickImage = onPickImage,
                     )
                 }
@@ -623,7 +627,7 @@ private fun Composer(
                                 field.flush(onDraft)
                                 onSend()
                             },
-                            enabled = canSend(currentText),
+                            enabled = sendEnabled,
                             sending = draft.sending,
                             justSent = justSent,
                             ready = typing,

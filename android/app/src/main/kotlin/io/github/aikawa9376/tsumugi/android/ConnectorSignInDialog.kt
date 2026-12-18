@@ -23,6 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -78,12 +79,21 @@ internal fun ConnectorSignInDialog(
     }
     // The secret and the port go with the dialog, however it ends.
     DisposableEffect(flow) { onDispose { flow.cancel() } }
+    val fields = remember(flow) { TextFieldGroup() }
     val ui by flow.state.collectAsStateWithLifecycle()
     val kept = connector.client
     val asksClient = ui.asksClient(kept)
     val guiding = ui.stage == SignInStage.Guide
     val waiting = ui.stage == SignInStage.Waiting
-    val cancel = { flow.cancel(); onClose() }
+    val pastedField = rememberSyncedTextFieldState(
+        group = fields,
+        key = flow to "pasted",
+        text = ui.pasted,
+        externalRevision = ui.externalRevision,
+        onUserEdit = { text -> flow.edit { it.copy(pasted = text) } },
+    )
+    val canPaste by remember(pastedField) { derivedStateOf { pastedField.state.text.isNotBlank() } }
+    val cancel = { fields.flush(); flow.cancel(); onClose() }
 
     AlertDialog(
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
@@ -118,12 +128,14 @@ internal fun ConnectorSignInDialog(
                     }
                     if (asksClient) {
                         val clientIdField = rememberSyncedTextFieldState(
+                            group = fields,
                             key = flow to "clientId",
                             text = ui.clientId,
                             externalRevision = ui.externalRevision,
                             onUserEdit = { text -> flow.edit { it.copy(clientId = text) } },
                         )
                         val clientSecretField = rememberSyncedTextFieldState(
+                            group = fields,
                             key = flow to "clientSecret",
                             text = ui.clientSecret,
                             externalRevision = ui.externalRevision,
@@ -169,12 +181,6 @@ internal fun ConnectorSignInDialog(
                             }) { Text("Open again") }
                         }
                     }
-                    val pastedField = rememberSyncedTextFieldState(
-                        key = flow to "pasted",
-                        text = ui.pasted,
-                        externalRevision = ui.externalRevision,
-                        onUserEdit = { text -> flow.edit { it.copy(pasted = text) } },
-                    )
                     OutlinedTextField(
                         state = pastedField.state,
                         modifier = Modifier.fillMaxWidth(),
@@ -194,10 +200,10 @@ internal fun ConnectorSignInDialog(
         dismissButton = { TextButton(onClick = cancel) { Text("Cancel") } },
         confirmButton = {
             when {
-                guiding -> TextButton(onClick = { flow.start() }) { Text("Sign in with browser") }
+                guiding -> TextButton(onClick = { fields.flush(); flow.start() }) { Text("Sign in with browser") }
                 waiting -> TextButton(
-                    enabled = ui.pasted.isNotBlank(),
-                    onClick = { flow.paste() },
+                    enabled = canPaste,
+                    onClick = { fields.flush(); flow.paste() },
                 ) { Text("Finish with this address") }
             }
         },
