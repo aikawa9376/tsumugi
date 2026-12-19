@@ -4,11 +4,18 @@ use std::time::Duration;
 
 use tsumugi_protocol::{DetailsChange, Sight};
 
-use super::Watched;
+use super::{Seen, Watched};
 use crate::settings::UsageSettings;
 use crate::system_usage::{Sampler, gpu_usage};
 
-pub(super) async fn watch(watched: Watched) {
+/// How often the machine is sampled while some window shows its usage.
+const SAMPLING: Duration = Duration::from_secs(2);
+
+/// How long to sleep while nothing is sampled: the windows waking it as one
+/// opens the details, this only catches a change of the host's own settings.
+const IDLE: Duration = Duration::from_secs(30);
+
+pub(super) async fn watch(mut watched: Watched) {
     let mut sampler = Sampler::default();
     loop {
         let settings = sampled(&watched.sights(), crate::settings::current().usage);
@@ -31,8 +38,21 @@ pub(super) async fn watch(watched: Watched) {
                 Err(_) => sampler = Sampler::default(),
             }
         }
-        tokio::time::sleep(Duration::from_secs(2)).await;
+        watched
+            .wait(gap(settings), |seen| {
+                sampled(&sights(seen), crate::settings::current().usage)
+            })
+            .await;
     }
+}
+
+fn sights(seen: &[Seen]) -> Vec<Sight> {
+    seen.iter().map(|s| s.sight.clone()).collect()
+}
+
+/// How long to wait before looking again when `settings` were sampled.
+fn gap(settings: UsageSettings) -> Duration {
+    if settings.any() { SAMPLING } else { IDLE }
 }
 
 /// What to sample for `sights`: every resource a window with the details
@@ -54,6 +74,12 @@ mod tests {
             memory: true,
             ..UsageSettings::NONE
         }
+    }
+
+    #[test]
+    fn the_machine_is_not_looked_at_every_beat_while_nothing_is_sampled() {
+        assert_eq!(gap(only_memory()), SAMPLING);
+        assert!(gap(UsageSettings::NONE) > SAMPLING);
     }
 
     #[test]
