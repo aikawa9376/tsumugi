@@ -225,7 +225,7 @@ pub(super) async fn watch(mut watched: Watched) {
     }
 }
 
-async fn reader_of(session: &Session) -> Option<Reader> {
+pub(super) async fn reader_of(session: &Session) -> Option<Reader> {
     if !has_transcript(session) {
         return None;
     }

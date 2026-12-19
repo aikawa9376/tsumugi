@@ -30,7 +30,22 @@ fn track_work(starts: &mut HashMap<String, u64>, sessions: &mut [Session], now: 
     }
 }
 
+fn turn_error(messages: &[tsumugi_model::conversation::Message]) -> Option<String> {
+    messages
+        .last()
+        .filter(|m| m.turn_error && !m.text.trim().is_empty())
+        .map(|m| tsumugi_model::conversation::runs::error_preview(&m.text))
+}
+
+fn needs_error(s: &Session) -> bool {
+    s.state == State::Failed
+        && s.status_message
+            .as_deref()
+            .is_none_or(|text| text.trim().is_empty())
+}
+
 pub(super) async fn watch(mut watched: Watched) {
+    let mut previews = HashMap::new();
     let mut starts = HashMap::new();
     let daemon = crate::daemon::daemon();
     // What git said of each directory a session runs in, and of each
@@ -50,6 +65,29 @@ pub(super) async fn watch(mut watched: Watched) {
         }
         match read_sessions(&daemon, &watched.inputs()).await {
             Ok((mut sessions, terminals)) => {
+                let mut current = HashMap::new();
+                for s in sessions.iter_mut().filter(|s| needs_error(s)) {
+                    let Some(mut reader) = super::conversation::reader_of(s).await else {
+                        continue;
+                    };
+                    let stamp = reader.stamp();
+                    let key = (s.id.clone(), s.session_id.clone(), stamp);
+                    let preview = match previews.remove(&key) {
+                        Some(previous) => previous,
+                        None => crate::environment::spawn_blocking(move || {
+                            reader.read();
+                            turn_error(&reader.messages())
+                        })
+                        .await
+                        .ok()
+                        .flatten(),
+                    };
+                    s.status_message = preview.clone();
+                    if stamp.is_some() || preview.is_some() {
+                        current.insert(key, preview);
+                    }
+                }
+                previews = current;
                 turns.look(&sessions).await;
                 let issue_dirs = match crate::local_issues::advance(&watched, &mut sessions).await {
                     Ok(dirs) => dirs,
@@ -382,7 +420,9 @@ pub async fn read_sessions(
                 if let Some(state) = state {
                     c.state = state;
                     // What the program said went with the report set aside.
-                    c.status_message = None;
+                    if c.state != State::Failed {
+                        c.status_message = None;
+                    }
                 }
                 c.state = crate::delegation::awaiting::standing(
                     std::mem::take(&mut c.state),
@@ -620,6 +660,39 @@ where
 mod tests {
     use tsumugi_model::Agent;
     use tsumugi_model::testing::{session, shell, tree};
+
+    #[test]
+    fn a_new_user_message_ends_the_previous_errors_relevance() {
+        use tsumugi_model::conversation::{Message, Role};
+        let mut messages = vec![Message {
+            role: Role::Assistant,
+            text: "HTTP 400\ndetails".into(),
+            turn_error: true,
+            thinking: false,
+            narration: false,
+            at_ms: None,
+            tool: None,
+        }];
+        assert_eq!(turn_error(&messages).as_deref(), Some("HTTP 400…"));
+        messages.push(Message {
+            role: Role::User,
+            turn_error: false,
+            ..messages[0].clone()
+        });
+        assert_eq!(turn_error(&messages), None);
+    }
+
+    #[test]
+    fn only_an_unexplained_failure_needs_a_turn_error() {
+        let mut s = session("a").state(State::Failed).build();
+        s.status_message = Some(" ".into());
+        assert!(needs_error(&s));
+        s.status_message = Some("limit".into());
+        assert!(!needs_error(&s));
+        s.status_message = None;
+        s.state = State::Working;
+        assert!(!needs_error(&s));
+    }
 
     use super::*;
 

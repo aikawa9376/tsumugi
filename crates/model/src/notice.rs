@@ -282,6 +282,17 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_notice_carries_the_turn_error_preview() {
+        let mut notices = started();
+        let mut s = session("a").cwd("/api").state(State::Failed).build();
+        s.status_message = Some(crate::conversation::runs::error_preview(
+            "HTTP 400\ndetails",
+        ));
+        notices.look(&tree().session(s).build(), 1);
+        assert_eq!(notices.list()[0].reason, "HTTP 400…");
+    }
+
+    #[test]
     fn a_reason_is_one_short_line() {
         let mut notices = started();
         let long = format!("line one\n  line two {}", "x".repeat(300));
