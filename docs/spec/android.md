@@ -1455,3 +1455,14 @@ Working session rows show elapsed time when known.
 - Ctrl+C is sent only after a confirmation, and an unconfirmed key is never sent again by the app
 - a screen that cannot be refreshed stays shown as out of date with the reason, and a view with no screen says why none can be read
 - a span without colours takes the console's own, and an inverse span swaps its colours
+
+### Claude MCP requests
+
+The phone and desktop can expand a recognized single-choice Claude MCP
+request and show the server, operation, choices and a decline button.
+Submission stops if the form changes. Answer other forms at the PC.
+
+Tests
+
+- only_single_choice_forms_expand
+- accept_requires_the_chosen_label
