@@ -1,5 +1,15 @@
 use super::*;
 
+#[test]
+fn a_turn_error_folds_escaped_text_and_copies_the_original() {
+    let mut m = said(Role::Assistant, "bad\n<tag>", false);
+    m.turn_error = true;
+    let html = drawn(&[m]);
+    assert!(html.contains("<summary>Turn error: bad…</summary>"));
+    assert!(html.contains("data-conversation-copy=\"bad\n&lt;tag&gt;\""));
+    assert!(!html.contains("<tag>"));
+}
+
 /// The conversation of a session whose turn ended.
 fn drawn(messages: &[Message]) -> String {
     conversation_fragment(messages, false)
@@ -11,6 +21,7 @@ fn said(role: Role, text: &str, thinking: bool) -> Message {
         text: text.into(),
         at_ms: None,
         thinking,
+        turn_error: false,
         narration: false,
         tool: None,
     }
