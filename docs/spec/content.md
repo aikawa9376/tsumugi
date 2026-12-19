@@ -615,6 +615,7 @@ by its key, its close button or a click outside it.
 - the variable interface face is served locally
 - bot folders have readable labels
 - desktop motion respects reduced motion
+- reopening an overlay cancels its exit without removing its replacement
 - both palettes use hairlines
 
 - a model is found by any part of its id, name or description, in any order of

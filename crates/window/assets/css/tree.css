@@ -3,6 +3,7 @@
 .list-row-name { flex: 1; overflow: hidden; text-overflow: ellipsis; }
 .list-row-meta { color: var(--text-3); font-size: var(--ui-font-small); }
 .agent-badge { flex: none; padding: 0 5px; border-radius: var(--radius-sm); background: var(--raised); color: var(--text-2); font-size: var(--ui-font-tiny); line-height: 18px; }
+.list-row:hover { background: var(--track); }
 .list-row.selected { background: var(--raised); }
 .list-row.shown { background: var(--run-tint-soft); }
 .list-row.unread .list-row-name { color: var(--text); font-weight: 700; }
@@ -28,9 +29,8 @@
 .state-glyph.synced { color: var(--coord); }
 .state-glyph.idle { color: var(--text-3); }
 .state-glyph.fail { color: var(--fail); }
-.state-glyph.run .icon svg { animation: spin 1.8s linear infinite; }
+.state-glyph.run .icon svg { animation: spin 1.2s linear infinite; }
 .state-glyph.behind .icon svg { animation: behind-pulse 1.4s ease-in-out infinite; }
-@keyframes spin { to { transform: rotate(360deg); } }
 @keyframes behind-pulse { 50% { opacity: 0.25; } }
 @media (prefers-reduced-motion: reduce) { .state-glyph.run .icon svg, .state-glyph.behind .icon svg { animation: none; } }
 .reads-only-mark { flex: none; color: var(--text-3); display: inline-flex; }
@@ -64,7 +64,7 @@
 .list-row.project.with-summary { min-height: 36px; }
 .list-row.with-summary .list-row-name { min-width: 4em; }
 .tree-summary { display: inline-flex; flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 3px; max-width: 65%; min-width: 0; }
-.tree-count { display: inline-flex; flex: none; align-items: center; gap: 3px; font: 500 var(--ui-font-caption)/18px var(--sans); }
+.tree-count { display: inline-flex; flex: none; align-items: center; gap: 3px; font: 500 var(--ui-font-caption)/18px var(--sans); font-variant-numeric: tabular-nums; }
 .tree-total { color: var(--text-2); background: var(--raised); }
 /* The environments the tree is not at stand back, so the one at hand reads first. */
 .list-row.elsewhere { opacity: 0.55; }

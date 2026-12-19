@@ -92,6 +92,7 @@ window.tsumugiPatch=function(thread,html){
     var raw=source(n),was=old[i];
     if(was&&was.tsumugiSource===raw)return;
     n.tsumugiSource=raw;
+    if(!was&&old.length&&n.nodeType===1)n.classList.add("new");
     if(was)thread.replaceChild(n,was);else thread.appendChild(n);
   });
   for(var i=next.length;i<old.length;i++)thread.removeChild(old[i]);

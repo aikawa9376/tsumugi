@@ -273,6 +273,9 @@ const KEYS_STARTER: &str =
 #[component]
 fn SettingsWindow(agents: AgentsWork, hosts: Signal<Hosts>) -> Element {
     crate::bundled_font::use_bundled_font();
+    use_effect(|| {
+        document::eval(include_str!("../assets/js/motion.js"));
+    });
     use_hook(|| {
         let me = window();
         OPEN.with(|o| *o.borrow_mut() = Rc::downgrade(&me));

@@ -233,7 +233,10 @@ fn discussion_document(
     let (class, style, script) = if conversation.is_some() {
         (
             "conversation-thread",
-            include_str!("../../assets/css/conversation.css"),
+            concat!(
+                include_str!("../../assets/css/conversation.css"),
+                include_str!("../../assets/css/motion.css")
+            ),
             include_str!("../../assets/js/conversation-page.js"),
         )
     } else {

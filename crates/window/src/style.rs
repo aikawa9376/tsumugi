@@ -20,6 +20,7 @@ pub fn use_cell_height() -> f64 {
 /// cascade needs.
 pub const CSS: &str = concat!(
     include_str!("../assets/css/tokens.css"),
+    include_str!("../assets/css/motion.css"),
     include_str!("../assets/css/base.css"),
     include_str!("../assets/css/chrome.css"),
     include_str!("../assets/css/desktop.css"),
@@ -53,6 +54,7 @@ pub const CSS: &str = concat!(
 /// is drawn as the panel is.
 pub const SETTINGS_CSS: &str = concat!(
     include_str!("../assets/css/tokens.css"),
+    include_str!("../assets/css/motion.css"),
     include_str!("../assets/css/controls-base.css"),
     include_str!("../assets/css/settings.css"),
     "@scope (.dl-preview) {\n",
@@ -64,3 +66,11 @@ pub const SETTINGS_CSS: &str = concat!(
     include_str!("../assets/css/controls.css"),
     "}\n",
 );
+
+#[test]
+fn desktop_motion_respects_reduced_motion() {
+    assert!(CSS.contains(".desktop-header {\n  height: 36px"));
+    assert!(CSS.contains("--dur-panel: 0ms"));
+    assert!(CSS.contains(".content-windows:not(:has(.win ~ .win)) .win-bar"));
+    assert_eq!(CSS.matches("@keyframes spin ").count(), 1);
+}
