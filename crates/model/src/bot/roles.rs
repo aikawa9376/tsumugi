@@ -19,6 +19,7 @@ pub struct Role {
 /// The templates, one file each. A new role is a new line here and a new file.
 const TEMPLATES: &[(&str, &str)] = &[
     ("lead", include_str!("../../templates/bots/lead.md")),
+    ("builder", include_str!("../../templates/bots/builder.md")),
     ("reviewer", include_str!("../../templates/bots/reviewer.md")),
     (
         "researcher",
@@ -116,6 +117,24 @@ mod tests {
                 role.id
             );
         }
+    }
+
+    #[test]
+    fn the_roles_are_offered_in_the_order_of_the_work_the_builder_after_the_lead() {
+        let ids: Vec<&str> = roles().iter().map(|r| r.id).collect();
+        assert_eq!(
+            ids,
+            [
+                "lead",
+                "builder",
+                "reviewer",
+                "researcher",
+                "writer",
+                "ops",
+                "triage"
+            ]
+        );
+        assert_eq!(role("builder").map(|r| r.name), Some("Builder"));
     }
 
     #[test]

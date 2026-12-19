@@ -32,7 +32,8 @@ stay.
 
 A bot may have a role, chosen in the sheet's Role menu when it is made or
 changed. Each role is a template of Markdown that ships with Tsumugi: the
-lead, reviewer, researcher, writer, ops and triage roles. A new bot made
+lead, builder, reviewer, researcher, writer, ops and triage roles, offered
+in that order. A new bot made
 with a role gets its description, when none was typed, and the starting
 `SOUL.md` — purpose, persona and tone, boundaries — from the role's
 template, which the user then edits as any soul. Choosing a role in the
@@ -636,6 +637,7 @@ claiming a review or lost confirmation, check its Home Chat and the
 - a new bot's home holds a soul and a memory and keeps them when made again
 - a new bot's soul has headings to fill and its purpose
 - every role's template has a name a description and the three soul sections
+- the roles are offered in the order of the work, the builder after the lead
 - a role is found by its name in any case and an unknown role is refused
 - a new bot with a role starts from its template's soul and description
 - a typed description is kept above the template's purpose
