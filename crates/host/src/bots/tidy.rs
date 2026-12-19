@@ -354,7 +354,7 @@ pub(crate) fn nightly(bot_id: &str) -> tsumugi_model::Cadence {
 
 /// How long after its time a nightly tidy may still start, so that it is
 /// still a night's work when the host was asleep at the time.
-const NIGHT_GRACE_MINUTES: u32 = 4 * 60;
+const NIGHT_GRACE_MINUTES: u32 = 12 * 60;
 
 /// Give `bot` its nightly tidy, enabled, the first time it is seen: a bot
 /// whose home notes that it was scheduled once is left as the user has it,
@@ -366,11 +366,34 @@ pub(crate) fn schedule_nightly(
     now_ms: u64,
 ) -> crate::delegation::Result<bool> {
     let marker = folder(bot).join("scheduled");
+    // Old hosts wrote an empty marker. Stamp it once so an explicit
+    // change back to four hours survives the next restart.
+    if std::fs::read(&marker).is_ok_and(|bytes| bytes.is_empty()) {
+        for schedule in store.tidy_schedules(&bot.id)? {
+            if schedule.grace_minutes == 240
+                && schedule.cadence == nightly(&bot.id)
+                && schedule.prompt.starts_with("Tidy the memory of ")
+            {
+                store.edit_schedule(
+                    &schedule.id,
+                    tsumugi_model::ScheduleEdit {
+                        grace_minutes: Some(NIGHT_GRACE_MINUTES),
+                        ..Default::default()
+                    },
+                    now_ms,
+                )?;
+            }
+        }
+        if let Err(error) = std::fs::write(&marker, "12h") {
+            tracing::warn!(%error, "cannot mark the nightly tidy upgrade");
+        }
+        return Ok(false);
+    }
     if marker.exists() || !store.tidy_schedules(&bot.id)?.is_empty() {
         return Ok(false);
     }
     make_schedule(store, bot, now_ms)?;
-    let marked = std::fs::create_dir_all(folder(bot)).and_then(|()| std::fs::write(&marker, ""));
+    let marked = std::fs::create_dir_all(folder(bot)).and_then(|()| std::fs::write(&marker, "12h"));
     if let Err(error) = marked {
         tracing::warn!(%error, bot = %bot.name, "cannot note that the bot's tidy was scheduled");
     }
@@ -453,6 +476,17 @@ pub(crate) async fn start(
     id: String,
     opener: Option<SessionId>,
 ) -> crate::delegation::Result<super::ChatSession> {
+    try_start(watched, id, opener)
+        .await?
+        .map_err(|why| Error::new(Code::Refused, why))
+}
+
+/// A busy bot can be retried. Other errors end the scheduled run.
+pub(crate) async fn try_start(
+    watched: &Watched,
+    id: String,
+    opener: Option<SessionId>,
+) -> crate::delegation::Result<Result<super::ChatSession, &'static str>> {
     static STARTING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _starting = STARTING.lock().await;
     let bot = super::known(id).await?;
@@ -469,7 +503,7 @@ pub(crate) async fn start(
     .await?;
     let shown = watched.host().work().tree().sessions().to_vec();
     if let Some(why) = why_not(&bot, chat, &shown) {
-        return Err(Error::new(Code::Refused, why));
+        return Ok(Err(why));
     }
     let conversations = conversations_of(&bot, last(&bot).map_or(0, |l| l.ended_ms)).await;
     let settings = crate::settings::current();
@@ -534,12 +568,12 @@ pub(crate) async fn start(
     }
     follow(&bot.id);
     watched.relist();
-    Ok(super::ChatSession {
+    Ok(Ok(super::ChatSession {
         id: started.recorded.id,
         code: started.recorded.code,
         name: started.name,
         terminal: Some(started.terminal),
-    })
+    }))
 }
 
 /// Whether the session of `running` is still there among `shown`.
@@ -945,6 +979,31 @@ mod tests {
     }
 
     #[test]
+    fn an_existing_nightly_tidy_catches_up_after_ten_hours_asleep_and_keeps_later_edits() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store =
+            crate::delegation::store::Store::open(&dir.path().join("state.sqlite3")).unwrap();
+        let bot = bot(dir.path());
+        schedule_nightly(&mut store, &bot, 1).unwrap();
+        let id = store.tidy_schedules(&bot.id).unwrap().remove(0).id;
+        let old = tsumugi_model::ScheduleEdit {
+            grace_minutes: Some(240),
+            ..Default::default()
+        };
+        store.edit_schedule(&id, old.clone(), 2).unwrap();
+        std::fs::write(folder(&bot).join("scheduled"), "").unwrap();
+        schedule_nightly(&mut store, &bot, 3).unwrap();
+        let run = store
+            .settle_tidy(&id, Some(10), 10 + 36_000_000, &|_| Some(true))
+            .unwrap()
+            .unwrap();
+        assert_eq!(run.outcome, tsumugi_model::RunOutcome::Delivered);
+        store.edit_schedule(&id, old, 4).unwrap();
+        schedule_nightly(&mut store, &bot, 5).unwrap();
+        assert_eq!(store.tidy_schedules(&bot.id).unwrap()[0].grace_minutes, 240);
+    }
+
+    #[test]
     fn a_bot_gets_its_nightly_tidy_once_and_a_schedule_the_user_removed_stays_removed() {
         let dir = tempfile::tempdir().unwrap();
         let mut store =
@@ -958,6 +1017,7 @@ mod tests {
         assert_eq!(made.len(), 1);
         assert!(made[0].enabled, "a tidy is on by default");
         assert_eq!(made[0].dir, home);
+        assert_eq!(made[0].grace_minutes, 720);
         store.delete_schedule(&made[0].id).unwrap();
         assert!(
             !schedule_nightly(&mut store, &bot, 3_000).unwrap(),
