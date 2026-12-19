@@ -710,3 +710,18 @@ fn revealing_a_task_neovim_opens_its_heading_without_opening_terminals() {
             .contains(&wrap(Item::Terminal(here(), 8)))
     );
 }
+
+#[test]
+fn the_project_cursor_shows_resources_without_a_worktree() {
+    let run = repository_in(vec![
+        tsumugi_model::testing::project("p", "Shop")
+            .repo("/r")
+            .folder("/projects/p")
+            .build(),
+    ])
+    .send(Msg::TreeSelect(Some(Item::Project(here(), "p".into()))));
+    assert_eq!(
+        run.state().details.shown.project_name.as_deref(),
+        Some("Shop")
+    );
+}

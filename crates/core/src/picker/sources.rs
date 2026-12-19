@@ -362,8 +362,7 @@ pub fn resources(hosts: &Hosts, focus: Option<&Place>, query: &str, cap: usize) 
         };
         let project = focus
             .filter(|p| p.environment == *environment)
-            .and_then(|p| work.tree.tree().workspace_of(&p.worktree))
-            .map(|ws| ws.root.clone());
+            .map(|p| crate::resources::owner(work, &p.worktree));
         for resource in &work.tree.resources {
             let offer = ResourceOffer {
                 environment: environment.clone(),

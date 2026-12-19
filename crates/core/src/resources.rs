@@ -68,7 +68,7 @@ pub(crate) fn remove(state: &mut ViewState) -> Vec<Effect> {
 /// Keep what the panel's cursor is on, an address or a file or an image
 /// file, in the project, unless it keeps it already.
 pub(crate) fn keep(state: &mut ViewState) -> Vec<Effect> {
-    let Some(worktree) = state.details.shown.worktree.clone() else {
+    let Some(worktree) = state.details.shown.resource_dir() else {
         return Vec::new();
     };
     let (target, label) = match chosen(state) {
@@ -105,11 +105,10 @@ fn kept_in(state: &ViewState) -> impl Iterator<Item = &tsumugi_model::Resource> 
     let shown = &state.details.shown;
     let work = state.hosts.work(&shown.environment);
     let project = shown
-        .worktree
+        .resource_dir()
         .as_deref()
         .zip(work)
-        .and_then(|(worktree, work)| work.tree.tree().workspace_of(worktree))
-        .map(|workspace| workspace.root.clone());
+        .map(|(path, work)| owner(work, path));
     work.into_iter()
         .flat_map(|work| work.tree.resources.iter())
         .filter(move |resource| Some(&resource.project) == project.as_ref())
@@ -121,7 +120,7 @@ fn open(
     memo: bool,
 ) -> Vec<Effect> {
     let shown = &state.details.shown;
-    let Some(worktree) = shown.worktree.clone() else {
+    let Some(worktree) = shown.resource_dir() else {
         return vec![Effect::Notice(
             "Show a worktree to keep a resource in its project".into(),
         )];
@@ -133,6 +132,18 @@ fn open(
         memo,
     });
     Vec::new()
+}
+
+pub(crate) fn owner(
+    work: &tsumugi_protocol::WorkSnapshot,
+    path: &std::path::Path,
+) -> std::path::PathBuf {
+    let root = work
+        .tree
+        .tree()
+        .workspace_of(path)
+        .map_or(path, |ws| ws.root.as_path());
+    tsumugi_model::project::resource_root(&work.tree.projects, root).to_owned()
 }
 
 #[cfg(test)]

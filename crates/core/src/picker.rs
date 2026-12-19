@@ -264,7 +264,12 @@ pub fn go_rows(picker: &GoPicker, home: &Path, hosts: &Hosts, tree: &TreeView) -
                 rows.extend(sources::worktrees(hosts, picker.place.as_ref(), query, cap))
             }
             PickerSource::Resources => {
-                rows.extend(sources::resources(hosts, picker.place.as_ref(), query, cap));
+                rows.extend(sources::resources(
+                    hosts,
+                    picker.resource_focus.as_ref().or(picker.place.as_ref()),
+                    query,
+                    cap,
+                ));
             }
             PickerSource::Files => {
                 rows.extend(sources::files(hosts, &picker.files, query, cap));
@@ -348,6 +353,14 @@ pub(crate) fn open(state: &mut ViewState, purpose: Purpose) -> Vec<Effect> {
     let files = searched_files(state);
     let place = followed(state, &files).or_else(|| state.content.place.clone());
     let mut picker = GoPicker {
+        resource_focus: {
+            let shown = &state.details.shown;
+            shown
+                .resource_context
+                .as_ref()
+                .or_else(|| shown.project_name.as_ref().and(shown.worktree.as_ref()))
+                .map(|path| Place::at(&shown.environment, path.clone()))
+        },
         running,
         purpose,
         within,

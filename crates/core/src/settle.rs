@@ -267,7 +267,35 @@ fn overlay_naming(state: &mut ViewState, _: &mut Vec<Effect>) {
 /// on a row no window shows, by that row: the worktree it is of, or nothing.
 fn details_shown(state: &mut ViewState, _: &mut Vec<Effect>) {
     let (showing, nothing_of) = details_showing(state);
+    let project = showing.place.as_ref().and_then(|place| {
+        tree::listed_projects(state.hosts.work(&place.environment))
+            .iter()
+            .find(|p| p.folder == place.worktree)
+    });
+    let name = project.map(|p| p.name.clone());
+    state.details.shown.resource_context = showing.place.as_ref().and_then(|place| {
+        let work = state.hosts.work(&place.environment)?;
+        let id = state.tree.named_project()?;
+        let root = &work.tree.tree().workspace_of(&place.worktree)?.root;
+        let mut matches = work
+            .tree
+            .projects
+            .iter()
+            .filter(|p| p.includes_workspace(root));
+        matches.next()?;
+        matches.next()?;
+        work.tree
+            .projects
+            .iter()
+            .find(|p| p.id == id && p.includes_workspace(root) && !p.folder.as_os_str().is_empty())
+            .map(|p| p.folder.clone())
+    });
+    let changed = name.is_some() != state.details.shown.project_name.is_some();
+    state.details.shown.project_name = name;
     details::follow(&mut state.details, &showing);
+    if changed {
+        details::show_tab(&mut state.details, 0);
+    }
     if let Some(environment) = nothing_of
         && state.details.shown.environment != environment
     {
@@ -301,6 +329,13 @@ fn details_showing(state: &ViewState) -> (content::Showing, Option<EnvironmentId
         return (shown, None);
     }
     let worktree = match own {
+        Item::Project(_, id)
+        | Item::ProjectPart(_, id, _)
+        | Item::Resource(_, id, _)
+        | Item::Bot(_, id, _) => tree::listed_projects(work)
+            .iter()
+            .find(|p| p.id == *id && !p.folder.as_os_str().is_empty())
+            .map(|p| &p.folder),
         Item::Workspace(_, path)
         | Item::Worktree(_, path)
         | Item::Across(_, path, _)

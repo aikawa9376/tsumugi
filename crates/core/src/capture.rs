@@ -54,7 +54,7 @@ impl Capture {
 /// details panel shows.
 pub(crate) fn start(state: &mut ViewState, delay: Duration) -> Vec<Effect> {
     let shown = &state.details.shown;
-    let Some(worktree) = shown.worktree.clone() else {
+    let Some(worktree) = shown.resource_dir() else {
         return vec![Effect::Notice(
             "Show a worktree to keep a capture in its project".into(),
         )];
