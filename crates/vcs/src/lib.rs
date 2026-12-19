@@ -2,6 +2,8 @@
 //! ghq keeps.
 
 use std::path::{Path, PathBuf};
+use std::process::Output;
+use std::time::Duration;
 
 use tokio::process::Command;
 
@@ -122,6 +124,70 @@ async fn run_output(program: &str, command: &mut Command) -> Result<String, Erro
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
+/// How long a git command that only reads is given: past it the answer is
+/// no longer worth the wait.
+pub(crate) const READ_LIMIT: Duration = Duration::from_secs(30);
+
+/// How long a git command that writes is given. A commit runs its hooks and a
+/// push waits on a remote, so it is far longer than a read's.
+pub(crate) const WRITE_LIMIT: Duration = Duration::from_secs(300);
+
+/// What `command` printed on both outputs and how it ended, or why it did
+/// not: a command still running after `limit` is killed and reaped, so none
+/// is left behind, and the error says it timed out. It is also killed when
+/// the caller's future is dropped, and never reads from the terminal.
+pub(crate) async fn run_bounded(
+    program: &str,
+    command: &mut Command,
+    limit: Duration,
+) -> Result<Output, Error> {
+    use std::process::Stdio;
+    use tokio::io::AsyncReadExt;
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|source| Error::Spawn {
+            program: program.into(),
+            source,
+        })?;
+    let mut stdout = child.stdout.take().expect("stdout is piped");
+    let mut stderr = child.stderr.take().expect("stderr is piped");
+    // Read beside the wait: a child blocked writing to a full pipe would
+    // never exit.
+    let finished = tokio::time::timeout(limit, async {
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let (read_out, read_err, status) = tokio::join!(
+            stdout.read_to_end(&mut out),
+            stderr.read_to_end(&mut err),
+            child.wait()
+        );
+        read_out?;
+        read_err?;
+        Ok::<_, std::io::Error>(Output {
+            status: status?,
+            stdout: out,
+            stderr: err,
+        })
+    })
+    .await;
+    match finished {
+        Ok(result) => result.map_err(|source| Error::Spawn {
+            program: program.into(),
+            source,
+        }),
+        Err(_) => {
+            let _ = child.kill().await;
+            Err(Error::Failed {
+                program: program.into(),
+                stderr: format!("timed out after {} seconds", limit.as_secs_f32()),
+            })
+        }
+    }
+}
+
 /// What [`run`] prints, up to `max_lines` lines and `max_bytes` bytes: the
 /// program is killed once either is read, so output past them is never read
 /// nor waited for. Whether it would have failed is then unknown, and not told.
@@ -206,8 +272,6 @@ const ERRORS_KEPT: u64 = 64 * 1024;
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
     use super::*;
 
     #[test]
@@ -229,6 +293,51 @@ mod tests {
         assert_eq!(Backend::of(dir.join("jj/wt")), Some(Backend::Git));
         assert_eq!(Backend::of(dir.join("plain")), Some(Backend::Git));
         assert_eq!(Repo::open(dir.join("colo")), Repo::Git(dir.join("colo")));
+    }
+
+    #[tokio::test]
+    #[cfg_attr(windows, ignore = "runs Unix programs")]
+    async fn a_command_that_outlives_its_limit_is_killed_and_reported_as_timed_out() {
+        let scratch = tempfile::tempdir().unwrap();
+        let pid_file = scratch.path().join("pid");
+        let mut command = Command::new("sh");
+        command
+            .arg("-c")
+            .arg(r#"echo $$ > "$1"; exec sleep 30"#)
+            .arg("sh")
+            .arg(&pid_file);
+        let started = std::time::Instant::now();
+        let got = run_bounded("sh", &mut command, Duration::from_millis(500)).await;
+        assert!(started.elapsed() < Duration::from_secs(10));
+        let error = got.unwrap_err();
+        assert!(matches!(error, Error::Failed { .. }), "{error}");
+        assert!(error.to_string().contains("timed out"), "{error}");
+        let pid = std::fs::read_to_string(&pid_file).unwrap();
+        assert!(
+            !Path::new("/proc").join(pid.trim()).exists(),
+            "process {} still exists",
+            pid.trim()
+        );
+    }
+
+    #[tokio::test]
+    #[cfg_attr(windows, ignore = "runs Unix programs")]
+    async fn a_command_within_its_limit_returns_both_outputs_and_a_failure_carries_them() {
+        let mut command = Command::new("sh");
+        command.args(["-c", "echo out; echo err >&2"]);
+        let out = run_bounded("sh", &mut command, Duration::from_secs(10))
+            .await
+            .unwrap();
+        assert!(out.status.success());
+        assert_eq!(out.stdout, b"out\n");
+        assert_eq!(out.stderr, b"err\n");
+        let mut command = Command::new("sh");
+        command.args(["-c", "echo out; echo err >&2; exit 3"]);
+        let out = run_bounded("sh", &mut command, Duration::from_secs(10))
+            .await
+            .unwrap();
+        assert_eq!(out.status.code(), Some(3));
+        assert_eq!(out.stderr, b"err\n");
     }
 
     #[tokio::test]

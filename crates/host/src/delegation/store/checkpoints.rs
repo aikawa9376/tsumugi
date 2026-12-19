@@ -90,6 +90,25 @@ impl Store {
         Ok(())
     }
 
+    /// Forget what is kept for worktrees that are no longer on disk, and
+    /// how many were. A path is only judged missing when it is absolute, its
+    /// parent folder is there and it is not: an unmounted drive or an
+    /// unreadable folder keeps what it holds.
+    pub fn prune_missing_checkpoints(&mut self) -> Result<usize> {
+        let transaction = self.connection.transaction()?;
+        let kept: Vec<String> = transaction
+            .prepare("SELECT worktree FROM checkpoints")?
+            .query_map([], |row| row.get(0))?
+            .collect::<std::result::Result<_, _>>()?;
+        let mut forgotten = 0;
+        for worktree in kept.iter().filter(|w| is_missing(Path::new(w))) {
+            forgotten +=
+                transaction.execute("DELETE FROM checkpoints WHERE worktree = ?1", [worktree])?;
+        }
+        transaction.commit()?;
+        Ok(forgotten)
+    }
+
     /// Every checkpoint that says something, the latest set last.
     pub fn checkpoints(&self) -> Result<Vec<Checkpoint>> {
         let mut query = self.connection.prepare(
@@ -111,6 +130,14 @@ impl Store {
         rows.collect::<std::result::Result<_, _>>()
             .map_err(Into::into)
     }
+}
+
+fn is_missing(worktree: &Path) -> bool {
+    worktree.is_absolute()
+        && worktree
+            .parent()
+            .is_some_and(|parent| matches!(parent.try_exists(), Ok(true)))
+        && matches!(worktree.try_exists(), Ok(false))
 }
 
 #[cfg(test)]
@@ -267,5 +294,35 @@ mod tests {
             .set_checkpoint(Path::new("/w"), Set::To("x".into()), Set::Keep, 1)
             .unwrap();
         assert_eq!(said(&store).len(), 1);
+    }
+
+    #[test]
+    fn what_is_kept_for_a_deleted_worktree_is_forgotten_and_a_worktree_on_disk_keeps_it() {
+        let (dir, mut store) = store();
+        let present = dir.path().join("present");
+        let gone = dir.path().join("gone");
+        std::fs::create_dir(&present).unwrap();
+        for worktree in [&present, &gone] {
+            store
+                .set_checkpoint(worktree, Set::To("x".into()), Set::Keep, 1)
+                .unwrap();
+        }
+        assert_eq!(store.prune_missing_checkpoints().unwrap(), 1);
+        let kept: Vec<_> = said(&store).into_iter().map(|c| c.0).collect();
+        assert_eq!(kept, [present.display().to_string()]);
+        assert_eq!(store.prune_missing_checkpoints().unwrap(), 0);
+    }
+
+    #[test]
+    fn nothing_is_forgotten_for_an_empty_or_relative_path_or_a_missing_parent_folder() {
+        let (dir, mut store) = store();
+        let orphaned = dir.path().join("unmounted").join("w");
+        for worktree in [Path::new(""), Path::new("relative/w"), orphaned.as_path()] {
+            store
+                .set_checkpoint(worktree, Set::To("x".into()), Set::Keep, 1)
+                .unwrap();
+        }
+        assert_eq!(store.prune_missing_checkpoints().unwrap(), 0);
+        assert_eq!(said(&store).len(), 3);
     }
 }

@@ -60,6 +60,8 @@ pub struct IssueEntry {
     /// none for an issue of a directory.
     pub folder: Option<String>,
     pub kept_worktrees: Vec<String>,
+    pub pulse: bool,
+    pub working_since_ms: Option<u64>,
 }
 
 /// One step of the dependency tree: an issue another follows or is followed
@@ -635,6 +637,7 @@ pub fn board(
 }
 
 fn entry(work: &WorkSnapshot, issue: &LocalIssue) -> IssueEntry {
+    let status = tone::issue_status(issue, Some(work));
     IssueEntry {
         number: issue.number,
         id: issue.id.clone(),
@@ -647,8 +650,10 @@ fn entry(work: &WorkSnapshot, issue: &LocalIssue) -> IssueEntry {
             .map(|(member, why)| format!("{} ({why})", member.alias))
             .collect(),
         standing: issue.standing().into(),
-        label: capitalized(issue.standing()),
-        tone: tone::local_issue(issue).into(),
+        label: capitalized(status.label),
+        tone: status.tone.into(),
+        pulse: status.pulse,
+        working_since_ms: status.since,
         priority: issue.priority.word().into(),
         waiting_on: issue
             .waiting_on(&work.tree.local_issues)
@@ -1645,6 +1650,36 @@ mod tests {
         );
 
         assert_eq!(board(&work).groups[0].issues[0].number, 0);
+    }
+
+    #[test]
+    fn running_issues_follow_the_session_until_the_issue_waits() {
+        let mut work = work(Vec::new(), &[]);
+        let mut task = issue("i", "/", None, LocalIssueState::Running, Priority::Normal);
+        task.session = Some("lead".into());
+        let mut lead: tsumugi_model::Session = session("lead").state(State::Working).into();
+        lead.working_since_ms = Some(123);
+        work.tree.listed.as_mut().unwrap().tree.workspaces[0].worktrees[0].sessions = vec![lead];
+        let live = entry(&work, &task);
+        assert!(live.pulse);
+        assert_eq!(live.working_since_ms, Some(123));
+        task.state = LocalIssueState::Waiting;
+        assert!(!entry(&work, &task).pulse);
+        task.state = LocalIssueState::Running;
+        work.tree.listed.as_mut().unwrap().tree.workspaces[0].worktrees[0].sessions[0].state =
+            State::Waiting(Wait::Input);
+        let waiting = entry(&work, &task);
+        assert_eq!(waiting.label, "Waiting");
+        assert!(!waiting.pulse);
+        assert_eq!(waiting.working_since_ms, None);
+        work.tree.listed.as_mut().unwrap().tree.workspaces[0].worktrees[0].sessions[0].state =
+            State::Done;
+        work.tree.replies = Some(["lead".to_owned()].into_iter().collect());
+        assert_eq!(entry(&work, &task).label, "Waiting");
+        work.tree.replies = Some(Default::default());
+        assert_eq!(entry(&work, &task).label, "Running");
+        task.state = LocalIssueState::Done;
+        assert_eq!(entry(&work, &task).label, "Done");
     }
 
     #[test]

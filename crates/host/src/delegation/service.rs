@@ -104,7 +104,11 @@ impl Service {
         tsumugi_sys::fs::private_dir(root).map_err(Error::storage)?;
         let claim = tsumugi_sys::fs::lockable(root).map_err(Error::storage)?;
         claim.try_lock().map_err(Error::storage)?;
-        let store = Store::open(&super::app::database(root))?;
+        let mut store = Store::open(&super::app::database(root))?;
+        // A failed sweep leaves what is kept, which is only clutter.
+        if let Err(error) = store.prune_missing_checkpoints() {
+            tracing::warn!(%error, "could not forget the checkpoints of deleted worktrees");
+        }
         let antigravity = antigravity::Hooks::open(root);
         antigravity.discard_ended(&store.session_records()?);
         let context = Context {

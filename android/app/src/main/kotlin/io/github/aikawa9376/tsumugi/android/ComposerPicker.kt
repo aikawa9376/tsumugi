@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
@@ -87,6 +88,18 @@ internal fun historyEntries(host: List<String>, detail: SessionDetail?, session:
         .filter { it.user && it.text.isNotBlank() }
         .map { it.text }
         .distinct()
+}
+
+/**
+ * One list key a message, kept when the list is filtered. The same message can be in the history
+ * more than once, so a repeat is told apart by how many came before it.
+ */
+internal fun historyKeys(messages: List<String>): List<String> {
+    val seen = HashMap<String, Int>()
+    return messages.map { message ->
+        val earlier = seen.merge(message, 1, Int::plus)!! - 1
+        "$earlier:$message"
+    }
 }
 
 internal fun matchingHistory(entries: List<String>, query: String): List<String> {
@@ -207,11 +220,12 @@ internal fun HistoryPicker(
             is PromptHistory.Failed -> PickerNote(result.message)
             is PromptHistory.Ready -> {
                 val matches = remember(result.entries, query) { matchingHistory(result.entries, query) }
+                val keys = remember(matches) { historyKeys(matches) }
                 when {
                     result.entries.isEmpty() -> PickerNote("No messages in history")
                     matches.isEmpty() -> PickerNote("No matching messages")
                     else -> LazyColumn(Modifier.weight(1f, fill = false)) {
-                        items(matches) { message ->
+                        itemsIndexed(matches, key = { index, _ -> keys[index] }) { _, message ->
                             val lines = message.lineSequence().count()
                             ListItem(
                                 supportingContent = if (lines > 1) ({ Text("$lines lines") }) else null,

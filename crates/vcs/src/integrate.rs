@@ -12,6 +12,7 @@ use tsumugi_model::{MainChanges, MergeStanding, Merged};
 
 use crate::branch;
 use crate::git::{changes, git};
+use crate::{READ_LIMIT, run_bounded};
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -30,14 +31,17 @@ fn branch_of(head: Head) -> Option<String> {
 /// The files that merging `branch` into `base` would leave in conflict,
 /// found by Git in the object database alone: no ref, index or file moves.
 async fn conflicts(primary: &Path, base: &str, branch: &str) -> Result<Vec<String>> {
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(primary)
-        .args(["merge-tree", "--write-tree", "--name-only", "--no-messages"])
-        .args([base, branch])
-        .output()
-        .await
-        .map_err(|e| format!("cannot run git: {e}"))?;
+    let out = run_bounded(
+        "git",
+        Command::new("git")
+            .arg("-C")
+            .arg(primary)
+            .args(["merge-tree", "--write-tree", "--name-only", "--no-messages"])
+            .args([base, branch]),
+        READ_LIMIT,
+    )
+    .await
+    .map_err(said)?;
     let text = String::from_utf8_lossy(&out.stdout);
     match out.status.code() {
         Some(0) => Ok(Vec::new()),

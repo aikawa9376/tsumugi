@@ -133,4 +133,16 @@ class ComposerPickerTest {
         val reselected = checkNotNull(switchedAwayAndBack.promptPickerSource())
         assertNotEquals(original.selection, reselected.selection)
     }
+
+    @Test
+    fun history_keys_are_unique_for_repeated_messages_and_stay_when_the_list_is_filtered() {
+        val all = listOf("fix it", "other", "fix it", "fix it")
+        val keys = historyKeys(all)
+        assertEquals(all.size, keys.toSet().size)
+        assertEquals(keys, historyKeys(all))
+        // Filtering away another message leaves the keys of the repeats where they were.
+        val filtered = historyKeys(matchingHistory(all, "fix"))
+        assertEquals(listOf(keys[0], keys[2], keys[3]), filtered)
+        assertEquals(emptyList<String>(), historyKeys(emptyList()))
+    }
 }

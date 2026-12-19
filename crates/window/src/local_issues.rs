@@ -455,8 +455,9 @@ fn IssueRow(
     });
     let original_title = issue.title.clone();
     let original_body = issue.body.clone();
-    let state = issue.standing();
-    let tone = tsumugi_core::tone::local_issue(&issue).class();
+    let status = tsumugi_core::tone::issue_status(&issue, app.hosts.read().work(&environment));
+    let state = status.label;
+    let tone = status.tone.class();
     let priority_tone = tsumugi_core::tone::priority(issue.priority).class();
     let pulls =
         tsumugi_core::tree::issue_pulls(app.hosts.read().work(&environment), &issue.id).to_vec();
@@ -515,7 +516,17 @@ fn IssueRow(
                         span { class: "issue-number", title: "Local issue {number}", "{number}" }
                     }
                     span { class: "local-issue-title", "{issue.title}" }
-                    span { class: "local-issue-state {tone}", "{state}" }
+                    span { class: "local-issue-state {tone}",
+                        if status.pulse {
+                            span { class: "state-glyph run" }
+                        } else if tone == "run" || tone == "wait" {
+                            span { class: "issue-dot" }
+                        }
+                        "{state}"
+                        if let Some(since) = status.since {
+                            crate::sidebar::WorkElapsed { since }
+                        }
+                    }
                     if !issue.priority.is_normal() {
                         span { class: "local-issue-priority {priority_tone}", "{priority_label(issue.priority)}" }
                     }

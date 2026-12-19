@@ -20,8 +20,19 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class IssuesModelTest {
+    @Test fun workingBadgeCanPulseWithoutAnElapsedTime() {
+        val queued = entry(1uL, "queued").copy(tone = MobileStatusTone.WORKING)
+        val working = queued.copy(state = "running", pulse = true)
+        assertEquals(StatusTone.Working, queued.tone.toStatusTone())
+        assertFalse(pulseEnabled(listOf(queued).count { it.pulse }, 1f))
+        val dots = listOf(queued, working).count { it.pulse }
+        assertTrue(pulseEnabled(dots, 1f))
+        assertFalse(pulseEnabled(dots, 0f))
+        assertNull(working.workingSinceMs)
+    }
+
     private fun entry(number: ULong, state: String = "open", priority: String = "normal", title: String = "Title $number") =
-        IssueEntry(number, "id$number", title, "", state, state, state, MobileStatusTone.IDLE, priority, emptyList(), emptyList(), emptyList(), null, null, null, emptyList(), null, emptyList())
+        IssueEntry(number, "id$number", title, "", state, state, state, MobileStatusTone.IDLE, priority, emptyList(), emptyList(), emptyList(), null, null, null, emptyList(), null, emptyList(), false, null)
 
     private fun group(kind: GroupKind, key: String, canAdd: Boolean = true) = IssueGroup(
         kind = kind,
@@ -166,7 +177,7 @@ class PredecessorEditTest {
         followedBy: List<ULong> = emptyList(),
     ) = IssueEntry(
         number, "id$number", "Title $number", "", "open", "open", "Open", MobileStatusTone.IDLE, "normal", emptyList(),
-        follows.map { link(it) }, followedBy.map { link(it) }, null, null, null, emptyList(), null, emptyList(),
+        follows.map { link(it) }, followedBy.map { link(it) }, null, null, null, emptyList(), null, emptyList(), false, null,
     )
 
     /** What the core's functions are said to do, in the smallest form the tests can state. */

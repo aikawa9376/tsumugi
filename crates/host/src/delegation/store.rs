@@ -14,7 +14,7 @@ use tsumugi_model::{Agent, AgentPermissions, Exit, Rest, SessionCode, TerminalSe
 use super::{Code, Error, Message, MessageId, Readiness, Result, Session, SessionId};
 use crate::settings::Settings;
 
-const SCHEMA_VERSION: i64 = 42;
+const SCHEMA_VERSION: i64 = 43;
 
 use super::budget::{Budget, Limits};
 use reads::ReadCache;
@@ -77,6 +77,17 @@ CREATE TABLE messages (
     delivered INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX undelivered ON messages(recipient, delivered);
+";
+
+/// The lookups a message list, the running sessions and a conversation's
+/// code make, which would else read the whole table. Each is made only when
+/// missing, since a database brought back to an older version replays this
+/// step.
+const LOOKUP_INDEXES: &str = "
+CREATE INDEX IF NOT EXISTS messages_by_sender ON messages(sender, seq);
+CREATE INDEX IF NOT EXISTS messages_by_recipient ON messages(recipient, seq);
+CREATE INDEX IF NOT EXISTS sessions_by_ended ON sessions(ended);
+CREATE INDEX IF NOT EXISTS sessions_by_conversation ON sessions(conversation);
 ";
 
 const TASK_LAUNCHES: &str = "CREATE TABLE IF NOT EXISTS task_launches (
@@ -1364,6 +1375,8 @@ fn migrate(connection: &mut Connection) -> Result<()> {
             catch_up::migrate_confirmation_time(&transaction)?;
         } else if version == 41 {
             migrate_efforts(&transaction)?;
+        } else if version == 42 {
+            transaction.execute_batch(LOOKUP_INDEXES)?;
         } else if version == 32 {
             // Databases made at 31 before bots kept connectors skipped the
             // step that creates their table; make it for them.
@@ -2218,6 +2231,57 @@ mod tests {
         assert_eq!(kept, ("opus".into(), None));
         assert!(db.prepare("SELECT effort FROM issue_attempts").is_ok());
         assert_eq!(schema(&db).unwrap(), SCHEMA_VERSION);
+    }
+
+    /// The plan SQLite makes for `sql`, joined into one string.
+    fn plan(db: &Connection, sql: &str) -> String {
+        let mut statement = db.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+        statement
+            .query_map([], |row| row.get::<_, String>(3))
+            .unwrap()
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .unwrap()
+            .join("\n")
+    }
+
+    #[test]
+    fn a_database_from_before_the_lookup_indexes_gains_them_and_uses_them_when_opened_again() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("state.sqlite3");
+        drop(Store::open(&path).unwrap());
+        let db = Connection::open(&path).unwrap();
+        db.execute_batch(
+            "DROP INDEX messages_by_sender; DROP INDEX messages_by_recipient;
+             DROP INDEX sessions_by_ended; DROP INDEX sessions_by_conversation;
+             PRAGMA user_version = 42;",
+        )
+        .unwrap();
+        drop(db);
+        for _ in 0..2 {
+            drop(Store::open(&path).unwrap());
+        }
+        let db = Connection::open(&path).unwrap();
+        assert_eq!(schema(&db).unwrap(), SCHEMA_VERSION);
+        for (sql, index) in [
+            (
+                "SELECT id FROM messages WHERE sender = 'a' ORDER BY seq DESC",
+                "messages_by_sender",
+            ),
+            (
+                "SELECT id FROM messages WHERE recipient = 'a' ORDER BY seq DESC",
+                "messages_by_recipient",
+            ),
+            (
+                "SELECT id FROM sessions WHERE ended = 0",
+                "sessions_by_ended",
+            ),
+            (
+                "SELECT code FROM sessions WHERE conversation = 'c'",
+                "sessions_by_conversation",
+            ),
+        ] {
+            assert!(plan(&db, sql).contains(index), "{sql}");
+        }
     }
 
     #[test]

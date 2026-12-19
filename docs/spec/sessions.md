@@ -167,6 +167,11 @@ left as it is. Antigravity runs outside Tsumugi load the plugin too, where the
 server offers no tools and the hooks do nothing. The session is told
 Tsumugi's instructions as it starts.
 
+The prompt histories of Claude Code, Codex and Antigravity grow without end,
+so only their latest part is read: a very long history recalls its newest
+prompts and not its oldest, and the names Codex gave older conversations give
+way to their first prompts.
+
 ### Command agents
 
 Any other command-line agent runs as a **command agent**: the profile's
@@ -656,3 +661,7 @@ short summary of the error that ended the turn.
 - A subsequent turn starts without the previous failure summary.
 
 - continuous work keeps its start across listings and resets after a break
+- a prompt history within the part read is recalled as it was when the whole file was read
+- a prompt history longer than the part read recalls the newest prompts, whether or not the cut falls inside a multi-byte character
+- a prompt history that is empty, missing or has no final newline is read without a failure
+- Codex's conversation names are read from the latest part of its index, and a cut line is passed over

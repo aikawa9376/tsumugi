@@ -1183,7 +1183,7 @@ fn muting_silences_the_worktree_of_the_session_shown_and_again_lets_it_be_told()
     let silenced = |run: &Scenario| {
         let state = run.state();
         let tree = state.hosts.own().work.as_ref().unwrap().tree.tree();
-        state.notices.mutes.silences(&here(), tree, "a")
+        state.notices.mutes.silences(&here(), tree, &[], "a")
     };
     assert!(silenced(&run));
     let run = run.send(perform(Action::NotificationsMute, None, Probe::default()));

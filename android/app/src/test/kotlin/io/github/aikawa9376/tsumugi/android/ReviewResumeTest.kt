@@ -357,6 +357,18 @@ class ReviewResumeTest {
     private fun comment(id: ULong, notable: Boolean) = ReviewCommentHistory(
         id, "a.rs", ReviewSide.NEW, 1u, 1u, "now", "first", false, false, false, null, ReviewSpot.Gone, notable,
     )
+
+    @Test
+    fun guide_sections_have_distinct_stable_indices_for_list_keys_even_with_the_same_title() {
+        val same = listOf(
+            ReviewSection("Same", ReviewSectionKind.TEST, "", emptyList()),
+            ReviewSection("Same", ReviewSectionKind.CORE, "", emptyList()),
+            ReviewSection("Same", ReviewSectionKind.CORE, "", emptyList()),
+        )
+        val ordered = orderedGuideSections(same)
+        assertEquals(setOf(0, 1, 2), ordered.map { it.index }.toSet())
+        assertEquals(ordered.map { it.index }, orderedGuideSections(same).map { it.index })
+    }
 }
 
 private object ResumeOutcomes {

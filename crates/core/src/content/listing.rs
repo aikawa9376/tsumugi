@@ -409,7 +409,10 @@ fn listed_in(state: &mut ViewState, environment: &EnvironmentId) -> Vec<Effect> 
     // and only when the settings ask for it.
     if seen && state.config.settings.notify_waiting {
         let mutes = &state.notices.mutes;
-        let waiting = newly_waiting(&was, next, &|id| mutes.silences(environment, next, id));
+        let projects = crate::tree::listed_projects(state.hosts.work(environment));
+        let waiting = newly_waiting(&was, next, &|id| {
+            mutes.silences(environment, next, projects, id)
+        });
         if !waiting.is_empty() {
             effects.push(Effect::NotifyWaiting(waiting));
         }

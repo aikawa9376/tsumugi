@@ -18,6 +18,7 @@ pub mod own_login;
 pub mod patch;
 pub mod pi;
 mod preview;
+mod recent;
 pub mod rules;
 mod search;
 pub mod skills;

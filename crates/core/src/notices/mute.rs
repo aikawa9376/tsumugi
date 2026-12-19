@@ -5,14 +5,17 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+use tsumugi_model::project::Project;
 use tsumugi_model::{EnvironmentId, Tree};
+use tsumugi_protocol::WorkSnapshot;
 
 use crate::effect::Effect;
+use crate::host::Hosts;
 use crate::state::ViewState;
 
 /// The directories, by the environment holding them, whose notifications
 /// are off: a workspace's root silences all it holds, a worktree's path
-/// that worktree alone.
+/// that worktree alone, a project's folder its tasks, bots and repositories.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Mutes(BTreeSet<(EnvironmentId, PathBuf)>);
 
@@ -25,13 +28,44 @@ impl Mutes {
         self.0.contains(&(environment.clone(), path.to_path_buf()))
     }
 
-    /// Whether the notifications of `session` are off, by its worktree or
-    /// its workspace.
-    pub fn silences(&self, environment: &EnvironmentId, tree: &Tree, session: &str) -> bool {
+    /// Whether the notifications of `session` are off, by its worktree, its
+    /// workspace or the folder of a project of `projects` it runs in: the
+    /// project's tasks and bots, and its repositories in `environment`.
+    pub fn silences(
+        &self,
+        environment: &EnvironmentId,
+        tree: &Tree,
+        projects: &[Project],
+        session: &str,
+    ) -> bool {
         tree.find(session).is_some_and(|(workspace, worktree, _)| {
             self.is_muted(environment, &workspace.root)
                 || self.is_muted(environment, &worktree.worktree.path)
+                || projects.iter().any(|project| {
+                    !project.folder.as_os_str().is_empty()
+                        && self.is_muted(environment, &project.folder)
+                        && (worktree.worktree.path.starts_with(&project.folder)
+                            || workspace.root.starts_with(&project.folder)
+                            || project.repositories.iter().any(|m| {
+                                m.is_in(environment, environment) && m.path == workspace.root
+                            }))
+                })
         })
+    }
+
+    /// Forget the mutes of what its host no longer lists, so what is kept
+    /// stays as small as what exists. An environment whose host has not
+    /// listed yet, or cannot now, keeps what it had.
+    pub(crate) fn pruned(&mut self, hosts: &Hosts) -> bool {
+        let before = self.0.len();
+        self.0
+            .retain(|(environment, path)| match hosts.work(environment) {
+                Some(work) if work.tree.listed.is_some() && work.tree.failing.is_none() => {
+                    exists(work, environment, path)
+                }
+                _ => true,
+            });
+        self.0.len() != before
     }
 
     /// Turn the notifications of `path` off, or on again; whether they are
@@ -72,6 +106,21 @@ impl Mutes {
                 .collect(),
         ))
     }
+}
+
+/// Whether `path` is still a workspace, a worktree, a project's folder or
+/// repository or a bot's home of `work`.
+fn exists(work: &WorkSnapshot, environment: &EnvironmentId, path: &Path) -> bool {
+    work.tree.tree().workspaces.iter().any(|workspace| {
+        workspace.root == path || workspace.worktrees.iter().any(|w| w.worktree.path == path)
+    }) || work.tree.projects.iter().any(|project| {
+        project.folder == path
+            || project
+                .repositories
+                .iter()
+                .any(|m| m.is_in(environment, environment) && m.path == path)
+            || project.bots.iter().any(|bot| bot.home == path)
+    })
 }
 
 /// The notifications of `path` in `environment` turned off, or on again.

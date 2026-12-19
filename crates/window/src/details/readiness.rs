@@ -60,18 +60,16 @@ fn PathReadiness(environment: EnvironmentId, worktree: PathBuf) -> Element {
             let environment = environment.clone();
             let worktree = worktree.clone();
             async move {
+                let mut polling = Polling::default();
                 loop {
                     let ask = Ask::Readiness {
                         worktree: worktree.clone(),
                     };
-                    let next = match app.ask_in(&environment, ask).await {
-                        Answer::Readiness(read) => read,
-                        _ => ReadinessRead::default(),
-                    };
-                    if read.peek().as_ref() != Some(&next) {
-                        read.set(Some(next));
+                    let answer = app.ask_in(&environment, ask).await;
+                    if polling.settle(answer) {
+                        read.set(polling.shown.clone());
                     }
-                    tokio::time::sleep(Duration::from_secs(3)).await;
+                    tokio::time::sleep(polling.wait).await;
                 }
             }
         }
@@ -89,6 +87,53 @@ fn PathReadiness(environment: EnvironmentId, worktree: PathBuf) -> Element {
         }
     } else {
         draw(app, &environment, &worktree, read, None)
+    }
+}
+
+/// The first wait between two reads of the checks, and the longest one.
+const FIRST_WAIT: Duration = Duration::from_secs(3);
+const LONGEST_WAIT: Duration = Duration::from_secs(12);
+
+/// What the checks last read were, and how long to wait before reading them
+/// again.
+#[derive(Debug)]
+struct Polling {
+    shown: Option<ReadinessRead>,
+    wait: Duration,
+    failed: bool,
+}
+
+impl Default for Polling {
+    fn default() -> Self {
+        Self {
+            shown: None,
+            wait: FIRST_WAIT,
+            failed: false,
+        }
+    }
+}
+
+impl Polling {
+    /// Takes an answer; whether what is shown changed. A failed read leaves
+    /// it as it was: a host failing for a moment must not blank checks that
+    /// were showing.
+    fn settle(&mut self, answer: Answer) -> bool {
+        let Answer::Readiness(next) = answer else {
+            self.failed = true;
+            self.wait = FIRST_WAIT;
+            return false;
+        };
+        let changed = self.shown.as_ref() != Some(&next);
+        if changed || self.failed {
+            self.wait = FIRST_WAIT;
+        } else {
+            self.wait = (self.wait * 2).min(LONGEST_WAIT);
+        }
+        self.failed = false;
+        if changed {
+            self.shown = Some(next);
+        }
+        changed
     }
 }
 
@@ -351,5 +396,79 @@ fn task_overlap_links_target_each_sides_worktree_and_changed_path() {
         assert_eq!(target, environment);
         assert_eq!(path, PathBuf::from(worktree));
         assert_eq!(spot, Spot::Lines(Rev::Base(base.into()), change));
+    }
+}
+
+#[cfg(test)]
+mod polling_tests {
+    use super::*;
+
+    fn read(open: usize) -> Answer {
+        Answer::Readiness(ReadinessRead {
+            local_review: Some(tsumugi_protocol::LocalReview { open, first: None }),
+            ..ReadinessRead::default()
+        })
+    }
+
+    fn refused() -> Answer {
+        Answer::Failed {
+            text: "host unreachable".into(),
+        }
+    }
+
+    fn seconds(polling: &Polling) -> u64 {
+        polling.wait.as_secs()
+    }
+
+    #[test]
+    fn a_failed_read_keeps_the_checks_last_read() {
+        let mut polling = Polling::default();
+        assert!(polling.settle(read(2)));
+        let shown = polling.shown.clone();
+        assert!(!polling.settle(refused()));
+        assert_eq!(polling.shown, shown);
+        assert!(shown.is_some());
+    }
+
+    #[test]
+    fn a_failed_read_before_any_read_draws_nothing() {
+        let mut polling = Polling::default();
+        assert!(!polling.settle(refused()));
+        assert_eq!(polling.shown, None);
+        assert!(polling.settle(read(0)));
+        assert!(polling.shown.is_some());
+    }
+
+    #[test]
+    fn reads_that_find_the_checks_unchanged_wait_longer_up_to_a_limit() {
+        let mut polling = Polling::default();
+        assert_eq!(seconds(&polling), 3);
+        assert!(polling.settle(read(1)));
+        assert_eq!(seconds(&polling), 3);
+        let mut waits = Vec::new();
+        for _ in 0..5 {
+            assert!(!polling.settle(read(1)));
+            waits.push(seconds(&polling));
+        }
+        assert_eq!(waits, [6, 12, 12, 12, 12]);
+    }
+
+    #[test]
+    fn a_change_or_a_read_after_a_failure_brings_back_the_first_wait() {
+        let mut polling = Polling::default();
+        polling.settle(read(1));
+        polling.settle(read(1));
+        polling.settle(read(1));
+        assert_eq!(seconds(&polling), 12);
+        assert!(polling.settle(read(2)));
+        assert_eq!(seconds(&polling), 3);
+        polling.settle(read(2));
+        assert_eq!(seconds(&polling), 6);
+        polling.settle(refused());
+        assert_eq!(seconds(&polling), 3);
+        assert!(!polling.settle(read(2)));
+        assert_eq!(seconds(&polling), 3);
+        polling.settle(read(2));
+        assert_eq!(seconds(&polling), 6);
     }
 }
