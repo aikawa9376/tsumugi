@@ -13,12 +13,13 @@ class Element {
   }
   addEventListener() {}
   appendChild() {}
+  hasAttribute() { return false; }
   getClientRects() { return [1]; }
   closest(selector) {
     const selectors = selector.split(',').map(part => part.trim());
     if (selectors.includes('.dialog') && this.dialog) return this.dialog;
     if (selectors.includes('[role=dialog]') && this.dialogRole) return this.dialogRole;
-    if (selector === '.turn-snapshots') return this.snapshotPanel ?? null;
+    if (selectors.includes('.turn-snapshots')) return this.snapshotPanel ?? null;
     return null;
   }
   focus() { document.activeElement = this; }
