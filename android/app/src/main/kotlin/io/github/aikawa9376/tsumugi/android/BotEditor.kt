@@ -129,14 +129,18 @@ internal fun BotEditor(
     val signInRules = remember { SignInRules() }
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(source, reload) {
-        if (source == null) return@LaunchedEffect
+    ForegroundPolling(source, reload) {
+        if (source == null) return@ForegroundPolling
+        var firstRead = true
         while (true) {
             actions.choices(source).fold(
                 onSuccess = { choices = it; catalogError = null },
                 onFailure = { catalogError = it.message },
             )
-            delay(3_000)
+            // An empty model list can also be final, so retry it quickly only once.
+            val pending = choices?.profiles?.any { it.models.isEmpty() } ?: true
+            delay(if (firstRead && (pending || catalogError != null)) 3_000 else 60_000)
+            firstRead = false
         }
     }
     LaunchedEffect(source, reload) {

@@ -66,13 +66,13 @@ internal fun App(
             if (pairing != null) model.cancelPairing()
         }
     }
-    LaunchedEffect(screen.watchId, screen.workGeneration, connected) {
+    ForegroundPolling(screen.watchId, screen.workGeneration, connected) {
         while (connected) {
             model.refreshAgentLoginProfiles()
             delay(60_000)
         }
     }
-    LaunchedEffect(screen.watchId, screen.workGeneration, connected, attempt?.key) {
+    ForegroundPolling(screen.watchId, screen.workGeneration, connected, attempt?.key) {
         while (connected && model.refreshAgentLogin()) delay(1_500)
     }
     if (signingIn && pairing == null && !adding) {

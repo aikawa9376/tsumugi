@@ -52,7 +52,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.runtime.LaunchedEffect
@@ -126,7 +126,7 @@ internal fun SessionPane(
     // The button's number is that of the whole change, so choosing a range does not restart it.
     val countSource = reviewSource?.copy(uncommittedOnly = false)
     var changedFiles by remember(countSource) { mutableStateOf<UInt?>(null) }
-    LaunchedEffect(countSource, reviewActions, connected) {
+    ForegroundPolling(countSource, reviewActions, connected) {
         if (countSource != null && reviewActions != null && connected) {
             while (true) {
                 reviewActions.count(countSource).onSuccess { changedFiles = it }
@@ -321,10 +321,11 @@ private fun TimelineContent(
     }
     // What the user folded or unfolded, over how each card's standing starts it.
     var chosen by rememberSaveable { mutableStateOf(HashMap<String, Boolean>()) }
-    val now by produceState(System.currentTimeMillis(), rollup) {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    ForegroundPolling(rollup) {
         while (true) {
+            now = System.currentTimeMillis()
             delay(ROLLUP_CLOCK_MS)
-            value = System.currentTimeMillis()
         }
     }
     LazyColumn(

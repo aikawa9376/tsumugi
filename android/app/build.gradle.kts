@@ -149,4 +149,5 @@ dependencies {
     implementation("${libs.jna.get()}@aar")
 
     testImplementation(libs.junit)
+    testImplementation(libs.coroutines.test)
 }
