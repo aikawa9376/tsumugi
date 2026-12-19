@@ -231,7 +231,7 @@ the work host clears away its worktrees, with their branches, and every
 other worktree of those repositories that is done with, as a
 [cleanup](resource-limits.md#clearing-away-worktrees) does. A worktree whose
 work would be lost stays, and the task is told so: its row in the
-tree, the local issues and `tsumugi issue` say `unmerged` beside how it ended
+tree, the local issues and `tsumugi issue` say `unmerged worktree` beside how it ended
 when a worktree stayed with commits the main checkout does not hold, and
 `worktree left` beside it when one stayed for another reason, with changes not
 committed, locked, detached or holding commits no remote has. They say which of
@@ -244,9 +244,9 @@ is merged or closed. `worktree.merge` on the task's row merges worktrees
 that finish by merging, the same way as on a worktree's row. After that
 merge the work host weighs the worktree again, so one that holds nothing
 that would be lost no longer keeps its task unmerged though its folder stays.
-The task stays unmerged until those worktrees are gone, deleted by the user
-or by a cleanup once nothing would be lost, or until its leader is started
-again. A worktree a session or terminal still works in is weighed again
+The host periodically checks worktrees left behind, including after a merge
+outside Tsumugi. It updates the reasons and removes a merged worktree and
+its branch once safe. A worktree a session or terminal still works in is weighed again
 once nothing does, and does not stand as unmerged while it waits. A task at
 work keeps its worktrees through other tasks' endings, and archiving a
 project clears away nothing. A worktree cleared away is made anew from the
@@ -402,6 +402,7 @@ again until it is removed from the tree.
 - an ended task's worktree a session works in is weighed again later
 - an ended task with a worktree left behind is unmerged
 - a task's worktree left behind says why until its task works again
+- an external merge updates a dirty worktree and clears it once clean
 - a worktree left behind and gone since leaves its task
 - a task that left a worktree behind is marked after its title and says why, and keeps the mark of how it ended
 - a task that left a worktree behind is listed as unmerged with why

@@ -190,7 +190,10 @@ mod tests {
     #[test]
     fn a_word_is_capitalized_in_its_first_letter_only() {
         assert_eq!(capitalized("review requested"), "Review requested");
-        assert_eq!(capitalized("done · unmerged"), "Done · unmerged");
+        assert_eq!(
+            capitalized("done · unmerged worktree"),
+            "Done · unmerged worktree"
+        );
         assert_eq!(capitalized(""), "");
     }
 

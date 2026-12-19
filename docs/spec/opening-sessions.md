@@ -125,6 +125,8 @@ cannot act as another.
   **`merge_worktree`** merges a finished worktree's branch into the main
   checkout, or with `check` reads how that stands
   ([integrating a finished branch](leader-mode.md#integrating-a-finished-branch)).
+  After merging it removes the worktree and merged branch when safe unless
+  asked to keep them with `remove: false`.
 - **`open_pull_request`** hands off a worktree's committed change as a draft
   pull request where you have opted in ([opening a draft pull request](#opening-a-draft-pull-request)).
 - **`pull_request_comments`** reads a GitHub pull request and its feedback
@@ -619,6 +621,8 @@ from being mistaken for one another; it does not protect against programs that
 run as the same user and set out to impersonate a session.
 
 ## Tests
+
+- merge cleanup defaults to a real merge only and survives a round trip
 
 - an open or queued task reserves its folder and worktrees for a start
   naming that task, while active and finished tasks allow other sessions

@@ -550,6 +550,9 @@ private fun IssueDetailSheet(
             ReadinessEntryRow(taskReadinessPlace(issue), beforeOpen = onClose)
             for (pull in issue.pullRequests) PullRequestRow(pull, showTitle = false, beforeReview = onClose)
             issue.consumption?.let { ConsumptionFacts(it) }
+            issue.keptWorktrees.forEach { reason ->
+                Text(reason, style = MaterialTheme.typography.bodyMedium)
+            }
             issue.error?.let {
                 Surface(color = MaterialTheme.colorScheme.errorContainer, shape = MaterialTheme.shapes.small) {
                     Text(

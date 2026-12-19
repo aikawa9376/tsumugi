@@ -34,9 +34,9 @@ pub struct IssueEntry {
     pub body: String,
     /// `open`, `queued`, `running` and the others, in one word.
     pub state: String,
-    /// The state with how it ended, such as `done · unmerged`.
+    /// The state with how it ended, such as `done · unmerged worktree`.
     pub standing: String,
-    /// The standing as a badge says it: `Done · unmerged`.
+    /// The standing as a badge says it: `Done · unmerged worktree`.
     pub label: String,
     /// The tone of the standing: work left unmerged calls for a look.
     pub tone: MobileStatusTone,
@@ -59,6 +59,7 @@ pub struct IssueEntry {
     /// The folder of a project's task, which merge readiness is asked for;
     /// none for an issue of a directory.
     pub folder: Option<String>,
+    pub kept_worktrees: Vec<String>,
 }
 
 /// One step of the dependency tree: an issue another follows or is followed
@@ -76,7 +77,7 @@ pub struct IssueLink {
     pub title: String,
     /// `open`, `queued`, `running` and the others, in one word.
     pub state: String,
-    /// The state with how it ended, such as `done · unmerged`.
+    /// The state with how it ended, such as `done · unmerged worktree`.
     pub standing: String,
     /// Whether the edge still holds the issue it leads to back from starting:
     /// for a predecessor, it is not done or closed; for a successor, the issue
@@ -640,6 +641,11 @@ fn entry(work: &WorkSnapshot, issue: &LocalIssue) -> IssueEntry {
         title: issue.title.clone(),
         body: issue.body.clone(),
         state: issue.state.word().into(),
+        kept_worktrees: issue
+            .orphaned()
+            .into_iter()
+            .map(|(member, why)| format!("{} ({why})", member.alias))
+            .collect(),
         standing: issue.standing().into(),
         label: capitalized(issue.standing()),
         tone: tone::local_issue(issue).into(),
@@ -1157,7 +1163,11 @@ mod tests {
         }];
         let entry = entry(&work, &unmerged);
         assert_eq!(entry.state, "done");
-        assert_eq!(entry.label, "Done · unmerged");
+        assert_eq!(entry.label, "Done · unmerged worktree");
+        assert_eq!(
+            entry.kept_worktrees,
+            ["r (2 commits not in the main checkout)"]
+        );
         assert_eq!(entry.tone, T::Attention);
         unmerged.state = S::Failed;
         assert_eq!(super::entry(&work, &unmerged).tone, T::Error);

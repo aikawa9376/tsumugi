@@ -1858,6 +1858,7 @@ pub(super) async fn merge_worktree(
     caller: &Session,
     asked: protocol::MergeWorktree,
 ) -> Result<Value> {
+    let remove = asked.remove_after_merge();
     let asked = crate::worktree_cli::Asked {
         dir: asked.dir,
         branch: asked.branch,
@@ -1865,7 +1866,7 @@ pub(super) async fn merge_worktree(
         changes: asked.changes,
         message: asked.message,
         close_issue: asked.close_issue,
-        remove: asked.remove,
+        remove,
         resolve: asked.resolve,
     };
     if !asked.consistent() {

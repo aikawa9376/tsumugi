@@ -148,6 +148,44 @@ fn a_worktree_left_behind_and_gone_since_leaves_its_task() {
 }
 
 #[tokio::test]
+async fn an_external_merge_updates_a_dirty_worktree_and_clears_it_once_clean() {
+    let dir = tempfile::tempdir().unwrap();
+    let (primary, tasks) = repository(dir.path());
+    let mut done = task(&primary, &tasks, "t1", LocalIssueState::Done).await;
+    let path = done.members[0].path.clone();
+    commit(&path, "b.txt");
+    done.members[0].kept = Some(Why::Unmerged(1).text());
+    git(
+        &primary,
+        &["merge", "-q", "--no-ff", "-m", "merge", "tsumugi/t1"],
+    );
+    let dirty = path.join("local");
+    std::fs::write(&dirty, "mine").unwrap();
+    let issues = std::slice::from_ref(&done);
+    let now = Instant::now();
+    let mut last = Some(now);
+    assert!(rechecks(issues, now, &mut last).is_empty());
+    assert_eq!(rechecks(issues, now + AGAIN, &mut last).len(), 1);
+    let kept = clear(&done, issues, &[], &nowhere(), &tasks, false).await;
+    assert_eq!(kept.kept, [(path.clone(), vec![Why::Changed(1)])]);
+    std::fs::remove_file(dirty).unwrap();
+    let busy = clear(
+        &done,
+        issues,
+        std::slice::from_ref(&path),
+        &nowhere(),
+        &tasks,
+        false,
+    )
+    .await;
+    assert_eq!(busy.kept, [(path.clone(), vec![Why::InUse])]);
+    let cleared = clear(&done, issues, &[], &nowhere(), &tasks, false).await;
+    assert_eq!(cleared.forgotten, [("t1".into(), "api".into())]);
+    assert!(!path.exists());
+    assert!(!git(&primary, &["branch", "--list"]).contains("tsumugi/t1"));
+}
+
+#[tokio::test]
 async fn an_ended_task_s_merged_worktree_goes_with_its_branch_and_is_forgotten() {
     let dir = tempfile::tempdir().unwrap();
     let (primary, tasks) = repository(dir.path());
