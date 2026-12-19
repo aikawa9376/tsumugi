@@ -25,6 +25,8 @@ registered, which ends the sessions those held. On Linux it runs without a
 login only when the user has enabled lingering, which `tsumugi remote enable`
 reports rather than changes. `tsumugi remote disable` stops and removes the
 gateway and its Tailcat service.
+On Linux, systemd keeps the gateway running when a child is killed for lack
+of memory and treats a normal Tailcat shutdown as successful.
 On macOS, enable it with the `tsumugi` inside Tsumugi.app and allow Tsumugi to
 find devices on the local network when macOS asks. macOS keeps a bare
 executable started by launchd off the local network: its gateway can still be

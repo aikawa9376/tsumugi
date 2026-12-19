@@ -382,7 +382,7 @@ async fn a_worktree_merged_into_the_main_checkout_leaves_its_task_unmerged_no_mo
     let w = work().await;
     commit(&w.feature, "new.txt", "new\n");
     left_behind(&w, "1 commits not in the main checkout");
-    assert_eq!(standing_of_task(&w).0, "done · unmerged");
+    assert_eq!(standing_of_task(&w).0, "done · unmerged worktree");
 
     merge_in(&w.state, &w.feature, MainChanges::Refuse, None, false)
         .await

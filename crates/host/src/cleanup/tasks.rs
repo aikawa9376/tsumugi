@@ -59,11 +59,17 @@ impl Cleared {
                 if self.removed.contains(&path) {
                     return None;
                 }
+                if task.is_orphan() && !self.kept.iter().any(|(kept, _)| *kept == path) {
+                    // An unreadable or replaced checkout has not been weighed.
+                    return None;
+                }
                 let why = self
                     .kept
                     .iter()
                     .find(|(kept, _)| *kept == path)
-                    .filter(|(_, why)| !why.is_empty() && why.as_slice() != [Why::InUse])
+                    .filter(|(_, why)| {
+                        !why.is_empty() && (member.kept.is_some() || why.as_slice() != [Why::InUse])
+                    })
                     .map(|(_, why)| why.iter().map(Why::text).collect::<Vec<_>>().join(", "));
                 Some((member.alias.clone(), why))
             })
@@ -118,6 +124,13 @@ pub(crate) async fn clear(
         })
         .collect();
     let own: Vec<PathBuf> = task.members.iter().map(|m| canonical(&m.path)).collect();
+    // A later check must never sweep unrelated worktrees in the repository.
+    let only = task.is_orphan().then(|| {
+        task.orphaned()
+            .into_iter()
+            .map(|(m, _)| (canonical(&m.path), m.branch.clone()))
+            .collect::<Vec<_>>()
+    });
     let tasks = canonical(tasks);
     let mut cleared = Cleared::default();
     let mut seen = HashSet::new();
@@ -128,7 +141,7 @@ pub(crate) async fn clear(
         if !seen.insert(repository) {
             continue;
         }
-        let found = match super::scan(&member.path, busy, &held, skip).await {
+        let found = match super::scan_for(&member.path, busy, &held, skip, only.as_deref()).await {
             Ok(found) => found,
             Err(error) => {
                 tracing::warn!(%error, task = %task.id, "cannot list the worktrees to clear away");
@@ -188,12 +201,31 @@ static AGAIN_LATER: Mutex<Vec<(String, Instant)>> = Mutex::new(Vec::new());
 /// Whether a clearing away runs, so that two never weigh the same worktrees.
 static RUNNING: Mutex<bool> = Mutex::new(false);
 
+fn rechecks(after: &[LocalIssue], now: Instant, last: &mut Option<Instant>) -> Vec<LocalIssue> {
+    if last.is_some_and(|at| now.duration_since(at) < AGAIN) {
+        return Vec::new();
+    }
+    *last = Some(now);
+    after
+        .iter()
+        .filter(|task| task.is_orphan())
+        .cloned()
+        .collect()
+}
+
 /// The tasks to clear away after now: those in `ended`, and those waiting to
 /// be weighed again whose time has come and that are not at work again.
 fn due(ended: Vec<LocalIssue>, after: &[LocalIssue], now: Instant) -> Vec<LocalIssue> {
     let mut later = AGAIN_LATER.lock().unwrap_or_else(|e| e.into_inner());
     later.retain(|(id, _)| after.iter().any(|i| i.id == *id && !i.state.is_active()));
     let mut due = ended;
+    static LAST: Mutex<Option<Instant>> = Mutex::new(None);
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    for task in rechecks(after, now, &mut last) {
+        if !due.iter().any(|t| t.id == task.id) {
+            due.push(task);
+        }
+    }
     for (id, at) in later.iter_mut() {
         if now.duration_since(*at) < AGAIN || due.iter().any(|t| t.id == *id) {
             continue;
@@ -219,7 +251,11 @@ pub(crate) fn follow(before: &[LocalIssue], after: &[LocalIssue]) {
         if *running {
             // Weighed again on a later turn.
             let mut later = AGAIN_LATER.lock().unwrap_or_else(|e| e.into_inner());
-            later.extend(due.iter().map(|t| (t.id.clone(), Instant::now() - AGAIN)));
+            later.extend(
+                due.iter()
+                    .filter(|task| !task.is_orphan())
+                    .map(|t| (t.id.clone(), Instant::now() - AGAIN)),
+            );
             return;
         }
         *running = true;
@@ -257,7 +293,9 @@ async fn run(due: &[LocalIssue], issues: &[LocalIssue]) {
         }
         for (path, why) in &cleared.kept {
             let why: Vec<String> = why.iter().map(Why::text).collect();
-            tracing::warn!(task = %task.id, worktree = %path.display(), why = %why.join(", "), "a task's worktree stays");
+            if !task.is_orphan() {
+                tracing::warn!(task = %task.id, worktree = %path.display(), why = %why.join(", "), "a task's worktree stays");
+            }
         }
         for (path, reasons) in &mut cleared.kept {
             if reasons.iter().any(|why| matches!(why, Why::Unmerged(_)))
@@ -269,8 +307,14 @@ async fn run(due: &[LocalIssue], issues: &[LocalIssue]) {
                 reasons.retain(|why| !matches!(why, Why::Unmerged(_)));
             }
         }
-        let left = cleared.left_behind(task);
-        if cleared.again {
+        let mut left = cleared.left_behind(task);
+        left.retain(|(alias, why)| {
+            !task
+                .members
+                .iter()
+                .any(|m| m.alias == *alias && m.kept == *why)
+        });
+        if cleared.again && !task.is_orphan() {
             AGAIN_LATER
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
@@ -295,7 +339,9 @@ async fn run(due: &[LocalIssue], issues: &[LocalIssue]) {
         // The next listing publishes what changed.
     }
     // The folders of the tasks whose worktrees all went go with them.
-    if let Err(error) = super::folders::sweep_now(true).await {
+    if due.iter().any(|task| !task.is_orphan())
+        && let Err(error) = super::folders::sweep_now(true).await
+    {
         tracing::warn!(%error, "cannot sweep the tasks' folders");
     }
 }

@@ -1054,14 +1054,19 @@ pub struct MergeWorktree {
     /// Close the local issue the worktree's session was started for once the merge is made.
     #[serde(default)]
     pub close_issue: bool,
-    /// Delete the worktree and its merged branch afterwards, as a cleanup does: never one with changes, and never one a session or terminal still works in.
-    #[serde(default)]
-    pub remove: bool,
+    /// Delete by default unless false. Remove the worktree and its merged branch afterwards, as a cleanup does: never one with changes, and never one a session or terminal still works in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remove: Option<bool>,
     /// Instead of merging into the main checkout, bring the main checkout's branch into the branch in its own worktree and start a session there to resolve what conflicts; the main checkout is not touched. For a merge that answered with conflicts.
     #[serde(default)]
     pub resolve: bool,
 }
 
+impl MergeWorktree {
+    pub(crate) fn remove_after_merge(&self) -> bool {
+        self.remove.unwrap_or(!self.check && !self.resolve)
+    }
+}
 /// A session that opened another, as the one it opened is told of it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Opener {
@@ -1331,6 +1336,22 @@ async fn connect(socket: &Path) -> std::io::Result<tsumugi_sys::local::Stream> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn merge_cleanup_defaults_to_a_real_merge_only_and_survives_a_round_trip() {
+        for (args, expected) in [
+            (json!({}), true),
+            (json!({"remove": false}), false),
+            (json!({"remove": true}), true),
+            (json!({"check": true}), false),
+            (json!({"resolve": true}), false),
+        ] {
+            let asked: MergeWorktree = serde_json::from_value(args).unwrap();
+            let again: MergeWorktree = serde_json::from_value(wire(&asked)).unwrap();
+            assert_eq!(again.remove, asked.remove);
+            assert_eq!(again.remove_after_merge(), expected);
+        }
+    }
 
     fn wire(answer: impl Serialize) -> Value {
         serde_json::to_value(answer).unwrap()

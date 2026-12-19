@@ -101,21 +101,41 @@ pub async fn scan(
     held: &[PathBuf],
     skip: &Path,
 ) -> Result<Vec<Candidate>, String> {
+    scan_for(at, busy, held, skip, None).await
+}
+
+async fn scan_for(
+    at: &Path,
+    busy: &[PathBuf],
+    held: &[PathBuf],
+    skip: &Path,
+    only: Option<&[(PathBuf, String)]>,
+) -> Result<Vec<Candidate>, String> {
     let all = tsumugi_vcs::worktree::all(at).await?;
     // The first worktree git lists is the main checkout.
     let main_on_branch = all.first().is_some_and(|main| main.branch.is_some());
     let mut found = Vec::new();
     for entry in all {
-        if entry.path.starts_with(skip) {
+        if entry.path.starts_with(skip)
+            || only.is_some_and(|wanted| {
+                !wanted.iter().any(|(path, branch)| {
+                    *path == entry.path && entry.branch.as_ref() == Some(branch)
+                })
+            })
+        {
             continue;
         }
         let standing = tsumugi_vcs::worktree::standing(&entry.path).await?;
         let in_use = busy.iter().any(|dir| dir.starts_with(&entry.path))
             || held.iter().any(|folder| entry.path.starts_with(folder));
         let path = entry.path.clone();
-        let bytes = crate::environment::spawn_blocking(move || crate::governor::size_of(&path))
-            .await
-            .unwrap_or(0);
+        let bytes = if only.is_some() {
+            0
+        } else {
+            crate::environment::spawn_blocking(move || crate::governor::size_of(&path))
+                .await
+                .unwrap_or(0)
+        };
         found.push(Candidate {
             kept: reasons(&standing, in_use, main_on_branch),
             path: entry.path,

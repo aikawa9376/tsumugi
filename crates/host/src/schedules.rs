@@ -186,14 +186,24 @@ pub(crate) async fn wake(
         );
         if let ScheduleTarget::Tidy { bot } = &schedule.target
             && run.outcome == RunOutcome::Delivered
-            && let Err(error) = crate::bots::tidy::start(watched, bot.clone(), None).await
         {
-            tracing::warn!(schedule = %schedule.name, error = %error.message, "cannot start a scheduled tidy");
-            let (id, note) = (schedule.id.clone(), error.message);
-            let _ = with_store(&root(), move |store| {
-                store.fail_schedule_run(&id, tsumugi_model::time::now_ms(), note)
+            let started = crate::bots::tidy::try_start(watched, bot.clone(), None).await;
+            let id = schedule.id.clone();
+            let run = run.clone();
+            let failure = match started {
+                Ok(Ok(_)) => continue,
+                Ok(Err(_)) => None,
+                Err(error) => {
+                    tracing::warn!(schedule = %schedule.name, error = %error.message, "cannot start a scheduled tidy");
+                    Some(error.message)
+                }
+            };
+            with_store(&root(), move |store| match failure {
+                None => store.hold_tidy(&id, &run),
+                Some(note) => store.fail_schedule_run(&id, tsumugi_model::time::now_ms(), note),
             })
-            .await;
+            .await
+            .map_err(|e| e.to_string())?;
         }
     }
     Ok(())

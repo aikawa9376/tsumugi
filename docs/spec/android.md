@@ -480,8 +480,9 @@ Open **Issues** from the drawer to see the [local issues](local-issues.md) and
 shows all of them, only project tasks, or only the issues of repositories and
 directories. Each issue shows its number, the one `tsumugi issue list` shows,
 big enough to read at a glance, so you can tell a bot "do issue 12" and mean
-the issue on the screen. Beside it are its title, its state in its tone (work left unmerged is amber),
-its priority when it is not normal, and the
+the issue on the screen. Its state names worktrees left behind, with unmerged
+work in amber. The details say why each stayed. Beside the state are the
+title, the priority when it is not normal, and the
 numbers of the issues it still waits for. Below it are the pull requests
 linked to it, each with its repository, number and
 [stage](tree.md#pull-request-stages). Choosing one opens it on GitHub. Use
@@ -1170,6 +1171,7 @@ Working session rows show elapsed time when known.
 - the issues screen shows all groups, only project tasks, or only directory issues
 - an issue's state is toned like a session's status, and a priority other than normal is shown
 - an issue is toned and labelled by how it stands, and work left unmerged is amber
+- issue details name the worktrees left behind and why
 - a pull request is worded in title case and toned by how far it got, a last known stage keeps its tone and an unread one rests
 - a group's header says whether it is a project or a repository, and only a group that takes an issue has a plus
 - a written issue stays with its group, keeps its id across retries, and is cleared once saved

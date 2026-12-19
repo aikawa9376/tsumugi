@@ -982,10 +982,10 @@ mod tests {
         let task = left_behind("2 commits not in the main checkout");
         assert_eq!(
             Shown::Issues(vec![(3, task.clone())]).render(false, &[]),
-            "#3  done · unmerged  /project  Fix it"
+            "#3  done · unmerged worktree  /project  Fix it"
         );
         let shown = Shown::One(3, task).render(false, &[]);
-        assert!(shown.contains("state: done · unmerged"), "{shown}");
+        assert!(shown.contains("state: done · unmerged worktree"), "{shown}");
         assert!(
             shown.contains("left behind: api  /tasks/t/api  (2 commits not in the main checkout)"),
             "{shown}"
