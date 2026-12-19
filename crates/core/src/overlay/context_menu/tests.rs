@@ -464,13 +464,18 @@ const STARTS: [Action; 6] = [
 ];
 
 #[test]
-fn a_project_s_row_starts_work_in_it_and_opens_its_sheet_and_nothing_of_a_machine() {
+fn a_project_s_row_starts_work_in_it_opens_its_sheet_and_mutes_but_offers_nothing_of_a_machine() {
     let offered = actions(Target::Row(Item::Project(here(), "p1".into())), None);
     assert_eq!(
         offered,
         [
             &STARTS[..],
-            &[Action::BotAdd, Action::ProjectOpen, Action::CursorGo]
+            &[
+                Action::BotAdd,
+                Action::ProjectOpen,
+                Action::NotificationsMute,
+                Action::CursorGo
+            ]
         ]
         .concat()
     );

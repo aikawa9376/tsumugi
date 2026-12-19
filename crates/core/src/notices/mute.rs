@@ -53,6 +53,24 @@ impl Mutes {
         })
     }
 
+    /// Whether the folder of the project `id` of `projects` is muted in
+    /// `environment`: what its row is marked by. A project without a folder
+    /// has none to mute.
+    pub fn project_muted(
+        &self,
+        environment: &EnvironmentId,
+        projects: &[Project],
+        id: &str,
+    ) -> bool {
+        projects
+            .iter()
+            .find(|project| project.id == id)
+            .is_some_and(|project| {
+                !project.folder.as_os_str().is_empty()
+                    && self.is_muted(environment, &project.folder)
+            })
+    }
+
     /// Forget the mutes of what its host no longer lists, so what is kept
     /// stays as small as what exists. An environment whose host has not
     /// listed yet, or cannot now, keeps what it had.

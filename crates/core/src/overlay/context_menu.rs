@@ -281,6 +281,7 @@ pub fn entries(
                 offer(Action::WorkspaceAdd),
                 offer(Action::BotAdd),
                 offer(Action::ProjectOpen),
+                mute,
                 fold,
             ])
             .collect(),

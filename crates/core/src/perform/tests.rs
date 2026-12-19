@@ -1191,6 +1191,42 @@ fn muting_silences_the_worktree_of_the_session_shown_and_again_lets_it_be_told()
 }
 
 #[test]
+fn muting_on_a_project_s_row_silences_its_folder_and_no_other_project() {
+    let on_row = |run: Scenario, id: &str| {
+        run.send(Msg::TreeSelect(Some(Item::Project(here(), id.into()))))
+            .send(Msg::Focus(Area::Sidebar))
+            .send(perform(Action::NotificationsMute, None, Probe::default()))
+    };
+    let listed = || {
+        Scenario::new().event(listing().with(|work| {
+            work.tree.projects = vec![
+                tsumugi_model::testing::project("p1", "One")
+                    .folder("/proj/p1")
+                    .build(),
+                tsumugi_model::testing::project("p2", "Two")
+                    .folder("/proj/p2")
+                    .build(),
+            ];
+        }))
+    };
+    let muted = |run: &Scenario, folder: &str| {
+        run.state()
+            .notices
+            .mutes
+            .is_muted(&here(), std::path::Path::new(folder))
+    };
+    let run = on_row(listed(), "p1");
+    assert!(muted(&run, "/proj/p1"));
+    assert!(!muted(&run, "/proj/p2"));
+    assert!(matches!(run.last_effects(), [Effect::KeepMutes(_)]));
+    let run = on_row(run, "p1");
+    assert!(!muted(&run, "/proj/p1"));
+    // A project without a folder, or one not listed, has nothing to mute.
+    let run = on_row(listed(), "gone");
+    assert!(run.last_effects().is_empty());
+}
+
+#[test]
 fn muting_with_nothing_shown_does_nothing() {
     let run = Scenario::new().event(listing()).send(perform(
         Action::NotificationsMute,

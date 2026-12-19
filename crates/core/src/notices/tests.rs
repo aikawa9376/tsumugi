@@ -451,6 +451,27 @@ fn a_muted_project_folder_silences_its_repositories_tasks_and_bots_and_no_other_
 }
 
 #[test]
+fn a_project_is_muted_by_its_folder_alone() {
+    let projects = [
+        tsumugi_model::testing::project("p1", "One")
+            .folder("/proj/p1")
+            .build(),
+        tsumugi_model::testing::project("p2", "Two")
+            .folder("/proj/p2")
+            .build(),
+        tsumugi_model::testing::project("p3", "Three").build(),
+    ];
+    let mut mutes = Mutes::default();
+    mutes.toggle(&here(), "/proj/p1".as_ref());
+    let muted = |id: &str| mutes.project_muted(&here(), &projects, id);
+    assert!(muted("p1"));
+    assert!(!muted("p2"));
+    assert!(!muted("p3"));
+    assert!(!muted("gone"));
+    assert!(!mutes.project_muted(&EnvironmentId::new("elsewhere"), &projects, "p1"));
+}
+
+#[test]
 fn a_mute_whose_worktree_is_gone_is_forgotten_once_the_host_lists_and_the_rest_stays() {
     let new = vec![notice(0, NoticeKind::Done, "a", 1)];
     let run = Scenario::new()

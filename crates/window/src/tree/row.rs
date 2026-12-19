@@ -519,7 +519,12 @@ pub(crate) fn TreeRow(
         ),
     };
     let has_summary = summary.as_ref().is_some_and(|s| !s.is_empty());
-    if let Item::Project(_, id) = &it {
+    if let Item::Project(environment, id) = &it {
+        let muted = app
+            .notices
+            .read()
+            .mutes
+            .project_muted(environment, projects, id);
         let name = projects
             .iter()
             .find(|p| &p.id == id)
@@ -540,6 +545,11 @@ pub(crate) fn TreeRow(
                 oncontextmenu: menu_opener(app, Target::Row(it.clone())),
                 PlaceMark { icon: if open { Icon::ChevronDown } else { Icon::ChevronRight } }
                 span { class: "list-row-name", "{name}" }
+                if muted {
+                    span { class: "muted-mark", title: "Notifications are off; the row still shows how its work stands",
+                        IconView { icon: Icon::BellOff, size: 12 }
+                    }
+                }
                 if let Some(summary) = summary {
                     WorkSummary { summary }
                 }

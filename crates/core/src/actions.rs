@@ -544,7 +544,7 @@ pub static ACTIONS: &[ActionSpec] = &[
     S::new(A::SessionMarkUnread, "session.mark_unread", "mark a session unread, as if it had finished out of view: its row is drawn bold and counted in the window's title until a window in front shows it anew ([details](sessions.md#unread-sessions))")
         .row("Mark as unread", Go)
         .icon(Icon::Circle),
-    S::new(A::NotificationsMute, "notifications.mute", "silence the notifications outside the window of the workspace or worktree of the selected row, or tell them again; its rows keep showing how its sessions stand ([details](notices.md#outside-the-window))")
+    S::new(A::NotificationsMute, "notifications.mute", "silence the notifications outside the window of the workspace, worktree or project of the selected row, or tell them again; its rows keep showing how its sessions stand ([details](notices.md#outside-the-window))")
         .row("Mute or unmute notifications", Go)
         .icon(Icon::BellOff),
     S::new(A::SessionProfileNext, "session.profile_next", "while a session not started yet is shown, switch the profile it is to start from to the next one ([details](sessions.md#agents))")
