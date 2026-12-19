@@ -79,6 +79,8 @@ shared_directories = [".cache"]   # 全 worktree でリンクして共有する�
 
 Changes の各行は Git と同じ 2 文字（index・worktree）で状態を示します。その下の **Committed on Branch** には、ベースから分かれて以降にこのブランチがコミットしたファイルが並びます。ブランチ名、比較しているベース、ahead / behind の数、追加・削除行数も Changes に出ます。
 
+ベースを指定しなければ worktree は作成元と比べます。主チェックアウトは未コミットの変更だけを表示します。Android の Review も同じ基準です。
+
 ### ターンの前後の差分を見る・ファイルを戻す
 
 Git の worktree でセッションを開くと、ファイルが変わったターンごとのスナップショットを使えます。最初の状態や、自分で編集したファイルも含まれます。
@@ -238,3 +240,9 @@ GitHub でレビューしてから取り込む運用は [ドラフト PR で作�
 ツリー上部に表示しておきたいときは、ツリーの worktree の行で `p` を押します。ワークスペース内の先頭に出て、ツリーの非表示フィルターをかけても表示されます。
 
 仕様は [worktree の片付け](../spec/tree.md#cleaning-up-worktrees)・[ツリーの並べ方](../spec/tree.md#arranging-the-tree)・[CLI の片付け](../spec/resource-limits.md#clearing-away-worktrees) を参照してください。
+
+## タスクの変更が重なったら
+
+PC の Readiness や Android の **Merge readiness** で、別のタスクと同じファイルを変更していると警告が出ます。同じ出発点から比べて変更行が重なるか隣り合うと、より強い警告になります。
+
+タスク終了後に残った worktree は issue の詳細で理由を確認できます。外部でマージした場合も定期的に見直され、使用中のセッションや未保存の変更などがなく、安全に片付けられると worktree とブランチが削除されます。
