@@ -194,8 +194,9 @@ The conversation reads as the window's
 ([reading a conversation](content.md#reading-a-conversation)) does. What the
 user and the agent said, and what the agent thought, is drawn as Markdown:
 headings, emphasis, inline code, lists, quotes, tables, links and fenced code
-blocks, which are set in monospace and coloured by their language. While its
-formatting is being prepared, the text stays plain. A link opens
+blocks, which are set in monospace and coloured by their language. Code too
+large to colour cheaply, as one line of minified code or a very large text, is
+left plain, whole. While its formatting is being prepared, the text stays plain. A link opens
 when tapped, and the text of a message can be selected and copied. The thinking
 and the tool calls between two things said fold into one line that tells what
 they did, such as the files read and the commands run, with the lines the edits
@@ -1235,6 +1236,9 @@ Working session rows show elapsed time when known.
 - a work host without version 70 is read as the whole change, named by no base and offered no choice, and sent no range by any of the reads and changes
 - the phone reads the same change, guide, and Viewed marks as the desktop
 - review line numbering, word marks and syntax highlighting preserve Unicode
+- a text over 64 KB, a diff over 256 KB and a line over 2,000 bytes are left plain, and the pieces always make the text again
+- a long line of multi-byte text is left plain without splitting a character
+- common aliases of a language, such as cjs, mts, cts, svelte, astro, hcl, tf, terraform and docker, are coloured as their language
 - guide sections put core and supporting changes first and start glue and tests folded
 - a guide item shows only its referenced hunks, with whole files available separately
 - comment drafts stay with their change, file, side and line until saved

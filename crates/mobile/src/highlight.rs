@@ -24,6 +24,17 @@ pub struct Token {
     pub text: String,
 }
 
+/// The longest text, in bytes, that is coloured by its words. A longer one is
+/// left plain: the pieces cross to the app and are drawn there.
+const MAX_TEXT: usize = 64 * 1024;
+/// The longest a diff may be, in bytes, to be coloured by its lines.
+const MAX_DIFF: usize = 256 * 1024;
+/// The longest a line may be, in bytes, to be coloured by its words; minified
+/// code is one line of tens of thousands.
+const MAX_LINE: usize = 2_000;
+/// The most pieces a text is made into before the rest is left plain.
+const MAX_PIECES: usize = 8_192;
+
 /// What a family of languages writes alike.
 struct Family {
     line_comments: &'static [&'static str],
@@ -212,6 +223,25 @@ const CSS: &[&str] = &[
 
 const NONE: &[&str] = &[];
 
+const HCL: &[&str] = &[
+    "data",
+    "dynamic",
+    "false",
+    "for",
+    "for_each",
+    "if",
+    "in",
+    "locals",
+    "module",
+    "null",
+    "output",
+    "provider",
+    "resource",
+    "terraform",
+    "true",
+    "variable",
+];
+
 fn family(language: &str) -> Option<Family> {
     let c_like = |keywords| Family {
         line_comments: &["//"],
@@ -231,12 +261,12 @@ fn family(language: &str) -> Option<Family> {
     };
     Some(match language {
         "rust" | "rs" | "typescript" | "ts" | "tsx" | "javascript" | "js" | "jsx" | "mjs"
-        | "go" | "golang" | "java" | "kotlin" | "kt" | "kts" | "swift" | "c" | "h" | "cpp"
-        | "c++" | "cc" | "hpp" | "cs" | "csharp" | "php" | "scala" | "dart" | "gradle"
-        | "groovy" | "protobuf" | "proto" | "graphql" | "zig" | "objc" => c_like(C_LIKE),
+        | "cjs" | "mts" | "cts" | "go" | "golang" | "java" | "kotlin" | "kt" | "kts" | "swift"
+        | "c" | "h" | "cpp" | "c++" | "cc" | "hpp" | "cs" | "csharp" | "php" | "scala" | "dart"
+        | "gradle" | "groovy" | "protobuf" | "proto" | "graphql" | "zig" | "objc" => c_like(C_LIKE),
         "python" | "py" | "ruby" | "rb" | "bash" | "sh" | "shell" | "zsh" | "fish" | "console"
         | "perl" | "r" | "elixir" | "ex" | "exs" | "nix" | "makefile" | "make" | "dockerfile"
-        | "powershell" | "ps1" => hash(SCRIPT),
+        | "docker" | "containerfile" | "powershell" | "ps1" => hash(SCRIPT),
         "yaml" | "yml" | "toml" | "ini" | "cfg" | "conf" | "properties" | "env" => hash(DATA),
         "json" | "jsonc" | "json5" => Family {
             line_comments: &["//"],
@@ -278,7 +308,15 @@ fn family(language: &str) -> Option<Family> {
             types: false,
             insensitive: false,
         },
-        "html" | "xml" | "svg" | "vue" | "plist" => Family {
+        "hcl" | "tf" | "terraform" | "tfvars" => Family {
+            line_comments: &["#", "//"],
+            block_comment: Some(("/*", "*/")),
+            quotes: &['"'],
+            keywords: HCL,
+            types: false,
+            insensitive: false,
+        },
+        "html" | "xml" | "svg" | "vue" | "svelte" | "astro" | "plist" => Family {
             line_comments: &[],
             block_comment: Some(("<!--", "-->")),
             quotes: &['"', '\''],
@@ -296,12 +334,12 @@ fn family(language: &str) -> Option<Family> {
 pub fn highlight(text: String, language: Option<String>) -> Vec<Token> {
     let language = language.map(|l| l.to_ascii_lowercase());
     let tokens = match language.as_deref() {
-        Some("diff" | "patch") => diff(&text),
-        Some(language) => match family(language) {
+        Some("diff" | "patch") if text.len() <= MAX_DIFF => diff(&text),
+        Some(language) if text.len() <= MAX_TEXT => match family(language) {
             Some(family) => lex(&text, &family, matches!(language, "rust" | "rs")),
             None => vec![piece(TokenKind::Plain, &text)],
         },
-        None => vec![piece(TokenKind::Plain, &text)],
+        _ => vec![piece(TokenKind::Plain, &text)],
     };
     merged(tokens)
 }
@@ -347,7 +385,17 @@ fn lex(text: &str, family: &Family, rust: bool) -> Vec<Token> {
             plain = $to;
         }};
     }
-    while at < text.len() {
+    // Where the line `at` is on ends; a line too long is skipped, so it stays
+    // plain.
+    let mut line_end = 0;
+    while at < text.len() && out.len() < MAX_PIECES {
+        if at >= line_end {
+            line_end = text[at..].find('\n').map_or(text.len(), |n| at + n);
+            if line_end - at > MAX_LINE {
+                at = line_end;
+                continue;
+            }
+        }
         let rest = &text[at..];
         let Some(c) = rest.chars().next() else { break };
         if family.line_comments.iter().any(|m| rest.starts_with(m)) {
