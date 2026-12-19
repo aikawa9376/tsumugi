@@ -243,6 +243,8 @@ impl NotificationWork {
 
 #[derive(Default)]
 struct WatchState {
+    ports: Option<(String, Vec<sessions::PreviewPort>)>,
+    preview: Option<Preview>,
     live: Option<LiveWork>,
     notifications: Option<NotificationWork>,
     stopped: bool,
@@ -545,6 +547,8 @@ impl WorkWatch {
             *selected = session;
             true
         }) {
+            state.preview = None;
+            state.ports = None;
             state.history_revision += 1;
         }
     }
@@ -630,6 +634,8 @@ impl WorkWatch {
         let mut state = self.state.lock().unwrap();
         state.stopped = true;
         state.live = None;
+        state.preview = None;
+        state.ports = None;
         state.notifications = None;
         state.phase.foreground = false;
         self.display.send_replace(state.phase);
@@ -1223,6 +1229,8 @@ impl Phone {
                                             return;
                                         }
                                         state.live = None;
+                                        state.preview = None;
+                                        state.ports = None;
                                         state.notifications = None;
                                         drop(state);
                                         live = false;
@@ -1327,6 +1335,15 @@ impl Phone {
                                             *hint.tailcat.lock().unwrap() =
                                                 via_tailcat.then_some(key);
                                         }
+                                        state.ports = selected.borrow().as_ref().map(|id| {
+                                            (id.clone(), sessions::preview_ports(shown.work(), id))
+                                        });
+                                        if let Some(p) = state.preview.as_ref()
+                                            && (!state.offers(&p.session, p.forward.remote())
+                                                || p.route.generation != view_route.generation)
+                                        {
+                                            state.preview = None;
+                                        }
                                         state.live = Some(LiveWork {
                                             review_supported: shown.review_supported,
                                             route: view_route.clone(),
@@ -1370,6 +1387,8 @@ impl Phone {
                     {
                         let mut state = current.lock().unwrap();
                         state.live = None;
+                        state.preview = None;
+                        state.ports = None;
                         state.notifications = None;
                     }
                     let next_phase = *phase.borrow();
@@ -2721,6 +2740,67 @@ fn host(address: &str) -> &str {
 impl From<LinkError> for PhoneError {
     fn from(error: LinkError) -> Self {
         failed(error)
+    }
+}
+
+struct Preview {
+    session: String,
+    forward: tsumugi_net::PortForward,
+    route: Arc<SelectedRoute>,
+}
+impl WatchState {
+    fn offers(&self, session: &str, port: u16) -> bool {
+        self.ports
+            .as_ref()
+            .is_some_and(|(id, ports)| id == session && ports.iter().any(|p| p.number == port))
+    }
+}
+#[uniffi::export]
+impl WorkWatch {
+    pub fn previewing(&self) -> Option<u16> {
+        self.state
+            .lock()
+            .unwrap()
+            .preview
+            .as_ref()
+            .map(|p| p.forward.remote())
+    }
+    pub fn stop_preview(&self) {
+        self.state.lock().unwrap().preview = None;
+    }
+}
+#[uniffi::export]
+impl Phone {
+    pub fn preview(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+        session: String,
+        port: u16,
+    ) -> Result<String, PhoneError> {
+        let mut state = watch.state.lock().unwrap();
+        let route = state
+            .live
+            .as_ref()
+            .filter(|l| l.route.generation == generation)
+            .ok_or_else(|| failed("The connection changed"))?
+            .route
+            .clone();
+        if !state.offers(&session, port) || watch.selection.borrow().as_deref() != Some(&session) {
+            return Err(failed("The server is no longer listed"));
+        }
+        let _guard = self.runtime.enter();
+        let forward = route
+            .remote
+            .forward_port(port)
+            .map_err(|_| failed("Could not open the local preview port"))?;
+        let url = format!("http://127.0.0.1:{}", forward.local());
+        state.preview = Some(Preview {
+            session,
+            forward,
+            route,
+        });
+        Ok(url)
     }
 }
 

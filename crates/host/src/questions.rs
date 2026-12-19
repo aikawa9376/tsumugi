@@ -2,6 +2,7 @@
 
 mod antigravity;
 mod codex;
+pub(crate) mod form;
 #[cfg(test)]
 mod tests;
 
@@ -13,6 +14,7 @@ use tsumugi_protocol::{ChoiceOption, ChoiceQuestion, QuestionRead, QuestionReply
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Source {
+    Form,
     ClaudeCall(String),
     CodexCall(String),
     CodexRateLimit,
@@ -50,7 +52,9 @@ fn find(agent: Agent, messages: &[Message], screen: &[String]) -> Option<Live> {
     // An agent may call another tool beside its question in the same turn.
     let asking = || tsumugi_model::conversation::asking_now(messages).filter(|t| !t.id.is_empty());
     match agent {
-        Agent::Claude => from_call(asking()?, Source::ClaudeCall),
+        Agent::Claude => {
+            form::expanded(screen).or_else(|| from_call(asking()?, Source::ClaudeCall))
+        }
         Agent::Codex => codex::find(asking(), screen),
         Agent::Antigravity => from_call(asking()?, Source::AntigravityCall),
         _ => None,
@@ -119,13 +123,18 @@ async fn active(session: &Session, messages: &[Message]) -> Option<Active> {
         if let Some(approval) = crate::approvals::active(&session.id) {
             return Some(approval);
         }
-        let screen = if session.agent == Agent::Codex {
+        let screen = if matches!(session.agent, Agent::Codex | Agent::Claude) {
             visible(crate::sessions::id_of(&session.id)?)
                 .await
                 .unwrap_or_default()
         } else {
             Vec::new()
         };
+        if session.agent == Agent::Claude
+            && let Some(a) = form::show(crate::sessions::id_of(&session.id)?, &screen).await
+        {
+            return Some(a);
+        }
         find(session.agent, messages, &screen).map(|live| live.active)
     } else {
         None
@@ -179,7 +188,10 @@ pub(crate) async fn confirm(mut session: Session, id: u128) -> Option<Live> {
         return None;
     }
     let live = find(session.agent, &messages, &screen)?;
-    if session.agent == Agent::Claude && !claude_visible(&live, &screen) {
+    if session.agent == Agent::Claude
+        && live.active.source != Source::Form
+        && !claude_visible(&live, &screen)
+    {
         return None;
     }
     if session.agent == Agent::Antigravity
@@ -318,9 +330,10 @@ fn typing(live: &Live, replies: &[QuestionReply]) -> Result<Vec<Typing>, String>
             let selected = live.selected.ok_or("the dialog shows no selected option")?;
             codex_typing(selected, reply)
         }
-        Source::ClaudeCall(_) | Source::AntigravityCall(_) | Source::ConnectorProxy(_) => {
-            Err("this is not a Codex question".into())
-        }
+        Source::Form
+        | Source::ClaudeCall(_)
+        | Source::AntigravityCall(_)
+        | Source::ConnectorProxy(_) => Err("this is not a Codex question".into()),
     }
 }
 

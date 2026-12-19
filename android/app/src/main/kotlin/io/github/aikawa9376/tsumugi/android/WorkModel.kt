@@ -1,5 +1,6 @@
 package io.github.aikawa9376.tsumugi.android
 
+import io.github.aikawa9376.tsumugi.core.RemoteAuthResult
 import android.app.Application
 import android.content.Context
 import android.content.Intent
@@ -488,6 +489,13 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun previewing() = watching?.previewing()
+
+    fun stopPreview() = watching?.stopPreview()
+
+    fun preview(generation: String, session: String, port: UShort): String =
+        phone.preview(watching ?: error("Disconnected"), generation, session, port)
+
     fun openSession(session: SessionKey?) {
         state.update {
             if (session != null && (it.machine != session.machine || it.sessions.none { row -> row.session == session.session })) {
@@ -605,6 +613,11 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                 search = { source, query, cursor ->
                     manageAsk(source, { McpRegistryOutcome.Failed(it) }, { McpRegistryOutcome.Failed(it) }) {
                         phone.searchMcpRegistry(it, source.generation, query, cursor)
+                    }
+                },
+                auth = { source, id, request ->
+                    manageAsk(source, { RemoteAuthResult.Failed(it) }, { RemoteAuthResult.Failed(it) }) {
+                        phone.remoteAuth(it, source.generation, id, request)
                     }
                 },
                 probe = { source, id ->

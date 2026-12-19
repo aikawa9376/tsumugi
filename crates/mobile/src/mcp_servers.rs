@@ -1449,3 +1449,111 @@ pub(crate) fn finish_discover(reached: Reached) -> McpDiscoverOutcome {
 
 #[cfg(test)]
 mod tests;
+
+#[derive(Clone, uniffi::Record)]
+pub struct RemoteAuthConfig {
+    pub issuer: String,
+    pub authorize: String,
+    pub token: String,
+    pub registration: String,
+    pub client_id: String,
+    pub scopes: String,
+}
+#[derive(uniffi::Enum)]
+pub enum RemoteAuthRequest {
+    Status,
+    Review { config: RemoteAuthConfig },
+    Start { review: String, secret: String },
+    Finish { redirected: String },
+    SignOut,
+}
+#[derive(uniffi::Enum)]
+pub enum RemoteAuthResult {
+    Status {
+        label: String,
+        can_sign_out: bool,
+        config: RemoteAuthConfig,
+        resource: String,
+        review: String,
+        secret_set: bool,
+    },
+    Login {
+        url: String,
+        state: Option<String>,
+    },
+    Failed {
+        why: String,
+    },
+}
+impl RemoteAuthRequest {
+    pub(crate) fn ask(self, id: String) -> Option<Ask> {
+        use tsumugi_protocol::McpOAuthAction as A;
+        let action = match self {
+            Self::Status => A::Status,
+            Self::SignOut => A::SignOut,
+            Self::Review { config: c } => A::Review {
+                config: tsumugi_protocol::McpOAuthConfig {
+                    issuer: c.issuer,
+                    authorize: c.authorize,
+                    token: c.token,
+                    registration: c.registration,
+                    client_id: c.client_id,
+                    scopes: c.scopes,
+                },
+            },
+            Self::Start { review, secret } => A::Start {
+                review: serde_json::from_str(&review).ok()?,
+                client_secret: (!secret.is_empty()).then(|| Secret::new(secret)),
+            },
+            Self::Finish { redirected } => A::Finish {
+                redirected: Secret::new(redirected),
+            },
+        };
+        Some(Ask::McpOAuth {
+            id,
+            action: Box::new(action),
+        })
+    }
+}
+pub(crate) fn auth_result(reached: Reached) -> RemoteAuthResult {
+    use RemoteAuthResult::*;
+    match reached {
+        Reached::Answer(Answer::McpOAuth(s)) => {
+            let review =
+                serde_json::to_string(&s.review).expect("OAuth review contains only strings");
+            let c = s.review.config;
+            Status {
+                label: if s.needs_login {
+                    "Sign in again"
+                } else if s.signed_in {
+                    "Signed in"
+                } else {
+                    "Not signed in"
+                }
+                .into(),
+                can_sign_out: s.signed_in || s.needs_login,
+                resource: s.review.resource,
+                secret_set: s.secret_set,
+                review,
+                config: RemoteAuthConfig {
+                    issuer: c.issuer,
+                    authorize: c.authorize,
+                    token: c.token,
+                    registration: c.registration,
+                    client_id: c.client_id,
+                    scopes: c.scopes,
+                },
+            }
+        }
+        Reached::Answer(Answer::McpOAuthLogin { authorize_url, .. }) => Login {
+            state: crate::connector_login::state_of(&authorize_url),
+            url: authorize_url,
+        },
+        Reached::Unsupported => Failed {
+            why: "Update the work host for OAuth (protocol 71).".into(),
+        },
+        _ => Failed {
+            why: "OAuth was not confirmed. Check the connection and client settings.".into(),
+        },
+    }
+}

@@ -170,7 +170,7 @@ impl Query {
 }
 
 /// The state of the login that the address `authorize_url` begins.
-fn state_of(authorize_url: &str) -> Option<String> {
+pub(crate) fn state_of(authorize_url: &str) -> Option<String> {
     Query::of(authorize_url).get("state").map(str::to_owned)
 }
 

@@ -1213,6 +1213,7 @@ mod tests {
         round_trips(Request::Watch(Box::default()));
         round_trips(Request::ReadAgain);
         round_trips(Request::Watch(Box::new(Sight {
+            ports: true,
             session: Some("s".into()),
             conversations: BTreeSet::from(["s".into(), "other".into()]),
             questions: BTreeSet::from(["console".into()]),

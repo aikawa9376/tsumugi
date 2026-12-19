@@ -117,3 +117,26 @@ async fn a_connection_that_changed_before_the_save_sends_nothing() {
         Sent::Unsent(_)
     ));
 }
+
+#[tokio::test]
+async fn oauth_uses_the_advertised_plain_route() {
+    let ask = Ask::McpOAuth {
+        id: "server".into(),
+        action: Box::new(tsumugi_protocol::McpOAuthAction::Status),
+    };
+    assert!(!ask.mutates());
+    assert!(matches!(
+        send_at(MCP_SERVERS, vec![], ask.clone(), true).await,
+        Sent::Unsupported
+    ));
+    assert!(matches!(
+        send_at(
+            tsumugi_protocol::MCP_OAUTH,
+            vec![(ask.clone(), Answer::McpOAuth(Box::default()))],
+            ask,
+            true
+        )
+        .await,
+        Sent::Answer(Answer::McpOAuth(_))
+    ));
+}

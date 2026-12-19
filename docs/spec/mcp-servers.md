@@ -277,3 +277,15 @@ server controls available.
   and no value; finds are grouped by the file they were found in, in the order
   of the tools, with the files that could not be read.
 - The agents that are given the servers and those that are not are named.
+
+### Remote MCP sign-in on Android
+
+After saving a remote server, review its discovered or manual OAuth client
+in Settings. Sign in through the browser, returning automatically or by
+pasting the redirect. The phone shows when to sign in again and lets you
+sign out. Older hosts retain static header management.
+
+Tests
+
+- oauth_uses_the_advertised_plain_route
+- oauth_reports_reauthentication

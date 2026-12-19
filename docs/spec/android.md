@@ -205,6 +205,13 @@ Code wrote before a call is not folded into a line: it stands between the runs
 as a dimmed note headed *Progress (summary)*. A plan is a checklist. The
 light and the dark theme each have colours of their own for them.
 
+Across agents, user messages show available work-host image attachments as
+thumbnails on desktop and phone. Missing files remain text.
+
+Tests
+
+- only_managed_user_images_become_previews
+
 A message of yours that carried pictures shows them as small thumbnails in
 its bubble, in place of the `[Image #7]` words the agent wrote for them.
 Tapping one opens it over the whole screen, where pinching zooms and a double
@@ -1457,3 +1464,39 @@ Working session rows show elapsed time when known.
 - Ctrl+C is sent only after a confirmation, and an unconfirmed key is never sent again by the app
 - a screen that cannot be refreshed stays shown as out of date with the reason, and a view with no screen says why none can be read
 - a span without colours takes the console's own, and an inverse span swaps its colours
+
+### Claude MCP requests
+
+The phone and desktop can expand a recognized single-choice Claude MCP
+request and show the server, operation, choices and a decline button.
+Submission stops if the form changes. Answer other forms at the PC.
+
+Tests
+
+- only_single_choice_forms_expand
+- accept_requires_the_chosen_label
+
+### Remote MCP sign-in on Android
+
+After saving a remote server, review its discovered or manual OAuth client
+in Settings. Sign in through the browser, returning automatically or by
+pasting the redirect. The phone shows when to sign in again and lets you
+sign out. Older hosts retain static header management.
+
+Tests
+
+- oauth_uses_the_advertised_plain_route
+- oauth_reports_reauthentication
+
+### Preview a development server
+
+Tap a listening port in session details to open it in the phone browser.
+One preview at a time uses the paired route and a phone loopback address.
+Stopping, leaving the session, losing the connection or leaving
+the app for a minute closes the preview and its connections.
+
+Tests
+
+- a_port_subscription_round_trips
+- only_loopback_servers_are_offered
+- a_forwarded_port_carries_bytes_to_the_work_machine_s_loopback_and_back
