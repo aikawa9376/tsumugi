@@ -92,8 +92,19 @@ pub struct StartRequest {
     pub writable: Vec<PathBuf>,
     /// The bot this launch opens a Home Chat for.
     pub home_chat: Option<String>,
+    /// The bot ID selected by start_session.
+    pub started_as: Option<String>,
     /// The connectors of the bot it starts as, whose servers it is given.
     pub connectors: Option<BotConnectors>,
+}
+
+impl StartRequest {
+    pub(crate) fn run_as(&mut self, bot: &tsumugi_model::bot::Bot, persona: String) {
+        self.started_as = Some(bot.id.clone());
+        self.persona = Some(persona);
+        self.connectors = crate::bots::connectors(bot);
+        self.writable = vec![bot.home.clone()];
+    }
 }
 
 /// The connectors turned on for a bot, by id, with the bot's own.
@@ -504,6 +515,9 @@ pub(crate) fn resolve_with(
     ));
     if let Some(bot) = &request.home_chat {
         tags.extend(sessions::home_chat_tags(bot));
+    }
+    if let Some(bot) = &request.started_as {
+        tags.extend(sessions::started_as_tags(bot));
     }
     tags.extend(sessions::editor_tags(&env));
     tags.extend(crate::environment::tags());

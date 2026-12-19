@@ -78,7 +78,10 @@ cannot act as another.
   in its place, it is sent as a message.
   A start that names a **local issue** works it ([see
   below](#working-an-issue)); it starts in the issue's directory unless it
-  names another. One that also lists **attempts** starts the issue as one
+  names another. Starting in an open or queued project issue's folder or
+  making a worktree from anywhere inside it requires naming that issue
+  with `issue`. A refusal gives its number.
+  One that also lists **attempts** starts the issue as one
   session for each, each in a worktree of its own
   ([trying an issue several ways](local-issues.md#attempts-a-session-opens)),
   and answers with the issue and its attempts.
@@ -617,6 +620,8 @@ run as the same user and set out to impersonate a session.
 
 ## Tests
 
+- an open or queued task reserves its folder and worktrees for a start
+  naming that task, while active and finished tasks allow other sessions
 - a model's efforts come from what its provider reports: Claude Code's
   `supportsEffort` and `supportedEffortLevels`, and Codex's
   `supportedReasoningEfforts` and `defaultReasoningEffort`; Pi's models that

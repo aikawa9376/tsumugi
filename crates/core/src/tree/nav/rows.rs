@@ -118,17 +118,14 @@ pub fn organized(
             continue;
         }
         let part = |part| Item::ProjectPart(keeper.clone(), project.id.clone(), part);
-        let started = |task: &&&tsumugi_model::LocalIssue| task.was_started();
-        let of_project = || {
-            tasks
-                .iter()
-                .filter(|t| t.project.as_deref() == Some(project.id.as_str()) && !t.hidden)
-        };
         let heading = part(ProjectPart::Tasks);
         let shown = folds.is_open(&heading);
         out.push(heading, 1);
         if shown {
-            for task in of_project().filter(started) {
+            for task in tasks
+                .iter()
+                .filter(|t| t.project.as_deref() == Some(project.id.as_str()))
+            {
                 let row = Item::Task(keeper.clone(), task.id.clone());
                 let open = folds.is_open(&row);
                 out.push(row, 2);
@@ -217,7 +214,15 @@ pub fn organized(
         let shown = folds.is_open(&heading);
         out.push(heading, 1);
         if shown {
-            for task in of_project().filter(|t| !started(t)) {
+            for task in own
+                .into_iter()
+                .flat_map(|source| source.issues)
+                .filter(|task| {
+                    task.project.as_deref() == Some(project.id.as_str())
+                        && !task.hidden
+                        && !task.was_started()
+                })
+            {
                 out.push(
                     Item::LocalIssue(keeper.clone(), task.dir.clone(), task.id.clone()),
                     2,
@@ -443,14 +448,14 @@ fn task_rows(
     out
 }
 
-/// The tasks of `issues` the tree lists: those of a project of `projects`
-/// not archived.
+/// The tasks eligible for a row under Tasks, regardless of folds.
 pub fn listed_tasks<'a>(
     issues: &'a [tsumugi_model::LocalIssue],
     projects: &[tsumugi_model::project::Project],
 ) -> Vec<&'a tsumugi_model::LocalIssue> {
     issues
         .iter()
+        .filter(|i| !i.hidden && i.was_started())
         .filter(|i| {
             i.project
                 .as_deref()

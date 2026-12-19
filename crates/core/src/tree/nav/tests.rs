@@ -1936,6 +1936,28 @@ fn organized_with_pages(
 }
 
 #[test]
+fn worktrees_in_open_or_hidden_issues_stay_beside_the_repository() {
+    let api = format!("{TASK}/api");
+    let tree = repositories()
+        .checkout(&api, "/api", "branch")
+        .session(testing::session("worker").cwd(&api))
+        .build();
+    for hidden in [false, true] {
+        let (_, project, mut task) = project_and_task();
+        task.hidden = hidden;
+        if !hidden {
+            task.state = tsumugi_model::LocalIssueState::Open;
+        }
+        let listed = organized_of(&tree, &Folds::default(), &[project], &[task]);
+        assert!(
+            listed.rows.contains(&session("worker")),
+            "{:?}",
+            listed.rows
+        );
+    }
+}
+
+#[test]
 fn a_task_groups_each_kind_in_the_folder_and_its_worktree() {
     let (_, project, task) = project_and_task();
     let api = format!("{TASK}/api");

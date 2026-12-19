@@ -30,8 +30,9 @@ main checkout: it names the branch checked out there, and lists that
 checkout's files and what runs in it straight under it, counting nothing
 else. Each other worktree of it is listed beside it, as a row of its own
 named by its branch, with its own files and what runs in it. A worktree
-made in a task's folder, and what runs in it, is listed under its task
-alone, even while the task is synced into the repository's main checkout.
+in a task's folder and everything running there appear under that task
+alone while Tasks lists it, even during sync into the main checkout.
+Otherwise the worktree stays with its repository.
 The task groups work in its folder by kind; each of its worktrees holds its
 own files and groups the work running there by kind. These groups and
 worktrees fold like those of a repository.
@@ -65,8 +66,8 @@ also names the session that requested the task when one did, and says nothing
 more when that is the bot that leads it, and a branch for worktrees it left
 unmerged or a folder for those it left for another reason, whose tip names them
 and why. A session's row has the
-same mark, worded "Runs as" and the bot's name, when it is a task's leader or a
-bot's Home Chat, and none for a worker or any other session. A task is one row, under its
+same mark, worded "Runs as" and the bot's name, for a task's leader, a
+bot's Home Chat or a session explicitly started as that bot. A task is one row, under its
 project's Tasks, and is not listed again under the bot that requested it
 ([the agents panel](agents-panel.md#tasks-under-the-session-that-queued-them)). A local
 issue says it is local by a mark only where the repository's GitHub issues are
@@ -859,6 +860,8 @@ into a heading or a workspace goes to its first row, as in a directory.
 
 ## Tests
 
+- worktrees in open or hidden issues stay beside the repository
+- a worker started as a bot shows that bot even outside its home
 - GitHub's terminal states take precedence over draft and review fields,
   and a draft takes precedence over review fields
 - changes requested and approved take precedence over a pending request,
