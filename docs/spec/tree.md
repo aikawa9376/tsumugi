@@ -860,13 +860,14 @@ into a heading or a workspace goes to its first row, as in a directory.
 
 ## Live status
 
-In the tree, tabs and agents panel, running work pulses unless you prefer
-reduced motion. Waiting badges stay solid amber. Session rows show how
-long the current work has run when known.
+In the tree, tabs and agents panel, running work breathes: the dot fades and
+returns with a ripple around it, unless you prefer reduced motion. Waiting
+sessions keep their amber and do not pulse. Session rows show how long the
+current work has run when known.
 
 ## Tests
 
-- running dots share a ripple that respects reduced motion
+- running dots breathe and ripple together unless reduced motion is preferred
 - worktrees in open or hidden issues stay beside the repository
 - a worker started as a bot shows that bot even outside its home
 - GitHub's terminal states take precedence over draft and review fields,

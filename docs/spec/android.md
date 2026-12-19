@@ -1049,13 +1049,15 @@ The phone shows the same [turn errors](details.md#turn-errors) as the desktop.
 
 ## Live status
 
-Working dots pulse together while the app is visible and motion is enabled.
-A solid amber badge calls for your attention even with motion off.
+Working dots breathe together, fading and returning with a ripple around
+them, while the app is visible and motion is enabled. A session waiting on
+you keeps the amber it always had; it does not pulse.
 Working session rows show elapsed time when known.
 
 ## Tests
 
 - only working dots pulse, and only with motion enabled in the foreground
+- a pulsing dot fades to a third halfway through its period and is full at rest
 - the phone keeps the full turn error beside its preview
 - a turn error keeps its message key
 
