@@ -248,8 +248,19 @@ is not marked as sent.
 Tsumugi discards line attribution, guides and viewed marks for removed
 worktrees as it cleans up or updates review history.
 
+## Git that does not answer
+
+A git command Tsumugi runs for a diff, a merge check or a write such as a
+commit or a push is given up on when it does not finish in time (a heavy hook,
+a lock, a slow remote). The command is killed, none is left running, and the
+action fails with an error that says it timed out instead of waiting for ever.
+
 ## Tests
 
+- A command that outlives its limit is killed, reported as timed out, and
+  does not remain running.
+- A command that finishes within its limit returns what it printed on both
+  outputs, and a failure carries them.
 - Removing one worktree leaves the others' review history intact.
 - Loading attribution drops deleted files while preserving pending writes.
 

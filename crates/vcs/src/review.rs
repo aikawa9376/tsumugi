@@ -1,6 +1,9 @@
 //! Structural diff output is display text, never a unified patch.
 
-use crate::{Change, DIFF_BYTES, DiffKind, DiffLine, Error, Rev, git, run_command_head};
+use crate::{
+    Change, DIFF_BYTES, DiffKind, DiffLine, Error, READ_LIMIT, Rev, git, run_bounded,
+    run_command_head,
+};
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::Stdio;
@@ -245,26 +248,24 @@ async fn untracked_counts(
     worktree: &std::path::Path,
     path: &str,
 ) -> Result<(u32, u32), crate::Error> {
-    let out = tokio::process::Command::new("git")
-        .args([
-            "diff",
-            "--no-index",
-            "--numstat",
-            "-z",
-            "--no-ext-diff",
-            "--no-textconv",
-            "--",
-            "/dev/null",
-            path,
-        ])
-        .current_dir(worktree)
-        .kill_on_drop(true)
-        .output()
-        .await
-        .map_err(|source| crate::Error::Spawn {
-            program: "git".into(),
-            source,
-        })?;
+    let out = run_bounded(
+        "git",
+        Command::new("git")
+            .args([
+                "diff",
+                "--no-index",
+                "--numstat",
+                "-z",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--",
+                "/dev/null",
+                path,
+            ])
+            .current_dir(worktree),
+        READ_LIMIT,
+    )
+    .await?;
     // A no-index comparison returns 1 when it found a change.
     if !out.status.success() && out.status.code() != Some(1) {
         return Err(crate::Error::Failed {
