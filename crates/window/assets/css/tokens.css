@@ -1,5 +1,9 @@
 /* The variables and the icons' rules every window shares. */
 :root {
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+  font-variant-numeric: tabular-nums;
   color-scheme: dark;
   --ground: #131a24;
   --panel: #192330;
@@ -7,14 +11,14 @@
   --side: #131a24;
   --raised: #242d3a;
   --select: #2f3843;
-  --line: #4f5660;
+  --line: #323b46;
   /* The one thin line between two panels: the quietest of the lines. */
-  --divider: rgba(79,86,96,0.55);
-  --line-strong: #5d646c;
-  --focus-line: #686e76;
-  --focus-border: #737980;
+  --divider: #2b3440;
+  --line-strong: #3d4550;
+  --focus-line: #484f59;
+  --focus-border: #565d66;
   /* The frame of the panel that has the keys. */
-  --focus-frame: #685794;
+  --focus-frame: #4b446f;
   /* The border of the field that takes what is typed. */
   --input-focus: var(--run);
   --text: #cdcecf;
@@ -46,8 +50,8 @@
   --mono: "SF Mono", Menlo, ui-monospace, "Hiragino Kaku Gothic ProN", monospace;
   /* The console's font and line height, set from the settings. */
   --term-font: var(--mono); --term-size: 13px; --term-weight: 400; --cell-h: 17px;
-  --sans: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif;
-  --ui-font-size: 15px;
+  --sans: "Inter", "Hiragino Sans", "Noto Sans JP", sans-serif;
+  --ui-font-size: 13px;
   --ui-font-small: calc(var(--ui-font-size) - 1px);
   --ui-font-caption: calc(var(--ui-font-size) - 2px);
   --ui-font-tiny: calc(var(--ui-font-size) - 3px);
@@ -63,4 +67,4 @@
 * { box-sizing: border-box; }
 .icon { display: inline-flex; flex: none; align-items: center; justify-content: center; }
 /* As thick as icons::STROKE, which the menu bar's icons are drawn with. */
-.icon svg { width: var(--icon, 16px); height: var(--icon, 16px); stroke-width: 1.75; }
+.icon svg { width: var(--icon, 16px); height: var(--icon, 16px); stroke-width: 1.5; }

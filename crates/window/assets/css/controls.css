@@ -1,10 +1,10 @@
 .dialog-scrim { position: fixed; inset: 0; z-index: 20; background: var(--scrim); display: flex; align-items: center; justify-content: center; }
-.dialog { width: 420px; max-width: calc(100% - 32px); background: var(--raised); border: 1px solid var(--line-strong); border-radius: 10px;
+.dialog { width: 420px; max-width: calc(100% - 32px); background: var(--raised); border: 1px solid var(--line-strong); border-radius: var(--radius-lg);
   box-shadow: 0 12px 40px var(--shadow); padding: 18px 20px; display: flex; flex-direction: column; gap: 10px; color: var(--text-2); line-height: 1.6; }
 .dialog-title { color: var(--text); font-size: var(--ui-font-heading); font-weight: 500; display: flex; align-items: center; gap: 8px; }
 .dialog-title .icon { color: var(--text-2); }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
-.sidebar-tool { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 4px;
+.sidebar-tool { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: var(--radius-sm);
   background: transparent; color: var(--text-2); font-size: var(--ui-font-heading); line-height: 1; cursor: default; }
 .sidebar-tool:hover { background: var(--select); color: var(--text); }
 .sidebar-tools { display: inline-flex; gap: 2px; margin-left: auto; }
@@ -15,11 +15,11 @@
 .icon-button.tab-close { margin-right: -6px; }
 .icon-button.win-close { margin-right: -4px; }
 .context-menu-shade { position: fixed; inset: 0; z-index: 30; }
-.context-menu { position: fixed; min-width: 220px; padding: 4px; border-radius: 8px; background: var(--raised);
+.context-menu { position: fixed; min-width: 220px; padding: 4px; border-radius: var(--radius-lg); background: var(--raised);
   border: 1px solid var(--line-strong); box-shadow: 0 8px 24px var(--shadow);
   max-height: calc(100vh - 8px); overflow-y: auto; }
 .context-menu-item { display: flex; align-items: center; gap: 9px; height: 34px;
-  padding: 0 8px; border-radius: 5px; color: var(--text); font-size: var(--ui-font-size); cursor: default; }
+  padding: 0 8px; border-radius: var(--radius-md); color: var(--text); font-size: var(--ui-font-size); cursor: default; }
 .context-menu-item:hover, .context-menu-item.selected { background: var(--select); }
 .context-menu-icon { flex: none; display: inline-flex; width: 16px; color: var(--text-3); }
 .context-menu-item:hover .context-menu-icon, .context-menu-item.selected .context-menu-icon { color: var(--text); }
