@@ -1,39 +1,5 @@
 use super::*;
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    fn screen(body: &str, footer: &str) -> Vec<String> {
-        format!("MCP server “drive” requests your input\nTrash file\n\n{body}\n\n{footer}")
-            .lines()
-            .map(String::from)
-            .collect()
-    }
-    #[test]
-    fn only_single_choice_forms_expand() {
-        let mut s = screen("❯ Allow?*: ▸ not set\nAccept    Decline", CLOSED);
-        assert!(closed(&s).is_some());
-        s.insert(4, "Note:".into());
-        assert!(closed(&s).is_none());
-        s.remove(4);
-        s[0] = "other".into();
-        assert!(closed(&s).is_none());
-    }
-    #[test]
-    fn accept_requires_the_chosen_label() {
-        let live = expanded(&screen(
-            "❯ Allow?*: ▾\n❯ ○ Yes\n○ No\nAccept    Decline",
-            OPEN,
-        ))
-        .unwrap();
-        assert_eq!(next(&live, 2), Some("ArrowDown"));
-        assert_eq!(next(&live, 1), Some(" "));
-        assert_eq!(next(&live, 3), Some("Escape"));
-        let picked = screen("Allow?*: Yes\n❯ Accept    Decline", DONE);
-        assert!(accept(&picked, &live, 1));
-        assert!(!accept(&picked, &live, 2));
-    }
-}
 const CLOSED: &str = "↑/↓ to navigate · backspace to unset · → to expand · esc to cancel";
 const OPEN: &str = "↑/↓ to navigate · backspace to unset · space to select · esc to cancel";
 const DONE: &str = "↑/↓ to navigate · esc to cancel";
@@ -179,4 +145,39 @@ pub(crate) async fn answer(id: u128, l: &Live, n: u8) -> Result<(), String> {
         }
     }
     Err(changed.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn screen(body: &str, footer: &str) -> Vec<String> {
+        format!("MCP server “drive” requests your input\nTrash file\n\n{body}\n\n{footer}")
+            .lines()
+            .map(String::from)
+            .collect()
+    }
+    #[test]
+    fn only_single_choice_forms_expand() {
+        let mut s = screen("❯ Allow?*: ▸ not set\nAccept    Decline", CLOSED);
+        assert!(closed(&s).is_some());
+        s.insert(4, "Note:".into());
+        assert!(closed(&s).is_none());
+        s.remove(4);
+        s[0] = "other".into();
+        assert!(closed(&s).is_none());
+    }
+    #[test]
+    fn accept_requires_the_chosen_label() {
+        let live = expanded(&screen(
+            "❯ Allow?*: ▾\n❯ ○ Yes\n○ No\nAccept    Decline",
+            OPEN,
+        ))
+        .unwrap();
+        assert_eq!(next(&live, 2), Some("ArrowDown"));
+        assert_eq!(next(&live, 1), Some(" "));
+        assert_eq!(next(&live, 3), Some("Escape"));
+        let picked = screen("Allow?*: Yes\n❯ Accept    Decline", DONE);
+        assert!(accept(&picked, &live, 1));
+        assert!(!accept(&picked, &live, 2));
+    }
 }
