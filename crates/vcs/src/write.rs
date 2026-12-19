@@ -13,7 +13,7 @@ use tsumugi_model::repository::{Head, Operation};
 
 use crate::branch;
 use crate::git::{git, git_dir};
-use crate::{Change, Error, run};
+use crate::{Change, Error, WRITE_LIMIT, run, run_bounded};
 
 /// What git, asked `args` about `path`, makes of them, with every path
 /// taken literally.
@@ -197,18 +197,16 @@ pub async fn discard(path: &Path, changes: &[Change]) -> Result<(), Error> {
 /// failure is all of it. Git is never left waiting for a person: it may not
 /// ask for a password, and a merge is not edited.
 async fn tell(path: &Path, args: &[&str]) -> Result<String, Error> {
-    let spawn_error = |source| Error::Spawn {
-        program: "git".into(),
-        source,
-    };
-    let out = Command::new("git")
-        .args(["-C", git_dir(path)?, "--literal-pathspecs"])
-        .args(args)
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .env("GIT_EDITOR", "true")
-        .output()
-        .await
-        .map_err(spawn_error)?;
+    let out = run_bounded(
+        "git",
+        Command::new("git")
+            .args(["-C", git_dir(path)?, "--literal-pathspecs"])
+            .args(args)
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .env("GIT_EDITOR", "true"),
+        WRITE_LIMIT,
+    )
+    .await?;
     let said = |bytes: &[u8]| String::from_utf8_lossy(bytes).trim().to_string();
     let told = [said(&out.stdout), said(&out.stderr)]
         .into_iter()

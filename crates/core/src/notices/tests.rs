@@ -405,11 +405,88 @@ fn a_worktree_or_its_workspace_silences_a_session_by_its_place() {
         .build();
     let mut mutes = Mutes::default();
     mutes.toggle(&here(), "/r/w".as_ref());
-    assert!(mutes.silences(&here(), &tree, "a"));
-    assert!(!mutes.silences(&here(), &tree, "b"));
+    assert!(mutes.silences(&here(), &tree, &[], "a"));
+    assert!(!mutes.silences(&here(), &tree, &[], "b"));
     mutes.toggle(&here(), "/r".as_ref());
-    assert!(mutes.silences(&here(), &tree, "b"));
-    assert!(!mutes.silences(&here(), &tree, "gone"));
+    assert!(mutes.silences(&here(), &tree, &[], "b"));
+    assert!(!mutes.silences(&here(), &tree, &[], "gone"));
+}
+
+#[test]
+fn a_muted_project_folder_silences_its_repositories_tasks_and_bots_and_no_other_project() {
+    let tree = tsumugi_model::testing::tree()
+        .session(tsumugi_model::testing::session("repo").cwd("/r/w"))
+        .session(tsumugi_model::testing::session("task").cwd("/proj/p1/tasks/t"))
+        .session(tsumugi_model::testing::session("bot").cwd("/proj/p1/bots/b"))
+        .session(tsumugi_model::testing::session("other").cwd("/o"))
+        .session(tsumugi_model::testing::session("stray").cwd("/s"))
+        .checkout("/r/w", "/r", "feat")
+        .checkout("/proj/p1/tasks/t", "/proj/p1/tasks/t", "task")
+        .checkout("/proj/p1/bots/b", "/proj/p1/bots/b", "main")
+        .checkout("/o", "/o", "main")
+        .checkout("/s", "/s", "main")
+        .build();
+    let projects = [
+        tsumugi_model::testing::project("p1", "One")
+            .folder("/proj/p1")
+            .repo("/r")
+            .build(),
+        tsumugi_model::testing::project("p2", "Two")
+            .folder("/proj/p2")
+            .repo("/o")
+            .build(),
+    ];
+    let mut mutes = Mutes::default();
+    mutes.toggle(&here(), "/proj/p1".as_ref());
+    let silenced = |id: &str| mutes.silences(&here(), &tree, &projects, id);
+    assert!(silenced("repo"));
+    assert!(silenced("task"));
+    assert!(silenced("bot"));
+    assert!(!silenced("other"));
+    assert!(!silenced("stray"));
+    // Another environment's mute of the same folder is not this one's.
+    let mut elsewhere = Mutes::default();
+    elsewhere.toggle(&EnvironmentId::new("elsewhere"), "/proj/p1".as_ref());
+    assert!(!elsewhere.silences(&here(), &tree, &projects, "repo"));
+}
+
+#[test]
+fn a_mute_whose_worktree_is_gone_is_forgotten_once_the_host_lists_and_the_rest_stays() {
+    let new = vec![notice(0, NoticeKind::Done, "a", 1)];
+    let run = Scenario::new()
+        .event(configured("notify_done = true\n"))
+        .event(finished_a())
+        .send(muting("/r"))
+        .send(muting("/gone"))
+        .event(patch(2).change(told(new)));
+    let state = run.state();
+    assert!(state.notices.mutes.is_muted(&here(), "/r".as_ref()));
+    assert!(!state.notices.mutes.is_muted(&here(), "/gone".as_ref()));
+    let mut expected = Mutes::default();
+    expected.toggle(&here(), "/r".as_ref());
+    assert_eq!(kept_mutes(&run), [expected]);
+    // Nothing changed the second time: nothing is kept again.
+    let run = run.event(patch(3).change(told(vec![notice(1, NoticeKind::Done, "a", 2)])));
+    assert!(kept_mutes(&run).is_empty());
+}
+
+#[test]
+fn the_mutes_of_a_host_not_heard_from_or_not_listed_yet_are_kept() {
+    let elsewhere = EnvironmentId::new("elsewhere");
+    let run = Scenario::new()
+        .event(snapshot())
+        .send(muting("/gone"))
+        .send(Msg::NotificationsMute {
+            environment: elsewhere.clone(),
+            path: "/w".into(),
+        })
+        .event(patch(2).change(told(vec![])));
+    let mutes = &run.state().notices.mutes;
+    // The host has said, but listed no sessions yet.
+    assert!(mutes.is_muted(&here(), "/gone".as_ref()));
+    // The environment has not said at all.
+    assert!(mutes.is_muted(&elsewhere, "/w".as_ref()));
+    assert!(kept_mutes(&run).is_empty());
 }
 
 #[test]
