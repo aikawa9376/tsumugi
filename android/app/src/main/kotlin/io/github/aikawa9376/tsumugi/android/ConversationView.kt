@@ -1,6 +1,8 @@
 package io.github.aikawa9376.tsumugi.android
 
 import androidx.annotation.DrawableRes
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -73,6 +75,7 @@ internal fun partKey(part: ConversationPart): Long = when (part) {
     is ConversationPart.Said -> part.index.toLong()
     is ConversationPart.Plan -> part.index.toLong()
     is ConversationPart.Asked -> part.index.toLong()
+    is ConversationPart.TurnError -> part.index.toLong()
     is ConversationPart.Progress -> part.index.toLong()
     is ConversationPart.Work -> part.index.toLong()
 }
@@ -132,8 +135,28 @@ private fun PartView(part: ConversationPart, agent: String) {
         is ConversationPart.Said -> Said(part, agent)
         is ConversationPart.Plan -> PlanCard(part)
         is ConversationPart.Asked -> QuestionsCard(part)
+        is ConversationPart.TurnError -> TurnErrorCard(part)
         is ConversationPart.Progress -> ProgressNote(part)
         is ConversationPart.Work -> WorkRun(part)
+    }
+}
+
+@Composable
+private fun TurnErrorCard(part: ConversationPart.TurnError) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    val context = LocalContext.current
+    val danger = LocalConversationColors.current.danger
+    Column(Modifier.fillMaxWidth().background(danger.copy(alpha = 0.08f), RoundedCornerShape(8.dp)).padding(12.dp)) {
+        Row(
+            Modifier.fillMaxWidth().clickable(role = Role.Button) { open = !open }
+                .semantics { stateDescription = if (open) "Expanded" else "Collapsed" },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Turn error: ${part.preview}", Modifier.weight(1f), color = danger)
+            Chevron(open)
+        }
+        if (open) SelectionContainer { Text(part.text) }
+        TextButton(onClick = { copyToClipboard(context, part.text, "Turn error") }) { Text("Copy") }
     }
 }
 
