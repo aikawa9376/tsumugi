@@ -26,6 +26,9 @@ pub struct Message {
     /// out when false, so a peer that does not know it reads plain thinking.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub narration: bool,
+    /// The text is the diagnostic that ended the turn.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub turn_error: bool,
     /// The tool the assistant called, when this message is that call rather
     /// than words: `text` is then empty.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -402,6 +405,7 @@ mod tests {
             text: String::new(),
             at_ms: None,
             thinking: false,
+            turn_error: false,
             narration: false,
             tool: Some(tool),
         };
@@ -415,6 +419,7 @@ mod tests {
             text: "done".into(),
             at_ms: None,
             thinking: false,
+            turn_error: false,
             narration: false,
             tool: None,
         });

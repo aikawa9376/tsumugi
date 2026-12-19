@@ -188,12 +188,27 @@ impl Follow for Transcript {
                     self.stats.accumulate_tokens(tokens);
                 }
 
+                let diagnostic = match record["status"].as_str() {
+                    Some("CANCELLED" | "CANCELED" | "ABORTED") => None,
+                    status => record["error"]
+                        .as_str()
+                        .or_else(|| record["error"]["message"].as_str())
+                        .filter(|text| !text.trim().is_empty())
+                        .or_else(|| {
+                            record["content"]
+                                .as_str()
+                                .filter(|_| status == Some("ERROR"))
+                        }),
+                };
                 let mut parts = Vec::new();
                 if let Some(thinking) = record["thinking"].as_str().filter(|t| !t.trim().is_empty())
                 {
                     parts.push(json!({"type": "thinking", "thinking": thinking.trim()}));
                 }
-                if let Some(content) = record["content"].as_str().filter(|t| !t.trim().is_empty()) {
+                if let Some(content) = record["content"]
+                    .as_str()
+                    .filter(|t| !t.trim().is_empty() && Some(t.trim()) != diagnostic.map(str::trim))
+                {
                     parts.push(json!({"type": "text", "text": content}));
                 }
                 if let Some(calls) = record["tool_calls"].as_array() {
@@ -217,6 +232,9 @@ impl Follow for Transcript {
                 if !parts.is_empty() {
                     self.found
                         .said("assistant", timestamp, json!(parts), &|p| p.is_file());
+                }
+                if let Some(text) = diagnostic {
+                    self.found.turn_error(text, at_ms);
                 }
             }
             Some("GENERIC") => {
@@ -265,6 +283,30 @@ mod tests {
     use crate::testing::append;
     use tsumugi_model::conversation::Role;
     use tsumugi_model::links::{Kind, Touch};
+
+    #[test]
+    fn a_planner_error_repeated_as_content_stays_beside_its_calls() {
+        let d = std::path::Path::new("/w");
+        let mut t = Transcript::open(d.into(), "id".into(), d, d);
+        t.take(&json!({"type":"PLANNER_RESPONSE","status":"ERROR","error":" "}));
+        t.take(&json!({"type":"PLANNER_RESPONSE","status":"CANCELLED","error":"stop"}));
+        t.take(&json!({"type":"PLANNER_RESPONSE","content":"bad","error":"bad","tool_calls":[{"name":"shell","args":{}}]}));
+        let ms = t.messages();
+        assert_eq!(ms.len(), 2);
+        assert!(ms[0].tool.is_some());
+        assert!(ms[1].turn_error);
+    }
+
+    #[test]
+    fn a_planner_error_follows_partial_output() {
+        let d = std::path::Path::new("/w");
+        let mut t = Transcript::open(d.into(), "id".into(), d, d);
+        t.take(&json!({"type":"PLANNER_RESPONSE","status":"ERROR","thinking":"why","content":"partial","error":"bad"}));
+        assert_eq!(t.messages().len(), 3);
+        let ms = t.messages();
+        assert_eq!(ms.iter().filter(|m| m.turn_error).count(), 1);
+        assert_eq!(ms.last().unwrap().text, "bad");
+    }
 
     fn line(v: Value) -> String {
         format!("{v}\n")

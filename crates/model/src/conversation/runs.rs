@@ -6,6 +6,7 @@ use super::{Message, Tool};
 
 /// What a conversation is drawn as, one after another.
 pub enum Part<'a> {
+    TurnError(usize, &'a Message),
     Said(usize, &'a Message),
     Plan(usize, &'a Tool, Vec<(Step, String)>),
     Asked(usize, &'a Tool, Vec<Question>),
@@ -16,10 +17,26 @@ pub enum Part<'a> {
     Work(Vec<(usize, &'a Message)>),
 }
 
+/// Keep a long server response out of the collapsed view.
+pub fn error_preview(text: &str) -> String {
+    let text = text.trim();
+    let first = text.lines().next().unwrap_or_default();
+    let mut preview: String = first.chars().take(120).collect();
+    if preview.len() < text.len() {
+        preview.push('…');
+    }
+    preview
+}
+
 pub fn parts(messages: &[Message]) -> Vec<Part<'_>> {
     let mut out: Vec<Part> = Vec::new();
     for (i, m) in messages.iter().enumerate() {
-        if let Some((tool, steps)) = m.tool.as_ref().and_then(|t| Some((t, tools::plan(t)?))) {
+        if m.turn_error {
+            if !m.text.trim().is_empty() {
+                out.push(Part::TurnError(i, m));
+            }
+        } else if let Some((tool, steps)) = m.tool.as_ref().and_then(|t| Some((t, tools::plan(t)?)))
+        {
             out.push(Part::Plan(i, tool, steps));
         } else if let Some((tool, asked)) = m
             .tool
@@ -157,12 +174,31 @@ mod tests {
     use super::*;
     use crate::conversation::Role;
 
+    #[test]
+    fn a_turn_error_survives_the_wire_and_divides_work() {
+        let mut m = message("failed", false, false);
+        let old = serde_json::to_value(&m).unwrap();
+        assert!(old.get("turn_error").is_none());
+        assert_eq!(serde_json::from_value::<Message>(old).unwrap(), m);
+        m.turn_error = true;
+        assert_eq!(
+            serde_json::from_str::<Message>(&serde_json::to_string(&m).unwrap()).unwrap(),
+            m
+        );
+        let w = message("thinking", true, false);
+        assert!(matches!(
+            parts(&[w.clone(), m, w]).as_slice(),
+            [Part::Work(_), Part::TurnError(1, _), Part::Work(_)]
+        ));
+    }
+
     fn message(text: &str, thinking: bool, narration: bool) -> Message {
         Message {
             role: Role::Assistant,
             text: text.into(),
             at_ms: None,
             thinking,
+            turn_error: false,
             narration,
             tool: None,
         }
