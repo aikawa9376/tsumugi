@@ -1,6 +1,8 @@
 /* Also loaded in the conversation document, which has its own palette. */
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes arrive { from { opacity: 0; transform: translateY(4px); } }
+.board-card { transition: background-color var(--dur-fast), border-color var(--dur-fast), box-shadow var(--dur-base); }
+.board-card,
 .sidebar-inbox .list-row, .notice-row, .settings-notice, .daemon-banner, .conversation-message.new {
   animation: arrive var(--dur-base, 160ms) var(--ease-out, ease-out);
 }
