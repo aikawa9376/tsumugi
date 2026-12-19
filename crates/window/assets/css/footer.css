@@ -3,9 +3,9 @@
 .footer .kbd-list { white-space: nowrap; flex: 0 1 auto; min-width: 0; overflow: hidden; }
 .kbd-list { display: flex; align-items: center; gap: 5px; }
 .direct-banner { position: absolute; top: 10px; left: 14px; right: 14px; z-index: 5; display: flex; gap: 8px; align-items: center;
-  padding: 8px 12px; border-radius: 8px; border: 2px solid var(--wait); background: var(--raised); color: var(--text-2); font-size: var(--ui-font-small); }
+  padding: 8px 12px; border-radius: var(--radius-lg); border: 2px solid var(--wait); background: var(--raised); color: var(--text-2); font-size: var(--ui-font-small); }
 .direct-banner-title { color: var(--wait); font-weight: 600; white-space: nowrap; flex: none; }
-.daemon-banner { display: flex; gap: 8px; align-items: center; flex: none; margin: 0 14px 6px; padding: 6px 12px; border-radius: 8px;
+.daemon-banner { display: flex; gap: 8px; align-items: center; flex: none; margin: 0 14px 6px; padding: 6px 12px; border-radius: var(--radius-lg);
   border: 2px solid var(--wait); background: var(--raised); color: var(--text-2); font-size: var(--ui-font-small); }
 .daemon-banner > .icon { color: var(--wait); flex: none; }
 .daemon-banner-title { color: var(--wait); font-weight: 600; white-space: nowrap; flex: none; }

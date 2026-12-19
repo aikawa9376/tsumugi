@@ -52,6 +52,9 @@ pub fn launch(build: crate::Build) {
 fn App() -> Element {
     use_hook(menu_bar::hide_native_bar);
     use_bundled_font();
+    use_effect(|| {
+        document::eval(include_str!("../../assets/js/motion.js"));
+    });
     crate::viewers::use_arto_assets();
     let app = use_app();
     let user_zoom = use_memo(move || app.chrome.read().zoom);

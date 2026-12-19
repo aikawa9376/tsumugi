@@ -7,11 +7,17 @@ machine's browser ([browsing](#browsing)), or a file in the viewer
 of its kind ([viewers](#viewers)).
 
 Above it, the header names the machine, workspace and worktree of the
-focused window and what it shows, and counts the sessions waiting on you and
+focused window, and counts the sessions waiting on you and
 those working. A click on the workspace or the worktree shows the window's
 row in the tree, as `tree.reveal_current` does, and one on the sessions
 waiting goes to the next of them, as `waiting.next` does
 ([keys](reference/keys.md#actions)).
+
+The desktop window supplies its Latin interface font offline and uses system
+fonts for Japanese. Tabs identify sessions. Pane titles appear in splits,
+and bot storage identifiers stay out of navigation. Opening and dismissing
+panels never delays input. The system reduced motion preference suppresses
+interface animations.
 
 ## Tabs
 
@@ -55,7 +61,7 @@ own ([keys](reference/keys.md#actions)).
 The tab shown is merged into another, named by its number or as the tab shown
 before, or else the tab beside it: every window of it, split as it was, comes
 right of the windows there, the window focused in it keeping the focus, and
-the tab merged closes. With the mouse, a window's strip is dragged onto a side
+the tab merged closes. With the mouse, a split window's strip is dragged onto a side
 of a window, in its own tab or another, or onto a tab, and that window alone
 goes there; while dragging, holding it over a tab shows that tab. A tab
 dragged onto a side of a window puts every window of it there; the tab shown,
@@ -67,7 +73,7 @@ several windows runs at one size, the focused window's when it is one of them.
 A program is told its window's size when the size changes, not each time the
 tree refreshes, so its screen does not flash while nothing about it changes.
 
-Each window has a strip on top that tells what it shows: its state, its name,
+In a split, each window has a strip on top that tells what it shows: its state, its name,
 its agent, and the worktree it is in; a file's window shows the file's icon
 and name, and a `×` at its right end closes the window. The focused window is
 marked while the keys are in its console or prompt, and not while they are
@@ -605,6 +611,12 @@ every key, by the actions of the `lightbox` area
 by its key, its close button or a click outside it.
 
 ## Tests
+
+- the variable interface face is served locally
+- bot folders have readable labels
+- desktop motion respects reduced motion
+- reopening an overlay cancels its exit without removing its replacement
+- both palettes use hairlines
 
 - a model is found by any part of its id, name or description, in any order of
   the words typed

@@ -24,6 +24,7 @@ class Element extends Target {
     this.classList = { add() {}, remove() {} };
   }
   appendChild() {}
+  hasAttribute() { return false; }
   getClientRects() { return [1]; }
   closest() { return null; }
   focus() { document.activeElement = this; }

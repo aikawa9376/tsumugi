@@ -48,7 +48,7 @@ const STYLES: [Style; 4] = [
 
 /// The stylesheet's `@font-face` rules naming the font [`FAMILY`].
 pub fn faces() -> String {
-    STYLES
+    let mut css: String = STYLES
         .iter()
         .map(|s| {
             format!(
@@ -58,7 +58,9 @@ pub fn faces() -> String {
                 style = if s.italic { "italic" } else { "normal" },
             )
         })
-        .collect()
+        .collect();
+    css.push_str(&format!(r#"@font-face {{ font-family: "Inter"; src: url("/{PREFIX}/Inter.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }}"#));
+    css
 }
 
 /// Answer the webview's requests for the files named in [`faces`].
@@ -170,11 +172,15 @@ fn answer(path: &str) -> Response<Vec<u8>> {
         .trim_start_matches('/')
         .strip_prefix(PREFIX)
         .and_then(|p| p.strip_prefix('/'));
-    let Some(style) = STYLES.iter().find(|s| Some(s.file) == file) else {
+    let data: &[u8] = if file == Some("Inter.woff2") {
+        include_bytes!("../../../assets/fonts/Inter.woff2")
+    } else if let Some(style) = STYLES.iter().find(|s| Some(s.file) == file) {
+        style.data
+    } else {
         *r.status_mut() = StatusCode::NOT_FOUND;
         return r;
     };
-    *r.body_mut() = style.data.to_vec();
+    *r.body_mut() = data.to_vec();
     if let Ok(v) = "font/woff2".parse() {
         r.headers_mut().insert(header::CONTENT_TYPE, v);
     }
@@ -184,6 +190,16 @@ fn answer(path: &str) -> Response<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_variable_interface_face_is_served_locally() {
+        assert!(faces().contains("font-weight: 100 900"));
+        assert!(
+            answer("/tsumugi-font/Inter.woff2")
+                .body()
+                .starts_with(b"wOF2")
+        );
+    }
 
     fn urls() -> Vec<String> {
         let faces = faces();
@@ -199,7 +215,7 @@ mod tests {
     #[test]
     fn every_face_s_url_is_answered_with_its_font() {
         let urls = urls();
-        assert_eq!(urls.len(), STYLES.len());
+        assert_eq!(urls.len(), STYLES.len() + 1);
         for (url, style) in urls.iter().zip(&STYLES) {
             let r = answer(url);
             assert_eq!(r.status(), StatusCode::OK, "{url}");

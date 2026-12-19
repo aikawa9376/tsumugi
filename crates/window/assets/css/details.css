@@ -2,7 +2,7 @@
 .details-file-status { color: var(--wait); white-space: pre; flex: none; }
 .details-file-status .staged { color: var(--done); }
 .details-file-status .conflicted { color: var(--fail); }
-.commit { display: flex; align-items: center; gap: 6px; height: 48px; padding: 0 8px 0 4px; font-size: var(--ui-font-size); border-radius: 6px; cursor: default; }
+.commit { display: flex; align-items: center; gap: 6px; height: 48px; padding: 0 8px 0 4px; font-size: var(--ui-font-size); border-radius: var(--radius-md); cursor: default; }
 .revision-description { padding: 8px; margin-bottom: 12px; }
 .revision-heading { display: flex; gap: 8px; align-items: baseline; margin-bottom: 6px; }
 .revision-summary { display: flex; gap: 4px; align-items: center; overflow-wrap: anywhere; line-height: 1.5; }
@@ -24,7 +24,7 @@
 .commit-subject { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .commit-when { grid-column: 2; color: var(--text-3); font-size: var(--ui-font-small); }
 .commit.selected { background: var(--select); }
-.commit-mark { margin-right: 6px; padding: 0 5px; border-radius: 4px; font-size: var(--ui-font-caption); color: var(--text-3); border: 1px solid var(--line); }
+.commit-mark { margin-right: 6px; padding: 0 5px; border-radius: var(--radius-sm); font-size: var(--ui-font-caption); color: var(--text-3); border: 1px solid var(--line); }
 .commit-mark.current { color: var(--run); border-color: var(--run); }
 .commit-mark.conflict { color: var(--fail); border-color: var(--fail); }
 .commit-mark.bookmark { color: var(--wait); }
@@ -65,7 +65,7 @@ button.readiness-row:hover, button.readiness-row:focus-visible { background: var
 .turn-snapshots [role="status"]:empty { display: none; }
 .details-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 12px; font-size: var(--ui-font-size); }
 .process-command { margin: 4px 0; white-space: pre-wrap; overflow-wrap: anywhere; font: var(--ui-font-caption) var(--mono); user-select: text; }
-.process-kill { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 4px; color: var(--text-3); background: transparent; cursor: pointer; }
+.process-kill { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--radius-sm); color: var(--text-3); background: transparent; cursor: pointer; }
 .process-kill:hover { background: var(--line-strong); color: var(--fail); }
 .process-kill:focus-visible { outline: 2px solid var(--fail); outline-offset: 1px; }
 .details-facts-key { color: var(--text-3); }
@@ -98,10 +98,10 @@ button.readiness-row:hover, button.readiness-row:focus-visible { background: var
 .app-panel.details .panel-tab.no-icon:not(.active) .panel-tab-label { display: inline; }
 .details-foot { flex: none; display: flex; flex-direction: column; }
 .details-link.details-image { height: 46px; }
-.details-thumb { flex: none; width: 56px; height: 40px; object-fit: contain; border-radius: 4px; background: var(--raised); }
+.details-thumb { flex: none; width: 56px; height: 40px; object-fit: contain; border-radius: var(--radius-sm); background: var(--raised); }
 .details-usage { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 10px 16px 12px; cursor: default; }
 .usage-web { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px; border: 0; background: transparent; color: var(--text-3); font: inherit; font-size: var(--ui-font-caption); cursor: pointer; }
-.usage-web:hover, .usage-web:focus-visible { color: var(--text); background: var(--raised); border-radius: 3px; }
+.usage-web:hover, .usage-web:focus-visible { color: var(--text); background: var(--raised); border-radius: var(--radius-sm); }
 .usage-gauge { display: flex; flex-direction: column; gap: 3px; }
 .usage-gauge-head { display: flex; justify-content: space-between; gap: 8px; font-size: var(--ui-font-small); }
 .usage-gauge-label { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -113,8 +113,8 @@ button.readiness-row:hover, button.readiness-row:focus-visible { background: var
 }
 .usage-gauge-left { flex: none; color: var(--text); font-variant-numeric: tabular-nums; }
 .usage-status { font-size: var(--ui-font-caption); color: var(--text-3); }
-.usage-gauge-track { height: 5px; border-radius: 3px; background: var(--raised); overflow: hidden; }
-.usage-gauge-fill { height: 100%; border-radius: 3px; background: var(--run); }
+.usage-gauge-track { height: 5px; border-radius: var(--radius-sm); background: var(--raised); overflow: hidden; }
+.usage-gauge-fill { height: 100%; border-radius: var(--radius-sm); background: var(--run); }
 .usage-gauge-fill.warning { background: var(--wait); }
 .usage-gauge-fill.critical { background: var(--fail); }
 .usage-gauge-fill.context { background: var(--usage-context); }
@@ -140,7 +140,7 @@ button.readiness-row:hover, button.readiness-row:focus-visible { background: var
 .usage-resource-label .icon { color: var(--resource-color); }
 .usage-resource-value { color: var(--text); font-size: var(--ui-font-small); font-variant-numeric: tabular-nums; }
 .usage-resource.warning .usage-resource-value, .usage-resource.critical .usage-resource-value { color: var(--resource-color); }
-.usage-resource-track { height: 5px; border-radius: 3px; background: var(--select); overflow: hidden; }
+.usage-resource-track { height: 5px; border-radius: var(--radius-sm); background: var(--select); overflow: hidden; }
 .usage-resource-fill { height: 100%; border-radius: inherit; background: var(--resource-color); }
 .usage-resource-note { color: var(--text-3); font-size: var(--ui-font-tiny); line-height: 1.4; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .message-text, .subagent-text { white-space: pre-wrap; word-break: break-word; user-select: text; font-size: var(--ui-font-size); color: var(--text); }
@@ -155,18 +155,18 @@ button.readiness-row:hover, button.readiness-row:focus-visible { background: var
 .environment-card-title .icon { color: var(--text-2); }
 .environment-card-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .environment-card-address { color: var(--text-3); font: var(--ui-font-small) var(--mono); overflow-wrap: anywhere; user-select: text; }
-.environment-card-problem { border: 1px solid var(--fail); background: var(--fail-tint); border-radius: 8px; padding: 8px 10px; color: var(--text-2); font-size: var(--ui-font-small); user-select: text; }
+.environment-card-problem { border: 1px solid var(--fail); background: var(--fail-tint); border-radius: var(--radius-lg); padding: 8px 10px; color: var(--text-2); font-size: var(--ui-font-small); user-select: text; }
 .environment-card-mono { font-family: var(--mono); font-size: var(--ui-font-small); user-select: text; }
 .environment-agent { display: flex; flex-direction: column; gap: 6px; padding: 6px 0; }
 .environment-agent + .environment-agent { margin-top: 8px; }
 .environment-agent-head { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--ui-font-size); }
 .environment-agent-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
 .environment-agent-default { flex: none; color: var(--text-3); font-size: var(--ui-font-caption); }
-.environment-login { flex: none; font-size: var(--ui-font-caption); color: var(--text-3); background: var(--raised); border-radius: 4px; padding: 1px 6px; white-space: nowrap; }
+.environment-login { flex: none; font-size: var(--ui-font-caption); color: var(--text-3); background: var(--raised); border-radius: var(--radius-sm); padding: 1px 6px; white-space: nowrap; }
 .environment-login.in { color: var(--done); }
 .environment-login.out { color: var(--wait); background: var(--wait-tint-soft); }
 .environment-login.missing { color: var(--fail); background: var(--fail-tint); }
-.pending-change { border: 1px solid var(--wait); border-radius: 8px; padding: 8px 10px; color: var(--text-2); font-size: var(--ui-font-small); }
+.pending-change { border: 1px solid var(--wait); border-radius: var(--radius-lg); padding: 8px 10px; color: var(--text-2); font-size: var(--ui-font-small); }
 .pending-change p { margin: 4px 0; }
 .pending-change textarea { width: 100%; max-height: 100px; resize: vertical; }
 .timeline-mark { flex: none; width: 14px; text-align: center; font-size: var(--ui-font-small); line-height: 1; }
@@ -175,7 +175,7 @@ button.readiness-row:hover, button.readiness-row:focus-visible { background: var
 .timeline-mark.done { color: var(--done); }
 .timeline-mark.fail { color: var(--fail); }
 .timeline-share { flex: none; min-width: 52px; text-align: right; font-size: var(--ui-font-small); color: var(--text-2); font-variant-numeric: tabular-nums; }
-.timeline-bar { flex: 1; display: flex; height: 5px; min-width: 40px; border-radius: 3px; background: var(--raised); overflow: hidden; }
+.timeline-bar { flex: 1; display: flex; height: 5px; min-width: 40px; border-radius: var(--radius-sm); background: var(--raised); overflow: hidden; }
 .timeline-bar.small { flex: none; width: 56px; height: 4px; }
 .timeline-bar-part { height: 100%; }
 .timeline-bar-part.done { background: var(--done); }
@@ -252,7 +252,7 @@ button.readiness-row:hover, button.readiness-row:focus-visible { background: var
 .details-summary { color: var(--text-2); font-size: var(--ui-font-small); }
 /* A value of a table copies at a click on the button shown while the pointer is over it. */
 .details-facts-value { position: relative; }
-.facts-copy { position: absolute; top: 50%; right: 0; transform: translateY(-50%); display: none; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: 1px solid var(--line-strong); border-radius: 5px; background: var(--ground); color: var(--text-3); cursor: pointer; }
+.facts-copy { position: absolute; top: 50%; right: 0; transform: translateY(-50%); display: none; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: 1px solid var(--line-strong); border-radius: var(--radius-md); background: var(--ground); color: var(--text-3); cursor: pointer; }
 .details-facts-value:hover > .facts-copy, .facts-copy.copied { display: inline-flex; }
 .facts-copy:hover { color: var(--text); }
 .facts-copy.copied { color: var(--done); }

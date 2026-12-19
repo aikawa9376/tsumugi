@@ -56,7 +56,7 @@ fn NoticeRow(row: Row, selected: bool, at: usize, now: u64) -> Element {
     rsx! {
         ListRow {
             selected,
-            kind: if row.read { "dim" } else { "" },
+            kind: if row.read { "notice-row dim" } else { "notice-row" },
             onclick: move |_| app.dispatch(Msg::PickerChoose(at)),
             StateGlyph { class: glyph_class(tsumugi_core::tone::notice_kind(row.notice.kind)), icon, size: 14 }
             span { class: "list-row-name",

@@ -84,8 +84,7 @@ details[open]>summary>.conversation-icon:last-child{transform:rotate(90deg)}
 .conversation-plan li.doing{font-weight:600}
 .conversation-plan li.doing .conversation-icon{color:var(--fgColor-accent,#0969da)}
 
-.running>summary>.conversation-icon:first-child svg{animation:conversation-spin 1s linear infinite}
-@keyframes conversation-spin{to{transform:rotate(360deg)}}
+.running>summary>.conversation-icon:first-child svg{animation:spin 1.2s linear infinite}
 
 .conversation-question{margin:0 0 16px;padding:12px 14px;border:1px solid var(--borderColor-default);border-radius:10px;font-size:.8125rem}
 .conversation-question.waiting{border-color:var(--fgColor-attention,#9a6700);box-shadow:0 0 0 1px var(--fgColor-attention,#9a6700) inset}
