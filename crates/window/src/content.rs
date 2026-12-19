@@ -24,7 +24,16 @@ fn named_path(name: &str, rest: &Path) -> String {
 fn bot_label(path: &Path) -> Option<String> {
     let root = path.ancestors().find(|dir| {
         dir.parent().and_then(Path::file_name) == Some("bots".as_ref())
-            && dir.file_name().is_some_and(|id| id.len() == 36)
+            && dir.file_name().is_some_and(|id| {
+                id.len() == 36
+                    && id.as_encoded_bytes().iter().enumerate().all(|(at, byte)| {
+                        if matches!(at, 8 | 13 | 18 | 23) {
+                            *byte == b'-'
+                        } else {
+                            byte.is_ascii_hexdigit()
+                        }
+                    })
+            })
     })?;
     Some(named_path("Bot", path.strip_prefix(root).ok()?))
 }
@@ -58,6 +67,13 @@ fn where_named(path: &Path, work: Option<&tsumugi_protocol::WorkSnapshot>) -> St
 
 #[test]
 fn bot_folders_have_readable_labels() {
+    assert_eq!(
+        where_named(
+            Path::new("/bots/a-readable-folder-with-a-longer-name"),
+            None
+        ),
+        "a-readable-folder-with-a-longer-name"
+    );
     assert_eq!(
         where_named(
             Path::new("/bots/023cba86-1234-1234-1234-123456789abc/topic"),
