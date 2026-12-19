@@ -208,6 +208,9 @@ private fun McpListScreen(
                     onEdit = { if (controller.openEdit(source, row)) onNavigate(SettingsRoute.McpForm(McpFrom.List)) },
                     onDelete = { deleting = row.id },
                 )
+                if (source != null && row.transport is McpTransportView.Remote) {
+                    RemoteAuth(controller, source, row.id, state.probes[row.id])
+                }
             }
         }
     }
@@ -375,6 +378,9 @@ private fun McpFormScreen(
         item(key = "target") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (draft.kind == McpKind.Remote) {
+                    if (source != null && state.row(draft.id) != null) {
+                        RemoteAuth(controller, source, draft.id, null)
+                    } else Muted("Save the remote server to configure OAuth.")
                     val urlField = rememberSyncedTextFieldState(
                         key = "${draft.id}/url",
                         text = draft.url,

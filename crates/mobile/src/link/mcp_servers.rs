@@ -15,5 +15,15 @@ pub(crate) async fn send(
     ask: Ask,
     still_current: impl FnOnce() -> bool,
 ) -> Sent {
+    if matches!(ask, Ask::McpOAuth { .. }) {
+        return manage::plain(
+            remote,
+            identity,
+            ask,
+            Hello::supports_mcp_oauth,
+            still_current,
+        )
+        .await;
+    }
     manage::plain(remote, identity, ask, supported, still_current).await
 }

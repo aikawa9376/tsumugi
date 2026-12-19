@@ -1,5 +1,7 @@
 package io.github.aikawa9376.tsumugi.android
 
+import io.github.aikawa9376.tsumugi.core.RemoteAuthRequest
+import io.github.aikawa9376.tsumugi.core.RemoteAuthResult
 import io.github.aikawa9376.tsumugi.core.McpChange
 import io.github.aikawa9376.tsumugi.core.McpDefinitionInput
 import io.github.aikawa9376.tsumugi.core.McpDiscoverOutcome
@@ -29,6 +31,7 @@ internal class McpGateway(
     val search: suspend (SettingsSource, query: String, cursor: String?) -> McpRegistryOutcome,
     val probe: suspend (SettingsSource, id: String) -> McpProbeOutcome,
     val discover: suspend (SettingsSource) -> McpDiscoverOutcome,
+    val auth: suspend (SettingsSource, String, RemoteAuthRequest) -> RemoteAuthResult = { _, _, _ -> RemoteAuthResult.Failed("Unavailable") },
 )
 
 private const val NO_ANSWER = "The work machine did not answer."
@@ -45,6 +48,8 @@ internal class McpController(
     private val gateway: McpGateway,
     private val newId: () -> String = ::newMcpServerId,
 ) {
+    suspend fun auth(source: SettingsSource, id: String, request: RemoteAuthRequest) = gateway.auth(source, id, request)
+
     private val shown = MutableStateFlow(McpState())
     val state: StateFlow<McpState> = shown.asStateFlow()
 

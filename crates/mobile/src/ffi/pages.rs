@@ -278,6 +278,21 @@ impl Phone {
         watch.manage(&generation, |m| m.mcp.finish_search(&query, reached))
     }
 
+    pub fn remote_auth(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+        id: String,
+        request: mcp::RemoteAuthRequest,
+    ) -> mcp::RemoteAuthResult {
+        let Some(ask) = request.ask(id) else {
+            return mcp::RemoteAuthResult::Failed {
+                why: "Review the client again.".into(),
+            };
+        };
+        mcp::auth_result(self.read_via(&watch, &generation, Family::Mcp, ask))
+    }
+
     /// Ask whether a kept server answers. Only when the user presses Check.
     pub fn probe_mcp_server(
         &self,
