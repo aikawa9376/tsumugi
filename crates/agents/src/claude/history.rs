@@ -66,7 +66,7 @@ fn put_back<'a>(display: &str, content: impl Fn(&str) -> Option<&'a str>) -> Str
 /// `context` says keeps them, `home` being the user's home; none when it has
 /// kept none or they cannot be read.
 pub fn read(context: &AgentContext, home: &Path, project: &Path) -> Vec<String> {
-    std::fs::read_to_string(history_path(context, home))
+    crate::recent::read(&history_path(context, home), crate::recent::WINDOW)
         .map(|text| parse(&text, project))
         .unwrap_or_default()
 }
@@ -155,6 +155,47 @@ mod tests {
             parse(&text, Path::new("/p")),
             ["[Pasted text #1 +40 lines]"]
         );
+    }
+
+    /// The history of a Claude Code whose state is kept in `dir`.
+    fn context(dir: &Path) -> AgentContext {
+        let mut context = AgentContext::builtin(tsumugi_model::Agent::Claude);
+        context.home = Some(dir.to_path_buf());
+        context
+    }
+
+    #[test]
+    fn a_short_history_is_recalled_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        let text = [prompt("first", "/p"), prompt("日本語", "/p")].join("\n");
+        std::fs::write(dir.path().join("history.jsonl"), text).unwrap();
+        let context = context(dir.path());
+        let got = read(&context, Path::new("/unused"), Path::new("/p"));
+        assert_eq!(got, ["first", "日本語"]);
+    }
+
+    #[test]
+    fn a_long_history_recalls_its_newest_prompts_whatever_character_the_cut_falls_in() {
+        let dir = tempfile::tempdir().unwrap();
+        let filler = prompt(&"日本語の履歴".repeat(40), "/q");
+        let count = crate::recent::WINDOW as usize / filler.len() + 2;
+        let mut lines = vec![prompt("oldest", "/p")];
+        lines.extend(std::iter::repeat_n(filler, count));
+        lines.push(prompt("newest 最新", "/p"));
+        // No final newline, as a file read while Claude Code writes it.
+        std::fs::write(dir.path().join("history.jsonl"), lines.join("\n")).unwrap();
+        let context = context(dir.path());
+        let got = read(&context, Path::new("/unused"), Path::new("/p"));
+        assert_eq!(got, ["newest 最新"]);
+    }
+
+    #[test]
+    fn an_empty_or_missing_history_recalls_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let context = context(dir.path());
+        assert!(read(&context, Path::new("/unused"), Path::new("/p")).is_empty());
+        std::fs::write(dir.path().join("history.jsonl"), "").unwrap();
+        assert!(read(&context, Path::new("/unused"), Path::new("/p")).is_empty());
     }
 
     #[test]

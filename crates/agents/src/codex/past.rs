@@ -51,7 +51,7 @@ pub(super) fn collect(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
 
 /// The name Codex last gave each conversation, by its id.
 fn names(index: &Path) -> HashMap<String, String> {
-    let Ok(text) = std::fs::read_to_string(index) else {
+    let Ok(text) = crate::recent::read(index, crate::recent::WINDOW) else {
         return HashMap::new();
     };
     text.lines()
@@ -267,6 +267,36 @@ mod tests {
         let index: Vec<String> = index.iter().map(Value::to_string).collect();
         std::fs::write(root.path().join("session_index.jsonl"), index.join("\n")).unwrap();
         assert_eq!(read(root.path(), None)[0].title, "Weekday brief");
+    }
+
+    #[test]
+    fn only_the_latest_names_of_a_long_index_are_read() {
+        let root = tempfile::tempdir().unwrap();
+        let other = "019f7a4f-97e0-79a0-9bc1-ebe561c2bef1";
+        write(
+            root.path(),
+            "2026/10/22",
+            ID,
+            &[meta(ID, "/r", "cli"), said("hello")],
+        );
+        write(
+            root.path(),
+            "2026/10/23",
+            other,
+            &[meta(other, "/r", "cli"), said("world")],
+        );
+        let filler = json!({"id": "x", "thread_name": "日本語の名前".repeat(40)}).to_string();
+        let count = crate::recent::WINDOW as usize / filler.len() + 2;
+        let mut lines = vec![json!({"id": ID, "thread_name": "Old name"}).to_string()];
+        lines.extend(std::iter::repeat_n(filler, count));
+        lines.push(json!({"id": other, "thread_name": "新しい名前"}).to_string());
+        std::fs::write(root.path().join("session_index.jsonl"), lines.join("\n")).unwrap();
+        let titles: HashMap<String, String> = read(root.path(), None)
+            .into_iter()
+            .map(|past| (past.id, past.title))
+            .collect();
+        assert_eq!(titles[ID], "hello");
+        assert_eq!(titles[other], "新しい名前");
     }
 
     #[test]

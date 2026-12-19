@@ -19,7 +19,7 @@ pub fn parse(text: &str, project: &Path) -> Vec<String> {
 
 /// The prompts sent in `project`, oldest first, read from `root/history.jsonl`.
 pub fn read(root: &Path, project: &Path) -> Vec<String> {
-    std::fs::read_to_string(root.join("history.jsonl"))
+    crate::recent::read(&root.join("history.jsonl"), crate::recent::WINDOW)
         .map(|text| parse(&text, project))
         .unwrap_or_default()
 }
@@ -40,5 +40,37 @@ mod tests {
         ]
         .join("\n");
         assert_eq!(parse(&text, Path::new("/p")), ["first", "second"]);
+    }
+
+    fn prompt(display: &str, workspace: &str) -> String {
+        serde_json::json!({"display": display, "workspace": workspace, "timestamp": 1}).to_string()
+    }
+
+    #[test]
+    fn a_short_history_is_recalled_whole() {
+        let root = tempfile::tempdir().unwrap();
+        let text = [prompt("first", "/p"), prompt("日本語", "/p")].join("\n");
+        std::fs::write(root.path().join("history.jsonl"), text).unwrap();
+        assert_eq!(read(root.path(), Path::new("/p")), ["first", "日本語"]);
+    }
+
+    #[test]
+    fn a_long_history_recalls_its_newest_prompts_whatever_character_the_cut_falls_in() {
+        let root = tempfile::tempdir().unwrap();
+        let filler = prompt(&"日本語の履歴".repeat(40), "/q");
+        let count = crate::recent::WINDOW as usize / filler.len() + 2;
+        let mut lines = vec![prompt("oldest", "/p")];
+        lines.extend(std::iter::repeat_n(filler, count));
+        lines.push(prompt("newest 最新", "/p"));
+        std::fs::write(root.path().join("history.jsonl"), lines.join("\n")).unwrap();
+        assert_eq!(read(root.path(), Path::new("/p")), ["newest 最新"]);
+    }
+
+    #[test]
+    fn an_empty_or_missing_history_recalls_nothing() {
+        let root = tempfile::tempdir().unwrap();
+        assert!(read(root.path(), Path::new("/p")).is_empty());
+        std::fs::write(root.path().join("history.jsonl"), "").unwrap();
+        assert!(read(root.path(), Path::new("/p")).is_empty());
     }
 }

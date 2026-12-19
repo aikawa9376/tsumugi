@@ -12,7 +12,7 @@ use serde_json::Value;
 /// The prompts sent in `project`, oldest first, read from the
 /// `history.jsonl` under `root`.
 pub(super) fn read(root: &Path, project: &Path) -> Vec<String> {
-    let Ok(text) = std::fs::read_to_string(root.join("history.jsonl")) else {
+    let Ok(text) = crate::recent::read(&root.join("history.jsonl"), crate::recent::WINDOW) else {
         return Vec::new();
     };
     let entries = entries(&text);
@@ -128,6 +128,28 @@ mod tests {
         );
         assert_eq!(read(root.path(), Path::new("/q")), ["elsewhere"]);
         assert!(read(root.path(), Path::new("/r")).is_empty());
+    }
+
+    #[test]
+    fn a_long_history_recalls_its_newest_prompts_whatever_character_the_cut_falls_in() {
+        let root = tempfile::tempdir().unwrap();
+        record(root.path(), "31", A, &meta(A, "/p"));
+        let filler = line(A, 1, &"日本語の履歴".repeat(40));
+        let count = crate::recent::WINDOW as usize / filler.len() + 2;
+        let mut lines = vec![line(A, 1, "oldest")];
+        lines.extend(std::iter::repeat_n(filler, count));
+        lines.push(line(A, 2, "newest 最新"));
+        std::fs::write(root.path().join("history.jsonl"), lines.join("\n")).unwrap();
+        let got = read(root.path(), Path::new("/p"));
+        // Only the lines whole within the window are read, all of them intact.
+        assert!(got.len() < count + 1);
+        assert!(
+            got[..got.len() - 1]
+                .iter()
+                .all(|t| t == &"日本語の履歴".repeat(40))
+        );
+        assert!(!got.contains(&"oldest".to_string()));
+        assert_eq!(got.last().unwrap(), "newest 最新");
     }
 
     #[test]
