@@ -23,6 +23,7 @@ struct Held {
     reader: Reader,
     last: Option<Sample>,
     images: Vec<(String, Option<pictures::Stamp>)>,
+    cached: Vec<PathBuf>,
     had_permission: bool,
 }
 
@@ -43,7 +44,20 @@ fn needs_read(last: Option<&Sample>, now: &Sample) -> bool {
 pub(super) async fn watch(mut watched: Watched) {
     let mut readers = HashMap::<String, Held>::new();
     let mut thumbs = Thumbs::new();
+    let mut next_cleanup = std::time::Instant::now();
     loop {
+        if std::time::Instant::now() >= next_cleanup {
+            let active = readers
+                .values()
+                .flat_map(|r| r.cached.iter().cloned())
+                .collect();
+            let dir = crate::transcript_pictures::dir();
+            let _ = crate::environment::spawn_blocking(move || {
+                crate::transcript_pictures::prune(&dir, &active, 100 << 20);
+            })
+            .await;
+            next_cleanup = std::time::Instant::now() + Duration::from_secs(3600);
+        }
         let seen = watched.seen();
         let again = watched.read_request();
         let guarded = watched.budgets();
@@ -81,6 +95,7 @@ pub(super) async fn watch(mut watched: Watched) {
                         reader,
                         last: None,
                         images: Vec::new(),
+                        cached: Vec::new(),
                         had_permission: false,
                     }
                 }
@@ -156,6 +171,10 @@ pub(super) async fn watch(mut watched: Watched) {
                             crate::transcript_pictures::dir(),
                         ],
                     );
+                    held.cached = pictures
+                        .iter()
+                        .flat_map(|p| p.paths.iter().cloned())
+                        .collect();
                     (messages, pictures, reader.queued())
                 });
                 let links = links.map(|mut links| {
@@ -234,7 +253,7 @@ pub(super) async fn watch(mut watched: Watched) {
     }
 }
 
-async fn reader_of(session: &Session) -> Option<Reader> {
+pub(super) async fn reader_of(session: &Session) -> Option<Reader> {
     if !has_transcript(session) {
         return None;
     }

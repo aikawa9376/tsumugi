@@ -243,7 +243,15 @@ cancelled, refused (the session waits on you) or could not be confirmed leaves
 every comment as it was, and a comment edited while the prompt was on its way
 is not marked as sent.
 
+## Review history
+
+Tsumugi discards line attribution, guides and viewed marks for removed
+worktrees as it cleans up or updates review history.
+
 ## Tests
+
+- Removing one worktree leaves the others' review history intact.
+- Loading attribution drops deleted files while preserving pending writes.
 
 - The numbers of each side are read from the hunk headings.
 - A removed line is commented on the old side and an added one on the new.

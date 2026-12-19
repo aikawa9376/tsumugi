@@ -136,12 +136,44 @@ Tsumugi は 3 つのプロセスに分かれています。ウィンドウを閉
 
 ホストは別のマシンで動かすこともできます（[設定と運用](config.md#別のマシンで作業する)）。
 
+## 最近入った機能（2026-12-19）
+
+- PC と Android で作業中の点と経過時間、会話でエラーを確認。PC の画面と動きも更新 → [セッション](sessions.md)
+- 今夜の統合分（反映前の環境では使えません）
+  - スマホで開発サーバーをプレビューし、リモート MCP にサインイン。PC でもスマホでも Claude の単一選択の MCP 確認に回答、送信画像を会話で確認 → [Android](android.md)・[設定](config.md)
+  - CI の失敗を選んで修正依頼。残った worktree の理由を確認し、マージ後は自動で掃除 → [レビュー](review.md)・[Git](git.md)
+  - PC のボードでタスクを追跡。同じプロジェクトでリソースを共有し、`@` でも仲間を探しやすく → [ボード](sessions.md#エージェントボード)・[リソース](agents.md#リソース)・[入力欄](basics.md)
+  - 夜間のメモリ整理を復帰後に実行。Linux での常時接続を改善 → [ボット](bots.md)・[Tailcat](tailcat.md)
+
+## 最近入った機能（2026-12-18）
+
+- Android のセッションをプロジェクトで絞り込み。PC と同じタイムラインで進行中の手順を確認 → [Android](android.md)
+- PC でリモート MCP にブラウザーからサインイン → [設定](config.md)
+
+## 最近入った機能（2026-12-17）
+
+- Android の Overview から詳細へ移動し、戻る操作で復帰。作業中のターンを止めたり端末を読んだりできる → [Android](android.md)
+- worktree は作成元、主チェックアウトは未コミット分をレビュー。エージェントの編集差分や質問カードの見方も共通に → [Git](git.md)・[画面とキー](basics.md)
+- Pi・Antigravity にも MCP 設定を適用。外部の MCP クライアントからボットに相談 → [エージェントの連携](agents.md)
+
 ## 最近入った機能（2026-12-16）
 
+- PC・Android でモデル検索と推論の深さの選択、スキルと MCP の管理、先行 issue の編集 → [設定](config.md)・[プロジェクト](projects.md)
+- スマホでマージ前の警告を確認。レビューガイドの続きを別の端末で読む → [Android](android.md)・[レビュー](review.md)
+- Android のボット編集からもコネクターにサインイン → [ボット編集](android.md#ボット)
 - ボットのコネクター（Slack・Google）のサインインとサインアウトをウィンドウの中で行う（ターミナルのスクリプトは不要） → [サインイン](bots.md#サインイン)
+
+## 最近入った機能（2026-12-15）
+
+- Android の Settings から作業マシンとスマホを設定。Issues で複数選択してボットに依頼、優先度や状態を変更 → [Android](android.md)
+
+## 最近入った機能（2026-12-13）
+
+- PC・Android の Catch Up で前回からの動きを確認。PC で issue を一括操作し、タスク間の変更の重なりも確認 → [セッション](sessions.md)・[プロジェクト](projects.md)・[Git](git.md)
 
 ## 最近入った機能（2026-12-12）
 
+- Android でボットを編集し、モデル変更時に Home Chat を切り替え。PC で既定の Obsidian Vault を指定 → [ボット](android.md#ボット)・[設定](config.md)
 - ボットのコネクター（Slack・Google）の確認を Tsumugi の質問で答える・Antigravity のボットにもコネクターを渡す → [コネクター](bots.md#コネクターslackgoogle-workspace)
 
 ## 最近入った機能（2026-12-11）

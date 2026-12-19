@@ -17,6 +17,8 @@ else instead of what it waited for, a connection coming back or a second
 window looking is not another notice. A session that works and then waits
 again is noticed again.
 
+A failure notice includes the same short reason as the session status.
+
 The host keeps the newest two hundred, across its own restarts, in its
 instance's state. What stood when the host started is not news, so a restart
 adds no notice for sessions still waiting, failed or finished.

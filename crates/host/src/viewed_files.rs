@@ -52,6 +52,7 @@ pub fn set(
         marks.push(mark);
     }
     let now = marks.clone();
+    kept.retain(|path, _| !matches!(Path::new(path).try_exists(), Ok(false)));
     std::fs::create_dir_all(directory).map_err(|error| error.to_string())?;
     let bytes = serde_json::to_vec(&kept).map_err(|error| error.to_string())?;
     tsumugi_sys::fs::replace(directory.join(FILE), bytes, 0o600)
@@ -75,7 +76,7 @@ mod tests {
     #[test]
     fn a_file_marked_viewed_is_kept_for_its_worktree_as_last_marked_until_unmarked() {
         let dir = tempfile::tempdir().unwrap();
-        let (w, other) = (Path::new("/w"), Path::new("/other"));
+        let (w, other) = (dir.path(), Path::new("/other"));
         set(dir.path(), w, mark("a", "1"), true).unwrap();
         let now = set(dir.path(), w, mark("a", "2"), true).unwrap();
         assert_eq!(now, [mark("a", "2")]);

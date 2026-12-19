@@ -60,10 +60,21 @@ fn read(directory: &Path) -> Result<Kept, String> {
     }
 }
 
-fn keep(directory: &Path, kept: &Kept) -> Result<(), String> {
+fn keep(directory: &Path, kept: &mut Kept) -> Result<(), String> {
+    kept.worktrees
+        .retain(|path, _| !matches!(Path::new(path).try_exists(), Ok(false)));
     std::fs::create_dir_all(directory).map_err(|error| error.to_string())?;
     let bytes = serde_json::to_vec(kept).map_err(|error| error.to_string())?;
     tsumugi_sys::fs::replace(directory.join(FILE), bytes, 0o600).map_err(|error| error.to_string())
+}
+
+pub(crate) fn forget(directory: &Path, worktree: &Path) -> Result<(), String> {
+    let _guard = KEEPING.lock().unwrap_or_else(|e| e.into_inner());
+    let mut kept = read(directory)?;
+    if kept.worktrees.remove(&key(worktree)).is_some() {
+        keep(directory, &mut kept)?;
+    }
+    Ok(())
 }
 
 fn key(worktree: &Path) -> String {
@@ -156,7 +167,7 @@ pub fn before(
             call: Some(call.to_string()),
         },
     );
-    keep(directory, &kept)
+    keep(directory, &mut kept)
 }
 
 /// Read `path` of `worktree` just after the agent's write `call`, made by
@@ -186,7 +197,7 @@ pub fn after(
     };
     if text.len() > MAX_BYTES {
         tree.files.remove(path);
-        return keep(directory, &kept);
+        return keep(directory, &mut kept);
     }
     let author = match tree.authors.iter().position(|a| a == by) {
         Some(at) => at,
@@ -209,7 +220,7 @@ pub fn after(
             },
         );
     }
-    keep(directory, &kept)
+    keep(directory, &mut kept)
 }
 
 /// The lines of `worktree`'s files its sessions' agents wrote, as each file
@@ -220,7 +231,23 @@ pub fn load(
     worktree: &Path,
     read_file: impl Fn(&str) -> Option<Vec<u8>>,
 ) -> Result<Vec<Written>, String> {
+    let guard = KEEPING.lock().unwrap_or_else(|e| e.into_inner());
     let mut kept = read(directory)?;
+    let count = kept.worktrees.len();
+    kept.worktrees
+        .retain(|path, _| !matches!(Path::new(path).try_exists(), Ok(false)));
+    let mut changed = count != kept.worktrees.len();
+    if let Some(tree) = kept.worktrees.get_mut(&key(worktree)) {
+        let files = tree.files.len();
+        tree.files.retain(|path, file| {
+            file.call.is_some() || !matches!(worktree.join(path).try_exists(), Ok(false))
+        });
+        changed |= files != tree.files.len();
+    }
+    if changed {
+        keep(directory, &mut kept)?;
+    }
+    drop(guard);
     let Some(tree) = kept.worktrees.remove(&key(worktree)) else {
         return Ok(Vec::new());
     };
@@ -281,14 +308,33 @@ mod tests {
     }
 
     fn write(dir: &Path, w: &Path, path: &str, from: &str, to: &str, call: &str, by: &str) {
+        std::fs::write(w.join(path), to).unwrap();
         before(dir, w, path, from.as_bytes(), call).unwrap();
         after(dir, w, path, to.as_bytes(), call, by).unwrap();
     }
 
     #[test]
+    fn removed_trees_and_deleted_files_disappear_on_reload() {
+        let dir = tempfile::tempdir().unwrap();
+        let gone = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        write(d, gone.path(), "f", "", "x", "1", "s");
+        write(d, d, "gone", "", "x", "2", "s");
+        write(d, d, "f", "", "x", "3", "s");
+        std::fs::remove_file(d.join("gone")).unwrap();
+        drop(gone);
+        before(d, d, "pending", b"", "4").unwrap();
+        assert_eq!(marks(d, d, "f", "x"), ["s"]);
+        let saved = read(d).unwrap();
+        assert_eq!(saved.worktrees.len(), 1);
+        assert_eq!(saved.worktrees[&key(d)].files.len(), 2);
+        assert!(saved.worktrees[&key(d)].files.contains_key("pending"));
+    }
+
+    #[test]
     fn a_write_marks_the_lines_it_changed_or_added_and_no_other() {
         let dir = tempfile::tempdir().unwrap();
-        let w = Path::new("/w");
+        let w = dir.path();
         let to = "a\nB\nc\nd\n";
         write(dir.path(), w, "f", "a\nb\nc\n", to, "t1", "s1");
         assert_eq!(marks(dir.path(), w, "f", to), ["-", "s1", "-", "s1"]);
@@ -297,7 +343,7 @@ mod tests {
     #[test]
     fn a_file_written_anew_is_the_agent_s_wherever_it_differs() {
         let dir = tempfile::tempdir().unwrap();
-        let w = Path::new("/w");
+        let w = dir.path();
         write(dir.path(), w, "new", "", "x\ny\n", "t1", "s1");
         assert_eq!(marks(dir.path(), w, "new", "x\ny\n"), ["s1", "s1"]);
         write(dir.path(), w, "new", "x\ny\n", "x\ny\nz", "t2", "s2");
@@ -307,7 +353,7 @@ mod tests {
     #[test]
     fn a_person_s_edit_turns_the_line_back_and_undoing_it_brings_the_mark_back() {
         let dir = tempfile::tempdir().unwrap();
-        let w = Path::new("/w");
+        let w = dir.path();
         write(dir.path(), w, "f", "", "a\nb\nc\n", "t1", "s1");
         assert_eq!(marks(dir.path(), w, "f", "a\nB\nc\n"), ["s1", "-", "s1"]);
         assert_eq!(marks(dir.path(), w, "f", "a\nb\nc\n"), ["s1", "s1", "s1"]);
@@ -316,7 +362,7 @@ mod tests {
     #[test]
     fn a_line_moved_keeps_who_wrote_it_and_lines_added_around_it_are_the_person_s() {
         let dir = tempfile::tempdir().unwrap();
-        let w = Path::new("/w");
+        let w = dir.path();
         write(dir.path(), w, "f", "p\n", "p\na\nb\n", "t1", "s1");
         assert_eq!(
             marks(dir.path(), w, "f", "b\nnew\np\na\n"),
@@ -327,7 +373,7 @@ mod tests {
     #[test]
     fn what_a_person_changed_between_two_writes_is_not_taken_by_the_second() {
         let dir = tempfile::tempdir().unwrap();
-        let w = Path::new("/w");
+        let w = dir.path();
         write(dir.path(), w, "f", "", "a\nb\n", "t1", "s1");
         // The person changes b, then another session's agent adds c.
         write(dir.path(), w, "f", "a\nB\n", "a\nB\nc\n", "t2", "s2");
@@ -337,7 +383,7 @@ mod tests {
     #[test]
     fn a_write_the_file_was_not_read_before_marks_nothing() {
         let dir = tempfile::tempdir().unwrap();
-        let w = Path::new("/w");
+        let w = dir.path();
         after(dir.path(), w, "f", b"a\n", "t1", "s1").unwrap();
         before(dir.path(), w, "f", b"a\n", "t2").unwrap();
         after(dir.path(), w, "f", b"a\nb\n", "t3", "s1").unwrap();
@@ -347,7 +393,7 @@ mod tests {
     #[test]
     fn the_marks_are_kept_per_worktree_and_a_file_gone_has_none() {
         let dir = tempfile::tempdir().unwrap();
-        let (w, other) = (Path::new("/w"), Path::new("/other"));
+        let (w, other) = (dir.path(), Path::new("/other"));
         write(dir.path(), w, "f", "", "a\n", "t1", "s1");
         assert_eq!(marks(dir.path(), other, "f", "a\n"), ["-"]);
         assert!(load(dir.path(), w, |_| None).unwrap().is_empty());

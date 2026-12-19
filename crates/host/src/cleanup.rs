@@ -236,6 +236,15 @@ pub async fn sweep_as(
     for candidate in candidates.iter().filter(|c| c.removable()) {
         let fate = fate(candidate);
         let result = tsumugi_vcs::worktree::delete(&candidate.path, false, fate).await;
+        if result.is_ok() {
+            let tree = candidate.path.clone();
+            let state = crate::paths::instance_state();
+            if let Err(error) =
+                crate::asks::blocking(move || crate::written_lines::forget(&state, &tree)).await
+            {
+                tracing::warn!(%error, "cannot forget removed worktree's written lines");
+            }
+        }
         done.push(match result {
             Ok(removed) => Removed {
                 path: candidate.path.clone(),
