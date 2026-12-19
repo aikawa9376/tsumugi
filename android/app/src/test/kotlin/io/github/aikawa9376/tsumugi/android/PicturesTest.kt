@@ -40,4 +40,15 @@ class PicturesTest {
         assertEquals(4, sampleSizeFor(width = 8192, height = 3000, maxEdge = 2048))
         assertEquals(1, sampleSizeFor(width = 0, height = 0, maxEdge = 2048))
     }
+
+    @Test
+    fun a_draft_thumbnail_is_decoded_near_its_box_and_a_small_picture_is_not_shrunk() {
+        assertEquals(1, thumbnailSampleSize(width = 200, height = 120))
+        assertEquals(1, thumbnailSampleSize(width = 511, height = 300))
+        assertEquals(2, thumbnailSampleSize(width = 512, height = 300))
+        assertEquals(8, thumbnailSampleSize(width = 1080, height = 2400))
+        assertEquals(8, thumbnailSampleSize(width = 4032, height = 3024))
+        assertEquals(32, thumbnailSampleSize(width = 8192, height = 3000))
+        assertEquals(1, thumbnailSampleSize(width = -1, height = -1)) // a picture that cannot be read
+    }
 }

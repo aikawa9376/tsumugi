@@ -356,7 +356,8 @@ after it is picked, with its name and the limit; a work machine too old to
 take files says so. Files are uploaded when the message is sent, and the paths
 they were kept at are added to the end of the message, one to a line. If an
 upload fails the message is not sent and the draft keeps its files for another
-try. The draft shows each attachment and lets you remove it before sending.
+try. The draft shows each attachment and lets you remove it before sending;
+a small screenshot stays sharp there, and a large photo is not held at full size.
 You can send images with text or on their own. The app fits images to the
 upload limit on the device and sends a fresh copy without the original image
 metadata, including location. The work host passes them to the agent as it
@@ -1143,6 +1144,7 @@ calls out requests for your reply without pulsing.
 - attachments stay with their draft until delivery is confirmed
 - the draft allows up to four images and locks them during a send
 - images fit within 2048 pixels on the longer edge without enlargement
+- a draft thumbnail is decoded near 256 pixels on its longer side and a smaller picture is not shrunk
 - the same picture is not attached twice to a draft, and a draft cannot be sent while an image is being prepared
 - a saved annotation replaces only its image in place, including in a full draft
 - a locked draft or stale image reference cannot overwrite an attachment

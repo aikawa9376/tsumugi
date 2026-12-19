@@ -64,6 +64,12 @@ internal fun AttachImageButton(
     }
 }
 
+/** The longer side, in pixels, a draft's thumbnail is decoded near: a 64dp box on a dense screen, with room to spare. */
+internal const val THUMBNAIL_MAX_EDGE = 256
+
+/** The power of two to shrink a picture by for its draft thumbnail; a small one is not shrunk at all. */
+internal fun thumbnailSampleSize(width: Int, height: Int): Int = sampleSizeFor(width, height, THUMBNAIL_MAX_EDGE)
+
 @Composable
 internal fun ComposerImages(
     attachments: Attachments,
@@ -81,7 +87,11 @@ internal fun ComposerImages(
                 var editing by remember(sending) { mutableStateOf(false) }
                 val preview by produceState<ImageBitmap?>(null, image) {
                     value = withContext(Dispatchers.IO) {
-                        val options = BitmapFactory.Options().apply { inSampleSize = 8 }
+                        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        BitmapFactory.decodeByteArray(image.bytes, 0, image.bytes.size, bounds)
+                        val options = BitmapFactory.Options().apply {
+                            inSampleSize = thumbnailSampleSize(bounds.outWidth, bounds.outHeight)
+                        }
                         BitmapFactory.decodeByteArray(image.bytes, 0, image.bytes.size, options)?.asImageBitmap()
                     }
                 }
