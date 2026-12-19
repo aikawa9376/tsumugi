@@ -18,6 +18,14 @@ class SessionStatusTest {
     }
 
     @Test
+    fun a_pulsing_dot_fades_to_a_third_halfway_through_and_is_full_at_rest() {
+        assertEquals(1f, dotAlpha(0f), 1e-6f)
+        assertEquals(0.3f, dotAlpha(0.5f), 1e-6f)
+        assertEquals(1f, dotAlpha(1f), 1e-6f)
+        assertEquals(dotAlpha(0.25f), dotAlpha(0.75f), 1e-6f)
+    }
+
+    @Test
     fun a_session_waiting_on_the_user_says_what_it_waits_for_in_the_attention_tone() {
         val cases = listOf(
             session("waiting", Prompt.AtWindow("permission prompt")) to "Waiting for permission",
