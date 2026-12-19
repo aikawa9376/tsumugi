@@ -76,9 +76,11 @@ fn desktop_motion_respects_reduced_motion() {
 }
 
 #[test]
-fn running_dots_share_a_ripple_that_respects_reduced_motion() {
+fn running_dots_breathe_and_ripple_together_unless_reduced_motion() {
     assert_eq!(CSS.matches("@keyframes work-ripple ").count(), 1);
     assert!(CSS.contains("animation: work-ripple var(--dur-ripple)"));
+    assert_eq!(CSS.matches("@keyframes work-breathe ").count(), 1);
+    assert!(CSS.contains("animation: work-breathe var(--dur-ripple)"));
     assert!(CSS.contains("--dur-ripple: 0ms"));
     assert!(CSS.contains(".work-elapsed { font-variant-numeric: tabular-nums"));
 }
