@@ -509,8 +509,8 @@ consumption](projects.md#tasks) where it could be read.
 Conversation shows a recorded turn failure in the error colour, apart from
 tool failures. A short preview opens to the full, copyable diagnostic.
 A manual stop alone adds no error. When only the console or a hook knows
-the reason, as with Cursor's dialogue-only transcript or a Codex abort
-without a diagnostic, consult the console. Conversation does not guess
+the reason, as with Cursor's dialogue-only transcript or a Codex
+error sent only as a transient event, consult the console. Conversation does not guess
 from the wording of a reply.
 
 ### Tests
@@ -522,6 +522,8 @@ from the wording of a reply.
 - Cursor dialogue gives no failure verdict
 - Pi errors exclude aborted replies
 - OpenCode errors exclude aborted messages
+- a failed idle marker keeps the response body once
+- a planner error repeated as content stays beside its calls
 - a turn error folds escaped text and copies the original
 
 ### Tests
