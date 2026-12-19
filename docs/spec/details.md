@@ -504,14 +504,22 @@ cost marked as inferred from the local price table.
 The details of a started project task show the [task’s total
 consumption](projects.md#tasks) where it could be read.
 
-### Turn errors
+### Tests
+
+- a conversation lists recorded cache reads and writes within total input
+- a priced conversation shows its estimated cost as inferred
+- a conversation with an unpriced model shows its tokens and omits cost
+- a conversation without token records shows no consumption
+- a peer before the consumption feature receives the earlier conversation fields
+
+## Turn errors
 
 Conversation shows a recorded turn failure in the error colour, apart from
 tool failures. A short preview opens to the full, copyable diagnostic.
 A manual stop alone adds no error. When only the console or a hook knows
 the reason, as with Cursor's dialogue-only transcript or a Codex
-error sent only as a transient event, consult the console. Conversation does not guess
-from the wording of a reply.
+error sent only as a transient event, consult the console. Conversation does
+not guess from the wording of a reply.
 
 ### Tests
 
@@ -525,14 +533,6 @@ from the wording of a reply.
 - a failed idle marker keeps the response body once
 - a planner error repeated as content stays beside its calls
 - a turn error folds escaped text and copies the original
-
-### Tests
-
-- a conversation lists recorded cache reads and writes within total input
-- a priced conversation shows its estimated cost as inferred
-- a conversation with an unpriced model shows its tokens and omits cost
-- a conversation without token records shows no consumption
-- a peer before the consumption feature receives the earlier conversation fields
 
 ## Following what is read
 
