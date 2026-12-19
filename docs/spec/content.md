@@ -7,7 +7,7 @@ machine's browser ([browsing](#browsing)), or a file in the viewer
 of its kind ([viewers](#viewers)).
 
 Above it, the header names the machine, workspace and worktree of the
-focused window and what it shows, and counts the sessions waiting on you and
+focused window, and counts the sessions waiting on you and
 those working. A click on the workspace or the worktree shows the window's
 row in the tree, as `tree.reveal_current` does, and one on the sessions
 waiting goes to the next of them, as `waiting.next` does
@@ -604,7 +604,18 @@ every key, by the actions of the `lightbox` area
 ([actions](reference/keys.md#actions)), and nothing behind it acts. It closes
 by its key, its close button or a click outside it.
 
+The desktop window supplies its Latin interface font offline and uses system
+fonts for Japanese. Tabs identify sessions. Pane titles appear in splits,
+and bot storage identifiers stay out of navigation. Opening and dismissing
+panels never delays input. The system reduced motion preference suppresses
+interface animations.
+
 ## Tests
+
+- the variable interface face is served locally
+- bot folders have readable labels
+- desktop motion respects reduced motion
+- both palettes use hairlines
 
 - a model is found by any part of its id, name or description, in any order of
   the words typed
