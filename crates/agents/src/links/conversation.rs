@@ -28,6 +28,30 @@ enum Part<'a> {
 }
 
 impl Conversation {
+    pub fn turn_error(&mut self, text: &str, at_ms: Option<u64>) {
+        if text.trim().is_empty() {
+            return;
+        }
+        if let Some(last) = self.messages.last_mut()
+            && last.role == Role::Assistant
+            && !last.thinking
+            && last.tool.is_none()
+            && last.text.trim() == text.trim()
+        {
+            last.turn_error = true;
+            return;
+        }
+        self.messages.push(Message {
+            role: Role::Assistant,
+            text: text.into(),
+            at_ms,
+            thinking: false,
+            narration: false,
+            turn_error: true,
+            tool: None,
+        });
+    }
+
     pub fn take(&mut self, record: &Value) {
         let role = match record["type"].as_str() {
             Some("user") => Role::User,
@@ -46,6 +70,7 @@ impl Conversation {
                 text: String::new(),
                 at_ms,
                 thinking: false,
+                turn_error: false,
                 narration: false,
                 tool: Some(notice),
             });
@@ -56,6 +81,10 @@ impl Conversation {
         }
         let thinking = role == Role::Assistant && is_thinking(record);
         let content = &record["message"]["content"];
+        if role == Role::Assistant && record["isApiErrorMessage"] == true {
+            self.turn_error(&flatten(content), at_ms);
+            return;
+        }
         let before = self.messages.len();
         let parts: Vec<Part> = match content {
             Value::String(s) => vec![Part::Words {
@@ -104,6 +133,7 @@ impl Conversation {
                     at_ms,
                     thinking,
                     narration,
+                    turn_error: false,
                     tool: None,
                 });
             }
@@ -238,6 +268,7 @@ pub fn call_message(id: &str, name: &str, input: &Value, at_ms: Option<u64>) -> 
         text: String::new(),
         at_ms,
         thinking: false,
+        turn_error: false,
         narration: false,
         tool: Some(Tool {
             id: id.into(),

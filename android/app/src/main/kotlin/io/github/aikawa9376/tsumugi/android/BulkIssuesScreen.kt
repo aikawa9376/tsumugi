@@ -59,9 +59,9 @@ internal val SelectionSaver = Saver<IssueSelection, ArrayList<String>>(
     restore = { IssueSelection.fromSaved(it) },
 )
 
-internal fun copyToClipboard(context: Context, text: String) {
+internal fun copyToClipboard(context: Context, text: String, label: String = "Issue numbers") {
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-    clipboard.setPrimaryClip(ClipData.newPlainText("Issue numbers", text))
+    clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
 }
 
 /** The top of the list while selecting. */

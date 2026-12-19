@@ -396,6 +396,12 @@ impl Follow for Transcript {
                 }
             }
             Some("event_msg") => {
+                if payload["type"] == "error" {
+                    self.found.turn_error(
+                        payload["message"].as_str().unwrap_or_default(),
+                        timestamp.as_str().and_then(crate::time::epoch_ms),
+                    );
+                }
                 let event = if payload["type"] == "item_completed" {
                     let at_ms = payload["started_at_ms"]
                         .as_u64()
@@ -492,6 +498,21 @@ mod tests {
     use crate::links::{Kind, Touch};
     use crate::testing::append;
     use serde_json::{Value, json};
+
+    #[test]
+    fn codex_errors_exclude_manual_aborts() {
+        let d = std::path::Path::new("/w");
+        let mut t = Transcript::new("path".into(), d, d);
+        for payload in [
+            json!({"type":"turn_aborted","reason":"interrupted"}),
+            json!({"type":"error","message":"bad"}),
+        ] {
+            t.take(&json!({"type":"event_msg","payload":payload}));
+        }
+        let ms = t.messages();
+        assert_eq!(ms.iter().filter(|m| m.turn_error).count(), 1);
+        assert_eq!(ms.last().unwrap().text, "bad");
+    }
 
     fn record(kind: &str, payload: Value) -> String {
         format!(

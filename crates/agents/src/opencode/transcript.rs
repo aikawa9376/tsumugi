@@ -154,6 +154,9 @@ impl Transcript {
                         json!([{"type":"text", "text":message["text"]}]),
                     );
                 }
+                Some("idle") if message["outcome"] == "failed" => {
+                    turn_error(&mut found, &message["error"], at)
+                }
                 Some("assistant") => {
                     count(&mut stats, message);
                     let mut content = Vec::new();
@@ -177,6 +180,7 @@ impl Transcript {
                         }
                     }
                     feed(&mut found, "assistant", json!(content));
+                    turn_error(&mut found, &message["error"], at);
                     if !results.is_empty() {
                         feed(&mut found, "user", json!(results));
                     }
@@ -246,6 +250,23 @@ fn due(last: Option<(&[FileStamp], Duration)>, written: &[FileStamp], now: Syste
     ago >= BUSY_FOR || quiet.is_some_and(|quiet| quiet >= SETTLED_AFTER)
 }
 
+fn turn_error(found: &mut Collector, error: &Value, at: Option<u64>) {
+    if error["name"] == "MessageAbortedError" {
+        return;
+    }
+    let message = error["message"]
+        .as_str()
+        .or_else(|| error["data"]["message"].as_str())
+        .or_else(|| error.as_str())
+        .unwrap_or_default();
+    match error["response"]["body"].as_str() {
+        Some(body) if !body.trim().is_empty() && !message.contains(body) => {
+            found.turn_error(&format!("{message}\n{body}"), at)
+        }
+        _ => found.turn_error(message, at),
+    }
+}
+
 /// What the assistant's `message` tells of the model and the tokens used.
 fn count(stats: &mut ConversationStats, message: &Value) {
     if let Some(model) = message["model"]["id"].as_str().filter(|m| !m.is_empty()) {
@@ -299,6 +320,33 @@ mod tests {
     use super::*;
     use crate::links::{Kind, Touch};
     use tsumugi_model::Agent;
+
+    #[test]
+    fn a_failed_idle_marker_keeps_the_response_body_once() {
+        let mut t = reader(std::path::Path::new("/w"), &json!({})).0;
+        let error =
+            json!({"type":"provider.auth","message":"denied","response":{"body":"details"}});
+        t.take(&json!({"messages":[
+        {"type":"idle","outcome":"interrupted","error":{"message":"stop"}},
+        {"type":"assistant","error":error},
+        {"type":"idle","outcome":"failed","error":error},
+        {"type":"idle","outcome":"failed","error":{"message":"other"}}
+        ]}));
+        let ms = t.messages();
+        assert_eq!(ms.len(), 2);
+        assert_eq!(ms[0].text, "denied\ndetails");
+        assert_eq!(ms[1].text, "other");
+    }
+
+    #[test]
+    fn opencode_errors_exclude_aborted_messages() {
+        let d = std::path::Path::new("/w");
+        let mut t = reader(d, &json!({})).0;
+        t.take(&json!({"messages":[{"type":"assistant","error":{"name":"MessageAbortedError","data":{"message":"stop"}}},{"type":"assistant","error":{"name":"APIError","data":{"message":"bad"}}}]}));
+        let ms = t.messages();
+        assert_eq!(ms.iter().filter(|m| m.turn_error).count(), 1);
+        assert_eq!(ms.last().unwrap().text, "bad");
+    }
 
     /// A reader of `exported`, as an `opencode` standing in for OpenCode's
     /// hands it over, of a session in `cwd`; the stand-in counts the times

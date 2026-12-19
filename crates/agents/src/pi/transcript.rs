@@ -148,6 +148,12 @@ impl Follow for Transcript {
                     }
                 }
                 self.feed(timestamp, "assistant", json!(content));
+                if message["stopReason"] == "error" {
+                    self.found.turn_error(
+                        message["errorMessage"].as_str().unwrap_or_default(),
+                        timestamp_ms(timestamp),
+                    );
+                }
             }
             Some("toolResult") => {
                 if let Some(id) = message["toolCallId"].as_str()
@@ -191,6 +197,18 @@ mod tests {
     use super::*;
     use crate::links::{Kind, Touch};
     use crate::testing::append;
+
+    #[test]
+    fn pi_errors_exclude_aborted_replies() {
+        let d = std::path::Path::new("/w");
+        let mut t = Transcript::open(d.into(), "id".into(), d, d);
+        for reason in ["aborted", "error"] {
+            t.take(&json!({"type":"message","message":{"role":"assistant","stopReason":reason,"errorMessage":"bad"}}));
+        }
+        let ms = t.messages();
+        assert_eq!(ms.iter().filter(|m| m.turn_error).count(), 1);
+        assert_eq!(ms.last().unwrap().text, "bad");
+    }
 
     fn entry(message: Value) -> String {
         format!(

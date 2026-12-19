@@ -185,6 +185,7 @@ mod tests {
             role,
             text: text.into(),
             thinking: false,
+            turn_error: false,
             narration: false,
             tool: None,
             at_ms: None,

@@ -120,6 +120,14 @@ mod tests {
     use crate::testing::append;
     use tsumugi_model::conversation::Role;
 
+    #[test]
+    fn cursor_dialogue_gives_no_failure_verdict() {
+        let d = std::path::Path::new("/w");
+        let mut t = Transcript::open(d.into(), "id".into(), d, d);
+        t.take(&json!({"role":"assistant","message":{"content":"API Error: bad"}}));
+        assert!(!t.messages()[0].turn_error);
+    }
+
     fn line(v: Value) -> String {
         format!("{v}\n")
     }

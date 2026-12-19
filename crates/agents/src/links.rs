@@ -253,6 +253,10 @@ impl Collector {
         self.conversation.returned(id, content, failed);
     }
 
+    pub(crate) fn turn_error(&mut self, text: &str, at: Option<u64>) {
+        self.conversation.turn_error(text, at);
+    }
+
     pub fn messages(&self) -> Vec<tsumugi_model::conversation::Message> {
         self.conversation.messages.clone()
     }

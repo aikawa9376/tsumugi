@@ -108,6 +108,18 @@ impl Transcript {
 mod tests {
     use super::*;
 
+    #[test]
+    fn claude_api_messages_appear_once() {
+        let d = std::path::Path::new("/w");
+        let mut t = Transcript::new("path", d, d);
+        for _ in 0..2 {
+            t.found.take(&json!({"type":"assistant","isApiErrorMessage":true,"message":{"content":[{"type":"text","text":"bad"}]}}),&|_|false);
+        }
+        let ms = t.messages();
+        assert_eq!(ms.iter().filter(|m| m.turn_error).count(), 1);
+        assert_eq!(ms.last().unwrap().text, "bad");
+    }
+
     use crate::links::tests::{said, targets, tool};
     use crate::testing::append;
     use serde_json::json;

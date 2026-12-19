@@ -1,11 +1,21 @@
 use super::*;
 
+#[test]
+fn the_phone_keeps_the_full_turn_error_beside_its_preview() {
+    let mut m = said(Role::Assistant, "bad\nbody");
+    m.turn_error = true;
+    assert!(matches!(read(&[m], false).as_slice(),
+            [ConversationPart::TurnError { index: 0, preview, text }]
+            if preview == "bad…" && text == "bad\nbody"));
+}
+
 fn said(role: Role, text: &str) -> Message {
     Message {
         role,
         text: text.into(),
         at_ms: Some(7),
         thinking: false,
+        turn_error: false,
         narration: false,
         tool: None,
     }

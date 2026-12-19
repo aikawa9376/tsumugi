@@ -107,3 +107,6 @@ details[open]>summary>.conversation-icon:last-child{transform:rotate(90deg)}
 
 .conversation-turn-end{display:flex;align-items:center;gap:6px;margin:-8px 0 24px;color:var(--fgColor-muted);font-size:.75rem}
 .conversation-turn-end .conversation-icon,.conversation-turn-end .conversation-icon svg{width:14px;height:14px}
+.conversation-error{border-left:3px solid var(--fgColor-danger,#d1242f);padding-left:12px;overflow-wrap:anywhere}
+.conversation-error summary{cursor:pointer;color:var(--fgColor-danger,#d1242f);font-weight:600}
+.conversation-error pre{white-space:pre-wrap;overflow-wrap:anywhere}

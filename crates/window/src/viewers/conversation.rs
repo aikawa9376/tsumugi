@@ -52,6 +52,13 @@ pub fn conversation_fragment(messages: &[Message], working: bool) -> String {
             *end = part_at(messages, part).or(*end);
         }
         match part {
+            Part::TurnError(i, m) => out.push_str(&format!(
+                "<section class=\"conversation-message conversation-error\" data-message=\"{i}\">\
+                <details><summary>Turn error: {}</summary><pre>{}</pre></details>{}</section>",
+                escape(&runs::error_preview(&m.text)),
+                escape(&m.text),
+                foot(m)
+            )),
             Part::Said(i, m) => out.push_str(&said(m, *i)),
             Part::Plan(i, tool, steps) => out.push_str(&plan(tool, steps, *i)),
             Part::Asked(i, tool, asked) => out.push_str(&question(tool, asked, *i, live)),
@@ -68,9 +75,11 @@ pub fn conversation_fragment(messages: &[Message], working: bool) -> String {
 /// When the latest of a part's messages was recorded.
 fn part_at(messages: &[Message], part: &Part) -> Option<u64> {
     match part {
-        Part::Said(i, _) | Part::Progress(i, _) | Part::Plan(i, ..) | Part::Asked(i, ..) => {
-            messages[*i].at_ms
-        }
+        Part::TurnError(i, _)
+        | Part::Said(i, _)
+        | Part::Progress(i, _)
+        | Part::Plan(i, ..)
+        | Part::Asked(i, ..) => messages[*i].at_ms,
         Part::Work(work) => work.iter().filter_map(|(_, m)| m.at_ms).max(),
     }
 }

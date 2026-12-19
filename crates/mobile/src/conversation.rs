@@ -16,6 +16,11 @@ pub struct Conversation {
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum ConversationPart {
+    TurnError {
+        index: u32,
+        preview: String,
+        text: String,
+    },
     Said {
         index: u32,
         user: bool,
@@ -177,6 +182,11 @@ pub fn read(messages: &[Message], live: bool) -> Vec<ConversationPart> {
         .iter()
         .enumerate()
         .map(|(n, part)| match part {
+            Part::TurnError(i, m) => ConversationPart::TurnError {
+                index: *i as u32,
+                preview: runs::error_preview(&m.text),
+                text: m.text.clone(),
+            },
             Part::Said(i, m) => ConversationPart::Said {
                 index: *i as u32,
                 user: m.role == Role::User,
