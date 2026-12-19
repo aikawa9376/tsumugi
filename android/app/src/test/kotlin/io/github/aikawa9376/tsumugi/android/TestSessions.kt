@@ -30,6 +30,7 @@ internal fun testSession(
     agent = agent,
     agentKey = agentKey,
     state = state,
+    workingSinceMs = null,
     wait = wait,
     prompt = prompt,
     lastUser = null,

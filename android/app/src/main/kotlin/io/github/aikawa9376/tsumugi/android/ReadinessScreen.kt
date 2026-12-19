@@ -299,7 +299,7 @@ private fun ReadinessRowCard(row: ReadinessRow, onAction: (ReadinessAction) -> U
                     maxLines = 2, overflow = TextOverflow.Ellipsis,
                     color = if (muted) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified,
                 )
-                StatusBadge(row.status, palette.container, palette.content, Modifier.widthIn(max = 160.dp))
+                StatusBadge(row.status, palette.container, palette.content, Modifier.widthIn(max = 160.dp), pulse = row.mark == ReadinessMark.Pending)
             }
             row.text?.let {
                 Text(

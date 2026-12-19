@@ -207,7 +207,7 @@ internal fun RollupCardView(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Box(Modifier.weight(1f)) {
-                    StatusBadge(card.word, if (prominent) colors.surface else palette.container, palette.content)
+                    StatusBadge(card.word, card.tone.toStatusTone())
                 }
                 card.progressLabel?.let {
                     Text(

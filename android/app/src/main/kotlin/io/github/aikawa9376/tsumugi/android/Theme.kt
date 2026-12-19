@@ -244,7 +244,13 @@ fun TsumugiTheme(content: @Composable () -> Unit) {
             colorScheme = if (darkTheme) dark else light,
             typography = typography,
             shapes = shapes,
-            content = content,
+            content = { LiveStatus(content) },
         )
     }
 }
+
+private val amberBadge = StatusPalette(Color(0xFFFFBC42), Color(0xFF352000))
+
+@Composable
+internal fun StatusTone.badgePalette(): StatusPalette =
+    if (this == StatusTone.Attention) amberBadge else LocalStatusColors.current.of(this)

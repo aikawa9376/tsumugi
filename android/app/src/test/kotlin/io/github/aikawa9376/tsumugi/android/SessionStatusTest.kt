@@ -8,6 +8,16 @@ import org.junit.Test
 
 class SessionStatusTest {
     @Test
+    fun only_working_dots_pulse_and_only_with_motion_enabled_in_the_foreground() {
+        for (tone in StatusTone.entries) {
+            assertEquals(tone == StatusTone.Working, tone.pulses)
+        }
+        assertEquals(false, pulseEnabled(0, 1f))
+        assertEquals(false, pulseEnabled(2, 0f))
+        assertEquals(true, pulseEnabled(2, 1f))
+    }
+
+    @Test
     fun a_session_waiting_on_the_user_says_what_it_waits_for_in_the_attention_tone() {
         val cases = listOf(
             session("waiting", Prompt.AtWindow("permission prompt")) to "Waiting for permission",
