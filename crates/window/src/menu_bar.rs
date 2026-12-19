@@ -368,7 +368,7 @@ pub(crate) fn popup() {
                 // which has no popup parent under native Wayland.
                 let scale = crate::scaling::current();
                 let position =
-                    dioxus::desktop::muda::dpi::LogicalPosition::new(12.0 * scale, 46.0 * scale);
+                    dioxus::desktop::muda::dpi::LogicalPosition::new(12.0 * scale, 36.0 * scale);
                 bar.show_context_menu_for_gtk_window(
                     desktop.gtk_window().as_ref(),
                     Some(position.into()),

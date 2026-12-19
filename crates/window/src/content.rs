@@ -10,20 +10,26 @@ mod window;
 pub(crate) use tsumugi_core::content::*;
 pub(crate) use view::*;
 
-fn bot_label(path: &std::path::Path) -> Option<String> {
-    let root = path.ancestors().find(|dir| {
-        dir.parent().and_then(std::path::Path::file_name) == Some("bots".as_ref())
-            && dir.file_name().is_some_and(|id| id.len() == 36)
-    })?;
-    Some(
-        std::path::Path::new("Bot")
-            .join(path.strip_prefix(root).ok()?)
-            .display()
-            .to_string(),
-    )
+use std::path::Path;
+
+fn named_path(name: &str, rest: &Path) -> String {
+    if rest.as_os_str().is_empty() {
+        name.to_owned()
+    } else {
+        format!("{name}/{}", rest.display())
+    }
 }
 
-pub(crate) fn short(path: &std::path::Path) -> String {
+// Before the host has listed its bots, keep storage IDs out of the chrome.
+fn bot_label(path: &Path) -> Option<String> {
+    let root = path.ancestors().find(|dir| {
+        dir.parent().and_then(Path::file_name) == Some("bots".as_ref())
+            && dir.file_name().is_some_and(|id| id.len() == 36)
+    })?;
+    Some(named_path("Bot", path.strip_prefix(root).ok()?))
+}
+
+pub(crate) fn short(path: &Path) -> String {
     if let Some(label) = bot_label(path) {
         return label;
     }
@@ -32,11 +38,20 @@ pub(crate) fn short(path: &std::path::Path) -> String {
 
 /// A worktree by name only: a task's by the task's title, any other by its
 /// directory's name.
-fn where_named(path: &std::path::Path, tasks: &[tsumugi_model::LocalIssue]) -> String {
+fn where_named(path: &Path, work: Option<&tsumugi_protocol::WorkSnapshot>) -> String {
+    if let Some((bot, rest)) = tsumugi_core::tree::listed_projects(work)
+        .iter()
+        .flat_map(|project| &project.bots)
+        .filter(|bot| !bot.home.as_os_str().is_empty())
+        .filter_map(|bot| Some((bot, path.strip_prefix(&bot.home).ok()?)))
+        .max_by_key(|(bot, _)| bot.home.components().count())
+    {
+        return named_path(&bot.name, rest);
+    }
     if let Some(label) = bot_label(path) {
         return label;
     }
-    tsumugi_core::tree::task_named(path, tasks)
+    tsumugi_core::tree::task_named(path, tsumugi_core::tree::listed_issues(work))
         .or_else(|| path.file_name().map(|n| n.to_string_lossy().into_owned()))
         .unwrap_or_else(|| short(path))
 }
@@ -44,9 +59,14 @@ fn where_named(path: &std::path::Path, tasks: &[tsumugi_model::LocalIssue]) -> S
 #[test]
 fn bot_folders_have_readable_labels() {
     assert_eq!(
-        short(std::path::Path::new(
-            "/bots/023cba86-1234-1234-1234-123456789abc"
-        )),
+        where_named(
+            Path::new("/bots/023cba86-1234-1234-1234-123456789abc/topic"),
+            None
+        ),
+        "Bot/topic"
+    );
+    assert_eq!(
+        short(Path::new("/bots/023cba86-1234-1234-1234-123456789abc")),
         "Bot"
     );
 }
