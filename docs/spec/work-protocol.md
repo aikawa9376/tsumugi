@@ -439,6 +439,7 @@ disk, the rest it reads again, and the sessions run on in the terminal host.
 - an option is pressed by its number alone, and one's own words are pasted under the number drawn for them and entered
 - a number a dialog does not draw and empty words are refused
 - a question that takes several options is answered by ticking each and moving on
+- choosing every option sends them all without typing into the next prompt
 - the words of one's own in a question that takes several options are written on the row after its options and kept
 - a dialog with several questions is answered question by question and submitted after the last
 - a single question that takes one option is answered without a submit
