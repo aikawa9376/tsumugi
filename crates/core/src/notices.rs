@@ -268,6 +268,9 @@ pub(crate) fn heard(state: &mut ViewState, environment: &EnvironmentId) -> Vec<E
     if state.notices.reads.pruned(&state.hosts) {
         effects.push(Effect::KeepReads(state.notices.reads.clone()));
     }
+    if state.notices.mutes.pruned(&state.hosts) {
+        effects.push(Effect::KeepMutes(state.notices.mutes.clone()));
+    }
     let Some(work) = state.hosts.work(environment) else {
         return effects;
     };
@@ -284,10 +287,12 @@ pub(crate) fn heard(state: &mut ViewState, environment: &EnvironmentId) -> Vec<E
             // A host whose file was lost counts again from the first.
             .filter(|n| told.is_none_or(|t| n.id > t || newest < Some(t)))
             .filter(|n| {
-                !state
-                    .notices
-                    .mutes
-                    .silences(environment, work.tree.tree(), &n.session)
+                !state.notices.mutes.silences(
+                    environment,
+                    work.tree.tree(),
+                    &work.tree.projects,
+                    &n.session,
+                )
             })
             .filter(|n| match n.kind {
                 NoticeKind::Waiting => false,

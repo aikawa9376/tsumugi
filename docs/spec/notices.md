@@ -59,8 +59,21 @@ workspace, a worktree or a session, silences the three kinds for what runs in
 that workspace or worktree, a session's meaning the worktree it runs in, and
 tells them again when used a second time. A muted row is marked, and its rows
 and the notices list stand as they would: only the notification outside the
-window is not told. A window remembers what it muted across runs, apart from
-other windows.
+window is not told. A project's folder muted the same way silences what runs
+in the project's tasks, its bots' homes and its repositories, and no other
+project. A window remembers what it muted across runs, apart from other
+windows, and forgets a mute whose workspace, worktree or project is gone once
+its host has listed them; a host it has not heard from yet costs it nothing.
 Nothing is told of what the host kept before the window first heard from it,
 nor twice of the same notice, and with several windows open the one holding
 the lowest number tells.
+
+## Tests
+
+- A muted workspace or worktree silences the sessions it holds and no others.
+- A muted project folder silences the sessions of its repositories, its tasks
+  and its bots, and not those of another project.
+- A mute whose worktree is gone is forgotten once the host lists, and the
+  window keeps the mutes it has just changed.
+- The mutes of a host not heard from, or whose sessions are not listed yet,
+  are kept.
