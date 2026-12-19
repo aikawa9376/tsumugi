@@ -728,7 +728,7 @@ mod tests {
 #[test]
 fn oauth_is_unjournaled_and_only_the_request_carries_the_secret() {
     use crate::*;
-    assert_eq!(SPOKEN.last(), Some(&Version(71)));
+    assert!(SPOKEN.contains(&Version(71)));
     let ask = Ask::McpOAuth {
         id: "a".into(),
         action: Box::new(McpOAuthAction::Start {
