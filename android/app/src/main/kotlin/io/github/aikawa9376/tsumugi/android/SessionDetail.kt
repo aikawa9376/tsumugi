@@ -449,13 +449,41 @@ internal fun TimelineSteps(steps: List<TimelineTask>) {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(step.symbol, color = color, modifier = Modifier.semantics { stateDescription = step.status })
+            StepGlyph(step.status, color, Modifier.semantics { stateDescription = step.status })
             Text(step.title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.bodyMedium, color = color,
                 fontWeight = if (prominent) FontWeight.SemiBold else FontWeight.Normal)
             Text(percent(step.percent), style = MaterialTheme.typography.labelSmall, color = color)
         }
         if (details) TaskHistory(step)
+    }
+}
+
+/**
+ * A step's mark drawn at one size: the font's ◐ stands larger than its ○ and ●,
+ * so the marks are drawn rather than typed.
+ */
+@Composable
+private fun StepGlyph(status: String, color: androidx.compose.ui.graphics.Color, modifier: Modifier = Modifier) {
+    androidx.compose.foundation.Canvas(modifier.size(10.dp)) {
+        val stroke = 1.5.dp.toPx()
+        val radius = (size.minDimension - stroke) / 2
+        val ring = androidx.compose.ui.graphics.drawscope.Stroke(stroke)
+        when (status) {
+            "completed" -> drawCircle(color, size.minDimension / 2)
+            "in progress" -> {
+                drawCircle(color, radius, style = ring)
+                drawArc(color, 90f, 180f, useCenter = true)
+            }
+            "blocked" -> {
+                val inset = stroke
+                drawLine(color, androidx.compose.ui.geometry.Offset(inset, inset),
+                    androidx.compose.ui.geometry.Offset(size.width - inset, size.height - inset), stroke)
+                drawLine(color, androidx.compose.ui.geometry.Offset(size.width - inset, inset),
+                    androidx.compose.ui.geometry.Offset(inset, size.height - inset), stroke)
+            }
+            else -> drawCircle(color, radius, style = ring)
+        }
     }
 }
 

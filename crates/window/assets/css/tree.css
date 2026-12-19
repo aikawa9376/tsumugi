@@ -99,4 +99,7 @@
   background: transparent; border: 1px solid currentColor; opacity: 0;
   animation: work-ripple var(--dur-ripple) var(--ease-out) infinite;
 }
+/* In a count the dot stands where its 12px icon would, not in the middle of icon and number. */
+.tree-count.state-glyph:is(.run, .behind)::before,
+.tree-count.state-glyph:is(.run, .behind)::after { left: 2.5px; top: calc(50% - 3.5px); }
 .work-elapsed { font-variant-numeric: tabular-nums; font-size: var(--ui-font-tiny); color: var(--text-2); flex: none; }
