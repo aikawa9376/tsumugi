@@ -8,6 +8,8 @@ use tsumugi_model::github::{LinkedPull, PullKey};
 /// The feedback a client can act on without reading its contents.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PullRequestCommentSummary {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub failed_checks: Vec<String>,
     pub pull: LinkedPull,
     pub pending: u64,
     pub latest: u64,

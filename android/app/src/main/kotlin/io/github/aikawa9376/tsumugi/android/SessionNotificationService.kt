@@ -329,7 +329,7 @@ class SessionNotificationService : Service() {
         val pull = target.pull
         val alert = Notification.Builder(this, PULL_FEEDBACK_CHANNEL)
             .setSmallIcon(R.drawable.tsumugi_mark)
-            .setContentTitle("New review comments")
+            .setContentTitle("New pull request feedback")
             .setContentText("${pull.repository}#${pull.number} · ${pull.title}")
             .setSubText(machine)
             .setVisibility(Notification.VISIBILITY_PRIVATE)

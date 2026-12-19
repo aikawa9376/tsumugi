@@ -61,3 +61,7 @@ See [keyboard shortcuts](reference/keys.md) for the desktop controls.
 - `anEarlierRenderedBoundaryCannotConfirmANewerSnapshot`
 - `unsupportedEmptyAndFailedReadsStayDistinct`
 - `routesAnIssueByIdAndAQuestionToTheConversationPage`
+
+Failed CI checks appear alongside activity as live pull request feedback.
+Open them to review and send a repair request. Acknowledging activity does
+not dismiss a failure or answer a session question.

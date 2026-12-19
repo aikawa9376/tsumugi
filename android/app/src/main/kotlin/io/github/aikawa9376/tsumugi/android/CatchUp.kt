@@ -160,11 +160,19 @@ internal fun CatchUpScreen(
     }.filter { it.questions.isNotEmpty() || it.events.isNotEmpty() }
     val events = groups.flatMap { it.events }.groupingBy { it.kind }.eachCount()
     val questions = groups.sumOf { it.questions.size }
+    val feedback = LocalPullFeedbackLinks.current
     LazyColumn(
         modifier.fillMaxWidth(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        feedback?.let { links ->
+            for (row in links.inbox.filter { it.failedChecks.isNotEmpty() }) {
+                item { androidx.compose.material3.TextButton(onClick = { links.open(row.pull) }) {
+                    Text("${row.pull.repository}#${row.pull.number} · ${links.label(row.pull)}")
+                } }
+            }
+        }
         item("summary") {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Catch Up", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium)

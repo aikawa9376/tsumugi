@@ -38,6 +38,7 @@ fn new_pull_request_comments_name_the_pull_without_reannouncing_its_snapshot() {
     use tsumugi_protocol::{Change, PullRequestCommentSummary, WorkPatch, WorkSnapshot};
 
     let row = |pending, latest| PullRequestCommentSummary {
+        failed_checks: vec![],
         pull: LinkedPull {
             key: PullKey {
                 repository: "org/repo".into(),

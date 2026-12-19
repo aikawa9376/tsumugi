@@ -1455,3 +1455,7 @@ Working session rows show elapsed time when known.
 - Ctrl+C is sent only after a confirmation, and an unconfirmed key is never sent again by the app
 - a screen that cannot be refreshed stays shown as out of date with the reason, and a view with no screen says why none can be read
 - a span without colours takes the console's own, and an inverse span swaps its colours
+
+Overview and Catch Up offer failed CI checks for review through the pull
+request inbox. A new failure can notify you there. Sending requires choosing
+the feedback to send.

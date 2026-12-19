@@ -208,6 +208,31 @@ pub(super) fn projects(
 }
 
 #[cfg(test)]
+#[test]
+fn ci_repairs_use_the_latest_writable_session_only_in_the_matching_checkout() {
+    use std::sync::{Arc, Mutex};
+    use tsumugi_model::testing::{session, tree};
+    use tsumugi_protocol::{Listed, TreeChange};
+    let tree = tree()
+        .session(session("old").cwd("/repo").started_ms(1))
+        .session(session("recent").cwd("/repo").started_ms(2))
+        .session(session("other").cwd("/other").started_ms(3))
+        .build();
+    let watched = Watched::new(
+        Arc::new(Mutex::new(crate::work::Host::default())),
+        Arc::new(|_, _| {}),
+    );
+    watched.record([TreeChange::Listed {
+        listed: Box::new(Listed {
+            tree,
+            ..Default::default()
+        }),
+    }]);
+    assert_eq!(agent(&watched, Path::new("/repo")).unwrap().id, "recent");
+    assert!(agent(&watched, Path::new("/empty")).is_none());
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use tsumugi_model::PullState;

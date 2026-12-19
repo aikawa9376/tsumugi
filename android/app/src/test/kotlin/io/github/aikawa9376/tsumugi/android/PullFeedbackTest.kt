@@ -15,10 +15,10 @@ class PullFeedbackTest {
     @Test
     fun overview_adds_only_pending_or_draft_pulls_without_a_handoff_row() {
         val inbox = listOf(
-            PullFeedbackSummary(pull(1uL), 2uL, false),
-            PullFeedbackSummary(pull(2uL), 0uL, true),
-            PullFeedbackSummary(pull(3uL), 0uL, false),
-            PullFeedbackSummary(pull(4uL), 1uL, false),
+            PullFeedbackSummary(emptyList(), pull(1uL), 2uL, false),
+            PullFeedbackSummary(emptyList(), pull(2uL), 0uL, true),
+            PullFeedbackSummary(emptyList(), pull(3uL), 0uL, false),
+            PullFeedbackSummary(emptyList(), pull(4uL), 1uL, false),
         )
         assertEquals(listOf(pull(2uL), pull(4uL)),
             extraFeedbackPulls(listOf(pull(1uL, "Org/Repo")), inbox))

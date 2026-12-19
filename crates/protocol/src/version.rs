@@ -193,6 +193,7 @@ pub const SESSION_CONSOLE: Version = Version(69);
 pub const REVIEW_SCOPE: Version = Version(70);
 
 pub const MCP_OAUTH: Version = Version(71);
+pub const CI_FAILURES: Version = Version(72);
 
 /// The versions this build speaks, oldest first.
 pub const SPOKEN: &[Version] = &[
@@ -242,6 +243,7 @@ pub const SPOKEN: &[Version] = &[
     SESSION_CONSOLE,
     REVIEW_SCOPE,
     MCP_OAUTH,
+    CI_FAILURES,
 ];
 
 /// The version two peers work in: the newest both speak, or none.
