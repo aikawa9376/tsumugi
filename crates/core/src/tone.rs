@@ -38,6 +38,51 @@ pub fn local_issue(issue: &LocalIssue) -> Tone {
     }
 }
 
+/// The live mark leaves the issue's stored state intact for actions and filters.
+pub struct IssueStatus {
+    pub state: LocalIssueState,
+    pub label: &'static str,
+    pub tone: Tone,
+    pub pulse: bool,
+    pub since: Option<u64>,
+}
+
+pub fn issue_status(
+    issue: &LocalIssue,
+    work: Option<&tsumugi_protocol::WorkSnapshot>,
+) -> IssueStatus {
+    use LocalIssueState::{Running, Starting, Waiting};
+    let mut status = IssueStatus {
+        state: issue.state,
+        label: issue.standing(),
+        tone: local_issue(issue),
+        pulse: false,
+        since: None,
+    };
+    if matches!(issue.state, Starting | Running)
+        && let Some(id) = &issue.session
+        && let Some((_, session)) = crate::tree::nav::find(crate::tree::listed(work), id)
+    {
+        let standing = crate::standing::of(session, crate::tree::replies(work));
+        if standing.asks.is_some() {
+            status.state = Waiting;
+            status.label = Waiting.word();
+            status.tone = Tone::Attention;
+        } else if standing.tone == Tone::Working {
+            if matches!(session.state, tsumugi_model::State::Starting) {
+                status.state = Starting;
+                status.label = Starting.word();
+            } else {
+                status.state = Running;
+                status.label = Running.word();
+                status.pulse = true;
+                status.since = session.working_since_ms;
+            }
+        }
+    }
+    status
+}
+
 /// A local issue's priority: high calls for a look, as in the tree, and the
 /// rest rests.
 pub fn priority(priority: Priority) -> Tone {

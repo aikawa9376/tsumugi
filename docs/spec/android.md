@@ -1066,7 +1066,14 @@ them, while the app is visible and motion is enabled. A session waiting on
 you keeps the amber it always had; it does not pulse.
 Working session rows show elapsed time when known.
 
+The Issues screen distinguishes queued and starting work from open issues,
+shows elapsed time while a session works when its start is known, and
+calls out requests for your reply without pulsing.
+
 ## Tests
+
+- Only working issues pulse, even when queued and starting share their colour.
+- A linked session asking for a reply takes precedence over running.
 
 - polling stops in the background and refreshes immediately on return
 - only working dots pulse, and only with motion enabled in the foreground

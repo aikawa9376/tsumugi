@@ -23,7 +23,7 @@
 .sidebar-divider { height: 0; margin: 6px 16px; flex: none; }
 .state-glyph { flex: none; display: inline-flex; }
 .state-glyph.wait { color: var(--wait); }
-.state-glyph.run { color: var(--run); }
+.state-glyph.pending, .state-glyph.run { color: var(--run); }
 .state-glyph.behind { color: var(--run); }
 .state-glyph.done { color: var(--done); }
 .state-glyph.synced { color: var(--coord); }
@@ -79,23 +79,23 @@
 .linked-pull:hover { text-decoration: underline; }
 
 /* Keep the glyph box and its title so a state change cannot shift the name. */
-:is(.sidebar-tree-body, .tabs, .win-bar, .agent-row) .state-glyph:is(.run, .behind) {
+:is(.sidebar-tree-body, .tabs, .win-bar, .agent-row, .local-issue-state) .state-glyph:is(.run, .behind) {
   position: relative; align-items: center; justify-content: center;
 }
-:is(.sidebar-tree-body, .tabs, .win-bar, .agent-row) .state-glyph:is(.run, .behind) .icon {
+:is(.sidebar-tree-body, .tabs, .win-bar, .agent-row, .local-issue-state) .state-glyph:is(.run, .behind) .icon {
   visibility: hidden;
 }
-:is(.sidebar-tree-body, .tabs, .win-bar, .agent-row) .state-glyph:is(.run, .behind) .icon svg {
+:is(.sidebar-tree-body, .tabs, .win-bar, .agent-row, .local-issue-state) .state-glyph:is(.run, .behind) .icon svg {
   animation: none;
 }
-:is(.sidebar-tree-body, .tabs, .win-bar, .agent-row) .state-glyph:is(.run, .behind)::before,
-:is(.sidebar-tree-body, .tabs, .win-bar, .agent-row) .state-glyph:is(.run, .behind)::after {
+:is(.sidebar-tree-body, .tabs, .win-bar, .agent-row, .local-issue-state) .state-glyph:is(.run, .behind)::before,
+:is(.sidebar-tree-body, .tabs, .win-bar, .agent-row, .local-issue-state) .state-glyph:is(.run, .behind)::after {
   content: ""; position: absolute; width: 7px; height: 7px; border-radius: 50%; background: currentColor;
 }
-:is(.sidebar-tree-body, .tabs, .win-bar, .agent-row) .state-glyph:is(.run, .behind)::before {
+:is(.sidebar-tree-body, .tabs, .win-bar, .agent-row, .local-issue-state) .state-glyph:is(.run, .behind)::before {
   animation: work-breathe var(--dur-ripple) var(--ease-standard) infinite;
 }
-:is(.sidebar-tree-body, .tabs, .win-bar, .agent-row) .state-glyph:is(.run, .behind)::after {
+:is(.sidebar-tree-body, .tabs, .win-bar, .agent-row, .local-issue-state) .state-glyph:is(.run, .behind)::after {
   background: transparent; border: 1px solid currentColor; opacity: 0;
   animation: work-ripple var(--dur-ripple) var(--ease-out) infinite;
 }

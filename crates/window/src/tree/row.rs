@@ -190,7 +190,11 @@ fn left_words(left: &[(&tsumugi_model::project::TaskMember, &str)]) -> String {
 /// The mark a task's row draws, how it stands and not what it left behind,
 /// which its marks after the title tell; and the tip of the row, that says
 /// which worktrees it left behind and why.
-fn task_look(task: &LocalIssue, synced: bool) -> (Option<Glyph>, Option<String>) {
+fn task_look(
+    task: &LocalIssue,
+    synced: bool,
+    work: Option<&tsumugi_protocol::WorkSnapshot>,
+) -> (Option<Glyph>, Option<String>, Option<u64>) {
     let left = task.orphaned();
     let tip = (!left.is_empty()).then(|| {
         let words = left_words(&left);
@@ -204,13 +208,11 @@ fn task_look(task: &LocalIssue, synced: bool) -> (Option<Glyph>, Option<String>)
             )
         }
     });
-    let glyph = if synced {
-        SYNCED
-    } else {
-        let (class, icon, _) = issue_glyph(task.state);
-        (class, icon, task.standing())
-    };
-    (Some(glyph), tip)
+    if synced {
+        return (Some(SYNCED), tip, None);
+    }
+    let status = tsumugi_core::tone::issue_status(task, work);
+    (Some(issue_glyph(&status)), tip, status.since)
 }
 
 /// What a task left behind, as the marks after its title: the worktrees that
@@ -302,7 +304,8 @@ fn number_tag(item: &Item, tasks: &[LocalIssue]) -> Option<String> {
 
 /// The status mark used by task and issue rows: the icon of the state, in the
 /// tone core gives it.
-fn issue_glyph(state: tsumugi_model::LocalIssueState) -> Glyph {
+fn issue_glyph(status: &tsumugi_core::tone::IssueStatus) -> Glyph {
+    let state = status.state;
     use tsumugi_model::LocalIssueState as State;
     let icon = match state {
         State::Open => Icon::Circle,
@@ -314,9 +317,13 @@ fn issue_glyph(state: tsumugi_model::LocalIssueState) -> Glyph {
         State::Closed | State::Cancelled => Icon::PlayerStop,
     };
     (
-        glyph_class(tsumugi_core::tone::local_issue_state(state)),
+        if !status.pulse && matches!(state, State::Queued | State::Starting | State::Running) {
+            "state-glyph pending"
+        } else {
+            glyph_class(tsumugi_core::tone::local_issue_state(state))
+        },
         icon,
-        state.word(),
+        status.label,
     )
 }
 
@@ -549,7 +556,7 @@ pub(crate) fn TreeRow(
     // its state and marks, and what opens, stops or unreads it acts on it.
     let chat = tree::folded_chat(&hosts, &own);
     let sown = chat.as_ref().unwrap_or(&own);
-    let since = match sown {
+    let mut since = match sown {
         Item::Session(_, id) => nav::find(t, id).and_then(|(_, s)| s.working_since_ms),
         _ => None,
     };
@@ -605,8 +612,10 @@ pub(crate) fn TreeRow(
         Item::Task(_, id) => {
             let task = tasks.iter().find(|i| &i.id == id);
             let synced = syncs.iter().any(|s| &s.task == id && s.error.is_none());
-            let (glyph, tip) =
-                task.map_or((synced.then_some(SYNCED), None), |t| task_look(t, synced));
+            let (glyph, tip, elapsed) = task.map_or((synced.then_some(SYNCED), None, None), |t| {
+                task_look(t, synced, keeper)
+            });
+            since = elapsed;
             task_tip = tip;
             (marks.unmerged, marks.left) = task.map_or((None, None), left_marks);
             // A task led as a bot says which, by a mark.
@@ -820,7 +829,11 @@ pub(crate) fn TreeRow(
                 "local-issue-row",
                 issue.map_or_else(|| id.clone(), |issue| issue.title.clone()),
                 String::new(),
-                issue.map(|issue| issue_glyph(issue.state)),
+                issue.map(|issue| {
+                    let status = tsumugi_core::tone::issue_status(issue, work);
+                    since = status.since;
+                    issue_glyph(&status)
+                }),
             )
         }
         Item::GitHubFailed(_, root, listing) => {
@@ -1628,7 +1641,7 @@ mod tests {
             requester: None,
         };
 
-        let (glyph, tip) = task_look(&task, false);
+        let (glyph, tip, _) = task_look(&task, false, None);
         // How it ended stays the mark's; what it left is a mark after the title.
         assert_eq!(
             glyph,
@@ -1640,15 +1653,34 @@ mod tests {
         let (unmerged, left) = left_marks(&task);
         assert_eq!(unmerged, None, "changes not committed are not unmerged");
         assert!(left.unwrap().contains("api (2 changed files)"));
-        assert_eq!(task_look(&task, true).0, Some(SYNCED), "a sync shows first");
+        assert_eq!(
+            task_look(&task, true, None).0,
+            Some(SYNCED),
+            "a sync shows first"
+        );
 
         let done = LocalIssue {
             members: vec![member("api", None)],
             ..task
         };
         assert_eq!(
-            task_look(&done, false),
-            (Some(("state-glyph done", Icon::Check, "done")), None)
+            task_look(&done, false, None),
+            (Some(("state-glyph done", Icon::Check, "done")), None, None)
+        );
+    }
+
+    #[test]
+    fn a_working_issue_pulses_even_before_its_start_time_is_known() {
+        let status = tsumugi_core::tone::IssueStatus {
+            state: tsumugi_model::LocalIssueState::Running,
+            label: "running",
+            tone: tsumugi_core::standing::Tone::Working,
+            pulse: true,
+            since: None,
+        };
+        assert_eq!(
+            issue_glyph(&status),
+            ("state-glyph run", Icon::Loader, "running")
         );
     }
 
@@ -1657,9 +1689,9 @@ mod tests {
         use tsumugi_model::LocalIssueState as State;
         let cases = [
             (State::Open, "state-glyph idle", Icon::Circle),
-            (State::Queued, "state-glyph run", Icon::Clock),
-            (State::Starting, "state-glyph run", Icon::Loader),
-            (State::Running, "state-glyph run", Icon::Loader),
+            (State::Queued, "state-glyph pending", Icon::Clock),
+            (State::Starting, "state-glyph pending", Icon::Loader),
+            (State::Running, "state-glyph pending", Icon::Loader),
             (State::Waiting, "state-glyph wait", Icon::Bell),
             (State::Done, "state-glyph done", Icon::Check),
             (State::Failed, "state-glyph fail", Icon::AlertTriangle),
@@ -1667,7 +1699,7 @@ mod tests {
             (State::Cancelled, "state-glyph idle", Icon::PlayerStop),
         ];
         for (state, class, icon) in cases {
-            let (mark, _) = task_look(
+            let (mark, _, _) = task_look(
                 &LocalIssue {
                     hidden: false,
                     id: "task".into(),
@@ -1689,6 +1721,7 @@ mod tests {
                     requester: None,
                 },
                 false,
+                None,
             );
             let (actual, actual_icon, tip) = mark.unwrap();
             assert_eq!(tip, state.word(), "the words are the mark's tip");
@@ -1735,7 +1768,7 @@ mod tests {
             (State::Closed, "state-glyph idle", Icon::PlayerStop),
         ] {
             let task = task(state, Some(&commits));
-            let (glyph, _) = task_look(&task, false);
+            let (glyph, _, _) = task_look(&task, false, None);
             let (actual, actual_icon, _) = glyph.unwrap();
             assert_eq!((actual, actual_icon), (class, icon), "{state:?}");
             let (unmerged, left) = left_marks(&task);

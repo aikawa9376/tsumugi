@@ -15,7 +15,7 @@ import org.junit.Test
 
 class BulkIssuesTest {
     private fun entry(number: ULong, state: String = "open", title: String = "Title $number", id: String = "id$number") =
-        IssueEntry(number, id, title, "", state, state, state, MobileStatusTone.IDLE, "normal", emptyList(), emptyList(), emptyList(), null, null, null, emptyList(), null, emptyList())
+        IssueEntry(number, id, title, "", state, state, state, MobileStatusTone.IDLE, "normal", emptyList(), emptyList(), emptyList(), null, null, null, emptyList(), null, emptyList(), false, null)
 
     private fun group(kind: GroupKind, key: String, vararg issues: IssueEntry) = IssueGroup(
         kind = kind,

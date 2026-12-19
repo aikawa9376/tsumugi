@@ -50,6 +50,7 @@ pub fn launch(build: crate::Build) {
 
 #[component]
 fn App() -> Element {
+    crate::sidebar::use_minute_clock();
     use_hook(menu_bar::hide_native_bar);
     use_bundled_font();
     use_effect(|| {

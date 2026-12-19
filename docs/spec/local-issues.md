@@ -349,7 +349,14 @@ The one request at a time in a directory limits only what the queue starts:
 an issue a session works holds its directory against the queue until its turn
 ends, but is itself never made to wait for a request already at work there.
 
+The local issues list distinguishes queued and starting work from open issues,
+shows elapsed time while a session works when its start is known, and
+calls out requests for your reply without pulsing.
+
 ## Tests
+
+- Only working issues pulse, even when queued and starting share their colour.
+- A linked session asking for a reply takes precedence over running.
 
 - An issue and a task list each linked pull request with its repository,
   stage and link beside the local state.
