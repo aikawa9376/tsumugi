@@ -1,0 +1,21 @@
+/* Also loaded in the conversation document, which has its own palette. */
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes arrive { from { opacity: 0; transform: translateY(4px); } }
+.sidebar-inbox .list-row, .notice-row, .settings-notice, .daemon-banner, .conversation-message.new {
+  animation: arrive var(--dur-base, 160ms) var(--ease-out, ease-out);
+}
+details > summary::before { transition: transform var(--dur-fast, 100ms); }
+details::details-content {
+  opacity: 0;
+  transform: translateY(-3px);
+  transition: opacity var(--dur-base, 160ms), transform var(--dur-base, 160ms),
+    content-visibility var(--dur-base, 160ms) allow-discrete;
+}
+details[open]::details-content { opacity: 1; transform: none; }
+@supports not selector(details::details-content) {
+  details[open] > :not(summary) { animation: arrive var(--dur-base, 160ms) ease-out; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  details::details-content { transition: none !important; }
+}

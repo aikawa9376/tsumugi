@@ -37,17 +37,12 @@ pub fn window(p: &Palette) -> Window {
         ("--side", if dark { ground.hex() } else { toward(0.035) }),
         ("--raised", toward(0.06)),
         ("--select", toward(0.12)),
-        ("--line", line(0.30)),
-        (
-            "--divider",
-            faint(mix(bg, fg, if dark { 0.30 } else { 0.30 * 0.65 }), 0.55),
-        ),
-        ("--line-strong", line(0.38)),
-        ("--focus-line", line(0.44)),
-        ("--focus-border", line(0.50)),
-        // Halfway and more to the theme's magenta: the panel that has the
-        // keys stands out without the frame reading as an alert.
-        ("--focus-frame", mix(bg, p.ansi[5], 0.6).hex()),
+        ("--line", line(0.14)),
+        ("--divider", line(0.10)),
+        ("--line-strong", line(0.20)),
+        ("--focus-line", line(0.26)),
+        ("--focus-border", line(0.34)),
+        ("--focus-frame", mix(bg, p.ansi[5], 0.38).hex()),
         ("--text", fg.hex()),
         ("--text-2", toward(0.72)),
         ("--text-3", toward(0.55)),
@@ -280,6 +275,18 @@ mod tests {
             let w = window(&preset(name));
             let (side, panel) = (lum(var(&w, "--side")), lum(var(&w, "--panel")));
             assert!(side < panel, "{name}");
+        }
+    }
+
+    #[test]
+    fn both_palettes_use_hairlines() {
+        for name in ["Nightfox", "Catppuccin Latte"] {
+            let p = preset(name);
+            let amount = if p.is_dark() { 0.14 } else { 0.14 * 0.65 };
+            assert_eq!(
+                var(&window(&p), "--line"),
+                mix(p.background, p.foreground, amount).hex()
+            );
         }
     }
 

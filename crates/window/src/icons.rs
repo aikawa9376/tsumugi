@@ -6,7 +6,7 @@ pub use tsumugi_core::icons::*;
 
 /// How thick every icon's lines are drawn, in the 24-unit grid Tabler draws
 /// in.
-pub const STROKE: &str = "1.75";
+pub const STROKE: &str = "1.5";
 
 /// `icon` drawn `px` pixels square as RGBA, black on clear: the shape alone,
 /// for macOS to colour as its menus are.

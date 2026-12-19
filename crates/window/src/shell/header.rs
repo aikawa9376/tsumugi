@@ -39,9 +39,10 @@ pub(crate) fn Header(ontoggle: EventHandler<Side>) -> Element {
                 tree::listed_issues(hosts.own().work.as_ref()),
             )
             .map(|c| {
-                let path = c.named.clone().unwrap_or_else(|| {
-                    tsumugi_core::picker::short(&c.worktree, &crate::paths::home())
-                });
+                let path = c
+                    .named
+                    .clone()
+                    .unwrap_or_else(|| crate::content::short(&c.worktree));
                 (c, path)
             }),
             view.waiting().len(),
@@ -92,11 +93,9 @@ pub(crate) fn Header(ontoggle: EventHandler<Side>) -> Element {
                         span { class: "header-crumbs-sep", IconView { icon: Icon::ChevronRight, size: 12 } }
                     }
                     button { class: "header-crumbs-item header-crumbs-path header-crumbs-link", r#type: "button",
-                        title: "{c.worktree.display()}\nShow in the tree", onmousedown: keep_press, onclick: run(Action::TreeRevealCurrent),
+                        title: "{path}\nShow in the tree", onmousedown: keep_press, onclick: run(Action::TreeRevealCurrent),
                         IconView { icon: if c.bot { Icon::MessagePlus } else { Icon::GitBranch }, size: 14 } "{path}"
                     }
-                    span { class: "header-crumbs-sep", IconView { icon: Icon::ChevronRight, size: 12 } }
-                    span { "{c.target}" }
                 }
             }
             if cfg!(target_os = "linux") {

@@ -16,7 +16,7 @@
 .command-preview dl { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; font-size: var(--ui-font-small); }
 .command-preview dt { color: var(--text-3); }
 .command-preview dd { margin: 0; overflow-wrap: anywhere; }
-.command-text { margin: 0; padding: 8px 10px; max-height: 40vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--raised); color: var(--text); font-family: var(--mono-font, monospace); }
+.command-text { margin: 0; padding: 8px 10px; max-height: 40vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid var(--line-strong); border-radius: var(--radius-md); background: var(--raised); color: var(--text); font-family: var(--mono-font, monospace); }
 .command-form { padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
 .command-input { font-family: var(--mono-font, monospace); }
 .dialog.composer-dialog { height: min(560px, calc(100% - 48px)); }
@@ -25,7 +25,7 @@
 .confirm-lines { display: flex; flex-direction: column; gap: 4px; }
 .confirm-option { display: flex; align-items: center; gap: 8px; margin-top: 8px; cursor: pointer; }
 .picker-scopes { display: flex; overflow-x: auto; gap: 4px; margin: 0 12px 6px; }
-.picker-scope { flex: 0 0 auto; white-space: nowrap; padding: 1px 8px; border: 1px solid var(--line); border-radius: 10px; background: transparent; color: var(--text-3); font-size: var(--ui-font-caption); cursor: pointer; }
+.picker-scope { flex: 0 0 auto; white-space: nowrap; padding: 1px 8px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: transparent; color: var(--text-3); font-size: var(--ui-font-caption); cursor: pointer; }
 .picker-scope.selected { color: var(--text); border-color: var(--line-strong); background: var(--select); }
 .resume-preview { flex: 0 0 auto; max-height: 40%; overflow: auto; padding: 0 8px; border-top: 1px solid var(--line); }
 .resume-preview .command-text { max-height: 140px; }

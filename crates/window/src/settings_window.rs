@@ -84,7 +84,10 @@ pub(crate) fn open(agents: AgentsWork, hosts: Signal<Hosts>, link: Link, edited:
         .with_menu(None)
         .with_close_behaviour(WindowCloseBehaviour::WindowCloses)
         .with_background_color((15, 17, 20, 255))
-        .with_custom_head(format!("<style>{SETTINGS_CSS}</style>"))
+        .with_custom_head(format!(
+            "<style>{}{SETTINGS_CSS}</style>",
+            crate::bundled_font::faces()
+        ))
         .with_window(
             WindowBuilder::new()
                 .with_title(format!("Settings · {}", edited.name))
@@ -269,6 +272,10 @@ const KEYS_STARTER: &str =
 /// The settings, `agents` being what the work host tells of each agent.
 #[component]
 fn SettingsWindow(agents: AgentsWork, hosts: Signal<Hosts>) -> Element {
+    crate::bundled_font::use_bundled_font();
+    use_effect(|| {
+        document::eval(include_str!("../assets/js/motion.js"));
+    });
     use_hook(|| {
         let me = window();
         OPEN.with(|o| *o.borrow_mut() = Rc::downgrade(&me));

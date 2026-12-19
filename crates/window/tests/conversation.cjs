@@ -31,7 +31,7 @@ const context = {
   scrollTo: (x, y) => { context.scrollY = Math.min(y, 1500); scrolls.push(y); },
 };
 context.window = context;
-const node = html => ({ nodeType: 1, outerHTML: html });
+const node = html => ({ nodeType: 1, outerHTML: html, classList: new Set() });
 context.document.createElement = () => ({
   content: { childNodes: [] },
   set innerHTML(html) { this.content.childNodes = html.split('|').map(node); },
@@ -125,10 +125,13 @@ const thread = {
 };
 context.tsumugiPatch(thread, '<p>a</p>|<p>b</p>');
 const [a, b] = thread.childNodes;
+assert.ok(!a.classList.has('new'), 'initial history appears immediately');
 a.outerHTML = '<p class="hljs">a</p>';
 context.tsumugiPatch(thread, '<p>a</p>|<p>b, more</p>|<p>c</p>');
 assert.equal(thread.childNodes[0], a, 'an unchanged block keeps its node even once drawn on');
 assert.notEqual(thread.childNodes[1], b, 'a changed block is drawn again');
+assert.ok(!thread.childNodes[1].classList.has('new'), 'streamed edits stay in place');
+assert.ok(thread.childNodes[2].classList.has('new'), 'only appended blocks enter');
 assert.deepEqual(thread.childNodes.map(n => n.tsumugiSource), ['<p>a</p>', '<p>b, more</p>', '<p>c</p>']);
 context.tsumugiPatch(thread, '<p>a</p>');
 assert.equal(thread.childNodes.length, 1, 'blocks no longer drawn are taken out');
