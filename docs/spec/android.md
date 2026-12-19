@@ -1047,8 +1047,15 @@ using the same signing key to begin receiving updates.
 
 The phone shows the same [turn errors](details.md#turn-errors) as the desktop.
 
+## Live status
+
+Working dots pulse together while the app is visible and motion is enabled.
+A solid amber badge calls for your attention even with motion off.
+Working session rows show elapsed time when known.
+
 ## Tests
 
+- only working dots pulse, and only with motion enabled in the foreground
 - the phone keeps the full turn error beside its preview
 - a turn error keeps its message key
 
