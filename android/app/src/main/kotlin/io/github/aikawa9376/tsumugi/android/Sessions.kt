@@ -1058,11 +1058,10 @@ internal fun SessionTitle(session: SessionEntry?, liveModel: String? = null) {
 private fun StandingLine(standing: Standing?, asOfMs: Long?) {
     if (standing == Standing.Live) return
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(asOfMs) {
-        now = System.currentTimeMillis()
+    ForegroundPolling(asOfMs) {
         while (true) {
-            delay(30_000)
             now = System.currentTimeMillis()
+            delay(30_000)
         }
     }
     val age = asOfMs?.let { " Shown as of ${age(now, it)}." } ?: ""

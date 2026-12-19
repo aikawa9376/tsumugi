@@ -148,10 +148,10 @@ internal fun ReadinessScreen(
         controller.keepFresh(live, resumed, start = { hub.start(controller, it) })
     }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
+    ForegroundPolling(Unit) {
         while (true) {
-            delay(CLOCK_TICK_MS)
             nowMs = System.currentTimeMillis()
+            delay(CLOCK_TICK_MS)
         }
     }
     val view = controller.view(live)

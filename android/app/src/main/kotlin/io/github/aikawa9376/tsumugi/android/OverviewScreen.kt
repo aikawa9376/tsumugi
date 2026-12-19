@@ -30,7 +30,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
@@ -79,17 +78,17 @@ internal fun OverviewScreen(
         onDispose { usage.show(false) }
     }
     val live = screen.standing == Standing.Live
-    LaunchedEffect(live, screen.workGeneration) {
+    ForegroundPolling(live, screen.workGeneration) {
         while (live) {
             usage.refresh()
             delay(PROFILES_REFRESH_MS)
         }
     }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
+    ForegroundPolling(Unit) {
         while (true) {
-            delay(CLOCK_MS)
             nowMs = System.currentTimeMillis()
+            delay(CLOCK_MS)
         }
     }
     Column(modifier.fillMaxSize()) {

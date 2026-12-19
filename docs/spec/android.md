@@ -15,6 +15,9 @@ includes the latest text shown in the field, even immediately after typing.
 Drafts kept across screens also keep the last edit when you switch sessions
 or put the app in the background.
 
+Screen polling and clocks pause when the app goes into the background.
+They refresh immediately when the app becomes visible again.
+
 ## Pairing
 
 On Android versions that require local network permission, the app asks for
@@ -1056,6 +1059,7 @@ Working session rows show elapsed time when known.
 
 ## Tests
 
+- polling stops in the background and refreshes immediately on return
 - only working dots pulse, and only with motion enabled in the foreground
 - a pulsing dot fades to a third halfway through its period and is full at rest
 - the phone keeps the full turn error beside its preview
