@@ -9,8 +9,8 @@
 .sidebar-tool:hover { background: var(--select); color: var(--text); }
 .sidebar-tools { display: inline-flex; gap: 2px; margin-left: auto; }
 .icon-button.list-row-start { margin-left: auto; }
-.icon-button.list-row-close { display: none; margin-left: -6px; }
-.list-row:hover .icon-button.list-row-close, .list-row.selected .icon-button.list-row-close { display: inline-flex; }
+.icon-button.list-row-close { opacity: 0; pointer-events: none; margin-left: -6px; }
+.list-row:hover .icon-button.list-row-close, .list-row.selected .icon-button.list-row-close { opacity: 1; pointer-events: auto; }
 .sidebar-tool.on { background: var(--select); color: var(--text); }
 .icon-button.tab-close { margin-right: -6px; }
 .icon-button.win-close { margin-right: -4px; }
