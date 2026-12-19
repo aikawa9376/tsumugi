@@ -155,6 +155,16 @@ pub fn task_branch(title: &str, id: &str) -> String {
 }
 
 impl Project {
+    /// Whether a local workspace belongs to this active project.
+    pub fn includes_workspace(&self, root: &Path) -> bool {
+        !self.archived
+            && ((!no_folder(&self.folder) && root.starts_with(&self.folder))
+                || self
+                    .repositories
+                    .iter()
+                    .any(|m| m.environment.is_none() && m.path == root))
+    }
+
     /// The repository the project knows as `alias`.
     pub fn member(&self, alias: &str) -> Option<&Member> {
         self.repositories.iter().find(|m| m.alias == alias)
