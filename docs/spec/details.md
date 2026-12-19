@@ -144,6 +144,11 @@ window or such a row is described.
   - A task folder counts the worktrees in it with commits ahead of their
     bases. They are a warning. The row opens Cleanup for the repository of
     the first worktree with commits to merge.
+  - The window reads the checks every 3 seconds, and every time a read
+    leaves them as they were it waits twice as long, up to 12 seconds. A
+    change in them, or a read that follows a failed one, brings back the 3
+    seconds. A read that fails keeps showing the checks last read and never
+    clears them.
   - The phone's Android app shows the same readiness
     ([mobile readiness](work-protocol.md#mobile-readiness)). The rows, texts,
     tones and summary come from the one judgement the window uses, and a
@@ -232,6 +237,9 @@ unfolds them; one alone in its tab lists them without it.
 - GitHub review counts appear only for a complete list of threads
 - the report the phone is sent judges the same facts into the same rows, texts, tones and summary as the window
 - a check without a source is not a row in the window and carries no tone and no count in the report
+- a failed read keeps the checks last read on show, and before any read leaves nothing drawn
+- reads that find the checks unchanged are spaced further apart, step by step, up to a limit
+- a change in the checks, or a read that follows a failed one, brings back the first spacing
 
 ## Changes
 
