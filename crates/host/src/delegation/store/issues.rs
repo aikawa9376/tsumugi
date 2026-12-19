@@ -273,6 +273,26 @@ impl Store {
         Ok(self.local_issue_records()?.to_vec())
     }
 
+    /// Only project tasks own their folders. Other issues share ordinary directories.
+    pub(crate) fn check_start_dir(&self, dir: &Path, named: Option<&str>) -> Result<()> {
+        if let Some(issue) = self.local_issue_records()?.iter().find(|issue| {
+            issue.project.is_some()
+                && matches!(issue.state, LocalIssueState::Open | LocalIssueState::Queued)
+                && named != Some(issue.id.as_str())
+                && dir.starts_with(&issue.dir)
+        }) {
+            let number = issue.number;
+            return Err(Error::new(
+                Code::Refused,
+                format!(
+                    r#"{} belongs to local issue #{number}, which has not been started. Start it with `issue: "{number}"`."#,
+                    dir.display()
+                ),
+            ));
+        }
+        Ok(())
+    }
+
     /// Every issue with its number: the short, stable one a person types,
     /// which a deletion never hands on to another issue.
     pub fn numbered_local_issues(&self) -> Result<Vec<(u64, LocalIssue)>> {
@@ -1017,6 +1037,33 @@ mod tests {
             after: Vec::new(),
             bot: None,
         }
+    }
+
+    #[test]
+    fn only_an_unstarted_project_task_requires_its_own_id_for_a_start() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut store = Store::open(&directory.path().join("state.sqlite3")).unwrap();
+        store.create_project("p1", "Shop", "").unwrap();
+        let plain = issue("/repo", "Shared");
+        store.add_local_issue(plain.clone()).unwrap();
+        store.check_start_dir(&plain.dir, None).unwrap();
+        let mut task = issue("/repo/task", "Task");
+        task.project = Some("p1".into());
+        store.add_local_issue(task.clone()).unwrap();
+        let dir = &task.dir;
+        assert!(store.check_start_dir(dir, Some(&plain.id)).is_err());
+        store.check_start_dir(dir, Some(&task.id)).unwrap();
+        store
+            .check_start_dir(&plain.dir.join("task2"), None)
+            .unwrap();
+        store.close_local_issue(&task.id).unwrap();
+        store.check_start_dir(dir, None).unwrap();
+        store.reopen_local_issue(&task.id).unwrap();
+        store.done_local_issue(&task.id).unwrap();
+        store.check_start_dir(dir, None).unwrap();
+        store.reopen_local_issue(&task.id).unwrap();
+        store.begin_local_issue(&task.id).unwrap();
+        store.check_start_dir(dir, None).unwrap();
     }
 
     #[test]

@@ -128,6 +128,12 @@ async fn start(
         root: &crate::delegation::app::root(),
         program: &crate::work_host::tsumugi_program(),
     };
+    let source = place.dir.clone();
+    crate::delegation::app::with_store(host.root, move |store| {
+        store.check_start_dir(&source, None)
+    })
+    .await
+    .map_err(|error| error.to_string())?;
     starting::start(host, settings, None, place, request)
         .await
         .map(|started| started.name)

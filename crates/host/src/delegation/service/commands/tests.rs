@@ -2389,6 +2389,30 @@ pub(in crate::delegation::service) fn in_a_task(
     }
 }
 
+#[tokio::test]
+async fn an_open_or_queued_task_reserves_its_folder_and_worktrees() {
+    let (dir, context, caller, _) = conversation_watch("reserved");
+    let worker = in_a_task(&context, &caller, dir.path());
+    for worktree in [false, true] {
+        let asked = serde_json::from_value(json!({
+            "prompt": "review", "dir": worker.cwd, "worktree": worktree
+        }))
+        .unwrap();
+        let error = start(&context, &caller, asked).await.unwrap_err();
+        assert_eq!(error.code, Code::Refused, "{error}");
+        assert!(error.message.contains("local issue #1"), "{error}");
+        assert!(error.message.contains(r#"issue: "1""#));
+        if !worktree {
+            context
+                .store
+                .lock()
+                .unwrap()
+                .act_on_local_issue("1", LocalIssueAction::Start)
+                .unwrap();
+        }
+    }
+}
+
 fn filed(title: &str, dir: Option<&Path>, project: Option<&str>) -> protocol::CreateLocalIssue {
     protocol::CreateLocalIssue {
         title: title.into(),

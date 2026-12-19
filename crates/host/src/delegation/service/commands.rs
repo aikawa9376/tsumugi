@@ -1542,6 +1542,11 @@ pub(super) async fn start(
             "a base revision needs a new worktree (worktree: true)",
         ));
     }
+    let source = dir.clone();
+    let named = worked.as_ref().map(|(_, issue)| issue.id.clone());
+    context
+        .call(move |store| store.check_start_dir(&source, named.as_deref()))
+        .await?;
     // A session opened by a session waits for room, so the machine is not
     // loaded past what the user allows; the user's own starts are never held.
     let daemon = context.daemon.clone();
