@@ -32,6 +32,8 @@ pub enum Msg {
     /// It is now `0` milliseconds since the Unix epoch, which the board
     /// tells how long its cards have been quiet by.
     BoardClock(u64),
+    BoardTasks(bool),
+    BoardInspect(EnvironmentId, String),
     /// The board is searched for `0`.
     BoardQuery(String),
     /// The board is narrowed to a project, or no longer is.

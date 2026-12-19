@@ -25,6 +25,7 @@ const SAID: usize = 240;
 /// A column of the board.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Lane {
+    Backlog,
     /// Waiting on the user, or failed.
     NeedsYou,
     Working,
@@ -39,6 +40,7 @@ impl Lane {
 
     pub const fn label(self) -> &'static str {
         match self {
+            Lane::Backlog => "Open / Queued",
             Lane::NeedsYou => "Needs You",
             Lane::Working => "Working",
             Lane::Done => "Done",
@@ -98,7 +100,7 @@ pub struct Card {
     pub environment: EnvironmentId,
     pub id: String,
     pub name: String,
-    pub agent: Agent,
+    pub agent: Option<Agent>,
     /// How it is marked.
     pub standing: Standing,
     pub lane: Lane,
@@ -148,8 +150,8 @@ impl Card {
     fn text(&self) -> String {
         [
             Some(self.name.as_str()),
-            Some(self.agent.label()),
-            Some(self.agent.key()),
+            self.agent.map(|a| a.label()),
+            self.agent.map(|a| a.key()),
             Some(self.project.as_str()),
             Some(&self.progress),
             Some(self.worktree.as_str()),
@@ -182,6 +184,7 @@ pub struct Project {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BoardView {
+    pub tasks: bool,
     /// Whether the lane of idle sessions is shown.
     pub show_idle: bool,
     pub query: String,
@@ -205,6 +208,21 @@ pub struct BoardView {
 }
 
 impl BoardView {
+    pub fn columns(&self) -> Vec<Lane> {
+        if self.tasks {
+            return vec![Lane::Backlog, Lane::Working, Lane::NeedsYou, Lane::Done];
+        }
+        Lane::ALL
+            .into_iter()
+            .filter(|l| *l != Lane::Idle || self.show_idle)
+            .collect()
+    }
+    pub(crate) fn switch(&mut self, tasks: bool) {
+        self.tasks = tasks;
+        self.states.clear();
+        self.selected = None;
+        self.fallback = (0, 0);
+    }
     pub fn selected(&self) -> Option<&Key> {
         self.selected.as_ref()
     }
@@ -236,6 +254,10 @@ impl BoardView {
             let Some(work) = host.work.as_ref() else {
                 continue;
             };
+            if self.tasks {
+                cards.extend(task_cards(environment, &work.tree));
+                continue;
+            }
             let listed = tree::listed(Some(work));
             let replies = tree::replies(Some(work));
             for workspace in &listed.workspaces {
@@ -283,7 +305,7 @@ impl BoardView {
                             environment: environment.clone(),
                             id: session.id.clone(),
                             name: session.name.clone(),
-                            agent: session.agent,
+                            agent: Some(session.agent),
                             lane: if task.is_some_and(|t| t.is_orphan()) {
                                 Lane::NeedsYou
                             } else {
@@ -323,7 +345,7 @@ impl BoardView {
         completions: &Completions,
     ) -> Vec<Card> {
         let all = self.all(hosts, readings, completions);
-        let families = if self.group {
+        let families = if self.group && !self.tasks {
             group(hosts, all)
         } else {
             all.into_iter().map(|c| (c, Vec::new())).collect()
@@ -368,9 +390,8 @@ impl BoardView {
         completions: &Completions,
     ) -> Vec<LaneCards> {
         let cards = self.cards(hosts, readings, completions);
-        Lane::ALL
+        self.columns()
             .into_iter()
-            .filter(|lane| *lane != Lane::Idle || self.show_idle)
             .filter(|lane| self.states.is_empty() || self.states.contains(lane))
             .map(|lane| {
                 let mut cards: Vec<Card> =
@@ -434,6 +455,100 @@ impl BoardView {
                 });
             }
         }
+    }
+}
+
+fn task_cards(environment: &EnvironmentId, facts: &tsumugi_protocol::TreeWork) -> Vec<Card> {
+    use tsumugi_model::{LocalIssueState as Issue, State, Wait};
+    facts
+        .local_issues
+        .iter()
+        .filter(|t| !t.hidden)
+        .filter_map(|t| {
+            let project = facts
+                .projects
+                .iter()
+                .find(|p| !p.archived && Some(&p.id) == t.project.as_ref())?;
+            let (lane, state) = match t.state {
+                Issue::Failed => (Lane::NeedsYou, State::Failed),
+                Issue::Waiting => (Lane::NeedsYou, State::Waiting(Wait::Input)),
+                _ if t.is_orphan() => (
+                    Lane::NeedsYou,
+                    State::Waiting(Wait::Other("worktree".into())),
+                ),
+                Issue::Open | Issue::Queued => (Lane::Backlog, State::Idle),
+                Issue::Starting | Issue::Running => (Lane::Working, State::Working),
+                Issue::Done | Issue::Closed | Issue::Cancelled => (Lane::Done, State::Done),
+            };
+            let bot = t.bot.as_deref().and_then(|id| project.bot(id));
+            Some(Card {
+                environment: environment.clone(),
+                id: t.id.clone(),
+                name: format!("#{} {}", t.number, t.title),
+                agent: None,
+                standing: standing::of_state(&state),
+                lane,
+                unread: false,
+                project: project.name.clone(),
+                worktree: bot.map(|b| b.name.clone()).unwrap_or_default(),
+                progress: t.standing().into(),
+                ask: t.error.as_deref().map(short),
+                last_user: None,
+                last_agent: None,
+                quiet_ms: 0,
+                children: Vec::new(),
+                asking: 0,
+                since: 0,
+            })
+        })
+        .collect()
+}
+
+pub fn review(
+    environment: &EnvironmentId,
+    issue: &tsumugi_model::LocalIssue,
+) -> Option<crate::msg::Msg> {
+    use tsumugi_model::repository::{Rev, Spot};
+    if let Some(m) = issue
+        .members
+        .iter()
+        .find(|m| !m.base.is_empty() && (m.kept.is_some() || (issue.state.is_active() && m.ready)))
+    {
+        return Some(crate::msg::Msg::OpenDiff {
+            environment: environment.clone(),
+            worktree: m.path.clone(),
+            spot: Spot::Stream(Rev::Base(m.base.clone())),
+            neovim: false,
+            line: None,
+        });
+    }
+    issue
+        .attempts
+        .iter()
+        .rev()
+        .find_map(|a| crate::attempts::change(environment, a))
+}
+
+pub(crate) fn inspect(
+    state: &mut ViewState,
+    environment: EnvironmentId,
+    id: String,
+) -> Vec<Effect> {
+    let Some((member, why)) = state
+        .hosts
+        .work(&environment)
+        .and_then(|w| w.tree.local_issues.iter().find(|t| t.id == id && !t.hidden))
+        .and_then(|t| t.orphaned().into_iter().next())
+    else {
+        return Vec::new();
+    };
+    if tsumugi_model::project::kept_unmerged(why) {
+        crate::worktree::merge(state, &tree::nav::Item::Task(environment, id))
+    } else {
+        vec![Effect::WorktreeInspect {
+            environment,
+            path: member.path.clone(),
+        }]
     }
 }
 
@@ -732,6 +847,17 @@ pub(crate) fn act(state: &mut ViewState, action: &Action) -> Option<Vec<Effect>>
         }
         Action::BoardIdle => state.board.show_idle = !state.board.show_idle,
         Action::BoardGroup => state.board.group = !state.board.group,
+        Action::BoardExpand if state.board.tasks => {
+            if let Some((environment, id)) = state.board.selected.clone()
+                && let Some(msg) = state
+                    .hosts
+                    .work(&environment)
+                    .and_then(|w| w.tree.local_issues.iter().find(|t| t.id == id))
+                    .and_then(|t| review(&environment, t))
+            {
+                return Some(crate::update::update(state, msg));
+            }
+        }
         Action::BoardExpand => {
             if let Some(key) = state.board.selected.clone()
                 && !state.board.expanded.remove(&key)
@@ -749,10 +875,7 @@ pub(crate) fn act(state: &mut ViewState, action: &Action) -> Option<Vec<Effect>>
             state.board.projects = cycle(&names, &state.board.projects);
         }
         Action::BoardState => {
-            let lanes: Vec<_> = Lane::ALL
-                .into_iter()
-                .filter(|l| *l != Lane::Idle || state.board.show_idle)
-                .collect();
+            let lanes = state.board.columns();
             state.board.states = cycle(&lanes, &state.board.states);
         }
         Action::BoardClear => {
@@ -763,6 +886,9 @@ pub(crate) fn act(state: &mut ViewState, action: &Action) -> Option<Vec<Effect>>
         Action::BoardSearch => effects.push(Effect::BoardSearch(true)),
         Action::BoardEnter => {
             if let Some((environment, id)) = state.board.selected.clone() {
+                if state.board.tasks {
+                    return Some(crate::local_issues::show_issue(state, environment, id));
+                }
                 return Some(crate::content::open_row(
                     state,
                     tree::nav::Item::Session(environment, id),

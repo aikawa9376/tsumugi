@@ -43,6 +43,11 @@ pub fn update(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
             state.board.tick(now_ms);
             Vec::new()
         }
+        Msg::BoardTasks(tasks) => {
+            state.board.switch(tasks);
+            Vec::new()
+        }
+        Msg::BoardInspect(environment, id) => crate::board::inspect(state, environment, id),
         Msg::BoardQuery(text) => {
             state.board.query = text;
             Vec::new()

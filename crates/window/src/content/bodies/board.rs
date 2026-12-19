@@ -54,13 +54,19 @@ pub(crate) fn BoardWindow(window: WindowId) -> Element {
                 app.dispatch(Msg::Focus(Area::Console));
             },
             div { class: "board-bar",
-                span { class: "board-title", "Agents" }
+                for (tasks, label) in [(false, "Sessions"), (true, "Tasks")] {
+                    button {
+                        class: if board.tasks == tasks { "board-chip on" } else { "board-chip" },
+                        onclick: move |_| app.dispatch(Msg::BoardTasks(tasks)),
+                        "{label}"
+                    }
+                }
                 span { class: "board-total", "{total} total" }
                 div { class: "board-search",
                     IconView { icon: Icon::Search, size: 13 }
                     InlineField {
                         class: "board-search-input",
-                        placeholder: "Search agents, worktrees, messages",
+                        placeholder: "Search cards",
                         aria_label: "Search the agent board",
                         value: board.query.clone(),
                         onmounted: move |data| field.set(Some(data)),
@@ -74,28 +80,28 @@ pub(crate) fn BoardWindow(window: WindowId) -> Element {
                         },
                     }
                 }
-                button {
-                    class: if board.show_idle { "board-chip on" } else { "board-chip" },
-                    title: "Show agents that finished and have been quiet for half an hour",
-                    onclick: move |_| app.dispatch(Msg::Window(tsumugi_core::actions::Action::BoardIdle)),
-                    "Show idle"
-                }
-                button {
-                    class: if board.group { "board-chip on" } else { "board-chip" },
-                    title: "Fold the sessions a session opened under its card",
-                    onclick: move |_| app.dispatch(Msg::Window(tsumugi_core::actions::Action::BoardGroup)),
-                    "Group by opener"
+                if !board.tasks {
+                    button {
+                        class: if board.show_idle { "board-chip on" } else { "board-chip" },
+                        title: "Show agents that finished and have been quiet for half an hour",
+                        onclick: move |_| app.dispatch(Msg::Window(tsumugi_core::actions::Action::BoardIdle)),
+                        "Show idle"
+                    }
+                    button {
+                        class: if board.group { "board-chip on" } else { "board-chip" },
+                        title: "Fold the sessions a session opened under its card",
+                        onclick: move |_| app.dispatch(Msg::Window(tsumugi_core::actions::Action::BoardGroup)),
+                        "Group by opener"
+                    }
                 }
             }
             div { class: "board-chips",
-                for lane in Lane::ALL {
-                    if lane != Lane::Idle || board.show_idle {
-                        button {
-                            key: "lane-{lane.label()}",
-                            class: if board.states.contains(&lane) { "board-chip on" } else { "board-chip" },
-                            onclick: move |_| app.dispatch(Msg::BoardLane(lane)),
-                            "{lane.label()}"
-                        }
+                for lane in board.columns() {
+                    button {
+                        key: "lane-{lane.label()}",
+                        class: if board.states.contains(&lane) { "board-chip on" } else { "board-chip" },
+                        onclick: move |_| app.dispatch(Msg::BoardLane(lane)),
+                        "{lane.label()}"
                     }
                 }
                 span { class: "board-chips-gap" }
@@ -158,6 +164,12 @@ fn BoardCard(card: Card, selected: bool, open: bool) -> Element {
         if card.unread { " unread" } else { "" },
     );
     let (environment, id) = (card.environment.clone(), card.id.clone());
+    let task = card.agent.is_none();
+    let location = if card.worktree.is_empty() {
+        card.project.clone()
+    } else {
+        format!("{} · {}", card.project, card.worktree)
+    };
     let when = if card.lane == Lane::Idle {
         card.quiet()
     } else {
@@ -172,6 +184,10 @@ fn BoardCard(card: Card, selected: bool, open: bool) -> Element {
                 let (environment, id) = (environment.clone(), id.clone());
                 move |_| {
                     app.dispatch(Msg::BoardSelect(environment.clone(), id.clone()));
+                    if task {
+                        app.dispatch(Msg::LocalIssueShow(environment.clone(), id.clone()));
+                        return;
+                    }
                     app.dispatch(Msg::OpenRow {
                         item: Item::Session(environment.clone(), id.clone()),
                         how: Some(Opening::Existing),
@@ -180,7 +196,7 @@ fn BoardCard(card: Card, selected: bool, open: bool) -> Element {
                 }
             },
             div { class: "board-card-head",
-                AgentBadge { label: card.agent.label().to_string() }
+                if let Some(agent) = card.agent { AgentBadge { label: agent.label().to_string() } }
                 span { class: "board-card-name", "{card.name}" }
                 if let Some((class, icon, word)) = mark {
                     StateGlyph { class: class.to_string(), icon, size: 13, title: Some(word) }
@@ -192,13 +208,13 @@ fn BoardCard(card: Card, selected: bool, open: bool) -> Element {
                     " {said}"
                 }
             }
-            if let Some(said) = &card.last_agent {
+            if let (Some(said), Some(agent)) = (&card.last_agent, card.agent) {
                 div { class: "board-said agent",
-                    span { class: "board-said-who", "{card.agent.label()}" }
+                    span { class: "board-said-who", "{agent.label()}" }
                     " {said}"
                 }
             }
-            if !card.progress.is_empty() { div { class:"board-card-where", "{card.progress}" } }
+            if !card.progress.is_empty() { div { class: "board-progress", title:"{card.progress}", "{card.progress}" } }
             if let Some(ask) = &card.ask {
                 div { class: "board-ask", "{ask}" }
             }
@@ -231,9 +247,10 @@ fn BoardCard(card: Card, selected: bool, open: bool) -> Element {
                     }
                 }
             }
+            if task { TaskActions { environment: card.environment.clone(), id: card.id.clone() } }
             div { class: "board-card-foot",
-                span { class: "board-card-where", title: "{card.worktree}", "{card.project} · {card.worktree}" }
-                span { class: "board-card-age", "{when}" }
+                span { class: "board-card-where", title: "{location}", "{location}" }
+                if !task { span { class: "board-card-age", "{when}" } }
             }
         }
     }
@@ -258,6 +275,55 @@ fn BoardChild(child: Child) -> Element {
                 StateGlyph { class: class.to_string(), icon, size: 12, title: Some(word) }
             }
             span { class: "board-child-name", "{child.name}" }
+        }
+    }
+}
+
+#[component]
+fn TaskActions(environment: tsumugi_model::EnvironmentId, id: String) -> Element {
+    let app = use_context::<AppCtx>();
+    let hosts = app.hosts.read();
+    let Some(issue) = hosts
+        .work(&environment)
+        .and_then(|w| w.tree.local_issues.iter().find(|t| t.id == id))
+    else {
+        return rsx! {};
+    };
+    let inspect = issue.orphaned().first().map(|(_, why)| {
+        if tsumugi_model::project::kept_unmerged(why) {
+            "Merge…"
+        } else {
+            "Clean up…"
+        }
+    });
+    rsx! {
+        div { class: "board-actions",
+            crate::local_issues::StartIssue { environment: environment.clone(), issue: issue.clone() }
+            if let Some(msg) = tsumugi_core::board::review(&environment, issue) {
+                button {
+                    class: "board-chip",
+                    title: "Review changes (Space)",
+                    onclick: move |e| {
+                        e.stop_propagation();
+                        app.dispatch(msg.clone());
+                    },
+                    "Review"
+                }
+            }
+            if let Some(label) = inspect {
+                button {
+                    class: "board-chip",
+                    onclick: {
+                        let environment = environment.clone();
+                        move |e| {
+                            e.stop_propagation();
+                            app.dispatch(Msg::BoardInspect(environment.clone(), id.clone()));
+                        }
+                    },
+                    "{label}"
+                }
+            }
+            crate::local_issues::HideIssue { environment: environment.clone(), issue: issue.clone() }
         }
     }
 }

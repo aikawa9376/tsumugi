@@ -675,3 +675,87 @@ fn the_current_turn_error_takes_precedence_over_the_status() {
         Some("quota exceeded")
     );
 }
+
+fn tasks(issues: Vec<tsumugi_model::LocalIssue>) -> Scenario {
+    let run = Scenario::new().event(crate::testing::snapshot().with(move |w| {
+        w.tree.projects = vec![tsumugi_model::testing::project("p1", "Tools").build()];
+        w.tree.local_issues = issues;
+    }));
+    perform(run, Action::BoardOpen).send(Msg::BoardTasks(true))
+}
+
+#[test]
+fn tasks_include_the_backlog_and_enter_opens_the_selected_issue() {
+    use tsumugi_model::LocalIssueState::*;
+    let run = tasks(
+        [Open, Queued, Running, Waiting, Failed, Done, Closed]
+            .into_iter()
+            .map(|state| tsumugi_model::LocalIssue {
+                id: state.word().into(),
+                state,
+                hidden: state == Closed,
+                ..task()
+            })
+            .collect(),
+    );
+    assert_eq!(ids(&run, Lane::Backlog), ["open", "queued"]);
+    assert_eq!(ids(&run, Lane::Working), ["running"]);
+    assert_eq!(ids(&run, Lane::NeedsYou), ["failed", "waiting"]);
+    assert_eq!(ids(&run, Lane::Done), ["done"]);
+    let run = perform(perform(run, Action::BoardRight), Action::BoardEnter);
+    assert_eq!(
+        run.state()
+            .overlays
+            .local_issues
+            .as_ref()
+            .unwrap()
+            .selected
+            .as_deref(),
+        Some("running")
+    );
+}
+
+#[test]
+fn leftover_worktrees_request_attention_and_inspection_before_merge() {
+    let mut issue = task();
+    issue.state = tsumugi_model::LocalIssueState::Done;
+    issue.members.push(tsumugi_model::project::TaskMember {
+        alias: "r".into(),
+        path: "/tasks/t1/r".into(),
+        branch: "topic".into(),
+        base: "base".into(),
+        ready: true,
+        error: None,
+        kept: Some(tsumugi_model::project::NOT_IN_MAIN.into()),
+    });
+    let run = tasks(vec![issue]);
+    assert_eq!(ids(&run, Lane::NeedsYou), ["t1"]);
+    let run = run.send(Msg::BoardInspect(here(), "t1".into()));
+    assert!(run.last_effects().iter().any(|e| matches!(e,Effect::WorktreeMergeInspect{path,..} if path==std::path::Path::new("/tasks/t1/r"))));
+    assert!(
+        !run.last_effects()
+            .iter()
+            .any(|e| matches!(e, Effect::WorktreeMerge { .. }))
+    );
+}
+
+#[test]
+fn space_reviews_a_running_task_against_its_base() {
+    use tsumugi_model::repository::{Rev, Spot};
+    let mut issue = task();
+    issue.members.push(tsumugi_model::project::TaskMember {
+        alias: "r".into(),
+        path: "/tasks/t1/r".into(),
+        branch: "topic".into(),
+        base: "base".into(),
+        ready: true,
+        error: None,
+        kept: None,
+    });
+    let run = perform(tasks(vec![issue]), Action::BoardExpand);
+    assert!(
+        run.state().content.windows.shown().iter().any(
+            |tab| matches!(tab,Tab::Diff{spot,..} if spot.as_ref()==&Spot::Stream(Rev::Base("base".into())))
+        )
+    );
+}

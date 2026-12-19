@@ -39,5 +39,15 @@ the Agents panel does.
 Relations between sessions come from Tsumugi's session records, not from where
 they run.
 
-The board draws and drags nothing beyond this, and does not pop out of the
-window.
+Switch to Tasks to follow visible local issues of active projects from
+backlog through work, attention and completion. The project filter and Vim
+navigation carry over. Enter opens the issue sheet, including launch options.
+Space reviews the first available change. A task that kept a worktree offers
+inspection for merge or cleanup with the usual confirmation before either
+operation. Hiding an issue also takes it off the board.
+
+<!-- Tests
+tasks_include_the_backlog_and_enter_opens_the_selected_issue
+leftover_worktrees_request_attention_and_inspection_before_merge
+space_reviews_a_running_task_against_its_base
+-->
