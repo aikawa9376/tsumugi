@@ -865,7 +865,14 @@ returns with a ripple around it, unless you prefer reduced motion. Waiting
 sessions keep their amber and do not pulse. Session rows show how long the
 current work has run when known.
 
+Issue and task rows distinguish queued and starting work from open issues,
+show elapsed time while a session works when its start is known, and
+call out requests for your reply without pulsing.
+
 ## Tests
+
+- Only working issues pulse, even when queued and starting share their colour.
+- A linked session asking for a reply takes precedence over running.
 
 - running dots breathe and ripple together unless reduced motion is preferred
 - worktrees in open or hidden issues stay beside the repository

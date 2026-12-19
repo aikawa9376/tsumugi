@@ -502,7 +502,14 @@ private fun IssueFacts(issue: IssueEntry) {
         verticalArrangement = Arrangement.spacedBy(4.dp),
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        StatusBadge(issue.label, issue.tone.toStatusTone())
+        val tone = issue.tone.toStatusTone()
+        if (tone == StatusTone.Attention) {
+            StatusWords(issue.label, tone)
+        } else {
+            val palette = LocalStatusColors.current.of(tone)
+            StatusBadge(issue.label, palette.container, palette.content, pulse = issue.pulse)
+        }
+        issue.workingSinceMs?.let { WorkElapsed(it) }
         priorityLabel(issue.priority)?.let {
             Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }

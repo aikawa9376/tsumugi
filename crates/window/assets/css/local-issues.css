@@ -9,7 +9,10 @@
 .local-issue summary { cursor: pointer; }
 .issue-number { margin-right: 6px; color: var(--text-3); font-variant-numeric: tabular-nums; flex: none; }
 .local-issue-title { flex: 1; min-width: 0; font-weight: 500; overflow-wrap: anywhere; }
-.local-issue-state { flex: none; color: var(--text-3); font-size: var(--ui-font-caption); }
+.local-issue-state.run { background: var(--run-tint); padding: 2px 8px; border-radius: var(--radius-lg); }
+.local-issue-state .issue-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.local-issue-state .state-glyph { display: inline-flex; width: 10px; height: 10px; }
+.local-issue-state { display: inline-flex; align-items: center; gap: 6px; flex: none; color: var(--text-3); font-size: var(--ui-font-caption); }
 .local-issue-priority { flex: none; font-size: var(--ui-font-caption); color: var(--text-3); }
 .local-issue-priority-select { width: auto; min-width: 150px; margin-right: auto; }
 .local-issue-request { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
