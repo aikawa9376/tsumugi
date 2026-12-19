@@ -1045,7 +1045,12 @@ local Gradle debug key have version code 1 and cannot be published as updates.
 An app built before the updater was added needs one in-place installation
 using the same signing key to begin receiving updates.
 
+The phone shows the same [turn errors](details.md#turn-errors) as the desktop.
+
 ## Tests
+
+- the phone keeps the full turn error beside its preview
+- a turn error keeps its message key
 
 - a session sheet shows the recorded token breakdown and any estimated cost
 - a started task's details show the recorded totals and mark the incomplete figures

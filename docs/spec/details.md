@@ -504,6 +504,26 @@ cost marked as inferred from the local price table.
 The details of a started project task show the [task’s total
 consumption](projects.md#tasks) where it could be read.
 
+### Turn errors
+
+Conversation shows a recorded turn failure in the error colour, apart from
+tool failures. A short preview opens to the full, copyable diagnostic.
+A manual stop alone adds no error. When only the console or a hook knows
+the reason, as with Cursor's dialogue-only transcript or a Codex abort
+without a diagnostic, consult the console. Conversation does not guess
+from the wording of a reply.
+
+### Tests
+
+- a turn error survives the wire and divides work
+- a planner error follows partial output
+- Claude API messages appear once
+- Codex errors exclude manual aborts
+- Cursor dialogue gives no failure verdict
+- Pi errors exclude aborted replies
+- OpenCode errors exclude aborted messages
+- a turn error folds escaped text and copies the original
+
 ### Tests
 
 - a conversation lists recorded cache reads and writes within total input
