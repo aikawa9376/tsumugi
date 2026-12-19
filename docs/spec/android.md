@@ -322,6 +322,7 @@ corner, taking no room from the text, and dictation folds into its menu as
 
 Above the field, one row of suggested prompts scrolls sideways while the
 session can take a message ([suggested prompts](settings.md#prompt-suggestions)).
+Suggestions skip failed turns, unanswered dialogs and worker sessions.
 The first is the one the agent itself suggests, where it shows one; the others
 are made by the model you chose. Tapping a suggestion puts its text in the
 field to edit and send; it never sends at once. A suggestion belongs to the
@@ -1114,6 +1115,7 @@ Working session rows show elapsed time when known.
 - recently used commands have their own section when the search is empty, and each command appears once
 - a history read is tied to the selected session and live work connection
 - an open history keeps its session across reconnects and reads again on the new connection
+- a turn error never supplies text to the suggestions model
 - command and history picks keep the draft's images and respect its send lock
 - suggestions are offered while nothing is typed or being sent, each once
 - a suggestion of a turn that has since gone on, or of a session at work, is not in its detail

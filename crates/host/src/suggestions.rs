@@ -60,6 +60,7 @@ pub(crate) fn parse(answer: &str) -> Vec<String> {
 pub(crate) fn said(read: &TranscriptRead) -> Option<(usize, &str)> {
     let last: &Message = read.messages.last()?;
     (last.role == Role::Assistant
+        && !last.turn_error
         && !last.thinking
         && last.tool.is_none()
         && !last.text.trim().is_empty())
@@ -68,7 +69,9 @@ pub(crate) fn said(read: &TranscriptRead) -> Option<(usize, &str)> {
 
 /// Whether `session` is at the end of a turn, which suggestions are for.
 pub(crate) fn at_end_of_turn(session: &Session) -> bool {
-    session.rest.is_none() && matches!(session.state, State::Idle | State::Done | State::Waiting(_))
+    !session.is_worker()
+        && session.rest.is_none()
+        && matches!(session.state, State::Idle | State::Done)
 }
 
 /// The prompts `run` makes of `said`: what it is asked, as text, gives the
@@ -128,6 +131,9 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(said(&read), Some((2, "Done.")));
+        read.messages[1].turn_error = true;
+        assert_eq!(said(&read), None);
+        read.messages[1].turn_error = false;
         read.messages.push(message(Role::User, "more"));
         assert_eq!(said(&read), None, "the user spoke last");
         read.messages.pop();
@@ -144,11 +150,21 @@ mod tests {
             (State::Working, false),
             (State::Background, false),
             (State::Failed, false),
+            (State::Waiting(tsumugi_model::Wait::Permission), false),
+            (State::Waiting(tsumugi_model::Wait::Input), false),
         ] {
             let mut s = session("a").build();
             s.state = state.clone();
             assert_eq!(at_end_of_turn(&s), ended, "{state:?}");
         }
+    }
+
+    #[test]
+    fn workers_get_no_suggestions() {
+        let mut s = session("worker").build();
+        s.state = State::Done;
+        s.parent = Some(tsumugi_model::SessionId::new());
+        assert!(!at_end_of_turn(&s));
     }
 
     #[tokio::test]
