@@ -489,6 +489,13 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun previewing() = watching?.previewing()
+
+    fun stopPreview() = watching?.stopPreview()
+
+    fun preview(generation: String, session: String, port: UShort): String =
+        phone.preview(watching ?: error("Disconnected"), generation, session, port)
+
     fun openSession(session: SessionKey?) {
         state.update {
             if (session != null && (it.machine != session.machine || it.sessions.none { row -> row.session == session.session })) {

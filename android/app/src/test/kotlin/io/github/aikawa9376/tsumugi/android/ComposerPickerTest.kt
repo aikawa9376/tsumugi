@@ -48,6 +48,7 @@ class ComposerPickerTest {
     fun only_an_empty_host_history_can_fall_back_to_the_same_sessions_sent_user_text() {
         val original = "first\n second "
         val detail = SessionDetail(
+            ports = emptyList(),
             session = "a",
             conversation = Conversation("conversation", listOf(
                 ConversationPart.Said(0u, true, original, null, emptyList()),

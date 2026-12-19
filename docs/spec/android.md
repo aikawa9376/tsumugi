@@ -1485,3 +1485,16 @@ Tests
 
 - oauth_uses_the_advertised_plain_route
 - oauth_reports_reauthentication
+
+### Preview a development server
+
+Tap a listening port in session details to open it in the phone browser.
+One preview at a time uses the paired route and a phone loopback address.
+Stopping, leaving the session, losing the connection or leaving
+the app for a minute closes the preview and its connections.
+
+Tests
+
+- a_port_subscription_round_trips
+- only_loopback_servers_are_offered
+- a_forwarded_port_carries_bytes_to_the_work_machine_s_loopback_and_back

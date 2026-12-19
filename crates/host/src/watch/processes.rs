@@ -54,7 +54,7 @@ struct Sample {
 
 fn overview_sessions(seen: &[Seen]) -> Vec<(String, Option<u32>)> {
     seen.iter()
-        .filter(|window| window.sight.details && window.sight.overview)
+        .filter(|window| window.sight.details && (window.sight.overview || window.sight.ports))
         .filter_map(|window| window.session.as_ref())
         .map(|session| (session.id.clone(), session.pid))
         .collect()
@@ -84,7 +84,7 @@ pub(super) async fn watch(mut watched: Watched) {
 
         let (read_processes, read_ports) = deadlines.due(Instant::now(), refresh);
         if read_processes || read_ports {
-            let sessions: Vec<_> = shown_sessions(&seen, |s| s.details && s.overview)
+            let sessions: Vec<_> = shown_sessions(&seen, |s| s.details && (s.overview || s.ports))
                 .into_iter()
                 .map(|(session, _)| session)
                 .collect();

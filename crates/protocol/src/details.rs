@@ -19,6 +19,8 @@ use crate::{CommandsSight, HostPath, PastSight, PickSight, TreeSight};
 /// reads nothing for a window that shows nothing.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Sight {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ports: bool,
     /// The session shown, by its id, whose conversation and processes the
     /// details read.
     pub session: Option<String>,
@@ -1021,4 +1023,14 @@ mod tests {
         assert!(work.apply(set(None)));
         assert!(work.sessions["s"].question.is_none());
     }
+}
+
+#[test]
+fn a_port_subscription_round_trips() {
+    let mut wire = serde_json::to_value(Sight::default()).unwrap();
+    assert!(wire.get("ports").is_none());
+    wire["ports"] = true.into();
+    let sight: Sight = serde_json::from_value(wire).unwrap();
+    assert!(sight.ports);
+    assert_eq!(serde_json::to_value(sight).unwrap()["ports"], true);
 }

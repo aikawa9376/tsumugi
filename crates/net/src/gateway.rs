@@ -352,9 +352,11 @@ impl Remote {
         let listener = TcpListener::from_std(listener)?;
         let remote = self.clone();
         let task = tokio::spawn(async move {
+            let mut streams = tokio::task::JoinSet::new();
             while let Ok((mut near, _)) = listener.accept().await {
                 let remote = remote.clone();
-                tokio::spawn(async move {
+                while streams.try_join_next().is_some() {}
+                streams.spawn(async move {
                     if let Ok(mut far) = remote.open_port(port).await {
                         let _ = tokio::io::copy_bidirectional(&mut near, &mut far).await;
                     }
@@ -671,6 +673,14 @@ mod tests {
             back
         });
         assert_eq!(echoed, bytes);
+        drop(forward);
+        assert_eq!(
+            tokio::time::timeout(Duration::from_secs(3), near.read(&mut [0]))
+                .await
+                .unwrap()
+                .unwrap(),
+            0
+        );
     }
 
     #[tokio::test]

@@ -732,6 +732,7 @@ fn short(text: &str) -> String {
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct SessionDetail {
+    pub ports: Vec<PreviewPort>,
     pub session: String,
     pub conversation: Option<Conversation>,
     pub timeline: Option<TimelineCards>,
@@ -917,6 +918,7 @@ pub(crate) fn detail(work: &WorkSnapshot, id: &str) -> Option<SessionDetail> {
         .filter(|read| read.id == session.session_id)
         .map(|read| &read.stats);
     Some(SessionDetail {
+        ports: preview_ports(work, id),
         session: id.into(),
         conversation: transcript(work, session).map(|read| {
             let mut parts = conversation::read(&read.messages, at_turn(session));
@@ -967,6 +969,30 @@ pub(crate) fn detail(work: &WorkSnapshot, id: &str) -> Option<SessionDetail> {
             })
             .unwrap_or_default(),
     })
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct PreviewPort {
+    pub number: u16,
+    pub process: String,
+}
+
+pub(crate) fn preview_ports(work: &WorkSnapshot, id: &str) -> Vec<PreviewPort> {
+    if find(work, id).is_none_or(|session| session.rest.is_some()) {
+        return vec![];
+    }
+    work.details
+        .sessions
+        .get(id)
+        .and_then(|r| r.ports.as_ref())
+        .into_iter()
+        .flatten()
+        .filter(|p| matches!(p.host.as_str(), "localhost" | "127.0.0.1" | "::1") && p.port != 0)
+        .map(|p| PreviewPort {
+            number: p.port,
+            process: p.process.name.clone(),
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -1144,6 +1170,23 @@ mod tests {
         assert_eq!(usage.estimated_cost.as_deref(), Some("$5.00"));
     }
 
+    #[test]
+    fn only_loopback_servers_are_offered() {
+        let mut work = snapshot().listed(listed().sessions([session("a")])).build();
+        work.details.sessions.entry("a".into()).or_default().ports = Some(vec![
+            tsumugi_model::Port {
+                port: 3000,
+                host: "localhost".into(),
+                ..Default::default()
+            },
+            tsumugi_model::Port {
+                port: 4000,
+                host: "other".into(),
+                ..Default::default()
+            },
+        ]);
+        assert_eq!(detail(&work, "a").unwrap().ports.len(), 1);
+    }
     #[test]
     fn the_session_detail_carries_the_model_its_conversation_reports() {
         let mut work = snapshot()

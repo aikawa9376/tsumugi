@@ -166,6 +166,7 @@ internal fun SessionPane(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
+                    if (detail != null && detail.ports.isNotEmpty()) PreviewButtons(detail, screen.generation)
                     if (showTitle) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.weight(1f)) { SessionTitle(session, detail?.model) }

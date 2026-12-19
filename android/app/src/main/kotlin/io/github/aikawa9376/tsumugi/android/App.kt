@@ -110,6 +110,7 @@ internal fun App(
             LocalPictures provides remember(model) { PictureLoader { path, whole -> model.picture(path, whole) } },
             LocalSendQueuedNow provides model::sendQueuedNow,
             LocalReviewActions provides model.reviewActions,
+            LocalPreviewModel provides model,
             LocalPauseSession provides model::pauseSession,
             LocalSessionConsole provides remember(
                 screen.consoleSupported, screen.standing == Standing.Live, screen.machine, screen.generation, model,
