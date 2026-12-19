@@ -205,6 +205,13 @@ Code wrote before a call is not folded into a line: it stands between the runs
 as a dimmed note headed *Progress (summary)*. A plan is a checklist. The
 light and the dark theme each have colours of their own for them.
 
+Across agents, user messages show available work-host image attachments as
+thumbnails on desktop and phone. Missing files remain text.
+
+Tests
+
+- only_managed_user_images_become_previews
+
 A message of yours that carried pictures shows them as small thumbnails in
 its bubble, in place of the `[Image #7]` words the agent wrote for them.
 Tapping one opens it over the whole screen, where pinching zooms and a double
