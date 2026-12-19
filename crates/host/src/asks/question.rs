@@ -39,7 +39,7 @@ pub(super) fn typing(answer: &QuestionAnswer) -> Result<Vec<Typing>, String> {
     }
 }
 
-/// How long the dialog is left to draw the question it moved on to before
+/// How long the dialog is left to draw a tick or the next question before
 /// the next key is pressed.
 const MOVE_MS: u64 = 250;
 
@@ -49,12 +49,12 @@ const MOVE_MS: u64 = 250;
 /// A question that takes one option is answered by its number, which moves the
 /// dialog on at once; one that takes several has each option ticked by its
 /// number and is left by going down past the row for words of one's own to the
-/// row that moves on. A dialog of one question that takes one option ends
-/// there; any other ends on a review whose first row submits it.
+/// row that moves on. Only dialogs with several questions end on a review
+/// whose first row submits it.
 pub(super) fn typings(replies: &[QuestionReply]) -> Result<Vec<Typing>, String> {
-    let Some(last) = replies.last() else {
+    if replies.is_empty() {
         return Err("the answer holds no question".into());
-    };
+    }
     let mut steps = Vec::new();
     for (at, reply) in replies.iter().enumerate() {
         if at > 0 {
@@ -62,7 +62,7 @@ pub(super) fn typings(replies: &[QuestionReply]) -> Result<Vec<Typing>, String> 
         }
         steps.extend(question(reply)?);
     }
-    if replies.len() > 1 || last.multiple {
+    if replies.len() > 1 {
         steps.push(Typing::Pause { ms: MOVE_MS });
         steps.push(Typing::Key { name: "1".into() });
     }
@@ -104,10 +104,12 @@ fn question(reply: &QuestionReply) -> Result<Vec<Typing>, String> {
     if picked.is_empty() && own.is_none() {
         return Err("a question is answered with nothing".into());
     }
-    let mut steps = picked
-        .into_iter()
-        .map(numbered)
-        .collect::<Result<Vec<_>, _>>()?;
+    let mut steps = Vec::new();
+    for number in picked {
+        steps.push(numbered(number)?);
+        // Claude Code can lose ticks when another key arrives before redraw.
+        steps.push(Typing::Pause { ms: MOVE_MS });
+    }
     let down = |times: usize| std::iter::repeat_n(key("ArrowDown"), times);
     match own {
         Some(text) => {
@@ -351,13 +353,37 @@ mod tests {
     }
 
     #[test]
+    fn choosing_every_option_sends_them_all_without_typing_into_the_next_prompt() {
+        let multi = reply(true, 4, &[1, 2, 3, 4], None);
+        let mut expected = Vec::new();
+        for number in 1..=4 {
+            expected.push(key(&number.to_string()));
+            expected.push(Typing::Pause { ms: MOVE_MS });
+        }
+        expected.extend(down(5));
+        expected.push(key("Enter"));
+        assert_eq!(typings(std::slice::from_ref(&multi)).unwrap(), expected);
+
+        expected.extend([
+            Typing::Pause { ms: MOVE_MS },
+            key("2"),
+            Typing::Pause { ms: MOVE_MS },
+            key("1"),
+        ]);
+        assert_eq!(
+            typings(&[multi, reply(false, 2, &[2], None)]).unwrap(),
+            expected
+        );
+    }
+
+    #[test]
     fn a_question_that_takes_several_options_is_answered_by_ticking_each_and_moving_on() {
         let steps = without_pauses(typings(&[reply(true, 3, &[3, 1], None)]).unwrap());
         let mut want = vec![key("1"), key("3")];
         // Past the options and the row for words of one's own, to the row
         // that moves on, which here submits the question's tab.
         want.extend(down(4));
-        want.extend([key("Enter"), key("1")]);
+        want.push(key("Enter"));
         assert_eq!(steps, want);
     }
 
@@ -388,8 +414,7 @@ mod tests {
                 vec![
                     Typing::Paste { text: "x".into() },
                     key("ArrowDown"),
-                    key("Enter"),
-                    key("1")
+                    key("Enter")
                 ]
             ]
             .concat()
