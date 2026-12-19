@@ -1197,6 +1197,7 @@ fn details_in_sight(change: &DetailsChange, sight: &Sight) -> bool {
         DetailsChange::Permission { session, .. } | DetailsChange::Question { session, .. } => {
             sight.conversations.contains(session) || sight.questions.contains(session)
         }
+        DetailsChange::Processes { .. } if sight.ports && !sight.overview => false,
         DetailsChange::Conversation { session, .. }
         | DetailsChange::Context { session, .. }
         | DetailsChange::Links { session, .. }

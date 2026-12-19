@@ -472,12 +472,13 @@ pub(super) async fn resources_in(
     asked: protocol::Resources,
 ) -> Result<Value> {
     let project = project_in(cwd, asked.dir).await?;
-    let kept = {
-        let project = project.clone();
-        context
-            .call(move |store| store.resources(Some(&project)))
-            .await?
-    };
+    let (project, kept) = context
+        .call(move |store| {
+            let owner = store.resource_owner(&project)?;
+            let resources = store.resources(Some(&owner))?;
+            Ok((owner, resources))
+        })
+        .await?;
     let query = asked.query.unwrap_or_default();
     let listed: Vec<Value> = kept
         .iter()
@@ -1858,6 +1859,7 @@ pub(super) async fn merge_worktree(
     caller: &Session,
     asked: protocol::MergeWorktree,
 ) -> Result<Value> {
+    let remove = asked.remove_after_merge();
     let asked = crate::worktree_cli::Asked {
         dir: asked.dir,
         branch: asked.branch,
@@ -1865,7 +1867,7 @@ pub(super) async fn merge_worktree(
         changes: asked.changes,
         message: asked.message,
         close_issue: asked.close_issue,
-        remove: asked.remove,
+        remove,
         resolve: asked.resolve,
     };
     if !asked.consistent() {

@@ -9,7 +9,17 @@ that sleeps or whose program exited ([how a session is marked](sessions.md#how-a
 told on it. A card names its session and agent, quotes the last words of you and
 of the agent from the conversation, says what a waiting session waits on, and
 tells its worktree, project and how long ago it came to stand as it does.
-Needs You cards are tinted amber and Done cards green.
+Project filters and cards use the project name, falling back to the repository
+for unassigned work. Cards identify bots and tasks by name and issue number,
+and show the current timeline step and change summary when known. Failures
+appear in red with their reason, distinct from amber requests for a dialog,
+reply or worktree follow-up.
+
+<!-- Tests
+bot_homes_and_tasks_share_their_project_chip
+failures_and_replies_have_distinct_reasons_and_tones
+the_current_turn_error_takes_precedence_over_the_status
+-->
 
 `board.open` opens it, or goes to it where it is open. The keys move over it as
 Neovim does: `h` and `l` between lanes, `j` and `k` between cards, `Enter`
@@ -29,5 +39,15 @@ the Agents panel does.
 Relations between sessions come from Tsumugi's session records, not from where
 they run.
 
-The board draws and drags nothing beyond this, and does not pop out of the
-window.
+Switch to Tasks to follow visible local issues of active projects from
+backlog through work, attention and completion. The project filter and Vim
+navigation carry over. Enter opens the issue sheet, including launch options.
+Space reviews the first available change. A task that kept a worktree offers
+inspection for merge or cleanup with the usual confirmation before either
+operation. Hiding an issue also takes it off the board.
+
+<!-- Tests
+tasks_include_the_backlog_and_enter_opens_the_selected_issue
+leftover_worktrees_request_attention_and_inspection_before_merge
+space_reviews_a_running_task_against_its_base
+-->

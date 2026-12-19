@@ -21,7 +21,7 @@ import org.junit.Test
 
 class IssuesModelTest {
     private fun entry(number: ULong, state: String = "open", priority: String = "normal", title: String = "Title $number") =
-        IssueEntry(number, "id$number", title, "", state, state, state, MobileStatusTone.IDLE, priority, emptyList(), emptyList(), emptyList(), null, null, null, emptyList(), null)
+        IssueEntry(number, "id$number", title, "", state, state, state, MobileStatusTone.IDLE, priority, emptyList(), emptyList(), emptyList(), null, null, null, emptyList(), null, emptyList())
 
     private fun group(kind: GroupKind, key: String, canAdd: Boolean = true) = IssueGroup(
         kind = kind,
@@ -166,7 +166,7 @@ class PredecessorEditTest {
         followedBy: List<ULong> = emptyList(),
     ) = IssueEntry(
         number, "id$number", "Title $number", "", "open", "open", "Open", MobileStatusTone.IDLE, "normal", emptyList(),
-        follows.map { link(it) }, followedBy.map { link(it) }, null, null, null, emptyList(), null,
+        follows.map { link(it) }, followedBy.map { link(it) }, null, null, null, emptyList(), null, emptyList(),
     )
 
     /** What the core's functions are said to do, in the smallest form the tests can state. */

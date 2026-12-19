@@ -155,6 +155,16 @@ pub fn task_branch(title: &str, id: &str) -> String {
 }
 
 impl Project {
+    /// Whether a local workspace belongs to this active project.
+    pub fn includes_workspace(&self, root: &Path) -> bool {
+        !self.archived
+            && ((!no_folder(&self.folder) && root.starts_with(&self.folder))
+                || self
+                    .repositories
+                    .iter()
+                    .any(|m| m.environment.is_none() && m.path == root))
+    }
+
     /// The repository the project knows as `alias`.
     pub fn member(&self, alias: &str) -> Option<&Member> {
         self.repositories.iter().find(|m| m.alias == alias)
@@ -279,6 +289,42 @@ pub fn unnamed(
         })
         .cloned()
         .collect()
+}
+
+#[test]
+fn resources_follow_only_an_unambiguous_project() {
+    let a = crate::testing::project("a", "A")
+        .repo("/shared")
+        .repo("/one")
+        .folder("/a")
+        .build();
+    let b = crate::testing::project("b", "B")
+        .repo("/shared")
+        .folder("/b")
+        .build();
+    for (root, expected) in [
+        ("/shared", "/shared"),
+        ("/one", "/a"),
+        ("/other", "/other"),
+        ("/a/tasks/t", "/a"),
+        ("/b/bots/b", "/b"),
+    ] {
+        assert_eq!(
+            resource_root(&[a.clone(), b.clone()], Path::new(root)),
+            Path::new(expected)
+        );
+    }
+}
+
+/// Shared repositories keep their own resources unless a project was named.
+pub fn resource_root<'a>(projects: &'a [Project], root: &'a Path) -> &'a Path {
+    let mut owners = projects
+        .iter()
+        .filter(|p| !no_folder(&p.folder) && p.includes_workspace(root));
+    match (owners.next(), owners.next()) {
+        (Some(owner), None) => &owner.folder,
+        _ => root,
+    }
 }
 
 #[cfg(test)]

@@ -102,12 +102,12 @@ internal fun ReviewPane(
         }
     }
 
-    LaunchedEffect(source, actions, active, connected, refresh) {
-        if (!active || !connected) return@LaunchedEffect
+    ForegroundPolling(source, actions, active, connected, refresh) {
+        if (!active || !connected) return@ForegroundPolling
         while (true) {
             val next = actions.overview(source).getOrElse {
                 problem = it.message ?: "レビューを読み込めませんでした"
-                return@LaunchedEffect
+                return@ForegroundPolling
             }
             problem = null
             snapshot = next

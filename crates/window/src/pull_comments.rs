@@ -29,6 +29,9 @@ pub(crate) fn inbox_mark(
     let row = work?.pull_request_inbox.iter().find(|row| {
         row.pull.key.number == number && row.pull.key.repository.eq_ignore_ascii_case(repository)
     })?;
+    if !row.failed_checks.is_empty() {
+        return Some(format!("CI failed · {}", row.failed_checks.join(", ")));
+    }
     match (row.pending, row.draft_ready) {
         (0, false) => None,
         (0, true) => Some("Draft ready".into()),
@@ -224,7 +227,7 @@ pub(crate) fn ReviewComments(
     };
     let mut reload = reload;
     rsx! {
-        Dialog { kind: "review-comments-dialog", title: "Review comments", escapes: !busy(), onclose: move |_| dismiss(),
+        Dialog { kind: "review-comments-dialog", title: "Pull request feedback", escapes: !busy(), onclose: move |_| dismiss(),
             div { class: "review-comments-body", tabindex: "-1",
                 onmounted: move |event| async move { let _ = event.data().set_focus(true).await; },
                 if let Some(message) = delivery.read().as_ref() {
@@ -282,6 +285,7 @@ fn ReviewComment(
 ) -> Element {
     let app = use_context::<AppCtx>();
     let kind = match comment.kind {
+        _ if comment.id.starts_with("ci:") => "CI failure",
         PullRequestCommentKind::Inline => "Inline comment",
         PullRequestCommentKind::Review => "Review",
         PullRequestCommentKind::Conversation => "Conversation comment",
@@ -325,6 +329,39 @@ fn ReviewComment(
         }
     }
 }
+/// A live inbox independent of Catch Up's activity checkpoint.
+#[component]
+pub(crate) fn FailedChecks(environment: EnvironmentId) -> Element {
+    let app = use_context::<AppCtx>();
+    let mut chosen = use_signal(|| None::<PullKey>);
+    let hosts = app.hosts.read();
+    if !matches!(hosts.get(&environment).map(|host| &host.link),
+        Some(Link::Ready { version }) if *version >= tsumugi_protocol::CI_FAILURES)
+    {
+        return rsx! {};
+    }
+    let rows = hosts
+        .work(&environment)
+        .into_iter()
+        .flat_map(|work| &work.pull_request_inbox)
+        .filter(|row| !row.failed_checks.is_empty())
+        .map(|row| (row.pull.key.clone(), row.failed_checks.join(", ")))
+        .collect::<Vec<_>>();
+    rsx! {
+        for (pull, names) in rows {
+            button {
+                class: "linked-pull",
+                r#type:"button",
+                onclick: { let key = pull.clone(); move |_| chosen.set(Some(key.clone())) },
+                "{pull.repository}#{pull.number} · CI failed · {names}"
+            }
+        }
+        if let Some(pull) = chosen() {
+            ReviewComments { environment, pull, close:move |_| chosen.set(None) }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

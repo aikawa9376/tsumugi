@@ -263,7 +263,9 @@ pub(crate) async fn change(
 async fn published(watched: &Watched) -> crate::delegation::Result<()> {
     publish(watched)
         .await
-        .map(|_| ())
+        .map_err(crate::delegation::Error::storage)?;
+    crate::resources::publish(watched)
+        .await
         .map_err(crate::delegation::Error::storage)
 }
 

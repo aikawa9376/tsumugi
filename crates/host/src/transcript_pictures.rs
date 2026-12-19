@@ -1,8 +1,10 @@
 //! The pictures the user's messages carried, kept as files so the phone can
 //! ask for each by its path as it asks for any image.
 
+use std::collections::HashSet;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use base64::Engine;
 use tsumugi_agents::links::{Picture, Pictures};
@@ -60,6 +62,58 @@ fn keep(dir: &Path, picture: &Picture) -> std::io::Result<()> {
     }
 }
 
+fn cached(name: &str) -> bool {
+    let Some((hash, rest)) = name.split_once('-') else {
+        return false;
+    };
+    let Some((len, ext)) = rest.split_once('.') else {
+        return false;
+    };
+    hash.len() == 16
+        && hash
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+        && len.parse::<usize>().is_ok_and(|n| n.to_string() == len)
+        && matches!(ext, "png" | "jpg" | "webp" | "gif")
+}
+
+pub(crate) fn prune(dir: &Path, active: &HashSet<PathBuf>, limit: u64) {
+    if !dir.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+        return;
+    }
+    let Ok(entries) = dir.read_dir() else { return };
+    let mut total = 0u64;
+    let mut candidates = Vec::new();
+    for entry in entries.flatten() {
+        if !entry.file_name().to_str().is_some_and(cached) {
+            continue;
+        }
+        let Ok(meta) = entry.metadata() else { continue };
+        if !meta.is_file() {
+            continue;
+        }
+        total = total.saturating_add(meta.len());
+        if !active.contains(&entry.path())
+            && let Ok(time) = meta.modified()
+        {
+            candidates.push((time, entry.path(), meta.len()));
+        }
+    }
+    candidates.sort_unstable();
+    for (time, path, size) in candidates {
+        if total <= limit && time.elapsed().unwrap_or_default() <= Duration::from_secs(30 * 86400) {
+            break;
+        }
+        if path
+            .symlink_metadata()
+            .is_ok_and(|m| m.is_file() && m.modified().ok() == Some(time))
+            && std::fs::remove_file(path).is_ok()
+        {
+            total = total.saturating_sub(size);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -108,4 +162,43 @@ mod tests {
         kept(dir.path(), pictures());
         assert_eq!(std::fs::read(dir.path().join("a.png")).unwrap(), b"changed");
     }
+}
+
+#[test]
+fn cleanup_keeps_open_pictures_and_unrelated_files_and_restores_evicted_data() {
+    let tmp = tempfile::tempdir().unwrap();
+    let d = tmp.path();
+    let name = "abcdef1234567890-4.png";
+    let pictures = || Pictures {
+        by_message: vec![(1, vec![name.into()])],
+        fresh: vec![Picture {
+            name: name.into(),
+            data: "YWJj".into(),
+        }],
+    };
+    let path = kept(d, pictures())[0].paths[0].clone();
+    let old = d.join("abcdef1234567891-4.jpg");
+    let expired = d.join("abcdef1234567892-4.gif");
+    let other = d.join("notes.png");
+    let active = d.join("abcdef1234567893-4.webp");
+    for (file, days) in [(&old, 1), (&expired, 31), (&other, 40), (&active, 40)] {
+        std::fs::write(file, b"abc").unwrap();
+        std::fs::File::open(file)
+            .unwrap()
+            .set_modified(std::time::SystemTime::now() - Duration::from_secs(days * 86400))
+            .unwrap();
+    }
+    #[cfg(unix)]
+    let link = d.join("abcdef1234567894-4.jpg");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&other, &link).unwrap();
+    prune(d, &[active.clone()].into(), 6);
+    assert!(active.exists() && other.exists() && path.exists());
+    assert!(!expired.exists() && !old.exists());
+    prune(d, &Default::default(), 0);
+    #[cfg(unix)]
+    assert!(link.is_symlink());
+    assert!(!path.exists());
+    kept(d, pictures());
+    assert_eq!(std::fs::read(path).unwrap(), b"abc");
 }

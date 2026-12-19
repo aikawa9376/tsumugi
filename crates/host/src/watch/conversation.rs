@@ -23,6 +23,7 @@ struct Held {
     reader: Reader,
     last: Option<Sample>,
     images: Vec<(String, Option<pictures::Stamp>)>,
+    cached: Vec<PathBuf>,
     had_permission: bool,
 }
 
@@ -43,7 +44,20 @@ fn needs_read(last: Option<&Sample>, now: &Sample) -> bool {
 pub(super) async fn watch(mut watched: Watched) {
     let mut readers = HashMap::<String, Held>::new();
     let mut thumbs = Thumbs::new();
+    let mut next_cleanup = std::time::Instant::now();
     loop {
+        if std::time::Instant::now() >= next_cleanup {
+            let active = readers
+                .values()
+                .flat_map(|r| r.cached.iter().cloned())
+                .collect();
+            let dir = crate::transcript_pictures::dir();
+            let _ = crate::environment::spawn_blocking(move || {
+                crate::transcript_pictures::prune(&dir, &active, 100 << 20);
+            })
+            .await;
+            next_cleanup = std::time::Instant::now() + Duration::from_secs(3600);
+        }
         let seen = watched.seen();
         let again = watched.read_request();
         let guarded = watched.budgets();
@@ -81,6 +95,7 @@ pub(super) async fn watch(mut watched: Watched) {
                         reader,
                         last: None,
                         images: Vec::new(),
+                        cached: Vec::new(),
                         had_permission: false,
                     }
                 }
@@ -142,11 +157,24 @@ pub(super) async fn watch(mut watched: Watched) {
                 let reader = &mut held.reader;
                 let (links, stats) = sample_conversation(&mut **reader, overview, asks);
                 let messages = transcript.then(|| {
-                    let messages = reader.messages();
-                    let pictures = crate::transcript_pictures::kept(
+                    let mut messages = reader.messages();
+                    let mut pictures = crate::transcript_pictures::kept(
                         &crate::transcript_pictures::dir(),
                         reader.pictures(),
                     );
+                    references(
+                        &mut messages,
+                        &mut pictures,
+                        &[
+                            crate::pasted::dir(),
+                            crate::attachments::dir(),
+                            crate::transcript_pictures::dir(),
+                        ],
+                    );
+                    held.cached = pictures
+                        .iter()
+                        .flat_map(|p| p.paths.iter().cloned())
+                        .collect();
                     (messages, pictures, reader.queued())
                 });
                 let links = links.map(|mut links| {
@@ -225,7 +253,7 @@ pub(super) async fn watch(mut watched: Watched) {
     }
 }
 
-async fn reader_of(session: &Session) -> Option<Reader> {
+pub(super) async fn reader_of(session: &Session) -> Option<Reader> {
     if !has_transcript(session) {
         return None;
     }
@@ -510,4 +538,82 @@ mod tests {
             vec![(a, false, false, true), (b, false, false, true)]
         );
     }
+}
+
+#[test]
+fn only_managed_user_images_become_previews() {
+    use tsumugi_model::conversation::{Message, Role};
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let path = root.join("shot.png");
+    image::RgbImage::new(1, 1).save(&path).unwrap();
+    std::fs::write(root.join("fake.png"), b"fake").unwrap();
+    let text = format!(
+        "@{} {} {} /other.png",
+        path.display(),
+        root.join("fake.png").display(),
+        root.join("missing.png").display()
+    );
+    let message = |role| Message {
+        role,
+        text: text.clone(),
+        at_ms: None,
+        thinking: false,
+        narration: false,
+        turn_error: false,
+        tool: None,
+    };
+    let mut messages = [message(Role::Assistant), message(Role::User)];
+    let mut pictures = vec![];
+    references(&mut messages, &mut pictures, &[root.to_owned()]);
+    assert_eq!(messages[0].text, text);
+    assert!(messages[1].text.contains("fake.png"));
+    assert!(messages[1].text.contains("missing.png"));
+    assert!(!messages[1].text.contains("shot.png"));
+    assert_eq!(pictures.len(), 1);
+    assert_eq!(pictures[0].message, 1);
+    assert_eq!(pictures[0].paths, [path]);
+}
+
+fn references(
+    messages: &mut [tsumugi_model::conversation::Message],
+    pictures: &mut Vec<tsumugi_protocol::MessagePictures>,
+    roots: &[PathBuf],
+) {
+    use tsumugi_protocol::MessagePictures;
+    for (message, m) in messages.iter_mut().enumerate() {
+        if m.role != tsumugi_model::conversation::Role::User || !m.text.contains('/') {
+            continue;
+        }
+        let mut paths = Vec::new();
+        let mut text = String::new();
+        for piece in m.text.split_inclusive(char::is_whitespace) {
+            let token = piece.trim_end();
+            let path = Path::new(token.strip_prefix('@').unwrap_or(token));
+            if roots
+                .iter()
+                .any(|root| path.parent() == Some(root.as_path()))
+                && image::ImageFormat::from_path(path).is_ok()
+                && path.symlink_metadata().is_ok_and(|m| m.is_file())
+                && image::image_dimensions(path).is_ok()
+            {
+                if !paths.iter().any(|p| p == path) {
+                    paths.push(path.to_owned());
+                }
+                text.push_str(&piece[token.len()..]);
+            } else {
+                text.push_str(piece)
+            }
+        }
+        if paths.is_empty() {
+            continue;
+        }
+        m.text = text.trim().to_string();
+        if let Some(existing) = pictures.iter_mut().find(|p| p.message == message) {
+            existing.paths.extend(paths);
+        } else {
+            pictures.push(MessagePictures { message, paths })
+        }
+    }
+    pictures.sort_by_key(|p| p.message);
 }

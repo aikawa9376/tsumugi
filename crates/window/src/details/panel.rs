@@ -161,6 +161,9 @@ pub(crate) fn DetailsPanel(
             } else if opened_row {
                 OpenedRow { back_keys: back_keys.clone(), on_kill }
             } else {
+                if now == 0 && details.shown.project_name.is_none() {
+                    crate::pull_comments::FailedChecks { environment:environment.clone() }
+                }
                 for run in body {
                     RunView {
                         key: "{run[0][0].place}-{run[0][0].placed.component.name()}",

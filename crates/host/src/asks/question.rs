@@ -182,6 +182,17 @@ pub(super) async fn answer_questions(
 ) -> Result<Answer, String> {
     let (id, live) = ready(session, agent).await?;
     let mut steps = match live.active.source {
+        Source::Form => {
+            live.validate(replies)?;
+            let [n] = replies[0].picked.as_slice() else {
+                return Err("choose one option".into());
+            };
+            take(session, wait, &live)?;
+            return Ok(match questions::form::answer(id, &live, *n).await {
+                Ok(()) => Answer::Done,
+                Err(text) => Answer::Unconfirmed { text },
+            });
+        }
         Source::ClaudeCall(_) => {
             live.validate(replies)?;
             typings(replies)?
@@ -239,6 +250,23 @@ pub(super) async fn answer_question(
     answer: &QuestionAnswer,
 ) -> Result<Answer, String> {
     let (id, live) = ready(session, agent).await?;
+    if live.active.source == Source::Form {
+        let QuestionAnswer::Option { number } = answer else {
+            return Err("choose one option".into());
+        };
+        return answer_questions(
+            session,
+            agent,
+            wait,
+            &[QuestionReply {
+                multiple: false,
+                options: live.active.questions[0].options.len() as u8,
+                picked: vec![*number],
+                own: None,
+            }],
+        )
+        .await;
+    }
     let [question] = live.active.questions.as_slice() else {
         return Err("the session asks more than one question".into());
     };

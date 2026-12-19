@@ -697,6 +697,24 @@ impl Store {
         Ok(())
     }
 
+    pub fn hold_tidy(&mut self, id: &str, run: &ScheduleRun) -> Result<()> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let removed = tx.execute(
+            "DELETE FROM schedule_runs WHERE schedule=?1 AND due_ms=?2 AND at_ms=?3 AND outcome='delivered'",
+            params![id, run.due_ms as i64, run.at_ms as i64])?;
+        if removed != 0 {
+            tx.execute(
+                "INSERT OR IGNORE INTO schedule_ticks (schedule, held_ms)
+                SELECT id, ?2 FROM schedules WHERE id=?1 AND enabled=1 AND cursor_ms=?2",
+                params![id, run.due_ms as i64],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     /// The schedules that tidy the memory of the bot of `bot`.
     pub fn tidy_schedules(&self, bot: &str) -> Result<Vec<Schedule>> {
         Ok(self
@@ -1408,6 +1426,29 @@ mod tests {
 
     fn gone_bot(_: &str) -> Option<bool> {
         None
+    }
+
+    #[test]
+    fn a_tidy_that_finds_a_busy_chat_at_start_returns_to_hold_until_free() {
+        let (_directory, mut store) = store();
+        let id = tidying(&mut store, "b1", 0);
+        let due = 30 * MINUTE;
+        let run = store
+            .settle_tidy(&id, Some(due), due, &free)
+            .unwrap()
+            .unwrap();
+        store.hold_tidy(&id, &run).unwrap();
+        assert!(store.schedule_runs(&id, 10).unwrap().is_empty());
+        assert_eq!(store.settle_tidy(&id, None, due + 1, &busy).unwrap(), None);
+        assert_eq!(
+            store
+                .settle_tidy(&id, None, due + 2, &free)
+                .unwrap()
+                .unwrap()
+                .due_ms,
+            due
+        );
+        assert_eq!(store.schedule_runs(&id, 10).unwrap().len(), 1);
     }
 
     #[test]

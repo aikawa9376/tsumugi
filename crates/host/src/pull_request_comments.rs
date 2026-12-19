@@ -506,7 +506,7 @@ async fn accept(
         let handed = if has_earlier {
             Ok(Handoff::Waiting)
         } else {
-            dispatch(watched, key, slot, inbox, index).await
+            dispatch(watched, key, slot, inbox, index, false).await
         };
         match handed {
             Ok(Handoff::Draft(revision)) => PullRequestCommentDelivery::Draft { revision },
@@ -546,12 +546,9 @@ async fn dispatch(
     slot: &Slot,
     inbox: &mut Inbox,
     index: usize,
+    delayed: bool,
 ) -> Result<Handoff, String> {
     let queued = inbox.queued[index].clone();
-    let head = inbox
-        .head
-        .as_ref()
-        .ok_or("The work host has no pull request reading yet")?;
     if !inbox.open() || lock(&slot.status).closed {
         return Ok(Handoff::Waiting);
     }
@@ -569,6 +566,14 @@ async fn dispatch(
     }) {
         return Ok(Handoff::Waiting);
     }
+    if delayed && queued.ids.iter().any(|id| id.starts_with("ci:")) {
+        slot.refresh(watched, key, inbox, Some(Instant::now()))
+            .await?;
+        if slot.unavailable(inbox).is_some() || inbox.queued.get(index) != Some(&queued) {
+            return Ok(Handoff::Waiting);
+        }
+    }
+    let head = inbox.head.as_ref().ok_or("Missing pull request head")?;
     let mut delivery = watched.pull_request_comments().delivery.lock().await;
     delivery.retain(|_, at| at.elapsed() < CHECKS);
     if delivery.contains_key(&queued.session) {
@@ -822,7 +827,7 @@ async fn service(
         }
     }
     if !inbox.queued.is_empty() {
-        dispatch(watched, key, slot, inbox, 0).await?;
+        dispatch(watched, key, slot, inbox, 0, true).await?;
     }
     Ok(())
 }

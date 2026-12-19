@@ -120,6 +120,7 @@ pub(super) fn CatchUp(list: Listing) -> Element {
                     }
                 },
                 div { class: "catch-up-summary", role: "status",
+                    crate::pull_comments::FailedChecks { environment:list.environment.clone() }
                     div { strong { "{machine}" }
                         if let Some(address) = address { " · {address}" }
                         if list.connection.is_none() { " · Offline" }

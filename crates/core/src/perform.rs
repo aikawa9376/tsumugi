@@ -703,7 +703,9 @@ pub(crate) fn perform(
         Action::ResourceAdd
             if on_list
                 && let Some(
-                    Item::Project(environment, id) | Item::ProjectPart(environment, id, _),
+                    Item::Project(environment, id)
+                    | Item::ProjectPart(environment, id, _)
+                    | Item::Resource(environment, id, _),
                 ) = cur.clone() =>
         {
             crate::resources::add_to_project(state, &environment, &id, false)
@@ -711,7 +713,9 @@ pub(crate) fn perform(
         Action::MemoAdd
             if on_list
                 && let Some(
-                    Item::Project(environment, id) | Item::ProjectPart(environment, id, _),
+                    Item::Project(environment, id)
+                    | Item::ProjectPart(environment, id, _)
+                    | Item::Resource(environment, id, _),
                 ) = cur.clone() =>
         {
             crate::resources::add_to_project(state, &environment, &id, true)

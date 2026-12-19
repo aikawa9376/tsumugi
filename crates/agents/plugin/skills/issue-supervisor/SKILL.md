@@ -68,8 +68,9 @@ settles it.
   while the main checkout is clean and your discretion lets you; never
   overwrite uncommitted changes there. On a conflict, regenerate generated
   files, or use `resolve` and merge again once that session reports. Pass
-  `close_issue` and `remove` once merged, close the worker first with
-  `close_session`, then `cleanup_worktrees`.
+  `close_issue` with the merge. It removes clean, unused worktrees and their
+  merged branches by default. Use `remove: false` to keep one. If a worker
+  still uses the worktree, close it with `close_session` before cleanup.
 - Never push, force anything, or delete an unmerged branch unless your
   discretion lets you.
 

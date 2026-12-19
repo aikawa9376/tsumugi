@@ -827,3 +827,17 @@ fn a_read_that_fails_keeps_what_was_held_and_says_why() {
     ));
     assert_eq!(state.page().unwrap().revision, "r1");
 }
+
+#[test]
+fn oauth_reports_reauthentication() {
+    let status = tsumugi_protocol::McpOAuthStatus {
+        needs_login: true,
+        ..Default::default()
+    };
+    let RemoteAuthResult::Status { label, .. } =
+        auth_result(Reached::Answer(Answer::McpOAuth(Box::new(status))))
+    else {
+        panic!()
+    };
+    assert_eq!(label, "Sign in again");
+}

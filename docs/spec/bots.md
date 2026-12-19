@@ -105,8 +105,9 @@ A tidy does not start while the bot's Home Chat is in the middle of a turn or
 another tidy of the bot runs. Each bot is tidied once a night, between 03:00
 and 08:00 of the work machine, by a schedule made with the bot and enabled
 ([schedules](schedules.md)); the user can pause, change or delete it as any
-schedule. A time that comes while the bot is busy waits for its turn to end
-within the schedule's grace, and is otherwise skipped like any missed time.
+schedule. Nightly tidies catch up after up to twelve hours asleep by default,
+including existing schedules with the original nightly settings. A tidy that
+finds the bot busy even as it starts waits until the bot is free.
 A schedule the user deleted is not made again unless they turn the nightly
 tidy on.
 
@@ -656,6 +657,8 @@ claiming a review or lost confirmation, check its Home Chat and the
 - a tidy that changed the soul has it put back
 - only the latest tidies are kept
 - a bot is tidied nightly between three and eight at a minute its id picks
+- an existing nightly tidy catches up after ten hours asleep and keeps later edits
+- a tidy that finds a busy chat at start returns to hold until free
 - a bot gets its nightly tidy once and a schedule the user removed stays removed
 - the nightly tidy is turned off and on without a second schedule
 - deleting a bot removes the schedule that tidies it

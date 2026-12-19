@@ -38,6 +38,7 @@ fn change(
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     let mut kept = read(directory)?;
     change(&mut kept)?;
+    kept.retain(|path, _| !matches!(Path::new(path).try_exists(), Ok(false)));
     std::fs::create_dir_all(directory).map_err(|error| error.to_string())?;
     let bytes = serde_json::to_vec(&kept).map_err(|error| error.to_string())?;
     tsumugi_sys::fs::replace(directory.join(FILE), bytes, 0o600).map_err(|error| error.to_string())
@@ -209,7 +210,7 @@ mod tests {
     #[test]
     fn a_guide_is_kept_replaced_and_deleted_only_for_its_worktree_and_change() {
         let state = tempfile::tempdir().unwrap();
-        let (worktree, other) = (Path::new("/work"), Path::new("/elsewhere"));
+        let (worktree, other) = (state.path(), state.path().parent().unwrap());
         let one = guide(Rev::WorkingCopy, "old");
         let two = guide(Rev::Commit("abc".into()), "commit");
         let new = guide(Rev::WorkingCopy, "new");
@@ -230,7 +231,7 @@ mod tests {
         let state = tempfile::tempdir().unwrap();
         let path = state.path().join(FILE);
         std::fs::write(&path, "broken").unwrap();
-        let worktree = Path::new("/work");
+        let worktree = state.path();
         let new = guide(Rev::WorkingCopy, "new");
         assert!(keep(state.path(), worktree, new.clone(), Replacement::Any).is_err());
         assert!(delete(state.path(), worktree, &new.rev).is_err());
@@ -240,7 +241,7 @@ mod tests {
     #[test]
     fn generation_cannot_overwrite_a_guide_replaced_while_it_was_writing() {
         let state = tempfile::tempdir().unwrap();
-        let worktree = Path::new("/work");
+        let worktree = state.path();
         let rev = Rev::WorkingCopy;
         let original = guide(rev.clone(), "original");
         let newer = guide(rev.clone(), "newer");
@@ -287,7 +288,7 @@ mod tests {
     #[test]
     fn an_invalid_reply_cannot_replace_a_saved_guide() {
         let state = tempfile::tempdir().unwrap();
-        let worktree = Path::new("/work");
+        let worktree = state.path();
         let rev = Rev::WorkingCopy;
         let files = files();
         let prior = checked(rev.clone(), parse(DRAFT).unwrap(), &files).unwrap();

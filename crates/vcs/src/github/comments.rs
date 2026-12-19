@@ -79,7 +79,15 @@ pub struct FeedbackThread {
     pub comments: Vec<Feedback>,
 }
 
+pub struct FailedCheck {
+    pub id: String,
+    pub name: String,
+    pub url: String,
+    pub summary: String,
+}
+
 pub struct PullComments {
+    pub failures: Vec<FailedCheck>,
     pub head: PullCommentHead,
     pub viewer: Option<Account>,
     pub threads: Vec<FeedbackThread>,
@@ -307,6 +315,7 @@ struct PullFields {
     id: String,
     #[serde(flatten)]
     head: HeadFields,
+    commits: Option<Commits>,
     review_threads: Page<ThreadPage>,
     reviews: Page<Feedback>,
     comments: Page<Feedback>,
@@ -331,6 +340,37 @@ struct NodeConnection<T> {
 #[derive(Deserialize)]
 struct OpenData {
     repository: NodeConnection<HeadFields>,
+}
+
+const CHECK: &str = "... on CheckRun { id name conclusion detailsUrl summary }";
+
+#[derive(Deserialize)]
+struct Commits {
+    nodes: Vec<CommitNode>,
+}
+#[derive(Deserialize)]
+struct CommitNode {
+    commit: CheckedCommit,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CheckedCommit {
+    oid: String,
+    status_check_rollup: Option<Rollup>,
+}
+#[derive(Deserialize)]
+struct Rollup {
+    id: String,
+    contexts: Page<Check>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Check {
+    id: Option<String>,
+    name: Option<String>,
+    conclusion: Option<String>,
+    details_url: Option<String>,
+    summary: Option<String>,
 }
 
 struct Graph<'a>(&'a str);
@@ -414,7 +454,7 @@ impl Graph<'_> {
         );
         let review = format!("{REMARK} state");
         let query = format!(
-            "query($owner:String!,$name:String!,$number:Int!){{viewer{{id login}} repository(owner:$owner,name:$name){{pullRequest(number:$number){{id {PULL} reviewThreads(first:30){{{PAGE} nodes{{{thread}}}}} reviews(first:50){{{PAGE} nodes{{{review}}}}} comments(first:50){{{PAGE} nodes{{{REMARK}}}}}}}}}}}"
+            "query($owner:String!,$name:String!,$number:Int!){{viewer{{id login}} repository(owner:$owner,name:$name){{pullRequest(number:$number){{id {PULL} commits(last:1){{nodes{{commit{{oid statusCheckRollup{{id contexts(first:50){{{PAGE} nodes{{{CHECK}}}}}}}}}}}}} reviewThreads(first:30){{{PAGE} nodes{{{thread}}}}} reviews(first:50){{{PAGE} nodes{{{review}}}}} comments(first:50){{{PAGE} nodes{{{REMARK}}}}}}}}}}}"
         );
         let data: FeedbackData = self
             .ask(query, &[("owner", owner), ("name", name)], Some(key.number))
@@ -425,6 +465,7 @@ impl Graph<'_> {
             return Err("GitHub returned a different pull request".into());
         }
         let mut result = PullComments {
+            failures: Vec::new(),
             head,
             viewer: data.viewer,
             threads: Vec::new(),
@@ -435,6 +476,41 @@ impl Graph<'_> {
             return Ok(result);
         }
 
+        if let Some(node) = raw.commits.and_then(|mut c| c.nodes.pop()) {
+            if node.commit.oid != result.head.head_commit {
+                return Err("Pull request head changed during check refresh".into());
+            }
+            if let Some(rollup) = node.commit.status_check_rollup {
+                for check in self
+                    .all(
+                        rollup.contexts,
+                        &rollup.id,
+                        "StatusCheckRollup",
+                        "contexts",
+                        CHECK,
+                    )
+                    .await?
+                {
+                    if check.conclusion.as_deref() == Some("FAILURE")
+                        && let (Some(id), Some(name)) = (check.id, check.name)
+                    {
+                        result.failures.push(FailedCheck {
+                            id,
+                            name,
+                            url: check
+                                .details_url
+                                .unwrap_or_else(|| result.head.pull.url.clone()),
+                            summary: check
+                                .summary
+                                .unwrap_or_default()
+                                .chars()
+                                .take(500)
+                                .collect(),
+                        });
+                    }
+                }
+            }
+        }
         let threads = self
             .all(
                 raw.review_threads,

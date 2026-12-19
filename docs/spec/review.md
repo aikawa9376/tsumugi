@@ -243,7 +243,15 @@ cancelled, refused (the session waits on you) or could not be confirmed leaves
 every comment as it was, and a comment edited while the prompt was on its way
 is not marked as sent.
 
+## Review history
+
+Tsumugi discards line attribution, guides and viewed marks for removed
+worktrees as it cleans up or updates review history.
+
 ## Tests
+
+- Removing one worktree leaves the others' review history intact.
+- Loading attribution drops deleted files while preserving pending writes.
 
 - The numbers of each side are read from the hunk headings.
 - A removed line is commented on the old side and an added one on the new.
@@ -377,3 +385,12 @@ is not marked as sent.
 - A host that did not negotiate the resume asks is sent none and shows none,
   and the guide is read as before.
 - Asking for the review's resume state is left to a diff read in guide order.
+
+## Failed CI checks
+
+The same watch follows failed checks on the current head of open and draft
+pull requests. Even on the first read, failures wait for your confirmation.
+A failed run on a commit is announced once across restarts. The inbox shows
+the check, conclusion, link and available summary. Sending rechecks the head
+and failure and uses the same session queue or draft as review feedback.
+Resolved and superseded failures leave the inbox.

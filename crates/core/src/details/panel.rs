@@ -36,6 +36,8 @@ mod readiness_tests;
 /// What the window shows that the details panel reads by.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Shown {
+    pub resource_context: Option<PathBuf>,
+    pub project_name: Option<String>,
     /// The environment of what is shown, which the session and the files
     /// the panel lists are of.
     pub environment: EnvironmentId,
@@ -66,6 +68,12 @@ pub struct Shown {
 }
 
 impl Shown {
+    pub(crate) fn resource_dir(&self) -> Option<PathBuf> {
+        self.resource_context
+            .clone()
+            .or_else(|| self.worktree.clone())
+    }
+
     /// What the panel describes: the row selected, or else what the window
     /// shows, or else, with nothing of it to tell, the environment shown.
     pub fn subject(&self) -> Subject {
@@ -78,6 +86,9 @@ impl Shown {
 
     /// The tabs and the foot of what the panel describes.
     pub fn surface(&self) -> Surface {
+        if let Some(name) = &self.project_name {
+            return Surface::project(name);
+        }
         self.layout.surface(self.subject())
     }
 }
@@ -1522,18 +1533,17 @@ fn rows_of(details: &Details, work: Option<Work<'_>>, placed: &Placed, alone: bo
         Component::Pinned => {
             let project = details
                 .shown
-                .worktree
+                .resource_dir()
                 .as_deref()
                 .zip(work.map(|w| w.work()))
-                .and_then(|(worktree, work)| work.tree.tree().workspace_of(worktree))
-                .map(|workspace| &workspace.root);
+                .map(|(path, work)| crate::resources::owner(work, path));
             let rows = project
                 .zip(work.map(|w| w.work()))
                 .map(|(project, work)| {
                     work.tree
                         .resources
                         .iter()
-                        .filter(|r| &r.project == project)
+                        .filter(|r| r.project == project)
                         .cloned()
                         .map(Entry::Pinned)
                         .collect()

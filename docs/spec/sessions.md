@@ -647,6 +647,12 @@ gave it.
 Elapsed work time starts when the host first sees the session working.
 It starts over after a break in work or a host restart.
 
+When a session fails without a reason from its program, its status shows a
+short summary of the error that ended the turn.
+
 ## Tests
+
+- A failed turn uses its transcript error when the program gives no reason.
+- A subsequent turn starts without the previous failure summary.
 
 - continuous work keeps its start across listings and resets after a break

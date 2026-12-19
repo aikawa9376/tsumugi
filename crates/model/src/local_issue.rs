@@ -306,7 +306,7 @@ impl LocalIssue {
             .collect()
     }
 
-    /// How it stands in words: its state's, followed by `unmerged` once it
+    /// How it stands in words: its state's, followed by `unmerged worktree` once it
     /// ended with worktrees of its own left behind that hold commits the main
     /// checkout lacks, or `worktree left` for any other that stayed. Work not
     /// yet merged is how most tasks end, so it is said beside how the task
@@ -317,11 +317,11 @@ impl LocalIssue {
         }
         let unmerged = !self.unmerged().is_empty();
         match (self.state, unmerged) {
-            (LocalIssueState::Done, true) => "done · unmerged",
-            (LocalIssueState::Failed, true) => "failed · unmerged",
-            (LocalIssueState::Cancelled, true) => "cancelled · unmerged",
-            (LocalIssueState::Closed, true) => "closed · unmerged",
-            (_, true) => "unmerged",
+            (LocalIssueState::Done, true) => "done · unmerged worktree",
+            (LocalIssueState::Failed, true) => "failed · unmerged worktree",
+            (LocalIssueState::Cancelled, true) => "cancelled · unmerged worktree",
+            (LocalIssueState::Closed, true) => "closed · unmerged worktree",
+            (_, true) => "unmerged worktree",
             (LocalIssueState::Done, false) => "done · worktree left",
             (LocalIssueState::Failed, false) => "failed · worktree left",
             (LocalIssueState::Cancelled, false) => "cancelled · worktree left",
@@ -770,22 +770,22 @@ mod tests {
             (
                 Done,
                 &[None, Some("2 commits not in the main checkout")],
-                "done · unmerged",
+                "done · unmerged worktree",
             ),
             (
                 Failed,
                 &[Some("1 commits not in the main checkout")],
-                "failed · unmerged",
+                "failed · unmerged worktree",
             ),
             (
                 Cancelled,
                 &[Some("1 commits not in the main checkout")],
-                "cancelled · unmerged",
+                "cancelled · unmerged worktree",
             ),
             (
                 Done,
                 &[Some("2 changed files, 1 commits not in the main checkout")],
-                "done · unmerged",
+                "done · unmerged worktree",
             ),
             (Done, &[None, None], "done"),
             (Done, &[], "done"),

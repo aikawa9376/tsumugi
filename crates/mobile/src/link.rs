@@ -408,6 +408,7 @@ impl Shown {
                         Change::Details(
                             DetailsChange::Transcript { session, .. }
                             | DetailsChange::TranscriptAppend { session, .. }
+                            | DetailsChange::Ports { session, .. }
                             | DetailsChange::Timeline { session, .. }
                             | DetailsChange::TimelineRollup { session, .. }
                             | DetailsChange::Suggestions { session, .. }
@@ -622,6 +623,7 @@ fn sight(session: Option<String>, mut conversations: BTreeSet<String>, usage: bo
     let details = session.is_some() || usage;
     Sight {
         details,
+        ports: session.is_some(),
         session,
         conversations,
         suggestions,

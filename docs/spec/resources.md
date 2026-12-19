@@ -5,7 +5,10 @@ configuration file, a design document, a site. Only the reference is kept,
 never a copy of what it points at, and each is shown by a title: the label
 you gave it, else the file's name or the address.
 
-They belong to the project, the workspace holding the directory, so every
+An active project shares resources across its repositories, tasks and bots.
+Existing repository resources appear with the sole active project without
+rewriting them. A standalone or shared repository keeps its own resources
+unless you choose a project explicitly. Every
 worktree of a repository, every window and every session of the project sees
 the same ones. Tsumugi's work host keeps them, and they outlive windows and
 sessions.

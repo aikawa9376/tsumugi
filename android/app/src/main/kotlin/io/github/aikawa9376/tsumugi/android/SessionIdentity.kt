@@ -23,7 +23,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -250,17 +249,17 @@ private fun SessionUsageSection(session: SessionEntry) {
         onDispose { source.show(false) }
     }
     val live = source.account != null
-    LaunchedEffect(live) {
+    ForegroundPolling(live) {
         while (live) {
             source.refresh()
             delay(PROFILES_REFRESH_MS)
         }
     }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
+    ForegroundPolling(Unit) {
         while (true) {
-            delay(CLOCK_MS)
             nowMs = System.currentTimeMillis()
+            delay(CLOCK_MS)
         }
     }
     val entry = sessionUsageEntry(session, source.account, source.profiles) ?: return

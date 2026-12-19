@@ -224,7 +224,7 @@ fn systemd(plan: &Plan, role: Role) -> Unit {
     // systemd kills every process of the unit's control group when it stops,
     // which would take the hosts the gateway started with it.
     let kill = match role {
-        Role::Gateway => "KillMode=process\n",
+        Role::Gateway => "KillMode=process\nOOMPolicy=continue\n",
         _ => "",
     };
     let (dependencies, tailcat_service) = if role == Role::Tailcat {
@@ -233,7 +233,7 @@ fn systemd(plan: &Plan, role: Role) -> Unit {
         (
             format!("Wants={gateway}\nAfter={gateway}\n"),
             format!(
-                "StandardOutput=append:{}\nStandardError=inherit\n",
+                "SuccessExitStatus=143\nStandardOutput=append:{}\nStandardError=inherit\n",
                 log.display().to_string().replace('%', "%%")
             ),
         )
@@ -761,6 +761,7 @@ mod tests {
         let units = units(&plan(Path::new("/home/u")), Platform::Systemd);
         assert!(units[0].text.contains("[Service]\n"));
         assert!(units[0].text.contains("\nKillMode=process\n"));
+        assert!(units[0].text.contains("\nOOMPolicy=continue\n"));
     }
 
     #[test]
@@ -778,6 +779,7 @@ mod tests {
         assert!(tailcat.text.contains("Wants=tsumugi-ai-gateway.service\n"));
         assert!(tailcat.text.contains("After=tsumugi-ai-gateway.service\n"));
         assert!(tailcat.text.contains("Restart=always\n"));
+        assert!(tailcat.text.contains("\nSuccessExitStatus=143\n"));
         assert!(tailcat.text.contains(
             "ExecStart=\"/opt/Tsumugi & Co/bin/tsumugi\" \"remote\" \"tailcat\" \"--instance\" \"ai\"\n"
         ));

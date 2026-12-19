@@ -58,7 +58,12 @@ pub(super) async fn watch(mut watched: Watched) {
                 suggestions: None,
             });
         }
-        memos.retain(|id, _| asked.contains(id));
+        // Returning to the same turn should reuse its answer.
+        {
+            let host = watched.host();
+            let work = host.work();
+            memos.retain(|id, _| work.tree().sessions().iter().any(|s| &s.id == id));
+        }
         for id in &asked {
             let ended = ended(&watched, id);
             let read = match (settings.suggestions.enabled, ended) {
@@ -66,17 +71,12 @@ pub(super) async fn watch(mut watched: Watched) {
                     let memo = memos
                         .entry(id.clone())
                         .or_insert_with(|| fresh(&conversation, turn));
-                    if memo.conversation != conversation || memo.turn != turn {
-                        *memo = fresh(&conversation, turn);
-                    }
+                    memo.follow_turn(&conversation, turn);
                     follow(&daemon, &session, memo).await;
                     start(&settings, &settings.suggestions, memo, said);
                     Some(read_of(memo))
                 }
-                _ => {
-                    memos.remove(id);
-                    None
-                }
+                _ => None,
             };
             if told.get(id) != read.as_ref() {
                 match &read {
@@ -125,6 +125,14 @@ fn ended(watched: &Watched, id: &str) -> Option<(Session, String, usize, String)
     }
     let (turn, said) = crate::suggestions::said(read)?;
     Some((session.clone(), read.id.clone(), turn, said.to_string()))
+}
+
+impl Memo {
+    fn follow_turn(&mut self, conversation: &str, turn: usize) {
+        if self.conversation != conversation || self.turn != turn {
+            *self = fresh(conversation, turn);
+        }
+    }
 }
 
 fn fresh(conversation: &str, turn: usize) -> Memo {
@@ -246,6 +254,16 @@ mod tests {
             asked(&seen),
             BTreeSet::from(["a".to_string(), "b".to_string()])
         );
+    }
+
+    #[test]
+    fn returning_to_the_same_turn_reuses_the_started_model() {
+        let mut memo = fresh("c", 2);
+        memo.started = true;
+        memo.follow_turn("c", 2);
+        assert!(memo.started);
+        memo.follow_turn("c", 3);
+        assert!(!memo.started);
     }
 
     #[test]

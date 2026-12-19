@@ -89,6 +89,7 @@ internal fun PullFeedbackLinks.label(pull: PullRequest): String {
     val row = inbox.firstOrNull { it.pull.key() == pull.key() }
     return when {
         row == null -> "Review comments"
+        row.failedChecks.isNotEmpty() -> "CI failed · ${row.failedChecks.joinToString(", ")}"
         row.pending > 0uL -> "Review comments (${row.pending})"
         row.draftReady -> "Review comments · Draft ready"
         else -> "Review comments"
