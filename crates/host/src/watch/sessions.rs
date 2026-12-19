@@ -17,7 +17,21 @@ use crate::work::Seen;
 /// How long what git said about a worktree is trusted before asking again.
 const WORKTREE_TTL: Duration = Duration::from_secs(5);
 
+fn track_work(starts: &mut HashMap<String, u64>, sessions: &mut [Session], now: u64) {
+    let previous = std::mem::take(starts);
+    for session in sessions {
+        session.working_since_ms = (session.rest.is_none()
+            && matches!(session.state, State::Working | State::Background))
+        .then(|| {
+            let since = previous.get(&session.id).copied().unwrap_or(now);
+            starts.insert(session.id.clone(), since);
+            since
+        });
+    }
+}
+
 pub(super) async fn watch(mut watched: Watched) {
+    let mut starts = HashMap::new();
     let daemon = crate::daemon::daemon();
     // What git said of each directory a session runs in, and of each
     // repository's worktrees, with when it said it.
@@ -95,13 +109,14 @@ pub(super) async fn watch(mut watched: Watched) {
                 let found = inspect(&sessions, &terminals, &kept, &mut cache).await;
                 let scratch = crate::paths::scratch_dir();
                 super::budget::show(&mut sessions, budgets);
+                let observed_at = tsumugi_model::time::now_ms();
+                track_work(&mut starts, &mut sessions, observed_at);
                 let tree = |listed: &[Worktree]| {
                     build(&sessions, &terminals, &found, listed, &kept, Some(&scratch))
                 };
                 // Looked at only while the sessions can be listed, so a
                 // listing that fails is not read as every session gone and
                 // back.
-                let observed_at = tsumugi_model::time::now_ms();
                 let current = tree(&[]);
                 notices.look(&current, observed_at);
                 failures.look(&current, observed_at);
@@ -983,4 +998,25 @@ mod tests {
             [(Some("/w".into()), "kept".into()), (None, "mine".into())]
         );
     }
+}
+
+#[test]
+fn continuous_work_keeps_its_start_across_listings_and_resets_after_a_break() {
+    let mut starts = HashMap::new();
+    let mut rows = [Session {
+        state: State::Working,
+        ..Default::default()
+    }];
+    track_work(&mut starts, &mut rows, 100);
+    rows[0].state = State::Background;
+    track_work(&mut starts, &mut rows, 200);
+    assert_eq!(rows[0].working_since_ms, Some(100));
+    rows[0].state = State::Idle;
+    track_work(&mut starts, &mut rows, 300);
+    assert_eq!(rows[0].working_since_ms, None);
+    rows[0].state = State::Working;
+    track_work(&mut starts, &mut rows, 400);
+    assert_eq!(rows[0].working_since_ms, Some(400));
+    track_work(&mut starts, &mut [], 500);
+    assert!(starts.is_empty());
 }

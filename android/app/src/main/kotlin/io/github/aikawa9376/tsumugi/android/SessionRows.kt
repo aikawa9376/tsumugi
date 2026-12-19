@@ -129,18 +129,20 @@ private fun WorkerStrip(workers: List<SessionEntry>, open: Boolean, onToggle: ()
 /** A session's name with a dot in the colour of its status. */
 @Composable
 internal fun WorkerChip(worker: SessionEntry, modifier: Modifier, onClick: (() -> Unit)? = null) {
-    val palette = LocalStatusColors.current.of(sessionStatus(worker).tone)
+    val tone = sessionStatus(worker).tone
+    val palette = tone.badgePalette()
     Surface(
         modifier = if (onClick == null) modifier else modifier.clickable(role = Role.Button, onClick = onClick),
         shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = if (tone == StatusTone.Attention) palette.container else MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = if (tone == StatusTone.Attention) palette.content else MaterialTheme.colorScheme.onSurface,
     ) {
         Row(
             Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(7.dp).background(palette.content, CircleShape))
+            StatusDot(palette.content, tone.pulses, diameter = 7.dp)
             Text(
                 worker.name, Modifier.widthIn(max = 140.dp),
                 style = MaterialTheme.typography.labelMedium,

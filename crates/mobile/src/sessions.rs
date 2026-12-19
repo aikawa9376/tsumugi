@@ -204,6 +204,7 @@ pub enum Prompt {
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct SessionEntry {
+    pub working_since_ms: Option<u64>,
     pub session: String,
     pub name: String,
     pub workspace: String,
@@ -281,6 +282,17 @@ pub(crate) fn model_label(id: &str) -> String {
 /// The name of the model `id`, none while it is not known.
 pub(crate) fn model_name(id: &str) -> Option<String> {
     (!id.trim().is_empty()).then(|| model_label(id))
+}
+
+fn work_start(session: &Session) -> Option<u64> {
+    session.working_since_ms.filter(|_| {
+        session.rest.is_none() && matches!(session.state, State::Working | State::Background)
+    })
+}
+
+#[uniffi::export]
+pub fn elapsed_work(since_ms: u64, now_ms: u64) -> String {
+    tsumugi_model::work_elapsed(since_ms, now_ms)
 }
 
 impl SessionEntry {
@@ -391,6 +403,7 @@ pub(crate) fn sessions_with_questions(
                 workspace: workspace.into(),
                 agent: session.agent.label().into(),
                 agent_key: session.agent.key().into(),
+                working_since_ms: work_start(session),
                 state: status_word(&session.state, session.rest).into(),
                 wait,
                 prompt: prompt(
@@ -541,6 +554,7 @@ pub fn notification_sessions(states: &[SessionState]) -> Vec<SessionEntry> {
                 workspace: String::new(),
                 agent: agent.map_or("", Agent::label).into(),
                 agent_key: agent.map_or("", Agent::key).into(),
+                working_since_ms: None,
                 state: status_word(&entry.state, entry.rest).into(),
                 wait,
                 prompt: prompt(
@@ -1588,6 +1602,17 @@ mod tests {
             .id = "before".into();
         assert!(sessions(&work)[0].last_user.is_none());
         assert_eq!(short(&"word ".repeat(200)).chars().count(), SAID + 1);
+    }
+
+    #[test]
+    fn elapsed_time_uses_the_hosts_work_start_only_for_live_work() {
+        let mut row = session("a").state(State::Working).build();
+        assert_eq!(work_start(&row), None);
+        row.working_since_ms = Some(10);
+        assert_eq!(work_start(&row), Some(10));
+        assert_eq!(elapsed_work(10, 4_320_010), "1h12m");
+        row.state = State::Idle;
+        assert_eq!(work_start(&row), None);
     }
 
     #[test]

@@ -62,14 +62,14 @@ internal fun IconTile(@DrawableRes icon: Int, size: Dp = 40.dp) {
 }
 
 @Composable
-internal fun StatusBadge(text: String, background: Color, foreground: Color, modifier: Modifier = Modifier) {
+internal fun StatusBadge(text: String, background: Color, foreground: Color, modifier: Modifier = Modifier, pulse: Boolean = false) {
     Surface(modifier, color = background, contentColor = foreground, shape = CircleShape) {
         Row(
             Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(6.dp).background(foreground, CircleShape))
+            StatusDot(foreground, pulse)
             // A badge never wraps: a long word is cut short, not set on two lines.
             Text(text, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -78,8 +78,8 @@ internal fun StatusBadge(text: String, background: Color, foreground: Color, mod
 
 @Composable
 internal fun StatusBadge(text: String, tone: StatusTone, modifier: Modifier = Modifier) {
-    val palette = LocalStatusColors.current.of(tone)
-    StatusBadge(text, palette.container, palette.content, modifier)
+    val palette = tone.badgePalette()
+    StatusBadge(text, palette.container, palette.content, modifier, tone.pulses)
 }
 
 /**
@@ -88,6 +88,10 @@ internal fun StatusBadge(text: String, tone: StatusTone, modifier: Modifier = Mo
  */
 @Composable
 internal fun StatusWords(text: String, tone: StatusTone, modifier: Modifier = Modifier, maxLines: Int = 1) {
+    if (tone == StatusTone.Attention) {
+        StatusBadge(text, tone, modifier)
+        return
+    }
     val color = LocalStatusColors.current.of(tone).content
     val oneLine = maxLines == 1
     Row(
@@ -95,7 +99,7 @@ internal fun StatusWords(text: String, tone: StatusTone, modifier: Modifier = Mo
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = if (oneLine) Alignment.CenterVertically else Alignment.Top,
     ) {
-        Box(Modifier.padding(top = if (oneLine) 0.dp else 6.dp).size(6.dp).background(color, CircleShape))
+        StatusDot(color, tone.pulses, Modifier.padding(top = if (oneLine) 0.dp else 6.dp))
         Text(
             text,
             color = color,

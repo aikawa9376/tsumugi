@@ -858,8 +858,15 @@ listed only while the hidden are shown, and are drawn dim.
 In the tree, going out of any row closes the one it sits under, and going
 into a heading or a workspace goes to its first row, as in a directory.
 
+## Live status
+
+In the tree, tabs and agents panel, running work pulses unless you prefer
+reduced motion. Waiting badges stay solid amber. Session rows show how
+long the current work has run when known.
+
 ## Tests
 
+- running dots share a ripple that respects reduced motion
 - worktrees in open or hidden issues stay beside the repository
 - a worker started as a bot shows that bot even outside its home
 - GitHub's terminal states take precedence over draft and review fields,

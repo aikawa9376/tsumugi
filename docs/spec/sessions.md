@@ -641,3 +641,12 @@ off ([settings](reference/settings.md)). The new name shows in the tree, in the
 tab and to other sessions; the agent's own interface keeps the name the
 session started with. A session brought back keeps its name and whether you
 gave it.
+
+## Live status
+
+Elapsed work time starts when the host first sees the session working.
+It starts over after a break in work or a host restart.
+
+## Tests
+
+- continuous work keeps its start across listings and resets after a break

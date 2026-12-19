@@ -549,6 +549,10 @@ pub(crate) fn TreeRow(
     // its state and marks, and what opens, stops or unreads it acts on it.
     let chat = tree::folded_chat(&hosts, &own);
     let sown = chat.as_ref().unwrap_or(&own);
+    let since = match sown {
+        Item::Session(_, id) => nav::find(t, id).and_then(|(_, s)| s.working_since_ms),
+        _ => None,
+    };
     let mark = match sown {
         Item::Session(_, id) => nav::find(t, id).and_then(|(_, s)| session_mark(s.reads_only())),
         _ => None,
@@ -1119,6 +1123,9 @@ pub(crate) fn TreeRow(
                 } else { "{text}" }
             }
             SessionMark { mark }
+            if let Some(since) = since {
+                crate::sidebar::WorkElapsed { since }
+            }
             if let Some((name, standing)) = remote {
                 span { class: "muted-mark remote-mark", title: "On {name}, another machine: {standing.words()}",
                     crate::connection::StandingDot { mark: standing.mark }

@@ -148,6 +148,7 @@ pub fn read_any_environment(session: &tsumugi_term::Session) -> Option<Kept> {
                     .unwrap_or(State::Starting),
                 status_message: session.status.as_ref().and_then(|s| s.msg.clone()),
                 started_ms: tags::value(t, STARTED).and_then(|s| s.parse().ok()),
+                working_since_ms: None,
                 last_input_ms: tags::value(t, LAST_INPUT).and_then(|s| s.parse().ok()),
                 permissions: match tags::value(t, PERMISSIONS) {
                     Some(raw) => serde_json::from_str(&raw).ok()?,

@@ -169,6 +169,9 @@ pub struct Session {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub started_in: Option<PathBuf>,
     pub state: State,
+    /// First continuous observation of work by this host, in Unix milliseconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub working_since_ms: Option<u64>,
     /// What its program said with the state it last reported, if anything.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status_message: Option<String>,
@@ -276,6 +279,16 @@ impl Rest {
         [Self::Exited, Self::Hibernated]
             .into_iter()
             .find(|rest| rest.word() == word)
+    }
+}
+
+/// Whole minutes of work, allowing for a client clock behind the host.
+pub fn work_elapsed(since_ms: u64, now_ms: u64) -> String {
+    let minutes = now_ms.saturating_sub(since_ms) / 60_000;
+    if minutes < 60 {
+        format!("{minutes}m")
+    } else {
+        format!("{}h{:02}m", minutes / 60, minutes % 60)
     }
 }
 
@@ -631,4 +644,11 @@ mod tests {
     fn malformed_output_is_an_error() {
         assert!(parse_agents("not json").is_err());
     }
+}
+
+#[test]
+fn elapsed_work_uses_whole_minutes_and_tolerates_clock_skew() {
+    assert_eq!(work_elapsed(100, 0), "0m");
+    assert_eq!(work_elapsed(100, 180_100), "3m");
+    assert_eq!(work_elapsed(100, 4_320_100), "1h12m");
 }

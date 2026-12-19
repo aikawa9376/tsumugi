@@ -12,6 +12,16 @@ use crate::icons::{Icon, IconView};
 use crate::rename::{Place as RenamePlace, SessionName};
 use crate::shell::Ui;
 
+#[derive(Clone, Copy)]
+struct Minute(Signal<u64>);
+
+#[component]
+pub(crate) fn WorkElapsed(since: u64) -> Element {
+    let Minute(now) = use_context::<Minute>();
+    let label = tsumugi_model::work_elapsed(since, now());
+    rsx! { span { class: "work-elapsed", "{label}" } }
+}
+
 #[component]
 fn SidebarFrame(
     panel: Panel,
@@ -51,6 +61,14 @@ fn SidebarFrame(
 #[component]
 pub(crate) fn SidebarPanel(focused: bool, children: Element) -> Element {
     let app = use_context::<AppCtx>();
+    let mut now = use_signal(tsumugi_model::time::now_ms);
+    use_context_provider(move || Minute(now));
+    use_future(move || async move {
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+            now.set(tsumugi_model::time::now_ms());
+        }
+    });
     let (shown, width) = {
         let chrome = app.chrome.read();
         (chrome.panels.layout.show_sidebar, chrome.panels.drawn().0)
@@ -257,6 +275,9 @@ fn AgentRow(row: Row, parent_name: Option<String>) -> Element {
                     }
                     span { class: "agent-name",
                         SessionName { environment: row.key.environment.clone(), id: session.id.clone(), name: name.clone(), place: RenamePlace::Sidebar, sidebar_panel: Panel::Agents }
+                    }
+                    if let Some(since) = session.working_since_ms {
+                        WorkElapsed { since }
                     }
                     span { class: "agent-state {state_tone}", "{state_word}" }
                 } else {

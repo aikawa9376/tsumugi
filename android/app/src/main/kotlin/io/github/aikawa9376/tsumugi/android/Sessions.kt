@@ -1031,6 +1031,7 @@ internal fun NameWithStatus(
             style = style, maxLines = maxLines, overflow = TextOverflow.Ellipsis,
         )
         SessionStatusBadge(session)
+        session.workingSinceMs?.let { WorkElapsed(it) }
     }
 }
 
