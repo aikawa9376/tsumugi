@@ -1,5 +1,4 @@
-//! The tabs bar: the worktree in the middle by name, and a tab for each tab
-//! of the content, named after what its focused window shows.
+//! Tabs named after their focused windows.
 
 use std::collections::HashSet;
 
@@ -10,7 +9,6 @@ use tsumugi_core::standing;
 use tsumugi_core::tree as tree_view;
 use tsumugi_model::AgentPermissions;
 
-use super::short;
 use crate::bridge::AppCtx;
 use crate::components::{
     DraftMark, IconButton, PlaceMark, SessionMark, StateGlyph, TerminalMark, runs_of, session_mark,
@@ -81,7 +79,6 @@ pub(super) fn TabsBar(drafted: ReadSignal<HashSet<Tab>>, onclose: EventHandler<T
             })
             .collect::<Vec<_>>()
     });
-    let current = app.content.read().described().cloned();
     let shown_at = app.content.read().windows.current_index();
     // While a window is dragged, the tab it would go into or the place a tab
     // dragged would take, if any, and the place of the tab dragged.
@@ -208,13 +205,6 @@ pub(super) fn TabsBar(drafted: ReadSignal<HashSet<Tab>>, onclose: EventHandler<T
         .collect();
     rsx! {
         div { class: "tabs",
-            // The worktree by name only: the header above holds its whole
-            // path, and here it would crowd the tabs out.
-            if let Some(p) = &current {
-                span { class: "tabs-where", title: "{short(&p.worktree)}",
-                    "{super::where_named(&p.worktree, tsumugi_core::tree::listed_issues(app.hosts.read().own().work.as_ref()))}"
-                }
-            }
             for tab in tabs {
                 {tab}
             }

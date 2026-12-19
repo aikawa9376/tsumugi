@@ -1,6 +1,6 @@
 /* Linux integrates the title and workspace controls into one quiet strip. */
 .desktop-header {
-  height: 46px; gap: 10px; padding: 0 10px 0 14px;
+  height: 36px; gap: 10px; padding: 0 10px 0 14px;
   background: var(--side);
 }
 .desktop-brand {
