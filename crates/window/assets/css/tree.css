@@ -77,3 +77,26 @@
 .linked-pull { appearance: none; background: var(--raised); color: var(--run); border: 0; border-radius: var(--radius-md); padding: 2px 5px;
   font: 500 var(--ui-font-tiny)/1.35 var(--mono); text-align: left; overflow-wrap: anywhere; white-space: normal; }
 .linked-pull:hover { text-decoration: underline; }
+
+/* Keep the glyph box and its title so a state change cannot shift the name. */
+:is(.sidebar-tree-body, .tabs, .win-bar, .agent-row) .state-glyph:is(.run, .behind) {
+  position: relative; align-items: center; justify-content: center;
+}
+:is(.sidebar-tree-body, .tabs, .win-bar, .agent-row) .state-glyph:is(.run, .behind) .icon {
+  visibility: hidden;
+}
+:is(.sidebar-tree-body, .tabs, .win-bar, .agent-row) .state-glyph:is(.run, .behind) .icon svg {
+  animation: none;
+}
+:is(.sidebar-tree-body, .tabs, .win-bar, .agent-row) .state-glyph:is(.run, .behind)::before,
+:is(.sidebar-tree-body, .tabs, .win-bar, .agent-row) .state-glyph:is(.run, .behind)::after {
+  content: ""; position: absolute; width: 7px; height: 7px; border-radius: 50%; background: currentColor;
+}
+:is(.sidebar-tree-body, .tabs, .win-bar, .agent-row) .state-glyph:is(.run, .behind)::after {
+  background: transparent; border: 1px solid currentColor; opacity: 0;
+  animation: work-ripple var(--dur-ripple) var(--ease-out) infinite;
+}
+:is(.sidebar-tree-body, .tabs, .win-bar, .agent-row) .state-glyph.wait, .agent-row .agent-state.wait {
+  background: var(--wait); color: var(--ground); border-radius: var(--radius-md); padding: 2px;
+}
+.work-elapsed { font-variant-numeric: tabular-nums; font-size: var(--ui-font-tiny); color: var(--text-2); flex: none; }

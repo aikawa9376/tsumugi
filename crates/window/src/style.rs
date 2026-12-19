@@ -74,3 +74,11 @@ fn desktop_motion_respects_reduced_motion() {
     assert!(CSS.contains(".content-windows:not(:has(.win ~ .win)) .win-bar"));
     assert_eq!(CSS.matches("@keyframes spin ").count(), 1);
 }
+
+#[test]
+fn running_dots_share_a_ripple_that_respects_reduced_motion() {
+    assert_eq!(CSS.matches("@keyframes work-ripple ").count(), 1);
+    assert!(CSS.contains("animation: work-ripple var(--dur-ripple)"));
+    assert!(CSS.contains("--dur-ripple: 0ms"));
+    assert!(CSS.contains(".work-elapsed { font-variant-numeric: tabular-nums"));
+}
