@@ -36,7 +36,7 @@ done
 # JetBrains Mono's licence, which the patched font keeps, and the release's
 # notes, which name every icon set merged into it and its licence.
 cp "$work/OFL.txt" "$here/OFL.txt"
-cp "$work/README.md" "$here/JetBrainsMono.md"
+sed '${/^$/d;}' "$work/README.md" >"$here/JetBrainsMono.md"
 # Nerd Fonts' own licence, for the patcher and the glyphs it made.
 curl -fsSL -o "$here/LICENSE" \
     "https://raw.githubusercontent.com/ryanoasis/nerd-fonts/$tag/LICENSE"
