@@ -131,7 +131,7 @@ impl Bot {
 
 /// The bot the session `session` runs as, among the bots of `projects`: the
 /// bot that leads the task whose leader it is, else the bot whose Home Chat
-/// it is. A worker, and a session of neither, run as no bot.
+/// it is. An explicit launch identity takes precedence over both.
 pub fn running_as<'a>(
     projects: &'a [crate::project::Project],
     issues: &[crate::LocalIssue],
@@ -143,6 +143,9 @@ pub fn running_as<'a>(
             .filter(|p| !p.archived)
             .flat_map(|p| &p.bots)
     };
+    if let Some(id) = &session.started_as {
+        return bots().find(|bot| &bot.id == id);
+    }
     let led = issues
         .iter()
         .find(|issue| issue.session.as_deref() == Some(session.id.as_str()))
@@ -436,6 +439,12 @@ mod tests {
         // A worker of the task, and the leader of a task no bot leads.
         let worker = session("s2").cwd("/tasks/t/r").build();
         assert_eq!(name(&worker, &issues), None);
+        let mut wire = serde_json::to_value(&worker).unwrap();
+        assert!(wire.get("started_as").is_none());
+        wire["started_as"] = "b1".into();
+        let marked: crate::Session = serde_json::from_value(wire.clone()).unwrap();
+        assert_eq!(name(&marked, &issues).as_deref(), Some("Reviewer"));
+        assert_eq!(serde_json::to_value(marked).unwrap(), wire);
         assert_eq!(name(&leader, &[task(None, "s1")]), None);
         // A Home Chat, found by the directory it started in.
         let home = session("s3")

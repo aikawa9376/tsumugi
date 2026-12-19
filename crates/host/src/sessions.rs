@@ -17,6 +17,7 @@ pub(crate) const CWD: &str = "tsumugi.cwd";
 /// The worktree a session's agent moved to and works in, which the session
 /// is placed in instead of the directory it started in.
 pub(crate) const HERE: &str = "tsumugi.here";
+const STARTED_AS: &str = "tsumugi.started-as";
 const HOME_CHAT: &str = "tsumugi.home-chat";
 const STARTED: &str = "tsumugi.started";
 /// The file a Neovim was started on.
@@ -157,6 +158,7 @@ pub fn read_any_environment(session: &tsumugi_term::Session) -> Option<Kept> {
                 rest: None,
                 exit: None,
                 home_chat: tags::value(t, HOME_CHAT),
+                started_as: tags::value(t, STARTED_AS),
                 requester: None,
             }))
         }
@@ -228,6 +230,10 @@ pub fn agent_tags(
     ));
     out.extend(tags::tagged(KIND, agent.key()));
     out
+}
+
+pub(crate) fn started_as_tags(bot: &str) -> Vec<String> {
+    tags::tagged(STARTED_AS, bot)
 }
 
 pub(crate) fn home_chat_tags(bot: &str) -> Vec<String> {
@@ -338,6 +344,31 @@ mod tests {
             .build()
             .unwrap()
             .block_on(crate::environment::run(Some(environment), async { f() }))
+    }
+
+    #[test]
+    fn a_bot_worker_keeps_its_launch_identity_without_becoming_a_home_chat() {
+        in_test_environment(|| {
+            let project = tsumugi_model::testing::project("p1", "Shop")
+                .bot("bot-id", "Reviewer", "/home/reviewer")
+                .build();
+            let mut request = StartRequest {
+                cwd: "/worktree".into(),
+                ..Default::default()
+            };
+            request.run_as(&project.bots[0], "persona".into());
+            let launch = resolve(
+                &crate::settings::Settings::default(),
+                request,
+                std::path::Path::new("/tsumugi"),
+            )
+            .unwrap();
+            let Some(Kept::Agent(session)) = read(&kept(42, launch.spawn.tags)) else {
+                panic!("an agent session");
+            };
+            assert_eq!(session.started_as.as_deref(), Some("bot-id"));
+            assert_eq!(session.home_chat, None);
+        });
     }
 
     #[test]

@@ -195,6 +195,9 @@ pub struct Session {
     /// The bot this session was opened as a Home Chat for.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub home_chat: Option<String>,
+    /// The bot ID explicitly selected when starting this session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_as: Option<String>,
     /// For the leader of a task that a session queued: who requested it and
     /// which session holds its reports now ([`Requester`]); none for any
     /// other session.
