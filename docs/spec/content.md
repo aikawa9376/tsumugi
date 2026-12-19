@@ -154,8 +154,13 @@ prompt. While the session waits on a numbered choice, such as a question
 or an approval, a number pressed picks that option; anything else in the
 agent's interface is answered by switching back to the console.
 
+The host can discard old cached conversation images. Images embedded in the
+transcript are restored when the conversation is reopened.
+
 ### Tests
 
+- Open conversations keep their pictures during cache cleanup.
+- Cleanup removes expired images and then the oldest excess images.
 - `a_long_input_is_cut_in_each_of_its_strings_and_stays_json`
 - `a_long_edit_is_counted_whole_and_opens_to_a_diff_that_says_it_was_cut`
 - `a_long_claude_edit_and_write_keep_their_diff_and_exact_counts`
