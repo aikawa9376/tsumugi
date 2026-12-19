@@ -472,12 +472,14 @@ machine, only while **profiles** is in sight. An account without such limits, or
 shows none; one that stops answering keeps showing what it last said.
 When the conversation does not record its context window, the context
 utilization is asked of the agent the same way, again as the conversation
-moves on, without changing or continuing the conversation.
+moves on, without changing or continuing the conversation, and only while
+a window has the details open on that session. A context that has not changed
+is not told again.
 The meters show live CPU, GPU and memory usage for the whole machine and
 capacity used on the startup volume, in Shell and Neovim windows too. The
 machine is that of the row selected in the tree, or else
 of what is shown. A work machine samples only the meters some window shows
-of it. A meter that
+of it, and nothing while no window has the details open. A meter that
 cannot be read is marked unavailable. The meters have distinct colors; high
 usage overrides those colors with a warning. Memory and storage include used
 and total capacity; CPU and GPU include hardware information when available.
@@ -828,3 +830,14 @@ opened, `j`, `k`, `gg` and `G` scroll, and in every tab `Ctrl+d` and
 Selecting a project, its sections, a resource or a bot in the tree shows
 the project and its pinned resources. You can add, edit, remove and capture
 resources there even when no session is running.
+
+## Tests
+
+- nothing is sampled while no window shows the details
+- every resource some window shows is sampled, and the host's own settings
+  stand for a window that does not say
+- the machine is not looked at every beat while nothing is sampled
+- no session is asked its context while no window has the details open, and
+  a session whose agent cannot be asked is never asked
+- a context that has not changed is not told again, and one whose value or
+  conversation changed is
