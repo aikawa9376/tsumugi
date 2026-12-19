@@ -269,7 +269,7 @@ private fun CountChips(rows: List<StatusCount>, onOpen: () -> Unit) {
 
 @Composable
 private fun NeedsYouRow(need: NeedsYou, onOpen: () -> Unit) {
-    val palette = need.tone.toStatusTone().badgePalette()
+    val palette = LocalStatusColors.current.of(need.tone.toStatusTone())
     Surface(onClick = onOpen, shape = MaterialTheme.shapes.small, color = palette.container, contentColor = palette.content) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),

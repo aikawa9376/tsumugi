@@ -78,7 +78,7 @@ internal fun StatusBadge(text: String, background: Color, foreground: Color, mod
 
 @Composable
 internal fun StatusBadge(text: String, tone: StatusTone, modifier: Modifier = Modifier) {
-    val palette = tone.badgePalette()
+    val palette = LocalStatusColors.current.of(tone)
     StatusBadge(text, palette.container, palette.content, modifier, tone.pulses)
 }
 
@@ -88,10 +88,6 @@ internal fun StatusBadge(text: String, tone: StatusTone, modifier: Modifier = Mo
  */
 @Composable
 internal fun StatusWords(text: String, tone: StatusTone, modifier: Modifier = Modifier, maxLines: Int = 1) {
-    if (tone == StatusTone.Attention) {
-        StatusBadge(text, tone, modifier)
-        return
-    }
     val color = LocalStatusColors.current.of(tone).content
     val oneLine = maxLines == 1
     Row(

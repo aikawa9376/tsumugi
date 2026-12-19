@@ -19,9 +19,14 @@ import io.github.aikawa9376.tsumugi.core.elapsedWork
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlin.math.PI
+import kotlin.math.cos
 
 internal val StatusTone.pulses get() = this == StatusTone.Working
 internal fun pulseEnabled(dots: Int, scale: Float) = dots > 0 && scale > 0f
+
+/** The solid dot fades from full to a third and back over one period; at rest (phase 0) it is full. */
+internal fun dotAlpha(phase: Float): Float = 1f - 0.7f * (0.5f - 0.5f * cos(2 * PI.toFloat() * phase))
 
 private class StatusClock {
     var dots by mutableIntStateOf(0)
@@ -75,13 +80,11 @@ internal fun StatusDot(color: Color, pulse: Boolean, modifier: Modifier = Modifi
     }
     Box(modifier.size(diameter).drawBehind {
         val radius = size.minDimension / 2
-        drawCircle(color, radius)
-        if (pulse) {
-            val phase = clock.phase
-            if (phase > 0f) {
-                drawCircle(color, radius + 4.dp.toPx() * phase,
-                    alpha = 0.55f * (1f - phase), style = Stroke(1.dp.toPx()))
-            }
+        val phase = if (pulse) clock.phase else 0f
+        drawCircle(color, radius, alpha = dotAlpha(phase))
+        if (phase > 0f) {
+            drawCircle(color, radius + 4.dp.toPx() * phase,
+                alpha = 0.55f * (1f - phase), style = Stroke(1.dp.toPx()))
         }
     })
 }

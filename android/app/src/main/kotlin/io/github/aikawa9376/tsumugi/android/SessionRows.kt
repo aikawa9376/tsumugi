@@ -130,12 +130,11 @@ private fun WorkerStrip(workers: List<SessionEntry>, open: Boolean, onToggle: ()
 @Composable
 internal fun WorkerChip(worker: SessionEntry, modifier: Modifier, onClick: (() -> Unit)? = null) {
     val tone = sessionStatus(worker).tone
-    val palette = tone.badgePalette()
+    val palette = LocalStatusColors.current.of(tone)
     Surface(
         modifier = if (onClick == null) modifier else modifier.clickable(role = Role.Button, onClick = onClick),
         shape = CircleShape,
-        color = if (tone == StatusTone.Attention) palette.container else MaterialTheme.colorScheme.surfaceContainerHigh,
-        contentColor = if (tone == StatusTone.Attention) palette.content else MaterialTheme.colorScheme.onSurface,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
         Row(
             Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
