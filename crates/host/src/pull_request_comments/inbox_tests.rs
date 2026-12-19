@@ -27,6 +27,7 @@ fn head() -> PullCommentHead {
 
 fn read(viewer: Option<&str>, entries: &[(&str, &str, &str)]) -> PullComments {
     PullComments {
+        failures:vec![],
         head: head(),
         viewer: viewer.map(|login| Account { id: None, login: login.into() }),
         threads: Vec::new(),
@@ -175,4 +176,61 @@ fn reopening_preserves_the_draft_and_baseline_and_counts_a_new_reply_once() {
     assert_eq!(inbox.pending().len(), 1);
     assert_eq!(inbox.latest, 1);
     assert_eq!(inbox.draft.as_ref().unwrap().view.revision, revision);
+}
+
+#[test]
+fn a_failed_run_requires_confirmation_once_and_a_new_head_invalidates_selection() {
+    let mut inbox = Inbox::default();
+    let failed = || {
+        let mut result = read(None, &[]);
+        result.failures.push(tsumugi_vcs::github::FailedCheck {
+            id: "run".into(),
+            name: "lint".into(),
+            url: "https://example.org".into(),
+            summary: "bad format".into(),
+        });
+        result
+    };
+    inbox.refresh(failed());
+    assert!(inbox.automatic().is_empty());
+    let remark = inbox.pending().pop().unwrap();
+    let choice = [PullRequestCommentSelection {
+        id: remark.id,
+        revision: remark.revision,
+    }];
+    let summary = inbox.summary(head().pull).unwrap();
+    assert_eq!(summary.failed_checks, ["lint"]);
+    assert_eq!(
+        serde_json::from_slice::<PullRequestCommentSummary>(&serde_json::to_vec(&summary).unwrap())
+            .unwrap(),
+        summary
+    );
+    let mut restored: Inbox = serde_json::from_slice(&serde_json::to_vec(&inbox).unwrap()).unwrap();
+    restored.refresh(failed());
+    assert_eq!(restored.latest, 1);
+    assert!(restored.select(&choice).is_ok());
+    let mut queued = restored.clone();
+    queued.queue(Queued {
+        session: "agent".into(),
+        worktree: "/repo".into(),
+        ids: vec![choice[0].id.clone()],
+        text: "fix".into(),
+    });
+    queued.refresh(failed());
+    assert_eq!(queued.queued.len(), 1);
+    queued.refresh(read(None, &[]));
+    assert!(queued.queued.is_empty());
+    let mut draft = restored.clone();
+    draft
+        .prepare_draft(Path::new("/repo"), vec![choice[0].id.clone()], "fix".into())
+        .unwrap();
+    draft.refresh(read(None, &[]));
+    assert!(draft.draft.is_none());
+    let mut next = failed();
+    next.head.head_commit = "next".into();
+    restored.refresh(next);
+    assert!(restored.select(&choice).is_err());
+    assert_eq!(restored.latest, 2);
+    restored.refresh(read(None, &[]));
+    assert!(restored.pending().is_empty());
 }

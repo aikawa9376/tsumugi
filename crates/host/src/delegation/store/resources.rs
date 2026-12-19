@@ -8,6 +8,19 @@ use tsumugi_model::{NewResource, Resource};
 use super::{Code, Error, Result, Store};
 
 impl Store {
+    fn resource_projects(&self) -> Result<Vec<tsumugi_model::project::Project>> {
+        let mut projects = self.projects()?;
+        let root = crate::projects::projects_root();
+        for project in &mut projects {
+            project.folder = root.join(&project.id);
+        }
+        Ok(projects)
+    }
+
+    pub(crate) fn resource_owner(&self, root: &Path) -> Result<PathBuf> {
+        Ok(tsumugi_model::project::resource_root(&self.resource_projects()?, root).to_owned())
+    }
+
     /// Keep `new` in its project. A target the project keeps already keeps
     /// its identity and takes the label and note given anew, leaving the ones
     /// not given as they were. What is kept is returned.
@@ -16,7 +29,19 @@ impl Store {
             return Err(Error::new(Code::Invalid, refusal));
         }
         let target = new.target.trim().to_owned();
-        let project = new.project.to_string_lossy().into_owned();
+        let projects = self.resource_projects()?;
+        let owner = tsumugi_model::project::resource_root(&projects, &new.project);
+        // A target kept before its repository joined the project still owns
+        // its original id and notes. Update that row in place on a repeat.
+        let stored = self
+            .connection
+            .prepare("SELECT project FROM resources WHERE target = ?1 ORDER BY seq")?
+            .query_map([&target], |row| row.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let project = stored
+            .into_iter()
+            .find(|path| tsumugi_model::project::resource_root(&projects, Path::new(path)) == owner)
+            .unwrap_or_else(|| owner.to_string_lossy().into_owned());
         let said =
             |text: Option<String>| text.map(|t| t.trim().to_owned()).filter(|t| !t.is_empty());
         let (label, note) = (said(new.label), said(new.note));
@@ -27,26 +52,32 @@ impl Store {
                  note = COALESCE(excluded.note, note)",
             params![new.id, project, target, label, note],
         )?;
-        self.connection
+        let mut kept = self.connection
             .query_row(
                 "SELECT id, project, target, label, note FROM resources WHERE project = ?1 AND target = ?2",
                 params![project, target],
                 read,
-            )
-            .map_err(Into::into)
+            )?;
+        kept.project = owner.to_owned();
+        Ok(kept)
     }
 
     /// What `project` keeps, in the order it was first kept; what every
     /// project keeps when none is named.
     pub fn resources(&self, project: Option<&Path>) -> Result<Vec<Resource>> {
-        let mut query = self.connection.prepare(
-            "SELECT id, project, target, label, note FROM resources
-             WHERE ?1 IS NULL OR project = ?1 ORDER BY seq",
-        )?;
-        let project = project.map(|p| p.to_string_lossy().into_owned());
-        let rows = query.query_map([project], read)?;
-        rows.collect::<std::result::Result<_, _>>()
-            .map_err(Into::into)
+        let projects = self.resource_projects()?;
+        let owner = project.map(|p| tsumugi_model::project::resource_root(&projects, p));
+        let mut query = self
+            .connection
+            .prepare("SELECT id, project, target, label, note FROM resources ORDER BY seq")?;
+        let mut rows = query
+            .query_map([], read)?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        for row in &mut rows {
+            row.project = tsumugi_model::project::resource_root(&projects, &row.project).to_owned();
+        }
+        rows.retain(|row| owner.is_none_or(|p| p == row.project));
+        Ok(rows)
     }
 
     /// Keep the resource of `id` no more.
@@ -130,6 +161,24 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open(&dir.path().join("state.sqlite3")).unwrap();
         (dir, store)
+    }
+
+    #[test]
+    fn keeping_an_existing_repository_target_from_its_project_preserves_the_id() {
+        let (_dir, mut store) = store();
+        let kept = store
+            .add_resource(new("/repo", "https://example.org"))
+            .unwrap();
+        store.create_project("p", "Shop", "").unwrap();
+        store
+            .add_project_repository("p", "repo", Path::new("/repo"), None)
+            .unwrap();
+        let folder = crate::projects::projects_root().join("p");
+        let again = store
+            .add_resource(new(folder.to_str().unwrap(), "https://example.org"))
+            .unwrap();
+        assert_eq!(kept.id, again.id);
+        assert_eq!(store.resources(Some(&folder)).unwrap(), [again]);
     }
 
     #[test]

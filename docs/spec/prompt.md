@@ -53,7 +53,8 @@ that answer, sent to the session; what the prompt holds stays for after.
 `@` at the start of a word offers what it can name: the sessions; the entries
 of the open worktree, walked a directory at a time, or from the root of the
 disk when the path starts with `/`; and the files git tracks there, found by
-any part of their path. What follows the `@` narrows the offer. Picking a
+any part of their path. Sessions in the open workspace come first, followed
+by those sharing a project with it, then other sessions and files. What follows the `@` narrows the offer. Picking a
 directory goes on to offer what is in it. Hidden entries are not offered but
 can be typed.
 

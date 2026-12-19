@@ -461,7 +461,7 @@ pub(crate) fn told(state: &mut ViewState, environment: EnvironmentId, event: Eve
                 if is_patch && !arrivals.is_empty() {
                     let text = named(
                         &state.hosts,
-                        format!("New review comments on {}", arrivals.join(", ")),
+                        format!("New pull request feedback on {}", arrivals.join(", ")),
                     );
                     effects.extend(status_line::notice(&mut state.chrome.status, text));
                 }
@@ -487,7 +487,13 @@ fn pull_comment_arrivals(host: &mut Host) -> Vec<String> {
             if row.latest > *seen && row.pending > 0 {
                 arrivals.push(format!(
                     "{}#{} · {}",
-                    key.repository, key.number, row.pull.title
+                    key.repository,
+                    key.number,
+                    if row.failed_checks.is_empty() {
+                        row.pull.title.clone()
+                    } else {
+                        format!("CI failed · {}", row.failed_checks.join(", "))
+                    }
                 ));
             }
             *seen = (*seen).max(row.latest);

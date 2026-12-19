@@ -909,6 +909,20 @@ pub struct Surface {
 }
 
 impl Surface {
+    pub(crate) fn project(name: &str) -> Self {
+        Self {
+            foot: vec![],
+            tabs: vec![DetailsTab::new(
+                "Resources",
+                Icon::Folder,
+                &[
+                    Placed::new(Component::Section).titled(name),
+                    Placed::new(Component::Pinned),
+                ],
+            )],
+        }
+    }
+
     /// What a session, draft, shell or file shows when the settings do not
     /// say.
     pub fn session() -> Self {
@@ -1277,6 +1291,15 @@ fn environment_surface<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Surface
 
 fn github_surface<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Surface>, D::Error> {
     checked(d, Subject::Github, "panel.github")
+}
+
+#[test]
+fn a_project_exposes_pinned_resources_without_a_session() {
+    let surface = Surface::project("A");
+    assert_eq!(
+        surface.tabs[0].components.last().unwrap().component,
+        Component::Pinned
+    );
 }
 
 #[cfg(test)]

@@ -95,6 +95,9 @@ exec cat "$(dirname "$0")/first.json"
                 "state": "CLOSED", "isDraft": false, "reviewRequests": {"totalCount": 0},
                 "headRepository": {"nameWithOwner": "fork/r"}, "headRefName": "feature",
                 "baseRefName": "main", "headRefOid": "commit",
+                "commits":{"nodes":[{"commit":{"oid":"commit","statusCheckRollup":{"id":"rollup",
+                    "contexts":page(json!([{},{"id":"pass","name":"lint","conclusion":"SUCCESS"}]),Some("checks"))
+                }}}]},
                 "reviewThreads": page(json!([thread("t1", page(json!([remark("i1", None)]), Some("inline")))]), Some("threads")),
                 "reviews": page(json!([remark("r1", Some("PENDING"))]), Some("reviews")),
                 "comments": page(json!([remark("c1", None)]), Some("comments"))
@@ -102,6 +105,10 @@ exec cat "$(dirname "$0")/first.json"
         }}),
     );
     for (name, nodes) in [
+        (
+            "checks",
+            json!([{"id":"run","name":"build","conclusion":"FAILURE","summary":"compile error","detailsUrl":"https://example.org/build"}]),
+        ),
         ("inline", json!([remark("i2", None)])),
         ("threads", json!([thread("t2", page(json!([]), None))])),
         ("reviews", json!([remark("r2", Some("APPROVED"))])),
@@ -113,6 +120,9 @@ exec cat "$(dirname "$0")/first.json"
     let key = pull_key_from_url("https://github.com/o/r/pull/42").unwrap();
     let graph = Graph(gh.to_str().unwrap());
     let read = graph.read(&key, true).await.unwrap();
+    assert_eq!(read.failures.len(), 1);
+    assert_eq!(read.failures[0].name, "build");
+    assert_eq!(read.failures[0].url, "https://example.org/build");
     assert_eq!(read.head.state, PullState::Closed);
     assert_eq!(read.head.head_repository.as_deref(), Some("fork/r"));
     assert_eq!(read.threads.len(), 2);

@@ -13,6 +13,7 @@ use crate::reply::Outcome;
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct PullFeedbackSummary {
+    pub failed_checks: Vec<String>,
     pub pull: PullRequest,
     pub pending: u64,
     pub draft_ready: bool,
@@ -22,6 +23,7 @@ impl From<&PullRequestCommentSummary> for PullFeedbackSummary {
     fn from(row: &PullRequestCommentSummary) -> Self {
         Self {
             pull: (&row.pull).into(),
+            failed_checks: row.failed_checks.clone(),
             pending: row.pending,
             draft_ready: row.draft_ready,
         }
@@ -100,12 +102,14 @@ pub struct PullFeedbackLocation {
 
 impl From<PullRequestComment> for PullFeedbackEntry {
     fn from(entry: PullRequestComment) -> Self {
+        let failed = entry.id.starts_with("ci:");
         Self {
             selection: PullFeedbackSelection {
                 id: entry.id,
                 revision: entry.revision,
             },
             kind: match entry.kind {
+                _ if failed => "CI failure",
                 PullRequestCommentKind::Inline => "Inline comment",
                 PullRequestCommentKind::Review => "Review",
                 PullRequestCommentKind::Conversation => "Conversation comment",
@@ -184,7 +188,13 @@ impl CommentArrivals {
                 let latest = seen.entry(row.pull.key.clone()).or_default();
                 let arrived = row.pending > 0 && row.latest > *latest;
                 *latest = (*latest).max(row.latest);
-                arrived.then(|| PullRequest::from(&row.pull))
+                arrived.then(|| {
+                    let mut pull = PullRequest::from(&row.pull);
+                    if !row.failed_checks.is_empty() {
+                        pull.title = format!("CI failed · {}", row.failed_checks.join(", "));
+                    }
+                    pull
+                })
             })
             .collect()
     }
@@ -197,6 +207,7 @@ mod tests {
 
     fn summary(number: u64, pending: u64, latest: u64) -> PullRequestCommentSummary {
         PullRequestCommentSummary {
+            failed_checks: vec![],
             pull: LinkedPull {
                 key: PullKey {
                     repository: "org/repo".into(),

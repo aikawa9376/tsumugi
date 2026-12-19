@@ -366,7 +366,12 @@ pub(crate) fn offer(state: &mut ViewState) -> Vec<Effect> {
             .unwrap_or_default(),
         _ => &[],
     };
-    let offers = candidates(tree::listed(work), place, files);
+    let offers = candidates(
+        tree::listed(work),
+        tree::listed_projects(work),
+        place,
+        files,
+    );
     let root = place.map(|p| p.worktree.clone());
     let (was_offers, was_root) = match state.prompt.offered.take() {
         Some((offers, root)) => (Some(offers), Some(root)),

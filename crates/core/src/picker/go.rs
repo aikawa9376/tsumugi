@@ -79,6 +79,7 @@ pub struct GoPicker {
     /// worktree shown when the picker opened: its branches are offered, its
     /// project's resources come first and a worktree is made in its project.
     pub place: Option<Place>,
+    pub resource_focus: Option<Place>,
     /// The worktrees whose files it searches, those of the row under the
     /// tree's cursor when it opened, else of the worktree shown.
     pub files: Vec<super::sources::Searched>,

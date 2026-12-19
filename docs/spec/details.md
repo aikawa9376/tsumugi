@@ -822,3 +822,9 @@ back from a node fold it, or unfold it when it is folded, and from a task fold
 its tree. In a diff or a row
 opened, `j`, `k`, `gg` and `G` scroll, and in every tab `Ctrl+d` and
 `Ctrl+u` scroll by half a page.
+
+## Project resources
+
+Selecting a project, its sections, a resource or a bot in the tree shows
+the project and its pinned resources. You can add, edit, remove and capture
+resources there even when no session is running.

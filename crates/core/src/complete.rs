@@ -34,17 +34,32 @@ impl Offer {
 
 /// The sessions to talk to, those of the open workspace first, then the files
 /// of the open worktree.
-pub fn candidates(tree: &Tree, place: Option<&Place>, files: &[String]) -> Vec<Offer> {
+pub fn candidates(
+    tree: &Tree,
+    projects: &[tsumugi_model::project::Project],
+    place: Option<&Place>,
+    files: &[String],
+) -> Vec<Offer> {
     // Told by its root: two repositories of one name are two workspaces.
     let here = place.and_then(|p| tree.workspace_of(&p.worktree));
-    let far = tree
-        .workspaces
-        .iter()
-        .filter(|ws| here.is_none_or(|h| h.root != ws.root))
-        .flat_map(|ws| ws.sessions());
-    here.into_iter()
+    let mut ordered: Vec<_> = tree.workspaces.iter().collect();
+    if let Some(h) = here {
+        ordered.sort_by_key(|ws| {
+            if ws.root == h.root {
+                0
+            } else if projects
+                .iter()
+                .any(|p| p.includes_workspace(&h.root) && p.includes_workspace(&ws.root))
+            {
+                1
+            } else {
+                2
+            }
+        });
+    }
+    ordered
+        .into_iter()
         .flat_map(|ws| ws.sessions())
-        .chain(far)
         .map(|s| Offer::session(s.name.clone()))
         .chain(files.iter().cloned().map(Offer::file))
         .collect()
@@ -84,6 +99,33 @@ mod tests {
     }
 
     #[test]
+    fn repositories_tasks_and_bots_share_priority_once_even_across_projects() {
+        let projects = [
+            testing::project("p", "P")
+                .folder("/p")
+                .repo("/a")
+                .repo("/b")
+                .build(),
+            testing::project("q", "Q").repo("/a").repo("/b").build(),
+            testing::project("r", "R").repo("/other").build(),
+        ];
+        let roots = ["/a", "/b", "/p/tasks/t", "/p/bots/b", "/other", "/alone"];
+        let mut builder = testing::tree();
+        for (i, root) in roots.iter().enumerate() {
+            builder = builder.session(session(format!("s{i}")).cwd(*root));
+        }
+        let tree = builder.build();
+        for (i, root) in roots[..4].iter().enumerate() {
+            let offers = candidates(&tree, &projects, Some(&Place::at(&here(), *root)), &[]);
+            assert_eq!(offers.len(), 6);
+            assert_eq!(offers[0], Offer::session(format!("s{i}")));
+            for j in 0..4 {
+                assert!(offers[..4].contains(&Offer::session(format!("s{j}"))));
+            }
+        }
+    }
+
+    #[test]
     fn the_open_workspace_s_sessions_come_before_the_others_and_files_last() {
         let x = "/api/.claude/worktrees/x";
         let tree = testing::tree()
@@ -93,7 +135,7 @@ mod tests {
             .build();
         let place = Place::at(&here(), "/api");
         assert_eq!(
-            candidates(&tree, Some(&place), &["src/lib.rs".into()]),
+            candidates(&tree, &[], Some(&place), &["src/lib.rs".into()]),
             vec![
                 Offer::session("fix"),
                 Offer::session("scratch"),
@@ -109,7 +151,7 @@ mod tests {
             .session(session("here").cwd("/b/api"))
             .build();
         let place = Place::at(&here(), "/b/api");
-        let got: Vec<_> = candidates(&tree, Some(&place), &[])
+        let got: Vec<_> = candidates(&tree, &[], Some(&place), &[])
             .into_iter()
             .map(|c| c.word)
             .collect();

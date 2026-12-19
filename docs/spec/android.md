@@ -1502,3 +1502,9 @@ Tests
 - a_port_subscription_round_trips
 - only_loopback_servers_are_offered
 - a_forwarded_port_carries_bytes_to_the_work_machine_s_loopback_and_back
+
+### Failed CI checks
+
+Overview and Catch Up offer failed CI checks for review through the pull
+request inbox. A new failure can notify you there. Sending requires choosing
+the feedback to send.
