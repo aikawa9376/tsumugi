@@ -472,7 +472,9 @@ and 200 characters. While a worktree has no comment, its line is the latest
 note an agent working there wrote on its timeline. What a worktree says is kept
 on the work machine with the worktree, not with a session, so it stays when the
 session that set it ends, and every window shows the status. Merging a
-worktree into the main checkout marks it completed, whatever it said.
+worktree into the main checkout marks it completed, whatever it said. When the
+work host starts, what is kept for a worktree that has been deleted from disk
+is forgotten; a worktree whose place cannot be told to be missing keeps it.
 
 The tree's filter takes `status:<status>`, as `status:in-review`, to keep the
 worktrees in that status with all they hold; the words left narrow by name as
@@ -891,3 +893,7 @@ current work has run when known.
   and clears it only after a confirmed session start
 - tests of GitHub reads and writes use a fake `gh`, following
   `with_a_fake_gh` in `crates/vcs/src/github/create.rs`
+- what is kept for a deleted worktree is forgotten when the work host starts,
+  and what is kept for a worktree still on disk stays
+- what is kept is never forgotten for an empty or relative path, or for a path
+  whose parent folder is missing
