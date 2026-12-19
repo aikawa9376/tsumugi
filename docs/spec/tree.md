@@ -20,7 +20,8 @@ parents that started them, without unfolding directories
 A project's row summarizes the project's sessions, terminals and Neovims and
 how they stand, folded or open, across all its work even while the tree is
 filtered. Its menu holds what is done to the project: a new session or task,
-adding a repository, its sheet, folding. A project of one repository no
+adding a repository, its sheet, folding, and muting its notifications
+([muting](notices.md#outside-the-window)). A project of one repository no
 project names offers making a project of it.
 
 A repository of a named project is listed under its Repositories heading
@@ -116,8 +117,8 @@ reports nothing carries no such mark. A heading folds, and the row of one for
 what runs counts what it holds and shows how that work stands, folded too.
 Workspace and worktree rows summarize the work they hold without opening them.
 A row of what is unread, and the rows that hold it, are drawn bold
-([unread sessions](sessions.md#unread-sessions)); a workspace or worktree whose
-notifications are muted is marked
+([unread sessions](sessions.md#unread-sessions)); a workspace, worktree or project
+whose notifications are muted is marked
 ([muting](notices.md#outside-the-window)).
 Where a workspace has no worktree row, the headings are its checkout's.
 

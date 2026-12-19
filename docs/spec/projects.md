@@ -334,6 +334,7 @@ again until it is removed from the tree.
 - task overlaps count a path once per pair of tasks and Git repository
 - scanning many shared paths eventually checks each eligible text edit
 - task overlaps clear after a verified revert or task end and notify again after a recurrence
+- a file taken back to its committed content is read as unchanged, though Git refreshes the index while reading it
 - task overlap notices reach shared recipients once, even while readings fail or severity oscillates
 - readiness for either task reads the work host's shared warning across connections
 - a peer before task overlap warnings reads the existing readiness facts

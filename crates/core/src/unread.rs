@@ -28,9 +28,9 @@ pub(crate) fn session_of(
     }
 }
 
-/// The directory whose notifications an action silences: a workspace's root
-/// or a worktree's path of the selected row, or where the session of the
-/// row or the tab runs.
+/// The directory whose notifications an action silences: a workspace's root,
+/// a worktree's path or a project's folder of the selected row, or where the
+/// session of the row or the tab runs.
 pub(crate) fn place_of(
     state: &ViewState,
     cur: Option<&Item>,
@@ -40,6 +40,14 @@ pub(crate) fn place_of(
     match cur.map(Item::own) {
         Some(Item::Workspace(environment, path) | Item::Worktree(environment, path)) if on_list => {
             return Some((environment.clone(), path.clone()));
+        }
+        Some(Item::Project(environment, id)) if on_list => {
+            // A project with no folder yet has none to silence.
+            return crate::tree::listed_projects(state.hosts.work(environment))
+                .iter()
+                .find(|project| &project.id == id)
+                .filter(|project| !project.folder.as_os_str().is_empty())
+                .map(|project| (environment.clone(), project.folder.clone()));
         }
         _ => {}
     }

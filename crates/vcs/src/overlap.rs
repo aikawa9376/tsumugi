@@ -198,6 +198,7 @@ impl Inventory {
     }
 }
 
+#[derive(Clone, Copy)]
 pub enum Baseline<'a> {
     /// The task started this worktree at the given commit.
     Recorded(&'a str),
@@ -206,9 +207,28 @@ pub enum Baseline<'a> {
     Unknown,
 }
 
-/// Read both sides of the index without updating it. Rename detection is
+/// Read both sides of the index without asking Git to update it. Rename detection is
 /// disabled because both endpoints independently occupy a relative path.
 pub async fn inventory(
+    root: &Path,
+    repository: &Path,
+    baseline: Baseline<'_>,
+) -> Option<Inventory> {
+    // `git diff` refreshes the index it reads and writes it back when a file
+    // is stat-dirty yet clean in content, `GIT_OPTIONAL_LOCKS` or not. Such a
+    // reading moves the stamp it was taken against by its own hand, and the
+    // index it leaves is refreshed, so one more reading settles. Someone
+    // else changing the repository during both is left unread.
+    for _ in 0..2 {
+        let read = read_inventory(root, repository, baseline).await?;
+        if read.still_current() {
+            return Some(read);
+        }
+    }
+    None
+}
+
+async fn read_inventory(
     root: &Path,
     repository: &Path,
     baseline: Baseline<'_>,
@@ -334,7 +354,7 @@ pub async fn inventory(
             );
         }
     }
-    result.still_current().then_some(result)
+    Some(result)
 }
 
 async fn fallback_base(root: &Path, head: Option<&str>) -> Option<String> {
