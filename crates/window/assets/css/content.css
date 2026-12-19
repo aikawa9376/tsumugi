@@ -120,7 +120,10 @@
 .board-none { margin: 0; padding: 4px; color: var(--text-3); font-size: var(--ui-font-small); }
 .board-card { display: flex; flex-direction: column; gap: 5px; padding: 8px 10px; cursor: pointer; border: 1px solid transparent; border-radius: var(--radius-lg); background: var(--raised); }
 .board-card:hover { background: var(--select); }
-.board-card.needs { border-color: var(--wait); }
+.board-card.fail { border-color: var(--fail); }
+.board-card.fail .board-ask { color: var(--fail); border-color: var(--fail); }
+.board-card.run { border-color: var(--run); }
+.board-card.wait { border-color: var(--wait); }
 .board-card.done { border-color: var(--done); }
 .board-card.selected { box-shadow: 0 0 0 2px var(--focus-border); }
 .board-card-head { display: flex; align-items: center; gap: 6px; }

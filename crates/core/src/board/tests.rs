@@ -578,3 +578,100 @@ fn opening_the_board_shows_one_tab_for_it() {
         1
     );
 }
+
+fn task() -> tsumugi_model::LocalIssue {
+    tsumugi_model::LocalIssue {
+        hidden: false,
+        number: 42,
+        members: Vec::new(),
+        id: "t1".into(),
+        dir: "/tasks/t1".into(),
+        title: "Members".into(),
+        body: String::new(),
+        state: tsumugi_model::LocalIssueState::Running,
+        record: None,
+        session: None,
+        error: None,
+        schedule: None,
+        attempts: Vec::new(),
+        project: Some("p1".into()),
+        priority: Default::default(),
+        after: Vec::new(),
+        bot: None,
+        requester: None,
+    }
+}
+
+#[test]
+fn bot_homes_and_tasks_share_their_project_chip() {
+    let run = Scenario::new().event(
+        listing([
+            session("home").cwd("/bots/b1").state(State::Working),
+            session("leader").cwd("/tasks/t1").state(State::Working),
+        ])
+        .with(|w| {
+            w.tree.projects = vec![
+                tsumugi_model::testing::project("p1", "Tools")
+                    .bot("b1", "Ada", "/bots/b1")
+                    .build(),
+            ];
+            w.tree.local_issues = vec![task()];
+        }),
+    );
+    let s = run.state();
+    let cards = s.board.all(&s.hosts, None, &s.tree.completions);
+    assert_eq!(cards.len(), 2);
+    assert!(cards.iter().all(|c| c.project == "Tools"));
+    assert!(cards.iter().any(|c| c.worktree == "Ada"));
+    assert!(cards.iter().any(|c| c.worktree == "#42 Members"));
+}
+
+#[test]
+fn failures_and_replies_have_distinct_reasons_and_tones() {
+    let run = Scenario::new().event(crate::testing::replying(
+        listing([
+            session("failed").state(State::Failed),
+            session("reply").state(State::Done),
+        ]),
+        &["reply"],
+    ));
+    let s = run.state();
+    let cards = s.board.all(&s.hosts, None, &s.tree.completions);
+    assert!(
+        cards
+            .iter()
+            .any(|c| c.tone() == Tone::Error && c.ask.is_some())
+    );
+    assert!(
+        cards
+            .iter()
+            .any(|c| c.tone() == Tone::Attention
+                && c.ask.as_deref() == Some("Waiting for your reply"))
+    );
+}
+
+#[test]
+fn the_current_turn_error_takes_precedence_over_the_status() {
+    let session = session("broken")
+        .state(State::Failed)
+        .says("offline")
+        .build();
+    let standing = standing::of(&session, None);
+    let tsumugi_protocol::DetailsChange::Transcript { mut transcript, .. } = transcript(
+        "broken",
+        "id",
+        &[(Role::Assistant, "quota\n exceeded"), (Role::User, "retry")],
+    ) else {
+        unreachable!()
+    };
+    transcript.messages[0].turn_error = true;
+    assert_eq!(
+        reasons(&session, &standing, None, Some(&transcript)).as_deref(),
+        Some("offline")
+    );
+    transcript.messages.pop();
+    assert_eq!(
+        reasons(&session, &standing, None, Some(&transcript)).as_deref(),
+        Some("quota exceeded")
+    );
+}

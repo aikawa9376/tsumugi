@@ -10,7 +10,7 @@ use crate::actions::Action;
 use crate::completion::Completions;
 use crate::content::{Opening, Tab};
 use crate::effect::Effect;
-use crate::host::Hosts;
+use crate::host::{Hosts, Readings};
 use crate::standing::{self, Asks, Standing, Tone};
 use crate::state::ViewState;
 use crate::tree;
@@ -103,7 +103,8 @@ pub struct Card {
     pub standing: Standing,
     pub lane: Lane,
     pub unread: bool,
-    /// The workspace it runs in.
+    pub progress: String,
+    /// Project or unassigned repository.
     pub project: String,
     /// The worktree it runs in: its branch, or else its directory.
     pub worktree: String,
@@ -122,6 +123,14 @@ pub struct Card {
 }
 
 impl Card {
+    pub fn tone(&self) -> Tone {
+        match self.lane {
+            Lane::Done => Tone::Done,
+            Lane::NeedsYou if self.standing.tone != Tone::Error => Tone::Attention,
+            _ => self.standing.tone,
+        }
+    }
+
     /// How long ago it came to stand as it does.
     pub fn age(&self) -> String {
         age(self.quiet_ms)
@@ -142,6 +151,7 @@ impl Card {
             Some(self.agent.label()),
             Some(self.agent.key()),
             Some(self.project.as_str()),
+            Some(&self.progress),
             Some(self.worktree.as_str()),
             Some(self.standing.word),
             self.last_user.as_deref(),
@@ -215,7 +225,12 @@ impl BoardView {
             .unwrap_or(0)
     }
 
-    fn all(&self, hosts: &Hosts, completions: &Completions) -> Vec<Card> {
+    fn all(
+        &self,
+        hosts: &Hosts,
+        readings: Option<&Readings>,
+        completions: &Completions,
+    ) -> Vec<Card> {
         let mut cards = Vec::new();
         for (environment, host) in hosts.each() {
             let Some(work) = host.work.as_ref() else {
@@ -235,37 +250,56 @@ impl BoardView {
                         };
                         let unread = completions.unread(session);
                         let standing = standing::of(session, replies);
-                        let said = said(hosts, environment, session);
+                        let facts = &work.tree;
+                        let path = &worktree.worktree.path;
+                        let task = facts
+                            .local_issues
+                            .iter()
+                            .find(|t| t.session.as_ref() == Some(&session.id))
+                            .or_else(|| {
+                                facts
+                                    .local_issues
+                                    .iter()
+                                    .filter(|t| {
+                                        !t.dir.as_os_str().is_empty()
+                                            && session.cwd.starts_with(&t.dir)
+                                    })
+                                    .max_by_key(|t| t.dir.components().count())
+                            });
+                        let (project, location) =
+                            labels(facts, environment, workspace, worktree, session, task);
+                        let details = readings
+                            .and_then(|r| r.get(environment))
+                            .unwrap_or(&work.details);
+                        let progress = progress(facts, details, path, session);
+                        let tab = Tab::Session(environment.clone(), session.id.clone());
+                        let read = match readings {
+                            Some(r) => crate::content::conversation_read_joined(hosts, r, &tab),
+                            None => crate::content::conversation_read(hosts, &tab),
+                        };
+                        let said = said(read);
+                        let ask = reasons(session, &standing, task, read);
                         cards.push(Card {
                             environment: environment.clone(),
                             id: session.id.clone(),
                             name: session.name.clone(),
                             agent: session.agent,
-                            lane: lane_of(
-                                &standing,
-                                session.state == tsumugi_model::State::Done,
-                                unread,
-                                quiet_ms,
-                            ),
-                            ask: match &standing.asks {
-                                Some(Asks::Dialog(_)) => session.status_message.clone(),
-                                _ => None,
+                            lane: if task.is_some_and(|t| t.is_orphan()) {
+                                Lane::NeedsYou
+                            } else {
+                                lane_of(
+                                    &standing,
+                                    session.state == tsumugi_model::State::Done,
+                                    unread,
+                                    quiet_ms,
+                                )
                             },
+                            ask,
                             standing,
                             unread,
-                            project: workspace.name.clone(),
-                            worktree: worktree
-                                .worktree
-                                .branch
-                                .clone()
-                                .or_else(|| {
-                                    worktree
-                                        .worktree
-                                        .path
-                                        .file_name()
-                                        .map(|n| n.to_string_lossy().into_owned())
-                                })
-                                .unwrap_or_default(),
+                            project,
+                            worktree: location,
+                            progress,
                             last_user: said.0,
                             last_agent: said.1,
                             quiet_ms,
@@ -282,8 +316,13 @@ impl BoardView {
 
     /// The card of every session that has one, apart or grouped, narrowed
     /// by the filters, each in the lane it stands in.
-    fn cards(&self, hosts: &Hosts, completions: &Completions) -> Vec<Card> {
-        let all = self.all(hosts, completions);
+    fn cards(
+        &self,
+        hosts: &Hosts,
+        readings: Option<&Readings>,
+        completions: &Completions,
+    ) -> Vec<Card> {
+        let all = self.all(hosts, readings, completions);
         let families = if self.group {
             group(hosts, all)
         } else {
@@ -319,7 +358,16 @@ impl BoardView {
     /// The lanes the board shows, the idle one only on request and only
     /// those a state filter names, each with its cards.
     pub fn lanes(&self, hosts: &Hosts, completions: &Completions) -> Vec<LaneCards> {
-        let cards = self.cards(hosts, completions);
+        self.lanes_with(hosts, None, completions)
+    }
+
+    pub fn lanes_with(
+        &self,
+        hosts: &Hosts,
+        readings: Option<&Readings>,
+        completions: &Completions,
+    ) -> Vec<LaneCards> {
+        let cards = self.cards(hosts, readings, completions);
         Lane::ALL
             .into_iter()
             .filter(|lane| *lane != Lane::Idle || self.show_idle)
@@ -342,7 +390,7 @@ impl BoardView {
     /// each has, before any filter.
     pub fn projects(&self, hosts: &Hosts, completions: &Completions) -> Vec<Project> {
         let mut counts: BTreeMap<String, usize> = BTreeMap::new();
-        for card in self.all(hosts, completions) {
+        for card in self.all(hosts, None, completions) {
             *counts.entry(card.project).or_default() += 1;
         }
         counts
@@ -389,15 +437,138 @@ impl BoardView {
     }
 }
 
+fn labels(
+    facts: &tsumugi_protocol::TreeWork,
+    environment: &EnvironmentId,
+    workspace: &tsumugi_model::WorkspaceNode,
+    worktree: &tsumugi_model::WorktreeNode,
+    session: &Session,
+    task: Option<&tsumugi_model::LocalIssue>,
+) -> (String, String) {
+    let path = &worktree.worktree.path;
+    let bot = tsumugi_model::bot::running_as(&facts.projects, &facts.local_issues, session)
+        .or_else(|| {
+            facts
+                .projects
+                .iter()
+                .flat_map(|p| &p.bots)
+                .find(|b| !b.home.as_os_str().is_empty() && path.starts_with(&b.home))
+        });
+    let owner = task
+        .and_then(|t| t.project.as_ref())
+        .or_else(|| bot.map(|b| &b.project));
+    let project = facts
+        .projects
+        .iter()
+        .find(|p| match owner {
+            Some(id) => &p.id == id,
+            None => p
+                .repositories
+                .iter()
+                .any(|r| r.path == workspace.root && r.is_in(environment, environment)),
+        })
+        .map(|p| p.name.clone())
+        .unwrap_or_else(|| {
+            if owner.is_some() || task.is_some() {
+                "Project".into()
+            } else {
+                workspace.name.clone()
+            }
+        });
+    let mut labels = Vec::new();
+    if let Some(b) = bot {
+        labels.push(b.name.clone());
+    }
+    if let Some(t) = task {
+        labels.push(format!("#{} {}", t.number, t.title));
+    }
+    if labels.is_empty() {
+        labels.push(
+            worktree
+                .worktree
+                .branch
+                .clone()
+                .or_else(|| path.file_name().map(|n| n.to_string_lossy().into_owned()))
+                .unwrap_or_default(),
+        );
+    }
+    (project, labels.join(" · "))
+}
+
+fn progress(
+    facts: &tsumugi_protocol::TreeWork,
+    details: &tsumugi_protocol::DetailsWork,
+    path: &std::path::Path,
+    session: &Session,
+) -> String {
+    let mut progress = Vec::new();
+    if let Some(entries) = details
+        .sessions
+        .get(&session.id)
+        .and_then(|r| r.timeline.as_ref())
+    {
+        let timeline = tsumugi_model::timeline::Timeline::replay(entries);
+        if let Some(top) = timeline.current() {
+            progress.push(short(&timeline.working(&top.id).unwrap_or(top).title));
+        }
+    }
+    use tsumugi_model::repository::{Listing, Rev, Spot};
+    if let Some(Ok(Listing::Files(files))) = details
+        .repository(path, &Spot::Files(Rev::WorkingCopy))
+        .map(|r| &r.listing)
+    {
+        progress.push(format!("{} changed", files.len()));
+    }
+    if let Some(diff) = facts.standings.get(path) {
+        progress.push(format!("+{} −{}", diff.added, diff.removed));
+    }
+    progress.join(" · ")
+}
+
+fn reasons(
+    session: &Session,
+    standing: &Standing,
+    task: Option<&tsumugi_model::LocalIssue>,
+    read: Option<&tsumugi_protocol::TranscriptRead>,
+) -> Option<String> {
+    let mut reasons = Vec::new();
+    let status = session
+        .status_message
+        .as_deref()
+        .filter(|m| !m.trim().is_empty());
+    match standing.asks {
+        Some(Asks::Dialog(_)) => reasons.push(short(status.unwrap_or(&standing.tip))),
+        Some(Asks::Reply) => reasons.push(standing.tip.clone()),
+        None if standing.word == "failed" => {
+            let error = read
+                .and_then(|r| {
+                    r.messages
+                        .iter()
+                        .rev()
+                        .take_while(|m| m.role != Role::User)
+                        .find(|m| m.turn_error)
+                })
+                .map(|m| m.text.as_str());
+            reasons.push(short(
+                error
+                    .or(status)
+                    .or_else(|| task.and_then(|t| t.error.as_deref()))
+                    .unwrap_or(&standing.tip),
+            ));
+        }
+        None => {}
+    }
+    let orphan = task.filter(|t| t.is_orphan());
+    if let Some(t) = orphan {
+        reasons.push(t.standing().into());
+    }
+    (!reasons.is_empty()).then(|| reasons.join(" · "))
+}
+
 /// The last words of the user and of the agent in what its conversation
 /// read, where the host reads it.
-fn said(
-    hosts: &Hosts,
-    environment: &EnvironmentId,
-    session: &Session,
-) -> (Option<String>, Option<String>) {
-    let tab = Tab::Session(environment.clone(), session.id.clone());
-    let Some(read) = crate::content::conversation_read(hosts, &tab) else {
+fn said(read: Option<&tsumugi_protocol::TranscriptRead>) -> (Option<String>, Option<String>) {
+    let Some(read) = read else {
         return (None, None);
     };
     let last = |role: Role| {
@@ -405,7 +576,11 @@ fn said(
             .iter()
             .rev()
             .find(|m| {
-                m.role == role && !m.thinking && m.tool.is_none() && !m.text.trim().is_empty()
+                m.role == role
+                    && !m.turn_error
+                    && !m.thinking
+                    && m.tool.is_none()
+                    && !m.text.trim().is_empty()
             })
             .map(|m| short(&m.text))
     };

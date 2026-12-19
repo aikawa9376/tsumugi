@@ -31,7 +31,7 @@ pub(crate) fn BoardWindow(window: WindowId) -> Element {
         let hosts = app.hosts.read();
         let tree = app.tree.read();
         (
-            board.lanes(&hosts, &tree.completions),
+            board.lanes_with(&hosts, Some(&app.readings.read()), &tree.completions),
             board.projects(&hosts, &tree.completions),
         )
     };
@@ -152,12 +152,8 @@ pub(crate) fn BoardWindow(window: WindowId) -> Element {
 fn BoardCard(card: Card, selected: bool, open: bool) -> Element {
     let app = use_context::<AppCtx>();
     let class = format!(
-        "board-card{}{}{}",
-        match card.lane {
-            Lane::NeedsYou => " needs",
-            Lane::Done => " done",
-            _ => "",
-        },
+        "board-card {}{}{}",
+        card.tone().class(),
         if selected { " selected" } else { "" },
         if card.unread { " unread" } else { "" },
     );
@@ -202,6 +198,7 @@ fn BoardCard(card: Card, selected: bool, open: bool) -> Element {
                     " {said}"
                 }
             }
+            if !card.progress.is_empty() { div { class:"board-card-where", "{card.progress}" } }
             if let Some(ask) = &card.ask {
                 div { class: "board-ask", "{ask}" }
             }

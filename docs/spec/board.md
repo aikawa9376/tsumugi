@@ -9,7 +9,17 @@ that sleeps or whose program exited ([how a session is marked](sessions.md#how-a
 told on it. A card names its session and agent, quotes the last words of you and
 of the agent from the conversation, says what a waiting session waits on, and
 tells its worktree, project and how long ago it came to stand as it does.
-Needs You cards are tinted amber and Done cards green.
+Project filters and cards use the project name, falling back to the repository
+for unassigned work. Cards identify bots and tasks by name and issue number,
+and show the current timeline step and change summary when known. Failures
+appear in red with their reason, distinct from amber requests for a dialog,
+reply or worktree follow-up.
+
+<!-- Tests
+bot_homes_and_tasks_share_their_project_chip
+failures_and_replies_have_distinct_reasons_and_tones
+the_current_turn_error_takes_precedence_over_the_status
+-->
 
 `board.open` opens it, or goes to it where it is open. The keys move over it as
 Neovim does: `h` and `l` between lanes, `j` and `k` between cards, `Enter`
