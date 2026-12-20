@@ -66,11 +66,15 @@ impl Restore {
     /// The environments the kept content has a tab of, `window`'s for a tab
     /// kept without one.
     fn environments(&self, window: &EnvironmentId) -> BTreeSet<EnvironmentId> {
-        Content::from_kept(self.kept.clone(), Some)
-            .shown()
-            .into_iter()
-            .filter_map(|name| from_kept(name, window))
-            .map(|tab| tab.environment().clone())
+        std::iter::once(&self.kept)
+            .chain(&self.kept.away)
+            .flat_map(|k| {
+                Content::from_kept(k.clone(), |name| from_kept(&name, window))
+                    .shown()
+                    .into_iter()
+                    .map(|tab| tab.environment().clone())
+                    .collect::<Vec<_>>()
+            })
             .collect()
     }
 }
@@ -275,6 +279,23 @@ fn listed_in(state: &mut ViewState, environment: &EnvironmentId) -> Vec<Effect> 
     if looked == Some(&key) {
         return Vec::new();
     }
+    if anew {
+        let keeper = &state.hosts.environment;
+        let own = state.hosts.work(keeper);
+        for (env, _) in state
+            .hosts
+            .each()
+            .filter(|(env, _)| environment == keeper || *env == environment)
+        {
+            view.layouts.index(
+                env,
+                keeper,
+                crate::tree::listed(state.hosts.work(env)),
+                crate::tree::listed_projects(own),
+                crate::tree::listed_issues(own),
+            );
+        }
+    }
     view.looked.insert(environment.clone(), key);
     let (sessions, kept_shells, next) = (&now.sessions, &now.terminals, &now.tree);
     let was = view
@@ -445,7 +466,7 @@ fn restore_listed(state: &mut ViewState, environment: &EnvironmentId) {
     let hosts = &state.hosts;
     let listed = &restore.listed;
     let was = view.active().cloned();
-    view.windows = Content::from_kept(restore.kept.clone(), |name| {
+    view.restore_groups(restore.kept.clone(), |name| {
         let tab = from_kept(&name, own).filter(|tab| listed.contains(tab.environment()))?;
         let listing = hosts
             .work(tab.environment())

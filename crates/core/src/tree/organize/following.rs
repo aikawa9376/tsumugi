@@ -102,16 +102,21 @@ fn the_cursor_on_a_bot_s_row_shows_its_home_chat_where_one_runs() {
         .send(Msg::TreeKey(Key::Down));
     assert_eq!(run.state().tree.selected, Some(bot_row()));
     assert_eq!(run.state().content.active(), Some(&session_tab("chat")));
+    assert_eq!(tabs(&run), 0);
+    let run = run.send(Msg::Focus(Area::Console));
+    assert_eq!(tabs(&run), 1);
 }
 
 #[test]
-fn the_cursor_on_a_bot_s_row_shows_its_start_screen_where_no_home_chat_runs() {
+fn the_cursor_on_a_bot_s_row_leaves_the_current_tab_alone_where_no_home_chat_runs() {
     let run = bots_open(a_bot(false))
+        .send(show(session_tab("other")))
         .send(Msg::Focus(Area::Sidebar))
         .send(Msg::TreeSelect(Some(bots_heading())))
         .send(Msg::TreeKey(Key::Down));
     assert_eq!(run.state().tree.selected, Some(bot_row()));
-    assert_eq!(run.state().content.active(), Some(&start_screen()));
+    assert!(!run.state().content.windows.shows_anywhere(&start_screen()));
+    assert_eq!(run.state().content.active(), Some(&session_tab("other")));
     assert_eq!(
         run.state().content.focus,
         Area::Sidebar,
@@ -125,6 +130,7 @@ fn the_start_screen_gives_way_to_the_home_chat_in_place_once_it_runs() {
         .send(Msg::Focus(Area::Sidebar))
         .send(Msg::TreeSelect(Some(bots_heading())))
         .send(Msg::TreeKey(Key::Down))
+        .send(show(start_screen()))
         .event(super::acting::bot_listing(&["chat"]));
     assert_eq!(run.state().content.active(), Some(&session_tab("chat")));
     assert_eq!(tabs(&run), 1);

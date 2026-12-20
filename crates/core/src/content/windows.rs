@@ -38,6 +38,9 @@ fn go(state: &mut ViewState, to: Spot) {
         view.windows.focus(w);
     }
     let entering = to.area == Area::Sidebar && view.focus != Area::Sidebar;
+    if matches!(to.area, Area::Console | Area::Prompt) {
+        view.windows.promote_preview();
+    }
     view.focus = settled(to.area, shows_prompt(view.active()));
     if entering {
         crate::sidebar::follow_shown(state);
@@ -63,7 +66,13 @@ pub(crate) fn act(state: &mut ViewState, action: Action) -> Vec<Effect> {
     let here = spot_of(area, &state.content.windows);
     let prompts_of = |t: Option<&Tab>| shows_prompt(t);
     let view = &mut state.content;
-    let thing = view.active().cloned();
+    if matches!(
+        action,
+        Action::TabMerge(_) | Action::TabMergeLast | Action::WindowToTab | Action::WindowOnly
+    ) {
+        view.windows.promote_preview();
+    }
+
     let edit = |view: &mut super::ContentView, f: &dyn Fn(&mut Content<Tab>)| {
         f(&mut view.windows);
         Vec::new()
@@ -111,24 +120,18 @@ pub(crate) fn act(state: &mut ViewState, action: Action) -> Vec<Effect> {
             }
             Vec::new()
         }
-        Action::WindowSplit | Action::WindowVsplit => {
+        Action::WindowSplit | Action::WindowVsplit | Action::WindowNew => {
             let axis = if action == Action::WindowVsplit {
                 Axis::Row
             } else {
                 Axis::Column
             };
-            if let Some(t) = thing {
-                view.windows.split(axis, t);
-            }
-            Vec::new()
-        }
-        Action::WindowNew => {
             let (environment, dir) = view.place.as_ref().map_or_else(
                 || (state.hosts.environment.clone(), view.scratch.clone()),
                 |p| (p.environment.clone(), p.worktree.clone()),
             );
             let draft = draft_at(view, environment, dir);
-            view.windows.split(Axis::Column, draft);
+            view.windows.split(axis, draft);
             view.focus = Area::Prompt;
             vec![Effect::StartWriting]
         }
@@ -430,7 +433,9 @@ pub(crate) fn show_session(
     ) {
         state.tree.selected = Some(row);
     }
-    state.content.go_to_place(p);
+    if !state.content.find_live(&tab) {
+        state.content.go_to_place(p);
+    }
     state.content.windows.open(tab);
     Vec::new()
 }
@@ -482,6 +487,16 @@ pub(crate) fn open_file(
     path: PathBuf,
     how: Opening,
 ) -> Vec<Effect> {
+    open_project_file(state, environment, path, how, None)
+}
+
+fn open_project_file(
+    state: &mut ViewState,
+    environment: EnvironmentId,
+    path: PathBuf,
+    how: Opening,
+    project: Option<&str>,
+) -> Vec<Effect> {
     let work = state.hosts.work(&environment);
     let listed = tree::listed(work);
     let worktree = tsumugi_model::innermost(listed.worktrees().map(|w| &w.worktree.path), &path)
@@ -508,7 +523,16 @@ pub(crate) fn open_file(
     let content = &mut state.content;
     match opens {
         nav::Opens::Shows(thing, place) => {
-            content.go_to_place(place.unwrap_or_else(|| Place::at(&environment, worktree)));
+            let place = place.unwrap_or_else(|| Place::at(&environment, worktree));
+            if let Some(id) = project {
+                content.layouts.go_to(
+                    &mut content.windows,
+                    &super::worktrees::TabGroup::Project(environment.to_string(), id.into()),
+                );
+                content.place = Some(place);
+            } else {
+                content.go_to_place(place);
+            }
             content.windows.open_in(thing, how);
             content.focus = Area::Console;
             Vec::new()
@@ -537,31 +561,27 @@ pub(crate) fn preview_row(state: &mut ViewState, item: &Item) -> Vec<Effect> {
         .iter()
         .find(|tab| state.content.windows.shows_anywhere(tab))
         .or_else(|| {
-            tabs.iter().find(|tab| {
-                matches!(
-                    tab,
-                    Tab::Session(..) | Tab::Terminal(..) | Tab::BotHome { .. }
-                )
-            })
+            tabs.iter()
+                .find(|tab| matches!(tab, Tab::Session(..) | Tab::Terminal(..)))
         });
     let Some(tab) = tab.cloned() else {
         return Vec::new();
     };
     let place = tree::place_of_tab(tree::listed(work), tree::terminals(work), &tab);
-    let effects = super::show(
-        &mut state.content,
-        tab.clone(),
-        place,
-        Some(Opening::Existing),
-        state.hosts.is_local(item.environment()),
-    );
+    if !state.content.find_live(&tab)
+        && let Some(place) = place
+    {
+        state.content.go_to_place(place);
+    }
+    state.content.windows.open_preview(tab.clone());
     tree::keep_cursor(&mut state.tree, tab);
-    effects
+    Vec::new()
 }
 
 /// Open the resource of `id` a project of `environment` keeps: a path as its
 /// file opens, any address as the system opens it.
 fn open_resource(
+    project: &str,
     state: &mut ViewState,
     environment: &EnvironmentId,
     id: &str,
@@ -575,11 +595,12 @@ fn open_resource(
         return Vec::new();
     };
     match resource.reach() {
-        tsumugi_model::Reach::Path => open_file(
+        tsumugi_model::Reach::Path => open_project_file(
             state,
             environment.clone(),
             PathBuf::from(resource.target),
             how,
+            Some(project),
         ),
         tsumugi_model::Reach::Address => vec![Effect::Open {
             environment: environment.clone(),
@@ -647,9 +668,15 @@ pub(crate) fn open_row(
     how: Option<Opening>,
     take_keys: bool,
 ) -> Vec<Effect> {
-    if let Item::Resource(environment, _, id) = &item {
+    if let Item::Resource(environment, project, id) = &item {
         state.tree.selected = Some(item.clone());
-        return open_resource(state, environment, id, how.unwrap_or(Opening::Existing));
+        return open_resource(
+            project,
+            state,
+            environment,
+            id,
+            how.unwrap_or(Opening::Existing),
+        );
     }
     if let Item::Bot(environment, project, id) = &item {
         state.tree.selected = Some(item.clone());
@@ -696,7 +723,9 @@ pub(crate) fn open_row(
         nav::Opens::Fold if in_place => view.folds.toggle(&item),
         nav::Opens::Fold => {}
         nav::Opens::Shows(thing, p) => {
-            if let Some(p) = p {
+            if !(in_place && content.find_live(&thing))
+                && let Some(p) = p
+            {
                 content.go_to_place(p);
             }
             show(content, thing);
@@ -754,7 +783,9 @@ pub(crate) fn click_row(state: &mut ViewState, item: Item) -> Vec<Effect> {
 
 /// The window `id` clicked, which takes the focus.
 pub(crate) fn focus_window(state: &mut ViewState, id: super::WindowId) -> Vec<Effect> {
-    if state.content.windows.focused_window() != Some(id) {
+    if state.content.windows.focused_window() == Some(id) {
+        state.content.windows.promote_preview();
+    } else {
         state.content.windows.focus(id);
     }
     Vec::new()

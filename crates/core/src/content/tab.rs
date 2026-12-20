@@ -98,6 +98,13 @@ pub enum Tab {
 }
 
 impl super::Grouped for Tab {
+    fn is_unique(&self) -> bool {
+        matches!(
+            self,
+            Self::Session(..) | Self::Terminal(..) | Self::BotHome { .. } | Self::Draft { .. }
+        )
+    }
+
     fn conversation(&self) -> bool {
         self.is_conversation()
     }
@@ -577,6 +584,7 @@ pub fn read_kept(text: &str) -> Kept<String> {
                 focus: 0,
             }],
             current: 0,
+            ..Default::default()
         },
         None => Kept::default(),
     }
@@ -745,6 +753,7 @@ mod tests {
                 focus: 0,
             }],
             current: 0,
+            ..Default::default()
         };
         assert_eq!(read_kept("session:a\n"), one);
         assert_eq!(read_kept(""), Kept::default());

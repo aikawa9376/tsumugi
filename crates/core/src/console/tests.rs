@@ -249,8 +249,12 @@ fn two_escapes_leave_viewers_and_file_editors_with_their_tabs_still_open() {
 }
 
 #[test]
-fn escape_pairs_do_not_survive_moving_between_splits_of_the_same_session() {
-    let run = window().send(Msg::Window(Action::WindowSplit));
+fn escape_pairs_do_not_survive_moving_between_split_windows() {
+    let run = window().send(Msg::Show {
+        thing: tab("b"),
+        place: None,
+        how: Some(crate::content::Opening::Split(crate::content::Axis::Column)),
+    });
     let first = run.state().content.windows.focused_window().unwrap();
     let other = run
         .state()
