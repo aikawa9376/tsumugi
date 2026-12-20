@@ -187,7 +187,13 @@ pub(crate) async fn wake(
         if let ScheduleTarget::Tidy { bot } = &schedule.target
             && run.outcome == RunOutcome::Delivered
         {
-            let started = crate::bots::tidy::try_start(watched, bot.clone(), None).await;
+            let started = crate::bots::tidy::try_start(
+                watched,
+                bot.clone(),
+                None,
+                Some((schedule.id.clone(), run.clone())),
+            )
+            .await;
             let id = schedule.id.clone();
             let run = run.clone();
             let failure = match started {

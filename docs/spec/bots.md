@@ -95,6 +95,9 @@ and those of the tasks it led, since the last tidy) and rewrites `MEMORY.md`
 short, merging what repeats, dropping what no longer holds, and moving detail
 into `memory/` files and notes of work that has ended into `memory/journal/`.
 The tidy session is shown like any session, and the user can stop it.
+An interrupted tidy closes with its terminal and is never restored. Its
+interruption is recorded separately so the next tidy covers the same
+conversations. A scheduled tidy retries within its original catch-up window.
 
 A tidy writes the memory and nothing else the user wrote: a `SOUL.md` it
 changed is put back when it ends. The memory it replaced and what changed
