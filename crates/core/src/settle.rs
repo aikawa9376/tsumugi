@@ -267,6 +267,15 @@ fn overlay_naming(state: &mut ViewState, _: &mut Vec<Effect>) {
 /// on a row no window shows, by that row: the worktree it is of, or nothing.
 fn details_shown(state: &mut ViewState, _: &mut Vec<Effect>) {
     let (showing, nothing_of) = details_showing(state);
+    let bot = if state.content.focus == content::Area::Sidebar
+        && showing.tab.is_none()
+        && let Some(row) = crate::sidebar::selected(state)
+        && let tree::nav::Item::Bot(_, project, id) = row.own()
+    {
+        Some((project.clone(), id.clone()))
+    } else {
+        None
+    };
     let project = showing.place.as_ref().and_then(|place| {
         tree::listed_projects(state.hosts.work(&place.environment))
             .iter()
@@ -290,7 +299,10 @@ fn details_shown(state: &mut ViewState, _: &mut Vec<Effect>) {
             .find(|p| p.id == id && p.includes_workspace(root) && !p.folder.as_os_str().is_empty())
             .map(|p| p.folder.clone())
     });
-    details::retarget(&mut state.details, |shown| shown.project = id);
+    details::retarget(&mut state.details, |shown| {
+        shown.project = id;
+        shown.bot = bot;
+    });
     details::follow(&mut state.details, &showing);
     if let Some(environment) = nothing_of
         && state.details.shown.environment != environment
@@ -313,6 +325,18 @@ fn details_showing(state: &ViewState) -> (content::Showing, Option<EnvironmentId
     };
     let own = row.own();
     let work = state.hosts.work(own.environment());
+    if let Item::Bot(environment, project, id) = own
+        && let Some(bot) = tree::listed_bot(work, project, id)
+    {
+        let chat = work.and_then(|w| nav::sole_home_chat(w.tree.tree(), bot));
+        return (
+            content::Showing {
+                tab: chat.map(|id| Tab::Session(environment.clone(), id)),
+                place: Some(tree::Place::at(environment, bot.home.clone())),
+            },
+            None,
+        );
+    }
     // What the cursor shows in a window, the window already tells.
     let tabs = nav::stands_for(own, tree::terminals(work));
     let leaves = |tab: &Tab| shown.tab.as_ref() == Some(tab);
@@ -325,13 +349,12 @@ fn details_showing(state: &ViewState) -> (content::Showing, Option<EnvironmentId
         return (shown, None);
     }
     let worktree = match own {
-        Item::Project(_, id)
-        | Item::ProjectPart(_, id, _)
-        | Item::Resource(_, id, _)
-        | Item::Bot(_, id, _) => tree::listed_projects(work)
-            .iter()
-            .find(|p| p.id == *id && !p.folder.as_os_str().is_empty())
-            .map(|p| &p.folder),
+        Item::Project(_, id) | Item::ProjectPart(_, id, _) | Item::Resource(_, id, _) => {
+            tree::listed_projects(work)
+                .iter()
+                .find(|p| p.id == *id && !p.folder.as_os_str().is_empty())
+                .map(|p| &p.folder)
+        }
         Item::Workspace(_, path) => tree::listed_projects(work)
             .iter()
             .filter(|p| p.includes_workspace(path) && !p.folder.as_os_str().is_empty())
@@ -641,6 +664,24 @@ pub(crate) fn sight(state: &ViewState, environment: &EnvironmentId) -> Sight {
             let mut tree = tree::sight(&state.tree, environment);
             if described
                 && state.details.shown.open
+                && details::shows(&state.details, details::Component::BotFiles)
+                && let Some(w) = state.hosts.work(environment)
+                && let Some(bot) = state.details.shown.bot(w)
+            {
+                let skills = bot.skills();
+                tree.listed.insert(skills.clone());
+                tree.listed.extend(
+                    w.tree
+                        .entries
+                        .get(&skills)
+                        .into_iter()
+                        .flatten()
+                        .filter(|f| f.dir)
+                        .map(|f| f.path.clone()),
+                );
+            }
+            if described
+                && state.details.shown.open
                 && details::shows(&state.details, details::Component::ProjectRepositories)
                 && let Some(project) = state
                     .hosts
@@ -759,6 +800,140 @@ mod tests {
     use crate::testing::{here, listed, snapshot};
     use crate::tree::Place;
 
+    #[test]
+    fn bot_details_follow_the_home_chat() {
+        use crate::{details::Subject, tree::nav::Item};
+        for running in [false, true] {
+            let bot = "/projects/p/bots/reviewer";
+            let mut listing = listed().found(bot, None);
+            if running {
+                listing = listing.session(session("chat").cwd(bot));
+            }
+            let run = Scenario::new()
+                .event(
+                    snapshot()
+                        .with(|w| {
+                            w.tree.projects = vec![
+                                tsumugi_model::testing::project("p", "Shop")
+                                    .bot("b", "Reviewer", bot)
+                                    .build(),
+                            ]
+                        })
+                        .listed(listing.build()),
+                )
+                .send(Msg::TreeSelect(Some(Item::Bot(
+                    here(),
+                    "p".into(),
+                    "b".into(),
+                ))));
+            let shown = &run.state().details.shown;
+            assert_eq!(
+                shown.subject(),
+                if running {
+                    Subject::Session
+                } else {
+                    Subject::Bot
+                }
+            );
+            assert_eq!(shown.worktree.as_deref(), Some(std::path::Path::new(bot)));
+            assert_eq!(shown.session.as_deref(), running.then_some("chat"));
+        }
+    }
+    #[test]
+    fn sidebar_details_keep_the_subject_of_each_row() {
+        use crate::{
+            details::Subject,
+            tree::nav::{Heading, Item, ProjectPart},
+        };
+        fn task() -> tsumugi_model::LocalIssue {
+            tsumugi_model::LocalIssue {
+                hidden: false,
+                number: 42,
+                members: Vec::new(),
+                id: "t1".into(),
+                dir: "/tasks/t1".into(),
+                title: "Members".into(),
+                body: String::new(),
+                state: tsumugi_model::LocalIssueState::Running,
+                record: None,
+                session: None,
+                error: None,
+                schedule: None,
+                attempts: Vec::new(),
+                project: Some("p1".into()),
+                priority: Default::default(),
+                after: Vec::new(),
+                bot: None,
+                requester: None,
+            }
+        }
+        let project = tsumugi_model::testing::project("p", "Shop")
+            .folder("/projects/p")
+            .build();
+        for (item, expected) in [
+            (
+                Item::ProjectPart(here(), "p".into(), ProjectPart::Tasks),
+                Subject::Project,
+            ),
+            (
+                Item::Resource(here(), "p".into(), "r".into()),
+                Subject::Project,
+            ),
+            (Item::Task(here(), "t1".into()), Subject::Session),
+            (Item::Workspace(here(), "/other".into()), Subject::Session),
+            (
+                Item::Heading(here(), "/other".into(), Heading::Files),
+                Subject::Session,
+            ),
+            (
+                Item::Across(here(), "/other".into(), Heading::Files),
+                Subject::Session,
+            ),
+            (
+                Item::File {
+                    environment: here(),
+                    worktree: "/other".into(),
+                    path: "/other/a".into(),
+                    dir: false,
+                },
+                Subject::Session,
+            ),
+            (
+                Item::LocalIssue(here(), "/other".into(), "t1".into()),
+                Subject::Session,
+            ),
+            (
+                Item::GitHubItem(
+                    here(),
+                    "/other".into(),
+                    tsumugi_model::github::Listing::Issues,
+                    1,
+                ),
+                Subject::Github,
+            ),
+            (Item::Session(here(), "a".into()), Subject::Session),
+            (Item::Waiting(here(), "a".into()), Subject::Session),
+            (Item::Terminal(here(), 7), Subject::Session),
+        ] {
+            let run = Scenario::new()
+                .event(
+                    snapshot()
+                        .with(|w| {
+                            w.tree.projects = vec![project.clone()];
+                            w.tree.local_issues = vec![task()];
+                        })
+                        .listed(
+                            listed()
+                                .session(session("a").cwd("/other"))
+                                .terminal(tsumugi_model::testing::shell(7, "/other")),
+                        ),
+                )
+                .send(Msg::ShowSession(here(), "a".into()))
+                .send(Msg::Focus(crate::content::Area::Sidebar))
+                .send(Msg::TreeSelect(Some(item.clone())));
+            assert_eq!(run.state().details.shown.subject(), expected, "{item:?}");
+        }
+    }
     #[test]
     fn project_details_follow_member_workspaces_but_leave_worktrees_alone() {
         use crate::{details::Subject, tree::nav::Item};

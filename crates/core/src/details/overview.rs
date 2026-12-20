@@ -171,10 +171,7 @@ pub(super) fn project_rows(
         }
         Group::ProjectBots => {
             for b in &p.bots {
-                let chat = w
-                    .sessions()
-                    .iter()
-                    .find(|s| b.is_home(s.started_dir()));
+                let chat = w.sessions().iter().find(|s| b.is_home(s.started_dir()));
                 let schedules = w
                     .schedules
                     .iter()
@@ -230,4 +227,174 @@ pub(super) fn summary(group: Group, rows: &[Entry]) -> String {
             .map(|(state, n)| format!("{n} {state}")),
     );
     parts.join(" · ")
+}
+
+pub(super) fn bot_rows(
+    bot: &tsumugi_model::bot::Bot,
+    w: &TreeWork,
+    group: Group,
+    e: &EnvironmentId,
+) -> Vec<Entry> {
+    let mut rows = vec![];
+    let mut add = |label: String, tag: String, icon: Icon, path: Option<std::path::PathBuf>| {
+        let key = path
+            .as_ref()
+            .map_or_else(|| label.clone(), |p| p.display().to_string());
+        rows.push(Entry::Overview(Box::new(OverviewRow {
+            group,
+            label,
+            key,
+            tag,
+            icon,
+            tone: "",
+            target: path.map(|p| Tab::Viewer(e.clone(), p)),
+            task: None,
+            counts: vec![],
+        })));
+    };
+    match group {
+        Group::BotSetup => {
+            for (name, value) in [
+                (
+                    "Profile",
+                    bot.profile.as_deref().unwrap_or("default profile"),
+                ),
+                ("Model", bot.model.as_deref().unwrap_or("default")),
+                ("Reasoning", bot.effort.as_deref().unwrap_or("default")),
+                ("Home", &bot.home.display().to_string()),
+            ] {
+                add(name.into(), value.into(), Icon::Settings, None);
+            }
+        }
+        Group::BotFiles => {
+            for path in [bot.soul(), bot.memory()] {
+                add(
+                    path.file_name().unwrap().to_string_lossy().into_owned(),
+                    String::new(),
+                    Icon::FileText,
+                    Some(path),
+                );
+            }
+            for dir in w
+                .entries
+                .get(&bot.skills())
+                .into_iter()
+                .flatten()
+                .filter(|f| f.dir)
+            {
+                let path = dir.path.join("SKILL.md");
+                if w.entries
+                    .get(&dir.path)
+                    .is_some_and(|files| files.iter().any(|f| !f.dir && f.path == path))
+                {
+                    add(
+                        dir.path
+                            .file_name()
+                            .unwrap_or_default()
+                            .to_string_lossy()
+                            .into_owned(),
+                        "SKILL.md".into(),
+                        Icon::Book,
+                        Some(path),
+                    );
+                }
+            }
+        }
+        Group::BotConnectors => {
+            for name in &bot.connectors {
+                add(name.clone(), "enabled".into(), Icon::World, None);
+            }
+        }
+        Group::BotSchedules => {
+            let mut tasks:Vec<_>=w.schedules.iter().filter(|s|s.target.bot_mode(&bot.id).is_some()||matches!(&s.target,tsumugi_model::ScheduleTarget::Tidy{bot:id} if id==&bot.id)).collect();
+            tasks.sort_by_key(|s| s.next_ms.unwrap_or(u64::MAX));
+            for schedule in tasks {
+                let tag = if !schedule.enabled {
+                    "disabled".into()
+                } else if let Some(next) = schedule.next_ms {
+                    format!(
+                        "next {}",
+                        tsumugi_model::time::until(
+                            next.saturating_sub(tsumugi_model::time::now_ms())
+                        )
+                    )
+                } else {
+                    "enabled".into()
+                };
+                add(schedule.name.clone(), tag, Icon::BellUp, None);
+            }
+        }
+        _ => {}
+    }
+    rows
+}
+pub(super) fn bot_summary(group: Group, rows: &[Entry]) -> String {
+    let rows: Vec<_> = rows
+        .iter()
+        .filter_map(|e| {
+            if let Entry::Overview(row) = e {
+                Some(row)
+            } else {
+                None
+            }
+        })
+        .collect();
+    let n = rows.len();
+    match group {
+        Group::BotSetup => rows
+            .iter()
+            .take(3)
+            .map(|r| r.tag.as_str())
+            .filter(|t| *t != "default")
+            .collect::<Vec<_>>()
+            .join(" · "),
+        Group::BotFiles => format!("SOUL.md, MEMORY.md · {} skills", n.saturating_sub(2)),
+        Group::BotConnectors => format!(
+            "{n} connectors · {}",
+            rows.iter()
+                .take(3)
+                .map(|r| r.label.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        Group::BotSchedules => format!("{n} schedules · {}", rows.first().map_or("", |r| &r.tag)),
+        _ => String::new(),
+    }
+}
+
+#[test]
+fn bot_files_include_only_skills_with_an_entry_point() {
+    let p = tsumugi_model::testing::project("p", "Shop")
+        .bot("b", "Planner", "/bot")
+        .build();
+    let bot = &p.bots[0];
+    let mut work = TreeWork::default();
+    let skills = bot.skills();
+    let dir = skills.join("review");
+    let skill = dir.join("SKILL.md");
+    work.entries.insert(
+        skills.clone(),
+        vec![
+            tsumugi_model::files::Entry {
+                path: dir.clone(),
+                dir: true,
+            },
+            tsumugi_model::files::Entry {
+                path: skills.join("empty"),
+                dir: true,
+            },
+        ],
+    );
+    work.entries.insert(
+        dir,
+        vec![tsumugi_model::files::Entry {
+            path: skill.clone(),
+            dir: false,
+        }],
+    );
+    let rows = bot_rows(bot, &work, Group::BotFiles, &crate::testing::here());
+    assert_eq!(rows.len(), 3);
+    assert!(
+        matches!(&rows[2],Entry::Overview(r) if r.target == Some(Tab::Viewer(crate::testing::here(),skill)))
+    );
 }

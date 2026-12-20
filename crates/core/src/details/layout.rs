@@ -22,6 +22,11 @@ use crate::icons::Icon;
 )]
 #[serde(rename_all = "kebab-case")]
 pub enum Component {
+    Bot,
+    BotSetup,
+    BotFiles,
+    BotConnectors,
+    BotSchedules,
     Project,
     ProjectSessions,
     ProjectTasks,
@@ -130,6 +135,7 @@ pub enum Component {
 /// What the details panel describes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Subject {
+    Bot,
     Project,
     /// What the content's focused window shows: a session, a draft, a shell
     /// or a file, in a worktree.
@@ -187,6 +193,11 @@ impl Component {
         Component::ProjectTasks,
         Component::ProjectRepositories,
         Component::ProjectBots,
+        Component::Bot,
+        Component::BotSetup,
+        Component::BotFiles,
+        Component::BotConnectors,
+        Component::BotSchedules,
         Component::Ports,
         Component::About,
         Component::Sessions,
@@ -240,6 +251,11 @@ impl Component {
             Component::ProjectTasks => "project-tasks",
             Component::ProjectRepositories => "project-repositories",
             Component::ProjectBots => "project-bots",
+            Component::Bot => "bot",
+            Component::BotSetup => "bot-setup",
+            Component::BotFiles => "bot-files",
+            Component::BotConnectors => "bot-connectors",
+            Component::BotSchedules => "bot-schedules",
             Component::Ports => "ports",
             Component::About => "about",
             Component::Sessions => "sessions",
@@ -294,6 +310,11 @@ impl Component {
             Component::ProjectTasks => "Tasks",
             Component::ProjectRepositories => "Repositories",
             Component::ProjectBots => "Bots",
+            Component::Bot => "Bot",
+            Component::BotSetup => "Setup",
+            Component::BotFiles => "Files",
+            Component::BotConnectors => "Connectors",
+            Component::BotSchedules => "Schedules",
             Component::Ports => "Ports",
             Component::About => "About",
             Component::Sessions => "Sessions",
@@ -355,6 +376,11 @@ impl Component {
             Component::ProjectTasks => "Tasks by progress, with their leaders.",
             Component::ProjectRepositories => "Branches, changes and project syncs.",
             Component::ProjectBots => "Home Chats and schedules.",
+            Component::Bot => "Start Home Chat or edit the selected bot.",
+            Component::BotSetup => "Profile, model, reasoning and home folder.",
+            Component::BotFiles => "Bot instructions, memory and individual skills.",
+            Component::BotConnectors => "Services available to this bot.",
+            Component::BotSchedules => "Scheduled work and upcoming runs.",
             Component::Ports => {
                 "Listening ports of the session or the whole environment, each to open, copy or stop."
             }
@@ -425,6 +451,11 @@ impl Component {
             Component::ProjectTasks => Icon::FilePencil,
             Component::ProjectRepositories => Icon::FolderOpen,
             Component::ProjectBots => Icon::DeviceDesktop,
+            Component::Bot => Icon::Book,
+            Component::BotSetup => Icon::Keyboard,
+            Component::BotFiles => Icon::FileText,
+            Component::BotConnectors => Icon::World,
+            Component::BotSchedules => Icon::BellUp,
             Component::Ports => Icon::Server,
             Component::About => Icon::InfoCircle,
             Component::Sessions => Icon::UsersGroup,
@@ -473,6 +504,11 @@ impl Component {
             | Component::ProjectTasks
             | Component::ProjectRepositories
             | Component::ProjectBots => Kind::Session,
+            Component::Bot
+            | Component::BotSetup
+            | Component::BotFiles
+            | Component::BotConnectors
+            | Component::BotSchedules => Kind::Session,
             Component::Section => Kind::Layout,
             Component::Session
             | Component::Change
@@ -560,6 +596,12 @@ impl Component {
             | Component::ProjectRepositories
             | Component::ProjectBots => subject == Subject::Project,
             Component::Ports | Component::Pinned if subject == Subject::Project => true,
+            Component::Bot
+            | Component::BotSetup
+            | Component::BotFiles
+            | Component::BotConnectors
+            | Component::BotSchedules => subject == Subject::Bot,
+            Component::History if subject == Subject::Bot => true,
             Component::Ports if subject == Subject::Environment => true,
             Component::Environment
             | Component::EnvironmentRetry
@@ -667,6 +709,10 @@ impl Component {
                 | Component::ProjectTasks
                 | Component::ProjectRepositories
                 | Component::ProjectBots
+                | Component::BotSetup
+                | Component::BotFiles
+                | Component::BotConnectors
+                | Component::BotSchedules
                 | Component::Ports
                 | Component::About
                 | Component::Sessions
@@ -976,6 +1022,25 @@ impl Surface {
             )],
         }
     }
+    pub fn bot() -> Self {
+        use Component as C;
+        let p = Placed::new;
+        Self {
+            foot: vec![],
+            tabs: vec![DetailsTab::new(
+                "Overview",
+                Icon::Folder,
+                &[
+                    p(C::Bot),
+                    p(C::BotSetup).folded(),
+                    p(C::BotFiles),
+                    p(C::BotConnectors).folded(),
+                    p(C::BotSchedules).folded(),
+                    p(C::History).folded(),
+                ],
+            )],
+        }
+    }
     pub fn session() -> Self {
         use Component as C;
         let p = Placed::new;
@@ -1275,6 +1340,11 @@ fn shift<T>(list: &mut [T], at: usize, delta: isize) {
 pub struct DetailsLayout {
     #[serde(
         skip_serializing_if = "Option::is_none",
+        deserialize_with = "bot_surface"
+    )]
+    pub bot: Option<Surface>,
+    #[serde(
+        skip_serializing_if = "Option::is_none",
         deserialize_with = "project_surface"
     )]
     pub project: Option<Surface>,
@@ -1303,6 +1373,7 @@ impl DetailsLayout {
     pub fn surface(&self, subject: Subject) -> Surface {
         let (set, shipped): (_, fn() -> Surface) = match subject {
             Subject::Project => (&self.project, Surface::project),
+            Subject::Bot => (&self.bot, Surface::bot),
             Subject::Session => (&self.session, Surface::session),
             Subject::Environment => (&self.environment, Surface::environment),
             Subject::Github => (&self.github, Surface::github),
@@ -1316,6 +1387,7 @@ impl DetailsLayout {
         let set = (surface != shipped).then_some(surface);
         match subject {
             Subject::Project => self.project = set,
+            Subject::Bot => self.bot = set,
             Subject::Session => self.session = set,
             Subject::Environment => self.environment = set,
             Subject::Github => self.github = set,
@@ -1337,6 +1409,9 @@ fn checked<'de, D: Deserializer<'de>>(
 
 fn project_surface<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Surface>, D::Error> {
     checked(d, Subject::Project, "panel.project")
+}
+fn bot_surface<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Surface>, D::Error> {
+    checked(d, Subject::Bot, "panel.bot")
 }
 fn session_surface<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Surface>, D::Error> {
     checked(d, Subject::Session, "panel.session")
@@ -1364,6 +1439,16 @@ fn project_layouts_round_trip_alongside_legacy_status_tabs() {
     let mut layout:DetailsLayout=toml::from_str("[[environment.tabs]]\ntitle='Overview'\ncomponents=['environment']\n[[environment.tabs]]\ntitle='Profiles'\ncomponents=['profiles']").unwrap();
     assert_eq!(layout.surface(Subject::Project), Surface::project());
     layout.project = Some(Surface::project());
+    assert_eq!(
+        toml::from_str::<DetailsLayout>(&toml::to_string(&layout).unwrap()).unwrap(),
+        layout
+    );
+}
+#[test]
+fn bot_layouts_round_trip_alongside_legacy_status_tabs() {
+    let mut layout:DetailsLayout=toml::from_str("[[environment.tabs]]\ntitle='Overview'\ncomponents=['environment']\n[[environment.tabs]]\ntitle='Profiles'\ncomponents=['profiles']").unwrap();
+    assert_eq!(layout.surface(Subject::Bot), Surface::bot());
+    layout.bot = Some(Surface::bot());
     assert_eq!(
         toml::from_str::<DetailsLayout>(&toml::to_string(&layout).unwrap()).unwrap(),
         layout
@@ -1519,6 +1604,8 @@ components = ["timeline"]
     fn every_shipped_surface_describes_its_subject() {
         let shipped = [
             (Surface::session(), Subject::Session),
+            (Surface::project(), Subject::Project),
+            (Surface::bot(), Subject::Bot),
             (Surface::environment(), Subject::Environment),
             (Surface::github(), Subject::Github),
         ];

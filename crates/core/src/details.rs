@@ -735,6 +735,10 @@ impl Listing {
 /// A group of entries, shown under a heading of its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Group {
+    BotSetup,
+    BotFiles,
+    BotConnectors,
+    BotSchedules,
     ProjectSessions,
     ProjectTasks,
     ProjectRepositories,
@@ -800,6 +804,10 @@ impl Group {
             Group::ProjectTasks => "Tasks",
             Group::ProjectRepositories => "Repositories",
             Group::ProjectBots => "Bots",
+            Group::BotSetup => "Setup",
+            Group::BotFiles => "Files",
+            Group::BotConnectors => "Connectors",
+            Group::BotSchedules => "Schedules",
             Group::Ports => "Ports",
         }
     }
@@ -888,6 +896,10 @@ impl Entry {
                 Group::ProjectTasks => "\0ProjectTasks",
                 Group::ProjectRepositories => "\0ProjectRepositories",
                 Group::ProjectBots => "\0ProjectBots",
+                Group::BotSetup => "\0BotSetup",
+                Group::BotFiles => "\0BotFiles",
+                Group::BotConnectors => "\0BotConnectors",
+                Group::BotSchedules => "\0BotSchedules",
                 Group::Ports => "\0ports",
             },
             Entry::Overview(r) => &r.key,
@@ -935,6 +947,10 @@ impl Entry {
                 Group::ProjectTasks => "\0more ProjectTasks",
                 Group::ProjectRepositories => "\0more ProjectRepositories",
                 Group::ProjectBots => "\0more ProjectBots",
+                Group::BotSetup => "\0more BotSetup",
+                Group::BotFiles => "\0more BotFiles",
+                Group::BotConnectors => "\0more BotConnectors",
+                Group::BotSchedules => "\0more BotSchedules",
                 Group::Ports => "\0more ports",
             },
         }
@@ -1441,6 +1457,9 @@ pub fn said(group: Group, rows: &[Entry]) -> String {
                 _ => None,
             }),
         ),
+        Group::BotSetup | Group::BotFiles | Group::BotConnectors | Group::BotSchedules => {
+            overview::bot_summary(group, rows)
+        }
         Group::ProjectSessions
         | Group::ProjectTasks
         | Group::ProjectBots

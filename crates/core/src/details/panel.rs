@@ -38,6 +38,7 @@ mod readiness_tests;
 pub struct Shown {
     pub resource_context: Option<PathBuf>,
     pub project: Option<String>,
+    pub bot: Option<(String, String)>,
     /// The environment of what is shown, which the session and the files
     /// the panel lists are of.
     pub environment: EnvironmentId,
@@ -68,6 +69,10 @@ pub struct Shown {
 }
 
 impl Shown {
+    pub fn bot<'a>(&self, work: &'a WorkSnapshot) -> Option<&'a tsumugi_model::bot::Bot> {
+        let (project, id) = self.bot.as_ref()?;
+        crate::tree::listed_bot(Some(work), project, id)
+    }
     pub fn project<'a>(&self, w: &'a WorkSnapshot) -> Option<&'a tsumugi_model::project::Project> {
         let id = self.project.as_ref()?;
         w.tree.projects.iter().find(|p| &p.id == id)
@@ -83,6 +88,7 @@ impl Shown {
     /// shows, or else, with nothing of it to tell, the environment shown.
     pub fn subject(&self) -> Subject {
         match &self.selected {
+            _ if self.bot.is_some() => Subject::Bot,
             _ if self.project.is_some() => Subject::Project,
             Some(Item::GitHubItem(..)) => Subject::Github,
             _ if !self.described => Subject::Environment,
@@ -283,6 +289,10 @@ fn group_of(component: Component) -> Option<Group> {
         Component::ProjectTasks => Group::ProjectTasks,
         Component::ProjectRepositories => Group::ProjectRepositories,
         Component::ProjectBots => Group::ProjectBots,
+        Component::BotSetup => Group::BotSetup,
+        Component::BotFiles => Group::BotFiles,
+        Component::BotConnectors => Group::BotConnectors,
+        Component::BotSchedules => Group::BotSchedules,
         Component::Ports => Group::Ports,
         Component::About => Group::About,
         Component::Sessions => Group::Sessions,
@@ -1242,9 +1252,19 @@ fn used(details: &Details, entry: &Entry, how: Use) -> Vec<Effect> {
             Use::Open(how) => row
                 .target
                 .as_ref()
-                .map(|tab| Effect::Show {
-                    thing: tab.clone(),
-                    how,
+                .map(|tab| match tab {
+                    Tab::Viewer(environment, path) => Effect::OpenFile {
+                        environment: environment.clone(),
+                        path: path.clone(),
+                        how,
+                    },
+                    Tab::Session(environment, id) => {
+                        Effect::ShowSession(environment.clone(), id.clone())
+                    }
+                    _ => Effect::Show {
+                        thing: tab.clone(),
+                        how,
+                    },
                 })
                 .into_iter()
                 .collect(),
@@ -1578,6 +1598,19 @@ fn rows_of(details: &Details, work: Option<Work<'_>>, placed: &Placed, alone: bo
                 .map(Entry::Past)
                 .collect();
             return grouped(Group::History, rows, &folded, opened, first(d.links_shown));
+        }
+        Component::BotSetup
+        | Component::BotFiles
+        | Component::BotConnectors
+        | Component::BotSchedules => {
+            let Some(w) = work else { return vec![] };
+            let Some(bot) = details.shown.bot(w.work()) else {
+                return vec![];
+            };
+            let group = group_of(c).unwrap();
+            let rows =
+                super::overview::bot_rows(bot, &w.work().tree, group, &details.shown.environment);
+            return grouped(group, rows, &folded, opened, first(d.links_shown));
         }
         Component::ProjectSessions
         | Component::ProjectTasks
@@ -2037,11 +2070,13 @@ fn history(details: &Details, work: Option<Work<'_>>) -> Vec<PastRow> {
 /// worktree shown, while History is in sight of what a window shows.
 pub(crate) fn history_sight(details: &Details) -> Option<tsumugi_protocol::PastSight> {
     let shown = &details.shown;
-    (shown.open && shown.subject() == Subject::Session && shows(details, Component::History))
-        .then(|| tsumugi_protocol::PastSight {
-            dir: shown.worktree.clone(),
-        })
-        .filter(|s| s.dir.is_some())
+    (shown.open
+        && matches!(shown.subject(), Subject::Session | Subject::Bot)
+        && shows(details, Component::History))
+    .then(|| tsumugi_protocol::PastSight {
+        dir: shown.worktree.clone(),
+    })
+    .filter(|s| s.dir.is_some())
 }
 
 /// The root of the repository whose pull requests the host keeps read for
@@ -2685,6 +2720,53 @@ pub(crate) mod tests {
             .send(shown(Some("a"), None))
     }
 
+    #[test]
+    fn status_keeps_the_listener_owner_when_another_session_is_selected() {
+        let ports = SessionRead {
+            ports: Some(vec![listening(5173, "localhost")]),
+            ..Default::default()
+        };
+        let run = Scenario::new()
+            .event(crate::config::testing::configured(PORTS_TAB))
+            .event(work(read("b", ports)))
+            .send(shown(Some("a"), None))
+            .send(Msg::DetailsTab(1));
+        let Some(Listing::Entries(rows)) = entries_of(&run) else {
+            panic!("missing Status ports")
+        };
+        assert!(matches!(
+            rows.first(),
+            Some(Entry::Heading {
+                group: Group::Ports,
+                folded: true,
+                ..
+            })
+        ));
+        let run = run.send(Msg::DetailsClick(0));
+        let Some(Listing::Entries(rows)) = entries_of(&run) else {
+            panic!("missing Status ports")
+        };
+        let row = &rows[1];
+        assert!(matches!(row,Entry::Listener(port,owner) if owner.id=="b" && port.port==5173));
+        assert!(matches!(
+            used(&run.state().details, row, Use::Open(Opening::Existing)).as_slice(),
+            [Effect::OpenPort { port: 5173, .. }]
+        ));
+        assert!(
+            matches!(used(&run.state().details,row,Use::Copy).as_slice(),[Effect::Copy{text,..}] if text.contains("5173"))
+        );
+    }
+    #[test]
+    fn bot_history_follows_its_home_until_status_opens() {
+        let mut d = of_window();
+        d.shown.open = true;
+        d.shown.bot = Some(("p".into(), "b".into()));
+        d.shown.worktree = Some("/bot".into());
+        assert_eq!(d.shown.subject(), Subject::Bot);
+        assert_eq!(history_sight(&d).unwrap().dir, d.shown.worktree);
+        let _ = show_tab(&mut d, 1);
+        assert!(history_sight(&d).is_none());
+    }
     #[test]
     fn a_project_requests_ports_while_its_overview_is_visible() {
         let mut d = of_window();

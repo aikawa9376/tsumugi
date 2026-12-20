@@ -18,7 +18,7 @@ sidebar it tells of the focused window again.
 
 The panel is made of [components](#components), each one piece of what it can
 tell. They are arranged into tabs, and into a foot shown under every tab, once
-for each thing the panel describes: what a window shows, a project, a machine, and a
+for each thing the panel describes: what a window shows, a project, a bot, a machine, and a
 pull request or issue. Tsumugi comes with an arrangement of its own, and you
 can make your own ([below](#arranging-the-panel)). Each subject comes
 back to the tab it was last left on. Clicking a tab shows it; `1` to `9`, in
@@ -39,6 +39,10 @@ profiles over the machine meters. A pull request's or issue's has the tabs Overv
 its buttons), Conversation and Files, over a foot of its checks.
 
 ## Components
+
+- **bot** starts a Home Chat and opens the bot editor. **bot-setup**,
+  **bot-files**, **bot-connectors** and **bot-schedules** show its configuration,
+  instructions and skills, services and planned work. **history** covers its home.
 
 - **project** shows the name, description, folder and status and opens the
   project editor. **project-sessions**, **project-tasks**,
@@ -374,7 +378,7 @@ user has said so, and the log's own rows stay as they were.
 The arrangement is this computer's, for every machine, kept with its
 other display preferences ([settings](settings.md)) and written in
 `settings.toml` as the table `[panel]`
-([reference](reference/settings.md#panel)). It holds `session`, `environment`, `project`
+([reference](reference/settings.md#panel)). It holds `session`, `environment`, `project`, `bot`
 and `github`, each what the panel shows of that subject; one left out is as
 Tsumugi has it, and one given replaces Tsumugi's whole.
 
@@ -836,6 +840,12 @@ its tree. In a diff or a row
 opened, `j`, `k`, `gg` and `G` scroll, and in every tab `Ctrl+d` and
 `Ctrl+u` scroll by half a page.
 
+## Bot details
+
+An idle bot without a Home Chat shows its setup, files, connectors, schedules
+and earlier conversations in Details. Start its chat or edit the bot there.
+A running Home Chat keeps its session details and access to the bot editor.
+
 ## Project overview
 
 Project headings, resources and member repositories show project details.
@@ -849,6 +859,11 @@ from any selection. Listening ports identify their session and support opening,
 copying the address and stopping the owning process.
 
 ## Tests
+- sidebar details keep the subject of each row
+- bot files include only skills with an entry point
+- Status keeps the listener owner when another session is selected
+- bot layouts round trip alongside legacy Status tabs
+- bot history follows its home until Status opens
 - project layouts round trip alongside legacy Status tabs
 - a project requests ports while its overview is visible
 - status subscribes to all ports only while selected

@@ -98,6 +98,21 @@ pub(super) fn Specimen(placed: Placed) -> Element {
             "Bots",
             &[Link::new(Icon::UsersGroup, "Planner", "chatting")],
         ),
+        Component::Bot => links("Bot", &[Link::new(Icon::Book, "Planner", "Not started")]),
+        Component::BotSetup => links(
+            "Setup",
+            &[Link::new(Icon::AdjustmentsHorizontal, "Claude", "high")],
+        ),
+        Component::BotFiles => links(
+            "Files",
+            &[Link::new(Icon::FileText, "SOUL.md", "MEMORY.md")],
+        ),
+        Component::BotConnectors => {
+            links("Connectors", &[Link::new(Icon::World, "Slack", "enabled")])
+        }
+        Component::BotSchedules => {
+            links("Schedules", &[Link::new(Icon::BellUp, "Review", "enabled")])
+        }
         Component::Ports => ports(),
         Component::About => about(),
         Component::Sessions => links(
@@ -349,6 +364,10 @@ fn folded_said(c: Component) -> String {
         Component::ProjectTasks => "Checkout · waiting".into(),
         Component::ProjectRepositories => "shop · main · dirty".into(),
         Component::ProjectBots => "Planner · chatting".into(),
+        Component::BotSetup => "Claude · high".into(),
+        Component::BotFiles => "SOUL.md · MEMORY.md".into(),
+        Component::BotConnectors => "Slack · enabled".into(),
+        Component::BotSchedules => "Review · enabled".into(),
         Component::Ports => "2 ports · 3000, 5173".into(),
         Component::Changes => "3 files changed".into(),
         Component::Log => "24 changes · latest: fix: retry the login on timeout".into(),
