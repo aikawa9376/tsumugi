@@ -9,6 +9,7 @@ use crate::actions::Action;
 pub mod by_action;
 mod chord;
 pub mod edit;
+pub mod footer;
 pub mod help;
 
 pub use chord::*;
@@ -357,6 +358,67 @@ impl Keymap {
             }
         }
         if longer { Step::Wait } else { Step::Nothing }
+    }
+
+    /// The next distinct keys that actually resolve here, including prefixes
+    /// that lead to another choice. A nearer binding may hide a global one.
+    fn continuations(
+        &self,
+        contexts: &[Context],
+        pending: &[Key],
+        repeat: bool,
+    ) -> Vec<(String, Step)> {
+        let mut out = Vec::new();
+        for (_, seq, _) in &self.bindings {
+            let Some(next) = seq.get(pending.len()) else {
+                continue;
+            };
+            if !seq.iter().zip(pending).enumerate().all(|(i, (c, k))| {
+                c.matches(k)
+                    || (!repeat
+                        && i > 0
+                        && pending[0].ctrl
+                        && k.ctrl
+                        && k.key != "Tab"
+                        && c.matches(&Key {
+                            ctrl: false,
+                            ..k.clone()
+                        }))
+            }) {
+                continue;
+            }
+            let name = next.to_string();
+            if out.iter().any(|(key, _)| key == &name) {
+                continue;
+            }
+            let step = if repeat {
+                self.resolve_as_bound(contexts, pending, &next.key())
+            } else {
+                self.resolve(contexts, pending, &next.key())
+            };
+            if !matches!(step, Step::Nothing | Step::Run(Action::None)) {
+                out.push((name, step))
+            }
+        }
+        out
+    }
+
+    fn visible_keys(&self, contexts: &[Context], action: &Action) -> Option<String> {
+        for &ctx in contexts {
+            for seq in self.sequences_for(ctx, action) {
+                let keys: Vec<_> = seq.iter().map(Chord::key).collect();
+                if keys.iter().enumerate().all(|(i, key)| {
+                    match self.resolve(contexts, &keys[..i], key) {
+                        Step::Wait => i + 1 < keys.len(),
+                        Step::Run(a) => i + 1 == keys.len() && &a == action,
+                        Step::Nothing => false,
+                    }
+                }) {
+                    return Some(show_sequence(seq));
+                }
+            }
+        }
+        None
     }
 
     /// The first keys bound to `action` in `ctx`, written as in the file.
