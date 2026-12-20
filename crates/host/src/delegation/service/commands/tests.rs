@@ -754,6 +754,10 @@ async fn saved_ordered(
         .id
 }
 
+fn read_issue(issue: &str) -> protocol::ReadLocalIssue {
+    serde_json::from_value(json!({"issue":issue})).unwrap()
+}
+
 fn named(issue: &str) -> protocol::LocalIssueName {
     protocol::LocalIssueName {
         issue: issue.into(),
@@ -765,7 +769,7 @@ async fn an_agent_lists_the_environments_issues_by_state_and_reads_one_by_number
     let (dir, context, caller, _) = conversation_watch("listing");
     saved(&context, &caller, "first", dir.path()).await;
     let second = saved(&context, &caller, "second", dir.path()).await;
-    change_local_issue(&context, LocalIssueAction::Close, named(&second))
+    change_local_issue(&context, &caller, LocalIssueAction::Close, named(&second))
         .await
         .unwrap();
     let all = local_issues(&context, &caller, protocol::LocalIssues::default())
@@ -780,6 +784,7 @@ async fn an_agent_lists_the_environments_issues_by_state_and_reads_one_by_number
             dir: Some(dir.path().into()),
             project: None,
             hidden: false,
+            all_projects: false,
         },
     )
     .await
@@ -794,6 +799,7 @@ async fn an_agent_lists_the_environments_issues_by_state_and_reads_one_by_number
             dir: Some(dir.path().join("nowhere")),
             project: None,
             hidden: false,
+            all_projects: false,
         },
     )
     .await
@@ -807,12 +813,13 @@ async fn an_agent_lists_the_environments_issues_by_state_and_reads_one_by_number
             dir: None,
             project: None,
             hidden: false,
+            all_projects: false,
         },
     )
     .await
     .unwrap_err();
     assert_eq!(bad.code, Code::Invalid);
-    let read = local_issue(&context, named("1")).await.unwrap();
+    let read = local_issue(&context, None, read_issue("1")).await.unwrap();
     assert_eq!(read["issue"]["body"], "About first");
 }
 
@@ -855,10 +862,10 @@ async fn an_agent_saves_issues_with_a_priority_and_lists_them_in_the_order_to_wo
     assert_eq!(urgent["after"], json!([1]));
     assert_eq!(urgent["waiting_on"], json!([1]));
 
-    change_local_issue(&context, LocalIssueAction::Close, named("1"))
+    change_local_issue(&context, &caller, LocalIssueAction::Close, named("1"))
         .await
         .unwrap();
-    let read = local_issue(&context, named("3")).await.unwrap();
+    let read = local_issue(&context, None, read_issue("3")).await.unwrap();
     assert_eq!(read["issue"]["after"], json!([1]));
     assert_eq!(read["issue"]["waiting_on"], json!([]));
 }
@@ -876,7 +883,8 @@ async fn an_agent_changes_the_order_of_an_issue_but_a_loop_is_refused() {
             priority,
             after,
         };
-        async move { order_local_issue(&context, asked).await }
+        let caller = caller.clone();
+        async move { order_local_issue(&context, &caller, asked).await }
     };
 
     let moved = order("1", Some(Priority::Low), None).await.unwrap();
@@ -908,7 +916,8 @@ async fn closing_marking_done_reopening_and_cancelling_an_issue_leaves_it_out_of
     let state = |done: Value| done["issue"]["state"].as_str().unwrap().to_owned();
     let act = |action, issue: String| {
         let context = context.clone();
-        async move { change_local_issue(&context, action, named(&issue)).await }
+        let caller = caller.clone();
+        async move { change_local_issue(&context, &caller, action, named(&issue)).await }
     };
     assert_eq!(
         state(act(Action::Close, id.clone()).await.unwrap()),
@@ -948,7 +957,7 @@ async fn closing_marking_done_reopening_and_cancelling_an_issue_leaves_it_out_of
         assert_eq!(error.code, Code::Refused, "{}", action.word());
     }
     assert_eq!(
-        state(local_issue(&context, named(&id)).await.unwrap()),
+        state(local_issue(&context, None, read_issue(&id)).await.unwrap()),
         "open"
     );
     assert!(
@@ -971,7 +980,7 @@ async fn closing_marking_done_reopening_and_cancelling_an_issue_leaves_it_out_of
         assert!(command.acts());
     }
     assert!(!Command::LocalIssues(Default::default()).acts());
-    assert!(!Command::ReadLocalIssue(named("1")).acts());
+    assert!(!Command::ReadLocalIssue(read_issue("1")).acts());
 }
 
 #[tokio::test]
@@ -998,13 +1007,13 @@ async fn an_agent_takes_an_issue_off_the_lists_and_lists_those_taken_off_apart()
         }
     };
     assert_eq!((ask(false).await, ask(true).await), (1, 0));
-    let off = change_local_issue(&context, Action::Hide, named(&id))
+    let off = change_local_issue(&context, &caller, Action::Hide, named(&id))
         .await
         .unwrap();
     assert_eq!(off["issue"]["hidden"], true);
     assert_eq!(off["issue"]["state"], "open", "only the flag changes");
     assert_eq!((ask(false).await, ask(true).await), (0, 1));
-    change_local_issue(&context, Action::Unhide, named(&id))
+    change_local_issue(&context, &caller, Action::Unhide, named(&id))
         .await
         .unwrap();
     assert_eq!((ask(false).await, ask(true).await), (1, 0));
@@ -1014,7 +1023,7 @@ async fn an_agent_takes_an_issue_off_the_lists_and_lists_those_taken_off_apart()
         store.start_local_issue(&id).unwrap();
         store.claim_local_issues().unwrap();
     }
-    let error = change_local_issue(&context, Action::Hide, named(&id))
+    let error = change_local_issue(&context, &caller, Action::Hide, named(&id))
         .await
         .unwrap_err();
     assert_eq!(error.code, Code::Refused);
@@ -1030,7 +1039,7 @@ async fn an_issue_at_work_is_neither_closed_nor_marked_done_by_an_agent() {
         store.claim_local_issues().unwrap();
     }
     for action in [LocalIssueAction::Close, LocalIssueAction::Done] {
-        let error = change_local_issue(&context, action, named("1"))
+        let error = change_local_issue(&context, &caller, action, named("1"))
             .await
             .unwrap_err();
         assert_eq!(error.code, Code::Refused, "{}", action.word());
@@ -2816,6 +2825,7 @@ async fn an_agent_lists_only_a_projects_issues_when_it_names_the_project() {
             dir: None,
             project: Some("EC".into()),
             hidden: false,
+            all_projects: false,
         },
     )
     .await
@@ -2985,15 +2995,114 @@ async fn a_task_queued_from_a_home_chat_names_another_bot_or_none_as_asked() {
 }
 
 #[tokio::test]
-async fn a_task_of_another_project_than_the_bots_is_led_by_no_bot_unless_one_is_named() {
+async fn a_home_chat_reads_other_projects_only_explicitly() {
     let (dir, context, _, _) = conversation_watch("queue");
     let (environment, chat) = in_a_home_chat(&context, dir.path());
+    crate::environment::run(Some(environment), async {
+        let own = local_issues(&context, &chat, Default::default())
+            .await
+            .unwrap();
+        assert_eq!(own["issues"].as_array().unwrap().len(), 1);
+        assert_eq!(own["issues"][0]["project"], "p1");
+        let all = local_issues(
+            &context,
+            &chat,
+            serde_json::from_value(json!({"all_projects":true})).unwrap(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(all["issues"][1]["foreign"], true);
+        assert_eq!(all["issues"][1]["project_name"], "p2");
+        let denied = local_issue(&context, Some(&chat), read_issue("2"))
+            .await
+            .unwrap_err();
+        assert_eq!(denied.code, Code::Refused);
+        let explicit = serde_json::from_value(json!({"issue":"2","project":"p2"})).unwrap();
+        assert_eq!(
+            local_issue(&context, Some(&chat), explicit).await.unwrap()["issue"]["foreign"],
+            true
+        );
+    })
+    .await;
+}
 
-    let task = queued_by(&environment, &context, &chat, json!({"issue": "2"})).await;
+#[tokio::test]
+async fn a_home_chat_cannot_change_another_projects_issues() {
+    let (dir, context, _, _) = conversation_watch("queue");
+    let (environment, chat) = in_a_home_chat(&context, dir.path());
+    crate::environment::run(Some(environment), async {
+        let error = start_local_issue(
+            &context,
+            &chat,
+            serde_json::from_value(json!({"issue":"2"})).unwrap(),
+        )
+        .await
+        .unwrap_err();
+        assert!(error.message.contains("another project"));
+        let new =
+            serde_json::from_value(json!({"project":"p2","title":"Other","body":"Check"})).unwrap();
+        assert_eq!(start_task(&context, &chat, new).await.unwrap_err(), error);
+        let mut launch = plain_start(dir.path());
+        launch.issue = Some("2".into());
+        assert_eq!(
+            start(&context, &chat, launch).await.unwrap_err().code,
+            Code::Refused
+        );
+        for action in [
+            LocalIssueAction::Close,
+            LocalIssueAction::Done,
+            LocalIssueAction::Reopen,
+            LocalIssueAction::Cancel,
+            LocalIssueAction::Hide,
+            LocalIssueAction::Unhide,
+        ] {
+            assert_eq!(
+                change_local_issue(&context, &chat, action, named("2"))
+                    .await
+                    .unwrap_err(),
+                error
+            );
+        }
+        let order = serde_json::from_value(json!({"issue":"2","after":[]})).unwrap();
+        assert_eq!(
+            order_local_issue(&context, &chat, order).await.unwrap_err(),
+            error
+        );
+        assert_eq!(
+            create_local_issue(
+                &context,
+                &chat,
+                filed("Other", Some(dir.path()), Some("p2"))
+            )
+            .await
+            .unwrap_err(),
+            error
+        );
+    })
+    .await;
+}
 
-    assert_eq!(task.project.as_deref(), Some("p2"));
-    assert_eq!(task.bot, None);
-    assert_eq!(task.requester.unwrap().session, chat.id);
+#[tokio::test]
+async fn a_worker_in_a_task_worktree_sees_the_tasks_project_by_default() {
+    let (dir, context, _, _) = conversation_watch("worker");
+    let (environment, chat) = in_a_home_chat(&context, dir.path());
+    crate::environment::run(Some(environment), async {
+        let mut worker = chat.clone();
+        worker.cwd = context
+            .store
+            .lock()
+            .unwrap()
+            .local_issue_named("2")
+            .unwrap()
+            .1
+            .dir
+            .join("worktree");
+        let listed = local_issues(&context, &worker, Default::default())
+            .await
+            .unwrap();
+        assert_eq!(listed["issues"][0]["project"], "p2");
+    })
+    .await;
 }
 
 #[tokio::test]
