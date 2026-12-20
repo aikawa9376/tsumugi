@@ -608,7 +608,7 @@ fn ProjectHead() -> Element {
     let project = app
         .hosts
         .read()
-        .work(&app.shown_environment())
+        .work(&app.details.read().shown.environment)
         .and_then(|w| app.details.read().shown.project(w))
         .cloned();
     let Some(p) = project else { return rsx! {} };

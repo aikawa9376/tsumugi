@@ -262,12 +262,18 @@ fn overlay_naming(state: &mut ViewState, _: &mut Vec<Effect>) {
     overlay::keep_naming(state);
 }
 
-/// The details panel reads by the session and the worktree the focused
-/// window shows, or, while the keys are in the sidebar and its cursor stands
-/// on a row no window shows, by that row: the worktree it is of, or nothing.
+/// Details keeps following the sidebar when it takes focus from there.
 fn details_shown(state: &mut ViewState, _: &mut Vec<Effect>) {
+    use content::Area;
+    match state.content.focus {
+        Area::Sidebar => state.details.sidebar_tab = Some(state.content.active().cloned()),
+        Area::Details
+            if state.details.sidebar_tab.as_ref().map(Option::as_ref)
+                == Some(state.content.active()) => {}
+        _ => state.details.sidebar_tab = None,
+    }
     let (showing, nothing_of) = details_showing(state);
-    let bot = if state.content.focus == content::Area::Sidebar
+    let bot = if state.details.sidebar_tab.is_some()
         && showing.tab.is_none()
         && let Some(row) = crate::sidebar::selected(state)
         && let tree::nav::Item::Bot(_, project, id) = row.own()
@@ -317,7 +323,7 @@ fn details_showing(state: &ViewState) -> (content::Showing, Option<EnvironmentId
     use crate::tree::nav::{self, Item};
 
     let shown = state.content.showing();
-    if state.content.focus != content::Area::Sidebar {
+    if state.details.sidebar_tab.is_none() {
         return (shown, None);
     }
     let Some(row) = crate::sidebar::selected(state) else {
@@ -934,6 +940,40 @@ mod tests {
             assert_eq!(run.state().details.shown.subject(), expected, "{item:?}");
         }
     }
+    #[test]
+    fn details_keep_the_sidebar_selection_until_content_takes_focus() {
+        use crate::{content::Area, details::Subject, tree::nav::Item};
+        let bot = "/projects/p/bots/reviewer";
+        for (row, subject) in [
+            (Item::Project(here(), "p".into()), Subject::Project),
+            (Item::Bot(here(), "p".into(), "b".into()), Subject::Bot),
+        ] {
+            let run = Scenario::new()
+                .event(
+                    snapshot()
+                        .with(|w| {
+                            w.tree.projects = vec![
+                                tsumugi_model::testing::project("p", "Shop")
+                                    .folder("/projects/p")
+                                    .bot("b", "Reviewer", bot)
+                                    .build(),
+                            ]
+                        })
+                        .listed(listed().found(bot, None).session(session("a").cwd("/r"))),
+                )
+                .send(Msg::ShowSession(here(), "a".into()))
+                .send(Msg::Focus(Area::Sidebar))
+                .send(Msg::TreeSelect(Some(row)));
+            assert_eq!(run.state().details.shown.subject(), subject);
+            let run = run.send(Msg::Focus(Area::Details)).send(Msg::DetailsTab(0));
+            assert_eq!(run.state().details.shown.subject(), subject);
+            let run = run.send(Msg::Focus(Area::Console));
+            assert_eq!(run.state().details.shown.subject(), Subject::Session);
+            let run = run.send(Msg::Focus(Area::Details));
+            assert_eq!(run.state().details.shown.subject(), Subject::Session);
+        }
+    }
+
     #[test]
     fn project_details_follow_member_workspaces_but_leave_worktrees_alone() {
         use crate::{details::Subject, tree::nav::Item};

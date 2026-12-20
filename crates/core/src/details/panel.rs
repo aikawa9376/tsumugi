@@ -123,6 +123,8 @@ pub struct Told {
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Details {
+    /// While following the sidebar, remember the content tab (if any) it left visible.
+    pub(crate) sidebar_tab: Option<Option<crate::content::Tab>>,
     pub drill: Drill,
     /// The groups the user folded or unfolded against how they are placed.
     pub toggled: HashSet<Group>,
