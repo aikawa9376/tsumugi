@@ -131,6 +131,7 @@ struct Call {
 pub(crate) struct Link {
     session: Option<String>,
     version: Option<String>,
+    agreed_only: bool,
 }
 
 /// What the server answered to one message.
@@ -249,17 +250,36 @@ pub(crate) fn exchange(
     body: &str,
 ) -> Result<(bool, Vec<Value>), Failed> {
     let headers = (proxy.headers)()?;
-    let (session, version) = {
+    let (session, version, agreed_only) = {
         let link = link.lock().unwrap_or_else(|e| e.into_inner());
-        (link.session.clone(), link.version.clone())
+        (link.session.clone(), link.version.clone(), link.agreed_only)
     };
-    let reply = post(
-        proxy,
-        &headers,
-        session.as_deref(),
-        version.as_deref(),
-        body,
-    )?;
+    let send = |body: &str| {
+        post(
+            proxy,
+            &headers,
+            session.as_deref(),
+            version.as_deref(),
+            body,
+        )
+    };
+    let fallback = || version.as_ref().and_then(|_| without_own_version(body));
+    let reply = if agreed_only {
+        send(fallback().as_deref().unwrap_or(body))?
+    } else {
+        let reply = send(body)?;
+        // Only an explicit version rejection tells us the tool did not run.
+        if reply.status == 400
+            && serde_json::from_str::<Value>(&reply.body)
+                .is_ok_and(|answer| answer["error"]["code"] == -32022)
+            && let Some(plain) = fallback()
+        {
+            link.lock().unwrap_or_else(|e| e.into_inner()).agreed_only = true;
+            send(&plain)?
+        } else {
+            reply
+        }
+    };
     if let Some(session) = reply.session.clone() {
         link.lock().unwrap_or_else(|e| e.into_inner()).session = Some(session);
     }
@@ -464,6 +484,15 @@ fn quoted(text: &str) -> String {
     format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
+const PROTOCOL_VERSION: &str = "io.modelcontextprotocol/protocolVersion";
+
+fn without_own_version(body: &str) -> Option<String> {
+    let mut message: Value = serde_json::from_str(body).ok()?;
+    let meta = message.pointer_mut("/params/_meta")?.as_object_mut()?;
+    meta.remove(PROTOCOL_VERSION)?.as_str()?;
+    Some(message.to_string())
+}
+
 /// The headers that say which protocol version `body` is sent under and, for
 /// a message that names its own version in `_meta` (as a call that answers
 /// forms does), which method and tool it is: a server of that version refuses
@@ -471,7 +500,7 @@ fn quoted(text: &str) -> String {
 /// version the server agreed to, `agreed`.
 fn routing(body: &str, agreed: Option<&str>) -> Vec<String> {
     let message: Value = serde_json::from_str(body).unwrap_or(Value::Null);
-    let own = message["params"]["_meta"]["io.modelcontextprotocol/protocolVersion"].as_str();
+    let own = message["params"]["_meta"][PROTOCOL_VERSION].as_str();
     let mut headers: Vec<String> = own
         .or(agreed)
         .map(|version| format!("MCP-Protocol-Version: {version}"))
@@ -871,6 +900,68 @@ mod tests {
                 "{}",
                 later.head
             );
+        }
+    }
+
+    #[test]
+    fn a_rejected_own_version_is_retried_and_remembered_on_this_link() {
+        let (url, seen) = server(vec![
+            json_reply(r#"{"id":1,"result":{"protocolVersion":"2025-06-18"}}"#),
+            http(
+                "400 Bad Request",
+                "",
+                r#"{"jsonrpc":"2.0","id":null,"error":{"code":-32022,"message":"Unsupported protocol version"}}"#,
+            ),
+            json_reply(r#"{"id":2,"result":{}}"#),
+            json_reply(r#"{"id":3,"result":{}}"#),
+        ]);
+        let proxy = proxy(&url, &|| Ok("secret".into()), &Nobody);
+        let link = Mutex::new(Link::default());
+        let cancel = Cancel::default();
+        relay(&proxy, &link, r#"{"id":1,"method":"initialize"}"#, &cancel);
+        for id in [2, 3] {
+            let call = json!({"jsonrpc":"2.0","id":id,"method":"tools/call","params":{"name":"search","_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","keep":true}}});
+            let out = relay(&proxy, &link, &call.to_string(), &cancel);
+            assert_eq!(
+                serde_json::from_str::<Value>(&out[0]).unwrap(),
+                json!({"id":id,"result":{}})
+            );
+        }
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), 4);
+        assert!(seen[1].head.contains("MCP-Protocol-Version: 2026-07-28"));
+        for request in &seen[2..] {
+            assert!(request.head.contains("MCP-Protocol-Version: 2025-06-18"));
+            assert!(!request.head.contains("Mcp-Method:"));
+            assert!(!request.head.contains("Mcp-Name:"));
+            let body: Value = serde_json::from_str(&request.body).unwrap();
+            let meta = &body["params"]["_meta"];
+            assert_eq!(meta["keep"], true);
+            assert!(
+                meta.get("io.modelcontextprotocol/protocolVersion")
+                    .is_none()
+            );
+        }
+    }
+
+    #[test]
+    fn a_tool_is_retried_only_once_and_only_for_an_unsupported_version() {
+        let call = r#"{"id":2,"method":"tools/call","params":{"name":"search","_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}"#;
+        for (code, count) in [(-32600, 1), (-32022, 2)] {
+            let error = http(
+                "400 Bad Request",
+                "",
+                &json!({"error":{"code":code,"message":"Rejected"}}).to_string(),
+            );
+            let (url, seen) = server(vec![error; count]);
+            let proxy = proxy(&url, &|| Ok("secret".into()), &Nobody);
+            let link = Mutex::new(Link {
+                version: Some("2025-06-18".into()),
+                ..Link::default()
+            });
+            let out = relay(&proxy, &link, call, &Cancel::default());
+            assert!(out[0].contains("HTTP 400: Rejected"));
+            assert_eq!(seen.lock().unwrap().len(), count);
         }
     }
 
