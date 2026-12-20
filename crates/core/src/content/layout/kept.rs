@@ -89,6 +89,7 @@ impl<T> Content<T> {
             })
             .collect();
         Content {
+            preview: None,
             tabs,
             current: self.current,
             recent: self.recent,

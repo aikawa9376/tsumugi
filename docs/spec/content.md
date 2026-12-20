@@ -21,6 +21,11 @@ interface animations.
 
 ## Tabs
 
+Moving through sessions and terminals in the tree previews unopened work
+outside the tab bar. Opening it, entering its console or prompt, or changing
+its layout keeps it as a tab. Selecting a tab or ending the previewed work
+returns to regular tabs. Previews have no number and do not survive restart.
+
 The tabs line up above the windows, numbered from 1. Conversations, the tabs
 of sessions and sessions not started yet, come first and tools, such as
 terminals, diffs, pages and files, after them, set apart by a small gap; a new
@@ -660,3 +665,4 @@ by its key, its close button or a click outside it.
 - project folders and shared repositories follow the selected project
 - parked layouts survive a round trip and old layouts still load
 - worktrees share workspace tabs and follow the focused directory
+- previews stay outside numbered and saved tabs until promoted

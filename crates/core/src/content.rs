@@ -323,6 +323,9 @@ pub(crate) fn opened(view: &mut ContentView, kept: Kept<String>, scratch: PathBu
 }
 
 pub(crate) fn focus(view: &mut ContentView, area: Area) -> Vec<Effect> {
+    if matches!(area, Area::Prompt | Area::Console) {
+        view.windows.promote_preview();
+    }
     view.focus = area;
     Vec::new()
 }

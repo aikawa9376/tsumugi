@@ -105,6 +105,7 @@ impl Layouts {
             .position(|(p, _)| p == place)
             .map(|at| self.away.remove(at).1)
             .unwrap_or_default();
+        windows.preview = None;
         let put_away = std::mem::replace(windows, next);
         if !put_away.is_empty() {
             self.away.push((from, put_away));

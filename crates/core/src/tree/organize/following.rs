@@ -102,6 +102,9 @@ fn the_cursor_on_a_bot_s_row_shows_its_home_chat_where_one_runs() {
         .send(Msg::TreeKey(Key::Down));
     assert_eq!(run.state().tree.selected, Some(bot_row()));
     assert_eq!(run.state().content.active(), Some(&session_tab("chat")));
+    assert_eq!(tabs(&run), 0);
+    let run = run.send(Msg::Focus(Area::Console));
+    assert_eq!(tabs(&run), 1);
 }
 
 #[test]

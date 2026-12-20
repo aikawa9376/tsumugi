@@ -226,7 +226,7 @@ it is shown in, and the row of what the focused window shows stands out. A
 session's row does not name its agent, which the details tell, unless
 **Show the agent in the tree** in Settings asks.
 Moving the cursor to one of these rows, wherever it is listed, under a task
-too, shows its tab while the keys stay in Tree. A file already open in a tab follows the cursor too; moving through
+too, previews it while the keys stay in Tree. A file already open in a tab follows the cursor too; moving through
 files does not start an editor.
 A bot's row, or the "Home Chat" row under it, is one of these rows: the
 cursor follows the tab shown to the bot's row while the bot has just one

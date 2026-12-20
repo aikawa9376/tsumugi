@@ -38,6 +38,9 @@ fn go(state: &mut ViewState, to: Spot) {
         view.windows.focus(w);
     }
     let entering = to.area == Area::Sidebar && view.focus != Area::Sidebar;
+    if matches!(to.area, Area::Console | Area::Prompt) {
+        view.windows.promote_preview();
+    }
     view.focus = settled(to.area, shows_prompt(view.active()));
     if entering {
         crate::sidebar::follow_shown(state);
@@ -63,6 +66,12 @@ pub(crate) fn act(state: &mut ViewState, action: Action) -> Vec<Effect> {
     let here = spot_of(area, &state.content.windows);
     let prompts_of = |t: Option<&Tab>| shows_prompt(t);
     let view = &mut state.content;
+    if matches!(
+        action,
+        Action::TabMerge(_) | Action::TabMergeLast | Action::WindowToTab | Action::WindowOnly
+    ) {
+        view.windows.promote_preview();
+    }
     let thing = view.active().cloned();
     let edit = |view: &mut super::ContentView, f: &dyn Fn(&mut Content<Tab>)| {
         f(&mut view.windows);
@@ -563,15 +572,12 @@ pub(crate) fn preview_row(state: &mut ViewState, item: &Item) -> Vec<Effect> {
         return Vec::new();
     };
     let place = tree::place_of_tab(tree::listed(work), tree::terminals(work), &tab);
-    let effects = super::show(
-        &mut state.content,
-        tab.clone(),
-        place,
-        Some(Opening::Existing),
-        state.hosts.is_local(item.environment()),
-    );
+    if let Some(place) = place {
+        state.content.go_to_place(place);
+    }
+    state.content.windows.open_preview(tab.clone());
     tree::keep_cursor(&mut state.tree, tab);
-    effects
+    Vec::new()
 }
 
 /// Open the resource of `id` a project of `environment` keeps: a path as its
@@ -777,7 +783,9 @@ pub(crate) fn click_row(state: &mut ViewState, item: Item) -> Vec<Effect> {
 
 /// The window `id` clicked, which takes the focus.
 pub(crate) fn focus_window(state: &mut ViewState, id: super::WindowId) -> Vec<Effect> {
-    if state.content.windows.focused_window() != Some(id) {
+    if state.content.windows.focused_window() == Some(id) {
+        state.content.windows.promote_preview();
+    } else {
         state.content.windows.focus(id);
     }
     Vec::new()
