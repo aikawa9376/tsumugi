@@ -43,7 +43,7 @@ pub struct ContentView {
     /// layout of the worktree selected.
     pub windows: Content<Tab>,
     /// The layouts of the worktrees not selected.
-    layouts: worktrees::Layouts,
+    pub(crate) layouts: worktrees::Layouts,
     /// The worktree, or the directory outside git, the middle is of.
     pub place: Option<Place>,
     /// The area that has the keys.
@@ -338,6 +338,17 @@ pub(crate) fn show(
 ) -> Vec<Effect> {
     if matches!(thing, Tab::Viewer(..)) && !local {
         return vec![Effect::Notice(REMOTE_PREVIEW.into())];
+    }
+    if let Tab::BotHome {
+        environment,
+        project,
+        ..
+    } = &thing
+    {
+        view.layouts.go_to(
+            &mut view.windows,
+            &worktrees::TabGroup::Project(environment.to_string(), project.clone()),
+        );
     }
     if let Some(place) = place {
         view.go_to_place(place);
@@ -738,7 +749,7 @@ pub(crate) fn keep_content(view: &mut ContentView) -> Vec<Effect> {
         .and_then(|r| r.kept_while_unchanged(&view.windows))
     {
         Some(kept) => kept.clone(),
-        None => view.windows.kept(kept_name),
+        None => view.keep_groups(),
     };
     if view.kept.as_ref() == Some(&now) {
         return Vec::new();

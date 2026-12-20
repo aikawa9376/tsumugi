@@ -494,7 +494,14 @@ fn with_no_tab_shown_before_a_tab_merges_into_the_tab_before_it_or_after_the_fir
             focus: 0,
         };
         let tabs = vec![tab("a"), tab("b")];
-        C::from_kept(Kept { tabs, current }, Some)
+        C::from_kept(
+            Kept {
+                tabs,
+                current,
+                ..Default::default()
+            },
+            Some,
+        )
     };
     let mut c = came_back(1);
     c.merge_into_last_tab();
@@ -940,6 +947,7 @@ fn a_kept_content_out_of_shape_comes_back_in_shape() {
             },
         ],
         current: 5,
+        ..Default::default()
     };
     let restored = back(kept, &[]);
     assert_eq!(restored.tabs().len(), 2);

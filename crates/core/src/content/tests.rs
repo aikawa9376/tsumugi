@@ -131,6 +131,7 @@ fn two_worktrees() -> Scenario {
     Scenario::new().send(opened(None)).event(
         snapshot().listed(
             listed()
+                .outside_git()
                 .session(session("a").cwd("/r/a"))
                 .session(session("b").cwd("/r/b"))
                 .terminal(shell(1, "/r/a"))
@@ -1562,7 +1563,7 @@ fn a_window_dragged_onto_a_side_of_another_moves_there_once_let_go() {
     assert_eq!(dropped.state().content.moving, None);
     assert_eq!(
         kept_content(&dropped),
-        [dropped.state().content.windows.kept(kept_name)]
+        [dropped.state().content.keep_groups()]
     );
 }
 
@@ -2740,4 +2741,22 @@ fn the_project_sheet_changes_the_project_selected_and_makes_one_elsewhere() {
             .send(Msg::ProjectSheetClose);
         assert_eq!(closed.state().overlays.project_sheet, None);
     }
+}
+
+#[test]
+fn worktrees_share_workspace_tabs_and_follow_the_focused_directory() {
+    let run = Scenario::new()
+        .send(opened(None))
+        .event(
+            snapshot().listed(
+                listed()
+                    .session(session("a").cwd("/r/a"))
+                    .session(session("b").cwd("/r/b")),
+            ),
+        )
+        .send(show_at(session_tab("a"), "/r/a"))
+        .send(show_at(session_tab("b"), "/r/b"));
+    assert_eq!(tabs_shown(&run), 2);
+    let run = run.send(Msg::Window(Action::TabPrev));
+    assert_eq!(run.state().content.place, place("/r/a"));
 }

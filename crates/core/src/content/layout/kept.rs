@@ -11,7 +11,12 @@ use crate::cursor;
 /// with the window focused in it, by its place among the tab's windows, and
 /// the tab shown.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(bound(deserialize = "T: Deserialize<'de>"))]
 pub struct Kept<T> {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) group: Option<super::super::worktrees::TabGroup>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) away: Vec<Kept<T>>,
     pub tabs: Vec<KeptTab<T>>,
     pub current: usize,
 }
@@ -21,6 +26,8 @@ impl<T> Default for Kept<T> {
         Self {
             tabs: Vec::new(),
             current: 0,
+            group: None,
+            away: Vec::new(),
         }
     }
 }
@@ -143,6 +150,7 @@ impl<T: Clone + PartialEq> Content<T> {
                 })
                 .collect(),
             current: named.current,
+            ..Default::default()
         }
     }
 

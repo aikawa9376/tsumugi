@@ -19,6 +19,7 @@ pub fn step(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
 
 /// `msg` applied to the slices it concerns.
 pub fn update(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
+    state.content.layouts.selected = state.tree.named_project();
     match msg {
         Msg::SidebarPanel(panel) => crate::sidebar::switch(state, panel),
         Msg::SidebarSelect(key) => {

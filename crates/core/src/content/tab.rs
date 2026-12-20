@@ -577,6 +577,7 @@ pub fn read_kept(text: &str) -> Kept<String> {
                 focus: 0,
             }],
             current: 0,
+            ..Default::default()
         },
         None => Kept::default(),
     }
@@ -745,6 +746,7 @@ mod tests {
                 focus: 0,
             }],
             current: 0,
+            ..Default::default()
         };
         assert_eq!(read_kept("session:a\n"), one);
         assert_eq!(read_kept(""), Kept::default());

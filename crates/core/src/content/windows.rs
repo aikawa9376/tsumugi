@@ -482,6 +482,16 @@ pub(crate) fn open_file(
     path: PathBuf,
     how: Opening,
 ) -> Vec<Effect> {
+    open_project_file(state, environment, path, how, None)
+}
+
+fn open_project_file(
+    state: &mut ViewState,
+    environment: EnvironmentId,
+    path: PathBuf,
+    how: Opening,
+    project: Option<&str>,
+) -> Vec<Effect> {
     let work = state.hosts.work(&environment);
     let listed = tree::listed(work);
     let worktree = tsumugi_model::innermost(listed.worktrees().map(|w| &w.worktree.path), &path)
@@ -508,7 +518,16 @@ pub(crate) fn open_file(
     let content = &mut state.content;
     match opens {
         nav::Opens::Shows(thing, place) => {
-            content.go_to_place(place.unwrap_or_else(|| Place::at(&environment, worktree)));
+            let place = place.unwrap_or_else(|| Place::at(&environment, worktree));
+            if let Some(id) = project {
+                content.layouts.go_to(
+                    &mut content.windows,
+                    &super::worktrees::TabGroup::Project(environment.to_string(), id.into()),
+                );
+                content.place = Some(place);
+            } else {
+                content.go_to_place(place);
+            }
             content.windows.open_in(thing, how);
             content.focus = Area::Console;
             Vec::new()
@@ -558,6 +577,7 @@ pub(crate) fn preview_row(state: &mut ViewState, item: &Item) -> Vec<Effect> {
 /// Open the resource of `id` a project of `environment` keeps: a path as its
 /// file opens, any address as the system opens it.
 fn open_resource(
+    project: &str,
     state: &mut ViewState,
     environment: &EnvironmentId,
     id: &str,
@@ -571,11 +591,12 @@ fn open_resource(
         return Vec::new();
     };
     match resource.reach() {
-        tsumugi_model::Reach::Path => open_file(
+        tsumugi_model::Reach::Path => open_project_file(
             state,
             environment.clone(),
             PathBuf::from(resource.target),
             how,
+            Some(project),
         ),
         tsumugi_model::Reach::Address => vec![Effect::Open {
             environment: environment.clone(),
@@ -643,9 +664,15 @@ pub(crate) fn open_row(
     how: Option<Opening>,
     take_keys: bool,
 ) -> Vec<Effect> {
-    if let Item::Resource(environment, _, id) = &item {
+    if let Item::Resource(environment, project, id) = &item {
         state.tree.selected = Some(item.clone());
-        return open_resource(state, environment, id, how.unwrap_or(Opening::Existing));
+        return open_resource(
+            project,
+            state,
+            environment,
+            id,
+            how.unwrap_or(Opening::Existing),
+        );
     }
     if let Item::Bot(environment, project, id) = &item {
         state.tree.selected = Some(item.clone());
