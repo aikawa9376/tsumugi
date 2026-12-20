@@ -537,12 +537,8 @@ pub(crate) fn preview_row(state: &mut ViewState, item: &Item) -> Vec<Effect> {
         .iter()
         .find(|tab| state.content.windows.shows_anywhere(tab))
         .or_else(|| {
-            tabs.iter().find(|tab| {
-                matches!(
-                    tab,
-                    Tab::Session(..) | Tab::Terminal(..) | Tab::BotHome { .. }
-                )
-            })
+            tabs.iter()
+                .find(|tab| matches!(tab, Tab::Session(..) | Tab::Terminal(..)))
         });
     let Some(tab) = tab.cloned() else {
         return Vec::new();
