@@ -252,8 +252,8 @@ named itself, and the task's requester is that Home Chat
 ([local issues](local-issues.md#telling-the-requester)). The caller can name
 another bot of the task's project, or `none` for a task led by no bot; a bot
 named `none` is named by its id. A bot saved with the task is kept unless the
-caller names one or none. A session that is no bot's Home Chat, and a task of
-another project than the bot's, lead by no bot unless one is named. A task
+caller names one or none. Outside a Home Chat, a task has no bot
+unless one is named. A task
 the user starts from a window, the command line or the phone is led by the
 bot the user chose, or by none.
 
@@ -823,7 +823,7 @@ claiming a review or lost confirmation, check its Home Chat and the
 - a work host that does not speak the sign-in is signed in to with the terminal script
 - a task queued from a bot's Home Chat is led by that bot when none is named
 - a task queued from a Home Chat names another bot, or none with `none`, as asked
-- a task of another project than the bot's is led by no bot unless one is named
+- a Home Chat cannot queue another project's saved task
 - a task the user starts keeps the bot the user chose, and has no requester
 - a task leader's `ask_opener` question reaches the requester bot's current Home Chat after the original Home Chat ended
 - the cursor on a bot's row where no Home Chat runs leaves the current tab alone

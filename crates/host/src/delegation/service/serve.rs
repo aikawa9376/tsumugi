@@ -162,25 +162,35 @@ async fn dispatch(context: &Context, request: Request) -> Result<Value> {
         }
         Command::StartTask(asked) => super::commands::start_task(context, &caller, asked).await,
         Command::LocalIssues(asked) => super::commands::local_issues(context, &caller, asked).await,
-        Command::ReadLocalIssue(asked) => super::commands::local_issue(context, asked).await,
+        Command::ReadLocalIssue(asked) => {
+            super::commands::local_issue(context, Some(&caller), asked).await
+        }
         Command::CloseLocalIssue(asked) => {
-            super::commands::change_local_issue(context, LocalIssueAction::Close, asked).await
+            super::commands::change_local_issue(context, &caller, LocalIssueAction::Close, asked)
+                .await
         }
         Command::DoneLocalIssue(asked) => {
-            super::commands::change_local_issue(context, LocalIssueAction::Done, asked).await
+            super::commands::change_local_issue(context, &caller, LocalIssueAction::Done, asked)
+                .await
         }
         Command::ReopenLocalIssue(asked) => {
-            super::commands::change_local_issue(context, LocalIssueAction::Reopen, asked).await
+            super::commands::change_local_issue(context, &caller, LocalIssueAction::Reopen, asked)
+                .await
         }
         Command::HideLocalIssue(asked) => {
-            super::commands::change_local_issue(context, LocalIssueAction::Hide, asked).await
+            super::commands::change_local_issue(context, &caller, LocalIssueAction::Hide, asked)
+                .await
         }
         Command::UnhideLocalIssue(asked) => {
-            super::commands::change_local_issue(context, LocalIssueAction::Unhide, asked).await
+            super::commands::change_local_issue(context, &caller, LocalIssueAction::Unhide, asked)
+                .await
         }
-        Command::OrderLocalIssue(asked) => super::commands::order_local_issue(context, asked).await,
+        Command::OrderLocalIssue(asked) => {
+            super::commands::order_local_issue(context, &caller, asked).await
+        }
         Command::CancelLocalIssue(asked) => {
-            super::commands::change_local_issue(context, LocalIssueAction::Cancel, asked).await
+            super::commands::change_local_issue(context, &caller, LocalIssueAction::Cancel, asked)
+                .await
         }
         Command::ObsidianVault(asked) => super::commands::obsidian_vault(asked).await,
         Command::Resources(asked) => super::commands::resources(context, &caller, asked).await,

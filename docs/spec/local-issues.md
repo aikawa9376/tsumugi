@@ -257,6 +257,10 @@ one. Task launch options and attempts are mutually exclusive.
 
 ## From an agent
 
+Bot sessions and task leaders and workers see their project's issues by
+default. They can explicitly read beyond it as a last resort. Such results
+identify outside issues, which only the user can operate on from there.
+
 Each session's agent can list and read local issues, and close, mark done,
 reopen and cancel them, take them off the lists and put them back, as well as save them,
 with a priority and the issues they follow, and change those. Its list leaves
@@ -401,6 +405,8 @@ calls out requests for your reply without pulsing.
 - An agent's issue for a project with a title too long for a task is refused
   with the rule.
 - An agent lists only a project's issues when it names the project.
+- A Home Chat reads other projects only explicitly and cannot change their issues.
+- A worker in a task worktree sees the task's project by default.
 - The queue starts a higher priority before a lower one, and the earlier of
   equal priorities first.
 - The queue holds an issue until the issues it follows are done or closed,

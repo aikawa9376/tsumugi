@@ -47,9 +47,9 @@ pub(super) async fn dispatch(context: &Context, grant: Grant, command: Command) 
         Command::CatchUp => catch_up(context).await,
         Command::LocalIssues(asked) => {
             absolute(asked.dir.as_deref())?;
-            commands::local_issues_in(context, Path::new(NOWHERE), asked).await
+            commands::local_issues_in(context, Path::new(NOWHERE), None, asked).await
         }
-        Command::ReadLocalIssue(asked) => commands::local_issue(context, asked).await,
+        Command::ReadLocalIssue(asked) => commands::local_issue(context, None, asked).await,
         Command::Bots(asked) => bots::listing(context, None, asked).await,
         Command::Resources(asked) => {
             let Some(dir) = asked.dir.as_deref() else {
@@ -64,7 +64,7 @@ pub(super) async fn dispatch(context: &Context, grant: Grant, command: Command) 
                 return Err(nowhere("a `project` or `dir`"));
             }
             asked.body = format!("{FROM_A_CLIENT}\n\n{}", asked.body);
-            commands::create_local_issue_in(context, Path::new(NOWHERE), asked).await
+            commands::create_local_issue_in(context, Path::new(NOWHERE), None, asked).await
         }
         Command::BotChat(asked) => bots::bot_chat_as_client(context, asked).await,
         Command::StartLocalIssue(asked) => commands::queue_saved_task(context, None, asked).await,

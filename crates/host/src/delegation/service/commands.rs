@@ -10,13 +10,104 @@ use tsumugi_term::tags;
 
 use super::Context;
 use super::serve::answer;
-use crate::delegation::store::Asker;
+use crate::delegation::store::{Asker, Store};
 use crate::delegation::{Code, Error, Result, Session, protocol};
 use crate::local_issues::{IssueQueue, TaskLaunch};
 use crate::starting::Stage;
 
 pub(super) mod pull_request;
 pub(super) mod pull_request_comments;
+
+async fn issue_project(context: &Context, caller: &Session) -> Result<Option<String>> {
+    let bot = context
+        .watched
+        .host()
+        .work()
+        .tree()
+        .sessions()
+        .iter()
+        .find(|s| s.delegation == Some(caller.id))
+        .and_then(|s| s.started_as.clone().or_else(|| s.home_chat.clone()));
+    let caller = caller.clone();
+    context
+        .call(move |store| {
+            if let Some(id) = bot {
+                return Ok(Some(store.bot(&id)?.project));
+            }
+            if let Some(bot) = store.bot_of_home_chat(&caller)? {
+                return Ok(Some(bot.project));
+            }
+            let issues = store.local_issues()?;
+            let task = issues
+                .iter()
+                .filter(|i| i.project.is_some())
+                .find(|i| i.record == Some(caller.id))
+                .or_else(|| {
+                    issues.iter().find(|i| {
+                        i.project.is_some()
+                            && (caller.started_dir().starts_with(&i.dir)
+                                || caller.cwd.starts_with(&i.dir))
+                    })
+                });
+            Ok(task.and_then(|i| i.project.clone()))
+        })
+        .await
+}
+
+fn check_project(own: Option<&str>, project: Option<&str>) -> Result<()> {
+    if own.is_some() && own != project {
+        return Err(Error::new(
+            Code::Refused,
+            "This issue belongs to another project. Ask the user to operate on it from the Issues window.",
+        ));
+    }
+    Ok(())
+}
+
+async fn check_issue(context: &Context, caller: &Session, issue: &str) -> Result<()> {
+    if let Some(own) = issue_project(context, caller).await? {
+        let issue = issue.to_owned();
+        context
+            .call(move |store| {
+                check_project(
+                    Some(&own),
+                    store.local_issue_named(&issue)?.1.project.as_deref(),
+                )
+            })
+            .await?;
+    }
+    Ok(())
+}
+
+struct IssueScope {
+    own: Option<String>,
+    filter: Option<String>,
+    names: std::collections::HashMap<String, String>,
+}
+
+impl IssueScope {
+    fn read(store: &Store, own: Option<String>, named: Option<String>, all: bool) -> Result<Self> {
+        let filter = match named {
+            Some(name) => Some(store.project_named(&name)?.id),
+            None if all => None,
+            None => own.clone(),
+        };
+        let names = if own.is_some() && own != filter {
+            store
+                .projects()?
+                .into_iter()
+                .map(|p| (p.id, p.name))
+                .collect()
+        } else {
+            Default::default()
+        };
+        Ok(Self { own, filter, names })
+    }
+
+    fn includes(&self, issue: &tsumugi_model::LocalIssue) -> bool {
+        self.filter.is_none() || issue.project == self.filter
+    }
+}
 
 /// Save an issue for a directory, or as a task of the project the caller
 /// names or whose task's folder the directory is in.
@@ -25,7 +116,13 @@ pub(super) async fn create_local_issue(
     caller: &Session,
     asked: protocol::CreateLocalIssue,
 ) -> Result<Value> {
-    create_local_issue_in(context, &caller.cwd, asked).await
+    create_local_issue_in(
+        context,
+        &caller.cwd,
+        issue_project(context, caller).await?,
+        asked,
+    )
+    .await
 }
 
 /// [`create_local_issue`] for one that works in `cwd`, which a relative or
@@ -33,6 +130,7 @@ pub(super) async fn create_local_issue(
 pub(super) async fn create_local_issue_in(
     context: &Context,
     cwd: &std::path::Path,
+    own: Option<String>,
     asked: protocol::CreateLocalIssue,
 ) -> Result<Value> {
     let dir = asked.dir.unwrap_or_else(|| cwd.to_path_buf());
@@ -59,6 +157,9 @@ pub(super) async fn create_local_issue_in(
                     Some(named) => store.project_named(&named).map(|p| Some(p.id))?,
                     None => task_holding(store, &dir)?.and_then(|task| task.project),
                 };
+                if project.is_some() {
+                    check_project(own.as_deref(), project.as_deref())?;
+                }
                 let bot = match (&project, bot) {
                     (Some(project), Some(bot)) => Some(store.bot_named(project, &bot)?.id),
                     (None, Some(_)) => {
@@ -139,6 +240,7 @@ pub(super) async fn start_local_issue(
     caller: &Session,
     asked: protocol::StartLocalIssue,
 ) -> Result<Value> {
+    check_issue(context, caller, &asked.issue).await?;
     let asker = asker_of(context, caller).await?;
     queue_saved_task(context, Some(asker), asked).await
 }
@@ -170,8 +272,18 @@ pub(super) async fn queue_saved_task(
 pub(super) async fn start_task(
     context: &Context,
     caller: &Session,
-    asked: protocol::StartTask,
+    mut asked: protocol::StartTask,
 ) -> Result<Value> {
+    if let Some(own) = issue_project(context, caller).await? {
+        let named = asked.project;
+        asked.project = context
+            .call(move |store| {
+                let project = store.project_named(&named)?;
+                check_project(Some(&own), Some(&project.id))?;
+                Ok(project.id)
+            })
+            .await?;
+    }
     let asker = asker_of(context, caller).await?;
     queue_new_task(context, Some(asker), asked).await
 }
@@ -244,7 +356,13 @@ pub(super) async fn local_issues(
     caller: &Session,
     asked: protocol::LocalIssues,
 ) -> Result<Value> {
-    local_issues_in(context, &caller.cwd, asked).await
+    local_issues_in(
+        context,
+        &caller.cwd,
+        issue_project(context, caller).await?,
+        asked,
+    )
+    .await
 }
 
 /// [`local_issues`] for one that works in `cwd`, which a relative directory
@@ -252,6 +370,7 @@ pub(super) async fn local_issues(
 pub(super) async fn local_issues_in(
     context: &Context,
     cwd: &std::path::Path,
+    own: Option<String>,
     asked: protocol::LocalIssues,
 ) -> Result<Value> {
     let state = asked
@@ -270,14 +389,10 @@ pub(super) async fn local_issues_in(
         let dir = cwd.join(dir);
         tsumugi_sys::fs::canonicalize(&dir).unwrap_or(dir)
     });
-    let (project, all, links) = context
+    let (scope, all, links) = context
         .call(move |store| {
-            let project = asked
-                .project
-                .map(|named| store.project_named(&named).map(|p| p.id))
-                .transpose()?;
             Ok((
-                project,
+                IssueScope::read(store, own, asked.project, asked.all_projects)?,
                 store.numbered_local_issues()?,
                 store.linked_pulls()?,
             ))
@@ -288,14 +403,14 @@ pub(super) async fn local_issues_in(
         .filter(|(_, issue)| issue.hidden == asked.hidden)
         .filter(|(_, issue)| state.is_none_or(|state| issue.state == state))
         .filter(|(_, issue)| dir.as_ref().is_none_or(|dir| issue.dir.starts_with(dir)))
-        .filter(|(_, issue)| project.is_none() || issue.project == project)
+        .filter(|(_, issue)| scope.includes(issue))
         .collect();
     // The order the issues are to be worked in; the sort keeps the order of
     // saving within one priority.
     listed.sort_by_key(|(_, issue)| issue.priority);
     let issues: Vec<Value> = listed
         .into_iter()
-        .map(|(number, issue)| issue_with_pulls(*number, issue, &all, links.get(&issue.id)))
+        .map(|(number, issue)| issue_with_pulls(&scope, *number, issue, &all, links.get(&issue.id)))
         .collect();
     Ok(serde_json::json!({"issues": issues}))
 }
@@ -303,12 +418,25 @@ pub(super) async fn local_issues_in(
 /// One local issue, with its request.
 pub(super) async fn local_issue(
     context: &Context,
-    asked: protocol::LocalIssueName,
+    caller: Option<&Session>,
+    asked: protocol::ReadLocalIssue,
 ) -> Result<Value> {
-    let (number, issue, all, mut links) = context
+    let own = match caller {
+        Some(c) => issue_project(context, c).await?,
+        None => None,
+    };
+    let (scope, number, issue, all, mut links) = context
         .call(move |store| {
+            let scope = IssueScope::read(store, own, asked.project, asked.all_projects)?;
             let (number, issue) = store.local_issue_named(&asked.issue)?;
+            if !scope.includes(&issue) {
+                return Err(Error::new(
+                    Code::Refused,
+                    "This issue is outside the requested project",
+                ));
+            }
             Ok((
+                scope,
                 number,
                 issue,
                 store.numbered_local_issues()?,
@@ -317,16 +445,22 @@ pub(super) async fn local_issue(
         })
         .await?;
     let pulls = links.remove(&issue.id);
-    Ok(serde_json::json!({"issue": issue_with_pulls(number, &issue, &all, pulls.as_ref())}))
+    Ok(serde_json::json!({"issue": issue_with_pulls(&scope,number, &issue, &all, pulls.as_ref())}))
 }
 
 fn issue_with_pulls(
+    scope: &IssueScope,
     number: u64,
     issue: &tsumugi_model::LocalIssue,
     all: &[(u64, tsumugi_model::LocalIssue)],
     pulls: Option<&Vec<tsumugi_model::github::LinkedPull>>,
 ) -> Value {
     let mut view = crate::local_issues::view(number, issue, all);
+    if scope.own.is_some() && scope.own != issue.project {
+        view["foreign"] = Value::Bool(true);
+        view["project_name"] =
+            serde_json::json!(issue.project.as_ref().and_then(|id| scope.names.get(id)));
+    }
     if let Some(pulls) = pulls {
         view["linked_pulls"] = serde_json::json!(pulls);
     }
@@ -337,8 +471,10 @@ fn issue_with_pulls(
 /// so an agent may do it.
 pub(super) async fn order_local_issue(
     context: &Context,
+    caller: &Session,
     asked: protocol::OrderLocalIssue,
 ) -> Result<Value> {
+    check_issue(context, caller, &asked.issue).await?;
     let (number, issue, all) = context
         .call(move |store| {
             let (number, issue) =
@@ -352,9 +488,11 @@ pub(super) async fn order_local_issue(
 /// Close, mark done, reopen, cancel, hide or unhide a local issue.
 pub(super) async fn change_local_issue(
     context: &Context,
+    caller: &Session,
     action: tsumugi_model::LocalIssueAction,
     asked: protocol::LocalIssueName,
 ) -> Result<Value> {
+    check_issue(context, caller, &asked.issue).await?;
     use tsumugi_model::LocalIssueAction as Action;
     if !matches!(
         action,
@@ -1402,6 +1540,9 @@ pub(super) async fn start(
     caller: &Session,
     mut start: protocol::Start,
 ) -> Result<Value> {
+    if let Some(issue) = &start.issue {
+        check_issue(context, caller, issue).await?;
+    }
     let prompt = start.prompt.trim().to_owned();
     if prompt.is_empty() && start.resume.is_none() && start.issue.is_none() {
         return Err(Error::new(Code::Invalid, "the prompt is empty"));

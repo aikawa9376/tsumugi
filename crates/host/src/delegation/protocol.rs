@@ -87,7 +87,7 @@ pub enum Command {
     StartTask(StartTask),
     /// The local issues of the environment.
     LocalIssues(LocalIssues),
-    ReadLocalIssue(LocalIssueName),
+    ReadLocalIssue(ReadLocalIssue),
     CloseLocalIssue(LocalIssueName),
     DoneLocalIssue(LocalIssueName),
     ReopenLocalIssue(LocalIssueName),
@@ -563,12 +563,29 @@ pub struct LocalIssues {
     /// Only issues of this directory or below it; every directory when omitted.
     #[serde(default)]
     pub dir: Option<PathBuf>,
-    /// Only the issues of this project, by its name or id; every project's and directory's when omitted.
+    /// Only this project by name or id. Defaults to your project when you have one.
     #[serde(default)]
     pub project: Option<String>,
+    /// Read across projects as a last resort. An explicit project still filters the list.
+    #[serde(default)]
+    pub all_projects: bool,
     /// Only the issues the user took off the lists, in place of the rest; false when omitted.
     #[serde(default)]
     pub hidden: bool,
+}
+
+/// Read one issue within the requested scope.
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReadLocalIssue {
+    /// Its number or the start of its id.
+    pub issue: String,
+    /// Read from this project by name or id.
+    #[serde(default)]
+    pub project: Option<String>,
+    /// Allow a read outside your project as a last resort.
+    #[serde(default)]
+    pub all_projects: bool,
 }
 
 /// Name one local issue.
