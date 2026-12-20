@@ -257,9 +257,27 @@ What the details panel is made of, chosen once for every environment; see [detai
 | Setting | Type | Default | Description |
 | --- | --- | --- | --- |
 
+### `[panel.bot]`
+
+What the details panel shows of one subject: its tabs, and a foot shown under every tab.
+
+| Setting | Type | Default | Description |
+| --- | --- | --- | --- |
+| `panel.bot.foot` | array of strings | `[]` | Shown under every tab, top first: each a component's name, or a table naming it with how it shows. |
+
+### `[[panel.bot.tabs]]`
+
+The tabs, in order; the keys that show a tab name it by its place.
+
+| Setting | Type | Default | Description |
+| --- | --- | --- | --- |
+| `panel.bot.tabs.components` | array of strings |  | What it shows, top first: each a component's name, or a table naming it with how it shows. |
+| `panel.bot.tabs.icon` | string |  | The Tabler icon beside its name, by its name in Tabler; none when unset. |
+| `panel.bot.tabs.title` | string |  | Its name on the tab. |
+
 ### `[panel.environment]`
 
-What an environment's heading shows.
+What Status shows.
 
 | Setting | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -292,6 +310,24 @@ The tabs, in order; the keys that show a tab name it by its place.
 | `panel.github.tabs.components` | array of strings |  | What it shows, top first: each a component's name, or a table naming it with how it shows. |
 | `panel.github.tabs.icon` | string |  | The Tabler icon beside its name, by its name in Tabler; none when unset. |
 | `panel.github.tabs.title` | string |  | Its name on the tab. |
+
+### `[panel.project]`
+
+What the details panel shows of one subject: its tabs, and a foot shown under every tab.
+
+| Setting | Type | Default | Description |
+| --- | --- | --- | --- |
+| `panel.project.foot` | array of strings | `[]` | Shown under every tab, top first: each a component's name, or a table naming it with how it shows. |
+
+### `[[panel.project.tabs]]`
+
+The tabs, in order; the keys that show a tab name it by its place.
+
+| Setting | Type | Default | Description |
+| --- | --- | --- | --- |
+| `panel.project.tabs.components` | array of strings |  | What it shows, top first: each a component's name, or a table naming it with how it shows. |
+| `panel.project.tabs.icon` | string |  | The Tabler icon beside its name, by its name in Tabler; none when unset. |
+| `panel.project.tabs.title` | string |  | Its name on the tab. |
 
 ### `[panel.session]`
 
