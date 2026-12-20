@@ -107,12 +107,7 @@ async fn record(
             },
             _ => new,
         };
-        let (id, token) = store.register_with_limits(new, limits)?;
-        match (local_issue, attempt) {
-            (Some(issue), Some(number)) => store.attach_attempt(&issue, number, id)?,
-            (Some(issue), None) => store.attach_local_issue(&issue, id)?,
-            (None, _) => {}
-        }
+        let (id, token) = store.register_launch(new, limits, local_issue.as_deref(), attempt)?;
         Ok((id, token, store.known(id)?.code))
     })
     .await
@@ -641,6 +636,72 @@ mod tests {
             .map(|n| (n.outgoing, n.other.as_str()))
             .collect();
         assert_eq!(listed, [(true, "api"), (false, "api")]);
+    }
+
+    #[tokio::test]
+    async fn issue_start_303_three_concurrent_starts_survive_a_terminal_listing() {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path();
+        let barrier = tokio::sync::Barrier::new(3);
+        let start = |title: &'static str| {
+            let barrier = &barrier;
+            async move {
+                let ((_, issue), _guard) = with_store(root, move |store| {
+                    let id = SessionId::new().to_string();
+                    store.add_local_issue(tsumugi_model::NewLocalIssue {
+                        id: id.clone(),
+                        dir: std::env::temp_dir(),
+                        title: title.into(),
+                        body: "work".into(),
+                        project: None,
+                        priority: Default::default(),
+                        after: vec![],
+                        bot: None,
+                    })?;
+                    store.begin_issue_launch(id)
+                })
+                .await
+                .unwrap();
+                if barrier.wait().await.is_leader() {
+                    with_store(root, |store| store.follow_local_issues(&[]))
+                        .await
+                        .unwrap();
+                }
+                barrier.wait().await;
+                let mut request = StartRequest {
+                    agent: Agent::Claude,
+                    name: title.into(),
+                    cwd: std::env::temp_dir(),
+                    local_issue: Some(issue.id),
+                    show: false,
+                    ..Default::default()
+                };
+                record(root, &Settings::default(), &mut request, None)
+                    .await
+                    .unwrap();
+            }
+        };
+        tokio::join!(start("one"), start("two"), start("three"));
+        assert_eq!(sessions(root).await.unwrap().len(), 3);
+    }
+
+    #[tokio::test]
+    async fn issue_start_303_a_refused_attachment_leaves_no_session() {
+        let root = tempfile::tempdir().unwrap();
+        let mut request = StartRequest {
+            agent: Agent::Claude,
+            name: "child".into(),
+            cwd: std::env::temp_dir(),
+            local_issue: Some("missing".into()),
+            show: false,
+            ..Default::default()
+        };
+        assert!(
+            record(root.path(), &Settings::default(), &mut request, None)
+                .await
+                .is_err()
+        );
+        assert!(sessions(root.path()).await.unwrap().is_empty());
     }
 
     #[tokio::test]

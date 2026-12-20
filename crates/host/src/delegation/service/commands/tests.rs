@@ -1518,7 +1518,12 @@ fn a_start_supervises_only_when_asked_to() {
 }
 
 /// A session `caller` opened, running in `terminal` and working in `cwd`.
-async fn opened_by(context: &Context, caller: &Session, cwd: &Path, terminal: u128) -> Session {
+async fn opened_by(
+    context: &Context,
+    caller: &Session,
+    cwd: &Path,
+    terminal: Option<u128>,
+) -> Session {
     let (opener, cwd) = (caller.id, cwd.to_path_buf());
     context
         .call(move |store| {
@@ -1536,7 +1541,9 @@ async fn opened_by(context: &Context, caller: &Session, cwd: &Path, terminal: u1
                 name_given: false,
                 code: None,
             })?;
-            store.attach(id, terminal, None)?;
+            if let Some(terminal) = terminal {
+                store.attach(id, terminal, None)?;
+            }
             store.known(id)
         })
         .await
@@ -1575,7 +1582,7 @@ async fn a_session_ends_a_session_it_opened_and_leaves_a_note_the_user_reads_in_
     let (_state, mut context, caller, _) = conversation_watch("lead");
     let (daemon, terminal) = serving(dir.path()).await;
     context.daemon = daemon.clone();
-    let child = opened_by(&context, &caller, dir.path(), terminal).await;
+    let child = opened_by(&context, &caller, dir.path(), Some(terminal)).await;
     let worker = child.id;
     context
         .call(move |store| store.supervise(worker))
@@ -1651,7 +1658,7 @@ async fn a_session_cannot_end_one_the_user_or_another_session_opened() {
 #[tokio::test]
 async fn a_session_that_does_not_exist_or_ended_already_is_named_as_such() {
     let (_state, context, caller, _) = conversation_watch("lead");
-    let child = opened_by(&context, &caller, Path::new("/repo"), 7).await;
+    let child = opened_by(&context, &caller, Path::new("/repo"), Some(7)).await;
     let id = child.id;
     context.call(move |store| store.end(id)).await.unwrap();
 
@@ -1682,7 +1689,7 @@ async fn uncommitted_changes_refuse_the_end_of_a_session_until_it_is_forced() {
     let (_state, mut context, caller, _) = conversation_watch("lead");
     let (daemon, terminal) = serving(dir.path()).await;
     context.daemon = daemon.clone();
-    let child = opened_by(&context, &caller, &repo, terminal).await;
+    let child = opened_by(&context, &caller, &repo, Some(terminal)).await;
 
     let refused = close(&context, &caller, target(&child)).await.unwrap_err();
 
@@ -3272,4 +3279,76 @@ async fn a_session_that_is_no_bots_has_no_connectors_for_a_proxy_declared_to_ser
     let (_dir, context, caller, _) = conversation_watch("scope");
     let scope = connector_scope(&context, &caller).await.unwrap();
     assert_eq!(scope, json!({"bot": null, "connectors": []}));
+}
+
+#[tokio::test]
+async fn issue_start_303_force_closes_before_terminal_attachment() {
+    let (_state, context, caller, _) = conversation_watch("lead");
+    let child = opened_by(&context, &caller, &caller.cwd, None).await;
+    let mut asked = target(&child);
+    assert!(close(&context, &caller, asked.clone()).await.is_err());
+    asked.force = true;
+    close(&context, &caller, asked).await.unwrap();
+    let id = child.id;
+    context
+        .call(move |store| {
+            assert!(store.known(id)?.ended);
+            assert!(store.attach(id, 42, None).is_err());
+            Ok(())
+        })
+        .await
+        .unwrap();
+}
+#[tokio::test]
+#[cfg_attr(windows, ignore = "runs its terminal's program with /bin/sh")]
+async fn issue_start_303_three_background_worktrees_start_during_reconciliation() {
+    let (dir, mut context, caller, _) = conversation_watch("review");
+    let environment = crate::environment::Environment::at("test", dir.path()).unwrap();
+    let (daemon, _sockets) =
+        crate::environment::run(Some(environment.clone()), serving_an_agent(dir.path())).await;
+    context.daemon = daemon;
+    context.settings = Arc::new(|| {
+        let mut settings = Settings::parse("[governor]\nwait_seconds = 0\n").unwrap();
+        let launch = &mut settings.profile_of_mut(Agent::Claude).launch;
+        launch.command = vec!["/bin/sh".into(), "-c".into(), "read answer".into()];
+        launch.via_shell = false;
+        Ok(settings)
+    });
+    let repo = crate::testing::repository(dir.path());
+    crate::environment::run(Some(environment), async {
+        let launch = async |title: &str| {
+            let issue = saved(&context, &caller, title, &repo).await;
+            let request = serde_json::from_value(json!({
+                "issue": issue, "name": title, "worktree": true,
+                "background": true, "agent": "claude"
+            }))
+            .unwrap();
+            let result = start(&context, &caller, request).await.unwrap();
+            serde_json::from_value::<protocol::Started>(result).unwrap()
+        };
+        let starts = async { tokio::join!(launch("one"), launch("two"), launch("three")) };
+        let follow = async {
+            loop {
+                context
+                    .call(|store| store.follow_local_issues(&[]))
+                    .await
+                    .unwrap();
+                tokio::time::sleep(Duration::from_millis(2)).await;
+            }
+        };
+        let (a, b, c) = tokio::select! {
+            results = starts => results,
+            () = follow => unreachable!(),
+        };
+        let mut dirs = std::collections::HashSet::new();
+        for started in [a, b, c, launch("one").await] {
+            assert!(dirs.insert(started.dir));
+            let session = context
+                .call(move |store| store.known(started.id))
+                .await
+                .unwrap();
+            assert!(session.terminal.is_some());
+        }
+    })
+    .await;
 }

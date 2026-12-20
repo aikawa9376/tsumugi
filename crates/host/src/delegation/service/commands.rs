@@ -818,10 +818,10 @@ pub(super) async fn close(
             format!("{} ({}) has ended already", record.name, record.code),
         ));
     }
-    let terminal = record
-        .terminal
-        .ok_or_else(|| Error::new(Code::Refused, "the session has no terminal yet"))?;
     if !asked.force {
+        let terminal = record
+            .terminal
+            .ok_or_else(|| Error::new(Code::Refused, "the session has no terminal yet"))?;
         let listed = context.daemon.sessions().await.map_err(Error::storage)?;
         let state = crate::sessions::agents(&listed)
             .find(|shown| crate::sessions::id_of(&shown.id) == Some(terminal))
@@ -851,16 +851,27 @@ pub(super) async fn close(
     // Its end is the opener's own, so the opener is not told of it as a
     // worker's failure.
     context.call(move |store| store.release_worker(id)).await?;
-    context.daemon.end(terminal).await.map_err(Error::storage)?;
-    context
-        .call(move |store| {
-            // A note both sessions list, which is how the user sees who ended
-            // the session, beside the tree showing it ended.
-            let note = store.send(opener, id, &note)?;
-            store.delivered(note)?;
-            store.end(id)
-        })
-        .await?;
+    let terminal = match record.terminal {
+        Some(terminal) => Some(terminal),
+        None => {
+            let note = note.clone();
+            context
+                .call(move |store| store.close_before_terminal(opener, id, &note))
+                .await?
+        }
+    };
+    if let Some(terminal) = terminal {
+        context.daemon.end(terminal).await.map_err(Error::storage)?;
+        context
+            .call(move |store| {
+                // A note both sessions list, which is how the user sees who ended
+                // the session, beside the tree showing it ended.
+                let note = store.send(opener, id, &note)?;
+                store.delivered(note)?;
+                store.end(id)
+            })
+            .await?;
+    }
     answer(protocol::Closed {
         closed: record.id,
         code: record.code,
@@ -1576,23 +1587,24 @@ pub(super) async fn start(
             let id = issue.id.clone();
             Some(
                 context
-                    .call(move |store| store.begin_local_issue(&id))
+                    .call(move |store| store.begin_issue_launch(id))
                     .await?,
             )
         }
         None => None,
     };
+    let taken = taken.as_ref().map(|(issue, _guard)| issue);
     let launched = launch(
         context,
         caller,
         &settings,
         &start,
         resumed,
-        (taken.as_ref(), bot.as_ref()),
+        (taken, bot.as_ref()),
         (agent, profile, dir),
     )
     .await;
-    if let (Err(error), Some((_, issue))) = (&launched, &taken) {
+    if let (Err(error), Some((_, issue))) = (&launched, taken) {
         let (id, message) = (issue.id.clone(), error.message.clone());
         if let Err(error) = context
             .call(move |store| store.fail_local_issue(&id, &message))

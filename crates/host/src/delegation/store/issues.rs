@@ -11,6 +11,18 @@ use tsumugi_model::{
 
 use super::{Asker, Code, Error, Result, Store};
 
+// Only the live host knows that an unattached start is still underway.
+// After a restart, reconciliation must again fail any abandoned claim.
+static STARTS: std::sync::Mutex<BTreeSet<String>> = std::sync::Mutex::new(BTreeSet::new());
+
+pub(crate) struct IssueStart(String);
+
+impl Drop for IssueStart {
+    fn drop(&mut self) {
+        STARTS.lock().unwrap().remove(&self.0);
+    }
+}
+
 /// Insert the issue and its launch in the transaction that queues it.
 pub(super) fn insert_issue(
     connection: &rusqlite::Connection,
@@ -508,9 +520,28 @@ impl Store {
         self.local_issue_named(&issue.id)
     }
 
+    pub(crate) fn begin_issue_launch(
+        &mut self,
+        id: String,
+    ) -> Result<((u64, LocalIssue), IssueStart)> {
+        if !STARTS.lock().unwrap().insert(id.clone()) {
+            return Err(Error::new(Code::Refused, "The issue is already starting"));
+        }
+        let guard = IssueStart(id);
+        Ok((self.begin_local_issue(&guard.0)?, guard))
+    }
+
     /// Link the durable record before its program can run.
     pub fn attach_local_issue(&mut self, issue: &str, session: SessionId) -> Result<()> {
-        let changed = self.connection.execute(
+        Self::attach_local_issue_in(&self.connection, issue, session)
+    }
+
+    pub(super) fn attach_local_issue_in(
+        db: &rusqlite::Connection,
+        issue: &str,
+        session: SessionId,
+    ) -> Result<()> {
+        let changed = db.execute(
             "UPDATE local_issues SET session = ?2 WHERE id = ?1 AND state = 'starting' AND session IS NULL",
             params![issue, session.to_string()],
         )?;
@@ -776,6 +807,9 @@ impl Store {
         use crate::local_issues::pulls::Completion;
 
         for issue in self.local_issue_records()?.iter() {
+            if issue.record.is_none() && STARTS.lock().unwrap().contains(&issue.id) {
+                continue;
+            }
             let (mut current, mut record) = (issue.state, issue.record);
             if let Some(leader) = restarted_leader(issue, sessions)
                 && self.connection.execute(
@@ -850,9 +884,9 @@ impl Store {
             }
             self.connection.execute(
                 "UPDATE local_issues SET state = ?2, error = ?3, worked = ?4
-                 WHERE id = ?1 AND (state IS NOT ?2 OR error IS NOT ?3 OR worked IS NOT ?4
+                 WHERE id = ?1 AND session IS ?5 AND (state IS NOT ?2 OR error IS NOT ?3 OR worked IS NOT ?4
                      OR (hidden = 1 AND ?2 IN ('starting', 'running', 'waiting')))",
-                params![issue.id, state.word(), error, worked],
+                params![issue.id, state.word(), error, worked, record.map(|id| id.to_string())],
             )?;
         }
         Ok(())

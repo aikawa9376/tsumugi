@@ -476,6 +476,16 @@ impl Store {
         new: NewSession,
         limits: Limits,
     ) -> Result<(SessionId, String)> {
+        self.register_launch(new, limits, None, None)
+    }
+
+    pub fn register_launch(
+        &mut self,
+        new: NewSession,
+        limits: Limits,
+        issue: Option<&str>,
+        attempt: Option<u32>,
+    ) -> Result<(SessionId, String)> {
         let transaction = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -513,6 +523,13 @@ impl Store {
                 code.as_str(),
             ],
         )?;
+        match (issue, attempt) {
+            (Some(issue), Some(number)) => {
+                Self::attach_attempt_in(&transaction, issue, number, id)?
+            }
+            (Some(issue), None) => Self::attach_local_issue_in(&transaction, issue, id)?,
+            (None, _) => {}
+        }
         if !limits.is_empty() {
             budget::save(&transaction, id, &Budget::new(limits))?;
         }
@@ -614,7 +631,7 @@ impl Store {
         generation: Option<String>,
     ) -> Result<()> {
         let changed = self.connection.execute(
-            "UPDATE sessions SET terminal = ?2, generation = ?3 WHERE id = ?1",
+            "UPDATE sessions SET terminal = ?2, generation = ?3 WHERE id = ?1 AND ended = 0",
             params![id.to_string(), crate::sessions::hex(terminal), generation],
         )?;
         if changed == 0 {
@@ -716,6 +733,33 @@ impl Store {
         )?;
         transaction.commit()?;
         Ok(true)
+    }
+
+    /// A terminal attached since the opener looked must be stopped normally.
+    pub fn close_before_terminal(
+        &mut self,
+        opener: SessionId,
+        id: SessionId,
+        note: &str,
+    ) -> Result<Option<u128>> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let current = known(&tx, id)?;
+        if current.terminal.is_some() || current.ended {
+            return Ok(current.terminal);
+        }
+        let message = insert_kind(&tx, opener, id, "message", note)?;
+        tx.execute(
+            "UPDATE messages SET delivered = 1 WHERE id = ?1",
+            [message.to_string()],
+        )?;
+        tx.execute(
+            "UPDATE sessions SET ended = 1 WHERE id = ?1",
+            [id.to_string()],
+        )?;
+        tx.commit()?;
+        Ok(None)
     }
 
     pub fn end(&mut self, id: SessionId) -> Result<()> {
