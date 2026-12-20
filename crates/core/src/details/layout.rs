@@ -1418,7 +1418,30 @@ fn session_surface<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Surface>, D
 }
 
 fn environment_surface<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Surface>, D::Error> {
-    checked(d, Subject::Environment, "panel.environment")
+    let mut surface = Surface::deserialize(d)?;
+    surface
+        .check(Subject::Environment, "panel.environment")
+        .map_err(serde::de::Error::custom)?;
+    if let [first, profiles] = surface.tabs.as_mut_slice()
+        && matches!(first.title.as_str(), "Overview" | "Status")
+        && profiles.title == "Profiles"
+        && let [placement] = profiles.components.as_slice()
+        && placement.component == Component::Profiles
+    {
+        first.title = "Status".into();
+        if !first
+            .components
+            .iter()
+            .any(|p| p.component == Component::Profiles)
+        {
+            first.components.push(placement.clone());
+        }
+        surface.tabs.pop();
+        if surface == Surface::environment() {
+            return Ok(None);
+        }
+    }
+    Ok(Some(surface))
 }
 
 fn github_surface<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Surface>, D::Error> {
@@ -1460,6 +1483,31 @@ mod tests {
 
     fn parse(text: &str) -> Result<DetailsLayout, String> {
         toml::from_str(text).map_err(|e| e.to_string())
+    }
+
+    #[test]
+    fn legacy_profiles_tabs_merge_into_status_once() {
+        for components in ["'environment'", "'environment', 'profiles'"] {
+            let layout = parse(&format!(
+                "[[environment.tabs]]
+title='Overview'
+components=[{components}]
+[[environment.tabs]]
+title='Profiles'
+components=['profiles']"
+            ))
+            .unwrap();
+            let surface = layout.surface(Subject::Environment);
+            assert_eq!(surface.tabs.len(), 1);
+            assert_eq!(surface.tabs[0].title, "Status");
+            assert_eq!(
+                surface.tabs[0].components,
+                [
+                    Placed::new(Component::Environment),
+                    Placed::new(Component::Profiles)
+                ]
+            );
+        }
     }
 
     #[test]

@@ -103,7 +103,6 @@ impl Shown {
             let mut status = self.layout.surface(Subject::Environment);
             if let Some(first) = status.tabs.first_mut() {
                 first.title = "Status".into();
-                status.tabs.rotate_left(1);
             }
             base.tabs.extend(status.tabs);
         }
@@ -123,6 +122,8 @@ pub struct Told {
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Details {
+    /// While following the sidebar, remember the content tab (if any) it left visible.
+    pub(crate) sidebar_tab: Option<Option<crate::content::Tab>>,
     pub drill: Drill,
     /// The groups the user folded or unfolded against how they are placed.
     pub toggled: HashSet<Group>,
@@ -293,6 +294,7 @@ fn group_of(component: Component) -> Option<Group> {
         Component::BotFiles => Group::BotFiles,
         Component::BotConnectors => Group::BotConnectors,
         Component::BotSchedules => Group::BotSchedules,
+        Component::Profiles => Group::Profiles,
         Component::Ports => Group::Ports,
         Component::About => Group::About,
         Component::Sessions => Group::Sessions,
@@ -1629,6 +1631,13 @@ fn rows_of(details: &Details, work: Option<Work<'_>>, placed: &Placed, alone: bo
             );
             return grouped(group, rows, &folded, opened, first(d.links_shown));
         }
+        Component::Profiles => {
+            return vec![Entry::Heading {
+                group: Group::Profiles,
+                folded: is_folded(details, Group::Profiles),
+                count: work.map_or(0, |w| w.work().agents.agents.len()),
+            }];
+        }
         Component::Ports if status(details) || details.shown.project.is_some() => {
             let mut rows = Vec::new();
             if let Some(w) = work {
@@ -1812,7 +1821,7 @@ pub fn parts(details: &Details, work: Option<Work<'_>>) -> Vec<Part> {
         .into_iter()
         .enumerate()
         .map(|(place, (placed, foot))| {
-            let alone = !foot && in_tab == 1;
+            let alone = !foot && in_tab == 1 && placed.component != Component::Profiles;
             let mut rows = rows_of(details, work, &placed, alone);
             if alone {
                 // The tab's own title names what it lists, but not what the
@@ -2726,6 +2735,28 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn profiles_toggle_from_their_configured_fold() {
+        let settings = format!(
+            "{PORTS_TAB}[[panel.environment.tabs]]
+title='Status'
+components=['environment', {{component='profiles', folded=true}}]"
+        );
+        let mut run = Scenario::new()
+            .event(crate::config::testing::configured(&settings))
+            .send(shown(Some("a"), None))
+            .send(Msg::DetailsTab(1));
+        for expected in [true, false, true] {
+            let Some(Listing::Entries(rows)) = entries_of(&run) else {
+                panic!("missing profiles")
+            };
+            assert!(
+                matches!(rows.as_slice(), [Entry::Heading { folded, .. }] if *folded == expected)
+            );
+            run = run.send(Msg::DetailsClick(0));
+        }
+    }
+
+    #[test]
     fn status_keeps_the_listener_owner_when_another_session_is_selected() {
         let ports = SessionRead {
             ports: Some(vec![listening(5173, "localhost")]),
@@ -2981,7 +3012,16 @@ pub(crate) mod tests {
         )));
         assert!(entries_of(&run.send_all(resources(Some("s2")))).is_none());
         let run = scenario().event(work(read("s1", SessionRead::default())));
-        assert!(entries_of(&run.send_all(resources(None))).is_none());
+        let Some(Listing::Entries(rows)) = entries_of(&run.send_all(resources(None))) else {
+            panic!("missing Status")
+        };
+        assert!(matches!(
+            rows.as_slice(),
+            [Entry::Heading {
+                group: Group::Profiles,
+                ..
+            }]
+        ));
     }
 
     #[test]
@@ -3521,7 +3561,11 @@ pub(crate) mod tests {
             (Key::Last, Scroll::Bottom),
         ];
         for (key, scroll) in cases {
-            let run = scenario().send(Msg::DetailsKey(key));
+            let run = Scenario::new()
+                .event(crate::config::testing::configured(
+                    "[[panel.environment.tabs]]\ntitle='Status'\ncomponents=['environment']",
+                ))
+                .send(Msg::DetailsKey(key));
             assert_eq!(local(&run), [Effect::ScrollDetails(scroll)], "{key:?}");
         }
     }

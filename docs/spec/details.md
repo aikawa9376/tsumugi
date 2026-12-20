@@ -13,8 +13,8 @@ session's console drew is described as that session, and one showing a file
 in the worktree already described keeps the session described before.
 While the keys are in Tree or Agents, the panel follows the cursor too: on
 a row no window shows it tells of the worktree that row is in, of a task or
-a local issue's row the folder it was worked in. Once the keys leave the
-sidebar it tells of the focused window again.
+a local issue's row the folder it was worked in. Moving into Details keeps
+that selection until you focus the console or prompt or switch content tabs.
 
 The panel is made of [components](#components), each one piece of what it can
 tell. They are arranged into tabs, and into a foot shown under every tab, once
@@ -856,10 +856,14 @@ resources. You can manage resources even without a running session.
 
 The last tab gives access to environment health, accounts and machine meters
 from any selection. Listening ports identify their session and support opening,
-copying the address and stopping the owning process.
+copying the address and stopping the owning process. Older layouts with a
+separate Profiles tab show those accounts in a foldable section of Status.
 
 ## Tests
+- legacy profiles tabs merge into Status once
+- profiles toggle from their configured fold
 - sidebar details keep the subject of each row
+- details keep the sidebar selection until content takes focus
 - bot files include only skills with an entry point
 - Status keeps the listener owner when another session is selected
 - bot layouts round trip alongside legacy Status tabs

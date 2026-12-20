@@ -260,12 +260,15 @@ pub(super) fn PartView(
         }
         Component::EnvironmentWaiting => rsx! { EnvironmentWaiting { environment } },
         Component::Profiles => {
-            let count = app
-                .hosts
-                .read()
-                .work(&environment)
-                .map_or(0, |w| w.agents.agents.len());
-            rsx! {details {open: !part.placed.folded.unwrap_or(false),summary {class:"details-link-heading","Profiles · {count} agents"} EnvironmentAgents {environment} }}
+            let Some(Entry::Heading { count, folded, .. }) = rows.first().cloned() else {
+                return rsx! {};
+            };
+            rsx! {
+                GroupedRows { rows, said: Some(format!("Profiles · {count} agents")), base, paths_from: PathBuf::new(), now_ms, on_kill, on_menu }
+                if !folded {
+                    EnvironmentAgents { environment }
+                }
+            }
         }
         Component::Section => {
             let title = part.placed.title.clone().unwrap_or_default();
@@ -608,7 +611,7 @@ fn ProjectHead() -> Element {
     let project = app
         .hosts
         .read()
-        .work(&app.shown_environment())
+        .work(&app.details.read().shown.environment)
         .and_then(|w| app.details.read().shown.project(w))
         .cloned();
     let Some(p) = project else { return rsx! {} };
