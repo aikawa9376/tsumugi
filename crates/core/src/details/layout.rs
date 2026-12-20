@@ -22,6 +22,11 @@ use crate::icons::Icon;
 )]
 #[serde(rename_all = "kebab-case")]
 pub enum Component {
+    Project,
+    ProjectSessions,
+    ProjectTasks,
+    ProjectRepositories,
+    ProjectBots,
     /// A heading of the user's own over what follows it.
     Section,
     /// The session's name, state, latest model, when it started and last
@@ -125,6 +130,7 @@ pub enum Component {
 /// What the details panel describes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Subject {
+    Project,
     /// What the content's focused window shows: a session, a draft, a shell
     /// or a file, in a worktree.
     Session,
@@ -176,6 +182,11 @@ impl Component {
         Component::Timeline,
         Component::Running,
         Component::Processes,
+        Component::Project,
+        Component::ProjectSessions,
+        Component::ProjectTasks,
+        Component::ProjectRepositories,
+        Component::ProjectBots,
         Component::Ports,
         Component::About,
         Component::Sessions,
@@ -224,6 +235,11 @@ impl Component {
             Component::Timeline => "timeline",
             Component::Running => "running",
             Component::Processes => "processes",
+            Component::Project => "project",
+            Component::ProjectSessions => "project-sessions",
+            Component::ProjectTasks => "project-tasks",
+            Component::ProjectRepositories => "project-repositories",
+            Component::ProjectBots => "project-bots",
             Component::Ports => "ports",
             Component::About => "about",
             Component::Sessions => "sessions",
@@ -273,6 +289,11 @@ impl Component {
             Component::Timeline => "Timeline",
             Component::Running => "Running",
             Component::Processes => "Processes",
+            Component::Project => "Project",
+            Component::ProjectSessions => "Sessions",
+            Component::ProjectTasks => "Tasks",
+            Component::ProjectRepositories => "Repositories",
+            Component::ProjectBots => "Bots",
             Component::Ports => "Ports",
             Component::About => "About",
             Component::Sessions => "Sessions",
@@ -329,6 +350,11 @@ impl Component {
                 "Subagents at work, live processes and tied sessions still running; folded, how many of each."
             }
             Component::Processes => "The live processes the session started, each to stop.",
+            Component::Project => "Project information and editing.",
+            Component::ProjectSessions => "Sessions in repositories, tasks and Home Chats.",
+            Component::ProjectTasks => "Tasks by progress, with their leaders.",
+            Component::ProjectRepositories => "Branches, changes and project syncs.",
+            Component::ProjectBots => "Home Chats and schedules.",
             Component::Ports => {
                 "Listening ports of the session or the whole environment, each to open, copy or stop."
             }
@@ -394,6 +420,11 @@ impl Component {
             Component::Timeline => Icon::TimelineEvent,
             Component::Running => Icon::Loader,
             Component::Processes => Icon::Terminal,
+            Component::Project => Icon::LayoutDashboard,
+            Component::ProjectSessions => Icon::MessageUp,
+            Component::ProjectTasks => Icon::FilePencil,
+            Component::ProjectRepositories => Icon::FolderOpen,
+            Component::ProjectBots => Icon::DeviceDesktop,
             Component::Ports => Icon::Server,
             Component::About => Icon::InfoCircle,
             Component::Sessions => Icon::UsersGroup,
@@ -437,6 +468,11 @@ impl Component {
     /// What it is of, as the Settings window groups the components.
     pub fn kind(self) -> Kind {
         match self {
+            Component::Project
+            | Component::ProjectSessions
+            | Component::ProjectTasks
+            | Component::ProjectRepositories
+            | Component::ProjectBots => Kind::Session,
             Component::Section => Kind::Layout,
             Component::Session
             | Component::Change
@@ -518,6 +554,12 @@ impl Component {
     /// pull request or issue, which a row of the tree also is.
     pub fn describes(self, subject: Subject) -> bool {
         match self {
+            Component::Project
+            | Component::ProjectSessions
+            | Component::ProjectTasks
+            | Component::ProjectRepositories
+            | Component::ProjectBots => subject == Subject::Project,
+            Component::Ports | Component::Pinned if subject == Subject::Project => true,
             Component::Ports if subject == Subject::Environment => true,
             Component::Environment
             | Component::EnvironmentRetry
@@ -621,6 +663,10 @@ impl Component {
             self,
             Component::Running
                 | Component::Processes
+                | Component::ProjectSessions
+                | Component::ProjectTasks
+                | Component::ProjectRepositories
+                | Component::ProjectBots
                 | Component::Ports
                 | Component::About
                 | Component::Sessions
@@ -910,22 +956,26 @@ pub struct Surface {
 }
 
 impl Surface {
-    pub(crate) fn project(name: &str) -> Self {
+    pub fn project() -> Self {
+        use Component as C;
+        let p = Placed::new;
         Self {
             foot: vec![],
             tabs: vec![DetailsTab::new(
-                "Resources",
+                "Overview",
                 Icon::Folder,
                 &[
-                    Placed::new(Component::Section).titled(name),
-                    Placed::new(Component::Pinned),
+                    p(C::Project),
+                    p(C::ProjectSessions),
+                    p(C::ProjectTasks).shown(5),
+                    p(C::ProjectRepositories).folded(),
+                    p(C::ProjectBots).folded(),
+                    p(C::Ports).folded(),
+                    p(C::Pinned).folded(),
                 ],
             )],
         }
     }
-
-    /// What a session, draft, shell or file shows when the settings do not
-    /// say.
     pub fn session() -> Self {
         use Component as C;
         let p = Placed::new;
@@ -1223,6 +1273,11 @@ fn shift<T>(list: &mut [T], at: usize, delta: isize) {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct DetailsLayout {
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "project_surface"
+    )]
+    pub project: Option<Surface>,
     /// What a session, draft, shell or file shows.
     #[serde(
         skip_serializing_if = "Option::is_none",
@@ -1247,6 +1302,7 @@ impl DetailsLayout {
     /// What `subject` shows.
     pub fn surface(&self, subject: Subject) -> Surface {
         let (set, shipped): (_, fn() -> Surface) = match subject {
+            Subject::Project => (&self.project, Surface::project),
             Subject::Session => (&self.session, Surface::session),
             Subject::Environment => (&self.environment, Surface::environment),
             Subject::Github => (&self.github, Surface::github),
@@ -1259,6 +1315,7 @@ impl DetailsLayout {
         let shipped = DetailsLayout::default().surface(subject);
         let set = (surface != shipped).then_some(surface);
         match subject {
+            Subject::Project => self.project = set,
             Subject::Session => self.session = set,
             Subject::Environment => self.environment = set,
             Subject::Github => self.github = set,
@@ -1278,6 +1335,9 @@ fn checked<'de, D: Deserializer<'de>>(
     Ok(Some(surface))
 }
 
+fn project_surface<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Surface>, D::Error> {
+    checked(d, Subject::Project, "panel.project")
+}
 fn session_surface<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Surface>, D::Error> {
     checked(d, Subject::Session, "panel.session")
 }
@@ -1292,13 +1352,23 @@ fn github_surface<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Surface>, D:
 
 #[test]
 fn a_project_exposes_pinned_resources_without_a_session() {
-    let surface = Surface::project("A");
+    let surface = Surface::project();
     assert_eq!(
         surface.tabs[0].components.last().unwrap().component,
         Component::Pinned
     );
 }
 
+#[test]
+fn project_layouts_round_trip_alongside_legacy_status_tabs() {
+    let mut layout:DetailsLayout=toml::from_str("[[environment.tabs]]\ntitle='Overview'\ncomponents=['environment']\n[[environment.tabs]]\ntitle='Profiles'\ncomponents=['profiles']").unwrap();
+    assert_eq!(layout.surface(Subject::Project), Surface::project());
+    layout.project = Some(Surface::project());
+    assert_eq!(
+        toml::from_str::<DetailsLayout>(&toml::to_string(&layout).unwrap()).unwrap(),
+        layout
+    );
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1643,7 +1713,10 @@ components = ["timeline"]
         );
         assert_eq!(
             Component::placeable(Subject::Session).count(),
-            Component::ALL.len()
+            Component::ALL
+                .iter()
+                .filter(|c| c.describes(Subject::Session))
+                .count()
         );
     }
 }

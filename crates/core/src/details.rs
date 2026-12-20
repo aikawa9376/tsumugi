@@ -21,6 +21,8 @@ mod commits;
 mod conflicts;
 mod environment;
 mod layout;
+mod overview;
+pub use overview::OverviewRow;
 pub(crate) mod panel;
 mod readiness;
 mod rows;
@@ -733,6 +735,10 @@ impl Listing {
 /// A group of entries, shown under a heading of its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Group {
+    ProjectSessions,
+    ProjectTasks,
+    ProjectRepositories,
+    ProjectBots,
     Sessions,
     Messages,
     Agents,
@@ -790,6 +796,10 @@ impl Group {
             Group::Prompts => "Prompts",
             Group::History => "History",
             Group::Processes => "Processes",
+            Group::ProjectSessions => "Sessions",
+            Group::ProjectTasks => "Tasks",
+            Group::ProjectRepositories => "Repositories",
+            Group::ProjectBots => "Bots",
             Group::Ports => "Ports",
         }
     }
@@ -798,6 +808,7 @@ impl Group {
 /// An entry: the heading of a group, or one of its rows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Entry {
+    Overview(Box<OverviewRow>),
     Heading {
         group: Group,
         count: usize,
@@ -873,8 +884,13 @@ impl Entry {
                 Group::Prompts => "\0prompts",
                 Group::History => "\0history",
                 Group::Processes => "\0processes",
+                Group::ProjectSessions => "\0ProjectSessions",
+                Group::ProjectTasks => "\0ProjectTasks",
+                Group::ProjectRepositories => "\0ProjectRepositories",
+                Group::ProjectBots => "\0ProjectBots",
                 Group::Ports => "\0ports",
             },
+            Entry::Overview(r) => &r.key,
             Entry::Session(r) => r.name.as_str(),
             Entry::Message(n) => n.id.as_str(),
             Entry::Agent(a) => a.call.as_str(),
@@ -915,6 +931,10 @@ impl Entry {
                 Group::Prompts => "\0more prompts",
                 Group::History => "\0more history",
                 Group::Processes => "\0more processes",
+                Group::ProjectSessions => "\0more ProjectSessions",
+                Group::ProjectTasks => "\0more ProjectTasks",
+                Group::ProjectRepositories => "\0more ProjectRepositories",
+                Group::ProjectBots => "\0more ProjectBots",
                 Group::Ports => "\0more ports",
             },
         }
@@ -924,6 +944,7 @@ impl Entry {
     pub fn group(&self) -> Group {
         match self {
             Entry::Heading { group, .. } => *group,
+            Entry::Overview(r) => r.group,
             Entry::Session(_) => Group::Sessions,
             Entry::Message(_) => Group::Messages,
             Entry::Agent(_) => Group::Agents,
@@ -1420,6 +1441,10 @@ pub fn said(group: Group, rows: &[Entry]) -> String {
                 _ => None,
             }),
         ),
+        Group::ProjectSessions
+        | Group::ProjectTasks
+        | Group::ProjectBots
+        | Group::ProjectRepositories => overview::summary(group, rows),
         Group::Ports => line(
             plural(n as u64, "port", "ports"),
             names(&|e| match e {

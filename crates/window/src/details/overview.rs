@@ -219,118 +219,119 @@ pub(super) fn GroupedRows(
     // are drawn as one section all the same.
     let headless = !matches!(rows.first(), Some(Entry::Heading { .. }));
     rsx! {
-        for section in sections.into_iter() {
-            {
-            // A fact is a value to read and copy, drawn as the head's facts are.
-            let facts = section.group == Group::About;
-            let at = base + section.at;
-            rsx! {
-            div { key: "{section.group.title()}", class: "details-block details-links",
-                if !headless {
-                    ListRow {
-                        kind: "details-link-heading",
-                        selected: selected == Some(at),
-                        onclick: move |_| app.dispatch(Msg::DetailsClick(at)),
-                        IconView { icon: if section.folded { Icon::ChevronRight } else { Icon::ChevronDown }, size: 12 }
-                        match said.clone().filter(|s| !s.is_empty()) {
-                            Some(said) => rsx! { span { class: "list-row-name details-summary", "{said}" } },
-                            None => rsx! {
-                                span { class: "details-label", "{section.group.title()}" }
-                                if section.folded {
-                                    span { class: "details-link-tag", "{section.count}" }
-                                }
-                            },
-                        }
-                    }
-                }
-                for r in section.rows.into_iter() {
-                    {
-                        let (local, file, pinned) = (r.at, r.file, r.pinned);
-                        let at = base + local;
-                        let kill = killable(local);
-                        let kind = match (facts, r.thumb.is_some()) {
-                            (true, _) => "details-link details-fact",
-                            (false, true) => "details-link details-image",
-                            (false, false) => "details-link",
-                        };
-                        let past = r.past.clone();
-                        rsx! {
-                            Fragment { key: "{r.target}",
-                            ListRow {
-                                kind,
-                                selected: selected == Some(at),
-                                title: "{r.target}",
-                                onclick: move |_| app.dispatch(Msg::DetailsClick(at)),
-                                oncontextmenu: move |e: Event<MouseData>| {
-                                    e.prevent_default();
-                                    if !facts {
-                                        e.stop_propagation();
-                                        let p = e.client_coordinates();
-                                        on_menu.call(LinkMenu { x: p.x, y: p.y, at, file, pinned });
+            for section in sections.into_iter() {
+                {
+                // A fact is a value to read and copy, drawn as the head's facts are.
+                let facts = section.group == Group::About;
+                let at = base + section.at;
+                rsx! {
+                div { key: "{section.group.title()}", class: "details-block details-links",
+                    if !headless {
+                        ListRow {
+                            kind: "details-link-heading",
+                            selected: selected == Some(at),
+                            onclick: move |_| app.dispatch(Msg::DetailsClick(at)),
+                            IconView { icon: if section.folded { Icon::ChevronRight } else { Icon::ChevronDown }, size: 12 }
+                            match said.clone().filter(|s| !s.is_empty()) {
+                                Some(said) => rsx! { span { class: "list-row-name details-summary", "{said}" } },
+                                None => rsx! {
+                                    span { class: "details-label", "{section.group.title()}" }
+                                    if section.folded {
+                                        span { class: "details-link-tag", "{section.count}" }
                                     }
                                 },
-                                if facts {
-                                    span { class: "details-facts-key", "{r.label}" }
-                                    span { class: "list-row-name details-facts-value",
-                                        "{r.tag}"
-                                        CopyValue { text: r.tag.clone() }
-                                    }
-                                } else if let Some(thumb) = &r.thumb {
-                                    img { class: "details-thumb", src: "{thumb}", alt: "" }
-                                } else if r.tone.is_empty() {
-                                    IconView { icon: r.icon, size: 13 }
-                                } else {
-                                    span { class: "{r.tone}", IconView { icon: r.icon, size: 13 } }
-                                }
-                                if !facts {
-                                    span { class: "list-row-name", "{r.label}" }
-                                }
-                                if let Some(b) = &r.badge {
-                                    span { class: "commit-mark details-link-badge", "{b}" }
-                                }
-                                if !facts && !r.tag.is_empty() {
-                                    span { class: "details-link-tag", "{r.tag}" }
-                                }
-                                if let Some(kill) = kill {
-                                    button {
-                                        class: "process-kill",
-                                        r#type: "button",
-                                        title: "Kill process…",
-                                        aria_label: "Kill {r.label}",
-                                        onmousedown: move |e: Event<MouseData>| { e.stop_propagation(); e.prevent_default(); },
-                                        onclick: move |e: Event<MouseData>| {
+                            }
+                        }
+                    }
+                    for r in section.rows.into_iter() {
+                        {
+                            let (local, file, pinned) = (r.at, r.file, r.pinned);
+                            let at = base + local;
+                            let kill = killable(local);
+    let task=match rows.get(local){Some(Entry::Overview(row)) if row.target.is_none()=>row.task.clone(),_=>None};
+                            let kind = match (facts, r.thumb.is_some()) {
+                                (true, _) => "details-link details-fact",
+                                (false, true) => "details-link details-image",
+                                (false, false) => "details-link",
+                            };
+                            let past = r.past.clone();
+                            rsx! {
+                                Fragment { key: "{r.target}",
+                                ListRow {
+                                    kind,
+                                    selected: selected == Some(at),
+                                    title: "{r.target}",
+    onclick: move |_| if let Some(id)=task.clone(){app.dispatch(Msg::LocalIssueShow(app.shown_environment(),id))}else{app.dispatch(Msg::DetailsClick(at))},
+                                    oncontextmenu: move |e: Event<MouseData>| {
+                                        e.prevent_default();
+                                        if !facts {
                                             e.stop_propagation();
-                                            on_kill.call(kill.clone());
-                                        },
-                                        IconView { icon: Icon::X, size: 12 }
+                                            let p = e.client_coordinates();
+                                            on_menu.call(LinkMenu { x: p.x, y: p.y, at, file, pinned });
+                                        }
+                                    },
+                                    if facts {
+                                        span { class: "details-facts-key", "{r.label}" }
+                                        span { class: "list-row-name details-facts-value",
+                                            "{r.tag}"
+                                            CopyValue { text: r.tag.clone() }
+                                        }
+                                    } else if let Some(thumb) = &r.thumb {
+                                        img { class: "details-thumb", src: "{thumb}", alt: "" }
+                                    } else if r.tone.is_empty() {
+                                        IconView { icon: r.icon, size: 13 }
+                                    } else {
+                                        span { class: "{r.tone}", IconView { icon: r.icon, size: 13 } }
+                                    }
+                                    if !facts {
+                                        span { class: "list-row-name", "{r.label}" }
+                                    }
+                                    if let Some(b) = &r.badge {
+                                        span { class: "commit-mark details-link-badge", "{b}" }
+                                    }
+                                    if !facts && !r.tag.is_empty() {
+                                        span { class: "details-link-tag", "{r.tag}" }
+                                    }
+                                    if let Some(kill) = kill {
+                                        button {
+                                            class: "process-kill",
+                                            r#type: "button",
+                                            title: "Kill process…",
+                                            aria_label: "Kill {r.label}",
+                                            onmousedown: move |e: Event<MouseData>| { e.stop_propagation(); e.prevent_default(); },
+                                            onclick: move |e: Event<MouseData>| {
+                                                e.stop_propagation();
+                                                on_kill.call(kill.clone());
+                                            },
+                                            IconView { icon: Icon::X, size: 12 }
+                                        }
                                     }
                                 }
+                                if let Some(past) = past {
+                                    Outcome { past }
+                                }
+                                }
                             }
-                            if let Some(past) = past {
-                                Outcome { past }
-                            }
+                        }
+                    }
+                    if let Some((more, hidden)) = section.more {
+                        {
+                            let at = base + more;
+                            rsx! {
+                                ListRow { key: "more-{at}",
+                                    kind: "details-link details-more",
+                                    selected: selected == Some(at),
+                                    onclick: move |_| app.dispatch(Msg::DetailsClick(at)),
+                                    IconView { icon: Icon::Dots, size: 13 }
+                                    span { class: "list-row-name", "Show all" }
+                                    span { class: "details-link-tag", "{hidden} more" }
+                                }
                             }
                         }
                     }
                 }
-                if let Some((more, hidden)) = section.more {
-                    {
-                        let at = base + more;
-                        rsx! {
-                            ListRow { key: "more-{at}",
-                                kind: "details-link details-more",
-                                selected: selected == Some(at),
-                                onclick: move |_| app.dispatch(Msg::DetailsClick(at)),
-                                IconView { icon: Icon::Dots, size: 13 }
-                                span { class: "list-row-name", "Show all" }
-                                span { class: "details-link-tag", "{hidden} more" }
-                            }
-                        }
-                    }
                 }
-            }
-            }
+                }
             }
         }
-    }
 }

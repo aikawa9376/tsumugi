@@ -20,7 +20,12 @@ type Edit = Box<dyn FnOnce(&mut Surface)>;
 
 /// The things the panel describes, as the pane offers them: what each is
 /// called, and when the panel describes it.
-const SUBJECTS: [(Subject, &str, &str); 3] = [
+const SUBJECTS: [(Subject, &str, &str); 4] = [
+    (
+        Subject::Project,
+        "Project",
+        "Project information and editing.",
+    ),
     (
         Subject::Session,
         "Session or file",

@@ -132,6 +132,12 @@ pub fn link_sections(
                 });
                 None
             }
+            Entry::Overview(r) => {
+                let mut row =
+                    LinkRow::plain(at, r.icon, r.label.clone(), r.tag.clone(), r.key.clone());
+                row.tone = r.tone;
+                Some(row)
+            }
             Entry::Session(r) => {
                 let icon = if r
                     .ties

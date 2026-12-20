@@ -272,7 +272,7 @@ fn details_shown(state: &mut ViewState, _: &mut Vec<Effect>) {
             .iter()
             .find(|p| p.folder == place.worktree)
     });
-    let name = project.map(|p| p.name.clone());
+    let id = project.map(|p| p.id.clone());
     state.details.shown.resource_context = showing.place.as_ref().and_then(|place| {
         let work = state.hosts.work(&place.environment)?;
         let id = state.tree.named_project()?;
@@ -290,12 +290,8 @@ fn details_shown(state: &mut ViewState, _: &mut Vec<Effect>) {
             .find(|p| p.id == id && p.includes_workspace(root) && !p.folder.as_os_str().is_empty())
             .map(|p| p.folder.clone())
     });
-    let changed = name.is_some() != state.details.shown.project_name.is_some();
-    state.details.shown.project_name = name;
+    details::retarget(&mut state.details, |shown| shown.project = id);
     details::follow(&mut state.details, &showing);
-    if changed {
-        details::show_tab(&mut state.details, 0);
-    }
     if let Some(environment) = nothing_of
         && state.details.shown.environment != environment
     {
@@ -320,7 +316,7 @@ fn details_showing(state: &ViewState) -> (content::Showing, Option<EnvironmentId
     // What the cursor shows in a window, the window already tells.
     let tabs = nav::stands_for(own, tree::terminals(work));
     let leaves = |tab: &Tab| shown.tab.as_ref() == Some(tab);
-    if tabs.iter().any(leaves)
+    if (tabs.iter().any(leaves) && !matches!(own, Item::Workspace(..)))
         || matches!(
             own,
             Item::Session(..) | Item::Waiting(..) | Item::Terminal(..) | Item::GitHubItem(..)
@@ -336,8 +332,13 @@ fn details_showing(state: &ViewState) -> (content::Showing, Option<EnvironmentId
             .iter()
             .find(|p| p.id == *id && !p.folder.as_os_str().is_empty())
             .map(|p| &p.folder),
-        Item::Workspace(_, path)
-        | Item::Worktree(_, path)
+        Item::Workspace(_, path) => tree::listed_projects(work)
+            .iter()
+            .filter(|p| p.includes_workspace(path) && !p.folder.as_os_str().is_empty())
+            .max_by_key(|p| Some(p.id.as_str()) == state.tree.named_project().as_deref())
+            .map(|p| &p.folder)
+            .or(Some(path)),
+        Item::Worktree(_, path)
         | Item::Across(_, path, _)
         | Item::Heading(_, path, _)
         | Item::Browser(_, path, _)
@@ -639,6 +640,17 @@ pub(crate) fn sight(state: &ViewState, environment: &EnvironmentId) -> Sight {
         tree: {
             let mut tree = tree::sight(&state.tree, environment);
             if described
+                && state.details.shown.open
+                && details::shows(&state.details, details::Component::ProjectRepositories)
+                && let Some(project) = state
+                    .hosts
+                    .work(environment)
+                    .and_then(|w| state.details.shown.project(w))
+            {
+                tree.marked
+                    .extend(project.repositories.iter().map(|m| m.path.clone()));
+            }
+            if described
                 && let Some(root) =
                     details::pulls_wanted(&state.details, state.hosts.work(environment))
             {
@@ -747,6 +759,28 @@ mod tests {
     use crate::testing::{here, listed, snapshot};
     use crate::tree::Place;
 
+    #[test]
+    fn project_details_follow_member_workspaces_but_leave_worktrees_alone() {
+        use crate::{details::Subject, tree::nav::Item};
+        let p = tsumugi_model::testing::project("p", "Shop")
+            .repo("/r")
+            .folder("/projects/p")
+            .build();
+        for (item, subject) in [
+            (Item::Project(here(), "p".into()), Subject::Project),
+            (Item::Workspace(here(), "/r".into()), Subject::Project),
+            (Item::Worktree(here(), "/r".into()), Subject::Session),
+        ] {
+            let run = Scenario::new()
+                .event(
+                    snapshot()
+                        .with(|w| w.tree.projects = vec![p.clone()])
+                        .listed(listed().session(session("a").cwd("/r"))),
+                )
+                .send(Msg::TreeSelect(Some(item.clone())));
+            assert_eq!(run.state().details.shown.subject(), subject, "{item:?}");
+        }
+    }
     #[test]
     fn session_and_draft_tabs_follow_the_shown_usage_limits_of_their_profile() {
         let settings = r#"

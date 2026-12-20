@@ -83,6 +83,21 @@ pub(super) fn Specimen(placed: Placed) -> Element {
         },
         Component::Running => running(),
         Component::Processes => processes(),
+        Component::Project => links("Project", &[Link::new(Icon::Folder, "Shop", "Active")]),
+        Component::ProjectSessions => {
+            links("Sessions", &[Link::new(Icon::Message, "Review", "running")])
+        }
+        Component::ProjectTasks => {
+            links("Tasks", &[Link::new(Icon::ListTree, "Checkout", "waiting")])
+        }
+        Component::ProjectRepositories => links(
+            "Repositories",
+            &[Link::new(Icon::GitBranch, "shop", "main · dirty")],
+        ),
+        Component::ProjectBots => links(
+            "Bots",
+            &[Link::new(Icon::UsersGroup, "Planner", "chatting")],
+        ),
         Component::Ports => ports(),
         Component::About => about(),
         Component::Sessions => links(
@@ -330,6 +345,10 @@ fn folded_said(c: Component) -> String {
         Component::Prompts => "2 prompts · latest: Add a test for the second timeout".into(),
         Component::History => "2 conversations · Retry the login once".into(),
         Component::Processes => "2 processes · cargo, node".into(),
+        Component::ProjectSessions => "Review · running".into(),
+        Component::ProjectTasks => "Checkout · waiting".into(),
+        Component::ProjectRepositories => "shop · main · dirty".into(),
+        Component::ProjectBots => "Planner · chatting".into(),
         Component::Ports => "2 ports · 3000, 5173".into(),
         Component::Changes => "3 files changed".into(),
         Component::Log => "24 changes · latest: fix: retry the login on timeout".into(),

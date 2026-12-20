@@ -37,7 +37,7 @@ mod readiness_tests;
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Shown {
     pub resource_context: Option<PathBuf>,
-    pub project_name: Option<String>,
+    pub project: Option<String>,
     /// The environment of what is shown, which the session and the files
     /// the panel lists are of.
     pub environment: EnvironmentId,
@@ -68,6 +68,11 @@ pub struct Shown {
 }
 
 impl Shown {
+    pub fn project<'a>(&self, w: &'a WorkSnapshot) -> Option<&'a tsumugi_model::project::Project> {
+        let id = self.project.as_ref()?;
+        w.tree.projects.iter().find(|p| &p.id == id)
+    }
+
     pub(crate) fn resource_dir(&self) -> Option<PathBuf> {
         self.resource_context
             .clone()
@@ -78,6 +83,7 @@ impl Shown {
     /// shows, or else, with nothing of it to tell, the environment shown.
     pub fn subject(&self) -> Subject {
         match &self.selected {
+            _ if self.project.is_some() => Subject::Project,
             Some(Item::GitHubItem(..)) => Subject::Github,
             _ if !self.described => Subject::Environment,
             _ => Subject::Session,
@@ -87,7 +93,7 @@ impl Shown {
     /// The tabs and the foot of what the panel describes.
     pub fn surface(&self) -> Surface {
         let mut base = self.base();
-        if self.subject() != Subject::Environment || self.project_name.is_some() {
+        if self.subject() != Subject::Environment {
             let mut status = self.layout.surface(Subject::Environment);
             if let Some(first) = status.tabs.first_mut() {
                 first.title = "Status".into();
@@ -98,9 +104,6 @@ impl Shown {
         base
     }
     fn base(&self) -> Surface {
-        if let Some(name) = &self.project_name {
-            return Surface::project(name);
-        }
         self.layout.surface(self.subject())
     }
 }
@@ -248,8 +251,7 @@ pub fn shown_tab(details: &Details) -> Option<DetailsTab> {
 /// each is of the foot.
 fn status(details: &Details) -> bool {
     let shown = &details.shown;
-    (shown.subject() == Subject::Environment && shown.project_name.is_none())
-        || details.drill.tab() >= shown.base().tabs.len()
+    (shown.subject() == Subject::Environment) || details.drill.tab() >= shown.base().tabs.len()
 }
 fn in_sight(details: &Details) -> Vec<(Placed, bool)> {
     let tab = shown_tab(details).map(|t| t.components).unwrap_or_default();
@@ -277,6 +279,10 @@ fn group_of(component: Component) -> Option<Group> {
         Component::Timeline => Group::Timeline,
         Component::Running => Group::Running,
         Component::Processes => Group::Processes,
+        Component::ProjectSessions => Group::ProjectSessions,
+        Component::ProjectTasks => Group::ProjectTasks,
+        Component::ProjectRepositories => Group::ProjectRepositories,
+        Component::ProjectBots => Group::ProjectBots,
         Component::Ports => Group::Ports,
         Component::About => Group::About,
         Component::Sessions => Group::Sessions,
@@ -386,7 +392,7 @@ pub(crate) fn follow_selected(details: &mut Details, selected: Option<&Item>) {
 
 /// `change` made to what is shown; should the panel come to describe
 /// another subject, it leaves the tab it was on to come back to.
-fn retarget(details: &mut Details, change: impl FnOnce(&mut Shown)) {
+pub(crate) fn retarget(details: &mut Details, change: impl FnOnce(&mut Shown)) {
     let was = details.shown.subject();
     change(&mut details.shown);
     let now = details.shown.subject();
@@ -1232,6 +1238,18 @@ fn used(details: &Details, entry: &Entry, how: Use) -> Vec<Effect> {
             &details.shown.environment,
             details.shown.session.as_deref(),
         ),
+        Entry::Overview(row) => match how {
+            Use::Open(how) => row
+                .target
+                .as_ref()
+                .map(|tab| Effect::Show {
+                    thing: tab.clone(),
+                    how,
+                })
+                .into_iter()
+                .collect(),
+            _ => copied(how, &row.label, format!("Copied {}", row.label)),
+        },
         Entry::Session(r) => use_related(r, how, &details.shown.environment),
         Entry::Past(p) => use_past(p, how, &details.shown.environment),
         Entry::Process(p) => copied(how, &p.command, "Copied the process command".into()),
@@ -1561,10 +1579,35 @@ fn rows_of(details: &Details, work: Option<Work<'_>>, placed: &Placed, alone: bo
                 .collect();
             return grouped(Group::History, rows, &folded, opened, first(d.links_shown));
         }
-        Component::Ports if status(details) => {
+        Component::ProjectSessions
+        | Component::ProjectTasks
+        | Component::ProjectRepositories
+        | Component::ProjectBots => {
+            let Some(w) = work else { return vec![] };
+            let Some(project) = details.shown.project(w.work()) else {
+                return vec![];
+            };
+            let group = group_of(c).unwrap();
+            let rows = super::overview::project_rows(
+                project,
+                &w.work().tree,
+                group,
+                &details.shown.environment,
+            );
+            return grouped(group, rows, &folded, opened, first(d.links_shown));
+        }
+        Component::Ports if status(details) || details.shown.project.is_some() => {
             let mut rows = Vec::new();
             if let Some(w) = work {
                 for session in w.work().tree.sessions() {
+                    if !status(details)
+                        && !details
+                            .shown
+                            .project(w.work())
+                            .is_some_and(|p| super::overview::belongs(p, &w.work().tree, session))
+                    {
+                        continue;
+                    }
                     if let Some(ports) = w
                         .details
                         .sessions
@@ -2102,7 +2145,9 @@ pub(crate) fn sight(details: &Details) -> Sight {
         session: shown.session.clone(),
         past: history_sight(details),
         details: shown.open,
-        all_ports: shown.open && status(details) && shows(details, Component::Ports),
+        all_ports: shown.open
+            && (status(details) || shown.project.is_some())
+            && shows(details, Component::Ports),
         overview: reads_entries && !status(details),
         turn_snapshots: shown.open && shown.session.is_some() && has(Component::TurnSnapshots),
         repositories,
@@ -2640,6 +2685,15 @@ pub(crate) mod tests {
             .send(shown(Some("a"), None))
     }
 
+    #[test]
+    fn a_project_requests_ports_while_its_overview_is_visible() {
+        let mut d = of_window();
+        d.shown.open = true;
+        d.shown.project = Some("p".into());
+        assert_eq!(d.shown.subject(), Subject::Project);
+        assert!(sight(&d).all_ports);
+        assert!(!lists_profiles(&d));
+    }
     #[test]
     fn status_subscribes_to_all_ports_only_while_selected() {
         let mut d = ports_run(vec![]).state().details.clone();

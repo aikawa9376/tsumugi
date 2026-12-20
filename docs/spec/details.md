@@ -13,15 +13,14 @@ session's console drew is described as that session, and one showing a file
 in the worktree already described keeps the session described before.
 While the keys are in Tree or Agents, the panel follows the cursor too: on
 a row no window shows it tells of the worktree that row is in, of a task or
-a local issue's row the folder it was worked in, and on one
-with no worktree, as a project, of the machine alone; once the keys leave the
+a local issue's row the folder it was worked in. Once the keys leave the
 sidebar it tells of the focused window again.
 
 The panel is made of [components](#components), each one piece of what it can
 tell. They are arranged into tabs, and into a foot shown under every tab, once
-for each thing the panel describes: what a window shows, a machine, and a
+for each thing the panel describes: what a window shows, a project, a machine, and a
 pull request or issue. Tsumugi comes with an arrangement of its own, and you
-can make your own ([below](#arranging-the-panel)). Each of the three comes
+can make your own ([below](#arranging-the-panel)). Each subject comes
 back to the tab it was last left on. Clicking a tab shows it; `1` to `9`, in
 the panel, show the tab of that number ([keys](keys.md)). A tab drawn by its
 icon alone names itself, with those keys, under the pointer, and tabs wider
@@ -35,12 +34,16 @@ turn snapshots), Timeline, Conversation (prompts,
 messages, subagents and sessions) and Resources (pinned resources, files,
 links, artifacts and images) and History (the conversations kept in the
 worktree), over a foot of the conversation's context, the account's limits and
-the machine's load. A machine's has the tabs Overview (its connection,
-its buttons and what waits for it) and Profiles, over a foot of its
-machine's meters; a pull request's or issue's has the tabs Overview (it and
+the machine's load. Status shows the connection, waiting changes, ports and
+profiles over the machine meters. A pull request's or issue's has the tabs Overview (it and
 its buttons), Conversation and Files, over a foot of its checks.
 
 ## Components
+
+- **project** shows the name, description, folder and status and opens the
+  project editor. **project-sessions**, **project-tasks**,
+  **project-repositories** and **project-bots** lead to the corresponding
+  work. In a project, **ports** and **pinned** cover that project.
 
 What only a window shows can be placed only where a window is described; what
 is of a machine, anywhere, where it is of the machine of the row
@@ -182,10 +185,10 @@ window or such a row is described.
   week ([below](#usage)).
 - **cpu**, **gpu**, **memory** and **storage** — the machine's meter of each
   ([below](#usage)).
-- **machine** — how the machine's connection stands, when it last worked,
+- **environment** — how the machine's connection stands, when it last worked,
   its address and key, and what went wrong.
-- **machine-waiting** — the changes and drafts waiting for it.
-- **machine-retry**, **machine-pair** and **machine-settings** — buttons
+- **environment-waiting** — the changes and drafts waiting for it.
+- **environment-retry**, **environment-pair** and **environment-settings** — buttons
   that try its connection again, while that can be done, pair with it again,
   and open Settings on it.
 - **profiles** — each agent profile of the machine whose program is
@@ -371,7 +374,7 @@ user has said so, and the log's own rows stay as they were.
 The arrangement is this computer's, for every machine, kept with its
 other display preferences ([settings](settings.md)) and written in
 `settings.toml` as the table `[panel]`
-([reference](reference/settings.md#panel)). It holds `session`, `machine`
+([reference](reference/settings.md#panel)). It holds `session`, `environment`, `project`
 and `github`, each what the panel shows of that subject; one left out is as
 Tsumugi has it, and one given replaces Tsumugi's whole.
 
@@ -410,7 +413,7 @@ A component placed where it cannot tell anything, an icon Tsumugi does not
 have, or a subject with no tab, is refused as any setting out of form is.
 
 The Settings window arranges it too, under All machines in Details
-panel, on a picture of the panel for each of the three, drawn as the panel
+panel, on a picture of the panel for each subject, drawn as the panel
 draws itself with sample content: its tabs, each named and given an icon
 picked among the icons, and the foot. The components the subject can be
 given are listed beside it, each with what it shows, to be dragged onto a
@@ -833,11 +836,11 @@ its tree. In a diff or a row
 opened, `j`, `k`, `gg` and `G` scroll, and in every tab `Ctrl+d` and
 `Ctrl+u` scroll by half a page.
 
-## Project resources
+## Project overview
 
-Selecting a project, its sections, a resource or a bot in the tree shows
-the project and its pinned resources. You can add, edit, remove and capture
-resources there even when no session is running.
+Project headings, resources and member repositories show project details.
+Folded lists summarize sessions, tasks, repositories, bots, ports and pinned
+resources. You can manage resources even without a running session.
 
 ## Status
 
@@ -846,6 +849,8 @@ from any selection. Listening ports identify their session and support opening,
 copying the address and stopping the owning process.
 
 ## Tests
+- project layouts round trip alongside legacy Status tabs
+- a project requests ports while its overview is visible
 - status subscribes to all ports only while selected
 
 - nothing is sampled while no window shows the details
