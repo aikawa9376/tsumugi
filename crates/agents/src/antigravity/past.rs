@@ -1,5 +1,5 @@
 //! The conversations Antigravity CLI kept: metadata in
-//! `cache/conversation_metadata.json` and one JSONL transcript per
+//! `cache/conversation_metadata.json` and a compact transcript per
 //! conversation under `brain/<id>/.system_generated/logs/transcript.jsonl`.
 
 use std::fs::File;
@@ -20,6 +20,10 @@ pub(super) fn transcript_path(root: &Path, id: &str) -> PathBuf {
         .join(".system_generated")
         .join("logs")
         .join("transcript.jsonl")
+}
+
+pub(super) fn transcript_full_path(root: &Path, id: &str) -> PathBuf {
+    transcript_path(root, id).with_file_name("transcript_full.jsonl")
 }
 
 /// The existing transcript file for conversation `id` under `root`.
