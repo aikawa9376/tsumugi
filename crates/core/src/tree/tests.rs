@@ -1442,13 +1442,20 @@ fn only_the_host_of_the_machine_described_lists_its_agents_while_they_are_in_sig
             crate::chrome::panels::layout::Side::Details,
         ))
     };
-    // On the tab that lists the profiles, as Tsumugi has it.
-    let profiles = run.send(Msg::DetailsTab(1));
-    assert!(agents(&profiles, here()));
-    assert!(!agents(&profiles, there()));
-    let overview = profiles.send(Msg::DetailsTab(0));
-    assert!(!agents(&overview, here()), "the profiles are not in sight");
-    let closed = overview.send(Msg::DetailsTab(1)).send(Msg::PanelToggle(
+    // With nothing shown the panel describes the environment in Status,
+    // which lists the profiles.
+    assert!(agents(&run, here()));
+    assert!(!agents(&run, there()));
+    let session = run.send(Msg::Show {
+        thing: crate::content::Tab::Session(here(), "a".into()),
+        place: None,
+        how: None,
+    });
+    assert!(!agents(&session, here()), "the profiles are not in sight");
+    let status = session.state().details.shown.surface().tabs.len() - 1;
+    let status = session.send(Msg::DetailsTab(status));
+    assert!(agents(&status, here()));
+    let closed = status.send(Msg::PanelToggle(
         crate::chrome::panels::layout::Side::Details,
     ));
     assert!(!closed.state().details.shown.open);

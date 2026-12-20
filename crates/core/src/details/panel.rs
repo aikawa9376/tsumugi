@@ -2501,7 +2501,12 @@ pub(crate) mod tests {
             same.state().details.drill.spot(),
             Some(Spot::Files(Rev::Commit("c1".into())))
         );
-        let moved = same.send(shown(Some("a"), Some("/v")));
+        // A draft is where it was made, as a session not listed is not.
+        let moved = same.send(Msg::Show {
+            thing: Tab::draft(here(), "/v"),
+            place: Some(Place::at(&here(), "/v")),
+            how: None,
+        });
         assert_eq!(moved.state().details.drill, Drill::new(LOG));
     }
 
@@ -4684,7 +4689,7 @@ pub(crate) mod tests {
             branch_pull(&run.state().details, work),
             Some(("/r".into(), 7))
         );
-        let elsewhere = run.send(shown(Some("a"), Some("/v")));
+        let elsewhere = run.send(shown(Some("b"), Some("/v")));
         let work = elsewhere.state().hosts.own().work.as_ref();
         assert_eq!(branch_pull(&elsewhere.state().details, work), None);
     }

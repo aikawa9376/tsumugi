@@ -450,9 +450,14 @@ fn opening_a_bot_shows_its_home_chat_running_or_asks_the_work_host_for_one() {
         take_keys: true,
     };
     let run = a_bot(false).send(open());
+    // The panel also reads what the bot's home keeps, which asks the host
+    // to watch it.
     assert_eq!(
-        run.last_effects(),
-        [Effect::ChangeProject {
+        run.last_effects()
+            .iter()
+            .filter(|e| !matches!(e, Effect::Host { .. }))
+            .collect::<Vec<_>>(),
+        [&Effect::ChangeProject {
             environment: here(),
             ask: tsumugi_protocol::Ask::OpenBotChat {
                 id: "b1".into(),
