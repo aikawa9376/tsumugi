@@ -549,6 +549,37 @@ fn open_project_file(
     }
 }
 
+fn follow_group(state: &mut ViewState, item: &Item) {
+    use super::worktrees::TabGroup;
+    let work = state.hosts.work(item.environment());
+    let layouts = &state.content.layouts;
+    let group = match item.own() {
+        Item::Project(env, id)
+        | Item::ProjectPart(env, id, _)
+        | Item::Resource(env, id, _)
+        | Item::Bot(env, id, _) => TabGroup::Project(env.to_string(), id.clone()),
+        Item::Task(env, id) => {
+            let Some(task) = tree::listed_issues(work).iter().find(|task| task.id == *id) else {
+                return;
+            };
+            match &task.project {
+                Some(project) => TabGroup::Project(env.to_string(), project.clone()),
+                None => layouts.group(&Place::at(env, &task.dir)),
+            }
+        }
+        _ => {
+            let Some(place) = nav::place_of(tree::listed(work), item) else {
+                return;
+            };
+            layouts.group(&place)
+        }
+    };
+    state
+        .content
+        .layouts
+        .go_to(&mut state.content.windows, &group);
+}
+
 /// Show a cursor's session or terminal, or a file already open, leaving
 /// the sidebar's keys and both of its cursors where they are.
 pub(crate) fn preview_row(state: &mut ViewState, item: &Item) -> Vec<Effect> {
@@ -565,6 +596,7 @@ pub(crate) fn preview_row(state: &mut ViewState, item: &Item) -> Vec<Effect> {
                 .find(|tab| matches!(tab, Tab::Session(..) | Tab::Terminal(..)))
         });
     let Some(tab) = tab.cloned() else {
+        follow_group(state, item);
         return Vec::new();
     };
     let place = tree::place_of_tab(tree::listed(work), tree::terminals(work), &tab);
@@ -772,6 +804,9 @@ pub(crate) fn click_row(state: &mut ViewState, item: Item) -> Vec<Effect> {
         }
         _ => nav::holds(&item),
     };
+    if !state.content.windows.is_empty() || state.content.layouts.each().next().is_some() {
+        follow_group(state, &item);
+    }
     if !folds {
         return open_row(state, item, Some(Opening::Existing), true);
     }
