@@ -7,6 +7,15 @@ has keys of its own. What is drawn over the window answers to bindings too
 ([over the window](#over-the-window)).
 `F1` shows every binding in force wherever the keys are.
 
+## At the foot of the window
+
+The footer suggests actions for the focused view, selection and input mode.
+It follows changes to bindings and offers to visit a waiting session only
+while one waits. During a key sequence it shows the prefix and possible
+next keys. While repeating, it shows the keys that step again.
+
+Tests — [footer hints](../../crates/core/src/keymap/footer/tests.rs).
+
 ## In the menu bar
 
 The menu bar offers every action that is more than a key, beside macOS's own

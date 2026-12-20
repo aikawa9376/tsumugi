@@ -626,6 +626,21 @@ pub(crate) fn sight(state: &ViewState, environment: &EnvironmentId) -> Sight {
             .as_ref()
             .filter(|sheet| &sheet.place.environment == environment)
             .and_then(|sheet| sheet.selected.clone()),
+        // Asking for the agent's own suggestion can also start a configured
+        // generator. The footer must not start a model or assume remote settings.
+        suggestions: match state.content.active() {
+            Some(Tab::Session(e, id))
+                if e == environment
+                    && state.hosts.is_local(e)
+                    && state.content.focus == content::Area::Prompt
+                    && state.prompt.mode.0 == "insert"
+                    && state.config.settings.suggestions.enabled
+                    && state.config.settings.suggestions.generator.is_none() =>
+            {
+                [id.clone()].into()
+            }
+            _ => Default::default(),
+        },
         // A session in a console still shows the card of what it asks.
         questions: state
             .content
