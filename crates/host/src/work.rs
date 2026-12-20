@@ -171,6 +171,7 @@ pub struct Redrawn {
 /// What a window shows, with the session it shows as the host lists it.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Seen {
+    pub port_sessions: Vec<Session>,
     pub sight: Sight,
     pub session: Option<Session>,
     /// Distinguishes new or reopened views of data a watcher already read.
@@ -685,7 +686,13 @@ impl Host {
 
     /// Tell the watchers what every window shows now.
     fn publish(&self) {
-        let now: Vec<Seen> = self.windows.values().map(|s| s.seen.clone()).collect();
+        let mut now: Vec<Seen> = self.windows.values().map(|s| s.seen.clone()).collect();
+        if let Some(window) = now
+            .iter_mut()
+            .find(|w| w.sight.details && w.sight.all_ports)
+        {
+            window.port_sessions = self.work.tree().sessions().to_vec();
+        }
         self.seen.send_if_modified(|was| {
             let changed = *was != now;
             *was = now;
@@ -1197,6 +1204,7 @@ fn details_in_sight(change: &DetailsChange, sight: &Sight) -> bool {
         DetailsChange::Permission { session, .. } | DetailsChange::Question { session, .. } => {
             sight.conversations.contains(session) || sight.questions.contains(session)
         }
+        DetailsChange::Ports { .. } if sight.details && sight.all_ports => true,
         DetailsChange::Processes { .. } if sight.ports && !sight.overview => false,
         DetailsChange::Conversation { session, .. }
         | DetailsChange::Context { session, .. }
@@ -1213,7 +1221,8 @@ fn details_in_sight(change: &DetailsChange, sight: &Sight) -> bool {
             sight.turn_snapshots && sight.session.as_ref() == Some(session)
         }
         DetailsChange::SessionLeft { session } => {
-            sight.session.as_ref() == Some(session)
+            (sight.details && sight.all_ports)
+                || sight.session.as_ref() == Some(session)
                 || sight.conversations.contains(session)
                 || sight.questions.contains(session)
                 || sight.suggestions.contains(session)
@@ -1234,3 +1243,22 @@ fn details_in_sight(change: &DetailsChange, sight: &Sight) -> bool {
 
 #[cfg(test)]
 mod tests;
+
+#[test]
+fn all_ports_only_reaches_windows_that_ask_for_it() {
+    let change = DetailsChange::Ports {
+        session: "other".into(),
+        ports: vec![],
+    };
+    for details in [false, true] {
+        for all_ports in [false, true] {
+            let sight = Sight {
+                details,
+                all_ports,
+                session: Some("shown".into()),
+                ..Default::default()
+            };
+            assert_eq!(details_in_sight(&change, &sight), details && all_ports);
+        }
+    }
+}

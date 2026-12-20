@@ -128,7 +128,7 @@ pub enum Subject {
     /// What the content's focused window shows: a session, a draft, a shell
     /// or a file, in a worktree.
     Session,
-    /// An environment's heading selected in the tree.
+    /// The environment shown in Status.
     Environment,
     /// A pull request's or an issue's row selected in the tree.
     Github,
@@ -330,7 +330,7 @@ impl Component {
             }
             Component::Processes => "The live processes the session started, each to stop.",
             Component::Ports => {
-                "The TCP ports the session's processes listen on, each to open, copy or stop."
+                "Listening ports of the session or the whole environment, each to open, copy or stop."
             }
             Component::About => "The facts of the session that change little.",
             Component::Sessions => "The sessions tied to this one.",
@@ -518,6 +518,7 @@ impl Component {
     /// pull request or issue, which a row of the tree also is.
     pub fn describes(self, subject: Subject) -> bool {
         match self {
+            Component::Ports if subject == Subject::Environment => true,
             Component::Environment
             | Component::EnvironmentRetry
             | Component::EnvironmentPair
@@ -985,14 +986,11 @@ impl Surface {
         }
     }
 
-    /// What an environment's heading shows when the settings do not say.
+    /// What Status shows.when the settings do not say.
     pub fn environment() -> Self {
         use Component as C;
         let p = Placed::new;
         Self {
-            // How the environment stands and what can be done about it, its
-            // profiles in a tab of their own; its machine's meters stay in
-            // sight under every tab.
             foot: vec![
                 p(C::Section).titled("Machine"),
                 p(C::Cpu),
@@ -1000,20 +998,19 @@ impl Surface {
                 p(C::Memory),
                 p(C::Storage).beside(),
             ],
-            tabs: vec![
-                DetailsTab::new(
-                    "Overview",
-                    Icon::Server,
-                    &[
-                        p(C::Environment),
-                        p(C::EnvironmentRetry),
-                        p(C::EnvironmentPair).beside(),
-                        p(C::EnvironmentSettings),
-                        p(C::EnvironmentWaiting),
-                    ],
-                ),
-                DetailsTab::new("Profiles", Icon::UsersGroup, &[p(C::Profiles)]),
-            ],
+            tabs: vec![DetailsTab::new(
+                "Status",
+                Icon::Server,
+                &[
+                    p(C::Environment),
+                    p(C::EnvironmentRetry),
+                    p(C::EnvironmentPair).beside(),
+                    p(C::EnvironmentSettings),
+                    p(C::EnvironmentWaiting),
+                    p(C::Ports).folded(),
+                    p(C::Profiles),
+                ],
+            )],
         }
     }
 
@@ -1232,7 +1229,7 @@ pub struct DetailsLayout {
         deserialize_with = "session_surface"
     )]
     pub session: Option<Surface>,
-    /// What an environment's heading shows.
+    /// What Status shows.
     #[serde(
         skip_serializing_if = "Option::is_none",
         deserialize_with = "environment_surface"

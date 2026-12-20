@@ -257,7 +257,14 @@ pub(super) fn PartView(
             rsx! { EnvironmentButton { press: EnvironmentPress::Settings, placed: part.placed.clone(), environment } }
         }
         Component::EnvironmentWaiting => rsx! { EnvironmentWaiting { environment } },
-        Component::Profiles => rsx! { EnvironmentAgents { environment } },
+        Component::Profiles => {
+            let count = app
+                .hosts
+                .read()
+                .work(&environment)
+                .map_or(0, |w| w.agents.agents.len());
+            rsx! {details {open: !part.placed.folded.unwrap_or(false),summary {class:"details-link-heading","Profiles · {count} agents"} EnvironmentAgents {environment} }}
+        }
         Component::Section => {
             let title = part.placed.title.clone().unwrap_or_default();
             rsx! { div { class: "details-section", span { class: "details-label", "{title}" } } }

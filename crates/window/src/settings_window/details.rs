@@ -28,8 +28,8 @@ const SUBJECTS: [(Subject, &str, &str); 3] = [
     ),
     (
         Subject::Environment,
-        "Environment",
-        "Shown while an environment's name is selected in the tree.",
+        "Status",
+        "Always available at the end of the Details tabs.",
     ),
     (
         Subject::Github,

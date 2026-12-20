@@ -86,6 +86,18 @@ impl Shown {
 
     /// The tabs and the foot of what the panel describes.
     pub fn surface(&self) -> Surface {
+        let mut base = self.base();
+        if self.subject() != Subject::Environment || self.project_name.is_some() {
+            let mut status = self.layout.surface(Subject::Environment);
+            if let Some(first) = status.tabs.first_mut() {
+                first.title = "Status".into();
+                status.tabs.rotate_left(1);
+            }
+            base.tabs.extend(status.tabs);
+        }
+        base
+    }
+    fn base(&self) -> Surface {
         if let Some(name) = &self.project_name {
             return Surface::project(name);
         }
@@ -234,9 +246,18 @@ pub fn shown_tab(details: &Details) -> Option<DetailsTab> {
 
 /// The components in sight: the shown tab's, then the foot's, with whether
 /// each is of the foot.
+fn status(details: &Details) -> bool {
+    let shown = &details.shown;
+    (shown.subject() == Subject::Environment && shown.project_name.is_none())
+        || details.drill.tab() >= shown.base().tabs.len()
+}
 fn in_sight(details: &Details) -> Vec<(Placed, bool)> {
     let tab = shown_tab(details).map(|t| t.components).unwrap_or_default();
-    let foot = details.shown.surface().foot;
+    let foot = if status(details) {
+        details.shown.layout.surface(Subject::Environment).foot
+    } else {
+        details.shown.base().foot
+    };
     tab.into_iter()
         .map(|p| (p, false))
         .chain(foot.into_iter().map(|p| (p, true)))
@@ -334,7 +355,17 @@ pub(crate) fn follow_settings(
         details.shown.settings = settings.clone();
     }
     if details.shown.layout != *layout {
+        let offset = details
+            .drill
+            .tab()
+            .checked_sub(details.shown.base().tabs.len());
         details.shown.layout = layout.clone();
+        let count = details.shown.base().tabs.len();
+        if let Some(index) = offset {
+            details.drill = Drill::new(count + index);
+        } else if details.drill.tab() >= count {
+            details.drill = Drill::new(count.saturating_sub(1));
+        }
         let tabs = details.shown.surface().tabs.len();
         if details.drill.tab() >= tabs {
             details.drill = Drill::new(tabs.saturating_sub(1));
@@ -1204,7 +1235,7 @@ fn used(details: &Details, entry: &Entry, how: Use) -> Vec<Effect> {
         Entry::Session(r) => use_related(r, how, &details.shown.environment),
         Entry::Past(p) => use_past(p, how, &details.shown.environment),
         Entry::Process(p) => copied(how, &p.command, "Copied the process command".into()),
-        Entry::Port(p) => match how {
+        Entry::Port(p) | Entry::Listener(p, _) => match how {
             Use::Open(_) => vec![Effect::OpenPort {
                 environment: details.shown.environment.clone(),
                 port: p.port,
@@ -1529,6 +1560,26 @@ fn rows_of(details: &Details, work: Option<Work<'_>>, placed: &Placed, alone: bo
                 .map(Entry::Past)
                 .collect();
             return grouped(Group::History, rows, &folded, opened, first(d.links_shown));
+        }
+        Component::Ports if status(details) => {
+            let mut rows = Vec::new();
+            if let Some(w) = work {
+                for session in w.work().tree.sessions() {
+                    if let Some(ports) = w
+                        .details
+                        .sessions
+                        .get(&session.id)
+                        .and_then(|r| r.ports.as_ref())
+                    {
+                        rows.extend(
+                            ports.iter().map(|port| {
+                                Entry::Listener(port.clone(), Box::new(session.clone()))
+                            }),
+                        );
+                    }
+                }
+            }
+            return grouped(Group::Ports, rows, &folded, opened, first(d.links_shown));
         }
         Component::Pinned => {
             let project = details
@@ -2051,7 +2102,8 @@ pub(crate) fn sight(details: &Details) -> Sight {
         session: shown.session.clone(),
         past: history_sight(details),
         details: shown.open,
-        overview: reads_entries,
+        all_ports: shown.open && status(details) && shows(details, Component::Ports),
+        overview: reads_entries && !status(details),
         turn_snapshots: shown.open && shown.session.is_some() && has(Component::TurnSnapshots),
         repositories,
         usage: shown.usage.clone().filter(|_| {
@@ -2379,10 +2431,10 @@ pub(crate) mod tests {
             (vec![], OVERVIEW),
             (vec![Msg::DetailsTab(CHANGES)], CHANGES),
             (vec![Msg::DetailsTabStep(1)], CHANGES),
-            (vec![Msg::DetailsTabStep(-1)], TIMELINE),
+            (vec![Msg::DetailsTabStep(-1)], TIMELINE + 1),
             (
                 vec![Msg::DetailsTab(TIMELINE), Msg::DetailsTabStep(1)],
-                OVERVIEW,
+                TIMELINE + 1,
             ),
         ];
         for (msgs, sheet) in cases {
@@ -2588,6 +2640,18 @@ pub(crate) mod tests {
             .send(shown(Some("a"), None))
     }
 
+    #[test]
+    fn status_subscribes_to_all_ports_only_while_selected() {
+        let mut d = ports_run(vec![]).state().details.clone();
+        assert!(!sight(&d).all_ports);
+        let _ = show_tab(&mut d, 1);
+        assert!(sight(&d).all_ports);
+        assert!(lists_profiles(&d));
+        assert!(meters(&d).is_some());
+        let _ = step_tab(&mut d, 1);
+        assert!(!lists_profiles(&d));
+        assert!(!sight(&d).all_ports);
+    }
     #[test]
     fn the_ports_a_session_listens_on_are_listed_under_a_heading_of_their_own() {
         let run = ports_run(vec![

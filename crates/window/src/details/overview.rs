@@ -207,6 +207,9 @@ pub(super) fn GroupedRows(
     let sections = link_sections(&rows, Path::new(&paths_from), &crate::paths::home(), now_ms);
     let killable = |at: usize| match rows.get(at) {
         Some(Entry::Process(p)) if !p.zombie => session.clone().map(|s| (s, p.clone())),
+        Some(Entry::Listener(p, s)) if !p.process.zombie => {
+            Some(((**s).clone(), p.process.clone()))
+        }
         Some(Entry::Port(p)) if !p.process.zombie => {
             session.clone().map(|s| (s, p.process.clone()))
         }

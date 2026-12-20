@@ -839,7 +839,14 @@ Selecting a project, its sections, a resource or a bot in the tree shows
 the project and its pinned resources. You can add, edit, remove and capture
 resources there even when no session is running.
 
+## Status
+
+The last tab gives access to environment health, accounts and machine meters
+from any selection. Listening ports identify their session and support opening,
+copying the address and stopping the owning process.
+
 ## Tests
+- status subscribes to all ports only while selected
 
 - nothing is sampled while no window shows the details
 - every resource some window shows is sampled, and the host's own settings

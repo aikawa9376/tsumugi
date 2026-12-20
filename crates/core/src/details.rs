@@ -809,6 +809,7 @@ pub enum Entry {
     Process(tsumugi_model::Process),
     /// A port a process of the session listens on.
     Port(tsumugi_model::Port),
+    Listener(tsumugi_model::Port, Box<Session>),
     Fact(Fact),
     Link(Link),
     /// A resource the user keeps in the project.
@@ -878,7 +879,7 @@ impl Entry {
             Entry::Message(n) => n.id.as_str(),
             Entry::Agent(a) => a.call.as_str(),
             Entry::Process(p) => &p.key,
-            Entry::Port(p) => &p.key,
+            Entry::Port(p) | Entry::Listener(p, _) => &p.key,
             Entry::Fact(f) => f.label,
             Entry::Link(l) => l.target.as_str(),
             Entry::Pinned(r) => r.id.as_str(),
@@ -927,7 +928,7 @@ impl Entry {
             Entry::Message(_) => Group::Messages,
             Entry::Agent(_) => Group::Agents,
             Entry::Process(_) => Group::Running,
-            Entry::Port(_) => Group::Ports,
+            Entry::Port(_) | Entry::Listener(..) => Group::Ports,
             Entry::Fact(_) => Group::About,
             Entry::Link(l) => Group::of(&l.kind),
             Entry::Pinned(_) => Group::Pinned,
@@ -1422,7 +1423,7 @@ pub fn said(group: Group, rows: &[Entry]) -> String {
         Group::Ports => line(
             plural(n as u64, "port", "ports"),
             names(&|e| match e {
-                Entry::Port(p) => Some(p.port.to_string()),
+                Entry::Port(p) | Entry::Listener(p, _) => Some(p.port.to_string()),
                 _ => None,
             }),
         ),
