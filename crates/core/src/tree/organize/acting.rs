@@ -720,8 +720,5 @@ fn the_project_cursor_shows_resources_without_a_worktree() {
             .build(),
     ])
     .send(Msg::TreeSelect(Some(Item::Project(here(), "p".into()))));
-    assert_eq!(
-        run.state().details.shown.project_name.as_deref(),
-        Some("Shop")
-    );
+    assert_eq!(run.state().details.shown.project.as_deref(), Some("p"));
 }

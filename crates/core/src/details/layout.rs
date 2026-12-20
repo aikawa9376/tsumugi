@@ -22,6 +22,16 @@ use crate::icons::Icon;
 )]
 #[serde(rename_all = "kebab-case")]
 pub enum Component {
+    Bot,
+    BotSetup,
+    BotFiles,
+    BotConnectors,
+    BotSchedules,
+    Project,
+    ProjectSessions,
+    ProjectTasks,
+    ProjectRepositories,
+    ProjectBots,
     /// A heading of the user's own over what follows it.
     Section,
     /// The session's name, state, latest model, when it started and last
@@ -125,10 +135,12 @@ pub enum Component {
 /// What the details panel describes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Subject {
+    Bot,
+    Project,
     /// What the content's focused window shows: a session, a draft, a shell
     /// or a file, in a worktree.
     Session,
-    /// An environment's heading selected in the tree.
+    /// The environment shown in Status.
     Environment,
     /// A pull request's or an issue's row selected in the tree.
     Github,
@@ -176,6 +188,16 @@ impl Component {
         Component::Timeline,
         Component::Running,
         Component::Processes,
+        Component::Project,
+        Component::ProjectSessions,
+        Component::ProjectTasks,
+        Component::ProjectRepositories,
+        Component::ProjectBots,
+        Component::Bot,
+        Component::BotSetup,
+        Component::BotFiles,
+        Component::BotConnectors,
+        Component::BotSchedules,
         Component::Ports,
         Component::About,
         Component::Sessions,
@@ -224,6 +246,16 @@ impl Component {
             Component::Timeline => "timeline",
             Component::Running => "running",
             Component::Processes => "processes",
+            Component::Project => "project",
+            Component::ProjectSessions => "project-sessions",
+            Component::ProjectTasks => "project-tasks",
+            Component::ProjectRepositories => "project-repositories",
+            Component::ProjectBots => "project-bots",
+            Component::Bot => "bot",
+            Component::BotSetup => "bot-setup",
+            Component::BotFiles => "bot-files",
+            Component::BotConnectors => "bot-connectors",
+            Component::BotSchedules => "bot-schedules",
             Component::Ports => "ports",
             Component::About => "about",
             Component::Sessions => "sessions",
@@ -273,6 +305,16 @@ impl Component {
             Component::Timeline => "Timeline",
             Component::Running => "Running",
             Component::Processes => "Processes",
+            Component::Project => "Project",
+            Component::ProjectSessions => "Sessions",
+            Component::ProjectTasks => "Tasks",
+            Component::ProjectRepositories => "Repositories",
+            Component::ProjectBots => "Bots",
+            Component::Bot => "Bot",
+            Component::BotSetup => "Setup",
+            Component::BotFiles => "Files",
+            Component::BotConnectors => "Connectors",
+            Component::BotSchedules => "Schedules",
             Component::Ports => "Ports",
             Component::About => "About",
             Component::Sessions => "Sessions",
@@ -329,8 +371,18 @@ impl Component {
                 "Subagents at work, live processes and tied sessions still running; folded, how many of each."
             }
             Component::Processes => "The live processes the session started, each to stop.",
+            Component::Project => "Project information and editing.",
+            Component::ProjectSessions => "Sessions in repositories, tasks and Home Chats.",
+            Component::ProjectTasks => "Tasks by progress, with their leaders.",
+            Component::ProjectRepositories => "Branches, changes and project syncs.",
+            Component::ProjectBots => "Home Chats and schedules.",
+            Component::Bot => "Start Home Chat or edit the selected bot.",
+            Component::BotSetup => "Profile, model, reasoning and home folder.",
+            Component::BotFiles => "Bot instructions, memory and individual skills.",
+            Component::BotConnectors => "Services available to this bot.",
+            Component::BotSchedules => "Scheduled work and upcoming runs.",
             Component::Ports => {
-                "The TCP ports the session's processes listen on, each to open, copy or stop."
+                "Listening ports of the session or the whole environment, each to open, copy or stop."
             }
             Component::About => "The facts of the session that change little.",
             Component::Sessions => "The sessions tied to this one.",
@@ -394,6 +446,16 @@ impl Component {
             Component::Timeline => Icon::TimelineEvent,
             Component::Running => Icon::Loader,
             Component::Processes => Icon::Terminal,
+            Component::Project => Icon::LayoutDashboard,
+            Component::ProjectSessions => Icon::MessageUp,
+            Component::ProjectTasks => Icon::FilePencil,
+            Component::ProjectRepositories => Icon::FolderOpen,
+            Component::ProjectBots => Icon::DeviceDesktop,
+            Component::Bot => Icon::Book,
+            Component::BotSetup => Icon::Keyboard,
+            Component::BotFiles => Icon::FileText,
+            Component::BotConnectors => Icon::World,
+            Component::BotSchedules => Icon::BellUp,
             Component::Ports => Icon::Server,
             Component::About => Icon::InfoCircle,
             Component::Sessions => Icon::UsersGroup,
@@ -437,6 +499,16 @@ impl Component {
     /// What it is of, as the Settings window groups the components.
     pub fn kind(self) -> Kind {
         match self {
+            Component::Project
+            | Component::ProjectSessions
+            | Component::ProjectTasks
+            | Component::ProjectRepositories
+            | Component::ProjectBots => Kind::Session,
+            Component::Bot
+            | Component::BotSetup
+            | Component::BotFiles
+            | Component::BotConnectors
+            | Component::BotSchedules => Kind::Session,
             Component::Section => Kind::Layout,
             Component::Session
             | Component::Change
@@ -518,6 +590,19 @@ impl Component {
     /// pull request or issue, which a row of the tree also is.
     pub fn describes(self, subject: Subject) -> bool {
         match self {
+            Component::Project
+            | Component::ProjectSessions
+            | Component::ProjectTasks
+            | Component::ProjectRepositories
+            | Component::ProjectBots => subject == Subject::Project,
+            Component::Ports | Component::Pinned if subject == Subject::Project => true,
+            Component::Bot
+            | Component::BotSetup
+            | Component::BotFiles
+            | Component::BotConnectors
+            | Component::BotSchedules => subject == Subject::Bot,
+            Component::History if subject == Subject::Bot => true,
+            Component::Ports if subject == Subject::Environment => true,
             Component::Environment
             | Component::EnvironmentRetry
             | Component::EnvironmentPair
@@ -620,6 +705,14 @@ impl Component {
             self,
             Component::Running
                 | Component::Processes
+                | Component::ProjectSessions
+                | Component::ProjectTasks
+                | Component::ProjectRepositories
+                | Component::ProjectBots
+                | Component::BotSetup
+                | Component::BotFiles
+                | Component::BotConnectors
+                | Component::BotSchedules
                 | Component::Ports
                 | Component::About
                 | Component::Sessions
@@ -909,22 +1002,45 @@ pub struct Surface {
 }
 
 impl Surface {
-    pub(crate) fn project(name: &str) -> Self {
+    pub fn project() -> Self {
+        use Component as C;
+        let p = Placed::new;
         Self {
             foot: vec![],
             tabs: vec![DetailsTab::new(
-                "Resources",
+                "Overview",
                 Icon::Folder,
                 &[
-                    Placed::new(Component::Section).titled(name),
-                    Placed::new(Component::Pinned),
+                    p(C::Project),
+                    p(C::ProjectSessions),
+                    p(C::ProjectTasks).shown(5),
+                    p(C::ProjectRepositories).folded(),
+                    p(C::ProjectBots).folded(),
+                    p(C::Ports).folded(),
+                    p(C::Pinned).folded(),
                 ],
             )],
         }
     }
-
-    /// What a session, draft, shell or file shows when the settings do not
-    /// say.
+    pub fn bot() -> Self {
+        use Component as C;
+        let p = Placed::new;
+        Self {
+            foot: vec![],
+            tabs: vec![DetailsTab::new(
+                "Overview",
+                Icon::Folder,
+                &[
+                    p(C::Bot),
+                    p(C::BotSetup).folded(),
+                    p(C::BotFiles),
+                    p(C::BotConnectors).folded(),
+                    p(C::BotSchedules).folded(),
+                    p(C::History).folded(),
+                ],
+            )],
+        }
+    }
     pub fn session() -> Self {
         use Component as C;
         let p = Placed::new;
@@ -985,14 +1101,11 @@ impl Surface {
         }
     }
 
-    /// What an environment's heading shows when the settings do not say.
+    /// What Status shows.when the settings do not say.
     pub fn environment() -> Self {
         use Component as C;
         let p = Placed::new;
         Self {
-            // How the environment stands and what can be done about it, its
-            // profiles in a tab of their own; its machine's meters stay in
-            // sight under every tab.
             foot: vec![
                 p(C::Section).titled("Machine"),
                 p(C::Cpu),
@@ -1000,20 +1113,19 @@ impl Surface {
                 p(C::Memory),
                 p(C::Storage).beside(),
             ],
-            tabs: vec![
-                DetailsTab::new(
-                    "Overview",
-                    Icon::Server,
-                    &[
-                        p(C::Environment),
-                        p(C::EnvironmentRetry),
-                        p(C::EnvironmentPair).beside(),
-                        p(C::EnvironmentSettings),
-                        p(C::EnvironmentWaiting),
-                    ],
-                ),
-                DetailsTab::new("Profiles", Icon::UsersGroup, &[p(C::Profiles)]),
-            ],
+            tabs: vec![DetailsTab::new(
+                "Status",
+                Icon::Server,
+                &[
+                    p(C::Environment),
+                    p(C::EnvironmentRetry),
+                    p(C::EnvironmentPair).beside(),
+                    p(C::EnvironmentSettings),
+                    p(C::EnvironmentWaiting),
+                    p(C::Ports).folded(),
+                    p(C::Profiles),
+                ],
+            )],
         }
     }
 
@@ -1226,13 +1338,23 @@ fn shift<T>(list: &mut [T], at: usize, delta: isize) {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct DetailsLayout {
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "bot_surface"
+    )]
+    pub bot: Option<Surface>,
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "project_surface"
+    )]
+    pub project: Option<Surface>,
     /// What a session, draft, shell or file shows.
     #[serde(
         skip_serializing_if = "Option::is_none",
         deserialize_with = "session_surface"
     )]
     pub session: Option<Surface>,
-    /// What an environment's heading shows.
+    /// What Status shows.
     #[serde(
         skip_serializing_if = "Option::is_none",
         deserialize_with = "environment_surface"
@@ -1250,6 +1372,8 @@ impl DetailsLayout {
     /// What `subject` shows.
     pub fn surface(&self, subject: Subject) -> Surface {
         let (set, shipped): (_, fn() -> Surface) = match subject {
+            Subject::Project => (&self.project, Surface::project),
+            Subject::Bot => (&self.bot, Surface::bot),
             Subject::Session => (&self.session, Surface::session),
             Subject::Environment => (&self.environment, Surface::environment),
             Subject::Github => (&self.github, Surface::github),
@@ -1262,6 +1386,8 @@ impl DetailsLayout {
         let shipped = DetailsLayout::default().surface(subject);
         let set = (surface != shipped).then_some(surface);
         match subject {
+            Subject::Project => self.project = set,
+            Subject::Bot => self.bot = set,
             Subject::Session => self.session = set,
             Subject::Environment => self.environment = set,
             Subject::Github => self.github = set,
@@ -1281,6 +1407,12 @@ fn checked<'de, D: Deserializer<'de>>(
     Ok(Some(surface))
 }
 
+fn project_surface<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Surface>, D::Error> {
+    checked(d, Subject::Project, "panel.project")
+}
+fn bot_surface<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Surface>, D::Error> {
+    checked(d, Subject::Bot, "panel.bot")
+}
 fn session_surface<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Surface>, D::Error> {
     checked(d, Subject::Session, "panel.session")
 }
@@ -1295,13 +1427,33 @@ fn github_surface<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Surface>, D:
 
 #[test]
 fn a_project_exposes_pinned_resources_without_a_session() {
-    let surface = Surface::project("A");
+    let surface = Surface::project();
     assert_eq!(
         surface.tabs[0].components.last().unwrap().component,
         Component::Pinned
     );
 }
 
+#[test]
+fn project_layouts_round_trip_alongside_legacy_status_tabs() {
+    let mut layout:DetailsLayout=toml::from_str("[[environment.tabs]]\ntitle='Overview'\ncomponents=['environment']\n[[environment.tabs]]\ntitle='Profiles'\ncomponents=['profiles']").unwrap();
+    assert_eq!(layout.surface(Subject::Project), Surface::project());
+    layout.project = Some(Surface::project());
+    assert_eq!(
+        toml::from_str::<DetailsLayout>(&toml::to_string(&layout).unwrap()).unwrap(),
+        layout
+    );
+}
+#[test]
+fn bot_layouts_round_trip_alongside_legacy_status_tabs() {
+    let mut layout:DetailsLayout=toml::from_str("[[environment.tabs]]\ntitle='Overview'\ncomponents=['environment']\n[[environment.tabs]]\ntitle='Profiles'\ncomponents=['profiles']").unwrap();
+    assert_eq!(layout.surface(Subject::Bot), Surface::bot());
+    layout.bot = Some(Surface::bot());
+    assert_eq!(
+        toml::from_str::<DetailsLayout>(&toml::to_string(&layout).unwrap()).unwrap(),
+        layout
+    );
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1452,6 +1604,8 @@ components = ["timeline"]
     fn every_shipped_surface_describes_its_subject() {
         let shipped = [
             (Surface::session(), Subject::Session),
+            (Surface::project(), Subject::Project),
+            (Surface::bot(), Subject::Bot),
             (Surface::environment(), Subject::Environment),
             (Surface::github(), Subject::Github),
         ];
@@ -1646,7 +1800,10 @@ components = ["timeline"]
         );
         assert_eq!(
             Component::placeable(Subject::Session).count(),
-            Component::ALL.len()
+            Component::ALL
+                .iter()
+                .filter(|c| c.describes(Subject::Session))
+                .count()
         );
     }
 }

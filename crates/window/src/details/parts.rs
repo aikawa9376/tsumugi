@@ -132,6 +132,8 @@ pub(super) fn PartView(
         _ => app.shown_environment(),
     };
     match part.placed.component {
+        Component::Bot => rsx! { BotHead {} },
+        Component::Project => rsx! {ProjectHead{}},
         Component::Session => rsx! { SessionHead { live_input_ms, now_ms } },
         Component::Readiness => rsx! { super::readiness::ReadinessView {} },
         Component::Change => rsx! { ChangeLine {} },
@@ -257,7 +259,14 @@ pub(super) fn PartView(
             rsx! { EnvironmentButton { press: EnvironmentPress::Settings, placed: part.placed.clone(), environment } }
         }
         Component::EnvironmentWaiting => rsx! { EnvironmentWaiting { environment } },
-        Component::Profiles => rsx! { EnvironmentAgents { environment } },
+        Component::Profiles => {
+            let count = app
+                .hosts
+                .read()
+                .work(&environment)
+                .map_or(0, |w| w.agents.agents.len());
+            rsx! {details {open: !part.placed.folded.unwrap_or(false),summary {class:"details-link-heading","Profiles · {count} agents"} EnvironmentAgents {environment} }}
+        }
         Component::Section => {
             let title = part.placed.title.clone().unwrap_or_default();
             rsx! { div { class: "details-section", span { class: "details-label", "{title}" } } }
@@ -589,5 +598,87 @@ mod tests {
         );
         assert_eq!(summed_up("fix: a\n"), ("fix: a", None));
         assert_eq!(summed_up("fix: a\n\n  \n"), ("fix: a", None));
+    }
+}
+
+#[component]
+fn ProjectHead() -> Element {
+    let app = use_context::<AppCtx>();
+    let ui = use_context::<crate::shell::Ui>();
+    let project = app
+        .hosts
+        .read()
+        .work(&app.shown_environment())
+        .and_then(|w| app.details.read().shown.project(w))
+        .cloned();
+    let Some(p) = project else { return rsx! {} };
+    let status = if p.archived { "Archived" } else { "Active" };
+    rsx! {
+        div { class: "details-block",
+            strong { "{p.name}" }
+            span { class: "dim", " · {status}" }
+            div { "{p.description}" }
+            div { class: "dim", "{p.folder.display()}" }
+            button {
+                onclick: move |_| {
+                    app.dispatch(Msg::Focus(tsumugi_core::content::Area::Sidebar));
+                    ui.perform(tsumugi_core::actions::Action::ProjectOpen, None);
+                },
+                "Edit Project"
+            }
+        }
+    }
+}
+
+#[component]
+pub(super) fn EditBot(item: Item) -> Element {
+    let app = use_context::<AppCtx>();
+    let ui = use_context::<crate::shell::Ui>();
+    rsx! {
+        button {
+            onclick: move |_| {
+                app.dispatch(Msg::Focus(tsumugi_core::content::Area::Sidebar));
+                app.dispatch(Msg::TreeSelect(Some(item.clone())));
+                ui.perform(tsumugi_core::actions::Action::BotEdit, None);
+            },
+            "Edit Bot"
+        }
+    }
+}
+
+#[component]
+fn BotHead() -> Element {
+    let app = use_context::<AppCtx>();
+    let details = app.details.read();
+    let environment = details.shown.environment.clone();
+    let hosts = app.hosts.read();
+    let Some(work) = hosts.work(&environment) else {
+        return rsx! {};
+    };
+    let Some(bot) = details.shown.bot(work) else {
+        return rsx! {};
+    };
+    let project = work
+        .tree
+        .projects
+        .iter()
+        .find(|p| p.id == bot.project)
+        .map_or(&bot.project, |p| &p.name);
+    let item = Item::Bot(environment, bot.project.clone(), bot.id.clone());
+    let edit = item.clone();
+    rsx! {
+        div { class: "details-block",
+            strong { "{bot.name}" }
+            if let Some(role) = &bot.role { span { " · {role}" } }
+            div { "{bot.description}" }
+            div { class: "dim", "{project} · Home Chat not started" }
+            button {
+                onclick: move |_| app.dispatch(Msg::OpenRow {
+                    item: item.clone(), how: None, take_keys: true,
+                }),
+                "Start Home Chat"
+            }
+            EditBot { item: edit }
+        }
     }
 }

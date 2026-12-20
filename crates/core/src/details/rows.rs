@@ -132,6 +132,12 @@ pub fn link_sections(
                 });
                 None
             }
+            Entry::Overview(r) => {
+                let mut row =
+                    LinkRow::plain(at, r.icon, r.label.clone(), r.tag.clone(), r.key.clone());
+                row.tone = r.tone;
+                Some(row)
+            }
             Entry::Session(r) => {
                 let icon = if r
                     .ties
@@ -183,6 +189,13 @@ pub fn link_sections(
                     format!("PID {} · {}", p.pid, p.command),
                 )
             }),
+            Entry::Listener(p, s) => Some(LinkRow::plain(
+                at,
+                Icon::Server,
+                p.port.to_string(),
+                format!("{} · {} · {}", s.name, p.process.name, p.process.pid),
+                p.address(),
+            )),
             Entry::Port(p) => Some(LinkRow::plain(
                 at,
                 Icon::Server,

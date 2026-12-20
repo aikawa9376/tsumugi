@@ -20,7 +20,17 @@ type Edit = Box<dyn FnOnce(&mut Surface)>;
 
 /// The things the panel describes, as the pane offers them: what each is
 /// called, and when the panel describes it.
-const SUBJECTS: [(Subject, &str, &str); 3] = [
+const SUBJECTS: [(Subject, &str, &str); 5] = [
+    (
+        Subject::Bot,
+        "Bot",
+        "Start Home Chat or edit the selected bot.",
+    ),
+    (
+        Subject::Project,
+        "Project",
+        "Project information and editing.",
+    ),
     (
         Subject::Session,
         "Session or file",
@@ -28,8 +38,8 @@ const SUBJECTS: [(Subject, &str, &str); 3] = [
     ),
     (
         Subject::Environment,
-        "Environment",
-        "Shown while an environment's name is selected in the tree.",
+        "Status",
+        "Always available at the end of the Details tabs.",
     ),
     (
         Subject::Github,
@@ -729,5 +739,22 @@ fn IconPicker(
                 }
             }
         }
+    }
+}
+
+#[test]
+fn details_settings_offer_project_bot_and_status_layouts() {
+    for (subject, component) in [
+        (Subject::Project, Component::ProjectTasks),
+        (Subject::Bot, Component::BotFiles),
+        (Subject::Environment, Component::Ports),
+    ] {
+        assert!(SUBJECTS.iter().any(|(s, _, _)| *s == subject));
+        assert!(Component::placeable(subject).any(|c| c == component));
+        let mut layout = DetailsLayout::default();
+        let mut surface = layout.surface(subject);
+        surface.tabs[0].title = "Custom".into();
+        layout.set(subject, surface.clone());
+        assert_eq!(layout.surface(subject), surface);
     }
 }
