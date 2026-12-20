@@ -131,6 +131,7 @@ fn two_worktrees() -> Scenario {
     Scenario::new().send(opened(None)).event(
         snapshot().listed(
             listed()
+                .outside_git()
                 .session(session("a").cwd("/r/a"))
                 .session(session("b").cwd("/r/b"))
                 .terminal(shell(1, "/r/a"))
@@ -210,7 +211,6 @@ fn what_a_layout_put_away_shows_still_counts_as_shown_to_the_host() {
 fn a_terminal_that_ends_while_its_layout_is_put_away_is_not_in_it_when_it_comes_back() {
     let run = two_worktrees()
         .send(show_at(Tab::Terminal(here(), 1), "/r/a"))
-        .send(Msg::Window(Action::WindowVsplit))
         .send(show_at(session_tab("a"), "/r/a"))
         .send(show_at(Tab::Terminal(here(), 2), "/r/b"))
         .send(Msg::ShellClosed {
@@ -590,7 +590,11 @@ fn the_content_is_kept_for_the_next_run_as_it_changes_once_the_kept_content_had_
     );
     let listed = before.event(listing([session("a").cwd("/r")]));
     assert_eq!(kept_content(&listed), shows(&listed));
-    let split = listed.send(Msg::Window(Action::WindowVsplit));
+    let split = listed.send(Msg::Show {
+        thing: session_tab("b"),
+        place: None,
+        how: Some(Opening::Split(Axis::Row)),
+    });
     assert_eq!(kept_content(&split), shows(&split));
     assert_eq!(shows(&split)[0].tabs.len(), 1);
     let border = split.state().content.windows.current().unwrap().borders()[0].clone();
@@ -857,7 +861,6 @@ fn closing_the_last_window_of_a_draft_hands_its_prompt_on() {
     for (besides, to) in cases {
         let run = Scenario::new()
             .send_all(besides.clone().map(show))
-            .send_all(besides.iter().map(|_| Msg::Window(Action::WindowSplit)))
             .send(Msg::Draft {
                 worktree: "/w".into(),
                 write: false,
@@ -1421,7 +1424,8 @@ fn successful_commands_close_background_tabs_and_splits_only_in_their_environmen
         });
     command.exit = Some(0);
     let run = run.event(patch(2).listed(listed().terminal(command)));
-    assert_eq!(shown(&run), [Tab::Terminal(there(), 7)]);
+    assert!(shown(&run).contains(&Tab::Terminal(there(), 7)));
+    assert!(!shown(&run).contains(&Tab::Terminal(here(), 7)));
     assert_eq!(active(&run), Some(Tab::Terminal(there(), 7)));
 }
 
@@ -1562,7 +1566,7 @@ fn a_window_dragged_onto_a_side_of_another_moves_there_once_let_go() {
     assert_eq!(dropped.state().content.moving, None);
     assert_eq!(
         kept_content(&dropped),
-        [dropped.state().content.windows.kept(kept_name)]
+        [dropped.state().content.keep_groups()]
     );
 }
 
@@ -2739,5 +2743,82 @@ fn the_project_sheet_changes_the_project_selected_and_makes_one_elsewhere() {
             })
             .send(Msg::ProjectSheetClose);
         assert_eq!(closed.state().overlays.project_sheet, None);
+    }
+}
+
+#[test]
+fn worktrees_share_workspace_tabs_and_follow_the_focused_directory() {
+    let run = Scenario::new()
+        .send(opened(None))
+        .event(
+            snapshot().listed(
+                listed()
+                    .session(session("a").cwd("/r/a"))
+                    .session(session("b").cwd("/r/b")),
+            ),
+        )
+        .send(show_at(session_tab("a"), "/r/a"))
+        .send(show_at(session_tab("b"), "/r/b"));
+    assert_eq!(tabs_shown(&run), 2);
+    let run = run.send(Msg::Window(Action::TabPrev));
+    assert_eq!(run.state().content.place, place("/r/a"));
+}
+
+#[test]
+fn live_tabs_move_between_splits_and_tabs_and_references_may_repeat() {
+    let mut c = Content::default();
+    let a = session_tab("a");
+    c.open(a.clone());
+    c.open_tab(a.clone());
+    c.open_behind(a.clone());
+    assert_eq!(c.tabs().len(), 1);
+    c.open(session_tab("b"));
+    c.open_in(a.clone(), Opening::Split(Axis::Row));
+    assert_eq!(c.tabs().len(), 1);
+    assert_eq!(c.current().unwrap().windows().len(), 2);
+    c.open_in(a.clone(), Opening::Tab);
+    assert_eq!(c.tabs().len(), 2);
+    assert_eq!(c.tabs_showing(&a).len(), 1);
+    let id = c.focused_window().unwrap();
+    assert!(c.replace_window(id, session_tab("b")));
+    assert_eq!(c.tabs().len(), 1);
+    let file = Tab::Viewer(here(), "/f".into());
+    c.open(file.clone());
+    c.open(file.clone());
+    assert_eq!(c.tabs().len(), 2);
+    c.split(Axis::Row, file.clone());
+    c.open_tab(file.clone());
+    assert_eq!(c.tabs_showing(&file).len(), 2);
+}
+
+#[test]
+fn replacing_and_restoring_live_tabs_removes_duplicates_across_groups() {
+    let mut view = ContentView::default();
+    for id in ["a", "b"] {
+        view.go_to_place(Place::at(&here(), id));
+        view.windows.open(session_tab(id));
+    }
+    let mut k = view.keep_groups();
+    k.tabs.push(k.tabs[0].clone());
+    k.away[0].tabs = k.tabs.clone();
+    replace(&mut view, &session_tab("a"), session_tab("b"));
+    assert!(view.layouts.each().next().is_none());
+    view.restore_groups(k, |name| from_kept(&name, &here()));
+    assert_eq!(view.windows.tabs().len(), 1);
+    assert!(view.layouts.each().next().is_none());
+}
+
+#[test]
+fn window_splits_start_a_new_draft_in_either_direction() {
+    for action in [Action::WindowSplit, Action::WindowVsplit] {
+        let run = Scenario::new()
+            .send(show(session_tab("a")))
+            .send(Msg::Window(action));
+        assert!(matches!(
+            run.state().content.active(),
+            Some(Tab::Draft { .. })
+        ));
+        assert_eq!(run.state().content.focus, Area::Prompt);
+        assert!(run.last_effects().contains(&Effect::StartWriting));
     }
 }

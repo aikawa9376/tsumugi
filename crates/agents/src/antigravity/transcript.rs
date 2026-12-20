@@ -14,7 +14,7 @@ use crate::tail::{Follow, Tail};
 pub(super) struct Transcript {
     root: PathBuf,
     id: String,
-    path: Option<PathBuf>,
+    encoded_args: bool,
     tail: Tail,
     found: Collector,
     stats: ConversationStats,
@@ -31,7 +31,7 @@ impl Transcript {
         Self {
             root,
             id,
-            path: None,
+            encoded_args: false,
             tail: Tail::default(),
             found: Collector::new(cwd, home),
             stats: ConversationStats::default(),
@@ -41,10 +41,19 @@ impl Transcript {
     }
 
     fn refresh(&mut self) {
-        if !self.path.as_ref().is_some_and(|p| p.is_file()) {
-            self.path = super::past::transcript(&self.root, &self.id);
+        let full = super::past::transcript_full_path(&self.root, &self.id);
+        let encoded_args = !full.is_file();
+        let path = if encoded_args {
+            super::past::transcript(&self.root, &self.id)
+        } else {
+            Some(full)
+        };
+        if self.encoded_args != encoded_args {
+            self.tail = Tail::default();
+            self.restart();
+            self.encoded_args = encoded_args;
         }
-        self.tail.read_at(self.path.as_deref()).feed(self);
+        self.tail.read_at(path.as_deref()).feed(self);
     }
 
     /// Close any tool calls that did not receive a `GENERIC` result before the
@@ -58,17 +67,16 @@ impl Transcript {
 
 /// Normalize an Antigravity tool call into Claude Code's tool shape so the
 /// shared collector recognizes file reads/edits, commands, and summaries.
-fn normalize_tool(raw_name: &str, raw_args: &Value) -> (String, Value) {
-    let mut map = Map::new();
-    if let Some(obj) = raw_args.as_object() {
-        for (k, v) in obj {
-            let decoded = match v.as_str() {
-                // Antigravity stores tool arg values as JSON-encoded strings
-                // such as `"\"/path/to/file\""` or `"5000"`.
-                Some(s) => serde_json::from_str::<Value>(s).unwrap_or_else(|_| v.clone()),
-                None => v.clone(),
-            };
-            map.insert(k.clone(), decoded);
+fn normalize_tool(raw_name: &str, raw_args: &Value, encoded_args: bool) -> (String, Value) {
+    let mut map = raw_args.as_object().cloned().unwrap_or_default();
+    // Only the compact transcript JSON-encodes each argument separately.
+    if encoded_args {
+        for value in map.values_mut() {
+            if let Some(text) = value.as_str()
+                && let Ok(decoded) = serde_json::from_str(text)
+            {
+                *value = decoded;
+            }
         }
     }
     let name = match raw_name {
@@ -219,7 +227,8 @@ impl Follow for Transcript {
                         self.calls += 1;
                         self.stats.tool_calls += 1;
                         let id = format!("antigravity-{}", self.calls);
-                        let (name, input) = normalize_tool(raw_name, &call["args"]);
+                        let (name, input) =
+                            normalize_tool(raw_name, &call["args"], self.encoded_args);
                         self.open.push_back(id.clone());
                         parts.push(json!({
                             "type": "tool_use",
@@ -471,20 +480,29 @@ mod tests {
             {"is_multi_select": false, "question": "Which one?", "options": [long, "B"]},
             {"is_multi_select": true, "question": "Which more?", "options": ["C", "D"]},
         ]);
-        let path = kept(
+        let compact = kept(
             root.path(),
             "c1",
             &[line(json!({
-                "type": "PLANNER_RESPONSE",
-                "created_at": "2026-12-08T05:01:01Z",
-                "tool_calls": [{"name": "ask_question",
-                    "args": {"questions": questions.to_string()}}]
+                "type":"PLANNER_RESPONSE", "content":"o\n<truncated 4999 bytes>",
+                "truncated_fields":["content","tool_calls"],
+                "tool_calls":[{"name":"ask_question","args":{"questions":"[{\n<truncated 5100 bytes>"}}]
             }))],
         );
+        let path = compact.with_file_name("transcript_full.jsonl");
+        std::fs::write(
+            &path,
+            line(json!({
+                "type":"PLANNER_RESPONSE", "content":long,
+                "tool_calls":[{"name":"ask_question","args":{"questions":questions}}]
+            })),
+        )
+        .unwrap();
         let mut reader =
             Transcript::open(root.path().into(), "c1".into(), root.path(), root.path());
         reader.read();
-        let waiting = reader.messages()[0].tool.clone().unwrap();
+        assert_eq!(reader.messages()[0].text, long);
+        let waiting = reader.messages()[1].tool.clone().unwrap();
         assert!(waiting.asks_still());
         let asked = waiting.questions().unwrap();
         assert_eq!(asked[0].options[0].0, long);
@@ -498,9 +516,50 @@ mod tests {
             })),
         );
         reader.read();
-        let answered = reader.messages()[0].tool.clone().unwrap();
+        let answered = reader.messages()[1].tool.clone().unwrap();
         assert!(!answered.asks_still());
         assert_eq!(answered.answered(), [Some(long), Some("C, D".into())]);
+    }
+
+    #[test]
+    fn full_transcript_preserves_json_like_file_contents() {
+        let root = tempfile::tempdir().unwrap();
+        let questions =
+            json!([{"question":"Which?", "options":["A","B"], "is_multi_select":false}]);
+        let compact = kept(
+            root.path(),
+            "c1",
+            &[line(json!({
+                "type":"PLANNER_RESPONSE",
+                "tool_calls":[{"name":"ask_question","args":{"questions":questions.to_string()}}]
+            }))],
+        );
+        let mut reader =
+            Transcript::open(root.path().into(), "c1".into(), root.path(), root.path());
+        reader.read();
+        assert!(reader.messages()[0].tool.as_ref().unwrap().asks_still());
+
+        let path = compact.with_file_name("transcript_full.jsonl");
+        std::fs::write(
+            path,
+            line(json!({
+                "type":"PLANNER_RESPONSE", "tool_calls":[
+                    {"name":"write_file","args":{"Path":"/a","Content":"true"}},
+                    {"name":"write_file","args":{"Path":"/b","Content":"123"}}
+                ]
+            })),
+        )
+        .unwrap();
+        reader.read();
+        let messages = reader.messages();
+        assert_eq!(
+            serde_json::from_str::<Value>(&messages[0].tool.as_ref().unwrap().input).unwrap()["content"],
+            "true"
+        );
+        assert_eq!(
+            serde_json::from_str::<Value>(&messages[1].tool.as_ref().unwrap().input).unwrap()["content"],
+            "123"
+        );
     }
 
     #[test]

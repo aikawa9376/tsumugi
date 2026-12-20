@@ -19,6 +19,17 @@ pub fn step(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
 
 /// `msg` applied to the slices it concerns.
 pub fn update(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
+    state.content.layouts.selected = state.tree.named_project();
+    if matches!(
+        msg,
+        Msg::ConsoleTyped
+            | Msg::PromptSend
+            | Msg::PromptTaken(_)
+            | Msg::Text { .. }
+            | Msg::ImagePasted { .. }
+    ) {
+        state.content.windows.promote_preview();
+    }
     match msg {
         Msg::SidebarPanel(panel) => crate::sidebar::switch(state, panel),
         Msg::SidebarSelect(key) => {
@@ -575,7 +586,9 @@ pub fn update(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
         Msg::PickerEvery => picker::every(&mut state.picker),
         Msg::CommandsOpen => picker::commands::open(state),
         Msg::OpenBehind(tab) => {
-            state.content.windows.open_behind(tab);
+            if !state.content.shows_in_any_layout(&tab) {
+                state.content.windows.open_behind(tab);
+            }
             Vec::new()
         }
         Msg::CommandsTyped(typed) => picker::commands::type_into(state, typed),

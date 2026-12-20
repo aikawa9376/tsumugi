@@ -43,7 +43,7 @@ pub struct ContentView {
     /// layout of the worktree selected.
     pub windows: Content<Tab>,
     /// The layouts of the worktrees not selected.
-    layouts: worktrees::Layouts,
+    pub(crate) layouts: worktrees::Layouts,
     /// The worktree, or the directory outside git, the middle is of.
     pub place: Option<Place>,
     /// The area that has the keys.
@@ -323,6 +323,9 @@ pub(crate) fn opened(view: &mut ContentView, kept: Kept<String>, scratch: PathBu
 }
 
 pub(crate) fn focus(view: &mut ContentView, area: Area) -> Vec<Effect> {
+    if matches!(area, Area::Prompt | Area::Console) {
+        view.windows.promote_preview();
+    }
     view.focus = area;
     Vec::new()
 }
@@ -339,7 +342,20 @@ pub(crate) fn show(
     if matches!(thing, Tab::Viewer(..)) && !local {
         return vec![Effect::Notice(REMOTE_PREVIEW.into())];
     }
-    if let Some(place) = place {
+    let found = matches!(how, None | Some(Opening::Existing)) && view.find_live(&thing);
+    if !found
+        && let Tab::BotHome {
+            environment,
+            project,
+            ..
+        } = &thing
+    {
+        view.layouts.go_to(
+            &mut view.windows,
+            &worktrees::TabGroup::Project(environment.to_string(), project.clone()),
+        );
+    }
+    if !found && let Some(place) = place {
         view.go_to_place(place);
     }
     match how {
@@ -390,6 +406,11 @@ pub(crate) fn draft(
 
 /// `from` shows as `to` in every window, as a draft does once it starts.
 pub(crate) fn replace(view: &mut ContentView, from: &Tab, to: Tab) -> Vec<Effect> {
+    if from != &to && to.is_unique() && view.shows_in_any_layout(&to) {
+        view.windows.close_showing(|t| t == from);
+        view.layouts.edit(|c| c.close_showing(|t| t == from));
+        return Vec::new();
+    }
     view.windows.replace(from, to.clone());
     view.layouts.edit(|c| c.replace(from, to.clone()));
     Vec::new()
@@ -674,6 +695,13 @@ pub(crate) fn follow_place(view: &mut ContentView, work: Option<&WorkSnapshot>) 
         return;
     }
     view.placed_for = now.clone();
+    if let Some(tab) = now.as_ref().filter(|t| t.is_unique()) {
+        view.layouts.edit(|c| {
+            if c.shows_anywhere(tab) {
+                c.close_showing(|t| t == tab)
+            }
+        });
+    }
     let Some(now) = now else {
         return;
     };
@@ -738,7 +766,7 @@ pub(crate) fn keep_content(view: &mut ContentView) -> Vec<Effect> {
         .and_then(|r| r.kept_while_unchanged(&view.windows))
     {
         Some(kept) => kept.clone(),
-        None => view.windows.kept(kept_name),
+        None => view.keep_groups(),
     };
     if view.kept.as_ref() == Some(&now) {
         return Vec::new();

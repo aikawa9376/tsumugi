@@ -358,7 +358,7 @@ pub(crate) fn open(state: &mut ViewState, purpose: Purpose) -> Vec<Effect> {
             shown
                 .resource_context
                 .as_ref()
-                .or_else(|| shown.project_name.as_ref().and(shown.worktree.as_ref()))
+                .or_else(|| shown.project.as_ref().and(shown.worktree.as_ref()))
                 .map(|path| Place::at(&shown.environment, path.clone()))
         },
         running,

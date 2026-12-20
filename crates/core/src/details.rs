@@ -21,6 +21,8 @@ mod commits;
 mod conflicts;
 mod environment;
 mod layout;
+mod overview;
+pub use overview::OverviewRow;
 pub(crate) mod panel;
 mod readiness;
 mod rows;
@@ -733,6 +735,14 @@ impl Listing {
 /// A group of entries, shown under a heading of its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Group {
+    BotSetup,
+    BotFiles,
+    BotConnectors,
+    BotSchedules,
+    ProjectSessions,
+    ProjectTasks,
+    ProjectRepositories,
+    ProjectBots,
     Sessions,
     Messages,
     Agents,
@@ -790,6 +800,14 @@ impl Group {
             Group::Prompts => "Prompts",
             Group::History => "History",
             Group::Processes => "Processes",
+            Group::ProjectSessions => "Sessions",
+            Group::ProjectTasks => "Tasks",
+            Group::ProjectRepositories => "Repositories",
+            Group::ProjectBots => "Bots",
+            Group::BotSetup => "Setup",
+            Group::BotFiles => "Files",
+            Group::BotConnectors => "Connectors",
+            Group::BotSchedules => "Schedules",
             Group::Ports => "Ports",
         }
     }
@@ -798,6 +816,7 @@ impl Group {
 /// An entry: the heading of a group, or one of its rows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Entry {
+    Overview(Box<OverviewRow>),
     Heading {
         group: Group,
         count: usize,
@@ -809,6 +828,7 @@ pub enum Entry {
     Process(tsumugi_model::Process),
     /// A port a process of the session listens on.
     Port(tsumugi_model::Port),
+    Listener(tsumugi_model::Port, Box<Session>),
     Fact(Fact),
     Link(Link),
     /// A resource the user keeps in the project.
@@ -872,13 +892,22 @@ impl Entry {
                 Group::Prompts => "\0prompts",
                 Group::History => "\0history",
                 Group::Processes => "\0processes",
+                Group::ProjectSessions => "\0ProjectSessions",
+                Group::ProjectTasks => "\0ProjectTasks",
+                Group::ProjectRepositories => "\0ProjectRepositories",
+                Group::ProjectBots => "\0ProjectBots",
+                Group::BotSetup => "\0BotSetup",
+                Group::BotFiles => "\0BotFiles",
+                Group::BotConnectors => "\0BotConnectors",
+                Group::BotSchedules => "\0BotSchedules",
                 Group::Ports => "\0ports",
             },
+            Entry::Overview(r) => &r.key,
             Entry::Session(r) => r.name.as_str(),
             Entry::Message(n) => n.id.as_str(),
             Entry::Agent(a) => a.call.as_str(),
             Entry::Process(p) => &p.key,
-            Entry::Port(p) => &p.key,
+            Entry::Port(p) | Entry::Listener(p, _) => &p.key,
             Entry::Fact(f) => f.label,
             Entry::Link(l) => l.target.as_str(),
             Entry::Pinned(r) => r.id.as_str(),
@@ -914,6 +943,14 @@ impl Entry {
                 Group::Prompts => "\0more prompts",
                 Group::History => "\0more history",
                 Group::Processes => "\0more processes",
+                Group::ProjectSessions => "\0more ProjectSessions",
+                Group::ProjectTasks => "\0more ProjectTasks",
+                Group::ProjectRepositories => "\0more ProjectRepositories",
+                Group::ProjectBots => "\0more ProjectBots",
+                Group::BotSetup => "\0more BotSetup",
+                Group::BotFiles => "\0more BotFiles",
+                Group::BotConnectors => "\0more BotConnectors",
+                Group::BotSchedules => "\0more BotSchedules",
                 Group::Ports => "\0more ports",
             },
         }
@@ -923,11 +960,12 @@ impl Entry {
     pub fn group(&self) -> Group {
         match self {
             Entry::Heading { group, .. } => *group,
+            Entry::Overview(r) => r.group,
             Entry::Session(_) => Group::Sessions,
             Entry::Message(_) => Group::Messages,
             Entry::Agent(_) => Group::Agents,
             Entry::Process(_) => Group::Running,
-            Entry::Port(_) => Group::Ports,
+            Entry::Port(_) | Entry::Listener(..) => Group::Ports,
             Entry::Fact(_) => Group::About,
             Entry::Link(l) => Group::of(&l.kind),
             Entry::Pinned(_) => Group::Pinned,
@@ -1419,10 +1457,17 @@ pub fn said(group: Group, rows: &[Entry]) -> String {
                 _ => None,
             }),
         ),
+        Group::BotSetup | Group::BotFiles | Group::BotConnectors | Group::BotSchedules => {
+            overview::bot_summary(group, rows)
+        }
+        Group::ProjectSessions
+        | Group::ProjectTasks
+        | Group::ProjectBots
+        | Group::ProjectRepositories => overview::summary(group, rows),
         Group::Ports => line(
             plural(n as u64, "port", "ports"),
             names(&|e| match e {
-                Entry::Port(p) => Some(p.port.to_string()),
+                Entry::Port(p) | Entry::Listener(p, _) => Some(p.port.to_string()),
                 _ => None,
             }),
         ),

@@ -53,6 +53,13 @@ struct Sample {
 }
 
 fn overview_sessions(seen: &[Seen]) -> Vec<(String, Option<u32>)> {
+    if let Some(w) = seen.iter().find(|w| w.sight.details && w.sight.all_ports) {
+        return w
+            .port_sessions
+            .iter()
+            .map(|s| (s.id.clone(), s.pid))
+            .collect();
+    }
     seen.iter()
         .filter(|window| window.sight.details && (window.sight.overview || window.sight.ports))
         .filter_map(|window| window.session.as_ref())
@@ -84,9 +91,19 @@ pub(super) async fn watch(mut watched: Watched) {
 
         let (read_processes, read_ports) = deadlines.due(Instant::now(), refresh);
         if read_processes || read_ports {
-            let sessions: Vec<_> = shown_sessions(&seen, |s| s.details && (s.overview || s.ports))
-                .into_iter()
-                .map(|(session, _)| session)
+            let sessions: Vec<_> =
+                if let Some(w) = seen.iter().find(|w| w.sight.details && w.sight.all_ports) {
+                    w.port_sessions.clone()
+                } else {
+                    shown_sessions(&seen, |s| s.details && (s.overview || s.ports))
+                        .into_iter()
+                        .map(|(session, _)| session)
+                        .collect()
+                };
+            let process_ids: Vec<_> = seen
+                .iter()
+                .filter(|w| w.sight.details && w.sight.overview)
+                .filter_map(|w| w.sight.session.clone())
                 .collect();
             let mut next: Sample = sample.take().unwrap_or_default();
             if let Ok((next, changes)) = crate::environment::spawn_blocking(move || {
@@ -95,12 +112,16 @@ pub(super) async fn watch(mut watched: Watched) {
                 }
                 let mut changes = Vec::new();
                 if read_processes {
-                    changes.extend(sessions.iter().zip(&next.rows).map(|(session, rows)| {
-                        DetailsChange::Processes {
-                            session: session.id.clone(),
-                            processes: rows.clone(),
-                        }
-                    }));
+                    changes.extend(
+                        sessions
+                            .iter()
+                            .zip(&next.rows)
+                            .filter(|(s, _)| process_ids.contains(&s.id))
+                            .map(|(session, rows)| DetailsChange::Processes {
+                                session: session.id.clone(),
+                                processes: rows.clone(),
+                            }),
+                    );
                 }
                 if read_ports {
                     let groups = crate::ports::for_sessions(&next.rows);

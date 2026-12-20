@@ -21,6 +21,11 @@ interface animations.
 
 ## Tabs
 
+Moving through sessions and terminals in the tree previews unopened work
+outside the tab bar. Opening it, entering its console or prompt, or changing
+its layout keeps it as a tab. Selecting a tab or ending the previewed work
+returns to regular tabs. Previews have no number and do not survive restart.
+
 The tabs line up above the windows, numbered from 1. Conversations, the tabs
 of sessions and sessions not started yet, come first and tools, such as
 terminals, diffs, pages and files, after them, set apart by a small gap; a new
@@ -29,11 +34,11 @@ and a tab dragged goes where it is dropped. Each tab carries an icon of its
 kind, and the one shown is filled. A tab is named after what
 its focused window shows, with how many windows it holds when it holds more
 than one, and keeps its own
-focused window while another tab is shown. Every worktree has tabs of its own:
-selecting a worktree shows the tabs, windows and sizes it last had, or none
-when it had none yet, and puts away those of the worktree before it, to come
-back when that one is selected again. What is opened from a worktree opens in
-its tabs. Putting tabs away only hides what they show: sessions, terminals and
+focused window while another tab is shown. Each project shares one layout
+across its bots, tasks, repositories, worktrees and resources. Shared
+repositories follow the selected project. Outside projects each workspace
+has its own layout, as does scratch. The board follows the current group.
+Switching groups puts the previous layout away. Hidden sessions, terminals and
 Neovims run on, and what ended meanwhile is not among them when they come
 back. They are kept while the window runs ([across runs](#across-runs)).
 Closing a tab closes every window in it. The tab shown
@@ -53,7 +58,7 @@ once.
 ## Windows
 
 A window is split side by side or one above the other; the new window lies
-right of it or below it, shows the same thing and takes the focus. Splits
+right of it or below it, opens a fresh draft and takes the prompt focus. Splits
 nest. Windows are resized by keys or by dragging the border between them,
 moved to a side of their tab, exchanged, rotated and moved to a tab of their
 own ([keys](reference/keys.md#actions)).
@@ -68,8 +73,10 @@ dragged onto a side of a window puts every window of it there; the tab shown,
 dragged onto a window of its own, goes to that side of every window of the
 tab it would be merged into. Dragged onto another tab, a tab takes its place. Dropped anywhere else, nothing moves.
 
-The same thing may stand in any number of windows and tabs. A program shown in
-several windows runs at one size, the focused window's when it is one of them.
+A session, terminal, bot start screen or draft has one window across all
+groups. Opening it again finds that window. Asking for a separate tab or a
+split moves it there. Reference material such as files and diffs can be
+opened in several places by explicitly asking for a tab or split.
 A program is told its window's size when the size changes, not each time the
 tree refreshes, so its screen does not flash while nothing about it changes.
 
@@ -206,7 +213,7 @@ session's own screen.
 
 Nothing opened takes the place of what a window shows, but for a document
 switched between its viewer and its Neovim ([viewers](#viewers)). Opening
-something moves the focus to a window of any tab of its worktree already showing it; when no
+something moves the focus to a window of any tab of its group already showing it; when no
 window shows it, it opens in a new tab after the one shown. Going to the next
 or previous session or workspace opens it so too.
 
@@ -254,9 +261,8 @@ its worktree is shown.
 ## Across runs
 
 The content as it was when the window closed comes back when a window with the
-same number opens ([windows](sessions.md#windows)): every tab of the worktree
-shown, the windows it is split into and their sizes, the window focused in
-each, and the tab shown. The tabs of the other worktrees, put away, do not.
+same number opens ([windows](sessions.md#windows)). Every group comes back,
+including those put away, with its splits, sizes, focused windows and selected tab.
 What cannot come back is left out, the layout closing around it as it does
 when what a window shows ends: a session or terminal no longer listed, a
 viewer, a session not started yet. With nothing left, the content opens
@@ -658,3 +664,10 @@ by its key, its close button or a click outside it.
 - a summary Claude Code wrote before a call is told from thinking by the label its signature carries, and thinking, even with words, stays folded
 - a summary of progress stands between the runs of work, and splits a run that it falls in
 - a host that does not mark a summary shows it folded with the thinking, as before
+- project folders and shared repositories follow the selected project
+- parked layouts survive a round trip and old layouts still load
+- worktrees share workspace tabs and follow the focused directory
+- previews stay outside numbered and saved tabs until promoted
+- live tabs move between splits and tabs and references may repeat
+- replacing and restoring live tabs removes duplicates across groups
+- window splits start a new draft in either direction

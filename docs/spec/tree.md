@@ -50,7 +50,7 @@ carries the session's code, state mark, unread bold and badges, opens it, and
 offers the session's own actions beside the bot's (restart, mark as unread,
 stop), so the same name is not listed twice. A bot with several Home Chats
 lists each under its row as "Home Chat" with its code, and one with none
-shows its start screen, from which a Home Chat is started
+starts a Home Chat when opened
 ([the Home Chat](bots.md#home-chat)).
 
 The rows of a project's tasks and issues keep the title first. How the work
@@ -226,14 +226,12 @@ it is shown in, and the row of what the focused window shows stands out. A
 session's row does not name its agent, which the details tell, unless
 **Show the agent in the tree** in Settings asks.
 Moving the cursor to one of these rows, wherever it is listed, under a task
-too, shows its tab while the keys stay in Tree. A file already open in a tab follows the cursor too; moving through
+too, previews it while the keys stay in Tree. A file already open in a tab follows the cursor too; moving through
 files does not start an editor.
 A bot's row, or the "Home Chat" row under it, is one of these rows: the
 cursor follows the tab shown to the bot's row while the bot has just one
 Home Chat, to its "Home Chat" row while it has several. Where no Home Chat
-runs, the cursor on the bot's row shows the bot's
-[start screen](bots.md#home-chat) instead, and the cursor stays on the bot's
-row once a Home Chat is started from it.
+runs, moving the cursor there leaves the current tab alone.
 A session already shown is shown where it is: choosing its row, or moving the
 cursor to it, goes to its window and opens no second one; only a split or a
 tab asked for shows it again.

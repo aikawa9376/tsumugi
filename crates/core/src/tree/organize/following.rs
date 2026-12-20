@@ -32,6 +32,15 @@ fn bots_open(run: Scenario) -> Scenario {
         .send(fold(bots_heading()))
 }
 
+/// What the last message asked for, but the watching the panel of the bot's
+/// home asks of the host alongside.
+fn asked(run: &Scenario) -> Vec<&crate::effect::Effect> {
+    run.last_effects()
+        .iter()
+        .filter(|e| !matches!(e, crate::effect::Effect::Host { .. }))
+        .collect()
+}
+
 fn tabs(run: &Scenario) -> usize {
     run.state().content.windows.tabs().len()
 }
@@ -47,7 +56,7 @@ fn clicking_a_bot_opens_its_only_home_chat() {
 fn clicking_a_bot_without_a_home_chat_asks_to_start_one() {
     let run = bots_open(a_bot(false)).send(Msg::RowClicked(bot_row()));
     assert!(matches!(
-        run.last_effects(),
+        asked(&run).as_slice(),
         [crate::effect::Effect::ChangeProject {
             ask: tsumugi_protocol::Ask::OpenBotChat { fresh: false, .. },
             ..
@@ -102,16 +111,21 @@ fn the_cursor_on_a_bot_s_row_shows_its_home_chat_where_one_runs() {
         .send(Msg::TreeKey(Key::Down));
     assert_eq!(run.state().tree.selected, Some(bot_row()));
     assert_eq!(run.state().content.active(), Some(&session_tab("chat")));
+    assert_eq!(tabs(&run), 0);
+    let run = run.send(Msg::Focus(Area::Console));
+    assert_eq!(tabs(&run), 1);
 }
 
 #[test]
-fn the_cursor_on_a_bot_s_row_shows_its_start_screen_where_no_home_chat_runs() {
+fn the_cursor_on_a_bot_s_row_leaves_the_current_tab_alone_where_no_home_chat_runs() {
     let run = bots_open(a_bot(false))
+        .send(show(session_tab("other")))
         .send(Msg::Focus(Area::Sidebar))
         .send(Msg::TreeSelect(Some(bots_heading())))
         .send(Msg::TreeKey(Key::Down));
     assert_eq!(run.state().tree.selected, Some(bot_row()));
-    assert_eq!(run.state().content.active(), Some(&start_screen()));
+    assert!(!run.state().content.windows.shows_anywhere(&start_screen()));
+    assert_eq!(run.state().content.active(), Some(&session_tab("other")));
     assert_eq!(
         run.state().content.focus,
         Area::Sidebar,
@@ -120,11 +134,40 @@ fn the_cursor_on_a_bot_s_row_shows_its_start_screen_where_no_home_chat_runs() {
 }
 
 #[test]
+fn details_follow_the_bot_row_the_cursor_reaches_by_what_it_previews() {
+    use crate::details::Subject;
+    for chatting in [false, true] {
+        let run = bots_open(a_bot(chatting))
+            .send(Msg::Focus(Area::Sidebar))
+            .send(Msg::TreeSelect(Some(bots_heading())))
+            .send(Msg::TreeKey(Key::Down));
+        assert_eq!(run.state().tree.selected, Some(bot_row()));
+        let windows = &run.state().content.windows;
+        let shown = &run.state().details.shown;
+        // A bot not started opens no start screen on the way and is the
+        // subject itself; a Home Chat running is only previewed, outside
+        // the tab bar, and the session previewed is the subject.
+        assert_eq!(windows.tabs().len(), 0);
+        assert_eq!(windows.previewing(), chatting);
+        assert_eq!(
+            shown.subject(),
+            if chatting {
+                Subject::Session
+            } else {
+                Subject::Bot
+            }
+        );
+        assert_eq!(shown.session.as_deref(), chatting.then_some("chat"));
+    }
+}
+
+#[test]
 fn the_start_screen_gives_way_to_the_home_chat_in_place_once_it_runs() {
     let run = bots_open(a_bot(false))
         .send(Msg::Focus(Area::Sidebar))
         .send(Msg::TreeSelect(Some(bots_heading())))
         .send(Msg::TreeKey(Key::Down))
+        .send(show(start_screen()))
         .event(super::acting::bot_listing(&["chat"]));
     assert_eq!(run.state().content.active(), Some(&session_tab("chat")));
     assert_eq!(tabs(&run), 1);
@@ -141,8 +184,8 @@ fn starting_from_the_start_screen_asks_the_work_host_as_opening_the_row_does() {
             take_keys: true,
         });
     assert_eq!(
-        run.last_effects(),
-        [crate::effect::Effect::ChangeProject {
+        asked(&run),
+        [&crate::effect::Effect::ChangeProject {
             environment: here(),
             ask: tsumugi_protocol::Ask::OpenBotChat {
                 id: "b1".into(),

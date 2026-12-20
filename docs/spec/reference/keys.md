@@ -20,8 +20,8 @@ changes them ([keys](../keys.md)).
 | `window.top` | First Window | move to the first window, the tree when shown | `global`: `Ctrl+q t` |
 | `window.bottom` | Last Window | move to the last window, the details panel when shown | `global`: `Ctrl+q b` |
 | `window.back` | Back to Window Before | move back to the window the keys were in before | `global`: `Ctrl+q p` |
-| `window.split` | Split One Above the Other | split the focused window one above the other, the new window, below it, showing the same ([content](../content.md)) | `global`: `Ctrl+q s` |
-| `window.vsplit` | Split Side by Side | split the focused window side by side, the new window, right of it, showing the same ([content](../content.md)) | `global`: `Ctrl+q v` |
+| `window.split` | Split One Above the Other | open a new draft in a split below the focused window ([content](../content.md)) | `global`: `Ctrl+q s` |
+| `window.vsplit` | Split Side by Side | open a new draft in a split to the right of the focused window ([content](../content.md)) | `global`: `Ctrl+q v` |
 | `window.new` | Split for a New Session | split the focused window one above the other and start writing a new session in the new one, in the worktree the focused window shows | `global`: `Ctrl+q n` |
 | `window.quit` | Close Split | close the focused window, and its tab when it was the last; what it showed runs on | `global`: `Ctrl+q c`<br>`viewer`: `q`<br>`board`: `q` |
 | `window.only` | Close Other Splits | close every other window of the tab | `global`: `Ctrl+q o` |

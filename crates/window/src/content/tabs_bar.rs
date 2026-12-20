@@ -79,7 +79,10 @@ pub(super) fn TabsBar(drafted: ReadSignal<HashSet<Tab>>, onclose: EventHandler<T
             })
             .collect::<Vec<_>>()
     });
-    let shown_at = app.content.read().windows.current_index();
+    let shown_at = {
+        let view = app.content.read();
+        (!view.windows.previewing()).then(|| view.windows.current_index())
+    };
     // While a window is dragged, the tab it would go into or the place a tab
     // dragged would take, if any, and the place of the tab dragged.
     let (dropping, from) = app
@@ -116,7 +119,7 @@ pub(super) fn TabsBar(drafted: ReadSignal<HashSet<Tab>>, onclose: EventHandler<T
         .into_iter()
         .enumerate()
         .map(|(n, (place, at, (tab, name, code, state, mark, count, focused)))| {
-            let is_active = at == shown_at;
+            let is_active = Some(at) == shown_at;
             let conversation_tab = groups[n];
             // The first tab of the other group stands a little apart.
             let apart = n > 0 && groups[n - 1] != conversation_tab;

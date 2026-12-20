@@ -494,7 +494,14 @@ fn with_no_tab_shown_before_a_tab_merges_into_the_tab_before_it_or_after_the_fir
             focus: 0,
         };
         let tabs = vec![tab("a"), tab("b")];
-        C::from_kept(Kept { tabs, current }, Some)
+        C::from_kept(
+            Kept {
+                tabs,
+                current,
+                ..Default::default()
+            },
+            Some,
+        )
     };
     let mut c = came_back(1);
     c.merge_into_last_tab();
@@ -940,6 +947,7 @@ fn a_kept_content_out_of_shape_comes_back_in_shape() {
             },
         ],
         current: 5,
+        ..Default::default()
     };
     let restored = back(kept, &[]);
     assert_eq!(restored.tabs().len(), 2);
@@ -1088,4 +1096,30 @@ fn tabs_of_one_group_open_where_the_shown_tab_leaves_them_when_none_is_the_other
     c.go_to_tab(0);
     c.open_tab("t3");
     assert_eq!(order(&c), vec!["t1", "t3", "t2"]);
+}
+
+#[test]
+fn previews_stay_outside_numbered_and_saved_tabs_until_promoted() {
+    let mut c = one("a");
+    c.open("b");
+    let kept = c.kept(|t| Some(*t));
+    for t in ["c", "d", "e"] {
+        c.open_preview(t);
+        assert_eq!(c.focused(), Some(&t));
+        assert_eq!(c.kept(|t| Some(*t)), kept);
+        assert_eq!(c.tabs().len(), 2);
+    }
+    c.cycle_tab(1);
+    assert_eq!(drawn(&c), "a");
+    c.open_preview("c");
+    c.open_preview("b");
+    assert!(!c.previewing());
+    c.open_preview("c");
+    c.close_showing(|t| *t == "c");
+    assert_eq!(drawn(&c), "b");
+    c.open_preview("c");
+    c.promote_preview();
+    c.open_preview("d");
+    c.go_to_numbered_tab(3);
+    assert_eq!(drawn(&c), "c");
 }

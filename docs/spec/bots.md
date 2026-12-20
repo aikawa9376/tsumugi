@@ -151,10 +151,9 @@ Home Chat that runs, or else resumes its last conversation, or else starts
 one, shown as it starts. A click opens the row unless the bot has several
 Home Chats, in which case it folds or unfolds their rows.
 
-While no Home Chat runs, showing the bot's row, as the cursor on it does,
-shows the bot's start screen instead: its name and description, and **Start
-Home Chat**, which a click on it takes as opening the row does, as `Enter` on
-the row does.
+Moving the cursor to a bot previews its running Home Chat. Otherwise the
+current tab stays in view. **Start Home Chat** on a start screen opens the
+chat just as opening the row does.
 Once the Home Chat runs, the window shows it in place of the start screen.
 
 Paired Android clients can choose a project's bot and open the same Home Chat.
@@ -827,7 +826,7 @@ claiming a review or lost confirmation, check its Home Chat and the
 - a task of another project than the bot's is led by no bot unless one is named
 - a task the user starts keeps the bot the user chose, and has no requester
 - a task leader's `ask_opener` question reaches the requester bot's current Home Chat after the original Home Chat ended
-- the cursor on a bot's row where no Home Chat runs shows its start screen
+- the cursor on a bot's row where no Home Chat runs leaves the current tab alone
 - the cursor on a bot's row where a Home Chat runs shows it, and the start screen is not opened
 - starting the Home Chat from the start screen asks the work host as opening the row does
 - the start screen gives way to the Home Chat in place once it runs

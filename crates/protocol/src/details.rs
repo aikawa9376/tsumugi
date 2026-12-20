@@ -21,6 +21,8 @@ use crate::{CommandsSight, HostPath, PastSight, PickSight, TreeSight};
 pub struct Sight {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ports: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub all_ports: bool,
     /// The session shown, by its id, whose conversation and processes the
     /// details read.
     pub session: Option<String>,
@@ -1029,8 +1031,10 @@ mod tests {
 fn a_port_subscription_round_trips() {
     let mut wire = serde_json::to_value(Sight::default()).unwrap();
     assert!(wire.get("ports").is_none());
+    assert!(wire.get("all_ports").is_none());
+    wire["all_ports"] = true.into();
     wire["ports"] = true.into();
     let sight: Sight = serde_json::from_value(wire).unwrap();
-    assert!(sight.ports);
+    assert!(sight.ports && sight.all_ports);
     assert_eq!(serde_json::to_value(sight).unwrap()["ports"], true);
 }

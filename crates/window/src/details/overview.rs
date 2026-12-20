@@ -46,6 +46,17 @@ pub(super) fn SessionHead(live_input_ms: Option<u64>, now_ms: u64) -> Element {
     let Some(s) = shown_session(&details, work.map(|w| w.work())).cloned() else {
         return rsx! {};
     };
+    let bot = work
+        .and_then(|w| {
+            tsumugi_model::bot::running_as(&w.work().tree.projects, &w.work().tree.local_issues, &s)
+        })
+        .map(|bot| {
+            tsumugi_core::tree::nav::Item::Bot(
+                environment.clone(),
+                bot.project.clone(),
+                bot.id.clone(),
+            )
+        });
     let stats = stats(&details, work).unwrap_or_default();
     let machine = (!hosts.is_local(&environment)).then(|| hosts.name(&environment));
     // The home of a work machine is not this computer's.
@@ -61,6 +72,9 @@ pub(super) fn SessionHead(live_input_ms: Option<u64>, now_ms: u64) -> Element {
     );
     rsx! {
         Section { label: "{s.name}",
+            if let Some(item) = bot {
+                super::parts::EditBot { item }
+            }
             Facts {
                 for fact in facts {
                     Fact { label: "{fact.label}",
@@ -207,6 +221,9 @@ pub(super) fn GroupedRows(
     let sections = link_sections(&rows, Path::new(&paths_from), &crate::paths::home(), now_ms);
     let killable = |at: usize| match rows.get(at) {
         Some(Entry::Process(p)) if !p.zombie => session.clone().map(|s| (s, p.clone())),
+        Some(Entry::Listener(p, s)) if !p.process.zombie => {
+            Some(((**s).clone(), p.process.clone()))
+        }
         Some(Entry::Port(p)) if !p.process.zombie => {
             session.clone().map(|s| (s, p.process.clone()))
         }
@@ -245,6 +262,10 @@ pub(super) fn GroupedRows(
                         let (local, file, pinned) = (r.at, r.file, r.pinned);
                         let at = base + local;
                         let kill = killable(local);
+                        let task = match rows.get(local) {
+                            Some(Entry::Overview(row)) if row.target.is_none() => row.task.clone(),
+                            _ => None,
+                        };
                         let kind = match (facts, r.thumb.is_some()) {
                             (true, _) => "details-link details-fact",
                             (false, true) => "details-link details-image",
@@ -257,7 +278,13 @@ pub(super) fn GroupedRows(
                                 kind,
                                 selected: selected == Some(at),
                                 title: "{r.target}",
-                                onclick: move |_| app.dispatch(Msg::DetailsClick(at)),
+                                onclick: move |_| {
+                                    if let Some(id) = task.clone() {
+                                        app.dispatch(Msg::LocalIssueShow(app.shown_environment(), id));
+                                    } else {
+                                        app.dispatch(Msg::DetailsClick(at));
+                                    }
+                                },
                                 oncontextmenu: move |e: Event<MouseData>| {
                                     e.prevent_default();
                                     if !facts {
