@@ -36,6 +36,7 @@ pub(crate) async fn with_store<T: Send + 'static>(
 /// A session recorded before its program starts, to be told of its terminal.
 #[derive(Debug, Clone)]
 pub struct Recorded {
+    _claim: std::sync::Arc<super::store::LaunchClaim>,
     root: PathBuf,
     pub id: SessionId,
     pub code: tsumugi_model::SessionCode,
@@ -99,7 +100,7 @@ async fn record(
     let local_issue = request.local_issue.clone();
     let attempt = request.attempt;
     let limits = request.limits;
-    let (id, token, code) = with_store(root, move |store| {
+    let (id, token, code, claim) = with_store(root, move |store| {
         let new = match (&new.code, &resumes) {
             (None, Some(conversation)) => NewSession {
                 code: store.code_of_conversation(conversation)?,
@@ -107,8 +108,9 @@ async fn record(
             },
             _ => new,
         };
-        let (id, token) = store.register_launch(new, limits, local_issue.as_deref(), attempt)?;
-        Ok((id, token, store.known(id)?.code))
+        let (id, token, claim) =
+            store.register_launch(new, limits, local_issue.as_deref(), attempt)?;
+        Ok((id, token, store.known(id)?.code, claim))
     })
     .await
     .map_err(|error| error.to_string())?;
@@ -118,6 +120,7 @@ async fn record(
     delegation.code = Some(code.clone());
     request.delegation = Some(delegation);
     Ok(Recorded {
+        _claim: claim,
         root: root.to_path_buf(),
         id,
         code,

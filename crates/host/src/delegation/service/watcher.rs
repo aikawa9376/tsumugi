@@ -90,7 +90,7 @@ impl Watcher {
         let antigravity = context.antigravity.clone();
         let records = context
             .call(move |store| {
-                let records = store.session_records()?;
+                let records = store.watched_records()?;
                 antigravity.discard_ended(&records);
                 Ok(records)
             })
