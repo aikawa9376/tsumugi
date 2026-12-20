@@ -441,3 +441,20 @@ fn a_message_taken_for_an_antigravity_session_is_not_handed_over_twice_unless_pu
     let (again, _, _) = take_delivery(&mut store, record.id).unwrap().unwrap();
     assert_eq!(again.id, message.id);
 }
+
+#[tokio::test]
+#[cfg_attr(windows, ignore = "runs its terminal's program with /bin/sh")]
+async fn a_watch_tick_ends_an_abandoned_start_without_a_terminal() {
+    let (_dir, mut context, record, mut native) = conversation_watch("codex");
+    let _native_dir = terminal_fixture(&mut context, &mut native).await;
+    Watcher::default().tick(&context).await.unwrap();
+    assert!(
+        context
+            .store
+            .lock()
+            .unwrap()
+            .known(record.id)
+            .unwrap()
+            .ended
+    );
+}

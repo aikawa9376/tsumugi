@@ -523,6 +523,10 @@ instance of its own.
 
 ## Starting up
 
+If a launch is abandoned before a terminal is assigned, Tsumugi automatically closes
+the session, even across a host restart. It disappears from the session list
+and its parent's rollup. Setup in progress stays open however long it takes.
+
 Tsumugi watches each session it starts until its agent is ready. When the
 agent waits on a dialog — trust, permissions, a model change, or any dialog
 Tsumugi cannot name — the session shows it as waiting on you; so it does when

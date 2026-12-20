@@ -2,7 +2,7 @@
 //! daemon so both outlive the window and the sessions.
 use std::fs::{DirBuilder, OpenOptions};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 use tsumugi_sys::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 
@@ -13,6 +13,20 @@ use tsumugi_model::{Agent, AgentPermissions, Exit, Rest, SessionCode, TerminalSe
 
 use super::{Code, Error, Message, MessageId, Readiness, Result, Session, SessionId};
 use crate::settings::Settings;
+
+// A restart loses every in-flight launch. A slow setup keeps its claim
+// until the last copy of Recorded goes away.
+static STARTS: LazyLock<Mutex<std::collections::HashSet<SessionId>>> =
+    LazyLock::new(Default::default);
+
+#[derive(Debug)]
+pub(crate) struct LaunchClaim(SessionId);
+
+impl Drop for LaunchClaim {
+    fn drop(&mut self) {
+        STARTS.lock().unwrap().remove(&self.0);
+    }
+}
 
 const SCHEMA_VERSION: i64 = 43;
 
@@ -477,15 +491,16 @@ impl Store {
         limits: Limits,
     ) -> Result<(SessionId, String)> {
         self.register_launch(new, limits, None, None)
+            .map(|(id, token, _)| (id, token))
     }
 
-    pub fn register_launch(
+    pub(crate) fn register_launch(
         &mut self,
         new: NewSession,
         limits: Limits,
         issue: Option<&str>,
         attempt: Option<u32>,
-    ) -> Result<(SessionId, String)> {
+    ) -> Result<(SessionId, String, Arc<LaunchClaim>)> {
         let transaction = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -533,8 +548,11 @@ impl Store {
         if !limits.is_empty() {
             budget::save(&transaction, id, &Budget::new(limits))?;
         }
+        // Publish the claim before another connection can see the row.
+        let claim = Arc::new(LaunchClaim(id));
+        STARTS.lock().unwrap().insert(id);
         transaction.commit()?;
-        Ok((id, token))
+        Ok((id, token, claim))
     }
 
     pub fn authenticate(&self, token: &str) -> Result<SessionId> {
@@ -556,6 +574,31 @@ impl Store {
     /// The session recorded as `id`, refusing one that never was.
     pub fn known(&self, id: SessionId) -> Result<Session> {
         known(&self.connection, id)
+    }
+
+    /// Reap abandoned launches on the first host read and each watch tick.
+    pub(super) fn watched_records(&mut self) -> Result<Arc<[Session]>> {
+        let records = self.session_records()?;
+        fn unattached(s: &Session) -> bool {
+            !s.ended
+                && s.terminal.is_none()
+                && s.readiness == Readiness::Starting
+                && !s.interrupted
+                && s.rest.is_none()
+        }
+        let mut changed = false;
+        for record in records.iter().filter(|s| unattached(s)) {
+            if !STARTS.lock().unwrap().contains(&record.id) {
+                // Attachment can commit and release its claim after the snapshot.
+                self.end_if(record.id, unattached)?;
+                changed = true;
+            }
+        }
+        if changed {
+            self.session_records()
+        } else {
+            Ok(records)
+        }
     }
 
     /// Every session, ended ones included, in the order they were registered.
@@ -763,11 +806,15 @@ impl Store {
     }
 
     pub fn end(&mut self, id: SessionId) -> Result<()> {
+        self.end_if(id, |_| true)
+    }
+
+    fn end_if(&mut self, id: SessionId, condition: impl FnOnce(&Session) -> bool) -> Result<()> {
         let transaction = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let current = known(&transaction, id)?;
-        if current.ended {
+        if current.ended || !condition(&current) {
             return Ok(());
         }
         transaction.execute(
@@ -1936,6 +1983,44 @@ mod tests {
         let error = store.known(SessionId::new()).unwrap_err();
 
         assert_eq!(error, Error::new(Code::NotFound, "the session is unknown"));
+    }
+
+    #[test]
+    fn watching_ends_only_abandoned_starts_on_reopen_and_after_a_launch_drops() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("state.sqlite3");
+        let mut store = Store::open(&path).unwrap();
+        let parent = register(&mut store, None, "parent");
+        store.attach(parent, 42, None).unwrap();
+        let ghost = register(&mut store, Some(parent), "ghost");
+        assert!(crate::rollup::has_work(
+            parent,
+            &store.sessions().unwrap(),
+            &[]
+        ));
+        let interrupted = register(&mut store, None, "interrupted");
+        store.interrupt(interrupted).unwrap();
+        let rested = register(&mut store, None, "rested");
+        store.exit(rested, None).unwrap();
+        drop(store);
+
+        let mut store = Store::open(&path).unwrap();
+        let records = store.watched_records().unwrap();
+        assert!(records.iter().any(|s| s.id == ghost && s.ended));
+        assert!(!crate::rollup::has_work(parent, &records, &[]));
+        assert!(!store.known(parent).unwrap().ended);
+        assert!(store.known(interrupted).unwrap().interrupted);
+        assert_eq!(store.known(rested).unwrap().rest, Some(Rest::Exited));
+
+        let (id, token, claim) = store
+            .register_launch(new(Some(parent), "setup"), Limits::default(), None, None)
+            .unwrap();
+        store.watched_records().unwrap();
+        assert_eq!(store.authenticate(&token).unwrap(), id);
+        drop(claim);
+        store.watched_records().unwrap();
+        assert!(store.known(id).unwrap().ended);
+        assert!(store.authenticate(&token).is_err());
     }
 
     #[test]

@@ -110,7 +110,7 @@ impl Service {
             tracing::warn!(%error, "could not forget the checkpoints of deleted worktrees");
         }
         let antigravity = antigravity::Hooks::open(root);
-        antigravity.discard_ended(&store.session_records()?);
+        antigravity.discard_ended(&store.watched_records()?);
         let context = Context {
             store: Arc::new(Mutex::new(store)),
             models: Arc::new(Mutex::new(ModelCatalog::default())),
