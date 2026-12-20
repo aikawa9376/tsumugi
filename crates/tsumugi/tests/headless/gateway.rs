@@ -548,13 +548,15 @@ fn the_android_core_browses_reads_and_sends_images_to_a_session_through_the_pair
                 let (_, _, detail) = updates.recv().await.expect("the watch ended");
                 let Some(detail) = detail else { continue };
                 if let (Some(conversation), Some(timeline)) = (detail.conversation, detail.timeline)
-                    && conversation.parts.len() == 2 && timeline.len() == 1
+                    && conversation.parts.len() == 2
+                    && let [card] = timeline.active.as_slice()
                 {
                     assert_eq!(detail.session, session.id);
                     assert!(matches!(&conversation.parts[0], tsumugi_mobile::conversation::ConversationPart::Said { text, .. } if text == "First line\nSecond line"));
                     assert!(matches!(&conversation.parts[1], tsumugi_mobile::conversation::ConversationPart::Said { text, .. } if text == "I'll work on it. Shall I go on?"));
-                    assert_eq!(timeline[0].title, "Build the project");
-                    assert_eq!(timeline[0].percent, 35.0);
+                    assert!(timeline.completed.is_empty());
+                    assert_eq!(card.top.title, "Build the project");
+                    assert_eq!(card.top.percent, 35.0);
                     break;
                 }
             }
@@ -955,7 +957,7 @@ fn the_android_core_lists_saves_and_groups_issues_and_tasks_through_the_paired_g
                     session_usage_wanted,
                     |shown| {
                         if let Some(shown) = shown {
-                            let _ = told.send(board(shown.work()));
+                            let _ = told.send(board(shown.work(), true, true, true));
                         }
                     },
                 )
