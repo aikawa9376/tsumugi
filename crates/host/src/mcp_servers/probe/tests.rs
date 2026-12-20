@@ -493,14 +493,14 @@ fn a_remote_server_that_refuses_or_fails_is_told_apart() {
             auth_header_set: true
         }
     );
-    let (url, _) = fake::server(vec![fake::http("500 Internal Server Error", "", "")]);
+    let (url, _) = fake::server(vec![fake::http("500 Internal Server Error", "", "Offline")]);
     let status = probed_with(local(&url), Some(SECRET), &begin, Budget::default());
     assert!(matches!(
         status,
         McpProbeStatus::Failed {
             reason: McpProbeFailure::ProtocolError,
-            ..
-        }
+            detail
+        } if detail == "The server answered HTTP 500: Offline"
     ));
     let (url, _) = fake::server(vec![json_reply("not json at all")]);
     let status = probed_with(local(&url), Some(SECRET), &begin, Budget::default());

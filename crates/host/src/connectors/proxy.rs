@@ -85,7 +85,7 @@ pub(crate) enum Failed {
     Refused(u16),
     /// The service no longer knows the session.
     Ended,
-    Status(u16),
+    Status(u16, String),
     TimedOut,
     TooLarge,
     /// The request could not be made, or the answer was not understood.
@@ -97,7 +97,7 @@ impl Failed {
         match self {
             Self::Refused(_) => refused.to_owned(),
             Self::Ended => "The service ended this session: restart the agent".into(),
-            Self::Status(status) => format!("The service answered HTTP {status}"),
+            Self::Status(status, detail) => format!("The service answered HTTP {status}{detail}"),
             Self::TimedOut => "The service did not answer in time".into(),
             Self::TooLarge => "The service's answer is too large".into(),
             Self::Other(text) => text.clone(),
@@ -131,6 +131,7 @@ struct Call {
 pub(crate) struct Link {
     session: Option<String>,
     version: Option<String>,
+    agreed_only: bool,
 }
 
 /// What the server answered to one message.
@@ -249,17 +250,36 @@ pub(crate) fn exchange(
     body: &str,
 ) -> Result<(bool, Vec<Value>), Failed> {
     let headers = (proxy.headers)()?;
-    let (session, version) = {
+    let (session, version, agreed_only) = {
         let link = link.lock().unwrap_or_else(|e| e.into_inner());
-        (link.session.clone(), link.version.clone())
+        (link.session.clone(), link.version.clone(), link.agreed_only)
     };
-    let reply = post(
-        proxy,
-        &headers,
-        session.as_deref(),
-        version.as_deref(),
-        body,
-    )?;
+    let send = |body: &str| {
+        post(
+            proxy,
+            &headers,
+            session.as_deref(),
+            version.as_deref(),
+            body,
+        )
+    };
+    let fallback = || version.as_ref().and_then(|_| without_own_version(body));
+    let reply = if agreed_only {
+        send(fallback().as_deref().unwrap_or(body))?
+    } else {
+        let reply = send(body)?;
+        // Only an explicit version rejection tells us the tool did not run.
+        if reply.status == 400
+            && serde_json::from_str::<Value>(&reply.body)
+                .is_ok_and(|answer| answer["error"]["code"] == -32022)
+            && let Some(plain) = fallback()
+        {
+            link.lock().unwrap_or_else(|e| e.into_inner()).agreed_only = true;
+            send(&plain)?
+        } else {
+            reply
+        }
+    };
     if let Some(session) = reply.session.clone() {
         link.lock().unwrap_or_else(|e| e.into_inner()).session = Some(session);
     }
@@ -267,11 +287,43 @@ pub(crate) fn exchange(
         return Err(match reply.status {
             status @ (401 | 403) => Failed::Refused(status),
             404 if session.is_some() => Failed::Ended,
-            status => Failed::Status(status),
+            status => {
+                let detail = error_detail(&reply.body, &headers, session.as_deref());
+                Failed::Status(status, detail)
+            }
         });
     }
     let initialize = serde_json::from_str::<Value>(body).is_ok_and(|m| m["method"] == "initialize");
     Ok((initialize, messages_of(&reply)))
+}
+
+fn error_detail(body: &str, headers: &[(String, String)], session: Option<&str>) -> String {
+    let json = serde_json::from_str::<Value>(body).unwrap_or_default();
+    let message = [
+        &json["error"]["message"],
+        &json["error_description"],
+        &json["message"],
+    ]
+    .into_iter()
+    .filter_map(Value::as_str)
+    .map(str::trim)
+    .find(|text| !text.is_empty());
+    let text = message.unwrap_or_else(|| body.trim());
+    // A server can echo a credential without its authorization scheme.
+    let echoed = |value: &str| !value.is_empty() && text.contains(value);
+    if text.is_empty()
+        || session.is_some_and(echoed)
+        || headers.iter().any(|(_, value)| {
+            echoed(value)
+                || value
+                    .split_once(' ')
+                    .is_some_and(|(_, token)| echoed(token.trim()))
+        })
+    {
+        return String::new();
+    }
+    let limit = if message.is_some() { text.len() } else { 256 };
+    format!(": {}", &text[..text.floor_char_boundary(limit)])
 }
 
 /// What the agent is given for its call `call` of id `id`, whose first
@@ -432,6 +484,15 @@ fn quoted(text: &str) -> String {
     format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
+const PROTOCOL_VERSION: &str = "io.modelcontextprotocol/protocolVersion";
+
+fn without_own_version(body: &str) -> Option<String> {
+    let mut message: Value = serde_json::from_str(body).ok()?;
+    let meta = message.pointer_mut("/params/_meta")?.as_object_mut()?;
+    meta.remove(PROTOCOL_VERSION)?.as_str()?;
+    Some(message.to_string())
+}
+
 /// The headers that say which protocol version `body` is sent under and, for
 /// a message that names its own version in `_meta` (as a call that answers
 /// forms does), which method and tool it is: a server of that version refuses
@@ -439,7 +500,7 @@ fn quoted(text: &str) -> String {
 /// version the server agreed to, `agreed`.
 fn routing(body: &str, agreed: Option<&str>) -> Vec<String> {
     let message: Value = serde_json::from_str(body).unwrap_or(Value::Null);
-    let own = message["params"]["_meta"]["io.modelcontextprotocol/protocolVersion"].as_str();
+    let own = message["params"]["_meta"][PROTOCOL_VERSION].as_str();
     let mut headers: Vec<String> = own
         .or(agreed)
         .map(|version| format!("MCP-Protocol-Version: {version}"))
@@ -532,21 +593,16 @@ fn post(
         }
         text
     });
-    let mut out = Vec::new();
-    if let Some(stdout) = child.stdout.take() {
-        let limit = proxy.reply_limit.map_or(u64::MAX, |limit| limit as u64);
-        if stdout
-            .take(limit.saturating_add(1))
-            .read_to_end(&mut out)
-            .is_err()
-        {
-            let _ = child.kill();
-        }
-        if out.len() as u64 > limit {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(Failed::TooLarge);
-        }
+    let stdout = child.stdout.take().ok_or("curl has no output")?;
+    let reply = parsed(std::io::BufReader::new(stdout), proxy.reply_limit);
+    let capped = reply
+        .as_ref()
+        .is_ok_and(|reply| !(200..300).contains(&reply.status) && reply.body.len() >= ERROR_LIMIT);
+    if capped || matches!(reply, Err(Failed::TooLarge)) {
+        let _ = child.kill();
+        let _ = child.wait();
+        let _ = errors.join();
+        return reply;
     }
     let status = child.wait().map_err(|e| e.to_string())?;
     let errors = errors.join().unwrap_or_default();
@@ -557,17 +613,31 @@ fn post(
         }
         return Err(format!("curl failed: {}", errors.trim()).into());
     }
-    Ok(parsed(&String::from_utf8_lossy(&out))?)
+    reply
 }
 
-/// A reply as `curl --include` prints it: the head of each response it went
-/// through, such as a `100 Continue`, and the last one's body.
-fn parsed(text: &str) -> Result<Reply, String> {
-    let mut rest = text;
+const ERROR_LIMIT: usize = 2048;
+
+/// Read the final head before choosing how much of curl's output to keep.
+fn parsed(input: impl BufRead, limit: Option<usize>) -> Result<Reply, Failed> {
+    let mut input = input.take(limit.map_or(u64::MAX, |n| n.saturating_add(1) as u64));
     loop {
-        let (head, after) = rest
-            .split_once("\r\n\r\n")
-            .ok_or("The service's answer was not understood")?;
+        let mut head = Vec::new();
+        loop {
+            let n = input
+                .read_until(b'\n', &mut head)
+                .map_err(|e| e.to_string())?;
+            if input.limit() == 0 {
+                return Err(Failed::TooLarge);
+            }
+            if n == 0 {
+                return Err("The service's answer was not understood".into());
+            }
+            if head.ends_with(b"\r\n\r\n") {
+                break;
+            }
+        }
+        let head = String::from_utf8_lossy(&head);
         let status = head
             .lines()
             .next()
@@ -575,7 +645,6 @@ fn parsed(text: &str) -> Result<Reply, String> {
             .and_then(|code| code.parse::<u16>().ok())
             .ok_or("The service's answer was not understood")?;
         if status / 100 == 1 {
-            rest = after;
             continue;
         }
         let header = |name: &str| {
@@ -586,11 +655,25 @@ fn parsed(text: &str) -> Result<Reply, String> {
                     .then(|| value.trim().to_owned())
             })
         };
+        let mut body = Vec::new();
+        let cap = if (200..300).contains(&status) {
+            u64::MAX
+        } else {
+            ERROR_LIMIT as u64
+        };
+        input
+            .by_ref()
+            .take(cap)
+            .read_to_end(&mut body)
+            .map_err(|e| e.to_string())?;
+        if input.limit() == 0 {
+            return Err(Failed::TooLarge);
+        }
         return Ok(Reply {
             status,
             session: header("mcp-session-id"),
             streamed: header("content-type").is_some_and(|kind| kind.contains("text/event-stream")),
-            body: after.to_owned(),
+            body: String::from_utf8_lossy(&body).into_owned(),
         });
     }
 }
@@ -821,6 +904,68 @@ mod tests {
     }
 
     #[test]
+    fn a_rejected_own_version_is_retried_and_remembered_on_this_link() {
+        let (url, seen) = server(vec![
+            json_reply(r#"{"id":1,"result":{"protocolVersion":"2025-06-18"}}"#),
+            http(
+                "400 Bad Request",
+                "",
+                r#"{"jsonrpc":"2.0","id":null,"error":{"code":-32022,"message":"Unsupported protocol version"}}"#,
+            ),
+            json_reply(r#"{"id":2,"result":{}}"#),
+            json_reply(r#"{"id":3,"result":{}}"#),
+        ]);
+        let proxy = proxy(&url, &|| Ok("secret".into()), &Nobody);
+        let link = Mutex::new(Link::default());
+        let cancel = Cancel::default();
+        relay(&proxy, &link, r#"{"id":1,"method":"initialize"}"#, &cancel);
+        for id in [2, 3] {
+            let call = json!({"jsonrpc":"2.0","id":id,"method":"tools/call","params":{"name":"search","_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","keep":true}}});
+            let out = relay(&proxy, &link, &call.to_string(), &cancel);
+            assert_eq!(
+                serde_json::from_str::<Value>(&out[0]).unwrap(),
+                json!({"id":id,"result":{}})
+            );
+        }
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), 4);
+        assert!(seen[1].head.contains("MCP-Protocol-Version: 2026-07-28"));
+        for request in &seen[2..] {
+            assert!(request.head.contains("MCP-Protocol-Version: 2025-06-18"));
+            assert!(!request.head.contains("Mcp-Method:"));
+            assert!(!request.head.contains("Mcp-Name:"));
+            let body: Value = serde_json::from_str(&request.body).unwrap();
+            let meta = &body["params"]["_meta"];
+            assert_eq!(meta["keep"], true);
+            assert!(
+                meta.get("io.modelcontextprotocol/protocolVersion")
+                    .is_none()
+            );
+        }
+    }
+
+    #[test]
+    fn a_tool_is_retried_only_once_and_only_for_an_unsupported_version() {
+        let call = r#"{"id":2,"method":"tools/call","params":{"name":"search","_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}"#;
+        for (code, count) in [(-32600, 1), (-32022, 2)] {
+            let error = http(
+                "400 Bad Request",
+                "",
+                &json!({"error":{"code":code,"message":"Rejected"}}).to_string(),
+            );
+            let (url, seen) = server(vec![error; count]);
+            let proxy = proxy(&url, &|| Ok("secret".into()), &Nobody);
+            let link = Mutex::new(Link {
+                version: Some("2025-06-18".into()),
+                ..Link::default()
+            });
+            let out = relay(&proxy, &link, call, &Cancel::default());
+            assert!(out[0].contains("HTTP 400: Rejected"));
+            assert_eq!(seen.lock().unwrap().len(), count);
+        }
+    }
+
+    #[test]
     fn a_notification_is_let_go_without_an_answer() {
         let (url, _) = server(vec![http("202 Accepted", "", "")]);
         let out = pumped(
@@ -855,6 +1000,37 @@ mod tests {
                 serde_json::json!({"jsonrpc": "2.0", "id": 7, "result": {}}),
             ]
         );
+    }
+
+    #[test]
+    fn http_errors_explain_the_failure_without_echoing_credentials() {
+        for (body, suffix) in [
+            (
+                r#"{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"Enable the app at https://example.org/app"}} "#,
+                ": Enable the app at https://example.org/app",
+            ),
+            (
+                r#"{"error_description":"Invalid scope"}"#,
+                ": Invalid scope",
+            ),
+            (r#"{"message":"Try later"}"#, ": Try later"),
+            ("  Offline  ", ": Offline"),
+            (" ", ""),
+            ("Rejected secret-token", ""),
+            (&"x".repeat(10000), &format!(": {}", "x".repeat(256))),
+        ] {
+            let (url, _) = server(vec![http("400 Bad Request", "", body)]);
+            let out = pumped(
+                &url,
+                &|| Ok("secret-token".into()),
+                &[r#"{"jsonrpc":"2.0","id":3,"method":"tools/list"}"#],
+            );
+            let error: Value = serde_json::from_str(&out[0]).unwrap();
+            assert_eq!(
+                error["error"]["message"],
+                format!("The service answered HTTP 400{suffix}")
+            );
+        }
     }
 
     #[test]
@@ -921,12 +1097,12 @@ mod tests {
 
     #[test]
     fn a_reply_after_an_interim_one_is_read_from_its_own_head() {
-        let reply = parsed("HTTP/1.1 100 Continue\r\n\r\nHTTP/2 200\r\nMCP-Session-ID: s\r\ncontent-type: application/json\r\n\r\n{}").unwrap();
+        let reply = parsed(&b"HTTP/1.1 100 Continue\r\n\r\nHTTP/2 200\r\nMCP-Session-ID: s\r\ncontent-type: application/json\r\n\r\n{}"[..], None).unwrap();
         assert_eq!(
             (reply.status, reply.session.as_deref(), reply.body.as_str()),
             (200, Some("s"), "{}")
         );
-        assert!(parsed("not http").is_err());
+        assert!(parsed(&b"not http"[..], None).is_err());
     }
 
     /// Answers the questions put to it from a script, and says what it was asked.
