@@ -172,8 +172,8 @@ impl Http {
             Err(Failed::TimedOut) => Err(Trouble::TimedOut),
             Err(Failed::TooLarge) => Err(Trouble::TooLarge),
             Err(Failed::Ended) => Err(Trouble::Protocol("The server ended the session".into())),
-            Err(Failed::Status(status)) => Err(Trouble::Protocol(format!(
-                "The server answered HTTP {status}"
+            Err(Failed::Status(status, detail)) => Err(Trouble::Protocol(format!(
+                "The server answered HTTP {status}{detail}"
             ))),
             Err(Failed::Other(text)) => Err(Trouble::Unreachable(text)),
         }
