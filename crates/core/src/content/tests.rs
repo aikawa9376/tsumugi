@@ -2006,10 +2006,10 @@ fn the_tabs_kept_of_an_environment_shown_beside_the_own_come_back_once_it_is_lis
     let own_listed = listed_with_kept(&was);
     assert_eq!(shown(&own_listed), [Tab::Session(here(), "a".into())]);
     let run = shows_there(own_listed, [session("b")]);
-    assert_eq!(
-        run.state().content.windows.kept(kept_name),
-        was.kept(kept_name)
-    );
+    let restored = run.state().content.keep_groups();
+    let original = was.kept(kept_name);
+    assert_eq!(restored.tabs, original.tabs[1..]);
+    assert_eq!(restored.away[0].tabs, original.tabs[..1]);
     assert_eq!(active(&run), Some(Tab::Session(there(), "b".into())));
 }
 
@@ -2820,5 +2820,69 @@ fn window_splits_start_a_new_draft_in_either_direction() {
         ));
         assert_eq!(run.state().content.focus, Area::Prompt);
         assert!(run.last_effects().contains(&Effect::StartWriting));
+    }
+}
+
+fn two_projects(kept: Kept<String>) -> Scenario {
+    Scenario::new()
+        .send(Msg::ContentOpened {
+            kept,
+            scratch: "/scratch".into(),
+        })
+        .event(
+            listing([session("a").cwd("/a"), session("b").cwd("/b")]).with(|work| {
+                work.tree.projects = serde_json::from_str(
+                    r#"[
+                {"id":"a","name":"A","folder":"/a"},
+                {"id":"b","name":"B","folder":"/b"}]"#,
+                )
+                .unwrap();
+            }),
+        )
+}
+
+#[test]
+fn project_rows_switch_to_empty_groups_and_back_without_opening_tabs() {
+    two_projects(Default::default())
+        .send(crate::testing::show_in(session_tab("a"), "/a"))
+        .with_state(|state| {
+            for row in [
+                Item::Project(here(), "b".into()),
+                Item::ProjectPart(here(), "b".into(), crate::tree::nav::ProjectPart::Tasks),
+                Item::Bot(here(), "b".into(), "idle".into()),
+                Item::Worktree(here(), "/b".into()),
+            ] {
+                windows::preview_row(state, &row);
+                assert!(state.content.windows.is_empty(), "{row:?}");
+                windows::preview_row(state, &Item::Project(here(), "a".into()));
+                assert_eq!(state.content.active(), Some(&session_tab("a")));
+            }
+            windows::click_row(state, Item::Project(here(), "b".into()));
+            assert!(state.content.windows.is_empty());
+            windows::click_row(state, Item::Project(here(), "a".into()));
+            assert_eq!(state.content.active(), Some(&session_tab("a")));
+        });
+}
+
+#[test]
+fn legacy_and_mixed_layouts_restore_by_project_with_the_active_tab_visible() {
+    let mut windows = Content::default();
+    windows.open(session_tab("a"));
+    windows.open_tab(session_tab("b"));
+    let a = worktrees::TabGroup::Project(here().to_string(), "a".into());
+    for group in [None, Some(a.clone())] {
+        let mut kept = windows.kept(kept_name);
+        kept.group = group;
+        let json = serde_json::to_string(&kept).unwrap();
+        let run = two_projects(serde_json::from_str(&json).unwrap());
+        let restored = run.state().content.keep_groups();
+        assert_eq!(restored.tabs.len(), 1);
+        assert_eq!(active(&run), Some(session_tab("b")));
+        assert_eq!(
+            restored.group,
+            Some(worktrees::TabGroup::Project(here().to_string(), "b".into()))
+        );
+        assert_eq!(restored.away[0].group.as_ref(), Some(&a));
+        assert_eq!(restored.away[0].tabs.len(), 1);
     }
 }

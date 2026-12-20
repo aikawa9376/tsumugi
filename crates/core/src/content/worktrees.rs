@@ -83,7 +83,11 @@ impl Layouts {
             }
         }
     }
-    fn group(&self, place: &Place) -> TabGroup {
+    pub(super) fn group(&self, place: &Place) -> TabGroup {
+        self.group_for(place, None)
+    }
+
+    fn group_for(&self, place: &Place, saved: Option<&TabGroup>) -> TabGroup {
         let routes = self.routes.iter().filter(|(p, _)| {
             p.environment == place.environment && place.worktree.starts_with(&p.worktree)
         });
@@ -93,6 +97,7 @@ impl Layouts {
                 (
                     project,
                     p.worktree.as_os_str().len(),
+                    Some(g) == saved,
                     matches!(g,TabGroup::Project(_,id) if Some(id)==self.selected.as_ref()),
                     Some(g) == self.shown_of.as_ref(),
                 )
@@ -103,7 +108,6 @@ impl Layouts {
             })
     }
 
-    /// The first group inherits any layout restored without a group key.
     pub(super) fn go_to(&mut self, windows: &mut Content<Tab>, place: &TabGroup) {
         let Some(from) = self.shown_of.replace(place.clone()) else {
             return;
@@ -192,6 +196,63 @@ impl ContentView {
             .collect();
     }
 
+    pub(super) fn regroup(&mut self, place: impl Fn(&Tab) -> Option<Place>) {
+        let mut groups: Vec<Kept<Tab>> = Vec::new();
+        let mut shown = self.layouts.shown_of.clone();
+        let current = std::iter::once((shown.clone(), std::mem::take(&mut self.windows)));
+        let away = std::mem::take(&mut self.layouts.away)
+            .into_iter()
+            .map(|(g, c)| (Some(g), c));
+        for (source, (saved, windows)) in current.chain(away).enumerate() {
+            // Rebuild window IDs because separate layouts can use the same IDs.
+            let kept = windows.kept(|tab| Some(tab.clone()));
+            // A session waiting for its host may not have a listed place yet.
+            let fallback = saved.clone().or_else(|| {
+                windows
+                    .current()
+                    .into_iter()
+                    .chain(windows.tabs())
+                    .find_map(|tab| place(&tab.focused().shows))
+                    .map(|p| self.layouts.group(&p))
+            });
+            for (index, (tab, layout)) in windows.tabs().iter().zip(kept.tabs).enumerate() {
+                let group = place(&tab.focused().shows)
+                    .map(|p| self.layouts.group_for(&p, saved.as_ref()))
+                    .or_else(|| fallback.clone());
+                let at = groups
+                    .iter()
+                    .position(|k| k.group == group)
+                    .unwrap_or_else(|| {
+                        groups.push(Kept {
+                            group: group.clone(),
+                            ..Default::default()
+                        });
+                        groups.len() - 1
+                    });
+                let target = &mut groups[at];
+                if index == kept.current {
+                    if source == 0 {
+                        shown = group.clone();
+                    }
+                    if source == 0 || shown != group {
+                        target.current = target.tabs.len();
+                    }
+                }
+                target.tabs.push(layout);
+            }
+        }
+        self.layouts.shown_of = shown.clone();
+        for mut kept in groups {
+            let group = kept.group.take();
+            let windows = Content::from_kept(kept, Some);
+            if group == shown {
+                self.windows = windows;
+            } else if let Some(group) = group {
+                self.layouts.away.push((group, windows));
+            }
+        }
+    }
+
     /// Show the layout of `place` and make it what the middle is of; what is
     /// opened next opens in it.
     pub(crate) fn go_to_place(&mut self, place: Place) {
@@ -260,6 +321,9 @@ mod tests {
         }
         assert_eq!(view.layouts.group(&Place::at(&remote, "/remote")), group);
         view.layouts.selected = Some("p".into());
+        let shared = Place::at(&here(), "/repo");
+        let other = TabGroup::Project(here().to_string(), "q".into());
+        assert_eq!(view.layouts.group_for(&shared, Some(&other)), other);
         for path in [
             "/project/bots/a",
             "/project/bots/b",

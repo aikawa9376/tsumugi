@@ -477,6 +477,7 @@ fn restore_listed(state: &mut ViewState, environment: &EnvironmentId) {
                 .then_some(tab),
         }
     });
+    view.regroup(|tab| listed_at(hosts, tab));
     restore.made = Some(view.windows.clone());
     let done = restore.environments(own).is_subset(&restore.listed);
     let now = view.active().cloned();

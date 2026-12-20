@@ -38,6 +38,8 @@ focused window while another tab is shown. Each project shares one layout
 across its bots, tasks, repositories, worktrees and resources. Shared
 repositories follow the selected project. Outside projects each workspace
 has its own layout, as does scratch. The board follows the current group.
+Moving the sidebar cursor or clicking a row shows the layout of its group,
+even when the row has no running work. An empty group shows no tabs.
 Switching groups puts the previous layout away. Hidden sessions, terminals and
 Neovims run on, and what ended meanwhile is not among them when they come
 back. They are kept while the window runs ([across runs](#across-runs)).
@@ -263,6 +265,9 @@ its worktree is shown.
 The content as it was when the window closed comes back when a window with the
 same number opens ([windows](sessions.md#windows)). Every group comes back,
 including those put away, with its splits, sizes, focused windows and selected tab.
+Tabs saved together without groups or under the wrong project return to the
+group of their focused window. The active tab determines which group shows.
+Shared repositories keep their saved project while it still owns them.
 What cannot come back is left out, the layout closing around it as it does
 when what a window shows ends: a session or terminal no longer listed, a
 viewer, a session not started yet. With nothing left, the content opens
@@ -667,6 +672,8 @@ by its key, its close button or a click outside it.
 - project folders and shared repositories follow the selected project
 - parked layouts survive a round trip and old layouts still load
 - worktrees share workspace tabs and follow the focused directory
+- project headings, idle bots and worktrees switch layouts without opening tabs
+- legacy and mixed layouts separate by project on restore
 - previews stay outside numbered and saved tabs until promoted
 - live tabs move between splits and tabs and references may repeat
 - replacing and restoring live tabs removes duplicates across groups
