@@ -58,7 +58,16 @@ impl Store {
 
     /// Link the durable record of attempt `number` before its program can run.
     pub fn attach_attempt(&mut self, issue: &str, number: u32, session: SessionId) -> Result<()> {
-        let changed = self.connection.execute(
+        Self::attach_attempt_in(&self.connection, issue, number, session)
+    }
+
+    pub(super) fn attach_attempt_in(
+        db: &rusqlite::Connection,
+        issue: &str,
+        number: u32,
+        session: SessionId,
+    ) -> Result<()> {
+        let changed = db.execute(
             "UPDATE issue_attempts SET session = ?3
              WHERE issue = ?1 AND number = ?2 AND state = 'starting' AND session IS NULL",
             params![issue, number, session.to_string()],

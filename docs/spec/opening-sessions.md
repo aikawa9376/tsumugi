@@ -155,7 +155,8 @@ cannot act as another.
   another session did, one that ended already and one that does not exist are
   refused, each naming why. A session that works, waits on a dialog or has
   uncommitted changes in its directory is refused too, naming what would be
-  lost, unless `force` is given. The ended session is not told to its
+  lost, unless `force` is given. With `force`, the opener can also end a
+  session before it has a terminal. The ended session is not told to its
   supervisor as a failure, and both sessions list a note that the caller
   closed it. Its conversation can be resumed.
 - **`timeline_tasks`** records the plan and progress of the caller's work on
@@ -468,7 +469,8 @@ open and the work stays available.
 A session started for a local issue ([local issues](local-issues.md#working-an-issue-from-a-session))
 leaves its issue marked as worked on from the moment it is started, and done
 once its turn ends, as one the Issues window starts does; the Issues list
-opens the session. A start that fails marks the issue failed. Only an issue
+opens the session. Distinct issues can start concurrently.
+A start that fails marks the issue failed. Only an issue
 that waits — open, queued, failed or cancelled — can be worked on this way;
 any other is refused and nothing starts.
 
