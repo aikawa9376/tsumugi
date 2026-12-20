@@ -1,5 +1,5 @@
 //! Layout ownership is independent of the focused worktree.
-use super::{Content, ContentView, Kept, Tab, kept_name};
+use super::{Content, ContentView, Grouped, Kept, Tab, kept_name};
 use crate::tree::Place;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -24,8 +24,10 @@ impl Layouts {
     pub(super) fn index(
         &mut self,
         env: &EnvironmentId,
+        keeper: &EnvironmentId,
         tree: &tsumugi_model::Tree,
         projects: &[tsumugi_model::project::Project],
+        issues: &[tsumugi_model::LocalIssue],
     ) {
         self.routes.retain(|(p, _)| &p.environment != env);
         let active = projects.iter().filter(|p| !p.archived);
@@ -35,32 +37,42 @@ impl Layouts {
             }
         };
         for p in active.clone() {
-            let group = TabGroup::Project(env.to_string(), p.id.clone());
-            add(&p.folder, group.clone());
-            for b in &p.bots {
-                add(&b.home, group.clone());
+            let group = TabGroup::Project(keeper.to_string(), p.id.clone());
+            if env == keeper {
+                for task in issues.iter().filter(|t| t.project.as_ref() == Some(&p.id)) {
+                    add(&task.dir, group.clone());
+                }
+                add(&p.folder, group.clone());
+                for b in &p.bots {
+                    add(&b.home, group.clone());
+                }
             }
             for r in &p.repositories {
-                if r.environment.is_none() {
+                if r.is_in(env, keeper) {
                     add(&r.path, group.clone());
                 }
             }
         }
         for w in &tree.workspaces {
+            let root = if crate::tree::nav::taken_apart(w) {
+                &w.worktrees[0].worktree.repo
+            } else {
+                &w.root
+            };
             let mut groups: Vec<_> = active
                 .clone()
                 .filter(|p| {
                     p.repositories
                         .iter()
-                        .any(|r| r.path == w.root && r.environment.is_none())
+                        .any(|r| &r.path == root && r.is_in(env, keeper))
                 })
-                .map(|p| TabGroup::Project(env.to_string(), p.id.clone()))
+                .map(|p| TabGroup::Project(keeper.to_string(), p.id.clone()))
                 .collect();
             if groups.is_empty() {
                 groups.push(if w.scratch {
                     TabGroup::Scratch(env.to_string())
                 } else {
-                    TabGroup::Workspace(env.to_string(), w.root.clone())
+                    TabGroup::Workspace(env.to_string(), root.clone())
                 });
             }
             for g in groups {
@@ -127,6 +139,25 @@ impl Layouts {
 }
 
 impl ContentView {
+    pub(super) fn find_live(&mut self, thing: &Tab) -> bool {
+        if !thing.is_unique() {
+            return false;
+        }
+        if !self.windows.shows_anywhere(thing) {
+            let Some((group, _)) = self
+                .layouts
+                .away
+                .iter()
+                .find(|(_, c)| c.shows_anywhere(thing))
+            else {
+                return false;
+            };
+            let group = group.clone();
+            self.layouts.go_to(&mut self.windows, &group);
+        }
+        true
+    }
+
     pub(super) fn keep_groups(&self) -> Kept<String> {
         let mut kept = self.windows.kept(kept_name);
         kept.group = self.layouts.shown_of.clone();
@@ -148,15 +179,17 @@ impl ContentView {
         back: impl Fn(String) -> Option<Tab>,
     ) {
         self.layouts.shown_of = kept.group.take();
-        self.layouts.away = std::mem::take(&mut kept.away)
+        let away = std::mem::take(&mut kept.away);
+        let mut seen = std::collections::HashSet::new();
+        self.windows = Content::restore_unique(kept, &back, &mut seen);
+        self.layouts.away = away
             .into_iter()
             .filter_map(|mut k| {
                 let group = k.group.take()?;
-                let windows = Content::from_kept(k, &back);
+                let windows = Content::restore_unique(k, &back, &mut seen);
                 (!windows.is_empty()).then_some((group, windows))
             })
             .collect();
-        self.windows = Content::from_kept(kept, back);
     }
 
     /// Show the layout of `place` and make it what the middle is of; what is
@@ -212,14 +245,20 @@ mod tests {
     fn project_folders_and_shared_repositories_follow_the_selected_project() {
         let mut view = ContentView::default();
         let group = TabGroup::Project(here().to_string(), "p".into());
-        for (path, g) in [
-            ("/repo", TabGroup::Project(here().to_string(), "q".into())),
-            ("/repo", group.clone()),
-            ("/project", group.clone()),
-            ("/wt", group.clone()),
-        ] {
-            view.layouts.routes.push((Place::at(&here(), path), g));
+        let projects:Vec<tsumugi_model::project::Project>=serde_json::from_str(r#"[
+ {"id":"p","name":"one","folder":"/project","repositories":[{"alias":"a","path":"/repo"},{"alias":"b","path":"/wt"},{"alias":"remote","environment":"remote","path":"/remote"}]},
+ {"id":"q","name":"two","repositories":[{"alias":"a","path":"/repo"}]}]"#).unwrap();
+        let remote = EnvironmentId::new("remote");
+        for env in [here(), remote.clone()] {
+            view.layouts.index(
+                &env,
+                &here(),
+                &tsumugi_model::Tree::default(),
+                &projects,
+                &[],
+            );
         }
+        assert_eq!(view.layouts.group(&Place::at(&remote, "/remote")), group);
         view.layouts.selected = Some("p".into());
         for path in [
             "/project/bots/a",

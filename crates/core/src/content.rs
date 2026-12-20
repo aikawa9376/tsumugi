@@ -342,18 +342,20 @@ pub(crate) fn show(
     if matches!(thing, Tab::Viewer(..)) && !local {
         return vec![Effect::Notice(REMOTE_PREVIEW.into())];
     }
-    if let Tab::BotHome {
-        environment,
-        project,
-        ..
-    } = &thing
+    let found = matches!(how, None | Some(Opening::Existing)) && view.find_live(&thing);
+    if !found
+        && let Tab::BotHome {
+            environment,
+            project,
+            ..
+        } = &thing
     {
         view.layouts.go_to(
             &mut view.windows,
             &worktrees::TabGroup::Project(environment.to_string(), project.clone()),
         );
     }
-    if let Some(place) = place {
+    if !found && let Some(place) = place {
         view.go_to_place(place);
     }
     match how {
@@ -404,6 +406,11 @@ pub(crate) fn draft(
 
 /// `from` shows as `to` in every window, as a draft does once it starts.
 pub(crate) fn replace(view: &mut ContentView, from: &Tab, to: Tab) -> Vec<Effect> {
+    if from != &to && to.is_unique() && view.shows_in_any_layout(&to) {
+        view.windows.close_showing(|t| t == from);
+        view.layouts.edit(|c| c.close_showing(|t| t == from));
+        return Vec::new();
+    }
     view.windows.replace(from, to.clone());
     view.layouts.edit(|c| c.replace(from, to.clone()));
     Vec::new()
@@ -688,6 +695,13 @@ pub(crate) fn follow_place(view: &mut ContentView, work: Option<&WorkSnapshot>) 
         return;
     }
     view.placed_for = now.clone();
+    if let Some(tab) = now.as_ref().filter(|t| t.is_unique()) {
+        view.layouts.edit(|c| {
+            if c.shows_anywhere(tab) {
+                c.close_showing(|t| t == tab)
+            }
+        });
+    }
     let Some(now) = now else {
         return;
     };

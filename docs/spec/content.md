@@ -58,7 +58,7 @@ once.
 ## Windows
 
 A window is split side by side or one above the other; the new window lies
-right of it or below it, shows the same thing and takes the focus. Splits
+right of it or below it, opens a fresh draft and takes the prompt focus. Splits
 nest. Windows are resized by keys or by dragging the border between them,
 moved to a side of their tab, exchanged, rotated and moved to a tab of their
 own ([keys](reference/keys.md#actions)).
@@ -73,8 +73,10 @@ dragged onto a side of a window puts every window of it there; the tab shown,
 dragged onto a window of its own, goes to that side of every window of the
 tab it would be merged into. Dragged onto another tab, a tab takes its place. Dropped anywhere else, nothing moves.
 
-The same thing may stand in any number of windows and tabs. A program shown in
-several windows runs at one size, the focused window's when it is one of them.
+A session, terminal, bot start screen or draft has one window across all
+groups. Opening it again finds that window. Asking for a separate tab or a
+split moves it there. Reference material such as files and diffs can be
+opened in several places by explicitly asking for a tab or split.
 A program is told its window's size when the size changes, not each time the
 tree refreshes, so its screen does not flash while nothing about it changes.
 
@@ -666,3 +668,6 @@ by its key, its close button or a click outside it.
 - parked layouts survive a round trip and old layouts still load
 - worktrees share workspace tabs and follow the focused directory
 - previews stay outside numbered and saved tabs until promoted
+- live tabs move between splits and tabs and references may repeat
+- replacing and restoring live tabs removes duplicates across groups
+- window splits start a new draft in either direction

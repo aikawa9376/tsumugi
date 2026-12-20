@@ -69,10 +69,9 @@ impl Restore {
         std::iter::once(&self.kept)
             .chain(&self.kept.away)
             .flat_map(|k| {
-                Content::from_kept(k.clone(), Some)
+                Content::from_kept(k.clone(), |name| from_kept(&name, window))
                     .shown()
                     .into_iter()
-                    .filter_map(|name| from_kept(name, window))
                     .map(|tab| tab.environment().clone())
                     .collect::<Vec<_>>()
             })
@@ -281,11 +280,21 @@ fn listed_in(state: &mut ViewState, environment: &EnvironmentId) -> Vec<Effect> 
         return Vec::new();
     }
     if anew {
-        view.layouts.index(
-            environment,
-            &now.tree,
-            crate::tree::listed_projects(Some(work)),
-        );
+        let keeper = &state.hosts.environment;
+        let own = state.hosts.work(keeper);
+        for (env, _) in state
+            .hosts
+            .each()
+            .filter(|(env, _)| environment == keeper || *env == environment)
+        {
+            view.layouts.index(
+                env,
+                keeper,
+                crate::tree::listed(state.hosts.work(env)),
+                crate::tree::listed_projects(own),
+                crate::tree::listed_issues(own),
+            );
+        }
     }
     view.looked.insert(environment.clone(), key);
     let (sessions, kept_shells, next) = (&now.sessions, &now.terminals, &now.tree);

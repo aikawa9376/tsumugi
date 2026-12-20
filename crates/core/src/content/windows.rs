@@ -72,7 +72,7 @@ pub(crate) fn act(state: &mut ViewState, action: Action) -> Vec<Effect> {
     ) {
         view.windows.promote_preview();
     }
-    let thing = view.active().cloned();
+
     let edit = |view: &mut super::ContentView, f: &dyn Fn(&mut Content<Tab>)| {
         f(&mut view.windows);
         Vec::new()
@@ -120,24 +120,18 @@ pub(crate) fn act(state: &mut ViewState, action: Action) -> Vec<Effect> {
             }
             Vec::new()
         }
-        Action::WindowSplit | Action::WindowVsplit => {
+        Action::WindowSplit | Action::WindowVsplit | Action::WindowNew => {
             let axis = if action == Action::WindowVsplit {
                 Axis::Row
             } else {
                 Axis::Column
             };
-            if let Some(t) = thing {
-                view.windows.split(axis, t);
-            }
-            Vec::new()
-        }
-        Action::WindowNew => {
             let (environment, dir) = view.place.as_ref().map_or_else(
                 || (state.hosts.environment.clone(), view.scratch.clone()),
                 |p| (p.environment.clone(), p.worktree.clone()),
             );
             let draft = draft_at(view, environment, dir);
-            view.windows.split(Axis::Column, draft);
+            view.windows.split(axis, draft);
             view.focus = Area::Prompt;
             vec![Effect::StartWriting]
         }
@@ -439,7 +433,9 @@ pub(crate) fn show_session(
     ) {
         state.tree.selected = Some(row);
     }
-    state.content.go_to_place(p);
+    if !state.content.find_live(&tab) {
+        state.content.go_to_place(p);
+    }
     state.content.windows.open(tab);
     Vec::new()
 }
@@ -572,7 +568,9 @@ pub(crate) fn preview_row(state: &mut ViewState, item: &Item) -> Vec<Effect> {
         return Vec::new();
     };
     let place = tree::place_of_tab(tree::listed(work), tree::terminals(work), &tab);
-    if let Some(place) = place {
+    if !state.content.find_live(&tab)
+        && let Some(place) = place
+    {
         state.content.go_to_place(place);
     }
     state.content.windows.open_preview(tab.clone());
@@ -725,7 +723,9 @@ pub(crate) fn open_row(
         nav::Opens::Fold if in_place => view.folds.toggle(&item),
         nav::Opens::Fold => {}
         nav::Opens::Shows(thing, p) => {
-            if let Some(p) = p {
+            if !(in_place && content.find_live(&thing))
+                && let Some(p) = p
+            {
                 content.go_to_place(p);
             }
             show(content, thing);

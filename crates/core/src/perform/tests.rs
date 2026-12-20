@@ -308,7 +308,7 @@ fn going_to_the_next_session_opens_it_in_a_tab_or_goes_to_the_one_showing_it() {
 }
 
 #[test]
-fn going_to_the_next_session_of_another_worktree_shows_that_worktree_s_layout() {
+fn going_to_the_next_session_of_another_worktree_keeps_the_workspace_tabs() {
     let run = Scenario::new()
         .event(snapshot().listed(listed().session(session("a")).session(session("b"))))
         .send(Msg::ShowSession(here(), "a".into()))
@@ -316,12 +316,12 @@ fn going_to_the_next_session_of_another_worktree_shows_that_worktree_s_layout() 
     let tabs = |run: &Scenario| run.state().content.windows.tabs().len();
     assert_eq!(
         (tabs(&run), run.state().content.active()),
-        (1, Some(&session_tab("b")))
+        (2, Some(&session_tab("b")))
     );
     let run = run.send(Msg::Window(Action::SessionNext));
     assert_eq!(
         (tabs(&run), run.state().content.active()),
-        (1, Some(&session_tab("a")))
+        (2, Some(&session_tab("a")))
     );
 }
 

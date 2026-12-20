@@ -23,6 +23,10 @@ pub enum Opening {
 /// Which of the two groups a tab lies in: the conversations first, the tools
 /// after them.
 pub trait Grouped {
+    fn is_unique(&self) -> bool {
+        false
+    }
+
     /// Whether this is an agent's conversation, and not a tool.
     fn conversation(&self) -> bool;
 }
@@ -218,7 +222,20 @@ impl<T: Clone + PartialEq> Content<T> {
 
     /// The window `id` shows `thing` in place of what it showed, focused;
     /// whether there was such a window.
-    pub fn replace_window(&mut self, id: WindowId, thing: T) -> bool {
+    pub fn replace_window(&mut self, id: WindowId, thing: T) -> bool
+    where
+        T: Grouped,
+    {
+        if thing.is_unique() && self.shows_anywhere(&thing) {
+            if self.shows(id) == Some(&thing) {
+                return self.focus(id);
+            }
+            if !self.tabs.iter().any(|t| t.has(id)) {
+                return false;
+            }
+            self.close_showing(|t| t == &thing);
+        }
+
         let Some(at) = self
             .tabs
             .iter()
@@ -749,7 +766,18 @@ impl<T: Clone + PartialEq> Content<T> {
     }
 
     /// Show `to` in every window that shows `from`.
-    pub fn replace(&mut self, from: &T, to: T) {
+    pub fn replace(&mut self, from: &T, to: T)
+    where
+        T: Grouped,
+    {
+        if from == &to || !self.shows_anywhere(from) {
+            return;
+        }
+        if to.is_unique() && self.shows_anywhere(&to) {
+            self.close_showing(|t| t == from);
+            return;
+        }
+
         if let Some(p) = &mut self.preview {
             replace_in(&mut p.root, from, &to);
         }
@@ -828,6 +856,18 @@ impl<T: Clone + PartialEq + Grouped> Content<T> {
     /// Show `thing` in a new tab after the one shown, or at the end of its
     /// group when the one shown is of the other.
     pub fn open_tab(&mut self, thing: T) {
+        if thing.is_unique() {
+            if self.focused() == Some(&thing) {
+                self.promote_preview();
+            }
+            if self.reveal(&thing) {
+                if self.current().is_some_and(|t| t.windows().len() > 1) {
+                    self.to_new_tab();
+                }
+                return;
+            }
+        }
+
         self.preview = None;
 
         let at = self.place_for(&thing);
@@ -839,6 +879,10 @@ impl<T: Clone + PartialEq + Grouped> Content<T> {
     /// Add `thing` in a new tab where [`Self::open_tab`] would, the tab shown
     /// staying shown; with nothing open, it is shown.
     pub fn open_behind(&mut self, thing: T) {
+        if thing.is_unique() && self.shows_anywhere(&thing) {
+            return;
+        }
+
         let at = self.place_for(&thing);
         let w = self.window(thing);
         self.tabs.insert(at, ContentTab::single(w.id, w));
@@ -881,6 +925,16 @@ impl<T: Clone + PartialEq + Grouped> Content<T> {
     /// `thing` and taking the focus.
     pub fn split(&mut self, axis: Axis, thing: T) {
         self.promote_preview();
+        if thing.is_unique() && self.shows_anywhere(&thing) {
+            if self
+                .current()
+                .is_some_and(|t| t.windows().iter().any(|w| w.shows == thing))
+            {
+                self.reveal(&thing);
+                return;
+            }
+            self.close_showing(|t| t == &thing);
+        }
 
         if self.tabs.is_empty() {
             return self.open_tab(thing);

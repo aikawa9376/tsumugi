@@ -109,7 +109,7 @@ impl<T: Clone + PartialEq> Content<Option<T>> {
     fn node_from<U>(
         &mut self,
         node: KeptNode<U>,
-        back: &impl Fn(U) -> Option<T>,
+        back: &mut impl FnMut(U) -> Option<T>,
     ) -> Option<Node<Option<T>>> {
         match node {
             KeptNode::Window(thing) => Some(Node::Window(self.window(back(thing)))),
@@ -158,10 +158,24 @@ impl<T: Clone + PartialEq> Content<T> {
     /// The content `kept` for the last run, each window's thing as `back`
     /// gives it. A window `back` gives nothing for is closed as if what it
     /// showed had ended, and the layout closes around it.
-    pub fn from_kept<U>(kept: Kept<U>, back: impl Fn(U) -> Option<T>) -> Self {
+    pub fn from_kept<U>(kept: Kept<U>, back: impl Fn(U) -> Option<T>) -> Self
+    where
+        T: super::Grouped + std::hash::Hash + Eq,
+    {
+        Self::restore_unique(kept, back, &mut std::collections::HashSet::new())
+    }
+    pub(in crate::content) fn restore_unique<U>(
+        kept: Kept<U>,
+        back: impl Fn(U) -> Option<T>,
+        seen: &mut std::collections::HashSet<T>,
+    ) -> Self
+    where
+        T: super::Grouped + std::hash::Hash + Eq,
+    {
+        let mut unique = |name| back(name).filter(|t| !t.is_unique() || seen.insert(t.clone()));
         let mut c = Content::<Option<T>>::default();
         for tab in kept.tabs {
-            let Some(root) = c.node_from(tab.root, &back) else {
+            let Some(root) = c.node_from(tab.root, &mut unique) else {
                 continue;
             };
             let mut windows = Vec::new();

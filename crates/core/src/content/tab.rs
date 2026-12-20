@@ -98,6 +98,13 @@ pub enum Tab {
 }
 
 impl super::Grouped for Tab {
+    fn is_unique(&self) -> bool {
+        matches!(
+            self,
+            Self::Session(..) | Self::Terminal(..) | Self::BotHome { .. } | Self::Draft { .. }
+        )
+    }
+
     fn conversation(&self) -> bool {
         self.is_conversation()
     }
