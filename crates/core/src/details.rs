@@ -735,6 +735,7 @@ impl Listing {
 /// A group of entries, shown under a heading of its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Group {
+    Profiles,
     BotSetup,
     BotFiles,
     BotConnectors,
@@ -808,6 +809,7 @@ impl Group {
             Group::BotFiles => "Files",
             Group::BotConnectors => "Connectors",
             Group::BotSchedules => "Schedules",
+            Group::Profiles => "Profiles",
             Group::Ports => "Ports",
         }
     }
@@ -900,6 +902,7 @@ impl Entry {
                 Group::BotFiles => "\0BotFiles",
                 Group::BotConnectors => "\0BotConnectors",
                 Group::BotSchedules => "\0BotSchedules",
+                Group::Profiles => "\0profiles",
                 Group::Ports => "\0ports",
             },
             Entry::Overview(r) => &r.key,
@@ -951,6 +954,7 @@ impl Entry {
                 Group::BotFiles => "\0more BotFiles",
                 Group::BotConnectors => "\0more BotConnectors",
                 Group::BotSchedules => "\0more BotSchedules",
+                Group::Profiles => "\0more profiles",
                 Group::Ports => "\0more ports",
             },
         }
@@ -1513,7 +1517,7 @@ pub fn said(group: Group, rows: &[Entry]) -> String {
                 })
                 .unwrap_or_default(),
         ),
-        Group::TurnSnapshots => group.title().into(),
+        Group::Profiles | Group::TurnSnapshots => group.title().into(),
         Group::Timeline => rows
             .iter()
             .find_map(|e| match e {

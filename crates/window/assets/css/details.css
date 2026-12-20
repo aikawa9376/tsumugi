@@ -233,6 +233,7 @@ button.readiness-row:hover, button.readiness-row:focus-visible { background: var
 .details-section + .details-usage, .details-section + .details-system-usage { border-top: 0; padding-top: 8px; }
 /* A pull request's button stands on its own; buttons beside each other share a line. */
 .details-button { padding-top: 4px; padding-bottom: 4px; }
+.details-button + .details-links { margin-top: 10px; }
 /* Buttons beside each other keep their whole label, and go on to the next line when the panel is too narrow for them. */
 .details-line.beside:has(> .details-button) { gap: 8px; padding: 0 16px; }
 .details-line.beside > .details-button { flex: 1 1 auto; min-width: auto; padding-left: 0; padding-right: 0; }

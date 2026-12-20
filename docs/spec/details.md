@@ -856,9 +856,12 @@ resources. You can manage resources even without a running session.
 
 The last tab gives access to environment health, accounts and machine meters
 from any selection. Listening ports identify their session and support opening,
-copying the address and stopping the owning process.
+copying the address and stopping the owning process. Older layouts with a
+separate Profiles tab show those accounts in a foldable section of Status.
 
 ## Tests
+- legacy profiles tabs merge into Status once
+- profiles toggle from their configured fold
 - sidebar details keep the subject of each row
 - details keep the sidebar selection until content takes focus
 - bot files include only skills with an entry point
