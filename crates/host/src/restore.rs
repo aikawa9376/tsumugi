@@ -50,21 +50,37 @@ pub fn settled(told: Fate, draining: Option<bool>) -> Fate {
     }
 }
 
+// A tidy belongs to its running record. A replacement would have a new
+// session and terminal that the bot cannot settle.
+fn restorable(record: &Session) -> bool {
+    let dir = record.started_in.as_ref().unwrap_or(&record.cwd);
+    let root = crate::projects::projects_root();
+    let Ok(relative) = dir.strip_prefix(root) else {
+        return true;
+    };
+    let mut parts = relative.iter();
+    !matches!((parts.next(), parts.next(), parts.next(), parts.next(), parts.next()),
+        (Some(_), Some(kind), Some(_), Some(folder), None) if kind == "bots" && folder == "tidy")
+}
+
 /// What the window lists of what waits to be brought back, sessions first.
 pub fn listed(sessions: &[Session], terminals: &[KeptTerminal]) -> Vec<Interrupted> {
-    let sessions = sessions.iter().filter_map(|record| {
-        Some(Interrupted {
-            id: crate::sessions::hex(record.terminal?),
-            name: record.name.clone(),
-            cwd: record.cwd.clone(),
-            started_ms: record.started_ms,
-            what: InterruptedKind::Session {
-                agent: record.agent,
-                profile: record.profile.clone(),
-                conversation: record.conversation.clone().filter(|c| !c.is_empty()),
-            },
-        })
-    });
+    let sessions = sessions
+        .iter()
+        .filter(|r| restorable(r))
+        .filter_map(|record| {
+            Some(Interrupted {
+                id: crate::sessions::hex(record.terminal?),
+                name: record.name.clone(),
+                cwd: record.cwd.clone(),
+                started_ms: record.started_ms,
+                what: InterruptedKind::Session {
+                    agent: record.agent,
+                    profile: record.profile.clone(),
+                    conversation: record.conversation.clone().filter(|c| !c.is_empty()),
+                },
+            })
+        });
     let terminals = terminals.iter().map(|kept| Interrupted {
         id: crate::sessions::hex(kept.terminal.id),
         name: kept.terminal.name.clone(),
@@ -90,6 +106,7 @@ pub fn exited_on_its_own(listed: Option<bool>) -> bool {
 pub fn resting(records: &[Session]) -> Vec<tsumugi_model::Session> {
     records
         .iter()
+        .filter(|r| restorable(r))
         .filter_map(|record| {
             Some(tsumugi_model::Session {
                 delegation: Some(record.id),
@@ -201,7 +218,10 @@ pub fn plan(
         .filter(|r| r.brought_back_by.is_some())
         .map(|r| r.id)
         .collect();
-    for record in records.iter().filter(|r| r.interrupted || r.rest.is_some()) {
+    for record in records
+        .iter()
+        .filter(|r| (r.interrupted || r.rest.is_some()) && restorable(r))
+    {
         let Some(id) = record.terminal.map(crate::sessions::hex) else {
             continue;
         };
@@ -637,6 +657,15 @@ mod tests {
 
     fn outcomes(steps: &[Step]) -> Vec<String> {
         steps.iter().map(outcome).collect()
+    }
+
+    #[test]
+    fn an_interrupted_tidy_cannot_be_listed_or_brought_back() {
+        let mut tidy = interrupted("renamed", 1, Some("thread"));
+        tidy.cwd = crate::projects::projects_root().join("project/bots/id/tidy");
+        let records = [tidy];
+        assert!(listed(&records, &[]).is_empty());
+        assert!(plan(&chosen(&[1]), &records, &[], &[], |_| true).is_empty());
     }
 
     #[test]

@@ -9,7 +9,7 @@ use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 use tsumugi_model::bot::Bot;
-use tsumugi_model::{Past, SessionId, State};
+use tsumugi_model::{Past, ScheduleRun, SessionId, State};
 
 use crate::delegation::app::{root, with_store};
 use crate::delegation::{Code, Error};
@@ -48,6 +48,8 @@ pub(crate) struct Running {
     #[serde(default)]
     pub(crate) terminal: Option<String>,
     pub(crate) started_ms: u64,
+    #[serde(default)]
+    scheduled: Option<(String, ScheduleRun)>,
     /// The soul as it was when the tidy began, to put back.
     soul: String,
 }
@@ -154,8 +156,7 @@ fn why_not(
             .find(|s| s.delegation == Some(id))
             .map(|s| &s.state)
     });
-    let noted = running(bot).filter(|r| tidy_lives(shown, r));
-    blocked(noted.is_some(), chat)
+    blocked(running(bot).is_some(), chat)
 }
 
 /// Keep the memory the tidy is about to replace, and the soul it must leave,
@@ -169,6 +170,7 @@ pub(crate) fn begin(bot: &Bot, session: SessionId, now_ms: u64) -> std::io::Resu
     let running = Running {
         session: session.to_string(),
         terminal: None,
+        scheduled: None,
         started_ms: now_ms,
         soul: std::fs::read_to_string(bot.soul()).unwrap_or_default(),
     };
@@ -281,7 +283,7 @@ pub(crate) fn read(
 
 /// Settle the tidy of `bot` that has ended: put the soul back if it changed,
 /// write what the memory lost and gained, and note how it ended.
-pub(crate) fn finish(bot: &Bot, now_ms: u64) -> std::io::Result<Finished> {
+fn conclude(bot: &Bot, now_ms: u64, completed: bool) -> std::io::Result<Finished> {
     let running = running(bot).ok_or_else(|| std::io::Error::other("no tidy is noted"))?;
     let soul_restored = std::fs::read_to_string(bot.soul()).unwrap_or_default() != running.soul;
     if soul_restored {
@@ -302,7 +304,12 @@ pub(crate) fn finish(bot: &Bot, now_ms: u64) -> std::io::Result<Finished> {
         chat_switched_ms: None,
         chat_left: false,
     };
-    write_json(&last_file(bot), &last)?;
+    let path = if completed {
+        last_file(bot)
+    } else {
+        folder(bot).join("interrupted.json")
+    };
+    write_json(&path, &last)?;
     std::fs::remove_file(running_file(bot))?;
     Ok(Finished { last, diff })
 }
@@ -476,7 +483,7 @@ pub(crate) async fn start(
     id: String,
     opener: Option<SessionId>,
 ) -> crate::delegation::Result<super::ChatSession> {
-    try_start(watched, id, opener)
+    try_start(watched, id, opener, None)
         .await?
         .map_err(|why| Error::new(Code::Refused, why))
 }
@@ -486,6 +493,7 @@ pub(crate) async fn try_start(
     watched: &Watched,
     id: String,
     opener: Option<SessionId>,
+    scheduled: Option<(String, ScheduleRun)>,
 ) -> crate::delegation::Result<Result<super::ChatSession, &'static str>> {
     static STARTING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _starting = STARTING.lock().await;
@@ -558,6 +566,7 @@ pub(crate) async fn try_start(
         }
     };
     let noted = Running {
+        scheduled,
         session: started.recorded.id.to_string(),
         terminal: Some(crate::sessions::hex(started.terminal)),
         started_ms: now_ms,
@@ -574,14 +583,6 @@ pub(crate) async fn try_start(
         name: started.name,
         terminal: Some(started.terminal),
     }))
-}
-
-/// Whether the session of `running` is still there among `shown`.
-fn tidy_lives(shown: &[tsumugi_model::Session], running: &Running) -> bool {
-    shown.iter().any(|s| {
-        s.delegation
-            .is_some_and(|id| id.to_string() == running.session)
-    })
 }
 
 /// The conversations of `bot` and of the tasks it led that were written to
@@ -618,6 +619,49 @@ async fn conversations_of(bot: &Bot, since_ms: u64) -> Vec<Past> {
     .unwrap_or_default()
 }
 
+fn retry_interrupted(
+    store: &mut crate::delegation::store::Store,
+    bot: &str,
+    id: &str,
+    run: &ScheduleRun,
+    now_ms: u64,
+) -> crate::delegation::Result<()> {
+    if store.tidy_schedules(bot)?.iter().any(|s| {
+        s.id == id
+            && s.enabled
+            && now_ms.saturating_sub(run.due_ms) <= u64::from(s.grace_minutes) * 60_000
+    }) {
+        store.hold_tidy(id, run)?;
+    }
+    Ok(())
+}
+
+async fn stop_if_over<F: std::future::Future<Output = bool>>(
+    noted: &Running,
+    state: Option<&State>,
+    now_ms: u64,
+    stop: impl FnOnce(u128) -> F,
+) -> Option<bool> {
+    let age = now_ms.saturating_sub(noted.started_ms);
+    let over = match state {
+        Some(State::Idle | State::Done | State::Failed) => age > BEGUN_MS,
+        Some(_) => age > LIMIT_MS,
+        None => true,
+    };
+    if !over {
+        return None;
+    }
+    if let Some(terminal) = noted
+        .terminal
+        .as_deref()
+        .and_then(|hex| u128::from_str_radix(hex, 16).ok())
+        && !stop(terminal).await
+    {
+        return None;
+    }
+    Some(ended_well(state))
+}
+
 /// Follow the tidies that run to their end: one whose session finished its
 /// turn, ended, or ran too long is settled, its session ended, and the
 /// outcome logged. `shown` is the sessions the tree shows.
@@ -648,7 +692,6 @@ pub(crate) async fn settle(watched: &Watched, shown: &[tsumugi_model::Session]) 
             continue;
         };
         let now_ms = tsumugi_model::time::now_ms();
-        let age = now_ms.saturating_sub(noted.started_ms);
         let state = shown
             .iter()
             .find(|s| {
@@ -656,39 +699,58 @@ pub(crate) async fn settle(watched: &Watched, shown: &[tsumugi_model::Session]) 
                     .is_some_and(|id| id.to_string() == noted.session)
             })
             .map(|s| s.state.clone());
-        let over = match state {
-            Some(State::Idle | State::Done | State::Failed) => age > BEGUN_MS,
-            Some(_) => age > LIMIT_MS,
-            None => true,
-        };
-        if !over {
+        let Some(completed) = stop_if_over(&noted, state.as_ref(), now_ms, |terminal| async move {
+            let daemon = crate::daemon::daemon();
+            if let Err(error) = daemon.end(terminal).await {
+                tracing::warn!(%error, terminal = %terminal, "cannot end the tidy session");
+                return daemon
+                    .sessions()
+                    .await
+                    .is_ok_and(|sessions| !sessions.iter().any(|s| s.id == terminal && !s.exited));
+            }
+            true
+        })
+        .await
+        else {
             continue;
-        }
-        if state.is_some()
-            && let Some(terminal) = noted
-                .terminal
-                .as_deref()
-                .and_then(|hex| u128::from_str_radix(hex, 16).ok())
-            && let Err(error) = crate::daemon::daemon().end(terminal).await
-        {
-            tracing::warn!(%error, bot = %bot.name, "cannot end the tidy session");
-        }
+        };
         if let Ok(session) = noted.session.parse::<SessionId>() {
-            let _ = with_store(&root(), move |store| store.end(session)).await;
+            let bot_id = bot.id.clone();
+            if let Err(error) = with_store(&root(), move |store| {
+                if store.session(session)?.is_some() {
+                    store.end(session)?;
+                    store.let_go(session)?;
+                }
+                if state.is_none()
+                    && let Some((schedule, run)) = noted.scheduled
+                {
+                    retry_interrupted(store, &bot_id, &schedule, &run, now_ms)?;
+                }
+                Ok(())
+            })
+            .await
+            {
+                tracing::warn!(%error, "cannot retire the tidy session");
+                continue;
+            }
         }
-        match finish(&bot, now_ms) {
+        match conclude(&bot, now_ms, completed) {
             Ok(done) => {
                 tracing::info!(
                     bot = %bot.name,
+                    completed,
                     changed = done.last.changed,
                     soul_restored = done.last.soul_restored,
                     "a memory tidy ended"
                 );
-                if ended_well(state.as_ref()) && super::chat::after_tidy(&bot) {
+                if completed && super::chat::after_tidy(&bot) {
                     switch_chat(watched, &bot, shown, now_ms).await;
                 }
             }
-            Err(error) => tracing::warn!(%error, bot = %bot.name, "cannot settle a memory tidy"),
+            Err(error) => {
+                tracing::warn!(%error, bot = %bot.name, "cannot settle a memory tidy");
+                continue;
+            }
         }
         forget(&id);
     }
@@ -823,7 +885,36 @@ mod tests {
         let mut ticking = tsumugi_model::testing::session("tidy").build();
         ticking.delegation = Some(tidy.session.parse().unwrap());
         assert!(!free(&bot, None, &[ticking]), "another tidy runs");
-        assert!(free(&bot, None, &[]), "a tidy no longer shown has ended");
+        assert!(!free(&bot, None, &[]), "settle still owns the terminal");
+    }
+
+    #[tokio::test]
+    async fn a_missing_tidy_stops_its_terminal_and_keeps_the_previous_cutoff() {
+        let dir = tempfile::tempdir().unwrap();
+        let bot = bot(dir.path());
+        begin(&bot, SessionId::new(), 1).unwrap();
+        conclude(&bot, 2, true).unwrap();
+        let mut noted = begin(&bot, SessionId::new(), 3).unwrap();
+        noted.terminal = Some("ff".into());
+        assert_eq!(
+            stop_if_over(&noted, None, 4, |_| std::future::ready(false)).await,
+            None,
+            "keep following a terminal that may still run"
+        );
+        let mut stopped = None;
+        assert_eq!(
+            stop_if_over(&noted, None, 4, |id| {
+                stopped = Some(id);
+                std::future::ready(true)
+            })
+            .await,
+            Some(false)
+        );
+        assert_eq!(stopped, Some(255));
+        conclude(&bot, 4, false).unwrap();
+        assert_eq!(last(&bot).unwrap().ended_ms, 2);
+        assert!(folder(&bot).join("interrupted.json").exists());
+        assert!(running(&bot).is_none());
     }
 
     #[test]
@@ -835,7 +926,7 @@ mod tests {
         let session = SessionId::new();
         begin(&bot, session, 100).unwrap();
         std::fs::write(bot.memory(), "a\nc\nd\n").unwrap();
-        let done = finish(&bot, 200).unwrap();
+        let done = conclude(&bot, 200, true).unwrap();
         assert!(done.last.changed && !done.last.soul_restored);
         assert_eq!(done.diff, "- b\n+ d\n");
         assert_eq!(
@@ -865,7 +956,7 @@ mod tests {
         note_chat(&bot, Outcome::Switched, 5).unwrap();
         assert!(last(&bot).is_none(), "no tidy has ended yet");
         begin(&bot, SessionId::new(), 10).unwrap();
-        finish(&bot, 20).unwrap();
+        conclude(&bot, 20, true).unwrap();
         let before = last(&bot).unwrap();
         assert_eq!((before.chat_switched_ms, before.chat_left), (None, false));
         note_chat(&bot, Outcome::Left, 30).unwrap();
@@ -892,7 +983,7 @@ mod tests {
         std::fs::write(bot.memory(), "a\n").unwrap();
         begin(&bot, SessionId::new(), 1).unwrap();
         std::fs::write(bot.soul(), "Be chatty.").unwrap();
-        let done = finish(&bot, 2).unwrap();
+        let done = conclude(&bot, 2, true).unwrap();
         assert!(done.last.soul_restored && !done.last.changed);
         assert_eq!(std::fs::read_to_string(bot.soul()).unwrap(), "Be terse.");
         assert_eq!(last_diff(&bot), None, "nothing changed in the memory");
@@ -906,7 +997,7 @@ mod tests {
         for n in 1..=(KEPT as u64 + 3) {
             begin(&bot, SessionId::new(), n).unwrap();
             std::fs::write(bot.memory(), format!("a\n{n}\n")).unwrap();
-            finish(&bot, n + 1000).unwrap();
+            conclude(&bot, n + 1000, true).unwrap();
         }
         let kept = |n: u64| kept_memory(&bot, n).exists();
         assert!(!kept(1) && !kept(3) && kept(4) && kept(KEPT as u64 + 3));
@@ -967,7 +1058,7 @@ mod tests {
         begin(&bot, SessionId::new(), 10).unwrap();
         assert!(read(&store, &bot).unwrap().running);
         std::fs::write(bot.memory(), "changed\n").unwrap();
-        finish(&bot, 20).unwrap();
+        conclude(&bot, 20, true).unwrap();
         let after = read(&store, &bot).unwrap();
         assert!(!after.running);
         let last = after.last.unwrap();
@@ -998,6 +1089,15 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(run.outcome, tsumugi_model::RunOutcome::Delivered);
+        retry_interrupted(&mut store, &bot.id, &id, &run, 10 + 36_001_000).unwrap();
+        let retry = store
+            .settle_tidy(&id, None, 10 + 36_001_000, &|_| Some(true))
+            .unwrap()
+            .unwrap();
+        assert_eq!(retry.due_ms, 10);
+        assert_eq!(retry.outcome, tsumugi_model::RunOutcome::Delivered);
+        retry_interrupted(&mut store, &bot.id, &id, &retry, 10 + 43_200_001).unwrap();
+        assert_eq!(store.tidy_schedules(&bot.id).unwrap()[0].held_ms, None);
         store.edit_schedule(&id, old, 4).unwrap();
         schedule_nightly(&mut store, &bot, 5).unwrap();
         assert_eq!(store.tidy_schedules(&bot.id).unwrap()[0].grace_minutes, 240);
