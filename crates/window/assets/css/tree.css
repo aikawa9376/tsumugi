@@ -1,11 +1,11 @@
 .list-rows { overflow-y: auto; padding: 0 8px 8px; }
-.list-row { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px; border-radius: var(--radius-md); cursor: default; white-space: nowrap; overflow: hidden; }
+.list-row { display: flex; align-items: center; gap: var(--space-4); height: var(--row-height); padding: 0 var(--space-4); border-radius: var(--radius-md); cursor: default; white-space: nowrap; overflow: hidden; }
 .list-row-name { flex: 1; overflow: hidden; text-overflow: ellipsis; }
 .list-row-meta { color: var(--text-3); font-size: var(--ui-font-small); }
 .agent-badge { flex: none; padding: 0 5px; border-radius: var(--radius-sm); background: var(--raised); color: var(--text-2); font-size: var(--ui-font-tiny); line-height: 18px; }
 .list-row:hover { background: var(--track); }
 .list-row.selected { background: var(--raised); }
-.list-row.shown { background: var(--run-tint-soft); }
+.list-row.shown { background: var(--accent-tint-soft); }
 .list-row.unread .list-row-name { color: var(--text); font-weight: 700; }
 .muted-mark { color: var(--text-3); flex: none; display: inline-flex; align-items: center; }
 .list-row.shown.selected { background: var(--raised); }
@@ -39,8 +39,10 @@
 .list-row.shown .place-mark, .list-row.shown .shell-mark { color: var(--text-2); }
 .list-row.group { height: 30px; color: var(--text-3); font-size: var(--ui-font-small); font-weight: 500; }
 .list-row.group .place-mark { color: var(--text-3); }
+/* A repository's folder and branches, and a page, carry their kind's colour on the icon alone. */
+.list-row .place-mark.hued { color: var(--hue); }
 .tab-where { flex: none; color: var(--text-3); font-size: var(--ui-font-caption); }
-.list-row.shown .tab-where { color: var(--run); }
+.list-row.shown .tab-where { color: var(--accent); }
 .sidebar-inbox .list-row-name .reads-only-mark { margin-left: 6px; vertical-align: -2px; }
 .list-row.project { height: 36px; gap: 7px; }
 .list-row.project:not(:first-child) { margin-top: 6px; }

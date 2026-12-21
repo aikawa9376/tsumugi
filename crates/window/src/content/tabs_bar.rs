@@ -11,8 +11,8 @@ use tsumugi_model::AgentPermissions;
 
 use crate::bridge::AppCtx;
 use crate::components::{
-    DraftMark, IconButton, PlaceMark, SessionMark, StateGlyph, TerminalMark, runs_of, session_mark,
-    standing_glyph,
+    DraftMark, Hue, IconButton, PlaceMark, SessionMark, StateGlyph, TerminalMark, runs_of,
+    session_mark, standing_glyph,
 };
 use crate::content::{DropAt, Tab, WindowId, thing_code, thing_name};
 use crate::icons::Icon;
@@ -161,7 +161,7 @@ pub(super) fn TabsBar(drafted: ReadSignal<HashSet<Tab>>, onclose: EventHandler<T
                     oncontextmenu: menu_opener(app, target),
                     span { class: "tab-number", "{number}" }
                     if let Some(runs) = shell { TerminalMark { runs } }
-                    else { PlaceMark { icon: kind_icon(&tab), size: 13 } }
+                    else { PlaceMark { icon: kind_icon(&tab), size: 13, hue: kind_hue(&tab) } }
                     if let Some((g, icon, tip)) = glyph_class {
                         StateGlyph { class: g, icon, size: 13, title: tip }
                     }
@@ -233,6 +233,20 @@ fn kind_icon(tab: &Tab) -> Icon {
     }
 }
 
+/// The kind whose colour a tab's icon is drawn in: a conversation's always,
+/// another's while it is the tab shown. A shell, a file and a picture are of
+/// no kind, and their icons stay grey.
+fn kind_hue(tab: &Tab) -> Option<Hue> {
+    match tab {
+        Tab::Session(..) | Tab::Draft { .. } => Some(Hue::Session),
+        Tab::BotHome { .. } => Some(Hue::Bot),
+        Tab::Browser { .. } => Some(Hue::Port),
+        Tab::Diff { .. } | Tab::GitHub { .. } | Tab::CheckLog { .. } => Some(Hue::Repo),
+        Tab::Board(_) => Some(Hue::Project),
+        Tab::Terminal(..) | Tab::Viewer(..) | Tab::Drawn { .. } => None,
+    }
+}
+
 /// The pointer pressed the tab at `tab`, to drag it, or its focused window
 /// `window`.
 fn press(app: AppCtx, e: Event<MouseData>, tab: usize, window: WindowId) {
@@ -268,6 +282,27 @@ fn hover(app: AppCtx, e: Event<MouseData>, at: usize, dragging: bool) {
 mod tests {
     use super::*;
     use tsumugi_model::EnvironmentId;
+
+    #[test]
+    fn a_tab_s_icon_takes_the_colour_of_the_kind_of_thing_it_shows() {
+        let here = EnvironmentId::default;
+        let bot = Tab::BotHome {
+            environment: here(),
+            project: "p".into(),
+            bot: "b".into(),
+        };
+        for (tab, hue) in [
+            (Tab::Session(here(), "s".into()), Some(Hue::Session)),
+            (Tab::draft(here(), "/r"), Some(Hue::Session)),
+            (bot, Some(Hue::Bot)),
+            (Tab::browser(here(), "/r"), Some(Hue::Port)),
+            (Tab::Board(here()), Some(Hue::Project)),
+            (Tab::Terminal(here(), 1), None),
+            (Tab::Viewer(here(), "/r/a.md".into()), None),
+        ] {
+            assert_eq!(kind_hue(&tab), hue, "{tab:?}");
+        }
+    }
 
     #[test]
     fn a_conversation_is_marked_by_a_message_and_every_tool_by_an_icon_of_its_own() {

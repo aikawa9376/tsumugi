@@ -14,7 +14,7 @@ use super::process::ProcessView;
 use super::subagent::SubagentView;
 use super::timeline::TaskView;
 use crate::bridge::AppCtx;
-use crate::components::{CopyValue, Fact, Facts, ListRow, Section};
+use crate::components::{CopyValue, Fact, Facts, Hue, ListRow, Section};
 use crate::details::{
     Component, Entry, Group, change_line, entry_listing, head_facts, link_sections, opened_agent,
     opened_note, opened_process, opened_prompt, opened_task, shown_place, shown_session, stats,
@@ -190,6 +190,20 @@ pub(super) fn OpenedRow(back_keys: String, on_kill: EventHandler<(Session, Proce
     }
 }
 
+/// The kind whose colour the icons of a section's rows are drawn in, where
+/// every row of the section is of one kind; a row whose icon says how it
+/// stands keeps its state's colour.
+fn group_hue(group: Group) -> Option<Hue> {
+    match group {
+        Group::ProjectSessions | Group::Sessions => Some(Hue::Session),
+        Group::ProjectTasks => Some(Hue::Issue),
+        Group::ProjectRepositories => Some(Hue::Repo),
+        Group::ProjectBots => Some(Hue::Bot),
+        Group::Ports => Some(Hue::Port),
+        _ => None,
+    }
+}
+
 /// `rows`, the first at `base` of the panel's list, grouped under their
 /// headings; paths are told from `paths_from`.
 #[component]
@@ -232,8 +246,12 @@ pub(super) fn GroupedRows(
             // A fact is a value to read and copy, drawn as the head's facts are.
             let facts = section.group == Group::About;
             let at = base + section.at;
+            let class = match group_hue(section.group) {
+                Some(hue) => format!("details-block details-links {}", hue.class()),
+                None => "details-block details-links".to_owned(),
+            };
             rsx! {
-            div { key: "{section.group.title()}", class: "details-block details-links",
+            div { key: "{section.group.title()}", class,
                 if !headless {
                     ListRow {
                         kind: "details-link-heading",
@@ -349,6 +367,28 @@ pub(super) fn GroupedRows(
             }
             }
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_section_of_one_kind_of_thing_draws_its_icons_in_that_kind_s_colour() {
+        for (group, hue) in [
+            (Group::ProjectSessions, Some(Hue::Session)),
+            (Group::Sessions, Some(Hue::Session)),
+            (Group::ProjectTasks, Some(Hue::Issue)),
+            (Group::ProjectRepositories, Some(Hue::Repo)),
+            (Group::ProjectBots, Some(Hue::Bot)),
+            (Group::Ports, Some(Hue::Port)),
+            (Group::Files, None),
+            (Group::Processes, None),
+            (Group::About, None),
+        ] {
+            assert_eq!(group_hue(group), hue, "{group:?}");
         }
     }
 }

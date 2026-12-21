@@ -1,3 +1,4 @@
+use super::facts::plural;
 use super::{Entry, Group};
 use crate::{content::Tab, icons::Icon};
 use tsumugi_model::{
@@ -193,8 +194,9 @@ pub(super) fn project_rows(
                     b.id.clone(),
                     b.name.clone(),
                     format!(
-                        "{} · {state} · {schedules} schedules",
-                        b.role.as_ref().unwrap_or(&b.description)
+                        "{} · {state} · {}",
+                        b.role.as_ref().unwrap_or(&b.description),
+                        plural(schedules as u64, "schedule", "schedules")
                     ),
                     Icon::UsersGroup,
                     Some(target),
@@ -210,7 +212,7 @@ pub(super) fn project_rows(
 
 pub(super) fn summary(group: Group, rows: &[Entry]) -> String {
     let mut counts = std::collections::BTreeMap::new();
-    let mut n = 0;
+    let mut n: u64 = 0;
     for row in rows {
         if let Entry::Overview(row) = row {
             n += 1;
@@ -219,12 +221,21 @@ pub(super) fn summary(group: Group, rows: &[Entry]) -> String {
             }
         }
     }
-    let mut parts = vec![format!("{n} {}", group.title().to_lowercase())];
+    let (one, many) = match group {
+        Group::ProjectSessions => ("session", "sessions"),
+        Group::ProjectTasks => ("task", "tasks"),
+        Group::ProjectRepositories => ("repository", "repositories"),
+        _ => ("bot", "bots"),
+    };
+    let mut parts = vec![plural(n, one, many)];
     parts.extend(
         counts
             .into_iter()
             .filter(|(_, n)| *n > 0)
-            .map(|(state, n)| format!("{n} {state}")),
+            .map(|(state, n)| match state {
+                "schedules" => plural(n as u64, "schedule", "schedules"),
+                state => format!("{n} {state}"),
+            }),
     );
     parts.join(" · ")
 }
@@ -348,16 +359,24 @@ pub(super) fn bot_summary(group: Group, rows: &[Entry]) -> String {
             .filter(|t| *t != "default")
             .collect::<Vec<_>>()
             .join(" · "),
-        Group::BotFiles => format!("SOUL.md, MEMORY.md · {} skills", n.saturating_sub(2)),
+        Group::BotFiles => format!(
+            "SOUL.md, MEMORY.md · {}",
+            plural(n.saturating_sub(2) as u64, "skill", "skills")
+        ),
         Group::BotConnectors => format!(
-            "{n} connectors · {}",
+            "{} · {}",
+            plural(n as u64, "connector", "connectors"),
             rows.iter()
                 .take(3)
                 .map(|r| r.label.as_str())
                 .collect::<Vec<_>>()
                 .join(", ")
         ),
-        Group::BotSchedules => format!("{n} schedules · {}", rows.first().map_or("", |r| &r.tag)),
+        Group::BotSchedules => format!(
+            "{} · {}",
+            plural(n as u64, "schedule", "schedules"),
+            rows.first().map_or("", |r| &r.tag)
+        ),
         _ => String::new(),
     }
 }
@@ -396,5 +415,85 @@ fn bot_files_include_only_skills_with_an_entry_point() {
     assert_eq!(rows.len(), 3);
     assert!(
         matches!(&rows[2],Entry::Overview(r) if r.target == Some(Tab::Viewer(crate::testing::here(),skill)))
+    );
+}
+
+#[test]
+fn a_summary_counts_one_of_a_kind_in_the_singular() {
+    let row = |group, counts| {
+        Entry::Overview(Box::new(OverviewRow {
+            key: "r".into(),
+            label: "r".into(),
+            tag: String::new(),
+            tone: "",
+            icon: Icon::Folder,
+            group,
+            target: None,
+            task: None,
+            counts,
+        }))
+    };
+    let repository = row(Group::ProjectRepositories, vec![("dirty", 1)]);
+    assert_eq!(
+        summary(
+            Group::ProjectRepositories,
+            std::slice::from_ref(&repository)
+        ),
+        "1 repository · 1 dirty"
+    );
+    assert_eq!(
+        summary(
+            Group::ProjectRepositories,
+            &[repository.clone(), repository]
+        ),
+        "2 repositories · 2 dirty"
+    );
+    let bot = row(Group::ProjectBots, vec![("chatting", 1), ("schedules", 1)]);
+    assert_eq!(
+        summary(Group::ProjectBots, &[bot]),
+        "1 bot · 1 chatting · 1 schedule"
+    );
+    let session = row(Group::ProjectSessions, vec![("done", 1)]);
+    assert_eq!(
+        summary(Group::ProjectSessions, &[session]),
+        "1 session · 1 done"
+    );
+    let task = row(Group::ProjectTasks, vec![]);
+    assert_eq!(summary(Group::ProjectTasks, &[task]), "1 task");
+}
+
+#[test]
+fn a_bot_summary_counts_one_of_a_kind_in_the_singular() {
+    let row = |group, label: &str, tag: &str| {
+        Entry::Overview(Box::new(OverviewRow {
+            key: label.into(),
+            label: label.into(),
+            tag: tag.into(),
+            tone: "",
+            icon: Icon::Folder,
+            group,
+            target: None,
+            task: None,
+            counts: vec![],
+        }))
+    };
+    let files = [
+        row(Group::BotFiles, "SOUL.md", ""),
+        row(Group::BotFiles, "MEMORY.md", ""),
+        row(Group::BotFiles, "review", "SKILL.md"),
+    ];
+    assert_eq!(
+        bot_summary(Group::BotFiles, &files),
+        "SOUL.md, MEMORY.md · 1 skill"
+    );
+    let connector = [row(Group::BotConnectors, "Slack", "enabled")];
+    assert_eq!(
+        bot_summary(Group::BotConnectors, &connector),
+        "1 connector · Slack"
+    );
+    let schedule = [row(Group::BotSchedules, "Review", "enabled")];
+    assert_eq!(
+        bot_summary(Group::BotSchedules, &schedule),
+        "1 schedule · enabled"
     );
 }

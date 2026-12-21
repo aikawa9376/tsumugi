@@ -468,7 +468,7 @@ pub(crate) fn EnvironmentAgents(environment: EnvironmentId) -> Element {
     };
     rsx! {
         if !rows.is_empty() {
-            div { class: "details-block",
+            div { class: "details-block environment-agents",
                 if let Some(error) = unread {
                     div { class: "environment-card-problem", role: "status",
                         "The settings cannot be read, so the profiles last read are listed: {error}"

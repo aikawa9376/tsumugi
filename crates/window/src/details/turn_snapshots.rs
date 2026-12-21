@@ -127,7 +127,7 @@ pub(super) fn SnapshotList(
                 }
                 if confirm() == Some(number) {
                     p { "Restore the files from {title(target)}? Your current files will be saved as a snapshot." }
-                    div { class: "turn-snapshot-actions",
+                    div { class: "details-actions",
                         button {
                             class: "button",
                             onmounted: |e| async move { let _ = e.data().set_focus(true).await; },
@@ -140,7 +140,7 @@ pub(super) fn SnapshotList(
                         button { class: "button danger", disabled, onclick: move |_| { request(number); }, "Confirm rewind" }
                     }
                 } else {
-                    div { class: "turn-snapshot-actions",
+                    div { class: "details-actions",
                         button { class: "button", disabled: source.number == number, onclick: open, "Compare" }
                         button {
                             class: "button",

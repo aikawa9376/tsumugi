@@ -16,7 +16,7 @@
 .local-issue-priority { flex: none; font-size: var(--ui-font-caption); color: var(--text-3); }
 .local-issue-priority-select { width: auto; min-width: 150px; margin-right: auto; }
 .local-issue-request { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
-.local-issue-reference { color: var(--run); text-decoration: underline; }
+.local-issue-reference { color: var(--accent); text-decoration: underline; }
 .local-issue-directory { color: var(--text-3); font: var(--ui-font-caption) var(--mono); margin: 6px 0; overflow-wrap: anywhere; }
 .local-issue-consumption { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 8px 0; font-size: var(--ui-font-small); }
 .local-issue-consumption dt { color: var(--text-2); }
@@ -55,7 +55,7 @@
 .form-attachments { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 4px 0 2px; }
 .form-attachments .prompt-attachment { flex: 0 0 76px; height: 60px; }
 .form-attachments .attach-button { width: 60px; height: 60px; border: 1px dashed var(--line-strong); border-radius: var(--radius-md); background: transparent; }
-.form-attachments .attach-button:hover, .form-attachments .attach-button:focus-visible { border-color: var(--run); }
+.form-attachments .attach-button:hover, .form-attachments .attach-button:focus-visible { border-color: var(--accent); }
 .form-attachments-hint { color: var(--text-3); font-size: var(--ui-font-small); }
 .dialog.attach-link-dialog { width: 480px; }
 .attach-link-field { margin: 0; border-color: var(--line-strong); }

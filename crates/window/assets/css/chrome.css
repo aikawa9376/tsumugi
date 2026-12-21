@@ -55,7 +55,7 @@ button.header-chip:hover { filter: brightness(1.08); }
 .tabs, .panel-tabs { position: relative; }
 .tabs::after, .panel-tabs::after {
   content: ""; position: absolute; bottom: 0; left: 0; width: 1px; height: 2px;
-  background: var(--run); pointer-events: none; transform-origin: left;
+  background: var(--accent); pointer-events: none; transform-origin: left;
   transform: translateX(var(--tab-x, 0px)) scaleX(var(--tab-width, 0));
   transition: transform var(--dur-base) var(--ease-out);
 }

@@ -4,6 +4,8 @@
 .dialog-title { color: var(--text); font-size: var(--ui-font-heading); font-weight: 500; display: flex; align-items: center; gap: 8px; }
 .dialog-title .icon { color: var(--text-2); }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+/* A dialog's one confirming button is the only one filled with the accent; elsewhere a primary button is tinted. */
+.dialog-actions .button.primary { background: var(--accent); color: var(--on-accent); }
 .sidebar-tool { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: var(--radius-sm);
   background: transparent; color: var(--text-2); font-size: var(--ui-font-heading); line-height: 1; cursor: default; }
 .sidebar-tool:hover { background: var(--select); color: var(--text); }
