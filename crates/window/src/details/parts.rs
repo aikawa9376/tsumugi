@@ -629,7 +629,9 @@ fn ProjectHead() -> Element {
     rsx! {
         Section { label: "{p.name}",
             Facts {
-                Fact { label: "Status", span { class: "state-badge {tone}", "{status}" } }
+                Fact { label: "Status",
+                    span { class: "details-facts-value", span { class: "state-badge {tone}", "{status}" } }
+                }
                 if !p.description.trim().is_empty() {
                     Fact { label: "Description", span { class: "details-facts-value", "{p.description}" } }
                 }
@@ -639,8 +641,10 @@ fn ProjectHead() -> Element {
                     }
                 }
             }
-            Button { onclick: move |_| app.dispatch(Msg::EditProject(environment.clone(), id.clone())),
-                IconView { icon: Icon::Settings, size: 13 } "Edit Project"
+            div { class: "details-actions",
+                Button { onclick: move |_| app.dispatch(Msg::EditProject(environment.clone(), id.clone())),
+                    IconView { icon: Icon::Settings, size: 13 } "Edit Project"
+                }
             }
         }
     }
@@ -662,7 +666,7 @@ pub(super) fn BotActions(
     let soul = bot.soul();
     let memory = bot.memory();
     rsx! {
-        div { class: "turn-snapshot-actions",
+        div { class: "details-actions",
             if !running {
                 Button { kind: "primary", onclick: move |_| app.dispatch(Msg::OpenRow {
                     item: item.clone(), how: None, take_keys: true,
@@ -705,7 +709,9 @@ fn BotHead() -> Element {
                 if let Some(role)=&bot.role { Fact { label: "Role", span { class: "details-facts-value", "{role}" } } }
                 if !bot.description.trim().is_empty() { Fact { label: "Description", span { class: "details-facts-value", "{bot.description}" } } }
                 Fact { label: "Project", span { class: "details-facts-value", "{project}" } }
-                Fact { label: "Home Chat", span { class: "state-badge idle", "Not started" } }
+                Fact { label: "Home Chat",
+                    span { class: "details-facts-value", span { class: "state-badge idle", "Not started" } }
+                }
             }
             BotActions { environment, bot: bot.clone(), running: false }
         }

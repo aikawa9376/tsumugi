@@ -63,6 +63,19 @@
   --kbd-text: #9b9ea2;
   --on-run: #fff;
   --shadow: rgba(0,0,0,0.45);
+  /* The one scale every gap, padding and margin of the panels is taken from. */
+  --space-1: 2px;
+  --space-2: 4px;
+  --space-3: 6px;
+  --space-4: 8px;
+  --space-5: 12px;
+  --space-6: 16px;
+  /* How far the details panel's content stands in from the panel's sides. */
+  --panel-inset: var(--space-6);
+  /* A list row's height, and that of the compact buttons standing among rows. */
+  --row-height: 28px;
+  /* The width of a fact's name, so the facts of a head and those listed as rows share their columns. */
+  --facts-key: 88px;
 }
 * { box-sizing: border-box; }
 .icon { display: inline-flex; flex: none; align-items: center; justify-content: center; }

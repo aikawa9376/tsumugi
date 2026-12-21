@@ -75,7 +75,7 @@ pub(super) fn Specimen(placed: Placed) -> Element {
                         option { "Before the first turn" }
                     }
                 }
-                div { class: "turn-snapshot-actions",
+                div { class: "details-actions",
                     button { class: "button", "Compare" }
                     button { class: "button", "Rewind" }
                 }
