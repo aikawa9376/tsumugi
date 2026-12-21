@@ -286,7 +286,6 @@ button.about-link:hover { background: var(--raised); border-color: var(--line-st
 .dl-tone { padding: 2px 8px; background: transparent; color: var(--text-2); font-size: var(--ui-font-small); border-radius: var(--radius-md); }
 .dl-tone.on { background: var(--select); color: var(--text); font-weight: 500; }
 .dl-option input[type=text] { width: 150px; font-family: var(--sans); }
-.details-button.icon-only .button { padding: 0 8px; }
 .dl-preview .details-line.beside > .dl-slot:has(> .details-button.icon-only) { flex: none; }
 
 /* Skills */
