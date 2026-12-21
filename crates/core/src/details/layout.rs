@@ -1029,7 +1029,7 @@ impl Surface {
             foot: vec![],
             tabs: vec![DetailsTab::new(
                 "Overview",
-                Icon::Folder,
+                Icon::MessagePlus,
                 &[
                     p(C::Bot),
                     p(C::BotSetup).folded(),

@@ -844,7 +844,9 @@ opened, `j`, `k`, `gg` and `G` scroll, and in every tab `Ctrl+d` and
 
 An idle bot without a Home Chat shows its setup, files, connectors, schedules
 and earlier conversations in Details. Start its chat or edit the bot there.
-A running Home Chat keeps its session details and access to the bot editor.
+A running Home Chat keeps its session details and offers direct access to the
+bot editor, SOUL.md and MEMORY.md. Editing a bot or project from Details
+opens the displayed item without moving focus to the sidebar.
 
 ## Project overview
 
