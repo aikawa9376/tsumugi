@@ -265,7 +265,7 @@ pub(super) fn PartView(
                 return rsx! {};
             };
             rsx! {
-                GroupedRows { rows, said: Some(format!("Profiles · {count} agents")), base, paths_from: PathBuf::new(), now_ms, on_kill, on_menu }
+                GroupedRows { rows, said: Some(format!("Profiles · {count} {}", if count == 1 { "agent" } else { "agents" })), base, paths_from: PathBuf::new(), now_ms, on_kill, on_menu }
                 if !folded {
                     EnvironmentAgents { environment }
                 }
