@@ -14,8 +14,9 @@ pub struct Window {
 
 /// The window's colours drawn from a palette: its background for the panels,
 /// raised parts and lines a little toward its foreground, the ground a little
-/// away from it, quieter text toward the background, and the states in its
-/// own yellow, blue, green, red and magenta.
+/// away from it, quieter text toward the background, the states in its own
+/// yellow, blue, green, red and magenta, the accent in its blue, and each kind
+/// of thing in one of its colours toned toward the quiet text.
 pub fn window(p: &Palette) -> Window {
     let (bg, fg) = (p.background, p.foreground);
     let toward = |amount: f64| mix(bg, fg, amount).hex();
@@ -28,6 +29,30 @@ pub fn window(p: &Palette) -> Window {
     let line = |amount: f64| toward(if dark { amount } else { amount * 0.65 });
     let (wait, run, done, fail, coord) = (p.ansi[3], p.ansi[4], p.ansi[2], p.ansi[1], p.ansi[5]);
     let shell = mix(p.ansi[5], p.ansi[1], 0.5);
+    let quiet = mix(bg, fg, 0.72);
+    // The accent is the theme's own blue: the one colour that marks
+    // where you are. The kinds are many and side by side, so each is drawn a
+    // little toward the quiet text to stay among the theme's tones.
+    let accent = legible(p.ansi[4], bg, fg);
+    let kind = |colour: Rgb| legible(mix(colour, quiet, 0.15), bg, fg);
+    let kinds = [
+        (
+            "--hue-project",
+            "--hue-project-tint",
+            kind(mix(p.ansi[3], p.ansi[1], 0.25)),
+        ),
+        ("--hue-repo", "--hue-repo-tint", kind(p.ansi[2])),
+        ("--hue-session", "--hue-session-tint", kind(p.ansi[4])),
+        ("--hue-bot", "--hue-bot-tint", kind(p.ansi[5])),
+        ("--hue-issue", "--hue-issue-tint", kind(p.ansi[3])),
+        ("--hue-port", "--hue-port-tint", kind(p.ansi[6])),
+    ];
+    let white = Rgb::new(255, 255, 255);
+    let on_accent = if contrast(white, accent) >= contrast(bg, accent) {
+        white
+    } else {
+        bg
+    };
     let mut vars = vec![
         ("--ground", ground.hex()),
         ("--panel", bg.hex()),
@@ -44,7 +69,7 @@ pub fn window(p: &Palette) -> Window {
         ("--focus-border", line(0.34)),
         ("--focus-frame", mix(bg, p.ansi[5], 0.38).hex()),
         ("--text", fg.hex()),
-        ("--text-2", toward(0.72)),
+        ("--text-2", quiet.hex()),
         ("--text-3", toward(0.55)),
         ("--text-4", toward(0.375)),
         ("--wait", wait.hex()),
@@ -85,6 +110,16 @@ pub fn window(p: &Palette) -> Window {
             format!("rgba(0,0,0,{})", if dark { 0.45 } else { 0.06 }),
         ),
     ];
+    vars.extend([
+        ("--accent", accent.hex()),
+        ("--on-accent", on_accent.hex()),
+        ("--accent-tint", faint(accent, 0.16)),
+        ("--accent-tint-soft", faint(accent, 0.08)),
+        // An opaque surface, as a header that stays over what scrolls under it.
+        ("--accent-surface", mix(bg, accent, 0.07).hex()),
+    ]);
+    vars.extend(kinds.map(|(name, _, colour)| (name, colour.hex())));
+    vars.extend(kinds.map(|(_, tint, colour)| (tint, faint(colour, 0.14))));
     vars.extend(
         ANSI.iter()
             .zip(p.ansi)
@@ -184,6 +219,34 @@ fn mix(from: Rgb, to: Rgb, amount: f64) -> Rgb {
             .clamp(0.0, 255.0) as u8
     };
     Rgb::new(at(from.r, to.r), at(from.g, to.g), at(from.b, to.b))
+}
+
+/// The contrast between two colours, as WCAG measures it: from 1 for the
+/// same luminance to 21 for black on white.
+fn contrast(a: Rgb, b: Rgb) -> f64 {
+    let luminance = |c: Rgb| {
+        let channel = |v: u8| {
+            let v = v as f64 / 255.0;
+            if v <= 0.04045 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * channel(c.r) + 0.7152 * channel(c.g) + 0.0722 * channel(c.b)
+    };
+    let (la, lb) = (luminance(a), luminance(b));
+    (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
+}
+
+/// `colour`, drawn toward `text` by as few steps as make it stand out from
+/// `panel` as WCAG asks of an icon, 3:1. A light theme's yellow, made for
+/// text on its own background in a terminal, is often fainter than that.
+fn legible(colour: Rgb, panel: Rgb, text: Rgb) -> Rgb {
+    (0..=20)
+        .map(|step| mix(colour, text, step as f64 / 20.0))
+        .find(|c| contrast(*c, panel) >= 3.0)
+        .unwrap_or(text)
 }
 
 /// `colour` seen through at `alpha`, over whatever lies behind it.
@@ -390,7 +453,7 @@ mod tests {
     }
 
     #[test]
-    fn each_tint_is_its_state_s_colour_of_the_theme_seen_faintly() {
+    fn each_tint_is_its_colour_of_the_theme_seen_faintly() {
         let tints = [
             ("--wait-tint", "--wait"),
             ("--wait-tint-soft", "--wait"),
@@ -400,6 +463,14 @@ mod tests {
             ("--fail-tint", "--fail"),
             ("--coord-tint", "--coord"),
             ("--shell-tint", "--shell"),
+            ("--accent-tint", "--accent"),
+            ("--accent-tint-soft", "--accent"),
+            ("--hue-project-tint", "--hue-project"),
+            ("--hue-repo-tint", "--hue-repo"),
+            ("--hue-session-tint", "--hue-session"),
+            ("--hue-bot-tint", "--hue-bot"),
+            ("--hue-issue-tint", "--hue-issue"),
+            ("--hue-port-tint", "--hue-port"),
         ];
         for name in ["Nightfox", "Catppuccin Latte"] {
             let w = window(&preset(name));
@@ -417,6 +488,7 @@ mod tests {
         for (soft, tint) in [
             ("--wait-tint-soft", "--wait-tint"),
             ("--run-tint-soft", "--run-tint"),
+            ("--accent-tint-soft", "--accent-tint"),
         ] {
             assert!(rgba(var(&w, soft)).1 < rgba(var(&w, tint)).1, "{soft}");
         }
@@ -538,6 +610,127 @@ mod tests {
             assert_eq!(token(&d, "--pele-border"), var(&w, "--text-3"), "{name}");
             assert_eq!(token(&d, "--pele-surface"), var(&w, "--panel"), "{name}");
             assert_eq!(token(&d, "--pele-accent"), p.ansi[4].hex(), "{name}");
+        }
+    }
+
+    /// Every theme tsumugi comes with, by name, as the work host reads it.
+    fn presets() -> Vec<(String, Palette)> {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../host/themes");
+        let mut all: Vec<(String, Palette)> = std::fs::read_dir(dir)
+            .unwrap()
+            .filter_map(|entry| {
+                let path = entry.unwrap().path();
+                let name = path.file_name()?.to_str()?.to_string();
+                let text = std::fs::read_to_string(&path).ok()?;
+                Some((name, Palette::from_ghostty(&text).ok()?))
+            })
+            .collect();
+        all.sort_by(|a, b| a.0.cmp(&b.0));
+        assert!(all.len() > 20, "{} themes", all.len());
+        all
+    }
+
+    const KINDS: [&str; 6] = [
+        "--hue-project",
+        "--hue-repo",
+        "--hue-session",
+        "--hue-bot",
+        "--hue-issue",
+        "--hue-port",
+    ];
+
+    fn colour(w: &Window, name: &str) -> Rgb {
+        Rgb::parse(var(w, name)).unwrap()
+    }
+
+    #[test]
+    fn the_accent_and_each_kind_take_a_colour_of_the_theme_s_own() {
+        let p = preset("Nightfox");
+        let w = window(&p);
+        assert_eq!(colour(&w, "--accent"), p.ansi[4]);
+        // The kinds are drawn a little toward the quiet text, so many of them
+        // side by side read as the theme's tones rather than as signs.
+        let quiet = colour(&w, "--text-2");
+        let amber = mix(p.ansi[3], p.ansi[1], 0.25);
+        for (name, own) in [
+            ("--hue-project", amber),
+            ("--hue-repo", p.ansi[2]),
+            ("--hue-session", p.ansi[4]),
+            ("--hue-bot", p.ansi[5]),
+            ("--hue-issue", p.ansi[3]),
+            ("--hue-port", p.ansi[6]),
+        ] {
+            assert_eq!(colour(&w, name), mix(own, quiet, 0.15), "{name}");
+        }
+    }
+
+    #[test]
+    fn the_accent_and_each_kind_stand_out_from_the_panels_as_an_icon_must_in_every_theme() {
+        for (name, p) in presets() {
+            let w = window(&p);
+            for v in std::iter::once("--accent").chain(KINDS) {
+                let c = contrast(colour(&w, v), p.background);
+                assert!(c >= 3.0, "{name}: {v} {c:.2}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_colour_too_faint_on_its_panels_is_drawn_toward_the_text_just_enough() {
+        let p = preset("Catppuccin Latte");
+        let w = window(&p);
+        let own = mix(p.ansi[5], colour(&w, "--text-2"), 0.15);
+        let drawn = colour(&w, "--hue-bot");
+        assert!(contrast(own, p.background) < 3.0);
+        assert_ne!(drawn, own);
+        let between = |a: u8, c: u8, b: u8| a.min(b) <= c && c <= a.max(b);
+        let fg = p.foreground;
+        assert!(
+            between(own.r, drawn.r, fg.r)
+                && between(own.g, drawn.g, fg.g)
+                && between(own.b, drawn.b, fg.b)
+        );
+        assert!(contrast(drawn, p.background) < 3.3, "{drawn:?}");
+    }
+
+    #[test]
+    fn the_kinds_have_hues_apart_from_one_another_in_every_theme() {
+        for (name, p) in presets() {
+            let w = window(&p);
+            for (i, a) in KINDS.iter().enumerate() {
+                for b in &KINDS[i + 1..] {
+                    assert_ne!(colour(&w, a), colour(&w, b), "{name}: {a} {b}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn what_is_drawn_on_the_accent_is_white_or_the_panel_whichever_stands_out_more() {
+        for (name, p) in presets() {
+            let w = window(&p);
+            let (accent, on) = (colour(&w, "--accent"), colour(&w, "--on-accent"));
+            let white = Rgb::new(255, 255, 255);
+            assert!(on == white || on == p.background, "{name}");
+            let other = if on == white { p.background } else { white };
+            assert!(contrast(on, accent) >= contrast(other, accent), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_surface_in_the_accent_s_tint_stays_close_to_the_panel() {
+        for name in ["Nightfox", "Catppuccin Latte"] {
+            let p = preset(name);
+            let w = window(&p);
+            let (panel, accent) = (p.background, colour(&w, "--accent"));
+            let surface = colour(&w, "--accent-surface");
+            let far = |a: Rgb, b: Rgb| {
+                (a.r as i32 - b.r as i32).abs()
+                    + (a.g as i32 - b.g as i32).abs()
+                    + (a.b as i32 - b.b as i32).abs()
+            };
+            assert_ne!(surface, panel, "{name}");
+            assert!(far(surface, panel) * 8 < far(surface, accent), "{name}");
         }
     }
 }

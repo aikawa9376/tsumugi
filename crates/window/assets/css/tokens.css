@@ -63,6 +63,25 @@
   --kbd-text: #9b9ea2;
   --on-run: #fff;
   --shadow: rgba(0,0,0,0.45);
+  /* The accent marks where you are: the active tab, the primary button, the
+     selected row. The hues tell kinds of things apart, on icons and marks. */
+  --accent: #719cd6;
+  --on-accent: #192330;
+  --accent-tint: rgba(113,156,214,0.16);
+  --accent-tint-soft: rgba(113,156,214,0.08);
+  --accent-surface: #1f2b3c;
+  --hue-project: #cea379;
+  --hue-repo: #85af9b;
+  --hue-session: #779cce;
+  --hue-bot: #9d7fce;
+  --hue-issue: #d1bb7b;
+  --hue-port: #6bc6c8;
+  --hue-project-tint: rgba(206,163,121,0.14);
+  --hue-repo-tint: rgba(133,175,155,0.14);
+  --hue-session-tint: rgba(119,156,206,0.14);
+  --hue-bot-tint: rgba(157,127,206,0.14);
+  --hue-issue-tint: rgba(209,187,123,0.14);
+  --hue-port-tint: rgba(107,198,200,0.14);
 }
 * { box-sizing: border-box; }
 .icon { display: inline-flex; flex: none; align-items: center; justify-content: center; }
