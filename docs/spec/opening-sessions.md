@@ -533,11 +533,10 @@ Tsumugi cannot name — the session shows it as waiting on you; so it does when
 it neither becomes ready nor shows a dialog for long enough to count as
 stalled. Tsumugi never answers trust or permission questions for the user.
 
-It does not leave them to be asked in the folders it keeps itself: a session
-it starts in a [project](projects.md)'s task folder or one of the worktrees
-there, or in a [bot](bots.md)'s home, however it was asked for (a task's
-queue, `start_session`, a session brought back), starts with that folder
-already trusted by the agent. Claude Code, Codex, Antigravity and Pi each
+Before launching a session, Tsumugi marks its folder as trusted if it is a
+[project](projects.md) task folder, a worktree in one, a [bot](bots.md) home,
+or a worktree Tsumugi just created for that session.
+Claude Code, Codex, Antigravity and Pi each
 keep a record of trusted folders, and Tsumugi adds the folder to it before
 the agent starts, keeping everything else the record holds and a decision
 already made there, trusted or not. Cursor and OpenCode keep none Tsumugi can

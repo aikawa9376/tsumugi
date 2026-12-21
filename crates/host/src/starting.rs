@@ -140,7 +140,7 @@ pub(crate) async fn start(
     request.cwd = worktree
         .as_ref()
         .map_or(place.dir, |made| made.path.clone());
-    let launched = launch(host, settings, opener, request).await;
+    let launched = launch(host, settings, opener, request, worktree.as_ref()).await;
     settled(worktree, launched).await
 }
 
@@ -240,12 +240,13 @@ async fn launch(
     settings: &Settings,
     opener: Option<SessionId>,
     request: StartRequest,
+    made: Option<&Worktree>,
 ) -> Result<Started, Failure> {
     let refused = |error| Failure::new(Stage::Refused, error);
     let (name, dir) = (request.name.clone(), request.cwd.clone());
     let palette = crate::themes::palette_in_force(settings).map_err(refused)?;
     let (resolved, recorded) =
-        crate::delegation::app::prepare(host.root, settings, request, opener, host.program)
+        crate::delegation::app::prepare(host.root, settings, request, opener, host.program, made)
             .await
             .map_err(refused)?;
     let mut spawn = resolved.spawn;

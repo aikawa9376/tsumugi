@@ -1185,6 +1185,7 @@ async fn start_session_inner(
         request,
         None,
         &tsumugi_program(),
+        None,
     )
     .await
     .map_err(|e| {
