@@ -295,6 +295,7 @@ pub async fn prepare(
     mut request: StartRequest,
     parent: Option<SessionId>,
     program: &Path,
+    made: Option<&tsumugi_vcs::worktree::Worktree>,
 ) -> std::result::Result<(crate::execution::ResolvedLaunch, Recorded), String> {
     // Refused before anything is recorded or asked of the agent, so a start
     // that cannot run leaves nothing behind.
@@ -302,14 +303,7 @@ pub async fn prepare(
     let context =
         crate::programs::starting(settings, Some(request.agent), request.profile.as_ref())?;
     crate::programs::ready(&context, &request.cwd, &request.env)?;
-    // A folder the host keeps is new to the agent, which would ask whether to
-    // trust it before it reads the request, whoever asked for the session.
-    if crate::projects::keeps(&request.cwd)
-        && let Err(error) =
-            tsumugi_agents::trust_folder(&context, &tsumugi_model::paths::home(), &request.cwd)
-    {
-        tracing::warn!(%error, dir = %request.cwd.display(), "could not mark the folder trusted");
-    }
+    trust_start_folder(&context, &tsumugi_model::paths::home(), &request.cwd, made);
     // Only once Cursor is found, so a missing one writes nothing of Tsumugi's
     // into the user's files. A session it cannot be written for still starts,
     // without Tsumugi's tools.
@@ -517,10 +511,46 @@ pub async fn rollups_at(
     .await
 }
 
+fn trust_start_folder(
+    context: &tsumugi_agents::AgentContext,
+    home: &Path,
+    cwd: &Path,
+    made: Option<&tsumugi_vcs::worktree::Worktree>,
+) {
+    // A folder the host keeps is new to the agent, which would ask whether to
+    // trust it before it reads the request, whoever asked for the session.
+    if (crate::projects::keeps(cwd) || made.is_some_and(|tree| tree.path == cwd))
+        && let Err(error) = tsumugi_agents::trust_folder(context, home, cwd)
+    {
+        tracing::warn!(%error, dir = %cwd.display(), "could not mark the folder trusted");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::testing::record as recorded;
+
+    #[tokio::test]
+    async fn antigravity_trusts_only_the_worktree_made_for_the_start() {
+        let home = tempfile::tempdir().unwrap();
+        let repo = crate::testing::repository(home.path());
+        let made = tsumugi_vcs::worktree::create(&repo, "review", None)
+            .await
+            .unwrap();
+        let context = tsumugi_agents::AgentContext::builtin(Agent::Antigravity);
+        let settings = home.path().join(".gemini/antigravity-cli/settings.json");
+        trust_start_folder(&context, home.path(), &repo, None);
+        trust_start_folder(&context, home.path(), &made.path, None);
+        assert!(!settings.exists());
+        trust_start_folder(&context, home.path(), &made.path, Some(&made));
+        let value: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(settings).unwrap()).unwrap();
+        assert_eq!(
+            value["trustedWorkspaces"],
+            serde_json::json!([tsumugi_sys::fs::canonicalize(&made.path).unwrap()])
+        );
+    }
 
     /// Tsumugi's record of a session called `name` that has ended.
     fn session(name: &str) -> super::super::Session {
@@ -797,9 +827,16 @@ mod tests {
                 cwd: root.path().into(),
                 ..Default::default()
             };
-            let error = prepare(root.path(), &settings, request, None, Path::new("/tsumugi"))
-                .await
-                .unwrap_err();
+            let error = prepare(
+                root.path(),
+                &settings,
+                request,
+                None,
+                Path::new("/tsumugi"),
+                None,
+            )
+            .await
+            .unwrap_err();
             assert!(error.contains(why), "{error}");
         }
         assert!(sessions(root.path()).await.unwrap().is_empty());

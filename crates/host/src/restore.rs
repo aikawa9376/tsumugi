@@ -466,11 +466,14 @@ async fn resume(
         Err(e) => return failed(e),
     };
     let program = crate::work_host::tsumugi_program();
-    let (resolved, recorded) =
-        match crate::delegation::app::prepare(root, settings, request, opener, &program).await {
-            Ok(prepared) => prepared,
-            Err(e) => return failed(e),
-        };
+    let (resolved, recorded) = match crate::delegation::app::prepare(
+        root, settings, request, opener, &program, None,
+    )
+    .await
+    {
+        Ok(prepared) => prepared,
+        Err(e) => return failed(e),
+    };
     let mut spawn = resolved.spawn;
     spawn.tags.extend(crate::sessions::restored_tags(&old));
     let attach = recorded.clone();
