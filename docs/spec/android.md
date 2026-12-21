@@ -650,6 +650,11 @@ app already holds, so it changes as that does and shows the last work received
 while disconnected.
 
 A row of actions under the heading opens **Catch Up** and **Bots**. The
+Open a project heading to see its description and status, live sessions,
+unfinished tasks, repositories, bots and pinned resources. Fold a section
+to keep its summary in view. A session, task or bot opens its conversation,
+task details or Home Chat. Task counts still lead to Issues.
+
 Overview also leads on to the screens behind what it shows: a task running or
 waiting opens its issue; a project's heading or count chips open Issues on
 **Tasks**, and those of **Repository issues** on **Issues**; the heading or chips
@@ -1508,6 +1513,10 @@ Tests
 - oauth_reports_reauthentication
 
 ### Preview a development server
+
+Open **Ports** from Overview to see listening processes across live sessions.
+Copy a machine address or open a loopback server in the phone browser.
+The phone requests this list only while it is visible.
 
 Tap a listening port in session details to open it in the phone browser.
 One preview at a time uses the paired route and a phone loopback address.

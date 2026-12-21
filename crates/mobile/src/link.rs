@@ -375,6 +375,7 @@ pub struct Shown {
     issue_pulls: BTreeSet<String>,
     /// Whether the open session's details sheet shows its account's usage.
     session_usage: bool,
+    pub(crate) machine_ports: bool,
     task_usage: Option<String>,
     reads_task_usage: bool,
     notifications_only: bool,
@@ -549,6 +550,11 @@ impl Shown {
             sessions::conversations(&self.work),
             self.usage,
         );
+        if self.machine_ports {
+            wanted.all_ports = true;
+            wanted.details = true;
+            wanted.system.get_or_insert(UsageSettings::NONE);
+        }
         wanted.commands = self.selected_session().map(sessions::command_sight);
         if self.reads_task_usage {
             wanted.task_usage.clone_from(&self.task_usage);
@@ -712,6 +718,7 @@ pub async fn watch(
             selection,
             usage,
             session_usage,
+            machine_ports: None,
             task_usage: None,
             issue_pulls: None,
             display: None,
@@ -726,6 +733,7 @@ pub(crate) struct Views {
     pub selection: Receiver<Option<String>>,
     pub usage: Receiver<bool>,
     pub session_usage: Receiver<bool>,
+    pub machine_ports: Option<Receiver<bool>>,
     pub task_usage: Option<Receiver<Option<String>>>,
     pub issue_pulls: Option<Receiver<BTreeSet<String>>>,
     pub display: Option<Receiver<DisplayPhase>>,
@@ -778,6 +786,7 @@ async fn watch_patches(
         mut selection,
         mut usage,
         mut session_usage,
+        mut machine_ports,
         mut task_usage,
         mut issue_pulls,
         mut display,
@@ -804,6 +813,9 @@ async fn watch_patches(
             && speaks.contains(&tsumugi_protocol::SESSION_CONSOLE),
         session: selection.borrow_and_update().clone(),
         usage: *usage.borrow_and_update(),
+        machine_ports: machine_ports
+            .as_mut()
+            .is_some_and(|v| *v.borrow_and_update()),
         session_usage: *session_usage.borrow_and_update(),
         task_usage: task_usage
             .as_mut()
@@ -846,6 +858,7 @@ async fn watch_patches(
                     }
                     shown.session = selection.borrow_and_update().clone();
                     shown.usage = *usage.borrow_and_update();
+                    shown.machine_ports = machine_ports.as_mut().is_some_and(|v| *v.borrow_and_update());
                     shown.session_usage = *session_usage.borrow_and_update();
                     shown.task_usage = task_usage.as_mut().and_then(|wanted| wanted.borrow_and_update().clone());
                     shown.issue_pulls = issue_pulls.as_mut().map(|wanted| wanted.borrow_and_update().clone()).unwrap_or_default();
@@ -872,6 +885,18 @@ async fn watch_patches(
                     return LinkError::Lost("the phone stopped watching".into());
                 }
                 shown.show_session_usage(*session_usage.borrow_and_update())
+            }
+            ports_changed = async {
+                match machine_ports.as_mut() {
+                    Some(wanted) => wanted.changed().await,
+                    None => std::future::pending().await,
+                }
+            } => {
+                if ports_changed.is_err() {
+                    return LinkError::Lost("the phone stopped watching".into());
+                }
+                shown.machine_ports = machine_ports.as_mut().is_some_and(|v| *v.borrow_and_update());
+                shown.update_sight()
             }
             shown_task = async {
                 match task_usage.as_mut() {
@@ -1644,6 +1669,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn machine_ports_only_while_visible() {
+        let mut shown = Shown::default();
+        for open in [false, true, false] {
+            shown.machine_ports = open;
+            let Next::Ask(request) = shown.update_sight() else {
+                panic!()
+            };
+            assert!(matches!(*request,Request::Watch(s) if s.all_ports==open));
+            if open {
+                assert_eq!(
+                    shown.set_paused(true),
+                    Next::Ask(Box::new(Request::Watch(Box::default())))
+                );
+                shown.set_paused(false);
+            }
+        }
+    }
+    #[test]
     fn a_paused_display_has_empty_sight_and_restores_its_interests() {
         let mut shown = Shown {
             session: Some("a".into()),
@@ -1704,6 +1747,7 @@ mod tests {
                         selection,
                         usage,
                         session_usage,
+                        machine_ports: None,
                         task_usage: None,
                         issue_pulls: None,
                         display: Some(phase),

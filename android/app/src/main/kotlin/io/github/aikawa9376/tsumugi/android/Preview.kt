@@ -41,3 +41,56 @@ internal fun PreviewButtons(detail: SessionDetail, generation: String?) {
     }
     failure?.let { Text(it) }
 }
+
+@Composable
+internal fun MachinePortsButton(screen: Screen) {
+    val model = LocalPreviewModel.current ?: return
+    var open by remember(screen.machine) { mutableStateOf(false) }
+    TextButton(onClick = { open = true }) { Text("Ports") }
+    if (!open) return
+    DisposableEffect(model) {
+        model.showMachinePorts(true)
+        onDispose { model.showMachinePorts(false) }
+    }
+    val browser = LocalUriHandler.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var active by remember(screen.generation, screen.machinePorts) { mutableStateOf(model.previewing()) }
+    var failure by remember { mutableStateOf<String?>(null) }
+    val generation = screen.generation
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = { open = false },
+        title = { Text("Listening ports") },
+        confirmButton = { TextButton(onClick = { open = false }) { Text("Close") } },
+        text = {
+            androidx.compose.foundation.lazy.LazyColumn {
+                failure?.let { item { Text(it) } }
+                if (screen.machinePorts.isEmpty()) item { Text("No ports reported") }
+                items(screen.machinePorts.size) { index ->
+                    val port = screen.machinePorts[index]
+                    Text("${port.sessionName} · ${port.process} · ${port.address}")
+                    Row {
+                        TextButton(onClick = { copyToClipboard(context, port.address, "Server address") }) {
+                            Text("Copy")
+                        }
+                        if (port.previewable && generation != null) {
+                            TextButton(onClick = {
+                                failure = null
+                                if (active == port.number) {
+                                    model.stopPreview()
+                                } else {
+                                    runCatching {
+                                        browser.openUri(model.preview(generation, port.sessionId, port.number))
+                                    }.onFailure {
+                                        model.stopPreview()
+                                        failure = it.message ?: "Could not open preview."
+                                    }
+                                }
+                                active = model.previewing()
+                            }) { Text(previewLabel(port.number, active)) }
+                        }
+                    }
+                }
+            }
+        },
+    )
+}

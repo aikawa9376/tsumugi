@@ -335,6 +335,10 @@ internal fun WorkScreen(
                             leaveOverviewFor(WorkView.Sessions)
                             open(SessionKey(machine.key, session))
                         },
+                        onProjectBot = { project, bot ->
+                            leaveOverviewFor(WorkView.Sessions)
+                            onOpenBot(project, bot, null)
+                        },
                         onOpenSessions = { leaveOverviewFor(WorkView.Sessions) },
                         onOpenIssues = { filter ->
                             issueFilter = filter
@@ -435,6 +439,7 @@ private fun WorkContent(
     paneState: androidx.compose.runtime.saveable.SaveableStateHolder,
     open: (SessionKey?) -> Unit,
     onOpenSessionFromOverview: (String) -> Unit,
+    onProjectBot: (String, String) -> Unit,
     onOpenSessions: () -> Unit,
     onOpenIssues: (IssueFilter) -> Unit,
     issueFilter: IssueFilter,
@@ -561,7 +566,7 @@ private fun WorkContent(
                     WorkView.Overview -> Box(Modifier.weight(1f).fillMaxWidth()) {
                         paneState.SaveableStateProvider("overview/${machine.key}") {
                             OverviewScreen(
-                                screen, usageActions, onOpenSessionFromOverview, onCatchUp, onBots, onOpenSessions,
+                                screen, usageActions, onOpenSessionFromOverview, onProjectBot, onCatchUp, onBots, onOpenSessions,
                                 onOpenIssues, onOpenIssue = issueNavigation.show, onAgentLogin, Modifier.fillMaxSize(),
                             )
                         }
