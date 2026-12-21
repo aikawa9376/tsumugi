@@ -55,11 +55,57 @@ pub(crate) fn DraftMark() -> Element {
     }
 }
 
-/// The mark of a place: a workspace, a folder, a session not started yet.
+/// A kind of thing the window tells apart by its colour, on the icon or the
+/// small mark of what is of that kind; its text stays in the text's colours.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Hue {
+    Project,
+    Repo,
+    Session,
+    Bot,
+    Issue,
+    Port,
+}
+
+impl Hue {
+    #[cfg(test)]
+    pub(crate) const ALL: [Hue; 6] = [
+        Hue::Project,
+        Hue::Repo,
+        Hue::Session,
+        Hue::Bot,
+        Hue::Issue,
+        Hue::Port,
+    ];
+
+    /// The classes of what is drawn in the kind's colour: `hued`, which the
+    /// rules that colour it select, and the kind's own, which sets `--hue`.
+    pub(crate) fn class(self) -> &'static str {
+        match self {
+            Hue::Project => "hued hue-project",
+            Hue::Repo => "hued hue-repo",
+            Hue::Session => "hued hue-session",
+            Hue::Bot => "hued hue-bot",
+            Hue::Issue => "hued hue-issue",
+            Hue::Port => "hued hue-port",
+        }
+    }
+}
+
+/// The mark of a place: a workspace, a folder, a session not started yet,
+/// in the colour of its kind when it has one.
 #[component]
-pub(crate) fn PlaceMark(icon: Icon, #[props(default = 14)] size: u32) -> Element {
+pub(crate) fn PlaceMark(
+    icon: Icon,
+    #[props(default = 14)] size: u32,
+    #[props(default)] hue: Option<Hue>,
+) -> Element {
+    let class = match hue {
+        Some(hue) => format!("place-mark {}", hue.class()),
+        None => "place-mark".to_owned(),
+    };
     rsx! {
-        span { class: "place-mark", IconView { icon, size } }
+        span { class, IconView { icon, size } }
     }
 }
 
@@ -99,6 +145,24 @@ pub(crate) fn TerminalMark(runs: TerminalProgram) -> Element {
 mod tests {
     use super::*;
     use tsumugi_model::Rest;
+
+    #[test]
+    fn each_kind_is_drawn_in_a_colour_the_theme_gives_it() {
+        let tokens = include_str!("../../assets/css/tokens.css");
+        let theme = crate::themes::window(&tsumugi_term::Palette::default());
+        for hue in Hue::ALL {
+            let class = hue.class();
+            assert!(class.starts_with("hued "), "{class}");
+            let own = class.trim_start_matches("hued ");
+            let colour = format!("--{own}");
+            assert!(
+                theme.vars.iter().any(|(name, _)| *name == colour),
+                "{colour}"
+            );
+            let rule = format!(".{own} {{ --hue: var({colour}); }}");
+            assert!(tokens.contains(&rule), "{rule}");
+        }
+    }
 
     fn of(state: State, rest: Option<Rest>, replies: &[&str]) -> Option<Mark> {
         let mut session = tsumugi_model::testing::session("s").cwd("/r").state(state);

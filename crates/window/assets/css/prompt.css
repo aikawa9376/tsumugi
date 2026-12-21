@@ -9,16 +9,16 @@
 .prompt-attachments { display: flex; gap: 10px; overflow-x: auto; padding: 8px 14px 12px; }
 .prompt-attachment { position: relative; flex: 0 0 96px; height: 80px; border: 1px solid var(--line-strong); border-radius: var(--radius-md); background: var(--ground); cursor: pointer; }
 .prompt-attachment img { width: 100%; height: 100%; object-fit: contain; border-radius: var(--radius-md); }
-.prompt-attachment.selected { outline: 2px solid var(--run); outline-offset: 2px; }
+.prompt-attachment.selected { outline: 2px solid var(--accent); outline-offset: 2px; }
 .attachment-remove { position: absolute; top: -6px; right: -6px; width: 22px; height: 22px; display: grid; place-items: center; padding: 0; border: 1px solid var(--line-strong); border-radius: 50%; background: var(--raised); color: var(--text); cursor: pointer; }
-.attachment-remove:hover, .attachment-remove:focus-visible { background: var(--select); outline: 2px solid var(--run); }
+.attachment-remove:hover, .attachment-remove:focus-visible { background: var(--select); outline: 2px solid var(--accent); }
 /* A file or a link attached: a tile beside the images, its icon over its name. */
 .attachment-chip { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 8px 6px; color: var(--text-2); }
-.attachment-chip .icon { color: var(--run); }
+.attachment-chip .icon { color: var(--accent); }
 .attachment-chip-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--ui-font-caption); color: var(--text); }
 /* The `+` that attaches: quiet in the prompt's foot, lit when hovered or open. */
 .attach-button { border-radius: 50%; color: var(--text-2); }
-.attach-button:hover, .attach-button:focus-visible { background: var(--select); color: var(--run); outline: none; }
+.attach-button:hover, .attach-button:focus-visible { background: var(--select); color: var(--accent); outline: none; }
 .attachment-missing { display: grid; place-items: center; height: 100%; padding: 6px; color: var(--text-2); font-size: var(--ui-font-caption); text-align: center; }
 .prompt-foot-target .icon { vertical-align: -2px; margin-right: 4px; }
 .prompt-foot-message { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
@@ -39,7 +39,7 @@
 .vim-menu { position: absolute; z-index: 10; background: var(--raised); border: 1px solid var(--line-strong);
   border-radius: var(--radius-lg); box-shadow: 0 10px 30px var(--shadow); overflow: hidden; }
 .vim-menu-item { display: flex; gap: 10px; padding: 7px 12px; align-items: baseline; }
-.vim-menu-item.selected { background: var(--select); box-shadow: inset 2px 0 0 var(--run); }
+.vim-menu-item.selected { background: var(--select); box-shadow: inset 2px 0 0 var(--accent); }
 .vim-menu-word { font-family: var(--mono); font-size: var(--ui-font-size); color: var(--text); }
 .vim-menu-detail { color: var(--text-3); font-size: var(--ui-font-small); margin-left: auto; }
 .vim-menu-info { color: var(--text-2); font-size: var(--ui-font-small); padding: 0 12px 8px; white-space: pre-wrap;

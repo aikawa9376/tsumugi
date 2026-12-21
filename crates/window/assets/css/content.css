@@ -8,15 +8,16 @@
 .conversation-heading button { padding: 3px 10px; background: var(--raised); border: 0; border-radius: var(--radius-md); color: var(--text-2); cursor: pointer; font: inherit; }
 .tabs > * { flex: none; }
 /* The tab shown is filled and bold; the others are quiet text, with no box. Conversations come first,
-   their icons in the accent, and the tools stand a little apart after them in grey. */
+   their icons in a session's colour, and the tools stand a little apart after them in grey, but for
+   the one shown, whose icon takes its kind's colour. */
 .tab { white-space: nowrap; display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 11px; border-radius: var(--radius-md); color: var(--text-3); cursor: default; }
 .tab:hover { background: var(--raised); color: var(--text-2); }
 .tab.active { background: var(--select); color: var(--text); font-weight: 600; }
 .tab.apart { margin-left: 18px; }
-.tab.conversation .place-mark { color: var(--run); }
+.tab.conversation .place-mark.hued { color: var(--hue); }
 .tab.tool .place-mark, .tab .shell-mark { color: var(--text-3); }
 .tab.active .shell-mark, .tab.active .place-mark { color: var(--text-2); }
-.tab.active.conversation .place-mark { color: var(--run); }
+.tab.active .place-mark.hued { color: var(--hue); }
 .tab-number { opacity: 0.7; }
 .tab.shell { font-family: var(--mono); font-size: var(--ui-font-small); }
 .tab-number { color: var(--text-3); font-family: var(--mono); font-size: var(--ui-font-caption); font-weight: 400; }

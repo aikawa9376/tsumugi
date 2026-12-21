@@ -18,7 +18,7 @@ use super::summary::{WorkSummary, summarize};
 use crate::bridge::AppCtx;
 use crate::completion::Completions;
 use crate::components::{
-    AgentBadge, DraftMark, FileLook, FileRow, IconButton, ListRow, PlaceMark, SessionMark,
+    AgentBadge, DraftMark, FileLook, FileRow, Hue, IconButton, ListRow, PlaceMark, SessionMark,
     StateGlyph, TerminalMark, glyph, glyph_class, runs_of, session_mark, standing_glyph,
 };
 use crate::content::Tab;
@@ -47,6 +47,18 @@ fn disclosure(item: &Item, open: bool) -> Option<Icon> {
     } else {
         Icon::ChevronRight
     })
+}
+
+/// The kind whose colour a row's place icon is drawn in: a repository's
+/// folder and its worktrees' branches in the repository's, a page or an
+/// address in a port's. A heading's chevron, a scratch folder and a file
+/// stay grey.
+fn place_hue(icon: Icon) -> Option<Hue> {
+    match icon {
+        Icon::Folder | Icon::FolderOpen | Icon::GitBranch => Some(Hue::Repo),
+        Icon::World => Some(Hue::Port),
+        _ => None,
+    }
 }
 
 /// What the worktree at `path` says of how its work stands.
@@ -1130,7 +1142,7 @@ pub(crate) fn TreeRow(
                 StateGlyph { class: g, icon, size: 13, title: tip }
             }
             if let Some(icon) = place_icon {
-                PlaceMark { icon }
+                PlaceMark { icon, hue: place_hue(icon) }
             }
             if let Some(runs) = terminal { TerminalMark { runs } }
             if let Some(number) = number {
@@ -1401,6 +1413,22 @@ mod tests {
     use tsumugi_model::testing::{session, tree};
 
     use super::*;
+
+    #[test]
+    fn a_repository_s_rows_and_a_page_s_take_the_colour_of_their_kind_and_headings_stay_grey() {
+        for (icon, hue) in [
+            (Icon::Folder, Some(Hue::Repo)),
+            (Icon::FolderOpen, Some(Hue::Repo)),
+            (Icon::GitBranch, Some(Hue::Repo)),
+            (Icon::World, Some(Hue::Port)),
+            (Icon::ChevronRight, None),
+            (Icon::ChevronDown, None),
+            (Icon::Notes, None),
+            (Icon::File, None),
+        ] {
+            assert_eq!(place_hue(icon), hue, "{icon:?}");
+        }
+    }
 
     #[test]
     fn a_status_chip_is_the_soft_pill_in_the_tone_of_the_status() {

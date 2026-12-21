@@ -25,7 +25,7 @@
 .commit-when { grid-column: 2; color: var(--text-3); font-size: var(--ui-font-small); }
 .commit.selected { background: var(--select); }
 .commit-mark { margin-right: 6px; padding: 0 5px; border-radius: var(--radius-sm); font-size: var(--ui-font-caption); color: var(--text-3); border: 1px solid var(--line); }
-.commit-mark.current { color: var(--run); border-color: var(--run); }
+.commit-mark.current { color: var(--accent); border-color: var(--accent); }
 .commit-mark.conflict { color: var(--fail); border-color: var(--fail); }
 .commit-mark.bookmark { color: var(--wait); }
 .commit-none { color: var(--text-3); font-style: italic; }
@@ -76,6 +76,8 @@ button.readiness-row:hover, button.readiness-row:focus-visible { background: var
 .details-links { gap: var(--space-1); }
 .details-links .list-row { margin: 0 calc(-1 * var(--space-4)); }
 .details-link .icon { flex: none; color: var(--text-2); }
+/* In a section of one kind of thing, the rows' own icons carry the kind's colour; a state's keeps its own. */
+.details-links.hued .details-link > .icon { color: var(--hue); }
 .details-link .state-glyph .icon { color: inherit; }
 .details-link-heading { height: var(--row-height); }
 /* The chevron takes the rows' icon column, so a heading's words start where its rows' names do. */

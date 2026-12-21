@@ -20,7 +20,7 @@
   /* The frame of the panel that has the keys. */
   --focus-frame: #4b446f;
   /* The border of the field that takes what is typed. */
-  --input-focus: var(--run);
+  --input-focus: var(--accent);
   --text: #cdcecf;
   --text-2: #9b9ea2;
   --text-3: #7c8187;
@@ -100,6 +100,14 @@
 .icon { display: inline-flex; flex: none; align-items: center; justify-content: center; }
 /* As thick as icons::STROKE, which the menu bar's icons are drawn with. */
 .icon svg { width: var(--icon, 16px); height: var(--icon, 16px); stroke-width: 1.5; }
+/* What is of a kind carries its colour as --hue; the rules of each place say what takes it, an
+   icon or a small mark, never the text beside it. */
+.hue-project { --hue: var(--hue-project); }
+.hue-repo { --hue: var(--hue-repo); }
+.hue-session { --hue: var(--hue-session); }
+.hue-bot { --hue: var(--hue-bot); }
+.hue-issue { --hue: var(--hue-issue); }
+.hue-port { --hue: var(--hue-port); }
 
 :root {
   --ease-out: cubic-bezier(.16, 1, .3, 1);

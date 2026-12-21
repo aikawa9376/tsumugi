@@ -24,5 +24,5 @@
 .console-legend-reach { display: inline-flex; align-items: center; gap: 3px; color: var(--text-3); }
 .console-legend-keys { justify-self: end; display: inline-flex; align-items: center; }
 .session-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.session-rename-input { width: 100%; min-width: 48px; padding: 1px 3px; border: 1px solid var(--run); border-radius: var(--radius-sm); outline: none; background: var(--ground); color: var(--text); font: inherit; user-select: text; }
+.session-rename-input { width: 100%; min-width: 48px; padding: 1px 3px; border: 1px solid var(--accent); border-radius: var(--radius-sm); outline: none; background: var(--ground); color: var(--text); font: inherit; user-select: text; }
 .tab .session-rename-input { width: 180px; }

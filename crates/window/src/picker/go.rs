@@ -8,7 +8,7 @@ use tsumugi_core::picker::{GoPicker, Mark, Mode, Narrowing, Purpose, go_lines, s
 use super::{PickerKeys, QueryField};
 use crate::bridge::AppCtx;
 
-use crate::components::{Dialog, FileLook, FileRow, ListRow, PlaceMark};
+use crate::components::{Dialog, FileLook, FileRow, Hue, ListRow, PlaceMark};
 use crate::icons::Icon;
 
 /// `text` with what `query` marked in it drawn as matched.
@@ -83,7 +83,7 @@ pub(super) fn Go(picker: GoPicker) -> Element {
                                         kind: if matches!(line.mark, Mark::Directory | Mark::Clone | Mark::File) { "mono" } else { "" },
                                         selected: i == picker.list.cursor,
                                         onclick: move |_| app.dispatch(Msg::PickerChoose(i)),
-                                        PlaceMark { icon: match line.mark { Mark::Scratch => Icon::Notes, Mark::Session => Icon::Message, Mark::Directory => Icon::Folder, Mark::Clone => Icon::FolderDown, Mark::Owner => Icon::BrandGithub, Mark::Help => Icon::InfoCircle, Mark::Worktree => Icon::GitBranch, Mark::NewWorktree => Icon::FolderPlus, Mark::Resource => Icon::Link, Mark::File => Icon::File, Mark::Action => Icon::Keyboard, Mark::Branch => Icon::GitBranch, Mark::Conversation => Icon::Search, Mark::Project => Icon::LayoutDashboard, Mark::Bot => Icon::Message, Mark::BotFile => Icon::FileText, Mark::Pair => Icon::Server } }
+                                        PlaceMark { icon: match line.mark { Mark::Scratch => Icon::Notes, Mark::Session => Icon::Message, Mark::Directory => Icon::Folder, Mark::Clone => Icon::FolderDown, Mark::Owner => Icon::BrandGithub, Mark::Help => Icon::InfoCircle, Mark::Worktree => Icon::GitBranch, Mark::NewWorktree => Icon::FolderPlus, Mark::Resource => Icon::Link, Mark::File => Icon::File, Mark::Action => Icon::Keyboard, Mark::Branch => Icon::GitBranch, Mark::Conversation => Icon::Search, Mark::Project => Icon::LayoutDashboard, Mark::Bot => Icon::Message, Mark::BotFile => Icon::FileText, Mark::Pair => Icon::Server }, hue: mark_hue(line.mark) }
                                         span { class: "list-row-name",
                                             {marked(&query, &line.name)}
                                             if let Some(place) = &line.place {
@@ -122,6 +122,50 @@ pub(super) fn Go(picker: GoPicker) -> Element {
                 },
             }
             PickerKeys {}
+        }
+    }
+}
+
+/// The kind whose colour a row's mark is drawn in, as the tree draws the
+/// same things; an action, a file and what is looked up on GitHub stay grey.
+fn mark_hue(mark: Mark) -> Option<Hue> {
+    match mark {
+        Mark::Session => Some(Hue::Session),
+        Mark::Directory | Mark::Clone | Mark::Worktree | Mark::NewWorktree | Mark::Branch => {
+            Some(Hue::Repo)
+        }
+        Mark::Project => Some(Hue::Project),
+        Mark::Bot => Some(Hue::Bot),
+        Mark::Resource => Some(Hue::Port),
+        Mark::Scratch
+        | Mark::Owner
+        | Mark::Help
+        | Mark::File
+        | Mark::Action
+        | Mark::Conversation
+        | Mark::BotFile
+        | Mark::Pair => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_picked_row_s_mark_takes_the_colour_the_tree_gives_its_kind() {
+        for (mark, hue) in [
+            (Mark::Session, Some(Hue::Session)),
+            (Mark::Directory, Some(Hue::Repo)),
+            (Mark::Worktree, Some(Hue::Repo)),
+            (Mark::Branch, Some(Hue::Repo)),
+            (Mark::Project, Some(Hue::Project)),
+            (Mark::Bot, Some(Hue::Bot)),
+            (Mark::Resource, Some(Hue::Port)),
+            (Mark::Action, None),
+            (Mark::File, None),
+        ] {
+            assert_eq!(mark_hue(mark), hue, "{mark:?}");
         }
     }
 }

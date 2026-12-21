@@ -8,14 +8,14 @@
 .adding-head h3 { margin: 0; color: var(--text); font-size: var(--ui-font-large); font-weight: 600; }
 .adding-steps { display: flex; gap: 6px; margin-left: auto; font-size: var(--ui-font-caption); color: var(--text-3); }
 .adding-steps span { padding: 1px 8px; border-radius: var(--radius-lg); border: 1px solid var(--line-strong); }
-.adding-steps span.on { color: var(--run); border-color: var(--run); }
+.adding-steps span.on { color: var(--accent); border-color: var(--accent); }
 .adding-body { padding: 12px 16px 16px; display: flex; flex-direction: column; gap: 6px; max-height: calc(100vh - 200px); overflow-y: auto; }
 .adding-label { display: flex; align-items: center; gap: 6px; margin-top: 8px; font-size: var(--ui-font-small); font-weight: 500; color: var(--text-3); }
 .adding-label:first-child { margin-top: 0; }
 .adding-options { display: flex; flex-direction: column; gap: 6px; }
 .adding-option { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border: 1px solid var(--line); border-radius: var(--radius-lg);
   background: transparent; color: var(--text-2); font: inherit; text-align: left; cursor: default; }
-.adding-option:hover, .adding-option:focus-visible, .adding-option.selected { border-color: var(--run); background: var(--run-tint); outline: none; }
+.adding-option:hover, .adding-option:focus-visible, .adding-option.selected { border-color: var(--accent); background: var(--accent-tint); outline: none; }
 .adding-option-text { display: flex; flex-direction: column; flex: 1; min-width: 0; line-height: 1.4; color: var(--text); }
 .adding-option-text small { color: var(--text-3); font: var(--ui-font-caption) var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .adding-option-go { flex: none; color: var(--text-3); font-size: var(--ui-font-small); }
