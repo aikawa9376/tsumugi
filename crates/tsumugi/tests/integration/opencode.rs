@@ -71,6 +71,7 @@ async fn an_opencode_of_the_first_line_is_refused_before_anything_is_recorded() 
         request(&work, "go", None),
         None,
         Path::new(TSUMUGI),
+        None,
     )
     .await
     else {
