@@ -2248,6 +2248,46 @@ pub(crate) fn forget_gone(details: &mut Details, work: Option<&DetailsWork>) {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    #[test]
+    fn details_edits_the_displayed_project_across_tree_selections() {
+        use crate::tree::nav::ProjectPart;
+        for row in [
+            Item::Project(here(), "other".into()),
+            Item::ProjectPart(here(), "other".into(), ProjectPart::Bots),
+            Item::Workspace(here(), "/shared".into()),
+        ] {
+            let run = scenario()
+                .with_state(|s| {
+                    s.content.focus = crate::content::Area::Details;
+                    s.tree.selected = Some(row);
+                })
+                .send(Msg::EditProject(here(), "shown".into()));
+            let sheet = run.state().overlays.project_sheet.as_ref().unwrap();
+            assert_eq!(sheet.project.as_deref(), Some("shown"));
+            assert!(sheet.seed.is_none());
+            assert_eq!(run.state().content.focus, crate::content::Area::Details);
+        }
+    }
+
+    #[test]
+    fn details_edits_the_displayed_bot_from_bot_and_home_chat_rows() {
+        for row in [
+            Item::Bot(here(), "other".into(), "other".into()),
+            Item::Session(here(), "home".into()),
+        ] {
+            let run = scenario()
+                .with_state(|s| {
+                    s.content.focus = crate::content::Area::Details;
+                    s.tree.selected = Some(row);
+                })
+                .send(Msg::EditBot(here(), "shown".into(), "bot".into()));
+            let sheet = run.state().overlays.bot_sheet.as_ref().unwrap();
+            assert_eq!(sheet.environment, here());
+            assert_eq!(sheet.project, "shown");
+            assert_eq!(sheet.bot.as_deref(), Some("bot"));
+            assert_eq!(run.state().content.focus, crate::content::Area::Details);
+        }
+    }
     const OVERVIEW: usize = 0;
     const CHANGES: usize = 1;
     const LOG: usize = 2;

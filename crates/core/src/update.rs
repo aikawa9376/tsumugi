@@ -119,6 +119,24 @@ pub fn update(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
             crate::form_drafts::put_away_task(state);
             Vec::new()
         }
+        Msg::EditProject(environment, project) => {
+            state.overlays.menu = None;
+            state.overlays.project_sheet = Some(crate::overlay::ProjectSheet {
+                environment,
+                project: Some(project),
+                seed: None,
+            });
+            Vec::new()
+        }
+        Msg::EditBot(environment, project, bot) => {
+            state.overlays.menu = None;
+            state.overlays.bot_sheet = Some(crate::overlay::BotSheet {
+                environment,
+                project,
+                bot: Some(bot),
+            });
+            Vec::new()
+        }
         Msg::BotSheetClose => {
             state.overlays.bot_sheet = None;
             Vec::new()

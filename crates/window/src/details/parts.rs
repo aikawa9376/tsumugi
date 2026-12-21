@@ -13,7 +13,7 @@ use super::overview::{ChangeLine, GroupedRows, LinkMenu, SessionHead, selected_r
 use super::timeline::TimelineRows;
 use super::usage::{AgentUsage, MachineUsage};
 use crate::bridge::AppCtx;
-use crate::components::ListRow;
+use crate::components::{Button, CopyValue, Fact, Facts, LinkButton, ListRow, Section};
 use crate::connection::{
     EnvironmentAgents, EnvironmentButton, EnvironmentCard, EnvironmentPress, EnvironmentWaiting,
 };
@@ -21,6 +21,7 @@ use crate::details::{
     Component, Entry, Listing, Part, branch_pull, machine_gauges, shown_session, usage,
     working_copy,
 };
+use crate::icons::{Icon, IconView};
 use crate::shell::overlays::menu_opener;
 use tsumugi_core::overlay::context_menu::Target;
 use tsumugi_core::tree::nav::Item;
@@ -607,44 +608,75 @@ mod tests {
 #[component]
 fn ProjectHead() -> Element {
     let app = use_context::<AppCtx>();
-    let ui = use_context::<crate::shell::Ui>();
-    let project = app
-        .hosts
-        .read()
-        .work(&app.details.read().shown.environment)
-        .and_then(|w| app.details.read().shown.project(w))
-        .cloned();
-    let Some(p) = project else { return rsx! {} };
-    let status = if p.archived { "Archived" } else { "Active" };
+    let details = app.details.read();
+    let environment = details.shown.environment.clone();
+    let hosts = app.hosts.read();
+    let Some(p) = hosts
+        .work(&environment)
+        .and_then(|w| details.shown.project(w))
+    else {
+        return rsx! {};
+    };
+    let id = p.id.clone();
+    let (status, tone) = if p.archived {
+        ("Archived", "idle")
+    } else {
+        ("Active", "done")
+    };
+    let folder = p.folder.display().to_string();
+    let home = hosts.is_local(&environment).then(crate::paths::home);
+    let label = tsumugi_core::details::directory_drawn(&p.folder, home.as_deref());
     rsx! {
-        div { class: "details-block",
-            strong { "{p.name}" }
-            span { class: "dim", " · {status}" }
-            div { "{p.description}" }
-            div { class: "dim", "{p.folder.display()}" }
-            button {
-                onclick: move |_| {
-                    app.dispatch(Msg::Focus(tsumugi_core::content::Area::Sidebar));
-                    ui.perform(tsumugi_core::actions::Action::ProjectOpen, None);
-                },
-                "Edit Project"
+        Section { label: "{p.name}",
+            Facts {
+                Fact { label: "Status", span { class: "state-badge {tone}", "{status}" } }
+                if !p.description.trim().is_empty() {
+                    Fact { label: "Description", span { class: "details-facts-value", "{p.description}" } }
+                }
+                if !folder.is_empty() {
+                    Fact { label: "Folder",
+                        span { class: "details-facts-value", title: "{folder}", "{label}" CopyValue { text: folder.clone() } }
+                    }
+                }
+            }
+            Button { onclick: move |_| app.dispatch(Msg::EditProject(environment.clone(), id.clone())),
+                IconView { icon: Icon::Settings, size: 13 } "Edit Project"
             }
         }
     }
 }
 
 #[component]
-pub(super) fn EditBot(item: Item) -> Element {
+pub(super) fn BotActions(
+    environment: tsumugi_model::EnvironmentId,
+    bot: tsumugi_model::bot::Bot,
+    running: bool,
+) -> Element {
     let app = use_context::<AppCtx>();
-    let ui = use_context::<crate::shell::Ui>();
+    let item = Item::Bot(environment.clone(), bot.project.clone(), bot.id.clone());
+    let edit_in = environment.clone();
+    let open = move |path: PathBuf| {
+        let env = environment.clone();
+        move |_| app.dispatch(Msg::OpenFile(env.clone(), path.clone()))
+    };
+    let soul = bot.soul();
+    let memory = bot.memory();
     rsx! {
-        button {
-            onclick: move |_| {
-                app.dispatch(Msg::Focus(tsumugi_core::content::Area::Sidebar));
-                app.dispatch(Msg::TreeSelect(Some(item.clone())));
-                ui.perform(tsumugi_core::actions::Action::BotEdit, None);
-            },
-            "Edit Bot"
+        div { class: "turn-snapshot-actions",
+            if !running {
+                Button { kind: "primary", onclick: move |_| app.dispatch(Msg::OpenRow {
+                    item: item.clone(), how: None, take_keys: true,
+                }),
+                    IconView { icon: Icon::MessagePlus, size: 13 } "Start Home Chat"
+                }
+            }
+            Button { onclick: move |_| app.dispatch(Msg::EditBot(edit_in.clone(), bot.project.clone(), bot.id.clone())),
+                IconView { icon: Icon::Settings, size: 13 } "Edit Bot"
+            }
+            if running {
+                LinkButton { icon: Icon::FileText, onclick: open(soul), "SOUL.md" }
+                LinkButton { icon: Icon::FileText, onclick: open(memory), "MEMORY.md" }
+            }
         }
     }
 }
@@ -667,21 +699,15 @@ fn BotHead() -> Element {
         .iter()
         .find(|p| p.id == bot.project)
         .map_or(&bot.project, |p| &p.name);
-    let item = Item::Bot(environment, bot.project.clone(), bot.id.clone());
-    let edit = item.clone();
     rsx! {
-        div { class: "details-block",
-            strong { "{bot.name}" }
-            if let Some(role) = &bot.role { span { " · {role}" } }
-            div { "{bot.description}" }
-            div { class: "dim", "{project} · Home Chat not started" }
-            button {
-                onclick: move |_| app.dispatch(Msg::OpenRow {
-                    item: item.clone(), how: None, take_keys: true,
-                }),
-                "Start Home Chat"
+        Section { label: "{bot.name}",
+            Facts {
+                if let Some(role)=&bot.role { Fact { label: "Role", span { class: "details-facts-value", "{role}" } } }
+                if !bot.description.trim().is_empty() { Fact { label: "Description", span { class: "details-facts-value", "{bot.description}" } } }
+                Fact { label: "Project", span { class: "details-facts-value", "{project}" } }
+                Fact { label: "Home Chat", span { class: "state-badge idle", "Not started" } }
             }
-            EditBot { item: edit }
+            BotActions { environment, bot: bot.clone(), running: false }
         }
     }
 }

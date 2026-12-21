@@ -71,6 +71,8 @@ pub enum Msg {
     LocalIssueBack,
     /// The new task's request was sent or put away.
     NewTaskClose,
+    EditProject(EnvironmentId, String),
+    EditBot(EnvironmentId, String, String),
     /// The project's sheet was put away.
     ProjectSheetClose,
     /// The bot's sheet was put away.

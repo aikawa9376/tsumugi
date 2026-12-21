@@ -916,13 +916,7 @@ pub(crate) fn perform(
         }
         Action::BotEdit => match bot_here(state, cur.filter(|_| on_list)) {
             Some((environment, project, bot)) => {
-                state.overlays.menu = None;
-                state.overlays.bot_sheet = Some(crate::overlay::BotSheet {
-                    environment,
-                    project,
-                    bot: Some(bot),
-                });
-                Vec::new()
+                step(state, Msg::EditBot(environment, project, bot))
             }
             None => Vec::new(),
         },

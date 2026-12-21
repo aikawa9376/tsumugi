@@ -50,13 +50,7 @@ pub(super) fn SessionHead(live_input_ms: Option<u64>, now_ms: u64) -> Element {
         .and_then(|w| {
             tsumugi_model::bot::running_as(&w.work().tree.projects, &w.work().tree.local_issues, &s)
         })
-        .map(|bot| {
-            tsumugi_core::tree::nav::Item::Bot(
-                environment.clone(),
-                bot.project.clone(),
-                bot.id.clone(),
-            )
-        });
+        .cloned();
     let stats = stats(&details, work).unwrap_or_default();
     let machine = (!hosts.is_local(&environment)).then(|| hosts.name(&environment));
     // The home of a work machine is not this computer's.
@@ -72,9 +66,6 @@ pub(super) fn SessionHead(live_input_ms: Option<u64>, now_ms: u64) -> Element {
     );
     rsx! {
         Section { label: "{s.name}",
-            if let Some(item) = bot {
-                super::parts::EditBot { item }
-            }
             Facts {
                 for fact in facts {
                     Fact { label: "{fact.label}",
@@ -94,6 +85,9 @@ pub(super) fn SessionHead(live_input_ms: Option<u64>, now_ms: u64) -> Element {
                         }
                     }
                 }
+            }
+            if let Some(bot) = bot {
+                super::parts::BotActions { environment, bot, running: true }
             }
         }
     }
