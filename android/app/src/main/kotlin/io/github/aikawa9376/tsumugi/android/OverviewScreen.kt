@@ -116,7 +116,6 @@ internal fun OverviewScreen(
                 onClick = onCatchUp, Modifier.weight(1f),
                 contentPadding = PaddingValues(horizontal = 13.dp, vertical = 8.dp),
             ) { Text("Catch Up") }
-            MachinePortsButton(screen)
             FilledTonalButton(
                 onClick = onBots, Modifier.weight(1f),
                 enabled = screen.standing == Standing.Live && !screen.openingBot,
@@ -125,6 +124,7 @@ internal fun OverviewScreen(
                 WorkspaceIcon(R.drawable.ic_bot, Modifier.size(18.dp))
                 Text("Bots", Modifier.padding(start = 7.dp))
             }
+            MachinePortsButton(screen, Modifier.weight(1f))
         }
         if (overview == null) {
             Box(Modifier.fillMaxSize().padding(top = 24.dp), contentAlignment = Alignment.TopCenter) {

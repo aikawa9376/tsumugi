@@ -2,6 +2,10 @@ package io.github.aikawa9376.tsumugi.android
 
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -9,6 +13,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import io.github.aikawa9376.tsumugi.core.SessionDetail
+import io.github.aikawa9376.tsumugi.core.Standing
 
 internal val LocalPreviewModel = compositionLocalOf<WorkModel?> { null }
 
@@ -43,10 +48,17 @@ internal fun PreviewButtons(detail: SessionDetail, generation: String?) {
 }
 
 @Composable
-internal fun MachinePortsButton(screen: Screen) {
+internal fun MachinePortsButton(screen: Screen, modifier: Modifier = Modifier) {
     val model = LocalPreviewModel.current ?: return
     var open by remember(screen.machine) { mutableStateOf(false) }
-    TextButton(onClick = { open = true }) { Text("Ports") }
+    androidx.compose.material3.FilledTonalButton(
+        onClick = { open = true }, modifier,
+        enabled = screen.standing == Standing.Live,
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 13.dp, vertical = 8.dp),
+    ) {
+        WorkspaceIcon(R.drawable.ic_world, Modifier.size(18.dp))
+        Text("Ports", Modifier.padding(start = 7.dp))
+    }
     if (!open) return
     DisposableEffect(model) {
         model.showMachinePorts(true)
@@ -63,12 +75,23 @@ internal fun MachinePortsButton(screen: Screen) {
         confirmButton = { TextButton(onClick = { open = false }) { Text("Close") } },
         text = {
             androidx.compose.foundation.lazy.LazyColumn {
-                failure?.let { item { Text(it) } }
-                if (screen.machinePorts.isEmpty()) item { Text("No ports reported") }
+                failure?.let {
+                    item { Text(it, color = androidx.compose.material3.MaterialTheme.colorScheme.error) }
+                }
+                if (screen.machinePorts.isEmpty()) item { Quiet("No ports reported.") }
                 items(screen.machinePorts.size) { index ->
                     val port = screen.machinePorts[index]
-                    Text("${port.sessionName} · ${port.process} · ${port.address}")
-                    Row {
+                    if (index > 0) androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 6.dp))
+                    Text(
+                        ":${port.number}  ${port.process}",
+                        style = androidx.compose.material3.MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        "${port.sessionName} · ${port.address}",
+                        style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                        color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.End, modifier = Modifier.fillMaxWidth()) {
                         TextButton(onClick = { copyToClipboard(context, port.address, "Server address") }) {
                             Text("Copy")
                         }
