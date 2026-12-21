@@ -529,7 +529,7 @@ pub static ACTIONS: &[ActionSpec] = &[
         .row("New session here", Start),
     S::new(A::SessionScratch, "session.scratch", "start a scratch session, with the prompt ready: one that runs in the scratch folder, for talking about something no project holds ([details](tree.md#scratch-sessions))").bar("New Scratch Session", Icon::Notes),
     S::new(A::SessionResume, "session.resume", "list the conversations Claude Code and Codex kept, to resume one in a new session ([details](sessions.md#resuming-a-past-conversation))").bar("Resume Conversation…", Icon::TransferIn),
-    S::new(A::CatchUpOpen, "catch_up.open", "review current questions and activity since the last confirmation on the selected work machine ([details](catch-up.md))").bar("Catch Up…", Icon::Bell),
+    S::new(A::CatchUpOpen, "catch_up.open", "review current questions and activity since the last confirmation on the selected work machine ([details](catch-up.md))").bar("Catch Up…", Icon::TimelineEvent),
     S::new(A::NoticesOpen, "notices.open", "open the list of what needed you, the sessions that began waiting on you, failed or finished a turn, to go through them, mark them read or unread and go to their sessions ([details](notices.md))").bar("Notices…", Icon::Bell),
     S::new(A::SessionBringBack, "session.bring_back", "list what the terminal host took with it when it went, to bring a session or a shell back ([details](sessions.md#when-the-terminal-host-goes))").bar("Bring Back Sessions…", Icon::Restore),
     S::new(A::SessionRestart, "session.restart", "start a session whose program exited again: the same agent in the same directory, continuing its conversation; the session keeps its row and its tabs ([details](sessions.md#when-a-program-exits))")
