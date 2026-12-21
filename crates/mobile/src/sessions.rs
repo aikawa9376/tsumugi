@@ -977,6 +977,43 @@ pub struct PreviewPort {
     pub process: String,
 }
 
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct MachinePort {
+    pub session_id: String,
+    pub session_name: String,
+    pub number: u16,
+    pub process: String,
+    pub address: String,
+    pub previewable: bool,
+}
+
+fn previewable(p: &tsumugi_model::Port) -> bool {
+    matches!(p.host.as_str(), "localhost" | "127.0.0.1" | "::1") && p.port != 0
+}
+
+pub(crate) fn machine_ports(work: &WorkSnapshot) -> Vec<MachinePort> {
+    let mut rows = Vec::new();
+    for session in work.tree.sessions().iter().filter(|s| s.rest.is_none()) {
+        if let Some(ports) = work
+            .details
+            .sessions
+            .get(&session.id)
+            .and_then(|r| r.ports.as_ref())
+        {
+            rows.extend(ports.iter().map(|p| MachinePort {
+                session_id: session.id.clone(),
+                session_name: session.name.clone(),
+                number: p.port,
+                process: p.process.name.clone(),
+                address: p.address(),
+                previewable: previewable(p),
+            }));
+        }
+    }
+    rows.sort_by_key(|p| p.number);
+    rows
+}
+
 pub(crate) fn preview_ports(work: &WorkSnapshot, id: &str) -> Vec<PreviewPort> {
     if find(work, id).is_none_or(|session| session.rest.is_some()) {
         return vec![];
@@ -987,7 +1024,7 @@ pub(crate) fn preview_ports(work: &WorkSnapshot, id: &str) -> Vec<PreviewPort> {
         .and_then(|r| r.ports.as_ref())
         .into_iter()
         .flatten()
-        .filter(|p| matches!(p.host.as_str(), "localhost" | "127.0.0.1" | "::1") && p.port != 0)
+        .filter(|p| previewable(p))
         .map(|p| PreviewPort {
             number: p.port,
             process: p.process.name.clone(),
@@ -1170,6 +1207,32 @@ mod tests {
         assert_eq!(usage.estimated_cost.as_deref(), Some("$5.00"));
     }
 
+    #[test]
+    fn machine_ports_follow_live_sessions() {
+        let mut work = snapshot()
+            .listed(listed().sessions([session("a").name("Web"), session("b").name("Api")]))
+            .build();
+        for (id, port) in [("a", 3000), ("b", 4000)] {
+            work.details.sessions.entry(id.into()).or_default().ports =
+                Some(vec![tsumugi_model::Port {
+                    port,
+                    host: "localhost".into(),
+                    ..Default::default()
+                }]);
+        }
+        let rows = machine_ports(&work);
+        assert_eq!(
+            rows.iter()
+                .map(|p| (p.session_name.as_str(), p.number))
+                .collect::<Vec<_>>(),
+            [("Web", 3000), ("Api", 4000)]
+        );
+        work.tree = snapshot()
+            .listed(listed().sessions([session("b")]))
+            .build()
+            .tree;
+        assert_eq!(machine_ports(&work).len(), 1);
+    }
     #[test]
     fn only_loopback_servers_are_offered() {
         let mut work = snapshot().listed(listed().sessions([session("a")])).build();

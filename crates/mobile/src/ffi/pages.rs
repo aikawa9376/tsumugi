@@ -344,6 +344,7 @@ mod tests {
             display: watch::channel(DisplayPhase::default()).0,
             selection: watch::channel(None).0,
             usage_shown: watch::channel(false).0,
+            machine_ports_shown: watch::channel(false).0,
             session_usage_shown: watch::channel(false).0,
             task_usage_shown: watch::channel(None).0,
             issue_pulls_shown: watch::channel(BTreeSet::new()).0,

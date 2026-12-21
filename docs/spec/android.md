@@ -1509,6 +1509,10 @@ Tests
 
 ### Preview a development server
 
+Open **Ports** from Overview to see listening processes across live sessions.
+Copy a machine address or open a loopback server in the phone browser.
+The phone requests this list only while it is visible.
+
 Tap a listening port in session details to open it in the phone browser.
 One preview at a time uses the paired route and a phone loopback address.
 Stopping, leaving the session, losing the connection or leaving

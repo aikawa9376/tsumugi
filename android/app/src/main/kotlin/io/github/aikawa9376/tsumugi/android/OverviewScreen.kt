@@ -104,6 +104,7 @@ internal fun OverviewScreen(
                 onClick = onCatchUp, Modifier.weight(1f),
                 contentPadding = PaddingValues(horizontal = 13.dp, vertical = 8.dp),
             ) { Text("Catch Up") }
+            MachinePortsButton(screen)
             FilledTonalButton(
                 onClick = onBots, Modifier.weight(1f),
                 enabled = screen.standing == Standing.Live && !screen.openingBot,

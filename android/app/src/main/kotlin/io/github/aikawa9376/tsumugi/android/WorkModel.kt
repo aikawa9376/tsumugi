@@ -132,6 +132,7 @@ data class Screen(
     val issueDrafts: IssueDrafts = IssueDrafts(),
     val agentLoginProfiles: List<AgentLoginProfile>? = null,
     /** The limits the work machine last told of each login, and the profiles they belong to. */
+    val machinePorts: List<io.github.aikawa9376.tsumugi.core.MachinePort> = emptyList(),
     val usage: List<AccountUsage> = emptyList(),
     val usageProfiles: UsageProfiles = UsageProfiles.Asking,
     /** The login the open session runs in; none without usage limits to show. */
@@ -418,6 +419,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
             null
         }
         watching?.showUsage(usageShown)
+        watching?.showMachinePorts(machinePortsShown)
         watching?.showSessionUsage(sessionUsageShown)
         watching?.showTaskUsage(taskUsageShown)
         watching?.showIssuePulls(issuePullsShown)
@@ -437,13 +439,19 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
             machine = key, session = null, sessions = emptyList(), botProjects = emptyList(), board = null, detail = null,
             pullComments = null,
             standing = null, asOfMs = null, watchId = watchId + 1, generation = null, configRevision = 0uL,
-            agentLoginProfiles = null, workGeneration = null, usage = emptyList(), usageProfiles = UsageProfiles.Asking,
+            agentLoginProfiles = null, workGeneration = null, machinePorts = emptyList(), usage = emptyList(), usageProfiles = UsageProfiles.Asking,
             sessionAccount = null, systemResources = null,
         )
     }
 
     /** Whether the Overview shows agent and system usage, which a new watch declares again. */
     private var usageShown = false
+    private var machinePortsShown = false
+
+    fun showMachinePorts(shown: Boolean) {
+        machinePortsShown = shown
+        watching?.showMachinePorts(shown)
+    }
 
     /** Request agent and system usage while the Overview is shown. */
     fun showUsage(shown: Boolean) {
@@ -1067,6 +1075,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                         pauses = if (screen.pauses.isEmpty) screen.pauses else screen.pauses.keepOnly(
                             sessions.filter { canInterruptSession(it.agentKey, it.state) }.map { it.session }.toSet(),
                         ),
+                        machinePorts = watch.machinePorts(),
                         usage = watch.usage() ?: screen.usage,
                         sessionAccount = watch.sessionAccount(),
                         systemResources = systemResources,

@@ -208,6 +208,7 @@ struct LiveWork {
     config: tsumugi_protocol::ConfigWork,
     profile_models: Vec<tsumugi_model::ProfileModels>,
     board: Board,
+    machine_ports: Vec<sessions::MachinePort>,
     usage: Vec<AccountUsage>,
     history: Option<(String, CommandsSight)>,
     session_account: Option<SessionAccount>,
@@ -504,6 +505,7 @@ pub struct WorkWatch {
     display: watch::Sender<DisplayPhase>,
     selection: watch::Sender<Option<String>>,
     usage_shown: watch::Sender<bool>,
+    machine_ports_shown: watch::Sender<bool>,
     session_usage_shown: watch::Sender<bool>,
     task_usage_shown: watch::Sender<Option<String>>,
     issue_pulls_shown: watch::Sender<BTreeSet<String>>,
@@ -572,6 +574,22 @@ impl WorkWatch {
             .live
             .as_ref()
             .is_some_and(|live| live.review_supported)
+    }
+
+    pub fn show_machine_ports(&self, shown: bool) {
+        self.machine_ports_shown.send_replace(shown);
+        if !shown && self.selection.borrow().is_none() {
+            self.stop_preview();
+        }
+    }
+    pub fn machine_ports(&self) -> Vec<sessions::MachinePort> {
+        self.state
+            .lock()
+            .unwrap()
+            .live
+            .as_ref()
+            .map(|l| l.machine_ports.clone())
+            .unwrap_or_default()
     }
 
     /// Say whether the Overview shows agent and system usage.
@@ -1110,6 +1128,7 @@ impl Phone {
         let update_phase = phase.clone();
         let (selection, selected) = watch::channel(session);
         let (usage_shown, usage_wanted) = watch::channel(false);
+        let (machine_ports_shown, machine_ports_wanted) = watch::channel(false);
         let (session_usage_shown, session_usage_wanted) = watch::channel(false);
         let (task_usage_shown, task_usage_wanted) = watch::channel(None);
         let (issue_pulls_shown, issue_pulls_wanted) = watch::channel(BTreeSet::new());
@@ -1209,6 +1228,8 @@ impl Phone {
                                 link::Views {
                                     selection: selected.clone(),
                                     usage: usage_wanted.clone(),
+                                    machine_ports: (!notifications_only)
+                                        .then(|| machine_ports_wanted.clone()),
                                     session_usage: session_usage_wanted.clone(),
                                     task_usage: (!notifications_only)
                                         .then(|| task_usage_wanted.clone()),
@@ -1338,8 +1359,18 @@ impl Phone {
                                         state.ports = selected.borrow().as_ref().map(|id| {
                                             (id.clone(), sessions::preview_ports(shown.work(), id))
                                         });
+                                        let machine_ports = if shown.machine_ports {
+                                            sessions::machine_ports(shown.work())
+                                        } else {
+                                            vec![]
+                                        };
                                         if let Some(p) = state.preview.as_ref()
-                                            && (!state.offers(&p.session, p.forward.remote())
+                                            && ((!state.offers(&p.session, p.forward.remote())
+                                                && !machine_offers(
+                                                    &machine_ports,
+                                                    &p.session,
+                                                    p.forward.remote(),
+                                                ))
                                                 || p.route.generation != view_route.generation)
                                         {
                                             state.preview = None;
@@ -1357,6 +1388,7 @@ impl Phone {
                                             config: shown.work().config.clone(),
                                             profile_models: shown.work().profile_models.clone(),
                                             board,
+                                            machine_ports,
                                             usage,
                                             history,
                                             session_account,
@@ -1476,6 +1508,7 @@ impl Phone {
             display,
             selection,
             usage_shown,
+            machine_ports_shown,
             session_usage_shown,
             task_usage_shown,
             issue_pulls_shown,
@@ -2743,6 +2776,10 @@ impl From<LinkError> for PhoneError {
     }
 }
 
+fn machine_offers(rows: &[sessions::MachinePort], session: &str, port: u16) -> bool {
+    rows.iter()
+        .any(|p| p.previewable && p.session_id == session && p.number == port)
+}
 struct Preview {
     session: String,
     forward: tsumugi_net::PortForward,
@@ -2786,7 +2823,14 @@ impl Phone {
             .ok_or_else(|| failed("The connection changed"))?
             .route
             .clone();
-        if !state.offers(&session, port) || watch.selection.borrow().as_deref() != Some(&session) {
+        let selected =
+            state.offers(&session, port) && watch.selection.borrow().as_deref() == Some(&session);
+        let listed = *watch.machine_ports_shown.borrow()
+            && state
+                .live
+                .as_ref()
+                .is_some_and(|l| machine_offers(&l.machine_ports, &session, port));
+        if !selected && !listed {
             return Err(failed("The server is no longer listed"));
         }
         let _guard = self.runtime.enter();
