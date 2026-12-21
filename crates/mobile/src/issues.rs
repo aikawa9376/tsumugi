@@ -14,6 +14,7 @@ use tsumugi_protocol::WorkSnapshot;
 use crate::pull_comments::PullFeedbackSummary;
 use crate::tone::{MobileStatusTone, capitalized, pull_stage_word};
 use crate::{PromptFile, PromptImage};
+mod projects;
 
 /// What a group of issues belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -202,6 +203,7 @@ pub struct NeedsYou {
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct ProjectStatus {
+    pub detail: projects::ProjectDetail,
     pub id: String,
     pub name: String,
     pub archived: bool,
@@ -904,13 +906,7 @@ fn overview(work: &WorkSnapshot) -> Overview {
         }
     }
     for project in &work.tree.projects {
-        let mut status = ProjectStatus {
-            id: project.id.clone(),
-            name: project.name.clone(),
-            archived: project.archived,
-            tasks: IssueCounts::default(),
-            active: Vec::new(),
-        };
+        let mut counts = IssueCounts::default();
         let tasks = work
             .tree
             .local_issues
@@ -918,7 +914,7 @@ fn overview(work: &WorkSnapshot) -> Overview {
             .filter(|issue| !issue.hidden && issue.project.as_deref() == Some(&project.id));
         let mut active = Vec::new();
         for task in tasks {
-            status.tasks.add(task.state);
+            counts.add(task.state);
             if matches!(
                 task.state,
                 LocalIssueState::Starting | LocalIssueState::Running | LocalIssueState::Waiting
@@ -929,8 +925,14 @@ fn overview(work: &WorkSnapshot) -> Overview {
         if project.archived && active.is_empty() {
             continue;
         }
-        status.active = ordered(work, active).collect();
-        overview.projects.push(status);
+        overview.projects.push(ProjectStatus {
+            id: project.id.clone(),
+            name: project.name.clone(),
+            archived: project.archived,
+            tasks: counts,
+            active: ordered(work, active).collect(),
+            detail: projects::detail(work, project),
+        });
     }
     for issue in work
         .tree
@@ -955,6 +957,67 @@ mod tests {
     use tsumugi_model::{Tree, Wait, WorkspaceNode, Worktree, WorktreeNode};
     use tsumugi_protocol::testing::snapshot;
     use tsumugi_protocol::{Listed, WorkSnapshot};
+    #[test]
+    fn project_details_span_repositories_tasks_and_bot_homes() {
+        use tsumugi_protocol::testing::listed;
+        let mut w = snapshot()
+            .listed(listed().sessions([
+                session("repo").cwd("/src/api"),
+                session("task").cwd("/tasks/one"),
+                session("home").cwd("/bots/review"),
+                session("other").cwd("/outside"),
+                session("sleep").cwd("/src").rest(Rest::Hibernated),
+            ]))
+            .build();
+        w.tree.projects.push(
+            project("p", "App")
+                .folder("/app")
+                .repo("/src")
+                .bot("review", "Reviewer", "/bots/review")
+                .build(),
+        );
+        w.tree.local_issues = vec![
+            issue(
+                "one",
+                "/tasks/one",
+                Some("p"),
+                LocalIssueState::Open,
+                Priority::Normal,
+            ),
+            issue(
+                "two",
+                "/tasks/two",
+                Some("p"),
+                LocalIssueState::Running,
+                Priority::Normal,
+            ),
+        ];
+        w.tree.resources.push(tsumugi_model::Resource {
+            id: "doc".into(),
+            project: "/app".into(),
+            target: "/guide".into(),
+            label: Some("Guide".into()),
+            note: Some("Start here".into()),
+        });
+        let d = &board(&w).overview.projects[0].detail;
+        assert!(d.sessions.summary.starts_with("3 sessions"));
+        assert_eq!(
+            d.sessions
+                .rows
+                .iter()
+                .map(|r| r.id.as_str())
+                .collect::<Vec<_>>(),
+            ["repo", "task", "home"]
+        );
+        assert_eq!(d.tasks.rows[0].id, "two");
+        assert_eq!(d.tasks.summary, "2 tasks · 1 open · 1 running");
+        assert_eq!(d.repositories.summary, "1 repository");
+        assert_eq!(d.repositories.rows[0].title, "src");
+        assert_eq!(d.bots.summary, "1 bot · 1 chatting");
+        assert_eq!(d.bots.rows[0].id, "review");
+        assert_eq!(d.resources.summary, "1 pinned");
+        assert_eq!(d.resources.rows[0].detail, "Start here\n/guide");
+    }
 
     fn issue(
         id: &str,

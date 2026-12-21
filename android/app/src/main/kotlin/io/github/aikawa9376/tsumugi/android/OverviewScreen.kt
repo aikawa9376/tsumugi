@@ -32,6 +32,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.delay
@@ -63,6 +65,7 @@ internal fun OverviewScreen(
     screen: Screen,
     usage: UsageActions,
     onOpenSession: (String) -> Unit,
+    onProjectBot: (String, String) -> Unit,
     onCatchUp: () -> Unit,
     onBots: () -> Unit,
     onOpenSessions: () -> Unit,
@@ -72,6 +75,15 @@ internal fun OverviewScreen(
     modifier: Modifier = Modifier,
 ) {
     val overview = screen.board?.overview
+    var selectedProject by rememberSaveable(screen.machine) { mutableStateOf<String?>(null) }
+    overview?.projects?.find { it.id == selectedProject }?.let { project ->
+        ProjectDetailScreen(
+            project, onOpenSession, onOpenIssue,
+            onBot = { onProjectBot(project.id, it) },
+            canOpenBot = screen.standing == Standing.Live && !screen.openingBot,
+            onClose = { selectedProject = null },
+        )
+    }
     // Showing Overview also asks the host to refresh linked pull requests.
     DisposableEffect(Unit) {
         usage.show(true)
@@ -144,7 +156,7 @@ internal fun OverviewScreen(
                 }
             }
             for (project in overview.projects) {
-                item(key = "project/${project.id}") { ProjectPanel(project, onOpenIssues, onOpenIssue) }
+                item(key = "project/${project.id}") { ProjectPanel(project, onOpenIssues, onOpenIssue) { selectedProject = project.id } }
             }
             val issues = issueCountRows(overview.issues)
             if (issues.isNotEmpty()) {
@@ -289,9 +301,9 @@ private fun NeedsYouRow(need: NeedsYou, onOpen: () -> Unit) {
 }
 
 @Composable
-private fun ProjectPanel(project: ProjectStatus, onOpenIssues: (IssueFilter) -> Unit, onOpenIssue: (String) -> Unit) {
+private fun ProjectPanel(project: ProjectStatus, onOpenIssues: (IssueFilter) -> Unit, onOpenIssue: (String) -> Unit, onProject: () -> Unit) {
     val open = { onOpenIssues(issueFilterOf(GroupKind.PROJECT)) }
-    Panel(if (project.archived) "${project.name} · archived" else project.name, onOpen = open) {
+    Panel(if (project.archived) "${project.name} · archived" else project.name, onOpen = onProject) {
         val rows = issueCountRows(project.tasks)
         if (rows.isEmpty()) Quiet("No tasks yet.") else CountChips(rows, open)
         if (project.active.isNotEmpty()) {
