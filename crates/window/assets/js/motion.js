@@ -51,7 +51,16 @@
     }
     if (!mounted.size) removals.disconnect();
   });
+  // Marks that play for as long as work runs. Their styles move them in steps;
+  // on one clock those steps share frames however many marks there are.
+  const endless = /^(work-breathe|work-ripple|behind-pulse|spin)$/;
   root.addEventListener('animationstart', event => {
+    if (endless.test(event.animationName)) {
+      for (const mark of event.target.getAnimations({subtree: true})) {
+        if (endless.test(mark.animationName)) mark.startTime = 0;
+      }
+      return;
+    }
     if (event.animationName !== 'surface-in') return;
     const node = event.target;
     leaving.get(kind(node))?.cancel();

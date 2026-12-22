@@ -29,8 +29,8 @@
 .state-glyph.synced { color: var(--coord); }
 .state-glyph.idle { color: var(--text-3); }
 .state-glyph.fail { color: var(--fail); }
-.state-glyph.run .icon svg { animation: spin 1.2s linear infinite; }
-.state-glyph.behind .icon svg { animation: behind-pulse 1.4s ease-in-out infinite; }
+.state-glyph.run .icon svg { animation: spin 1.2s var(--tick-spin) infinite; }
+.state-glyph.behind .icon svg { animation: behind-pulse var(--dur-ripple) var(--tick-half) infinite; }
 @keyframes behind-pulse { 50% { opacity: 0.25; } }
 @media (prefers-reduced-motion: reduce) { .state-glyph.run .icon svg, .state-glyph.behind .icon svg { animation: none; } }
 .reads-only-mark { flex: none; color: var(--text-3); display: inline-flex; }
@@ -50,7 +50,7 @@
 .list-row .remote-mark { display: inline-flex; align-items: center; gap: 4px; color: var(--text-3); }
 .standing-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; }
 .standing-dot.fail { background: var(--fail); }
-.standing-dot.busy { width: 9px; height: 9px; border: 1.5px solid var(--run); border-right-color: transparent; animation: spin 1.2s linear infinite; }
+.standing-dot.busy { width: 9px; height: 9px; border: 1.5px solid var(--run); border-right-color: transparent; animation: spin 1.2s var(--tick-spin) infinite; }
 @media (prefers-reduced-motion: reduce) { .standing-dot.busy { animation: none; } }
 /* One soft pill says a state where there is room: a heading, a card, the details panel. Its tone, one of run, wait, done, fail and idle, sets its colours; the gap and the margin keep it off what stands beside it. */
 .standing-pill, .state-badge { display: inline-flex; align-items: center; gap: 4px; margin: 0 2px; padding: 0 8px; border-radius: var(--radius-lg); font-weight: 500; }
@@ -95,11 +95,11 @@
   content: ""; position: absolute; width: 7px; height: 7px; border-radius: 50%; background: currentColor;
 }
 :is(.sidebar-tree-body, .tabs, .win-bar, .agent-row, .local-issue-state) .state-glyph:is(.run, .behind)::before {
-  animation: work-breathe var(--dur-ripple) var(--ease-standard) infinite;
+  animation: work-breathe var(--dur-ripple) var(--tick-half) infinite;
 }
 :is(.sidebar-tree-body, .tabs, .win-bar, .agent-row, .local-issue-state) .state-glyph:is(.run, .behind)::after {
   background: transparent; border: 1px solid currentColor; opacity: 0;
-  animation: work-ripple var(--dur-ripple) var(--ease-out) infinite;
+  animation: work-ripple var(--dur-ripple) var(--tick-whole) infinite;
 }
 /* In a count the dot stands where its 12px icon would, not in the middle of icon and number. */
 .tree-count.state-glyph:is(.run, .behind)::before,

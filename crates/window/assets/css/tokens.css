@@ -113,6 +113,12 @@
   --ease-out: cubic-bezier(.16, 1, .3, 1);
   --ease-standard: cubic-bezier(.4, 0, .2, 1);
   --dur-ripple: 1500ms;
+  /* What plays without end moves in steps, not on every frame: where WebKit
+     has no GPU, each frame of even one dot is painted by the processor and
+     copied to the whole window. Halves and wholes of a ripple share ticks. */
+  --tick-half: steps(6, end);
+  --tick-whole: steps(12, end);
+  --tick-spin: steps(12, end);
   --dur-fast: 100ms;
   --dur-base: 160ms;
   --dur-panel: 210ms;

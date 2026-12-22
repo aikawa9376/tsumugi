@@ -84,3 +84,19 @@ fn running_dots_breathe_and_ripple_together_unless_reduced_motion() {
     assert!(CSS.contains("--dur-ripple: 0ms"));
     assert!(CSS.contains(".work-elapsed { font-variant-numeric: tabular-nums"));
 }
+
+#[test]
+fn what_plays_without_end_moves_in_steps() {
+    let endless: Vec<_> = CSS
+        .split([';', '{', '}'])
+        .map(str::trim)
+        .filter(|rule| rule.starts_with("animation:") && rule.ends_with("infinite"))
+        .collect();
+    assert!(!endless.is_empty());
+    for rule in endless {
+        assert!(
+            rule.contains("var(--tick-") || rule.contains("step-end"),
+            "{rule} draws the window on every frame"
+        );
+    }
+}
