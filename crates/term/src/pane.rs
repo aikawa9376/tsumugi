@@ -118,6 +118,8 @@ struct State {
     palette: Palette,
     /// Images begun anew, not yet in whole.
     fresh: HashSet<ImageId>,
+    /// What each image held showed as it was last handed over.
+    handed: HashMap<ImageId, u64>,
     /// Images in whole since they were last taken, oldest first.
     drawn: VecDeque<Drawn>,
     /// Each image as a `data:` URL and what it shows, made once for each
@@ -367,23 +369,13 @@ impl Pane {
         forwarded: bool,
     ) -> Self {
         let id = info.id;
-        let state = Arc::new(Mutex::new(State {
-            shadow: ShadowScreen::new(info.dims.rows, info.dims.cols),
-            images: ImageShadow::new(),
-            layout: ImageLayout::new(),
-            overrides: Overrides::default(),
-            palette: palette.clone(),
-            fresh: HashSet::new(),
-            drawn: VecDeque::new(),
-            urls: HashMap::new(),
-            exited: info.exited,
-            cell: {
-                let (w, h) = size.cell_px();
-                (w as f32, h as f32)
-            },
-            asked: None,
-            closed: false,
-        }));
+        let (w, h) = size.cell_px();
+        let state = Arc::new(Mutex::new(State::new(
+            info.dims,
+            palette.clone(),
+            info.exited,
+            (w as f32, h as f32),
+        )));
         let (out, queue) = mpsc::unbounded_channel::<QueuedWrite>();
         let waker: Waker = Arc::new(waker);
         let reader = tokio::spawn(serve(
@@ -825,6 +817,24 @@ async fn serve(
 }
 
 impl State {
+    fn new(dims: GridDims, palette: Palette, exited: bool, cell: (f32, f32)) -> Self {
+        Self {
+            shadow: ShadowScreen::new(dims.rows, dims.cols),
+            images: ImageShadow::new(),
+            layout: ImageLayout::new(),
+            overrides: Overrides::default(),
+            palette,
+            fresh: HashSet::new(),
+            handed: HashMap::new(),
+            drawn: VecDeque::new(),
+            urls: HashMap::new(),
+            exited,
+            cell,
+            asked: None,
+            closed: false,
+        }
+    }
+
     /// Take one message `payload` carries in; `false` when it cannot be, and
     /// the connection has to end.
     fn take(&mut self, driver: &mut ClientDriver, payload: &Payload) -> bool {
@@ -906,6 +916,7 @@ impl State {
             }
             ImageMsg::Delete { id } => {
                 self.fresh.remove(id);
+                self.handed.remove(id);
             }
             ImageMsg::Complete { id } if self.fresh.remove(id) => {
                 if let Some(image) = self.images.image(*id)
@@ -913,6 +924,12 @@ impl State {
                 {
                     let mut rgba = Vec::new();
                     image.write_rgba8(&mut rgba);
+                    // The daemon sends an image drawn while a window attaches
+                    // twice: with the screen as it was, and as it is drawn.
+                    let shows = shows(image.width, image.height, &rgba);
+                    if self.handed.insert(*id, shows) == Some(shows) {
+                        return true;
+                    }
                     if self.drawn.len() == WAITING {
                         self.drawn.pop_front();
                     }
@@ -1018,6 +1035,44 @@ mod tests {
         assert_eq!(one.len(), 1);
         assert_eq!(one[0].dst, [0.0, 0.0, 2.0, 2.0]);
         assert_eq!(one[0].src, [0.0, 0.0, 20.0, 20.0]);
+    }
+
+    #[test]
+    fn an_image_the_daemon_sends_again_as_a_window_attaches_is_handed_over_once() {
+        let dims = GridDims {
+            rows: 6,
+            cols: 40,
+            pixel_w: 0,
+            pixel_h: 0,
+        };
+        let mut state = State::new(dims, Palette::default(), false, (8.0, 16.0));
+        let id = ImageId(1);
+        let mut send = |pixel: [u8; 4]| {
+            for msg in [
+                ImageMsg::Header {
+                    id,
+                    target: ImageTarget::New {
+                        width: 1,
+                        height: 1,
+                        format: felis_protocol::messages::ImageFormat::Rgba32,
+                        serial: Some(1),
+                    },
+                },
+                ImageMsg::Chunk {
+                    id,
+                    bytes: pixel.to_vec().into(),
+                },
+                ImageMsg::Complete { id },
+            ] {
+                assert!(state.image(&msg));
+            }
+            state.drawn.drain(..).count()
+        };
+        let (red, green) = ([255, 0, 0, 255], [0, 255, 0, 255]);
+        assert_eq!(send(red), 1);
+        assert_eq!(send(red), 0, "sent again, not drawn again");
+        assert_eq!(send(green), 1, "another image under the same id");
+        assert_eq!(send(red), 1);
     }
 
     #[test]
