@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::io::BufReader;
 use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{SyncSender, sync_channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -23,6 +23,7 @@ const ANSWER_WITHIN: Duration = Duration::from_secs(5);
 pub enum Answer {
     Navigate(bool),
     Popup(Option<Place>),
+    Download(Option<PathBuf>),
 }
 
 pub struct Link {
@@ -84,6 +85,7 @@ impl Link {
             let (question, answer) = match tsumugi_cef::read(&mut from) {
                 Ok(Some(Ask::Navigate { question, allow })) => (question, Answer::Navigate(allow)),
                 Ok(Some(Ask::Popup { question, place })) => (question, Answer::Popup(place)),
+                Ok(Some(Ask::Download { question, path })) => (question, Answer::Download(path)),
                 Ok(Some(ask)) => {
                     on_ui(self.clone(), Some(ask));
                     continue;

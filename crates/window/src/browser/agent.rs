@@ -63,10 +63,13 @@ fn current(
 const NOT_READY: &str =
     "This page cannot be read yet: it is blank or still loading. Use goto, then try again";
 
+/// What is told of a page that went on to another before it answered.
+const WENT_ON: &str = "The page went away before it answered; try again";
+
 /// Whether `failure` is a page that is not ready yet, which a wait goes on
 /// through.
 fn not_ready(failure: &str) -> bool {
-    failure == NOT_READY
+    failure == NOT_READY || failure == WENT_ON
 }
 
 /// The width and height, in CSS pixels, a page gave for its document, when
@@ -167,7 +170,7 @@ async fn evaluate(view: &dyn PageView, script: &str) -> Result<Value, String> {
     let raw = tokio::time::timeout(SCRIPT, answered)
         .await
         .map_err(|_| "The page did not answer; it may be busy or gone".to_string())?
-        .map_err(|_| "The page went away".to_string())?;
+        .map_err(|_| WENT_ON.to_string())?;
     answer_of(&raw)
 }
 
@@ -532,7 +535,10 @@ mod tests {
         assert!(not_ready(
             "This page cannot be read yet: it is blank or still loading. Use goto, then try again"
         ));
-        assert!(!not_ready("The page went away"));
+        assert!(not_ready(WENT_ON));
+        assert!(!not_ready(
+            "The page did not answer; it may be busy or gone"
+        ));
     }
 
     #[test]

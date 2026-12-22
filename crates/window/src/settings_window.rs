@@ -26,7 +26,9 @@ use crate::icons::{Icon, IconView};
 use crate::keys_pane::KeysPane;
 use crate::link::{Link, failure};
 use crate::paths::home;
-use crate::settings::{Appearance, OptionAsAlt, Settings, TerminalRenderer, ThemeKind};
+use crate::settings::{
+    Appearance, BrowserEngine, OptionAsAlt, Settings, TerminalRenderer, ThemeKind,
+};
 use crate::style::SETTINGS_CSS;
 use crate::zoom::LEVELS;
 
@@ -947,6 +949,38 @@ fn LaunchGroup(
     }
 }
 
+/// What draws the browser's pages, and why it is not Chromium where it could
+/// have been.
+#[component]
+fn BrowserEngineRow(chosen: BrowserEngine, change: Callback<Change>) -> Element {
+    #[cfg(target_os = "linux")]
+    let chromium = use_hook(crate::browser::chromium_installed);
+    #[cfg(not(target_os = "linux"))]
+    let chromium = Ok::<(), String>(());
+    let without = chromium
+        .err()
+        .filter(|_| chosen != BrowserEngine::Webkit)
+        .map(|reason| match chosen {
+            BrowserEngine::Cef => format!(" Now Chromium cannot draw them: {reason}."),
+            _ => format!(" Now WebKitGTK draws them: {reason}."),
+        })
+        .unwrap_or_default();
+    rsx! {
+        SettingRow { label: "Browser engine", hint: "What draws the pages of Tsumugi's browser. Automatic takes Chromium where it is installed for Tsumugi. Pages opened from now on use it; close and reopen one to change it. Each engine has its own cookies and website data.{without}",
+            Select {
+                label: "Browser engine",
+                value: chosen.name(),
+                choices: choices_of([("auto", "Automatic"), ("cef", "Chromium (CEF)"), ("webkit", "WebKitGTK")]),
+                onchange: move |value: String| {
+                    if let Some(engine) = BrowserEngine::ALL.into_iter().find(|e| e.name() == value) {
+                        change(Box::new(move |s: &mut Settings| s.browser.engine = engine));
+                    }
+                },
+            }
+        }
+    }
+}
+
 #[component]
 fn WindowPane(now: Settings, change: Callback<Change>) -> Element {
     rsx! { SettingGroup {
@@ -1005,6 +1039,9 @@ fn WindowPane(now: Settings, change: Callback<Change>) -> Element {
                     checked: now.agent_in_tree,
                     onchange: move |on| change(Box::new(move |s: &mut Settings| s.agent_in_tree = on)),
                 }
+            }
+            if cfg!(target_os = "linux") {
+                BrowserEngineRow { chosen: now.browser.engine, change }
             }
             SettingRow { label: "Open links in Tsumugi's browser", hint: "Web links of conversations, pull requests, issues and documents open in a page of the browser; off, in the system's browser. Pressing a link with Shift and Ctrl (Shift and Cmd on macOS) sends that one link to the system's browser.",
                 Toggle {

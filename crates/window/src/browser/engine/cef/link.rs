@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use gtk::glib;
 use gtk::prelude::*;
-use tsumugi_cef::{Ask, CONNECT, DATA, Lines, PROTOCOL, PageId, Runtime, Tell};
+use tsumugi_cef::{Ask, CONNECT, DATA, Lines, PROTOCOL, PageId, Runtime, SCALE, Tell};
 
 use super::popup::Popup;
 use super::{Page, Placed, Profile};
@@ -37,20 +37,24 @@ impl Chromium {
     /// Chromium keeping its data beside that of `profile`, started, or why
     /// this window has none.
     pub fn start(profile: &Profile) -> Result<Rc<Self>, String> {
-        let display = gtk::gdk::Display::default().ok_or("no desktop display")?;
-        if display.type_().name() != "GdkX11Display" {
-            return Err("the window is not an X11 one".into());
-        }
-        let given = std::env::var_os("CEF_PATH").filter(|path| !path.is_empty());
-        let runtime = tsumugi_cef::find(given.as_deref().map(Path::new), &crate::paths::data_dir())
-            .ok_or("CEF is not installed")?;
         let chromium = Rc::new(Self {
-            runtime,
+            runtime: Self::installed()?,
             data: data(profile),
             link: RefCell::default(),
         });
         chromium.link()?;
         Ok(chromium)
+    }
+
+    /// The CEF this window can draw pages with, or why it can not.
+    pub fn installed() -> Result<Runtime, String> {
+        let display = gtk::gdk::Display::default().ok_or("no desktop display")?;
+        if display.type_().name() != "GdkX11Display" {
+            return Err("the window is not an X11 one".into());
+        }
+        let given = std::env::var_os("CEF_PATH").filter(|path| !path.is_empty());
+        tsumugi_cef::find(given.as_deref().map(Path::new), &crate::paths::data_dir())
+            .ok_or_else(|| "CEF is not installed".into())
     }
 
     /// Where Chromium keeps the data of `profile`: directly under its data
@@ -83,6 +87,14 @@ fn data(profile: &Profile) -> PathBuf {
     profile.directory.with_file_name("chromium")
 }
 
+/// How many device pixels GTK draws a pixel of the window with. X11 has one
+/// number for all its screens.
+fn scale() -> i32 {
+    gtk::gdk::Display::default()
+        .and_then(|display| display.monitor(0))
+        .map_or(1, |monitor| monitor.scale_factor().max(1))
+}
+
 /// Start the program and wait until Chromium runs.
 fn start(runtime: &Runtime, data: &Path) -> std::io::Result<UnixStream> {
     std::fs::create_dir_all(data)?;
@@ -94,6 +106,7 @@ fn start(runtime: &Runtime, data: &Path) -> std::io::Result<UnixStream> {
     let mut child = Command::new(runtime.program())
         .arg(format!("--{CONNECT}={}", socket.display()))
         .arg(format!("--{DATA}={}", data.display()))
+        .arg(format!("--{SCALE}={}", scale()))
         .env("GDK_BACKEND", "x11")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -167,6 +180,20 @@ pub(super) enum Member {
     },
 }
 
+/// A download running, which can outlast its page.
+pub(super) struct Download {
+    /// Whose events tell of its end.
+    pub page: Rc<Page>,
+    pub url: String,
+    pub path: PathBuf,
+}
+
+impl Download {
+    fn ended(self, ok: bool) {
+        (self.page.events.download_finished)(self.url, Some(self.path), ok);
+    }
+}
+
 /// The socket to the program.
 pub(super) struct Link {
     stream: UnixStream,
@@ -175,6 +202,7 @@ pub(super) struct Link {
     // Not borrowed while a page is told something, as it can close itself or
     // open another.
     members: RefCell<HashMap<PageId, Member>>,
+    downloads: RefCell<HashMap<u64, Download>>,
 }
 
 impl Link {
@@ -186,6 +214,7 @@ impl Link {
             open: Cell::new(true),
             next: Cell::new(1),
             members: RefCell::default(),
+            downloads: RefCell::default(),
         });
         let weak = Rc::downgrade(&link);
         let mut lines = Lines::default();
@@ -229,6 +258,11 @@ impl Link {
 
     pub fn add(&self, page: PageId, member: Member) {
         self.members.borrow_mut().insert(page, member);
+    }
+
+    /// `download` runs under the name the program gave it.
+    pub fn downloading(&self, name: u64, download: Download) {
+        self.downloads.borrow_mut().insert(name, download);
     }
 
     pub fn ask(&self, ask: &Ask) {
@@ -281,6 +315,13 @@ impl Link {
     fn told(&self, tell: Tell) {
         let page = match &tell {
             Tell::Ready { .. } => return,
+            Tell::Downloaded { download, ok } => {
+                let ended = self.downloads.borrow_mut().remove(download);
+                if let Some(ended) = ended {
+                    ended.ended(*ok);
+                }
+                return;
+            }
             Tell::Address { page, .. }
             | Tell::Title { page, .. }
             | Tell::Navigating { page, .. }
@@ -290,6 +331,8 @@ impl Link {
             | Tell::LoadFinished { page }
             | Tell::Message { page, .. }
             | Tell::Evaluated { page, .. }
+            | Tell::Made { page, .. }
+            | Tell::Downloading { page, .. }
             | Tell::Focused { page }
             | Tell::Terminated { page, .. }
             | Tell::Closed { page } => *page,
@@ -321,6 +364,11 @@ impl Link {
                         question,
                         place: None,
                     });
+                } else if let Tell::Downloading { question, .. } = tell {
+                    self.ask(&Ask::Download {
+                        question,
+                        path: None,
+                    });
                 }
             }
         }
@@ -330,6 +378,9 @@ impl Link {
     /// The program ended, and every page with it.
     fn ended(&self) {
         self.open.set(false);
+        for download in self.downloads.take().into_values() {
+            download.ended(false);
+        }
         let members = self.members.take();
         for member in members.values() {
             if let Member::Page(page) = member {

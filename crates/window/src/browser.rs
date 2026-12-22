@@ -39,7 +39,9 @@ use tsumugi_model::EnvironmentId;
 use crate::bridge::AppCtx;
 use crate::components::{IconButton, InlineField};
 use crate::icons::{Icon, IconView};
-use engine::{BrowserContext, Engine, Load, PageEvents, PageStart, PageView, Profile, Termination};
+use engine::{
+    BrowserContext, Engine, Kind, Load, PageEvents, PageStart, PageView, Profile, Termination,
+};
 
 thread_local! {
     /// The address a page opened for one starts at, kept until its view is made.
@@ -48,6 +50,8 @@ thread_local! {
 }
 
 pub(crate) use closed::{open_at, reopen};
+#[cfg(target_os = "linux")]
+pub(crate) use engine::chromium_installed;
 /// The page of the window `window` is asked to open its search bar.
 pub(crate) use find::ask as ask_find;
 
@@ -244,6 +248,16 @@ fn termination_message(reason: Termination) -> &'static str {
     }
 }
 
+/// What runs in every page before its own scripts.
+fn scripts() -> Vec<&'static str> {
+    vec![
+        include_str!("../assets/js/browser.js"),
+        include_str!("../assets/js/browser-annotate.js"),
+        find::SCRIPT,
+        include_str!("../assets/js/browser-agent.js"),
+    ]
+}
+
 struct Page {
     environment: EnvironmentId,
     view: Box<dyn PageView>,
@@ -282,7 +296,8 @@ struct Site {
 #[derive(Default)]
 struct Pool {
     pages: HashMap<BrowserId, Rc<Page>>,
-    contexts: HashMap<(EnvironmentId, Option<String>), Site>,
+    /// By profile, and by engine, whose data are apart.
+    contexts: HashMap<(EnvironmentId, Option<String>, Kind), Site>,
     engine: Engine,
 }
 
@@ -307,14 +322,16 @@ impl Pool {
             profile.as_deref(),
         );
         std::fs::create_dir_all(&directory).map_err(|e| e.to_string())?;
+        let keeps = Profile {
+            directory,
+            id: profiles::digest(environment, profile.as_deref()),
+        };
+        let kind = self.engine.kind(app.browser_engine(), &keeps)?;
         let site = self
             .contexts
-            .entry((environment.clone(), profile.clone()))
+            .entry((environment.clone(), profile.clone(), kind))
             .or_insert_with(|| Site {
-                context: self.engine.context(Profile {
-                    directory,
-                    id: profiles::digest(environment, profile.as_deref()),
-                }),
+                context: self.engine.context(kind, keeps),
                 downloads: Default::default(),
             });
         let context = site.context.clone();
@@ -349,12 +366,7 @@ impl Pool {
         let download_finished = downloads.clone();
         let start = PageStart {
             url: start,
-            scripts: vec![
-                include_str!("../assets/js/browser.js"),
-                include_str!("../assets/js/browser-annotate.js"),
-                find::SCRIPT,
-                include_str!("../assets/js/browser-agent.js"),
-            ],
+            scripts: scripts(),
         };
         let events = PageEvents {
             navigation: Box::new(allowed),

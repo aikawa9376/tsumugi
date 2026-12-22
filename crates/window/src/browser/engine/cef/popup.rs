@@ -149,8 +149,11 @@ impl Popup {
                 }
             }
             // The rules for where it may go are its opener's, and so are the
-            // windows it opens.
-            Tell::Navigating { .. } | Tell::NewWindow { .. } | Tell::Popup { .. } => {
+            // windows it opens and the files it downloads.
+            Tell::Navigating { .. }
+            | Tell::NewWindow { .. }
+            | Tell::Popup { .. }
+            | Tell::Downloading { .. } => {
                 if let Some(opener) = self.opener.upgrade() {
                     opener.told(tell);
                 }
