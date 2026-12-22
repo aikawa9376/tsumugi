@@ -45,6 +45,12 @@ after it.
 Everything the browser offers ([browsing](content.md#browsing)), to the user
 and to an agent, works with either engine.
 
+What an agent reads of a page's console and requests goes further with
+Chromium. It takes in the page's frames, those of other sites too, its workers
+save those shared between pages, and what the browser itself says, such as why
+it blocked a request or a script. With WebKitGTK it is what the scripts of the
+page itself wrote and asked for.
+
 The two engines keep website data apart, so sites are signed in to in each.
 Windows open at the same time share the data either way.
 

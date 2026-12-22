@@ -12,6 +12,7 @@ use tsumugi_cef::{Ask, PageId, Place, Tell};
 
 use crate::devtools;
 use crate::link::{Answer, Link};
+use crate::records::{Out, Records};
 use crate::renderer::{EVALUATE, MESSAGE, SCRIPTS};
 
 /// The socket of the window that started the program.
@@ -21,6 +22,14 @@ pub static START: OnceLock<PathBuf> = OnceLock::new();
 struct Page {
     /// None until Chromium has made it.
     browser: Option<Browser>,
+    /// Whether it does what it is asked. Until then it is at `BLANK`, unless
+    /// it is a popup, and nothing is told of it.
+    ready: bool,
+    /// Whether it has loaded that, and whether its log follows it.
+    prepared: [bool; 2],
+    /// Chromium's name for the frame it is prepared in, until it leaves that.
+    /// What the scripts there posted can come late.
+    blank: Option<String>,
     /// What was asked before that.
     waiting: Vec<Ask>,
     /// The evaluations sent to the page, by the frame that is to answer.
@@ -31,6 +40,7 @@ struct Page {
     /// Chromium's tools were given.
     made: HashMap<i32, u64>,
     next_made: i32,
+    records: Records,
     /// Whether the window shows the page.
     shown: bool,
     /// The downloads running and where each is kept, by Chromium's number for
@@ -52,6 +62,10 @@ type Key = (u64, PageId);
 
 /// The page that holds nothing.
 const BLANK: &str = "about:blank";
+
+/// What a page is waited for, in `Page::prepared`.
+const LOADED: usize = 0;
+const FOLLOWED: usize = 1;
 
 #[derive(Default)]
 struct Pages {
@@ -108,6 +122,57 @@ wrap_task! {
     }
 }
 
+/// How long a page is given to say what it did last before its log is read
+/// without: it can be busy, or have crashed.
+const CAUGHT_UP_WITHIN_MS: i64 = 1000;
+
+wrap_task! {
+    struct Overdue {
+        own: Own,
+        call: u64,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            let answer = self.own.with(|page| page.records.answer(self.call)).flatten();
+            if answer.is_some() {
+                self.own.evaluated(self.call, answer);
+            }
+        }
+    }
+}
+
+/// How long a page is waited for to be prepared. It takes some hundredths of a
+/// second.
+const PREPARED_WITHIN_MS: i64 = 3000;
+
+wrap_task! {
+    struct Unprepared {
+        own: Own,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            if !self.own.is_ready() {
+                self.own.ready();
+            }
+        }
+    }
+}
+
+wrap_task! {
+    struct Sending {
+        own: Own,
+        messages: Vec<String>,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            self.own.send(&self.messages);
+        }
+    }
+}
+
 fn quit_if_idle() {
     if PAGES.with_borrow(|pages| pages.links.is_empty() && pages.open.is_empty()) {
         quit_message_loop();
@@ -130,6 +195,7 @@ pub fn asked(link: &Arc<Link>, ask: Ask) {
         | Ask::Evaluate { page, .. }
         | Ask::Capture { page, .. }
         | Ask::Print { page, .. }
+        | Ask::Log { page, .. }
         | Ask::Close { page } => *page,
     };
     let own = Own {
@@ -138,8 +204,9 @@ pub fn asked(link: &Arc<Link>, ask: Ask) {
     };
     let ready = PAGES.with_borrow_mut(|pages| {
         let page = pages.open.get_mut(&own.key())?;
-        if page.browser.is_none() {
+        if !page.ready {
             page.waiting.push(ask.clone());
+            return None;
         }
         page.browser.clone()
     });
@@ -164,7 +231,13 @@ fn open(link: &Arc<Link>, ask: Ask) {
         link: link.clone(),
         page,
     };
-    PAGES.with_borrow_mut(|pages| pages.open.insert(own.key(), Page::default()));
+    // Chromium says nothing of what a page asked for before its log followed
+    // it, and lets none be followed before it has loaded something.
+    let first = Page {
+        waiting: vec![Ask::Load { page, url }],
+        ..Page::default()
+    };
+    PAGES.with_borrow_mut(|pages| pages.open.insert(own.key(), first));
     let kept = PAGES.with_borrow(|pages| pages.profiles.get(&profile).cloned());
     let mut context = kept.or_else(|| {
         let context = request_context_create_context(
@@ -188,7 +261,7 @@ fn open(link: &Arc<Link>, ask: Ask) {
         && browser_host_create_browser(
             Some(&inside(parent, size)),
             Some(&mut own.client()),
-            Some(&CefString::from(url.as_str())),
+            Some(&CefString::from(BLANK)),
             Some(&BrowserSettings::default()),
             given.as_mut(),
             context.as_mut(),
@@ -220,7 +293,11 @@ fn act(own: &Own, browser: &Browser, ask: Ask) {
     let (Some(host), Some(frame)) = (browser.host(), browser.main_frame()) else {
         return;
     };
+    // The window knows nothing of the document a page is prepared on.
+    let nowhere = own.with(|page| page.blank.is_some()) == Some(true);
     match ask {
+        Ask::Run { .. } if nowhere => {}
+        Ask::Evaluate { call, .. } if nowhere => own.evaluated(call, None),
         Ask::Load { url, .. } => frame.load_url(Some(&CefString::from(url.as_str()))),
         Ask::Reload { bypass_cache, .. } => {
             if bypass_cache {
@@ -251,12 +328,17 @@ fn act(own: &Own, browser: &Browser, ask: Ask) {
                 arguments.set_string(0, Some(&CefString::from(call.to_string().as_str())));
                 arguments.set_string(1, Some(&CefString::from(script.as_str())));
             }
-            let answers = CefString::from(&frame.identifier()).to_string();
+            let answers = name(&frame);
             own.with(|page| page.calls.insert(call, answers));
             frame.send_process_message(ProcessId::RENDERER, Some(&mut message));
         }
         Ask::Capture { call, whole, .. } => devtools::capture(own, &host, call, whole),
         Ask::Print { call, paper, .. } => devtools::print(own, &host, call, paper),
+        Ask::Log { call, log, .. } => {
+            own.record(|records| records.ask(call, log));
+            let mut overdue = Overdue::new(own.clone(), call);
+            post_delayed_task(ThreadId::UI, Some(&mut overdue), CAUGHT_UP_WITHIN_MS);
+        }
         Ask::Close { .. } => {
             own.with(|page| page.closes = true);
             host.close_browser(1);
@@ -326,11 +408,26 @@ fn show(window: u64, on: bool) {
     }
 }
 
+/// Chromium's name for `frame`.
+fn name(frame: &Frame) -> String {
+    CefString::from(&frame.identifier()).to_string()
+}
+
 /// Whether the window a script opens goes on speaking to the page that opened
 /// it, as a sign-in does that hands its result back: it asked for a window of
 /// its own, or for an empty one to fill. Any other is a link to somewhere.
 fn speaks_back(disposition: WindowOpenDisposition, url: &str) -> bool {
     disposition == WindowOpenDisposition::NEW_POPUP || url.is_empty() || url == BLANK
+}
+
+/// What was asked of a page, without the addresses it was sent on from: it
+/// would say that it has loaded one of them.
+fn without_overtaken(mut asks: Vec<Ask>) -> Vec<Ask> {
+    let is_load = |ask: &Ask| matches!(ask, Ask::Load { .. });
+    let last = asks.iter().rposition(is_load);
+    let mut at = 0..;
+    asks.retain(|ask| at.next() == last || !is_load(ask));
+    asks
 }
 
 /// Which page of which window something is about.
@@ -381,6 +478,81 @@ impl Own {
 
     pub fn watch(&self, watch: Option<Registration>) {
         self.with(|page| page.watch = watch);
+    }
+
+    /// Do `f` with the page's log, and what comes of it.
+    fn record(&self, f: impl FnOnce(&mut Records) -> Out) {
+        let Some(out) = self.with(|page| f(&mut page.records)) else {
+            return;
+        };
+        if !out.send.is_empty() {
+            // Chromium can be in the middle of telling something, and holds a
+            // frame for ever that is let go on before it has told of it.
+            let mut sending = Sending::new(self.clone(), out.send);
+            post_task(ThreadId::UI, Some(&mut sending));
+        }
+        for (call, answer) in out.answers {
+            self.evaluated(call, Some(answer));
+        }
+        if out.followed {
+            self.prepared(FOLLOWED);
+        }
+    }
+
+    /// One of the two things the page waits for is there.
+    fn prepared(&self, what: usize) {
+        let all = self.with(|page| {
+            page.prepared[what] = true;
+            page.prepared == [true; 2]
+        });
+        if all == Some(true) {
+            self.ready();
+        }
+    }
+
+    /// Tell what a page does as it loads, once it loads what it was asked to.
+    fn say(&self, tell: &Tell) {
+        if self.is_ready() {
+            self.link.tell(tell);
+        }
+    }
+
+    fn is_ready(&self) -> bool {
+        self.with(|page| page.ready) == Some(true)
+    }
+
+    /// Do what was asked of the page so far.
+    fn ready(&self) {
+        let waiting = self.with(|page| {
+            page.ready = true;
+            (page.browser.clone(), std::mem::take(&mut page.waiting))
+        });
+        if let Some((Some(browser), waiting)) = waiting {
+            for ask in without_overtaken(waiting) {
+                act(self, &browser, ask);
+            }
+        }
+    }
+
+    fn send(&self, messages: &[String]) {
+        let browser = self.with(|page| page.browser.clone()).flatten();
+        if let Some(host) = browser.and_then(|browser| browser.host()) {
+            for message in messages {
+                host.send_dev_tools_message(Some(message.as_bytes()));
+            }
+        }
+    }
+
+    /// Whether what Chromium's tools tell in `message` is about the page's
+    /// log, which has taken it in then.
+    pub fn heard(&self, message: &[u8]) -> bool {
+        let mut own = true;
+        self.record(|records| {
+            let out = records.hear(message);
+            own = out.is_some();
+            out.unwrap_or_default()
+        });
+        own
     }
 
     /// The number to ask Chromium's tools for what `call` wants by.
@@ -487,7 +659,7 @@ wrap_client! {
         fn on_process_message_received(
             &self,
             _browser: Option<&mut Browser>,
-            _frame: Option<&mut Frame>,
+            frame: Option<&mut Frame>,
             _source_process: ProcessId,
             message: Option<&mut ProcessMessage>,
         ) -> i32 {
@@ -495,10 +667,16 @@ wrap_client! {
             let Some(arguments) = message.argument_list() else { return 0 };
             let text = |n| CefString::from(&arguments.string(n)).to_string();
             match CefString::from(&message.name()).to_string().as_str() {
-                MESSAGE => self.own.link.tell(&Tell::Message {
-                    page: self.own.page,
-                    text: text(0),
-                }),
+                MESSAGE => {
+                    let from = frame.map(|frame| name(frame));
+                    let blank = self.own.with(|page| page.blank.clone()).flatten();
+                    if blank.is_none() || blank != from {
+                        self.own.say(&Tell::Message {
+                            page: self.own.page,
+                            text: text(0),
+                        });
+                    }
+                }
                 EVALUATE => {
                     let Ok(call) = text(0).parse() else { return 0 };
                     if self.own.with(|page| page.calls.remove(&call)).flatten().is_some() {
@@ -525,7 +703,7 @@ wrap_display_handler! {
             url: Option<&CefString>,
         ) {
             if frame.is_some_and(|frame| frame.is_main() == 1) {
-                self.own.link.tell(&Tell::Address {
+                self.own.say(&Tell::Address {
                     page: self.own.page,
                     url: url.map(CefString::to_string).unwrap_or_default(),
                 });
@@ -533,7 +711,7 @@ wrap_display_handler! {
         }
 
         fn on_title_change(&self, _browser: Option<&mut Browser>, title: Option<&CefString>) {
-            self.own.link.tell(&Tell::Title {
+            self.own.say(&Tell::Title {
                 page: self.own.page,
                 title: title.map(CefString::to_string).unwrap_or_default(),
             });
@@ -669,8 +847,7 @@ wrap_frame_handler! {
             _new_frame: Option<&mut Frame>,
         ) {
             if let Some(old) = old_frame {
-                let old = CefString::from(&old.identifier()).to_string();
-                self.own.unanswered(Some(&old));
+                self.own.unanswered(Some(&name(old)));
             }
         }
     }
@@ -730,16 +907,23 @@ wrap_life_span_handler! {
 
         fn on_after_created(&self, browser: Option<&mut Browser>) {
             let Some(browser) = browser else { return };
-            let waiting = self.own.with(|page| {
+            let popup = self.own.with(|page| {
                 page.browser = Some(browser.clone());
                 // A popup is in view from the start, and a page once it is told.
                 page.shown = page.closes;
-                std::mem::take(&mut page.waiting)
+                page.closes
             });
             self.own.bring_into_view();
-            for ask in waiting.unwrap_or_default() {
-                act(&self.own, browser, ask);
+            // No agent reaches a popup.
+            if popup != Some(false) {
+                return self.own.ready();
             }
+            if let Some(host) = browser.host() {
+                devtools::watch(&self.own, &host);
+            }
+            self.own.record(Records::start);
+            let mut unprepared = Unprepared::new(self.own.clone());
+            post_delayed_task(ThreadId::UI, Some(&mut unprepared), PREPARED_WITHIN_MS);
         }
 
         /// Chromium lets a script close any page that has no history, as one
@@ -782,7 +966,11 @@ wrap_load_handler! {
             _transition_type: TransitionType,
         ) {
             if frame.is_some_and(|frame| frame.is_main() == 1) {
-                self.own.link.tell(&Tell::LoadStarted { page: self.own.page });
+                self.own.say(&Tell::LoadStarted { page: self.own.page });
+                if self.own.is_ready() {
+                    self.own.with(|page| page.blank = None);
+                    self.own.record(Records::moved);
+                }
             }
         }
 
@@ -792,8 +980,12 @@ wrap_load_handler! {
             frame: Option<&mut Frame>,
             _http_status_code: i32,
         ) {
-            if frame.is_some_and(|frame| frame.is_main() == 1) {
-                self.own.link.tell(&Tell::LoadFinished { page: self.own.page });
+            if let Some(frame) = frame.filter(|frame| frame.is_main() == 1) {
+                self.own.say(&Tell::LoadFinished { page: self.own.page });
+                if !self.own.is_ready() {
+                    self.own.with(|page| page.blank = Some(name(frame)));
+                    self.own.prepared(LOADED);
+                }
             }
         }
 
@@ -866,8 +1058,9 @@ wrap_request_handler! {
             }
             let page = self.own.page;
             let url = CefString::from(&request.url()).to_string();
-            // The window has let go of a page that waits for its downloads.
-            if url == BLANK && self.own.with(|page| page.leaving) == Some(true) {
+            // The window knows nothing of a page being prepared, and has let go
+            // of one that waits for its downloads.
+            if url == BLANK && self.own.with(|page| page.leaving || !page.ready) == Some(true) {
                 return 0;
             }
             let answer = self.own.link.ask(|question| Tell::Navigating { page, question, url });
@@ -893,6 +1086,20 @@ wrap_request_handler! {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_page_sent_on_before_it_is_ready_goes_only_where_it_was_sent_last() {
+        let load = |url: &str| Ask::Load {
+            page: 1,
+            url: url.into(),
+        };
+        let show = Ask::Show { page: 1, on: true };
+        let asked = vec![load(BLANK), show.clone(), load("http://a.test/")];
+        let left = [show.clone(), load("http://a.test/")];
+        assert_eq!(without_overtaken(asked), left);
+        let asked = vec![load(BLANK), show];
+        assert_eq!(without_overtaken(asked.clone()), asked);
+    }
 
     #[test]
     fn a_popup_is_a_window_of_its_own_and_a_link_to_a_new_tab_is_not() {

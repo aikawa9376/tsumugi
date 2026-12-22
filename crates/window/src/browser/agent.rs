@@ -17,7 +17,7 @@ use tsumugi_core::msg::Msg;
 use tsumugi_model::EnvironmentId;
 use tsumugi_protocol::{BrowserCall, BrowserCommand, BrowserResult, ImageFormat};
 
-use super::engine::PageView;
+use super::engine::{Log, PageView};
 use super::{Browsers, Page, capture, name_of, shown_address, target, viewport};
 use crate::bridge::AppCtx;
 
@@ -159,6 +159,40 @@ fn script(command: &BrowserCommand) -> Result<Option<String>, String> {
     })
 }
 
+/// What `command` does with the log of a page's console and requests, if it is
+/// about that.
+fn of_log(command: &BrowserCommand) -> Option<Log> {
+    match command {
+        BrowserCommand::Console { limit } => Some(Log::Console(*limit)),
+        BrowserCommand::Network { limit } => Some(Log::Network(*limit)),
+        BrowserCommand::CaptureStart => Some(Log::Capture(true)),
+        BrowserCommand::CaptureStop => Some(Log::Capture(false)),
+        _ => None,
+    }
+}
+
+/// Carry out `command`, which reads or acts on the page in place: its engine
+/// does when it keeps the log the command is about, and else a script.
+pub(super) async fn in_place(
+    view: &dyn PageView,
+    command: &BrowserCommand,
+) -> Result<Value, String> {
+    if let Some(log) = of_log(command) {
+        let (done, answered) = tokio::sync::oneshot::channel();
+        let taken = view.log(
+            log,
+            Box::new(move |raw| {
+                let _ = done.send(raw);
+            }),
+        );
+        if taken {
+            return answer(answered).await;
+        }
+    }
+    let script = script(command)?.expect("a command that reads or acts on the page");
+    evaluate(view, &script).await
+}
+
 async fn evaluate(view: &dyn PageView, script: &str) -> Result<Value, String> {
     let (done, answered) = tokio::sync::oneshot::channel();
     view.evaluate_script_with_callback(
@@ -167,6 +201,11 @@ async fn evaluate(view: &dyn PageView, script: &str) -> Result<Value, String> {
             let _ = done.send(raw);
         }),
     )?;
+    answer(answered).await
+}
+
+/// What the page answers.
+async fn answer(answered: tokio::sync::oneshot::Receiver<String>) -> Result<Value, String> {
     let raw = tokio::time::timeout(SCRIPT, answered)
         .await
         .map_err(|_| "The page did not answer; it may be busy or gone".to_string())?
@@ -438,8 +477,7 @@ async fn execute(
         command => {
             let id = now.ok_or("This worktree has no browser page open; use goto first")?;
             let page = page_of(app, browsers, environment, id)?;
-            let script = script(&command)?.expect("a command that reads or acts on the page");
-            done(evaluate(&*page.view, &script).await?)
+            done(in_place(&*page.view, &command).await?)
         }
     }
 }

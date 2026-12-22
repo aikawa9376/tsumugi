@@ -404,7 +404,9 @@ session's, and a session working outside every worktree has none to reach.
 Password fields are never read to an agent. The page's scripts cannot reach the
 workspace or the agent's tools; what a page shows an agent, its text and what it
 wrote to its console, is the web's content. The console and the requests are
-kept without bodies or headers, and only the latest entries are given.
+kept without bodies or headers, and only the latest entries are given. On Linux
+the engine that draws the page decides how much they take in
+([browser pages](linux.md#browser-pages)).
 
 The pages render on the computer displaying Tsumugi, so a command needs a
 window of Tsumugi open for the machine: with none open, or when it closes

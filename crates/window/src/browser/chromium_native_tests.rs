@@ -9,6 +9,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::sync::mpsc;
 use std::time::Instant;
+use tsumugi_protocol::BrowserCommand;
 
 /// An address of Chromium's own, whose page ends its process.
 const CRASH: &str = "chrome://crash";
@@ -31,18 +32,39 @@ fn site() -> String {
                 if let Some(file) = path.strip_prefix("/files/") {
                     return send_file(&stream, file);
                 }
-                let body = match path {
-                    "/early" => {
-                        "<script>document.title = typeof window.ipc + window.first</script>early"
-                    }
-                    "/signin" => {
-                        "<script>opener.postMessage('token', '*'); window.close()</script>"
-                    }
-                    _ => "<!doctype html><title>Fixture</title><p>FIXTURE<input id=field>",
+                let (kind, body) = match path {
+                    "/early" => (
+                        "text/html",
+                        "<script>document.title = typeof window.ipc + window.first</script>early",
+                    ),
+                    "/signin" => (
+                        "text/html",
+                        "<script>opener.postMessage('token', '*'); window.close()</script>",
+                    ),
+                    // Pictures of its own site alone.
+                    "/busy" => ("text/html\r\nContent-Security-Policy: img-src 'self'", BUSY),
+                    "/other-frame" => (
+                        "text/html",
+                        "<script>console.log('other frame', {a: {b: 1}}); fetch('/of-other-frame'); const worker = new Worker('/nested.js')</script>",
+                    ),
+                    "/own-frame" => ("text/html", "<script>console.log('own frame')</script>"),
+                    "/worker.js" => (
+                        "text/javascript",
+                        "console.log('worker', [1, {a: 2}]); fetch('/of-worker'); setTimeout(() => { throw new Error('worker broke') })",
+                    ),
+                    "/nested.js" => ("text/javascript", "console.log('nested worker')"),
+                    "/service.js" => (
+                        "text/javascript",
+                        "console.log('service worker'); fetch('/of-service-worker')",
+                    ),
+                    _ => (
+                        "text/html",
+                        "<!doctype html><title>Fixture</title><p>FIXTURE<input id=field>",
+                    ),
                 };
                 let _ = (&stream).write_all(
                     format!(
-                        "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                         body.len()
                     )
                     .as_bytes(),
@@ -52,6 +74,23 @@ fn site() -> String {
     });
     url
 }
+
+/// A page that writes to its console and asks for things itself, in frames of
+/// its own site and of another, and in workers.
+const BUSY: &str = "<!doctype html><body><script>
+  const other = origin.replace('127.0.0.1', 'localhost');
+  console.log('page', {a: 1});
+  fetch('/of-page');
+  fetch(other + '/kept-from-us').catch(() => {});
+  new Image().src = other + '/picture';
+  for (const address of [other + '/other-frame', '/own-frame']) {
+    document.body.appendChild(document.createElement('iframe')).src = address;
+  }
+  const worker = new Worker('/worker.js');
+  navigator.serviceWorker.register('/service.js');
+  setTimeout(() => { throw new Error('page broke') });
+  Promise.reject({why: 'late'});
+</script>";
 
 /// Send `file` as a download. A slow one comes in pieces over a second, and a
 /// broken one stops before its end.
@@ -642,4 +681,197 @@ fn chromium_pages_pass_on_what_is_done_in_them_and_picks_and_are_searched() {
     let none = block(find::search(&*view, "haystack", false, true)).unwrap();
     assert_eq!(none.label(), "No matches");
     find::stop(&*view);
+}
+
+/// What `command` of an agent's gives of the page.
+fn said(view: &dyn PageView, command: BrowserCommand) -> serde_json::Value {
+    block(agent::in_place(view, &command)).unwrap()
+}
+
+/// The lines of the page's console, each after its level.
+fn lines(view: &dyn PageView) -> Vec<String> {
+    let console = said(view, BrowserCommand::Console { limit: Some(500) });
+    let entries = console["entries"].as_array().unwrap();
+    assert_eq!(console["total"], entries.len());
+    let text = |entry: &serde_json::Value, key: &str| entry[key].as_str().unwrap().to_owned();
+    entries
+        .iter()
+        .map(|entry| format!("{}: {}", text(entry, "level"), text(entry, "text")))
+        .collect()
+}
+
+/// The page's requests: the status, the method and the address of each.
+fn requests(view: &dyn PageView) -> Vec<String> {
+    let network = said(view, BrowserCommand::Network { limit: Some(500) });
+    let entries = network["entries"].as_array().unwrap();
+    entries
+        .iter()
+        .map(|entry| {
+            let (method, url) = (&entry["method"], &entry["url"]);
+            let (method, url) = (method.as_str().unwrap(), url.as_str().unwrap());
+            format!("{} {method} {url}", entry["status"])
+        })
+        .collect()
+}
+
+#[test]
+#[ignore = "requires an X11 display and the CEF program CEF_PATH names"]
+fn chromium_pages_keep_a_log_of_their_frames_and_workers_and_of_what_chromium_says() {
+    let (_window, layer) = desk();
+    let site = site();
+    let other = site.replace("127.0.0.1", "localhost");
+    let data = tempfile::tempdir().unwrap();
+    let context = chromium(data.path().join("profile"));
+    let heard = Rc::new(Heard::default());
+    let view = context.page(
+        &layer,
+        PageStart {
+            url: format!("{site}/busy"),
+            scripts: scripts(),
+        },
+        listen(&heard, &Arc::default()),
+    );
+    until("the page", || heard.loads.get() == 1);
+    // The blank page it was prepared on is not in its history.
+    assert_eq!(value(&*view, "history.length"), Some(1.into()));
+
+    // Each is told of once, though the page's own script keeps a log too.
+    let sorted = |mut list: Vec<String>| {
+        list.sort();
+        list
+    };
+    let written = sorted(vec![
+        "log: page {\"a\":1}".into(),
+        "log: own frame".into(),
+        "log: other frame {\"a\":{\"b\":1}}".into(),
+        "log: worker [1,{\"a\":2}]".into(),
+        "log: nested worker".into(),
+        "log: service worker".into(),
+        format!("error: Uncaught Error: page broke ({site}/busy)"),
+        format!("error: Uncaught (in promise) {{\"why\":\"late\"}} ({site}/busy)"),
+        format!("error: Uncaught Error: worker broke ({site}/worker.js:1)"),
+        format!(
+            "error: Loading the image '{other}/picture' violates the following Content Security Policy directive: \"img-src 'self'\". The action has been blocked. ({site}/busy)"
+        ),
+        format!(
+            "error: Access to fetch at '{other}/kept-from-us' from origin '{site}' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource. ({site}/busy)"
+        ),
+        format!("error: Failed to load resource: net::ERR_FAILED ({other}/kept-from-us)"),
+    ]);
+    let mut asked = vec![
+        format!("null GET {other}/kept-from-us"),
+        format!("null GET {other}/picture"),
+    ];
+    for path in ["other-frame", "of-other-frame", "nested.js"] {
+        asked.push(format!("200 GET {other}/{path}"));
+    }
+    for path in [
+        "busy",
+        "of-page",
+        "own-frame",
+        "worker.js",
+        "of-worker",
+        "service.js",
+        "of-service-worker",
+    ] {
+        asked.push(format!("200 GET {site}/{path}"));
+    }
+    let asked = sorted(asked);
+    // Chromium asks for the site's icon when it likes.
+    let asked_now = || {
+        let mut requests = requests(&*view);
+        requests.retain(|request| !request.ends_with("/favicon.ico"));
+        requests
+    };
+    // Nor is Chromium of one mind about the line in the page.
+    let lines_now = || {
+        let lines = lines(&*view).into_iter();
+        let line = |line: String| match line.split_once("/busy:") {
+            Some((line, _)) => format!("{line}/busy)"),
+            None => line,
+        };
+        lines.map(line).collect::<Vec<_>>()
+    };
+    until("all of it", || {
+        lines_now().len() >= written.len() && asked_now().len() >= asked.len()
+    });
+    until("the answers", || {
+        let waiting = asked_now().iter().filter(|r| r.starts_with("null")).count();
+        waiting == 2
+    });
+    a_moment();
+    assert_eq!(sorted(lines_now()), written);
+    assert_eq!(sorted(asked_now()), asked);
+
+    // What the page has just done is told of.
+    said(&*view, BrowserCommand::CaptureStart);
+    assert_eq!(lines(&*view), [""; 0]);
+    value(
+        &*view,
+        "console.warn('now', {deep: {list: [1]}}); fetch('/two'); 1",
+    );
+    assert_eq!(lines(&*view), ["warning: now {\"deep\":{\"list\":[1]}}"]);
+    until("the request", || {
+        asked_now() == [format!("200 GET {site}/two")]
+    });
+    said(&*view, BrowserCommand::CaptureStop);
+    value(&*view, "console.log('unheard'); 1");
+    assert_eq!(lines(&*view).len(), 1);
+
+    // Another document begins the log anew, one gone back to as well, and one
+    // whose process ended.
+    let goes = |what: &str, go: &dyn Fn()| {
+        let loads = heard.loads.get();
+        go();
+        until(what, || heard.loads.get() > loads);
+    };
+    goes("another page", &|| {
+        view.load_url(&format!("{site}/one")).unwrap()
+    });
+    value(&*view, "console.log('one'); 1");
+    assert_eq!(lines(&*view), ["log: one"]);
+    assert_eq!(asked_now(), [format!("200 GET {site}/one")]);
+    goes("another site", &|| {
+        view.load_url(&format!("{other}/one")).unwrap()
+    });
+    assert_eq!(lines(&*view), [""; 0]);
+    assert_eq!(asked_now(), [format!("200 GET {other}/one")]);
+    let shut = TcpListener::bind("127.0.0.1:0").unwrap();
+    let nowhere = format!("http://{}/", shut.local_addr().unwrap());
+    drop(shut);
+    goes("the failure", &|| view.load_url(&nowhere).unwrap());
+    assert_eq!(asked_now(), [format!("null GET {nowhere}")]);
+    goes("the page before", &|| view.go_back().unwrap());
+    // Chromium can have kept the page, and then asks for nothing.
+    let [again] = &asked_now()[..] else {
+        panic!("{:?}", asked_now())
+    };
+    assert!(again.ends_with(&format!(" GET {other}/one")), "{again}");
+    assert_eq!(lines(&*view), [""; 0]);
+
+    // A page opened blank and sent somewhere at once, as `goto` does.
+    let other_page = Rc::new(Heard::default());
+    let fresh = context.page(
+        &layer,
+        PageStart {
+            url: "about:blank".into(),
+            scripts: scripts(),
+        },
+        listen(&other_page, &Arc::default()),
+    );
+    fresh.load_url(&format!("{site}/one")).unwrap();
+    until("the fresh page", || other_page.loads.get() == 1);
+    assert_eq!(fresh.url().unwrap(), format!("{site}/one"));
+    assert_eq!(requests(&*fresh)[0], format!("200 GET {site}/one"));
+    drop(fresh);
+
+    // The log of a page whose process ended is there to read, and begins anew
+    // with the next.
+    view.load_url(CRASH).unwrap();
+    until("the page's end", || heard.ended.get() == 1);
+    assert_eq!(asked_now().len(), 1);
+    goes("the page again", &|| view.reload().unwrap());
+    value(&*view, "console.log({back: true}); 1");
+    assert_eq!(lines(&*view), ["log: {\"back\":true}"]);
+    assert_eq!(asked_now(), [format!("200 GET {other}/one")]);
 }
