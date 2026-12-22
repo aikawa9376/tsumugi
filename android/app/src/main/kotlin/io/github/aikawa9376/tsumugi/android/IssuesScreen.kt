@@ -53,6 +53,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -112,7 +113,12 @@ internal fun issuePathAfterOpening(path: ArrayList<String>, id: String): ArrayLi
 
 internal fun issuePathAfterBack(path: ArrayList<String>): ArrayList<String> = ArrayList(path.dropLast(1))
 
-private data class IssueDetails(val group: IssueGroup, val issue: IssueEntry, val hidden: Boolean)
+/**
+ * An issue and the group it is in. Compared by what it is, never by what it holds: each holds its whole group, so
+ * comparing two boards' worth by value reads every issue once for every issue, which held the main thread for
+ * over half a second at each update.
+ */
+private class IssueDetails(val group: IssueGroup, val issue: IssueEntry, val hidden: Boolean)
 
 @Composable
 internal fun WithIssueSheets(
@@ -159,7 +165,7 @@ internal fun WithIssueSheets(
             }
         }
     }
-    val numbers = remember(details) {
+    val numbers = remember(board) {
         details.values.filter { it.issue.number != 0uL }.associate { it.issue.number to it.issue.id }
     }
     val path = viewing.filter(details::containsKey)
@@ -182,7 +188,9 @@ internal fun WithIssueSheets(
             if (hideFailure == null && viewing.lastOrNull() == issue.id) close()
         }
     }
-    val links = IssueLinks(numbers.keys) { number -> numbers[number]?.let(show) }
+    // One object while the numbers stay: every paragraph drawn reads it.
+    val showNow by rememberUpdatedState(show)
+    val links = remember(numbers) { IssueLinks(numbers.keys) { number -> numbers[number]?.let(showNow) } }
     // Whatever left the board, or was taken off the lists elsewhere, is no longer chosen.
     LaunchedEffect(board) { selection = selection.kept(board?.groups.orEmpty()) }
     val bulk = IssueBulk(
