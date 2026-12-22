@@ -520,6 +520,16 @@ fn view_key(id: BrowserId, profile: &str) -> String {
     format!("{id}:{profile}")
 }
 
+/// `view`, made again when `key` is another. Dioxus compares the keys of a
+/// list's items only, so it is a list of one.
+fn anew(key: &str, view: Element) -> Element {
+    rsx! {
+        for key in [key] {
+            Fragment { key: "{key}", {view.clone()} }
+        }
+    }
+}
+
 /// The page `id`, shown by its own view in the profile it is in.
 #[component]
 pub(crate) fn BrowserWindow(
@@ -532,7 +542,10 @@ pub(crate) fn BrowserWindow(
     let _ = use_context::<Moves>().0();
     let profile = profiles::chosen(id).unwrap_or_default();
     let key = view_key(id, &profile);
-    rsx! { BrowserView { key: "{key}", window, environment, worktree, id } }
+    anew(
+        &key,
+        rsx! { BrowserView { window, environment, worktree, id } },
+    )
 }
 
 #[component]
@@ -1228,6 +1241,27 @@ mod tests {
         let id = BrowserId::new();
         assert_ne!(view_key(id, ""), view_key(BrowserId::new(), ""));
         assert_ne!(view_key(id, ""), view_key(id, "work"));
+    }
+
+    #[test]
+    fn a_page_moved_to_another_profile_is_made_again() {
+        thread_local! {
+            static PROFILE: Cell<&'static str> = const { Cell::new("") };
+            static MADE: Cell<u32> = const { Cell::new(0) };
+        }
+        #[component]
+        fn View() -> Element {
+            use_hook(|| MADE.set(MADE.get() + 1));
+            rsx! {}
+        }
+        let mut dom = VirtualDom::new(|| anew(PROFILE.get(), rsx! { View {} }));
+        dom.rebuild_in_place();
+        for (profile, made) in [("", 1), ("work", 2), ("work", 2), ("", 3)] {
+            PROFILE.set(profile);
+            dom.mark_dirty(ScopeId::APP);
+            dom.render_immediate(&mut dioxus::core::NoOpMutations);
+            assert_eq!(MADE.get(), made, "{profile:?}");
+        }
     }
 
     #[test]
