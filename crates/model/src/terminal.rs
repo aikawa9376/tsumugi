@@ -42,6 +42,13 @@ pub struct TerminalSession {
     pub restored_from: Option<String>,
 }
 
+impl TerminalSession {
+    /// Whether its program still runs, as far as the terminal host tells.
+    pub fn running(&self) -> bool {
+        self.exit.is_none()
+    }
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum TerminalProgram {

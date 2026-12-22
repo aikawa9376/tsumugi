@@ -1,4 +1,5 @@
-//! The processes and listening ports of the sessions shown in the overview.
+//! The processes and listening ports of the sessions shown in the overview,
+//! and the ports of every session and terminal while a window lists them all.
 
 use std::time::Duration;
 
@@ -6,9 +7,9 @@ use tokio::time::Instant;
 use tsumugi_model::Port;
 use tsumugi_protocol::DetailsChange;
 
-use super::{Watched, shown_sessions};
+use super::Watched;
 use crate::ports::web::Verdicts;
-use crate::processes::{Process, Sampler};
+use crate::processes::{Process, Sampler, Target};
 use crate::work::{Seen, every_port};
 
 const PROCESSES_EVERY: Duration = Duration::from_secs(2);
@@ -54,11 +55,11 @@ struct Sample {
     rows: Vec<Vec<Process>>,
 }
 
-/// The sessions whose processes and ports are read.
+/// The sessions and terminals whose processes and ports are read.
 #[derive(Debug, Default, PartialEq)]
 struct Wanted {
-    read: Vec<(String, Option<u32>)>,
-    /// Those a window shows one of, which lists only its web servers.
+    read: Vec<Target>,
+    /// The sessions a window shows one of, which lists only its web servers.
     web: Vec<String>,
 }
 
@@ -69,12 +70,16 @@ fn wanted(seen: &[Seen]) -> Wanted {
             .filter_map(|w| Some((&w.sight, w.session.as_ref()?)))
     };
     let read = match seen.iter().find(|w| every_port(&w.sight)) {
-        Some(w) => w
-            .port_sessions
-            .iter()
-            .map(|s| (s.id.clone(), s.pid))
-            .collect(),
-        None => shown().map(|(_, s)| (s.id.clone(), s.pid)).collect(),
+        Some(w) => w.port_targets.clone(),
+        None => {
+            let mut targets: Vec<Target> = Vec::new();
+            for (_, session) in shown() {
+                if !targets.iter().any(|t| t.id == session.id) {
+                    targets.push(session.into());
+                }
+            }
+            targets
+        }
     };
     Wanted {
         read,
@@ -116,14 +121,7 @@ pub(super) async fn watch(mut watched: Watched) {
 
         let (read_processes, read_ports) = deadlines.due(Instant::now(), refresh);
         if read_processes || read_ports {
-            let sessions: Vec<_> = if let Some(w) = seen.iter().find(|w| every_port(&w.sight)) {
-                w.port_sessions.clone()
-            } else {
-                shown_sessions(&seen, |s| s.details && (s.overview || s.ports))
-                    .into_iter()
-                    .map(|(session, _)| session)
-                    .collect()
-            };
+            let targets = shown.read.clone();
             let process_ids: Vec<_> = seen
                 .iter()
                 .filter(|w| w.sight.details && w.sight.overview)
@@ -132,24 +130,24 @@ pub(super) async fn watch(mut watched: Watched) {
             let mut next: Sample = sample.take().unwrap_or_default();
             if let Ok((next, changes, ports)) = crate::environment::spawn_blocking(move || {
                 if read_processes {
-                    next.rows = next.sampler.sample_all(&sessions);
+                    next.rows = next.sampler.sample_all(&targets);
                 }
                 let mut changes = Vec::new();
                 if read_processes {
                     changes.extend(
-                        sessions
+                        targets
                             .iter()
                             .zip(&next.rows)
-                            .filter(|(s, _)| process_ids.contains(&s.id))
-                            .map(|(session, rows)| DetailsChange::Processes {
-                                session: session.id.clone(),
+                            .filter(|(t, _)| process_ids.contains(&t.id))
+                            .map(|(target, rows)| DetailsChange::Processes {
+                                session: target.id.clone(),
                                 processes: rows.clone(),
                             }),
                     );
                 }
                 let ports: Option<Vec<_>> = read_ports.then(|| {
-                    let groups = crate::ports::for_sessions(&next.rows);
-                    sessions.into_iter().map(|s| s.id).zip(groups).collect()
+                    let groups = crate::ports::for_groups(&next.rows);
+                    targets.into_iter().map(|t| t.id).zip(groups).collect()
                 });
                 (next, changes, ports)
             })
@@ -195,14 +193,15 @@ mod tests {
         };
         let mut lists = shows.clone();
         lists.sight.all_ports = true;
-        lists.port_sessions = vec![session("a"), session("b")];
+        lists.port_targets = ["a", "b"].map(|id| Target::from(&session(id))).into();
         let ids = |seen: &[Seen]| {
             let wanted = wanted(seen);
-            let read: Vec<_> = wanted.read.into_iter().map(|(id, _)| id).collect();
+            let read: Vec<_> = wanted.read.into_iter().map(|t| t.id).collect();
             (read.join(" "), wanted.web.join(" "))
         };
         let one = std::slice::from_ref;
         assert_eq!(ids(one(&shows)), ("a".into(), "a".into()));
+        assert_eq!(wanted(&[shows.clone(), shows.clone()]).read.len(), 1);
         assert_eq!(ids(one(&lists)), ("a b".into(), String::new()));
         assert_eq!(ids(&[lists, shows]), ("a b".into(), "a".into()));
     }
