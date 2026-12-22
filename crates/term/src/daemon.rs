@@ -688,15 +688,20 @@ mod tests {
     fn a_program_started_apart_is_the_system_s_child_in_a_session_of_its_own() {
         let dir = tempfile::tempdir().unwrap();
         let out = dir.path().join("ids");
+        let started = dir.path().join("started");
         let executable = std::env::current_exe().unwrap();
         detached(Path::new("/bin/sh"), &[
             "-c".into(),
-            "TSUMUGI_TEST_DETACHED_OUTPUT=\"$1\" exec \"$2\" --exact daemon::tests::detached_identity_fixture --ignored --nocapture".into(),
+            "TSUMUGI_TEST_DETACHED_OUTPUT=\"$1\" TSUMUGI_TEST_DETACHED_STARTED=\"$3\" exec \"$2\" --exact daemon::tests::detached_identity_fixture --ignored --nocapture".into(),
             "tsumugi-detached-test".into(),
             out.to_string_lossy().into_owned(),
             executable.to_string_lossy().into_owned(),
+            started.to_string_lossy().into_owned(),
         ]).unwrap();
-        for _ in 0..100 {
+        // The shell that started it has ended by now, so the program has been
+        // given its lasting parent.
+        std::fs::write(&started, "").unwrap();
+        for _ in 0..200 {
             if let Ok(text) = std::fs::read_to_string(&out)
                 && !text.trim().is_empty()
             {
@@ -746,15 +751,23 @@ mod tests {
     #[test]
     #[ignore = "subprocess fixture reads only its own process identity"]
     fn detached_identity_fixture() {
-        std::thread::sleep(Duration::from_millis(300));
+        // Told once the shell that started this has ended, or not at all when
+        // the test that would tell has failed.
+        let started = std::env::var_os("TSUMUGI_TEST_DETACHED_STARTED").unwrap();
+        for _ in 0..200 {
+            if Path::new(&started).exists() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
         // SAFETY: these calls only query the current process and have no preconditions.
         let (parent, session, process) =
             unsafe { (libc::getppid(), libc::getsid(0), libc::getpid()) };
-        std::fs::write(
-            std::env::var_os("TSUMUGI_TEST_DETACHED_OUTPUT").unwrap(),
-            format!("{parent} {session} {process}\n"),
-        )
-        .unwrap();
+        // Moved into place, so the test never reads part of it.
+        let out = std::env::var_os("TSUMUGI_TEST_DETACHED_OUTPUT").unwrap();
+        let whole = Path::new(&out).with_extension("whole");
+        std::fs::write(&whole, format!("{parent} {session} {process}\n")).unwrap();
+        std::fs::rename(whole, out).unwrap();
     }
 
     fn mode(dir: &Path) -> u32 {
