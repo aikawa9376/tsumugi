@@ -16,7 +16,7 @@ Claude Code、Codex、Pi、OpenCode に加えて、Cursor CLI や Antigravity �
 | `start_local_issue`、`start_task`、`add_task_repository` | あなたが頼んだときのタスクの開始、タスクのリーダーがリポジトリを足す | [プロジェクトとタスク](projects.md) |
 | `bots`、`bot_chat`、`bot_tidy`、`reset_home_chat_after_turn` | プロジェクトのボットの一覧・Home Chat・メモリの整理・Home Chat の区切り | [ボット](bots.md#エージェントからボットを使う) |
 | `await_reply` | 「言葉で質問したので、このターンはあなたの返事を待つ」と伝える | [下](#返事を待つawait_reply) |
-| `request_gate`、`cleanup_worktrees`、`merge_worktree` | ゲート、worktree の片付け、worktree のマージ | [ゲート](#セントラルゲート)、[Git](git.md) |
+| `request_gate`、`cleanup_worktrees`、`merge_worktree` | ゲート、worktree の片付け、worktree のマージ（マージ後、安全なら worktree とブランチも消す） | [ゲート](#セントラルゲート)、[Git](git.md) |
 | `review`、`annotate` | 変更への行コメントを読む、メモを残す | [レビュー](review.md#差分に一緒に出るもの) |
 | `rename_session`、`ports`、`models`、`resources`、`add_resource`、`remove_resource` | 名前を付ける、ポートの一覧、プロファイルとモデルの一覧、リソース | — |
 | `browser_*` | そのセッションの worktree のブラウザーページを操作する | [ターミナルとブラウザー](terminals.md) |
@@ -107,7 +107,7 @@ tsumugi issue start <番号> [--attempt <profile>]...
 tsumugi issue cancel|retry|close|done|reopen|delete <番号>
 ```
 
-エージェントは issue の作成・閲覧・並べ替え・クローズ・done にする・再オープン・キャンセルができます。done は「やりきった」、クローズは「やめた・不要になった」です。開始・リトライ・削除はあなたの操作です。ただし、監督するセッションが issue を指名してワーカーを開くときと、あなたがプロジェクトのタスクの開始を頼んだとき（`start_local_issue`、`start_task`）は、それが開始の操作になります。
+エージェントは issue の作成・閲覧・並べ替え・クローズ・done にする・再オープン・キャンセルができます。見える範囲は[自分のプロジェクトの issue](projects.md#エージェントにタスクを始めてもらう)です。done は「やりきった」、クローズは「やめた・不要になった」です。開始・リトライ・削除はあなたの操作です。ただし、監督するセッションが issue を指名してワーカーを開くときと、あなたがプロジェクトのタスクの開始を頼んだとき（`start_local_issue`、`start_task`）は、それが開始の操作になります。
 
 ## リーダーモード
 
