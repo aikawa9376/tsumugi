@@ -21,7 +21,9 @@ pub struct OverviewRow {
     counts: Vec<(&'static str, usize)>,
 }
 
-pub(super) fn belongs(p: &Project, w: &TreeWork, s: &Session) -> bool {
+/// Whether `s` runs in what `p` holds: a bot's home, a task's folder or a
+/// repository of it.
+pub fn belongs(p: &Project, w: &TreeWork, s: &Session) -> bool {
     p.bots
         .iter()
         .any(|b| b.is_home(s.started_dir()) || s.cwd.starts_with(&b.home))

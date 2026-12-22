@@ -6,7 +6,7 @@ use std::time::Duration;
 use dioxus::prelude::*;
 use tsumugi_core::content::Tab;
 use tsumugi_core::details::{
-    CheckTone, Component, ReadinessAction, branch_pull, is_task_folder, readiness,
+    CheckTone, Component, ReadinessAction, branch_pull, has_readiness, readiness,
 };
 use tsumugi_core::msg::Msg;
 use tsumugi_model::EnvironmentId;
@@ -34,10 +34,7 @@ pub(super) fn ReadinessView() -> Element {
     let environment = details.shown.environment.clone();
     let hosts = app.hosts.read();
     let work = hosts.work(&environment);
-    let repository = tsumugi_core::tree::listed(work)
-        .workspace_of(&worktree)
-        .is_some_and(|workspace| workspace.git);
-    if repository || is_task_folder(work, &worktree) {
+    if has_readiness(work, &worktree) {
         rsx! {
             PathReadiness {
                 key: "{environment:?}-{worktree.display()}",

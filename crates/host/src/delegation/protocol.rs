@@ -103,6 +103,8 @@ pub enum Command {
     AddTaskRepository(AddTaskRepository),
     /// The bots of the caller's project, or of the one named.
     Bots(Bots),
+    /// How every project stands, for a bot the user lets read it.
+    ProjectsSummary,
     /// Open a bot's Home Chat, with a message for it.
     BotChat(BotChat),
     /// Tidy a bot's memory now.

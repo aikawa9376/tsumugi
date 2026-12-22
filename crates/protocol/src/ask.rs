@@ -335,6 +335,12 @@ pub enum Ask {
         connector: String,
         on: bool,
     },
+    /// Let the bot of `id` read how every project stands, or its own alone. A
+    /// host that advertises [`crate::BOT_CROSS_PROJECT_READ`] is asked.
+    SetBotCrossProjectRead {
+        id: String,
+        on: bool,
+    },
     /// Keep the OAuth client the user registered for `connector` of the bot
     /// `bot` of the project `project`, replacing the one kept and the tokens
     /// it was given. Not a mutation: it is not journaled, as the secret

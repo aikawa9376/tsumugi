@@ -458,8 +458,10 @@ Chat** available. The phone reports reservations and asks before ending a chat
 that waits for the user. If the switch answer is lost, the phone checks the
 Home Chat standing before reporting what is known.
 
-Connector and memory tidy switches apply immediately. **Save** applies the
-bot's basic fields.
+Connector, memory tidy and **Read all projects' progress**
+([other projects](bots.md#other-projects)) switches apply immediately. The last
+is offered only where the work host takes it. **Save** applies the bot's basic
+fields.
 
 ### Signing a bot in to a connector
 
@@ -651,7 +653,8 @@ while disconnected.
 
 A row of actions under the heading opens **Catch Up** and **Bots**. The
 Open a project heading to see its description and status, live sessions,
-unfinished tasks, repositories, bots and pinned resources. Fold a section
+unfinished tasks, repositories, bots and pinned resources; a project without
+repositories shows no section for them. Fold a section
 to keep its summary in view. A session, task or bot opens its conversation,
 task details or Home Chat. Task counts still lead to Issues.
 
@@ -709,7 +712,9 @@ that is current.
 
 It opens from **Merge readiness** in a session's details, for the session's
 working directory, and from a project task's details, for the task's folder.
-A session without a working directory and a task without a folder offer none.
+A session without a working directory, one outside Git that is in no task's
+folder, such as a Home Chat in its bot's home, and a task without a folder
+offer none.
 The row says the blocker and warning counts once the phone has read them. Back
 returns to where it was opened from, as other pages do.
 
@@ -1422,6 +1427,7 @@ calls out requests for your reply without pulsing.
 - a model outside the list stays chosen and shown, and what was typed can be used as a model
 - an effort is offered from the chosen model, else its agent, and dropped when a new model or agent does not take it
 - a bot's effort change counts as a launch change and clearing it is sent as none
+- the switch for other projects shows what the bot has and is offered only where the work host takes it
 - a work host that does not take efforts shows no new effort field
 - work machine settings send only changed fields, preserve unedited and hidden fields, and never transmit raw commands, environment variables or login paths
 - a concurrent PC edit rejects a stale Android save, preserves the user's draft and offers reloading the latest host settings
@@ -1461,6 +1467,8 @@ calls out requests for your reply without pulsing.
 - a registry answer for a query typed over is dropped, a query under three characters asks nothing, and More asks with the cursor of the query shown only
 - a template from Registry or Other tools opens a form with names and no values, and a registry option that cannot be added is not opened
 - a second tap on a switch, Delete or Save while one is on its way is held, and an answer after the connection changed is dropped
+- a project without repositories has no Repositories section in its details
+- merge readiness is offered for a session in a repository or a task's folder, and not for a Home Chat outside Git
 - merge readiness is asked only of a work host that explicitly advertises protocol version 58, and an older host is never sent the ask and is said to need an update
 - a refused readiness read says why, and a phone never judges a row itself
 - a readiness read through the paired gateway keeps every field of the host's answer

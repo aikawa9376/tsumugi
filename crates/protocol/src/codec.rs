@@ -1000,6 +1000,12 @@ mod tests {
             connector: "slack".into(),
             on: true,
         });
+        let reads = Ask::SetBotCrossProjectRead {
+            id: "b1".into(),
+            on: true,
+        };
+        assert!(reads.mutates());
+        round_trips(reads);
         let chat = Ask::ReadBotChat { id: "b1".into() };
         assert!(!chat.mutates());
         round_trips(chat);

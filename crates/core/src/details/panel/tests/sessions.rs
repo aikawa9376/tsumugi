@@ -470,3 +470,54 @@ fn what_a_user_folded_stays_while_another_session_is_shown() {
         .send(shown(Some("a"), None));
     assert_eq!(below_rows(&elsewhere)[..3], ["summary", "RUN +", "WAIT +"]);
 }
+
+#[test]
+fn a_project_without_repositories_lists_no_repositories_in_its_overview() {
+    use tsumugi_model::testing::project;
+    let listed = |project: tsumugi_model::project::Project| {
+        let mut work = snapshot().build();
+        work.tree.projects = vec![project];
+        let project = work.tree.projects[0].clone();
+        crate::details::overview::project_rows(
+            &project,
+            &work.tree,
+            Group::ProjectRepositories,
+            &here(),
+        )
+    };
+    let none = crate::details::grouped(
+        Group::ProjectRepositories,
+        listed(project("p", "Home").build()),
+        &Default::default(),
+        &Default::default(),
+        5,
+    );
+    assert!(none.is_empty(), "no heading of nothing");
+    assert_eq!(listed(project("p", "Home").repo("/api").build()).len(), 1);
+}
+
+#[test]
+fn merge_readiness_is_of_a_repository_or_a_task_s_folder_and_of_no_other_directory() {
+    use tsumugi_model::testing::session;
+    let mut work = snapshot()
+        .listed(
+            listed()
+                .repo("/api")
+                .found("/bots/b", None)
+                .found("/tasks/one", None)
+                .sessions([
+                    session("repo").cwd("/api"),
+                    session("home").cwd("/bots/b"),
+                    session("lead").cwd("/tasks/one"),
+                ]),
+        )
+        .build();
+    let task = serde_json::json!({
+        "id": "one", "number": 1, "dir": "/tasks/one", "title": "One", "body": "",
+        "state": "running", "project": "p",
+    });
+    work.tree.local_issues = vec![serde_json::from_value(task).unwrap()];
+    let judged = |path: &str| crate::details::has_readiness(Some(&work), path.as_ref());
+    assert!(judged("/api") && judged("/tasks/one"));
+    assert!(!judged("/bots/b") && !judged("/elsewhere"));
+}

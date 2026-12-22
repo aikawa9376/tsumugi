@@ -46,9 +46,12 @@ internal data class ReadinessPlace(val path: String, val title: String, val issu
     }
 }
 
-/** A session's readiness is of its working directory; a session without one has none to show. */
+/**
+ * A session's readiness is of its working directory; a session without one, or in one the core says has none,
+ * such as a bot's home, has none to show.
+ */
 internal fun sessionReadinessPlace(session: SessionEntry): ReadinessPlace? =
-    session.cwd.takeIf { it.isNotBlank() }?.let { ReadinessPlace(it, session.name) }
+    session.cwd.takeIf { it.isNotBlank() && session.offersReadiness }?.let { ReadinessPlace(it, session.name) }
 
 /** A project task's readiness is of its folder; an issue of a directory has none. */
 internal fun taskReadinessPlace(issue: IssueEntry): ReadinessPlace? =

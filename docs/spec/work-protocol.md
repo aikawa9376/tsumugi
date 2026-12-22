@@ -835,3 +835,17 @@ before 70, and an overview that names neither is the whole change.
 - the change of each range is its own, and a scope of one is refused as moved for the other
 - a worktree with no base has one change whichever range is asked for, and the count stays that of the whole change
 - the phone sends no range to a host that did not advertise version 70
+
+## Reading every project's progress as a bot
+
+Work protocol 76 adds `Ask::SetBotCrossProjectRead { id, on }`, which turns a
+bot's reading of [every project's progress](bots.md#other-projects) on or off.
+The bot in the work carries it as `cross_project_read`, left out while off, so
+an older window or phone reads the bot as before. A window or a phone asks it
+only of a work host that advertises version 76 itself, since versions 73 to 75
+are held for other changes.
+
+### Tests
+
+- the switch for other projects requires explicit version 76 advertisement even when both peers speak 72
+- the ask reads back as sent and a bot is sent without the setting while it is off

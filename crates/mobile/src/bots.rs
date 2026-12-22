@@ -93,6 +93,9 @@ pub struct BotChoices {
     pub default_profile: String,
     pub profiles: Vec<EditorProfile>,
     pub roles: Vec<EditorChoice>,
+    /// Whether the work host lets a bot read how every project stands.
+    #[uniffi(default = false)]
+    pub cross_project_read: bool,
 }
 
 impl BotChoices {
@@ -102,6 +105,7 @@ impl BotChoices {
         editable: bool,
         connector_login: bool,
         effort_editable: bool,
+        cross_project_read: bool,
     ) -> Self {
         let settings = tsumugi_core::config::Config::of_work(config).settings;
         let default = settings.profile_of(settings.default_agent());
@@ -109,6 +113,7 @@ impl BotChoices {
             editable,
             connector_login,
             effort_editable,
+            cross_project_read,
             default_profile: default.id.to_string(),
             profiles: tsumugi_core::profiles::startable(&settings)
                 .iter()
@@ -159,6 +164,9 @@ pub enum BotAction {
     SwitchAfterTidy {
         on: bool,
     },
+    CrossProjectRead {
+        on: bool,
+    },
     NewChat {
         force: bool,
     },
@@ -180,6 +188,7 @@ impl BotAction {
             Self::Connector { connector, on } => Ask::SetBotConnector { id, connector, on },
             Self::Nightly { on } => Ask::SetBotTidy { id, on },
             Self::SwitchAfterTidy { on } => Ask::SetBotNewChat { id, on },
+            Self::CrossProjectRead { on } => Ask::SetBotCrossProjectRead { id, on },
             Self::NewChat { force } => Ask::OpenBotChat {
                 id,
                 fresh: true,
@@ -287,7 +296,8 @@ mod tests {
                 ..Default::default()
             }]),
         }];
-        let choices = BotChoices::of(&Default::default(), &models, true, false, true);
+        let choices = BotChoices::of(&Default::default(), &models, true, false, true, true);
+        assert!(choices.cross_project_read);
         assert!(choices.effort_editable);
         let profile = choices
             .profiles
@@ -301,6 +311,16 @@ mod tests {
             tsumugi_model::agent_efforts(Agent::Claude)
         );
         assert!(choices.roles.iter().all(|role| role.efforts.is_empty()));
+    }
+
+    #[test]
+    fn letting_a_bot_read_every_project_is_asked_on_its_own() {
+        for on in [true, false] {
+            assert_eq!(
+                BotAction::CrossProjectRead { on }.ask("b".into()),
+                Ask::SetBotCrossProjectRead { id: "b".into(), on }
+            );
+        }
     }
 
     #[test]

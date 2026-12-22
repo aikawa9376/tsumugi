@@ -18,8 +18,10 @@ use crate::starting::Stage;
 pub(super) mod pull_request;
 pub(super) mod pull_request_comments;
 
-async fn issue_project(context: &Context, caller: &Session) -> Result<Option<String>> {
-    let bot = context
+/// The id of the bot `caller` was started as or opened as the Home Chat of,
+/// as its session is tagged.
+pub(super) fn tagged_bot(context: &Context, caller: &Session) -> Option<String> {
+    context
         .watched
         .host()
         .work()
@@ -27,7 +29,11 @@ async fn issue_project(context: &Context, caller: &Session) -> Result<Option<Str
         .sessions()
         .iter()
         .find(|s| s.delegation == Some(caller.id))
-        .and_then(|s| s.started_as.clone().or_else(|| s.home_chat.clone()));
+        .and_then(|s| s.started_as.clone().or_else(|| s.home_chat.clone()))
+}
+
+async fn issue_project(context: &Context, caller: &Session) -> Result<Option<String>> {
+    let bot = tagged_bot(context, caller);
     let caller = caller.clone();
     context
         .call(move |store| {

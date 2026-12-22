@@ -32,8 +32,8 @@ stay.
 
 A bot may have a role, chosen in the sheet's Role menu when it is made or
 changed. Each role is a template of Markdown that ships with Tsumugi: the
-lead, builder, reviewer, researcher, writer, ops and triage roles, offered
-in that order. A new bot made
+lead, builder, reviewer, researcher, writer, ops, triage and concierge roles,
+offered in that order. A new bot made
 with a role gets its description, when none was typed, and the starting
 `SOUL.md` — purpose, persona and tone, boundaries — from the role's
 template, which the user then edits as any soul. Choosing a role in the
@@ -59,8 +59,10 @@ the user's preferences and lessons, rewritten rather than added to forever. A
 memory longer than 200 lines is shown to its 200th, with how many more lines
 there are and where to read them. It changes its soul only when the user asks.
 After them it is told the bot's own skills ([skills](#a-bots-own-skills)),
-the connectors turned on for it ([connectors](#connectors)) and, when the bot
-has fellow bots, who they are ([fellow bots](#fellow-bots)), in that order. Where the agent takes instructions of a
+the connectors turned on for it ([connectors](#connectors)), that it may read
+the summary of every project when it may
+([other projects](#other-projects)) and, when the bot has fellow bots, who
+they are ([fellow bots](#fellow-bots)), in that order. Where the agent takes instructions of a
 launch's own, they carry it; otherwise its first prompt does.
 
 A bot's home stays writable to its sessions even where they are otherwise
@@ -132,6 +134,32 @@ lies, and reads one when its work fits. This is told in words to any agent,
 so it does not depend on the agent loading skills itself, and the skills are
 the bot's alone rather than installed for every session
 ([skills](skills.md)).
+
+## Other projects
+
+A bot works in its own project: it lists that project's issues by default and
+changes only them ([local issues](local-issues.md#from-an-agent)). A bot that
+ties the user's projects together, such as a concierge, can also be allowed to
+read how they all stand. The setting **Read all projects' progress** is the
+bot's own, off until the user turns it on in the bot's sheet, in the phone's
+bot editor or with `tsumugi bot edit --cross-project-read`.
+
+While it is on, every session that runs as the bot (its Home Chat, the leaders
+of tasks led as it and the sessions started as it) can call
+**`projects_summary`**. It answers, for each project that is not archived:
+
+- its name;
+- how many of its sessions run, and how many of those wait for the user;
+- its open tasks, those saved or queued, and its running tasks, those at work,
+  each as how many there are and their titles. Of a long list only the first
+  titles are given, beside the full number. Tasks taken off the lists are left
+  out.
+
+Nothing else is told: no request, path, session, bot or conversation. The tool
+takes nothing and changes nothing, and what the bot may do in other projects
+stays as it was. The setting is looked at on each call, so turning it off ends
+the reading at once. Any other session is refused, the workers a bot opens
+among them.
 
 ## Fellow bots
 
@@ -292,6 +320,8 @@ project, only a bot's whole id names it.
   role, profile and model, its home with its soul and memory, the connectors it
   has on and whether each is signed in, and the code of its Home Chat while
   one runs.
+- **`projects_summary`** tells a bot that may read them how all projects stand
+  ([other projects](#other-projects)).
 - **`bot_chat`** opens a bot's Home Chat as its row does, or with `new`
   switches it to a new one ([switching](#switching-a-home-chat)), and answers
   with its session's id and code, or that the switch is reserved, or is refused
@@ -336,6 +366,7 @@ tsumugi bot edit <bot> --project <project> [--name <name>] [--description <text>
     [--role <role> | --no-role]
     [--profile <profile> | --default-profile] [--model <model> | --default-model]
     [--effort <effort> | --default-effort]
+    [--cross-project-read | --no-cross-project-read]
 tsumugi bot roles
 tsumugi bot delete <bot> --project <project>
 tsumugi bot chat <bot> --project <project> [--new [--force]]
@@ -696,6 +727,16 @@ claiming a review or lost confirmation, check its Home Chat and the
 - reserving a switch takes nothing and does not act for the caller
 - bot reset is shipped as a stub and tells the steps in their order
 - clients without the new chat switch can still speak to the work host
+- a bot reads no other project's progress until the user turns it on
+- the setting is kept with the bot and an edit that does not mention it leaves it
+- a bot from before the setting has it off and one with it off is sent without it
+- a bot is told of the summary only while the setting is on
+- the summary names the projects not archived with their sessions, waits and tasks and nothing else
+- a long list of tasks gives its first titles and its full number
+- only a session that runs as a bot with the setting on is given the summary
+- turning the setting off refuses the next call
+- the summary leaves the issue tools of a bot to its own project
+- the switch for other projects needs a work host that advertises it
 - a tidy is started shown or turned on and off
 - the last tidy is shown with what it changed
 - the last tidy is told with whether the soul was put back and what became of the home chat
