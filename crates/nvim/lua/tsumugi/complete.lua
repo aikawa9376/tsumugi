@@ -27,6 +27,16 @@ function M.shown(item)
   }
 end
 
+--- Take back what `client` was asked to complete in `buf` and has not
+--- answered.
+local function take_back(client, buf)
+  for id, request in pairs(vim.deepcopy(client.requests)) do
+    if request.type == "pending" and request.bufnr == buf and request.method == "textDocument/completion" then
+      client:cancel_request(id)
+    end
+  end
+end
+
 --- Show what the language server `client` offers in `buf` with Neovim's own
 --- completion.
 function M.enable(client, buf)
@@ -42,6 +52,10 @@ function M.enable(client, buf)
     callback = function()
       if M.on() and offer.offers(vim.api.nvim_get_current_line():sub(1, vim.fn.col(".") - 1)) then
         vim.lsp.completion.get()
+      else
+        -- An answer to what was typed before, such as the start of a word
+        -- just picked from the menu, would show the menu anew.
+        take_back(client, buf)
       end
     end,
   })

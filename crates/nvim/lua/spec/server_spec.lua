@@ -91,6 +91,26 @@ describe("the language server", function()
     eq("host-file", request("textDocument/completion", {}).result.items[1].label)
   end)
 
+  it("answers nothing once the request is cancelled, but says it is over", function()
+    local answer
+    local rpc = client(function(_, done)
+      answer = done
+    end)
+    local got, over = false, nil
+    local _, id = rpc.request("textDocument/completion", {}, function()
+      got = true
+    end, function(request)
+      over = request
+    end)
+    wait(function()
+      return answer ~= nil
+    end, "asked")
+    rpc.notify("$/cancelRequest", { id = id })
+    eq(id, over)
+    answer({ items = {} })
+    eq(false, got)
+  end)
+
   it("ends when told to exit", function()
     local rpc, _, exited = client()
     rpc.notify("exit")
