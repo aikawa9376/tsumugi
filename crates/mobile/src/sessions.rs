@@ -31,6 +31,9 @@ pub struct BotEntry {
     /// The name of the role the bot was made for; none for a bot without one.
     pub role: Option<String>,
     pub fields: BotFields,
+    /// Whether the user lets it read how every project stands.
+    #[uniffi(default = false)]
+    pub cross_project_read: bool,
 }
 
 pub fn bot_projects(work: &WorkSnapshot) -> Vec<BotProject> {
@@ -48,6 +51,7 @@ pub fn bot_projects(work: &WorkSnapshot) -> Vec<BotProject> {
                     id: bot.id.clone(),
                     name: bot.name.clone(),
                     fields: BotFields::from(bot),
+                    cross_project_read: bot.cross_project_read,
                     role: bot
                         .role
                         .as_deref()
@@ -1112,6 +1116,24 @@ mod tests {
             .map(|entry| entry.session)
             .collect();
         assert_eq!(offered, ["repo", "lead"]);
+    }
+
+    #[test]
+    fn the_phone_is_told_which_bot_may_read_every_project() {
+        use tsumugi_model::testing::project;
+        let mut work = snapshot().build();
+        let mut home = project("p", "Home")
+            .bot("a", "Concierge", "/bots/a")
+            .bot("b", "Writer", "/bots/b")
+            .build();
+        home.bots[0].cross_project_read = true;
+        work.tree.projects = vec![home];
+        let told: Vec<bool> = bot_projects(&work)[0]
+            .bots
+            .iter()
+            .map(|bot| bot.cross_project_read)
+            .collect();
+        assert_eq!(told, [true, false]);
     }
 
     #[test]

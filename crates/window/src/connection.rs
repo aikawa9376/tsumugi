@@ -545,6 +545,9 @@ fn label(request: &tsumugi_protocol::Request) -> String {
             Ask::KeepMemo { title, .. } => format!("Make memo: {title}"),
             Ask::CreateBot { name, .. } => format!("Make bot: {name}"),
             Ask::SetBotConnector { .. } => "Change a bot's connectors".into(),
+            Ask::SetBotCrossProjectRead { .. } => {
+                "Change whether a bot reads all projects' progress".into()
+            }
             Ask::OpenBotChat { .. } => "Open a bot's Home Chat".into(),
             Ask::TidyBot { .. } => "Tidy a bot's memory".into(),
             Ask::SetBotTidy { .. } => "Change a bot's nightly tidy".into(),

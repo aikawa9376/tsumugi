@@ -1040,6 +1040,7 @@ mod tests {
             model: Some("opus".into()),
             effort: None,
             connectors: Vec::new(),
+            cross_project_read: false,
             home: Default::default(),
         };
         let chosen = TryAs {

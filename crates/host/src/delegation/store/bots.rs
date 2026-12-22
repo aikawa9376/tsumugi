@@ -18,7 +18,13 @@ pub struct BotChange {
     pub profile: Option<Option<String>>,
     pub model: Option<Option<String>>,
     pub effort: Option<Option<String>>,
+    /// Whether it may read how every project stands.
+    pub cross_project_read: Option<bool>,
 }
+
+/// The columns [`read`] takes a bot from, in its order.
+const COLUMNS: &str =
+    "id, project, name, description, profile, model, role, effort, cross_project_read";
 
 impl Store {
     /// Keep a new bot of `id` named `name` in the project of `project`. A
@@ -94,10 +100,9 @@ impl Store {
 
     /// The bots of the project of `project`, in the order they were made.
     pub fn bots(&self, project: &str) -> Result<Vec<Bot>> {
-        let mut query = self.connection.prepare(
-            "SELECT id, project, name, description, profile, model, role, effort FROM bots
-             WHERE project = ?1 ORDER BY seq",
-        )?;
+        let mut query = self.connection.prepare(&format!(
+            "SELECT {COLUMNS} FROM bots WHERE project = ?1 ORDER BY seq"
+        ))?;
         let rows = query.query_map([project], read)?;
         let mut bots: Vec<Bot> = rows.collect::<std::result::Result<_, _>>()?;
         for bot in &mut bots {
@@ -111,7 +116,7 @@ impl Store {
         let mut bot = self
             .connection
             .query_row(
-                "SELECT id, project, name, description, profile, model, role, effort FROM bots WHERE id = ?1",
+                &format!("SELECT {COLUMNS} FROM bots WHERE id = ?1"),
                 [id],
                 read,
             )
@@ -185,7 +190,7 @@ impl Store {
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let kept = transaction
             .query_row(
-                "SELECT id, project, name, description, profile, model, role, effort FROM bots WHERE id = ?1",
+                &format!("SELECT {COLUMNS} FROM bots WHERE id = ?1"),
                 [id],
                 read,
             )
@@ -239,7 +244,7 @@ impl Store {
         };
         transaction.execute(
             "UPDATE bots SET name = ?2, description = ?3, profile = ?4, model = ?5, role = ?6,
-                 effort = ?7
+                 effort = ?7, cross_project_read = ?8
              WHERE id = ?1",
             params![
                 id,
@@ -252,7 +257,8 @@ impl Store {
                 profile,
                 model,
                 role,
-                effort
+                effort,
+                change.cross_project_read.unwrap_or(kept.cross_project_read)
             ],
         )?;
         transaction.commit()?;
@@ -361,6 +367,7 @@ fn read(row: &rusqlite::Row<'_>) -> rusqlite::Result<Bot> {
         role: row.get(6)?,
         effort: row.get(7)?,
         connectors: Vec::new(),
+        cross_project_read: row.get(8)?,
         home: Default::default(),
     })
 }
@@ -524,6 +531,35 @@ mod tests {
         assert_eq!(changed.description, "new");
         assert_eq!(changed.profile, None);
         assert_eq!(changed.model.as_deref(), Some("opus"));
+    }
+
+    #[test]
+    fn a_bot_reads_no_other_project_until_told_and_another_edit_leaves_that_as_it_is() {
+        let (_dir, mut store) = store();
+        project(&mut store, "p1");
+        let made = store.create_bot("b1", "p1", "R", "", None, None).unwrap();
+        assert!(!made.cross_project_read);
+        let allowed = store
+            .change_bot(
+                "b1",
+                BotChange {
+                    cross_project_read: Some(true),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert!(allowed.cross_project_read);
+        let renamed = BotChange {
+            name: Some("Desk".into()),
+            ..Default::default()
+        };
+        assert!(store.change_bot("b1", renamed).unwrap().cross_project_read);
+        assert!(store.bots("p1").unwrap()[0].cross_project_read);
+        let stopped = BotChange {
+            cross_project_read: Some(false),
+            ..Default::default()
+        };
+        assert!(!store.change_bot("b1", stopped).unwrap().cross_project_read);
     }
 
     #[test]

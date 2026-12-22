@@ -425,6 +425,7 @@ impl ProjectBuilder {
             model: None,
             effort: None,
             connectors: Vec::new(),
+            cross_project_read: false,
             home: home.into(),
         });
         self
