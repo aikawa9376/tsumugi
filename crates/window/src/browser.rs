@@ -898,6 +898,7 @@ fn BrowserView(
     let back = page.clone();
     let forward = page.clone();
     let reload = page.clone();
+    let elsewhere = page.clone();
     let retry = page.clone();
     let retrying = environment.clone();
     let annotate = page.clone();
@@ -954,6 +955,16 @@ fn BrowserView(
                         }
                     },
                     onclick: move |e: MouseEvent| reload_page(app, &reload, error, e.modifiers().shift()),
+                }
+                IconButton {
+                    icon: Icon::ArrowUpRight,
+                    title: "Open this page in the system's browser",
+                    onclick: move |_| {
+                        let url = elsewhere.view.url().unwrap_or_default();
+                        if address(&url).is_ok() {
+                            crate::bridge::open([url]);
+                        }
+                    },
                 }
                 if let reach::Route::Through { host, connected } = route() {
                     span {
