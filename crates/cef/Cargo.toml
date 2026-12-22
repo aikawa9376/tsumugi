@@ -1,0 +1,30 @@
+[package]
+name = "tsumugi-cef"
+description = "The program that draws the Linux window's browser pages in Chromium, and the messages it and the window exchange"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[features]
+# Building the program links CEF's libcef.so, which cef-dll-sys fetches when
+# CEF_PATH does not hold it. Without the feature the crate is the messages
+# alone, which every build of the window has.
+runtime = ["dep:cef"]
+
+[[bin]]
+name = "tsumugi-cef"
+path = "src/main.rs"
+required-features = ["runtime"]
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+cef = { version = "158.1.1", default-features = false, features = ["sandbox"], optional = true }
+libc.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

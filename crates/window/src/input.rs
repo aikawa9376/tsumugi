@@ -25,6 +25,30 @@ use crate::{keys, menu_bar, nav, settings_window};
 /// it listened for are lost.
 const RESTART_INPUT_AFTER: Duration = Duration::from_millis(200);
 
+/// Whether the user is in this window. A browser page drawn by a program of its
+/// own has the keys of the window in place of it.
+pub(crate) fn in_front() -> bool {
+    dioxus::desktop::window().is_focused() || crate::browser::has_focus()
+}
+
+/// Whether the user left the window from a browser page. GTK gives the page
+/// the keys again by itself, and AppKit does not.
+fn left_in_page(desktop: &dioxus::desktop::DesktopContext) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        use dioxus::desktop::tao::platform::unix::WindowExtUnix;
+        use dioxus::desktop::wry::WebViewExtUnix;
+        use gtk::prelude::*;
+        let focus = desktop.window.gtk_window().focused_widget();
+        focus.is_some_and(|widget| widget != desktop.webview.webview())
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = desktop;
+        false
+    }
+}
+
 /// How often the window looks whether its page has its keys.
 const LOOK_FOR_KEYS_EVERY: Duration = Duration::from_millis(500);
 
@@ -140,6 +164,8 @@ pub(crate) fn use_input(ui: &Ui) {
     let page_focused = use_hook(|| Rc::new(Cell::new(true)));
     let composing = use_hook(|| Rc::new(Cell::new(false)));
     let input_focused = use_signal(|| false);
+    // What was told last of whether the user is in this window.
+    let front = use_hook(|| Rc::new(Cell::new(in_front())));
     #[cfg(target_os = "linux")]
     crate::input_context::use_input_context(ui, input_focused);
     // The keys macOS gave the window that the page has not told of.
@@ -156,6 +182,7 @@ pub(crate) fn use_input(ui: &Ui) {
     dioxus::desktop::use_wry_event_handler({
         let desktop = dioxus::desktop::window();
         let composing = composing.clone();
+        let front = front.clone();
         move |event, _| {
             use dioxus::desktop::tao::event::Event;
             if let Event::WindowEvent {
@@ -165,8 +192,15 @@ pub(crate) fn use_input(ui: &Ui) {
             } = event
                 && *window_id == desktop.window.id()
             {
-                app.dispatch(Msg::WindowFocused(*on));
-                if *on && !composing.get() && !crate::browser::has_focus() {
+                if *on || !crate::browser::has_focus() {
+                    front.set(*on);
+                    app.dispatch(Msg::WindowFocused(*on));
+                }
+                if *on
+                    && !composing.get()
+                    && !crate::browser::has_focus()
+                    && !left_in_page(&desktop)
+                {
                     keys::trace(|| "window made key: the page takes the keys");
                     let _ = desktop.webview.focus();
                 }
@@ -199,6 +233,12 @@ pub(crate) fn use_input(ui: &Ui) {
             let mut watch = keys::Watch::default();
             loop {
                 tokio::time::sleep(LOOK_FOR_KEYS_EVERY).await;
+                // The keys of the window can go to a browser page, and the
+                // user can leave from there.
+                if front.get() != in_front() {
+                    front.set(!front.get());
+                    app.dispatch(Msg::WindowFocused(front.get()));
+                }
                 let key = desktop.window.is_focused();
                 if watch.look(
                     key,

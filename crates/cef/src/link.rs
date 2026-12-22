@@ -1,0 +1,125 @@
+//! One window's socket: what is told goes out on it, and what the window asks
+//! is brought to Chromium's UI thread.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::io::BufReader;
+use std::net::Shutdown;
+use std::os::unix::net::UnixStream;
+use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{SyncSender, sync_channel};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use cef::*;
+use tsumugi_cef::{Ask, PROTOCOL, Place, Tell};
+
+use crate::pages;
+
+/// How long Chromium waits for the window's answer before it takes it for no.
+const ANSWER_WITHIN: Duration = Duration::from_secs(5);
+
+pub enum Answer {
+    Navigate(bool),
+    Popup(Option<Place>),
+}
+
+pub struct Link {
+    /// Tells the link apart from those of other windows.
+    pub id: u64,
+    out: Mutex<UnixStream>,
+    /// The questions the window has not answered yet.
+    questions: Mutex<HashMap<u64, SyncSender<Answer>>>,
+    next: AtomicU64,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl Link {
+    /// Connect to the window listening on `socket` and serve it until it
+    /// closes the connection.
+    pub fn open(socket: &Path) -> std::io::Result<Arc<Self>> {
+        static LINKS: AtomicU64 = AtomicU64::new(1);
+        let stream = UnixStream::connect(socket)?;
+        let link = Arc::new(Self {
+            id: LINKS.fetch_add(1, Ordering::Relaxed),
+            out: Mutex::new(stream.try_clone()?),
+            questions: Mutex::default(),
+            next: AtomicU64::new(1),
+        });
+        link.tell(&Tell::Ready { protocol: PROTOCOL });
+        let serving = link.clone();
+        std::thread::Builder::new()
+            .name("window".into())
+            .spawn(move || serving.listen(stream))?;
+        Ok(link)
+    }
+
+    pub fn tell(&self, tell: &Tell) {
+        let mut out = lock(&self.out);
+        if tsumugi_cef::write(&mut *out, tell).is_err() {
+            // Ends `listen` too, which takes the window's pages away.
+            let _ = out.shutdown(Shutdown::Both);
+        }
+    }
+
+    /// What the window answers to the message `question` makes, or none when
+    /// it does not. The UI thread waits here, so the answer comes past it.
+    pub fn ask(&self, question: impl FnOnce(u64) -> Tell) -> Option<Answer> {
+        let id = self.next.fetch_add(1, Ordering::Relaxed);
+        let (give, take) = sync_channel(1);
+        lock(&self.questions).insert(id, give);
+        self.tell(&question(id));
+        let answer = take.recv_timeout(ANSWER_WITHIN).ok();
+        lock(&self.questions).remove(&id);
+        answer
+    }
+
+    fn listen(self: Arc<Self>, stream: UnixStream) {
+        let mut from = BufReader::new(stream);
+        loop {
+            let (question, answer) = match tsumugi_cef::read(&mut from) {
+                Ok(Some(Ask::Navigate { question, allow })) => (question, Answer::Navigate(allow)),
+                Ok(Some(Ask::Popup { question, place })) => (question, Answer::Popup(place)),
+                Ok(Some(ask)) => {
+                    on_ui(self.clone(), Some(ask));
+                    continue;
+                }
+                Ok(None) | Err(_) => break,
+            };
+            if let Some(give) = lock(&self.questions).remove(&question) {
+                let _ = give.send(answer);
+            }
+        }
+        // Whoever waits is let go: no answer will come.
+        lock(&self.questions).clear();
+        on_ui(self, None);
+    }
+}
+
+fn on_ui(link: Arc<Link>, ask: Option<Ask>) {
+    post_task(
+        ThreadId::UI,
+        Some(&mut Asked::new(link, RefCell::new(Some(ask)))),
+    );
+}
+
+wrap_task! {
+    struct Asked {
+        link: Arc<Link>,
+        ask: RefCell<Option<Option<Ask>>>,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            match self.ask.take() {
+                Some(Some(ask)) => pages::asked(&self.link, ask),
+                Some(None) => pages::disconnected(&self.link),
+                None => {}
+            }
+        }
+    }
+}

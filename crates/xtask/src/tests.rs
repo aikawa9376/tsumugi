@@ -367,3 +367,32 @@ fn a_sweep_finds_each_profile_under_the_target_directory() {
         .map(PathBuf::from)
     );
 }
+
+#[test]
+fn cef_is_kept_where_the_window_looks_for_it() {
+    let folder = |vars: &[(&str, &str)]| {
+        cef_folder(|name| {
+            let (_, value) = vars.iter().find(|(var, _)| *var == name)?;
+            Some(OsString::from(value))
+        })
+    };
+    let home = ("HOME", "/home/me");
+    assert_eq!(folder(&[home]), Some("/home/me/.local/share/cef".into()));
+    let data = ("XDG_DATA_HOME", "/data");
+    assert_eq!(folder(&[home, data]), Some("/data/cef".into()));
+    let given = ("CEF_PATH", "/opt/cef");
+    assert_eq!(folder(&[home, data, given]), Some("/opt/cef".into()));
+    assert_eq!(
+        folder(&[home, ("CEF_PATH", "")]),
+        Some("/home/me/.local/share/cef".into())
+    );
+    assert_eq!(folder(&[]), None);
+}
+
+#[test]
+fn the_cef_installed_is_the_one_the_lockfile_links() {
+    let lock = "[[package]]\nname = \"cef-dll-sys\"\nversion = \"158.1.1+158.0.7\"\n";
+    assert_eq!(cef_version(lock), Some("158.0.7"));
+    assert_eq!(cef_version("[[package]]\nname = \"cef\"\n"), None);
+    assert!(cef_version(include_str!("../../../Cargo.lock")).is_some());
+}

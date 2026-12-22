@@ -1744,7 +1744,7 @@ impl AppCtx {
             // Told only while the window is not in front, and by one window
             // of the instance alone.
             Effect::NotifyWaiting(told) | Effect::NotifyNotices(told) => {
-                if !dioxus::desktop::window().is_focused()
+                if !crate::input::in_front()
                     && crate::window_socket::first_open(
                         &crate::window_socket::windows(),
                         crate::window_socket::number(),

@@ -66,6 +66,22 @@ draws agent session consoles and terminal tabs using its own font configuration;
 Tsumugi keeps running programs, history and input routing. Native Wayland windows use the built-in display
 when kitty is selected.
 
+Tsumugi's browser draws pages with WebKitGTK. For sites that need Chromium,
+install the Chromium Embedded Framework for it. It takes about 400 MB, and some
+4 GB while it installs, and needs a window open through X11 (`GDK_BACKEND=x11`,
+XWayland included):
+
+```sh
+cargo xtask cef
+```
+
+It is fetched into `~/.local/share/cef`, or the folder `CEF_PATH` names, and
+used from the next start. Run it again after updating Tsumugi, which also brings
+Chromium's security fixes; delete the folder to return to WebKitGTK. Chromium's
+sandbox needs unprivileged user namespaces. Where the distribution restricts
+them, as Ubuntu does, make the `chrome-sandbox` in that folder owned by root with
+mode 4755; without a sandbox Chromium does not start and WebKitGTK is used.
+
 Configuration and state use the `tsumugi` directory beneath the corresponding
 XDG roots. Advanced controls use `TSUMUGI_*`. `--instance playground` separates
 workspace state while preserving your shell and editor environment.

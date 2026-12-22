@@ -31,6 +31,24 @@ Settings → Window can disable it or adjust Zoom relative to the automatic size
 Turning it off uses the user's Zoom alone. Display preferences belong to this
 computer, independently of a remote work machine's settings.
 
+## Browser pages
+
+Chromium draws the pages of Tsumugi's browser when it is installed for
+Tsumugi, as the README describes, and the window is open through X11. It is
+found by itself. Without it, when it does not start, and in a window open
+through Wayland, WebKitGTK draws them; the engine is chosen when the first page
+opens and stays until the window closes. The log says why Chromium was not
+used.
+
+The two engines keep website data apart, so sites are signed in to in each.
+Windows open at the same time share the data either way.
+
+When Chromium ends unexpectedly, Tsumugi and its sessions go on; each page
+says that it ended and is loaded again with Reload.
+
+With Chromium, pictures of a page and its PDF, and the downloads of a page, are
+not available.
+
 ## Shell and file editing
 
 Shell tabs use the account's login shell and inherit the environment it normally
