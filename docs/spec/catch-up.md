@@ -13,13 +13,19 @@ event says when it happened or was observed. The snapshot also says how the
 work currently stands, so a failed task that later finished can show both
 events with its latest state. Issues and tasks carry their existing
 destinations. Pull requests carry their observed link and the freshness of
-their last observation.
+their last observation. The [reports](schedules.md#reports) scheduled runs
+wrote since the checkpoint come with their project, apart from the events, and
+open to be read without leaving a mark.
 
 Reviewing a snapshot leaves the checkpoint in place. An explicit
 acknowledgment covers that snapshot's upper boundary and is shared by the
 windows and devices of the work host. Later activity remains available for
 the next review, and an older acknowledgment leaves a newer checkpoint in
 place.
+
+A report leaves Catch Up when it is acknowledged, as an event does, and stays in
+its project's details. One discarded since, because newer ones took its place,
+is no longer listed.
 
 The host states when coverage began and through which boundary it has
 discarded unacknowledged history, if any. An empty snapshot is a successful
@@ -61,6 +67,9 @@ See [keyboard shortcuts](reference/keys.md) for the desktop controls.
 - `anEarlierRenderedBoundaryCannotConfirmANewerSnapshot`
 - `unsupportedEmptyAndFailedReadsStayDistinct`
 - `routesAnIssueByIdAndAQuestionToTheConversationPage`
+- `catch_up_lists_an_unread_report_until_it_is_acknowledged`
+- `catch_up_opens_a_report_from_the_keyboard`
+- `an_acknowledged_report_leaves_catch_up`
 
 Failed CI checks appear alongside activity as live pull request feedback.
 Open them to review and send a repair request. Acknowledging activity does

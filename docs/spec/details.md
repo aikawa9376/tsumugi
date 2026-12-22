@@ -47,7 +47,7 @@ its buttons), Conversation and Files, over a foot of its checks.
 - **project** shows the name, description, folder and status and opens the
   project editor. **project-sessions**, **project-tasks**,
   **project-repositories** and **project-bots** lead to the corresponding
-  work. In a project, **ports** and **pinned** cover that project.
+  work. **project-reports** lists the reports of the project's scheduled runs. In a project, **ports** and **pinned** cover that project.
 
 What only a window shows can be placed only where a window is described; what
 is of a machine, anywhere, where it is of the machine of the row
@@ -861,6 +861,12 @@ Project headings, resources and member repositories show project details.
 Folded lists summarize sessions, tasks, repositories, bots, ports and pinned
 resources. You can manage resources even without a running session.
 
+**Reports** lists the project's [reports](schedules.md#reports), the newest
+first, each with when it was written and whether it is unread. Folded, it says
+how many there are and names the newest. A project without reports shows no
+such list. Opening one shows it as a rendered document in a sheet, with its
+bot, when it was written, and a way to the session or the issue it came from.
+
 ## Status
 
 The last tab gives access to environment health, accounts and machine meters
@@ -879,6 +885,9 @@ of Status.
 - bot layouts round trip alongside legacy Status tabs
 - bot history follows its home until Status opens
 - project layouts round trip alongside legacy Status tabs
+- a project lists its own reports newest first and none when it has none
+- folded reports name the newest and say how many are unread
+- a report opens in its sheet by a click and by Enter, and closes with Escape
 - Status lists the ports of running terminals beside those of sessions
 - a project lists the ports of the terminals in it and of those its sessions opened
 - a terminal's program is its own work but a session's agent is not

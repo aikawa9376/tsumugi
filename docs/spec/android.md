@@ -655,6 +655,14 @@ unfinished tasks, repositories, bots and pinned resources. Fold a section
 to keep its summary in view. A session, task or bot opens its conversation,
 task details or Home Chat. Task counts still lead to Issues.
 
+A project that keeps [reports](schedules.md#reports) of its scheduled runs has
+a **Reports** section, the newest first; one without has none. Catch Up lists
+the unread ones above the other activity of their project. Both open the same
+page, which shows the report as Markdown under its title, bot and time, and
+leads to the session or the issue it came from. A report that cannot be read
+says why and offers to try again. A work machine that does not offer reports
+shows none.
+
 Overview also leads on to the screens behind what it shows: a task running or
 waiting opens its issue; a project's heading or count chips open Issues on
 **Tasks**, and those of **Repository issues** on **Issues**; the heading or chips
@@ -1323,6 +1331,13 @@ calls out requests for your reply without pulsing.
 - a card of the rollup is toned as the desktop tones its node, and not started rests
 - a turn that ended with a report is idle and never done in Catch Up
 - a Catch Up event says its states in title case with their tones, and a pull's stages as Issues says them
+- a project's reports are its own, newest first, and say whether they are unread
+- a report leads to its listed session, and else to its issue
+- a project without reports has no reports section
+- a report in Catch Up opens its page by its id, and leaves once acknowledged
+- a report page shows only the answer to the report it last asked for
+- a report read stays shown through a reconnection, and one that failed is read again
+- the phone reads a report only of a host that advertised version 77, and shows the words it refuses with
 - the five tones and every state word are the desktop's
 - every status tone has a colour of its own in the light and the dark theme
 - the drawer lists the screens, then the machines with the selected one marked, and Bots only opens while connected
