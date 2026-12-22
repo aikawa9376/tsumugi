@@ -194,11 +194,11 @@ pub(super) fn DetailsPane(now: Settings, change: Callback<Change>) -> Element {
             },
             onmouseleave: move |_| dnd.end(),
             div { class: "dl-top",
-                div { class: "dl-subjects", role: "tablist", aria_label: "Which panel to arrange",
+                div { class: "segmented", role: "tablist", aria_label: "Which panel to arrange",
                     for (s , name , _) in SUBJECTS {
                         button {
                             key: "{name}",
-                            class: if s == subject() { "dl-subject on" } else { "dl-subject" },
+                            class: if s == subject() { "on" } else { "" },
                             role: "tab",
                             "aria-selected": s == subject(),
                             onclick: move |_| {
@@ -400,11 +400,11 @@ fn Options(
             if c.is_button() {
                 div { class: "dl-option",
                     span { "Colour" }
-                    div { class: "dl-tones",
+                    div { class: "segmented",
                         for tone in Tone::ALL {
                             button {
                                 key: "{tone.name()}",
-                                class: if placed.tone() == tone { "dl-tone on" } else { "dl-tone" },
+                                class: if placed.tone() == tone { "on" } else { "" },
                                 r#type: "button",
                                 onclick: move |_| change(Box::new(move |p: &mut Placed| p.tone = Some(tone))),
                                 "{tone.title()}"
