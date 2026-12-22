@@ -506,3 +506,15 @@ async fn the_queue_clears_a_short_issue_only_as_the_settings_or_the_user_say() {
     let cleared = clear_queue(&watched, &root, &fallback).await.unwrap();
     assert_eq!(cleared[&a].as_ref().unwrap().to.profile, id("work"));
 }
+
+#[tokio::test]
+async fn a_request_goes_on_when_its_account_is_not_read_in_time() {
+    let watched = Watched::new(
+        std::sync::Arc::new(Mutex::new(crate::work::Host::default())),
+        std::sync::Arc::new(|_, _| {}),
+    );
+    watched.usage_readings().begin();
+    let settings = settings("");
+    let within = |until| settled(&watched, &settings, &settings.profile, |_| true, until);
+    assert_eq!(within(Instant::now()).await, Verdict::Unread);
+}

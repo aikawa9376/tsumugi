@@ -28,6 +28,11 @@ use crate::watch::Watched;
 /// on as one whose usage is not known.
 const PATIENCE: Duration = Duration::from_secs(30);
 
+/// How long a session's request to start others waits for the readings. It is
+/// shorter than what the queue waits, as the session can do nothing else
+/// until it is answered.
+pub(crate) const REQUEST_PATIENCE: Duration = Duration::from_secs(10);
+
 /// How long a reading is judged by: until the watcher has read it again.
 const CURRENT: Duration =
     Duration::from_secs(tsumugi_agents::usage::USAGE_TTL.as_secs() + PATIENCE.as_secs() * 2);
@@ -441,16 +446,20 @@ pub(crate) fn verdict(
     judge(settings, id, runs, read, tsumugi_model::time::now_ms())
 }
 
-/// [`verdict`], once the accounts it is by have been read.
+/// [`verdict`], once the accounts it is by have been read, or
+/// [`Verdict::Unread`] when they have not been by `until`.
 pub(crate) async fn settled(
     watched: &Watched,
     settings: &Settings,
     id: &ProfileId,
     runs: impl Fn(Agent) -> bool,
+    until: Instant,
 ) -> Verdict {
     loop {
         match verdict(watched, settings, id, &runs) {
-            Verdict::Unread => tokio::time::sleep(Duration::from_millis(200)).await,
+            Verdict::Unread if Instant::now() < until => {
+                tokio::time::sleep(Duration::from_millis(200)).await
+            }
             settled => return settled,
         }
     }

@@ -31,7 +31,9 @@ opens, attempts among them. It never holds what you start by hand, a bot's
 Home Chat, or a past conversation brought back. An agent that reports no
 limits, a profile whose usage is not polled and an account whose usage cannot
 be read are never held. While a start waits to be judged, the account's usage
-is read as it is for a window that shows it, and no more often.
+is read as it is for a window that shows it, and no more often. A session that
+opens another waits up to 10 seconds for that reading and a queued start up to
+30; either then goes on as one whose usage cannot be read.
 
 `action` says what becomes of a start that is held:
 
@@ -106,6 +108,7 @@ the tree where the loss is told
 - `a_limit_past_its_reset_or_with_a_threshold_of_zero_holds_nothing`
 - `a_limit_of_one_model_is_not_compared`
 - `a_start_on_an_account_whose_usage_is_not_known_is_not_held`
+- `a_request_goes_on_when_its_account_is_not_read_in_time`
 - `each_action_holds_or_moves_a_short_start_as_it_says`
 - `a_fallback_that_is_short_itself_asks_instead_of_going_round`
 - `a_fallback_of_the_same_account_is_not_offered`

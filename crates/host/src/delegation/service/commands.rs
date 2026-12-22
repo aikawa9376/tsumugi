@@ -1728,7 +1728,15 @@ pub(super) async fn start_passing(
         _ if resumed.is_some() => None,
         Pass::Go(moved) => moved,
         Pass::Judge => {
-            match crate::usage_guard::settled(&context.watched, &settings, &profile, |_| true).await
+            let until = std::time::Instant::now() + crate::usage_guard::REQUEST_PATIENCE;
+            match crate::usage_guard::settled(
+                &context.watched,
+                &settings,
+                &profile,
+                |_| true,
+                until,
+            )
+            .await
             {
                 Verdict::Go | Verdict::Unread => None,
                 Verdict::Move(moved) => Some(moved),
@@ -2031,6 +2039,8 @@ async fn start_attempts(
         ));
     }
     let mut moves = Vec::new();
+    // One wait for them all, however many accounts they are of.
+    let until = std::time::Instant::now() + crate::usage_guard::REQUEST_PATIENCE;
     for (at, tried) in start.attempts.iter_mut().enumerate() {
         let mut chosen = crate::attempts::context_of(settings, tried)
             .map_err(|error| Error::new(Code::Invalid, error))?;
@@ -2044,6 +2054,7 @@ async fn start_attempts(
                     settings,
                     &chosen.profile,
                     |_| true,
+                    until,
                 )
                 .await
                 {
