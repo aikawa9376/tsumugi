@@ -462,9 +462,12 @@ impl Store {
                 "the database was replaced while it was opened",
             ));
         }
-        connection.busy_timeout(Duration::from_secs(5))?;
+        connection.busy_timeout(BUSY)?;
+        // Every transaction here writes. One that began by reading could not
+        // wait for another writer: SQLite refuses it at once as locked.
+        connection.set_transaction_behavior(TransactionBehavior::Immediate);
         connection.pragma_update(None, "foreign_keys", true)?;
-        connection.pragma_update(None, "journal_mode", "wal")?;
+        keep_write_ahead_log(&connection)?;
         migrate(&mut connection)?;
         fill_codes(&mut connection)?;
         Ok(Self {
@@ -1717,6 +1720,27 @@ fn in_test() -> bool {
     cfg!(test) || *IN_TEST
 }
 
+/// How long a connection waits for another's lock.
+const BUSY: Duration = Duration::from_secs(5);
+
+/// Has the database keep a write-ahead log. Opened by several at once while
+/// it is new, all but one are refused as locked without SQLite's own wait,
+/// so they are asked again here for as long.
+fn keep_write_ahead_log(connection: &Connection) -> Result<()> {
+    let until = std::time::Instant::now() + BUSY;
+    loop {
+        match connection.pragma_update(None, "journal_mode", "wal") {
+            Err(error)
+                if error.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy)
+                    && std::time::Instant::now() < until =>
+            {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            done => return Ok(done?),
+        }
+    }
+}
+
 /// Creates the database privately and records the identity of the file it will open.
 fn private_database(path: &Path) -> Result<DatabaseFile> {
     let parent = path
@@ -1818,6 +1842,49 @@ mod tests {
     fn ambient_database_fixture() {
         let path = std::env::var_os("TSUMUGI_TEST_AMBIENT_DATABASE").unwrap();
         let _ = Store::open(Path::new(&path));
+    }
+
+    #[test]
+    fn a_new_database_is_opened_by_several_at_once() {
+        for _ in 0..20 {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("delegation/state.sqlite3");
+            let together = std::sync::Barrier::new(8);
+            std::thread::scope(|scope| {
+                for _ in 0..8 {
+                    scope.spawn(|| {
+                        together.wait();
+                        Store::open(&path).unwrap();
+                    });
+                }
+            });
+        }
+    }
+
+    #[test]
+    fn a_change_that_reads_first_waits_for_the_writer_before_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("state.sqlite3");
+        let mut store = Store::open(&path).unwrap();
+        let other = Connection::open(&path).unwrap();
+        other
+            .execute_batch("BEGIN IMMEDIATE; DELETE FROM checkpoints;")
+            .unwrap();
+        let (began, begun) = std::sync::mpsc::channel();
+        let change = std::thread::spawn(move || {
+            began.send(()).unwrap();
+            store.set_checkpoint(
+                Path::new("/w"),
+                tsumugi_model::Set::To("noted".into()),
+                tsumugi_model::Set::Keep,
+                1,
+            )
+        });
+        begun.recv().unwrap();
+        // Time for the change to meet the lock; a slower one finds it free.
+        std::thread::sleep(Duration::from_millis(100));
+        other.execute_batch("COMMIT").unwrap();
+        assert_eq!(change.join().unwrap().unwrap().comment, "noted");
     }
 
     #[tokio::test]
