@@ -38,7 +38,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -60,12 +61,42 @@ import io.github.aikawa9376.tsumugi.core.ReviewNavigation
 import io.github.aikawa9376.tsumugi.core.ReviewSection
 import io.github.aikawa9376.tsumugi.core.ReviewSide
 import io.github.aikawa9376.tsumugi.core.ReviewSnapshot
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+/**
+ * What the Review page has read and what the user has under way on it. The pager composes only the page shown, so
+ * this is held above it: coming back shows the review as it was left, not read again from nothing.
+ */
+@Stable
+internal class ReviewReading {
+    val patches = ReviewPatches()
+    var snapshot by mutableStateOf<ReviewSnapshot?>(null)
+    var problem by mutableStateOf<String?>(null)
+    var notice by mutableStateOf<String?>(null)
+    var refresh by mutableIntStateOf(0)
+    var activeLine by mutableStateOf<ReviewDraftLine?>(null)
+    var preview by mutableStateOf<String?>(null)
+    var resume by mutableStateOf(ResumeUi())
+
+    // Where the user last went on this screen. It is never read back from the host, so that opening or
+    // turning the screen cannot move the shared position.
+    var here by mutableStateOf<ReviewNavigation?>(null)
+    var jump by mutableStateOf<Jump?>(null)
+    var jumps by mutableIntStateOf(0)
+    var sinceRefresh by mutableIntStateOf(0)
+    var historyRefresh by mutableIntStateOf(0)
+    var confirming by mutableStateOf(false)
+}
+
+/** `scope` outlives the page, so that a move or a confirmation sent from it is not cut off by leaving it. */
 @Composable
 internal fun ReviewPane(
     source: ReviewSource,
+    reading: ReviewReading,
+    rangeShown: MutableState<ReviewRangeBar?>,
+    scope: CoroutineScope,
     actions: ReviewActions,
     active: Boolean,
     connected: Boolean,
@@ -73,29 +104,24 @@ internal fun ReviewPane(
     drafts: ReviewDrafts,
     onFileCount: (UInt) -> Unit,
 ) {
-    var snapshot by remember(source) { mutableStateOf<ReviewSnapshot?>(null) }
-    var problem by remember(source) { mutableStateOf<String?>(null) }
-    var notice by remember(source) { mutableStateOf<String?>(null) }
-    var refresh by remember(source) { mutableIntStateOf(0) }
+    var snapshot by reading::snapshot
+    var problem by reading::problem
+    var notice by reading::notice
+    var refresh by reading::refresh
     var page by rememberSaveable { mutableStateOf(ReviewPage.GUIDE) }
     var filePath by rememberSaveable { mutableStateOf<String?>(null) }
     var wrap by rememberSaveable { mutableStateOf(true) }
-    var activeLine by remember(source) { mutableStateOf<ReviewDraftLine?>(null) }
-    var preview by remember(source) { mutableStateOf<String?>(null) }
+    var activeLine by reading::activeLine
+    var preview by reading::preview
     var showRemarks by rememberSaveable { mutableStateOf(false) }
-    var resume by remember(source) { mutableStateOf(ResumeUi()) }
-    // Where the user last went on this screen. It is never read back from the host, so that opening or
-    // turning the screen cannot move the shared position.
-    var here by remember(source) { mutableStateOf<ReviewNavigation?>(null) }
-    var jump by remember(source) { mutableStateOf<Jump?>(null) }
-    var jumps by remember(source) { mutableIntStateOf(0) }
-    var sinceRefresh by remember(source) { mutableIntStateOf(0) }
-    var historyRefresh by remember(source) { mutableIntStateOf(0) }
-    var confirming by remember(source) { mutableStateOf(false) }
-    // What the range bar shows is kept across a change of range, so that choosing one does not hide the choice
-    // while the other range loads.
-    var rangeBar by remember(source.session, source.generation) { mutableStateOf<ReviewRangeBar?>(null) }
-    val scope = rememberCoroutineScope()
+    var resume by reading::resume
+    var here by reading::here
+    var jump by reading::jump
+    var jumps by reading::jumps
+    var sinceRefresh by reading::sinceRefresh
+    var historyRefresh by reading::historyRefresh
+    var confirming by reading::confirming
+    var rangeBar by rangeShown
     val chooseRange: (Boolean) -> Unit = { uncommitted ->
         if (uncommitted != source.uncommittedOnly) {
             filePath = null
@@ -167,7 +193,7 @@ internal fun ReviewPane(
         }
     }
     val content = ReviewDiffContent(
-        source, review, actions, drafts, activeLine, { activeLine = it }, change, wrap, canChange,
+        source, review, actions, reading.patches, drafts, activeLine, { activeLine = it }, change, wrap, canChange,
     )
     val sections = remember(review.guide) { orderedGuideSections(review.guide?.sections.orEmpty()) }
     // The user's own tap on a section or file: the only thing that writes the shared position. A refused

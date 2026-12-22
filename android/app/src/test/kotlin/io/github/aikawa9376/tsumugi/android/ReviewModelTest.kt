@@ -1,5 +1,9 @@
 package io.github.aikawa9376.tsumugi.android
 
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertNull
+import io.github.aikawa9376.tsumugi.core.ReviewPatch
+import io.github.aikawa9376.tsumugi.core.ReviewFile
 import io.github.aikawa9376.tsumugi.core.ReviewHunk
 import io.github.aikawa9376.tsumugi.core.ReviewItem
 import io.github.aikawa9376.tsumugi.core.ReviewSection
@@ -69,4 +73,22 @@ class ReviewModelTest {
     }
 
     private fun section(title: String, kind: ReviewSectionKind) = ReviewSection(title, kind, "", emptyList())
+
+    @Test
+    fun a_diff_read_is_kept_for_its_own_content_and_the_one_used_longest_ago_goes_first() {
+        val target = ReviewTarget("/work", "base")
+        fun file(path: String, digest: String = "1") = ReviewFile(path = path, added = 1u, removed = 0u, digest = digest, viewed = false)
+        val patches = ReviewPatches(limit = 2)
+        val first = ReviewPatch(emptyList())
+        patches.put(target, file("a"), first)
+        assertSame(first, patches[target, file("a")])
+        assertNull(patches[target, file("a", digest = "2")])
+        assertNull(patches[ReviewTarget("/work", "other"), file("a")])
+
+        patches.put(target, file("b"), ReviewPatch(emptyList()))
+        patches[target, file("a")]
+        patches.put(target, file("c"), ReviewPatch(emptyList()))
+        assertSame(first, patches[target, file("a")])
+        assertNull(patches[target, file("b")])
+    }
 }

@@ -134,6 +134,10 @@ internal fun SessionPane(
             }
         }
     }
+    val reading = remember(reviewSource) { ReviewReading() }
+    // What the range bar shows is kept across a change of range, so that choosing one does not hide the choice
+    // while the other range loads.
+    val rangeShown = remember(reviewSource?.session, reviewSource?.generation) { mutableStateOf<ReviewRangeBar?>(null) }
     val canReview = changedFiles != null
     val pageCount = DetailPage.pages(canReview).size
     val pager = rememberPagerState(initialPage = requestedPage?.ordinal ?: 0) { pageCount }
@@ -201,12 +205,12 @@ internal fun SessionPane(
             }
             Box(Modifier.weight(1f).fillMaxWidth().nestedScroll(swipeBack)) {
                 val loading = detail == null && screen.standing == Standing.Live
-                // Pages stay composed so each keeps its scroll position; the pager
+                // Only the page shown is composed. The pager keeps what the others saved, their scroll
+                // positions included, and what the Review page has read is held above it. The pager
                 // takes only the drags that the content inside, such as a code block, leaves.
                 HorizontalPager(
                     state = pager,
                     modifier = Modifier.fillMaxSize(),
-                    beyondViewportPageCount = pageCount - 1,
                     key = { it },
                 ) { index ->
                     when (DetailPage.at(index, canReview)) {
@@ -215,6 +219,9 @@ internal fun SessionPane(
                         DetailPage.Review -> if (reviewActions != null && reviewSource != null) {
                             ReviewPane(
                                 source = reviewSource,
+                                reading = reading,
+                                rangeShown = rangeShown,
+                                scope = scope,
                                 actions = reviewActions,
                                 active = page == DetailPage.Review,
                                 connected = connected,
