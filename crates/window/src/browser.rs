@@ -173,6 +173,17 @@ fn shown_address(url: &str, work_port: impl FnOnce(u16) -> Option<u16>) -> Strin
         .unwrap_or_else(|_| url.to_string())
 }
 
+// A crash can leave the view blank before it reports the requested URL.
+fn remember_address(
+    home: &RefCell<String>,
+    url: &str,
+    work_port: impl FnOnce(u16) -> Option<u16>,
+) -> String {
+    let shown = shown_address(url, work_port);
+    *home.borrow_mut() = shown.clone();
+    shown
+}
+
 /// Where a page goes for `typed`, an address typed or one given whole: the
 /// address of a web page, with a loopback port swapped for the one `forward`
 /// makes reach the environment's own loopback. Every way to point a page at an
@@ -265,36 +276,20 @@ fn media_would_abort() -> bool {
 // WebKitGTK can abort in the compositor during a CSS view transition
 // when the DMA-BUF renderer is disabled.
 #[cfg(target_os = "linux")]
-fn without_view_transitions(view: &WebView) {
-    use dioxus::desktop::wry::WebViewExtUnix;
-    use gtk::glib::object::ObjectType;
-    use std::ffi::{c_char, c_void};
-    unsafe extern "C" {
-        fn webkit_web_view_get_settings(view: *mut gtk::glib::gobject_ffi::GObject) -> *mut c_void;
-        fn webkit_settings_get_all_features() -> *mut c_void;
-        fn webkit_feature_list_find(list: *mut c_void, identifier: *const c_char) -> *mut c_void;
-        fn webkit_feature_list_unref(list: *mut c_void);
-        fn webkit_settings_set_feature_enabled(
-            settings: *mut c_void,
-            feature: *mut c_void,
-            enabled: i32,
-        );
+const WITHOUT_VIEW_TRANSITIONS_JS: &str = r#"(() => {
+  try {
+    if (typeof Document !== 'undefined' && 'startViewTransition' in Document.prototype) {
+      delete Document.prototype.startViewTransition;
     }
-    let webview = view.webview();
-    // SAFETY: the view owns its settings and the list keeps the borrowed
-    // feature alive until the setting has been applied.
-    unsafe {
-        let settings = webkit_web_view_get_settings(webview.as_ptr().cast());
-        let list = webkit_settings_get_all_features();
-        if !list.is_null() {
-            let feature = webkit_feature_list_find(list, c"ViewTransitions".as_ptr());
-            if !feature.is_null() && !settings.is_null() {
-                webkit_settings_set_feature_enabled(settings, feature, 0);
-            }
-            webkit_feature_list_unref(list);
-        }
+    if (typeof Document !== 'undefined' && 'startViewTransition' in Document.prototype) {
+      Object.defineProperty(Document.prototype, 'startViewTransition', {
+        value: undefined,
+        configurable: true,
+        writable: true,
+      });
     }
-}
+  } catch {}
+})();"#;
 
 #[cfg(any(target_os = "linux", test))]
 fn termination_message(reason: i32) -> Option<&'static str> {
@@ -473,7 +468,10 @@ impl Pool {
             .unwrap_or_else(|| "about:blank".into());
         let download_started = downloads.clone();
         let download_finished = downloads.clone();
-        let builder = WebViewBuilder::new_with_web_context(&mut context_ref)
+        let builder = WebViewBuilder::new_with_web_context(&mut context_ref);
+        #[cfg(target_os = "linux")]
+        let builder = builder.with_initialization_script(WITHOUT_VIEW_TRANSITIONS_JS);
+        let builder = builder
             .with_url(start)
             .with_visible(false)
             .with_navigation_handler(allowed)
@@ -593,8 +591,6 @@ impl Pool {
         #[cfg(not(target_os = "linux"))]
         let view = builder.build_as_child(desktop.window.as_ref());
         let view = view.map_err(|e| e.to_string())?;
-        #[cfg(target_os = "linux")]
-        without_view_transitions(&view);
         #[cfg(target_os = "linux")]
         let terminated = watch_termination(&view);
         #[cfg(target_os = "linux")]
@@ -772,10 +768,11 @@ fn BrowserView(
             if let Some(url) = START.with(|start| start.borrow_mut().remove(&id)) {
                 match target(&url, |port| app.forward_port(&starting, port)) {
                     Ok(url) => {
-                        reuse::at(
-                            id,
-                            shown_address(&url, |local| app.work_port(&starting, local)),
-                        );
+                        let shown = remember_address(&page.home, &url, |local| {
+                            app.work_port(&starting, local)
+                        });
+                        reuse::at(id, shown.clone());
+                        typed.set(shown);
                         *page.pending.lock().expect("browser navigation lock") = Some(url);
                     }
                     Err(message) => error.set(message),
@@ -1011,7 +1008,7 @@ fn BrowserView(
                     Ok(()) => {
                         error.set(String::new());
                         retention::type_into(id, None);
-                        typed.set(shown_address(&url, |local| {
+                        typed.set(remember_address(&page.home, &url, |local| {
                             app.work_port(&navigating, local)
                         }));
                     }
@@ -1390,8 +1387,17 @@ mod tests {
             assert_eq!(pending.take(), None);
         }
         assert_eq!(termination_message(2), None);
-        let home = "https://example.com/";
-        assert_eq!(reach::reload(home, true), reach::Reload::Through(home));
+    }
+
+    #[test]
+    fn reload_after_a_crash_before_the_first_load_uses_the_shown_address() {
+        let home = RefCell::new(String::new());
+        let shown = remember_address(&home, "http://localhost:41000/", |_| Some(3000));
+        assert_eq!(shown, "http://localhost:3000/");
+        assert_eq!(
+            reach::reload(&home.borrow(), true),
+            reach::Reload::Through(&shown)
+        );
     }
 
     #[test]
