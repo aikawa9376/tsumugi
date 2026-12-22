@@ -121,6 +121,13 @@ internal fun App(
                 )
             },
             LocalAnswerPermission provides model::answerPermission,
+            LocalHeldStarts provides remember(
+                model, screen.machine, screen.heldStarts, screen.choices, screen.standing == Standing.Live,
+            ) {
+                HeldStarts(
+                    screen.machine, screen.heldStarts, screen.choices, screen.standing == Standing.Live, model::choose,
+                )
+            },
             LocalSessionUsage provides remember(model, screen.sessionAccount, screen.usageProfiles, screen.usage) {
                 SessionUsageSource(
                     screen.sessionAccount, screen.usageProfiles, screen.usage,

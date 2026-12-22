@@ -46,6 +46,7 @@ import io.github.aikawa9376.tsumugi.core.McpRegistryOutcome
 import io.github.aikawa9376.tsumugi.core.McpSaveOutcome
 import io.github.aikawa9376.tsumugi.core.SkillsReadOutcome
 import io.github.aikawa9376.tsumugi.core.GroupKind
+import io.github.aikawa9376.tsumugi.core.HeldStartEntry
 import io.github.aikawa9376.tsumugi.core.IssueChange
 import io.github.aikawa9376.tsumugi.core.IssueGroup
 import io.github.aikawa9376.tsumugi.core.IssueEntry
@@ -119,6 +120,8 @@ data class Screen(
     val machine: String? = null,
     val session: String? = null,
     val notificationOpen: String? = null,
+    /** Whether the notification opened is of a held start, which Catch Up answers. */
+    val heldOpen: Boolean = false,
     val pullComments: PullRequest? = null,
     val standing: Standing? = null,
     val sessions: List<SessionEntry> = emptyList(),
@@ -134,6 +137,8 @@ data class Screen(
     /** The limits the work machine last told of each login, and the profiles they belong to. */
     val machinePorts: List<io.github.aikawa9376.tsumugi.core.MachinePort> = emptyList(),
     val usage: List<AccountUsage> = emptyList(),
+    /** The starts the usage guard keeps waiting, the oldest first. */
+    val heldStarts: List<HeldStartEntry> = emptyList(),
     val usageProfiles: UsageProfiles = UsageProfiles.Asking,
     /** The login the open session runs in; none without usage limits to show. */
     val sessionAccount: SessionAccount? = null,
@@ -447,6 +452,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
             pullComments = null,
             standing = null, asOfMs = null, watchId = watchId + 1, generation = null, configRevision = 0uL,
             agentLoginProfiles = null, workGeneration = null, machinePorts = emptyList(), usage = emptyList(), usageProfiles = UsageProfiles.Asking,
+            heldStarts = emptyList(),
             sessionAccount = null, systemResources = null,
         )
     }
@@ -524,10 +530,13 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         val before = state.value
         if (before.machines.none { it.key == target.machine }) return
         val navigation = UUID.randomUUID().toString()
+        val held = isHeldStart(target.session)
+        val session = target.session.takeUnless { held }
         state.update {
-            it.showMachine(target.machine).showSession(target.session).copy(notificationOpen = navigation, pullComments = null)
+            it.showMachine(target.machine).showSession(session)
+                .copy(notificationOpen = navigation, heldOpen = held, pullComments = null)
         }
-        if (before.machine == target.machine) watching?.select(target.session) else restartWatch()
+        if (before.machine == target.machine) watching?.select(session) else restartWatch()
     }
 
     internal fun openPullFeedback(pull: PullRequest) {
@@ -541,7 +550,9 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         if (before.machines.none { it.key == target.machine }) return
         val navigation = UUID.randomUUID().toString()
         state.update {
-            it.showMachine(target.machine).copy(notificationOpen = navigation, pullComments = target.pull)
+            it.showMachine(target.machine).copy(
+                notificationOpen = navigation, heldOpen = false, pullComments = target.pull,
+            )
         }
         if (before.machine != target.machine) restartWatch()
     }
@@ -1095,6 +1106,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                         ),
                         machinePorts = told.machinePorts,
                         usage = told.usage,
+                        heldStarts = told.heldStarts,
                         sessionAccount = told.sessionAccount,
                         systemResources = told.systemResources,
                         configRevision = configRevision,
@@ -1625,20 +1637,27 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** Answer the questions `session` waits on, once, by what was chosen or written for each. */
+    /**
+     * Answer the questions `session` waits on, once, by what was chosen or written for each. A held start is
+     * answered by its id wherever it is shown, with no session open.
+     */
     fun choose(session: SessionKey, wait: ULong, choices: List<QuestionChoice>) {
         val watch = watching ?: return
         val screen = state.value
-        val entry = screen.sessions.firstOrNull { it.session == session.session } ?: return
         val generation = screen.generation ?: return
-        val asked = entry.prompt as? Prompt.Question
-        if (screen.standing != Standing.Live || screen.machine != session.machine ||
-            screen.session != session.session || asked == null || asked.wait != wait ||
+        val agent = if (isHeldStart(session.session)) {
+            screen.heldStarts.firstOrNull { it.id == session.session && it.wait == wait }?.agentKey
+        } else {
+            screen.sessions.firstOrNull { it.session == session.session }
+                ?.takeIf { screen.session == session.session && (it.prompt as? Prompt.Question)?.wait == wait }
+                ?.agentKey
+        }
+        if (screen.standing != Standing.Live || screen.machine != session.machine || agent == null ||
             screen.choices[session].sendingFor(wait)
         ) return
         val pending = ChoiceStatus(wait, sending = true)
         state.update { it.copy(choices = it.choices + (session to pending)) }
-        val outgoing = OutgoingChoice(generation, entry.session, entry.agentKey, wait, choices)
+        val outgoing = OutgoingChoice(generation, session.session, agent, wait, choices)
         viewModelScope.launch {
             val note = withContext(Dispatchers.IO) {
                 try {

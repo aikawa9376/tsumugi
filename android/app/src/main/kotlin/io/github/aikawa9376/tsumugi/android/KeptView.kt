@@ -28,6 +28,7 @@ internal class KeptView {
             board = before.board?.let { view.board?.keeping(it) } ?: view.board,
             machinePorts = kept(before.machinePorts, view.machinePorts),
             usage = kept(before.usage, view.usage),
+            heldStarts = keptList(before.heldStarts, view.heldStarts) { it.id },
             sessionAccount = kept(before.sessionAccount, view.sessionAccount),
         )
         last = kept

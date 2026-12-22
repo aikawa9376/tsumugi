@@ -554,6 +554,7 @@ private fun IssueDetailSheet(
                 )
             }
             IssueFacts(issue)
+            LocalHeldStarts.current.starts.ofIssue(issue.id)?.let { HeldStartCard(it) }
             ReadinessEntryRow(taskReadinessPlace(issue), beforeOpen = onClose)
             for (pull in issue.pullRequests) PullRequestRow(pull, showTitle = false, beforeReview = onClose)
             issue.consumption?.let { ConsumptionFacts(it) }
