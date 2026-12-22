@@ -11,7 +11,8 @@ use crate::icons::Icon;
 pub enum Ask {
     /// End the session, in the environment it runs in.
     Stop(EnvironmentId, Session),
-    /// Kill the process of the session, in the environment it runs in.
+    /// Kill the process of the session or terminal, in the environment it
+    /// runs in.
     KillProcess(EnvironmentId, Session, Process),
     /// Restart the terminal host of the environment.
     RestartDaemon(EnvironmentId),
@@ -162,7 +163,8 @@ pub enum Ask {
 
 impl Ask {
     /// Kill the process the overview's row `entry` stands for, in
-    /// `session` of `environment`; a process already gone is not asked of.
+    /// `session` of `environment`, or in what owns the port where the row
+    /// names it; a process already gone is not asked of.
     pub fn kill_process(
         environment: &EnvironmentId,
         session: Option<&Session>,
@@ -172,6 +174,11 @@ impl Ask {
             Entry::Port(port) if !port.process.zombie => Some(Self::KillProcess(
                 environment.clone(),
                 session?.clone(),
+                port.process.clone(),
+            )),
+            Entry::Listener(port, owner) if !port.process.zombie => Some(Self::KillProcess(
+                environment.clone(),
+                owner.session(),
                 port.process.clone(),
             )),
             Entry::Process(process) if !process.zombie => Some(Self::KillProcess(
@@ -196,7 +203,7 @@ impl Ask {
             Self::KillProcess(_, s, p) => (
                 Icon::X,
                 format!("Kill {}?", p.name),
-                format!("Send SIGKILL to PID {} in session {}? Unsaved work in this process will be lost.", p.pid, s.name),
+                format!("Send SIGKILL to PID {} in {}? Unsaved work in this process will be lost.", p.pid, s.name),
                 "Kill process",
             ),
             Self::RestartDaemon(_) => (
@@ -665,6 +672,18 @@ mod tests {
             Ask::kill_process(&there, Some(&session), Some(&Entry::Port(port.clone()))),
             Some(Ask::KillProcess(there.clone(), session.clone(), process))
         );
+        let shell = tsumugi_model::testing::shell(7, "/w");
+        let ask = Ask::kill_process(
+            &there,
+            Some(&session),
+            Some(&Entry::Listener(port.clone(), (&shell).into())),
+        );
+        let Some(Ask::KillProcess(_, owner, killed)) = &ask else {
+            panic!("a terminal's port cannot be stopped")
+        };
+        assert_eq!(owner.id, tsumugi_model::daemon::hex(7));
+        assert_eq!(*killed, port.process);
+        assert!(ask.unwrap().dialog().2.contains("in shell-7?"));
         let mut gone = port;
         gone.process.zombie = true;
         assert!(Ask::kill_process(&there, Some(&session), Some(&Entry::Port(gone))).is_none());
