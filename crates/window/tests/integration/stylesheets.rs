@@ -269,6 +269,76 @@ fn interface_text_sizes_share_one_scale_instead_of_fixed_pixels_in_each_componen
     );
 }
 
+/// The stylesheets of the screens laid out on the scale of `tokens.css`.
+const SCALED: [&str; 15] = [
+    "adding.css",
+    "board.css",
+    "connector-login.css",
+    "controls-base.css",
+    "controls.css",
+    "floating.css",
+    "footer.css",
+    "keys-help.css",
+    "launch.css",
+    "local-issues.css",
+    "picker.css",
+    "question.css",
+    "settings.css",
+    "sidebar.css",
+    "switcher.css",
+];
+
+/// The gaps, paddings and margins of `css` given in pixels rather than taken
+/// from the scale. A hairline of one pixel is no gap, and a `calc` that adds a
+/// width to steps of the scale lines things up under what has that width.
+fn off_scale(css: &str) -> Vec<String> {
+    let spaced = |property: &str| {
+        matches!(property, "gap" | "row-gap" | "column-gap")
+            || property.starts_with("padding")
+            || property.starts_with("margin")
+    };
+    uncommented(css)
+        .split(['{', ';', '}'])
+        .map(str::trim)
+        .filter(|declaration| {
+            declaration
+                .split_once(':')
+                .is_some_and(|(property, value)| {
+                    spaced(property.trim())
+                        && !(value.contains("calc(") && value.contains("var(--space-"))
+                        && value
+                            .split(|c: char| !(c.is_ascii_alphanumeric() || c == '.' || c == '-'))
+                            .any(|word| word.ends_with("px") && !matches!(word, "1px" | "-1px"))
+                })
+        })
+        .map(str::to_string)
+        .collect()
+}
+
+#[test]
+fn sheets_dialogs_and_settings_take_their_gaps_from_the_shared_scale() {
+    let mut fixed = Vec::new();
+    for name in SCALED {
+        let css = fs::read_to_string(root().join("assets/css").join(name)).unwrap();
+        fixed.extend(off_scale(&css).into_iter().map(|d| format!("{name}: {d}")));
+    }
+    assert!(
+        fixed.is_empty(),
+        "spaced apart from the shared scale: {fixed:#?}"
+    );
+}
+
+#[test]
+fn a_gap_in_pixels_is_off_the_scale_and_a_hairline_or_a_size_is_not() {
+    let css = ".a { gap: 7px; margin: 0 var(--space-2) -6px; width: 9px; }
+        .b { padding: 1px var(--space-4); margin: 0 auto; top: 5px; }
+        .c { padding-left: calc(18px + var(--space-3)); }";
+    assert_eq!(
+        off_scale(css),
+        ["gap: 7px", "margin: 0 var(--space-2) -6px"]
+    );
+}
+
 #[test]
 fn selectors_name_their_classes_and_ids_but_not_what_brackets_or_quotes_hold() {
     assert_eq!(
