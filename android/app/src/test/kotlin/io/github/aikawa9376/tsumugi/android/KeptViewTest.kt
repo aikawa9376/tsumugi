@@ -1,0 +1,107 @@
+package io.github.aikawa9376.tsumugi.android
+
+import io.github.aikawa9376.tsumugi.core.Board
+import io.github.aikawa9376.tsumugi.core.Conversation
+import io.github.aikawa9376.tsumugi.core.ConversationPart
+import io.github.aikawa9376.tsumugi.core.GroupKind
+import io.github.aikawa9376.tsumugi.core.IssueCounts
+import io.github.aikawa9376.tsumugi.core.IssueEntry
+import io.github.aikawa9376.tsumugi.core.IssueGroup
+import io.github.aikawa9376.tsumugi.core.MobileStatusTone
+import io.github.aikawa9376.tsumugi.core.Overview
+import io.github.aikawa9376.tsumugi.core.SessionCounts
+import io.github.aikawa9376.tsumugi.core.SessionDetail
+import io.github.aikawa9376.tsumugi.core.WorkView
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Test
+
+class KeptViewTest {
+    // Built anew on each call, as each view the core tells is.
+    private fun said(index: Int, text: String) = ConversationPart.Said(index.toUInt(), false, text, null, emptyList())
+
+    private fun detail(session: String, vararg texts: String) = SessionDetail(
+        ports = emptyList(), session = session,
+        conversation = Conversation("c-$session", texts.mapIndexed(::said)),
+        timeline = null, rollup = null, queued = emptyList(), model = null, consumption = null,
+        suggestions = emptyList(), commands = emptyList(),
+    )
+
+    private fun view(names: List<String>, detail: SessionDetail? = null) = WorkView(
+        revision = 0uL, generation = "g", workGeneration = "w",
+        sessions = names.map { testSession(it.lowercase(), name = it) },
+        projects = emptyList(), detail = detail, systemResources = null, configRevision = 0uL, board = null,
+        machinePorts = emptyList(), usage = emptyList(), sessionAccount = null,
+        reviewSupported = false, consoleSupported = false,
+    )
+
+    @Test
+    fun a_view_that_changes_nothing_hands_back_the_very_lists_shown() {
+        val kept = KeptView()
+        val first = kept.next(view(listOf("a", "b"), detail("a", "one", "two")))
+        val second = kept.next(view(listOf("a", "b"), detail("a", "one", "two")))
+        assertSame(first.sessions, second.sessions)
+        assertSame(first.detail, second.detail)
+        assertEquals(first, second)
+    }
+
+    @Test
+    fun only_the_session_that_changed_is_a_new_object_wherever_it_moved() {
+        val kept = KeptView()
+        val first = kept.next(view(listOf("a", "b", "c")))
+        val second = kept.next(view(listOf("c", "B", "a")))
+        assertEquals(listOf("c", "B", "a"), second.sessions.map { it.name })
+        assertSame(first.sessions[2], second.sessions[0])
+        assertSame(first.sessions[0], second.sessions[2])
+    }
+
+    @Test
+    fun a_conversation_that_grows_keeps_the_parts_before_even_past_a_view_without_a_detail() {
+        val kept = KeptView()
+        val first = kept.next(view(listOf("a"), detail("a", "one", "tw")))
+        assertNull(kept.next(view(listOf("a"))).detail)
+        val grown = kept.next(view(listOf("a"), detail("a", "one", "two", "three")))
+        val parts = grown.detail!!.conversation!!.parts
+        assertSame(first.detail!!.conversation!!.parts[0], parts[0])
+        assertEquals(listOf("one", "two", "three"), parts.map { (it as ConversationPart.Said).text })
+    }
+
+    private fun issue(title: String) = IssueEntry(
+        1uL, title.lowercase(), title, "", "open", "open", "open", MobileStatusTone.IDLE, "normal",
+        emptyList(), emptyList(), emptyList(), null, null, null, emptyList(), null, emptyList(), false, null,
+    )
+
+    private fun board(vararg groups: List<String>) = Board(
+        groups = groups.mapIndexed { index, titles ->
+            IssueGroup(GroupKind.PROJECT, "p$index", "p$index", "p$index", null, false, true, titles.map(::issue))
+        },
+        hiddenGroups = emptyList(),
+        overview = Overview(
+            SessionCounts(0u, 0u, 0u, 0u, 0u, 0u, 0u), emptyList(), emptyList(),
+            IssueCounts(0u, 0u, 0u, 0u, 0u, 0u, 0u), null,
+        ),
+        pullFeedback = null,
+        canEditPredecessors = true,
+    )
+
+    @Test
+    fun one_issue_that_changed_leaves_every_other_issue_and_group_the_same_object() {
+        val kept = KeptView()
+        fun told(board: Board) = kept.next(view(emptyList()).copy(board = board)).board!!
+        val first = told(board(listOf("a", "b"), listOf("c")))
+        assertSame(first, told(board(listOf("a", "b"), listOf("c"))))
+        val second = told(board(listOf("a", "B"), listOf("c")))
+        assertEquals(board(listOf("a", "B"), listOf("c")), second)
+        assertSame(first.groups[0].issues[0], second.groups[0].issues[0])
+        assertSame(first.groups[1], second.groups[1])
+        assertSame(first.overview, second.overview)
+    }
+
+    @Test
+    fun another_sessions_detail_shares_nothing() {
+        val kept = KeptView()
+        kept.next(view(listOf("a", "b"), detail("a", "one")))
+        assertEquals(detail("b", "one"), kept.next(view(listOf("a", "b"), detail("b", "one"))).detail)
+    }
+}

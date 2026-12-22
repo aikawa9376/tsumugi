@@ -141,6 +141,7 @@ data class Screen(
     val loginAttempts: Map<String, LoginAttempt> = emptyMap(),
     val openingBot: Boolean = false,
     val detail: SessionDetail? = null,
+    /** When the machine was last heard from, as of the connection's end; while live, when it was first. */
     val asOfMs: Long? = null,
     val watchId: Long = 0,
     val promptSelectionRevision: Long = 0,
@@ -297,6 +298,8 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var expiry: Runnable? = null
     private var displayRevision = 0uL
+    /** The machine last heard from and when. Out of [Screen], so that hearing what is already shown draws nothing. */
+    private var heard: Pair<String, Long>? = null
     private var route = DisplayRoute()
     private var pairingTask: Task? = null
 
@@ -378,10 +381,14 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         expiry = null
     }
 
+    /** None until the machine shown is heard from: a time from an earlier visit is not of what is shown now. */
+    private fun Screen.heardAt(): Long? = asOfMs?.let { first -> heard?.takeIf { it.first == machine }?.second ?: first }
+
     private fun Screen.disconnectDisplay() = copy(
         catchUp = catchUp.mapValues { (_, review) -> review.connection(null) },
         machineSettings = machineSettings.mapValues { (_, settings) -> settings.connection(null) },
         standing = null,
+        asOfMs = heardAt(),
         generation = null,
         reviewSupported = false,
         consoleSupported = false,
@@ -1004,6 +1011,8 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     }
 
     private inner class Listener(private val watchId: Long) : WorkListener {
+        private val kept = KeptView()
+
         override fun newPullFeedback(pulls: List<PullRequest>) = Unit
 
         // Posting also lets a watch returned by phone.watch be assigned before
@@ -1027,6 +1036,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                     val connectionChanged = (it.standing == Standing.Live) != live
                     it.copy(
                         standing = standing,
+                        asOfMs = if (live) it.asOfMs else it.heardAt(),
                         catchUp = if (live) it.catchUp else it.catchUp.mapValues { (_, review) -> review.connection(null) },
                         machineSettings = if (live) it.machineSettings else it.machineSettings.mapValues { (_, settings) -> settings.connection(null) },
                         generation = it.generation.takeIf { live },
@@ -1038,10 +1048,18 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         }
 
         override fun work(view: NativeWorkView) {
+            // Compared with what is shown here, on the core's thread, not on the one that draws.
+            val told = kept.next(view)
             main.post {
-                val (revision, generation, workGeneration, sessions, projects, detail, systemResources, configRevision) = view
-                val watch = current(revision) ?: return@post
+                val generation = told.generation
+                val workGeneration = told.workGeneration
+                val sessions = told.sessions
+                val detail = told.detail
+                val configRevision = told.configRevision
+                val watch = current(told.revision) ?: return@post
                 if (watch.liveGeneration() != generation) return@post
+                val now = System.currentTimeMillis()
+                state.value.machine?.let { heard = it to now }
                 var autoRefreshMachine: String? = null
                 state.update { screen ->
                     val selected = screen.session
@@ -1067,18 +1085,18 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                         }
                     } ?: screen.machineSettings
                     screen.copy(
-                        sessions = sessions, botProjects = projects, detail = currentDetail,
-                        asOfMs = System.currentTimeMillis(), generation = generation, loginAttempts = attempts,
-                        board = watch.board() ?: screen.board,
-                        reviewSupported = watch.reviewSupported(),
-                        consoleSupported = watch.consoleSupported(),
+                        sessions = sessions, botProjects = told.projects, detail = currentDetail,
+                        asOfMs = screen.asOfMs ?: now, generation = generation, loginAttempts = attempts,
+                        board = told.board ?: screen.board,
+                        reviewSupported = told.reviewSupported,
+                        consoleSupported = told.consoleSupported,
                         pauses = if (screen.pauses.isEmpty) screen.pauses else screen.pauses.keepOnly(
                             sessions.filter { canInterruptSession(it.agentKey, it.state) }.map { it.session }.toSet(),
                         ),
-                        machinePorts = watch.machinePorts(),
-                        usage = watch.usage() ?: screen.usage,
-                        sessionAccount = watch.sessionAccount(),
-                        systemResources = systemResources,
+                        machinePorts = told.machinePorts,
+                        usage = told.usage,
+                        sessionAccount = told.sessionAccount,
+                        systemResources = told.systemResources,
                         configRevision = configRevision,
                         machineSettings = updatedSettings,
                         choices = screen.choices.takeIf { screen.workGeneration == workGeneration }.orEmpty(),
