@@ -217,7 +217,7 @@ pub(super) fn TabsBar(drafted: ReadSignal<HashSet<Tab>>, onclose: EventHandler<T
 
 /// The icon that tells the kind of the thing a tab shows: a conversation or
 /// a tool.
-fn kind_icon(tab: &Tab) -> Icon {
+pub(crate) fn kind_icon(tab: &Tab) -> Icon {
     match tab {
         Tab::Session(..) => Icon::Message,
         Tab::Draft { .. } => Icon::MessagePlus,
@@ -236,7 +236,7 @@ fn kind_icon(tab: &Tab) -> Icon {
 /// The kind whose colour a tab's icon is drawn in: a conversation's always,
 /// another's while it is the tab shown. A shell, a file and a picture are of
 /// no kind, and their icons stay grey.
-fn kind_hue(tab: &Tab) -> Option<Hue> {
+pub(crate) fn kind_hue(tab: &Tab) -> Option<Hue> {
     match tab {
         Tab::Session(..) | Tab::Draft { .. } => Some(Hue::Session),
         Tab::BotHome { .. } => Some(Hue::Bot),
