@@ -111,7 +111,7 @@ pub(crate) fn Annotation() -> Element {
                 }
                 if let Some(note) = &editor.note {
                     div { class: "annotation-note",
-                        input { class: "adding-input", aria_label: "Pin note",
+                        input { class: "form-field", aria_label: "Pin note",
                             disabled: !editing, placeholder: "Pin note (optional)", maxlength: NOTE_LIMIT as i64,
                             value: note.text.clone(),
                             oninput: move |event| edit(&mut controls, |ed| {

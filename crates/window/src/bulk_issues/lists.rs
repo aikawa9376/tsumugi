@@ -188,12 +188,12 @@ pub(crate) fn ActionsBar(group: Group, rows: Vec<Issue>, selection: Signal<Selec
     rsx! {
         div { class: "issue-selection-bar", role: "group", aria_label: "Issue selection",
             span { role: "status", "{count} selected" }
-            Button { title: "Select visible issues in this group (*)", disabled: rows.is_empty(), onclick: move |_| {
+            Button { kind: "compact", title: "Select visible issues in this group (*)", disabled: rows.is_empty(), onclick: move |_| {
                 selection.write().select_all(&all_group, &all_rows);
             }, "Select all" }
             if count > 0 {
-                Button { title: "Clear issue selection (Escape)", onclick: move |_| selection.write().clear(), "Clear" }
-                Button { title: "Selected issue actions (F2)", onclick: move |_| menu(app, selection, group.clone(), &rows), "Actions…" }
+                Button { kind: "compact", title: "Clear issue selection (Escape)", onclick: move |_| selection.write().clear(), "Clear" }
+                Button { kind: "compact", title: "Selected issue actions (F2)", onclick: move |_| menu(app, selection, group.clone(), &rows), "Actions…" }
             }
         }
     }
@@ -356,7 +356,7 @@ pub(crate) fn SheetKeys(
             button {
                 r#type: "button",
                 id: "local-issue-list-keys",
-                class: "button issue-list-focus",
+                class: "button compact issue-list-focus",
                 title: "Move with j/k, toggle with Space",
                 onclick: move |_| focus_sheet_list(),
                 onkeydown: keydown,

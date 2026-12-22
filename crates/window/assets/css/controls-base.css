@@ -1,25 +1,55 @@
 /* The controls every window draws alike: buttons, key caps, and the marks of focus. */
-.button { display: inline-flex; border: 0; font: inherit; align-items: center; gap: 8px; height: 34px; padding: 0 12px; border-radius: var(--radius-md); background: var(--select); color: var(--text); cursor: default; }
+.button { display: inline-flex; border: 0; font: inherit; flex: none; align-items: center; gap: var(--space-3); height: var(--control-height); padding: 0 var(--space-5); border-radius: var(--radius-md); background: var(--select); color: var(--text); white-space: nowrap; cursor: default; }
+/* Among rows and in bars, as low as they are. */
+.button.compact { height: var(--row-height); padding: 0 var(--space-4); font-size: var(--ui-font-small); }
 .button:hover { background: var(--line-strong); }
 .button.primary { background: var(--accent-tint); color: var(--accent); font-weight: 500; }
 .button.danger { color: var(--fail); background: var(--fail-tint); }
+/* One on every card of a list stays quiet until it is pointed at. */
+.button.danger.compact:not(:hover, :focus-visible) { color: var(--text-2); background: var(--select); }
 .button:disabled { opacity: 0.5; }
 button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 kbd { font-family: var(--mono); font-size: var(--ui-font-tiny); color: var(--kbd-text); background: var(--raised); border: 1px solid var(--line-strong);
-  border-bottom-width: 2px; border-radius: var(--radius-sm); padding: 0 5px; line-height: 20px; display: inline-block; }
+  border-bottom-width: 2px; border-radius: var(--radius-sm); padding: 0 var(--space-2); line-height: 20px; display: inline-block; }
 .icon-button { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--radius-sm);
   background: transparent; color: var(--text-3); font: inherit; cursor: default; }
 .icon-button:hover { background: var(--line-strong); color: var(--text); }
+/* A form: each label over its field, the next label a step apart, its buttons at the end. */
+.form { display: flex; flex-direction: column; gap: var(--space-3); }
+.form label { color: var(--text-2); font-size: var(--ui-font-small); }
+.form > :is(label, .form-label-line):not(:first-child) { margin-top: var(--space-3); }
+/* A label and what stands at the end of its line, such as how much is typed. */
+.form-label-line { display: flex; justify-content: space-between; align-items: baseline; }
+/* One field, whatever sheet it is in: a line, lines of text, or choices. */
+.form-field, .launch-form :is(select, input) { flex: none; width: 100%; min-width: 0; height: var(--control-height); padding: 0 var(--space-4); border: 1px solid var(--line-strong); border-radius: var(--radius-md);
+  background-color: var(--raised); color: var(--text); font: inherit; outline: none; -webkit-user-select: text; user-select: text; }
+.form-field:focus, .launch-form :is(select, input):focus { border-color: var(--input-focus); }
+.form-field::placeholder, .launch-form input::placeholder { color: var(--text-3); }
+/* A path, an address or a time is read letter by letter. */
+.form-field.mono { font: var(--ui-font-small) var(--mono); }
+textarea.form-field { height: auto; min-height: 60px; padding: var(--space-3) var(--space-4); line-height: 1.45; resize: vertical; }
+:is(select.form-field:not([size]), .launch-form select) { -webkit-appearance: none; appearance: none; padding-right: var(--space-7); background-image: var(--choices-mark); background-repeat: no-repeat; background-position: right 9px center; }
+.form-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-4); }
+.form > .form-actions { margin-top: var(--space-3); }
+/* What is ticked and what it says, on one line. */
+.form-check { display: flex; align-items: center; gap: var(--space-4); }
+input[type=checkbox], input[type=radio] { flex: none; margin: 0; accent-color: var(--accent); }
+/* The chevron of what folds is drawn, not typed: a font or an encoding cannot turn it into something else. */
+:is(.local-issue > details, .local-issue-try-form, details.settings-advanced) > summary { list-style: none; cursor: pointer; }
+:is(.local-issue > details, .local-issue-try-form, details.settings-advanced) > summary::-webkit-details-marker { display: none; }
+:is(.local-issue > details, .local-issue-try-form, details.settings-advanced) > summary::before { content: ""; flex: none; align-self: center; width: 6px; height: 6px; margin: 0 var(--space-1);
+  border-right: 1.5px solid var(--text-3); border-bottom: 1.5px solid var(--text-3); transform: rotate(-45deg); }
+:is(.local-issue > details, .local-issue-try-form, details.settings-advanced)[open] > summary::before { transform: rotate(45deg); }
 /* What came of reading the settings, told over a window. */
-.settings-banner { flex: none; max-height: 30vh; overflow: auto; padding: 12px; white-space: pre-wrap; user-select: text; }
+.settings-banner { flex: none; max-height: 30vh; overflow: auto; padding: var(--space-5); white-space: pre-wrap; user-select: text; }
 .settings-banner.wait { color: var(--wait); }
 .settings-banner.fail { color: var(--fail); }
 /* The field that chooses a model by typing part of its name, and its list. */
 .model-picker { position: relative; min-width: 0; }
 .model-picker > input { width: 100%; }
 .model-picker-list { position: absolute; z-index: 20; left: 0; right: 0; top: calc(100% + 2px); max-height: 240px; overflow-y: auto;
-  padding: 3px; background: var(--raised); border: 1px solid var(--line-strong); border-radius: var(--radius-md); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35); }
-.model-picker-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 4px 8px; border-radius: var(--radius-sm); color: var(--text); cursor: default; }
+  padding: var(--space-1); background: var(--raised); border: 1px solid var(--line-strong); border-radius: var(--radius-md); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35); }
+.model-picker-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-4); padding: var(--space-2) var(--space-4); border-radius: var(--radius-sm); color: var(--text); cursor: default; }
 .model-picker-row.on { background: var(--select); }
 .model-picker-row[aria-selected=true] .model-picker-name { color: var(--accent); }
 .model-picker-id { font-family: var(--mono); font-size: var(--ui-font-small); color: var(--text-3); }

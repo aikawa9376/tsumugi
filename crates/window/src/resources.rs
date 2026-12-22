@@ -130,8 +130,8 @@ fn Form(place: Place, editing: Option<tsumugi_model::Resource>, memo: bool) -> E
         }
     };
     rsx! {
-        Dialog { kind: "resource-dialog", title: "{title} · {name}", escapes: true, onclose: move |_| close(),
-            div { class: "resource-form",
+        Dialog { kind: "sheet-dialog narrow", title: "{title} · {name}", escapes: true, onclose: move |_| close(),
+            div { class: "form",
                 if memo {
                     p { class: "adding-note",
                         "A memo is a Markdown file of this project, kept among its resources. It opens in Neovim to write in."
@@ -144,23 +144,23 @@ fn Form(place: Place, editing: Option<tsumugi_model::Resource>, memo: bool) -> E
                 }
                 if memo {
                 } else if is_editing {
-                    input { id: "resource-target", class: "adding-input", value: "{target}", disabled: true }
+                    input { id: "resource-target", class: "form-field mono", value: "{target}", disabled: true }
                 } else {
-                    input { id: "resource-target", class: "adding-input", value: "{target}", disabled: busy(),
+                    input { id: "resource-target", class: "form-field mono", value: "{target}", disabled: busy(),
                         placeholder: "https://… or /path/to/file",
                         onmounted: move |e| async move { let _ = e.data().set_focus(true).await; },
                         onkeydown: field_key,
                         oninput: move |e| target.set(e.value()) }
                 }
                 label { r#for: "resource-label", if memo { "Title" } else { "Label (optional)" } }
-                input { id: "resource-label", class: "adding-input", value: "{label}", disabled: busy(),
+                input { id: "resource-label", class: "form-field", value: "{label}", disabled: busy(),
                     onmounted: move |e| async move { if memo { let _ = e.data().set_focus(true).await; } },
                     onkeydown: field_key, oninput: move |e| label.set(e.value()) }
                 label { r#for: "resource-note", "Note (optional)" }
-                textarea { id: "resource-note", class: "resource-note", value: "{note}", disabled: busy(),
+                textarea { id: "resource-note", class: "form-field", value: "{note}", disabled: busy(),
                     rows: 4, onkeydown: note_key, oninput: move |e| note.set(e.value()) }
                 if let Some(text) = error() { p { class: "adding-error", role: "alert", "{text}" } }
-                div { class: "resource-actions",
+                div { class: "form-actions",
                     Button { onclick: move |_| close(), "Cancel" }
                     Button { kind: "primary",
                         disabled: busy() || if memo { label().trim().is_empty() } else { target().trim().is_empty() },

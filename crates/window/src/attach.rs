@@ -420,7 +420,7 @@ fn LinkSheet(input: Input) -> Element {
                 }
             }
             p { class: "adding-note", "Named in the text when it is sent or saved, for the agent to read itself." }
-            div { class: "local-issue-actions",
+            div { class: "form-actions",
                 Button { onclick: move |_| close(), "Cancel" }
                 Button { kind: "primary", disabled: typed_link(&typed()).is_none(), onclick: move |_| attach(), "Attach" }
             }

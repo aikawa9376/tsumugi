@@ -3,7 +3,7 @@
 //! shows, read from the content slice and what the work host listed.
 
 pub(crate) mod bodies;
-mod tabs_bar;
+pub(crate) mod tabs_bar;
 mod view;
 mod window;
 

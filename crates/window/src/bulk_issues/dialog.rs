@@ -11,7 +11,8 @@ use tsumugi_protocol::{Answer, Ask};
 
 use super::{Action, DialogState, Group, Outcome, Plan, Scope, Target, draft_text, numbers};
 use crate::bridge::AppCtx;
-use crate::components::{Button, Dialog};
+use crate::components::{Button, Dialog, Hue};
+use crate::icons::Icon;
 use crate::link::Link;
 use crate::prompts::{Op, Prompts};
 use crate::shell::Ui;
@@ -38,7 +39,7 @@ pub(crate) fn BulkIssueDialog() -> Element {
         ),
     };
     rsx! {
-        Dialog { kind: "bulk-issue-dialog", title, escapes: true, onclose,
+        Dialog { kind: "bulk-issue-dialog", icon: Icon::ListTree, hue: Hue::Issue, title, escapes: true, onclose,
             div {
                 key: "{title}",
                 class: "bulk-issue-body",
@@ -84,7 +85,7 @@ fn Menu(target: Target) -> Element {
     let done = target.clone();
     rsx! {
         p { "{count} selected on {app.environment_name(&target.group.environment)}" }
-        div { class: "bulk-issue-options",
+        div { class: "bulk-issue-menu",
             Button { disabled: !numbered, onclick: move |_| dialog.set(Some(DialogState::Bot(ask.clone(), None))), "Ask a bot…" }
             Button { disabled: !numbered, onclick: move |_| {
                 match crate::clipboard::copy_to_clipboard(&tags) {
@@ -162,14 +163,14 @@ fn Confirm(target: Target, plan: Plan) -> Element {
     rsx! {
         p { "{eligible} of {total} selected issues can change on {machine}." }
         p { "{explanation}" }
-        ul { class: "bulk-issue-results",
+        ul { class: "sheet-list",
             for (issue, reason) in plan.rows.iter() {
                 li { key: "{issue.id}", "{issue.label()} · {issue.state.word()}",
                     if let Some(reason) = reason { " — {reason}" }
                 }
             }
         }
-        div { class: "local-issue-actions",
+        div { class: "form-actions",
             Button { onclick: move |_| dialog.set(Some(DialogState::Menu(back.clone()))), "Back" }
             Button { kind: "primary", disabled: eligible == 0, onclick: run, "Confirm ({eligible})" }
         }
@@ -189,7 +190,7 @@ fn Results(
     let total = results.len();
     rsx! {
         p { role: "status", "{changed} of {total} changes confirmed on {machine}." }
-        ul { class: "bulk-issue-results",
+        ul { class: "sheet-list",
             for (issue, result) in results {
                 li { key: "{issue.id}", "{issue.label()} · ",
                     match result {
@@ -201,7 +202,9 @@ fn Results(
                 }
             }
         }
-        Button { onclick: move |_| onclose.call(()), "Dismiss" }
+        div { class: "dialog-actions",
+            Button { onclick: move |_| onclose.call(()), "Dismiss" }
+        }
     }
 }
 
@@ -258,7 +261,9 @@ fn ChooseBot(target: Target, error: Option<String>) -> Element {
                 }
             }
         }
-        Button { onclick: move |_| dialog.set(Some(DialogState::Menu(back.clone()))), "Back" }
+        div { class: "dialog-actions",
+            Button { onclick: move |_| dialog.set(Some(DialogState::Menu(back.clone()))), "Back" }
+        }
     }
 }
 

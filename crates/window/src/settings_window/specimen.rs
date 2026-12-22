@@ -65,12 +65,12 @@ pub(super) fn Specimen(placed: Placed) -> Element {
             div { class: "details-block turn-snapshots",
                 div { class: "details-label", "Turn snapshots" }
                 label { "Compare from",
-                    select { class: "adding-input", disabled: true,
+                    select { class: "form-field", disabled: true,
                         option { "Before the first turn" }
                     }
                 }
                 label { "Compare to or rewind to",
-                    select { class: "adding-input", size: 2, disabled: true,
+                    select { class: "form-field", size: 2, disabled: true,
                         option { selected: true, "Turn snapshot 1" }
                         option { "Before the first turn" }
                     }

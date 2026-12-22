@@ -334,23 +334,23 @@ pub(super) fn SignInPanel(
                 }
                 if ask_client {
                     label { r#for: "connector-client-id", "Client ID" }
-                    input { id: "connector-client-id", class: "adding-input", value: "{client_id}",
+                    input { id: "connector-client-id", class: "form-field", value: "{client_id}",
                         autocomplete: "off", spellcheck: false, onkeydown: field_key,
                         oninput: move |e| client_id.set(e.value()) }
                     label { r#for: "connector-client-secret", "Client Secret" }
-                    input { id: "connector-client-secret", class: "adding-input", r#type: "password",
+                    input { id: "connector-client-secret", class: "form-field", r#type: "password",
                         value: "{client_secret}", autocomplete: "off", spellcheck: false,
                         onkeydown: field_key, oninput: move |e| client_secret.set(e.value()) }
                     p { class: "adding-note", "The secret goes to the work host and nowhere else." }
                 }
-                div { class: "local-issue-actions",
+                div { class: "form-actions",
                     Button { kind: "primary", onclick: start, "Sign in with browser" }
                     Button { onclick: cancel, "Cancel" }
                 }
             }
             if current == Step::Starting {
                 p { class: "adding-note", role: "status", "Starting the sign-in…" }
-                div { class: "local-issue-actions", Button { onclick: cancel, "Cancel" } }
+                div { class: "form-actions", Button { onclick: cancel, "Cancel" } }
             }
             if let Step::Waiting { url, listening } = current.clone() {
                 p { class: "adding-note", role: "status",
@@ -365,10 +365,10 @@ pub(super) fn SignInPanel(
                     Button { onclick: { let url = url.clone(); move |_| crate::bridge::open_args([url.as_str()]) }, "Open again" }
                 }
                 label { r#for: "connector-pasted", "Or paste the address the browser ended on" }
-                input { id: "connector-pasted", class: "adding-input", value: "{pasted}",
+                input { id: "connector-pasted", class: "form-field", value: "{pasted}",
                     autocomplete: "off", spellcheck: false, placeholder: "{redirect}?code=…&state=…",
                     onkeydown: field_key, oninput: move |e| pasted.set(e.value()) }
-                div { class: "local-issue-actions",
+                div { class: "form-actions",
                     Button { kind: "primary", disabled: pasted().trim().is_empty(),
                         onclick: {
                             let mut finish = finish.clone();

@@ -49,11 +49,11 @@ pub(super) fn Dependencies(environment: EnvironmentId, issue: LocalIssue) -> Ele
     rsx! {
         div { class: "dependencies",
             div { class: "dependencies-head",
-                h4 { class: "dependencies-title", "Dependencies" }
+                h4 { class: "sheet-heading", "Dependencies" }
                 if !can_edit {
                     span { class: "adding-note", "The work machine needs an update to edit what an issue follows" }
                 } else if !editing_now {
-                    Button { onclick: move |_| editing.set(true), "Edit" }
+                    Button { kind: "compact", onclick: move |_| editing.set(true), "Edit" }
                 }
             }
             if editing_now {
@@ -259,7 +259,7 @@ fn PredecessorEditor(
                         div { key: "remove-{id}", class: "predecessor-change removed", "Stop following {name(&all, &id)}" }
                     }
                 }
-                div { class: "local-issue-actions",
+                div { class: "form-actions",
                     Button { disabled: busy(), onclick: move |_| confirming.set(false), "Back" }
                     Button { kind: "primary", disabled: busy() || stale || !changes.any(), onclick: save,
                         if busy() { "Saving…" } else { "Save" }
@@ -284,7 +284,7 @@ fn PredecessorEditor(
                     }
                 }
                 input {
-                    class: "adding-input", placeholder: "Add an issue by number or title", aria_label: "Search the issues to follow",
+                    class: "form-field", placeholder: "Add an issue by number or title", aria_label: "Search the issues to follow",
                     value: "{query}", disabled: busy(),
                     onkeydown: |e: Event<KeyboardData>| e.stop_propagation(),
                     oninput: move |e| query.set(e.value()),
@@ -306,7 +306,7 @@ fn PredecessorEditor(
                     }
                     if hidden_count > 0 { p { class: "adding-note", "{hidden_count} more; search to narrow them." } }
                 }
-                div { class: "local-issue-actions",
+                div { class: "form-actions",
                     Button { disabled: busy() || held.current().is_empty(), onclick: move |_| draft.write().clear(), "Clear all" }
                     Button { disabled: busy(), onclick: move |_| onclose.call(()), "Cancel" }
                     Button { kind: "primary", disabled: busy() || stale || !changes.any(), onclick: move |_| confirming.set(true), "Review" }

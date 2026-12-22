@@ -385,7 +385,7 @@ fn Where(adding: Adding) -> Element {
         div { class: "adding-label", "Or by address" }
         div { class: "adding-address",
             InlineField {
-                class: "adding-input",
+                class: "form-field",
                 contained: true,
                 aria_label: "Work machine address",
                 placeholder: "work-box.local:47130",

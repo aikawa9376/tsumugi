@@ -104,7 +104,7 @@ pub(super) fn SnapshotList(
                 label {
                     span { "Compare from" }
                     select {
-                        class: "adding-input",
+                        class: "form-field",
                         onchange: move |evt| from.set(evt.value().parse().ok()),
                         for point in read.snapshots.iter().rev() {
                             option { key: "{point.number}", selected: point.number == source.number, value: "{point.number}", "{display(point)}" }
@@ -114,7 +114,7 @@ pub(super) fn SnapshotList(
                 label {
                     span { "Compare to or rewind to" }
                     select {
-                        class: "adding-input snapshot-target",
+                        class: "form-field snapshot-target",
                         size: read.snapshots.len().min(5),
                         onchange: move |evt| {
                             to.set(evt.value().parse().ok());

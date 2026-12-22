@@ -1,33 +1,48 @@
 .dialog-scrim { position: fixed; inset: 0; z-index: 20; background: var(--scrim); display: flex; align-items: center; justify-content: center; }
 .dialog { width: 420px; max-width: calc(100% - 32px); background: var(--raised); border: 1px solid var(--line-strong); border-radius: var(--radius-lg);
-  box-shadow: 0 12px 40px var(--shadow); padding: 18px 20px; display: flex; flex-direction: column; gap: 10px; color: var(--text-2); line-height: 1.6; }
-.dialog-title { color: var(--text); font-size: var(--ui-font-heading); font-weight: 500; display: flex; align-items: center; gap: 8px; }
-.dialog-title .icon { color: var(--text-2); }
-.dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+  box-shadow: 0 12px 40px var(--shadow); padding: var(--space-6); display: flex; flex-direction: column; gap: var(--space-5); color: var(--text-2); line-height: 1.6; }
+.dialog-title { flex: none; color: var(--text); font-size: var(--ui-font-heading); font-weight: 600; line-height: 1.4; display: flex; align-items: center; gap: var(--space-4); }
+/* What a dialog is of stands in its kind's colour on the title's icon alone. */
+.dialog-title .icon { color: var(--hue, var(--text-3)); }
+.dialog-actions { display: flex; justify-content: flex-end; gap: var(--space-4); }
+/* A sheet: a dialog whose body scrolls between its title and the window's foot. */
+.dialog.sheet-dialog { width: 720px; }
+.dialog.sheet-dialog.narrow { width: 560px; }
+/* The scrollbar runs in the dialog's own inset, so the fields keep the title's sides. */
+.sheet-body { display: flex; flex-direction: column; gap: var(--space-6); max-height: calc(100vh - 128px); overflow-y: auto; margin-right: calc(-1 * var(--space-6)); padding-right: var(--space-6); }
+.sheet-body > * { flex: none; }
+/* A part of a sheet after the first is set off by a line. */
+.sheet-part { display: flex; flex-direction: column; gap: var(--space-4); padding-top: var(--space-6); border-top: 1px solid var(--line-strong); }
+.sheet-part:first-child { padding-top: 0; border-top: 0; }
+.sheet-heading { margin: 0; color: var(--text); font-size: var(--ui-font-size); font-weight: 600; }
+.sheet-list { margin: 0; padding-left: var(--space-6); font-size: var(--ui-font-small); }
 /* A dialog's one confirming button is the only one filled with the accent; elsewhere a primary button is tinted. */
 .dialog-actions .button.primary { background: var(--accent); color: var(--on-accent); }
 .sidebar-tool { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: var(--radius-sm);
   background: transparent; color: var(--text-2); font-size: var(--ui-font-heading); line-height: 1; cursor: default; }
 .sidebar-tool:hover { background: var(--select); color: var(--text); }
-.sidebar-tools { display: inline-flex; gap: 2px; margin-left: auto; }
+.sidebar-tools { display: inline-flex; gap: var(--space-1); margin-left: auto; }
 .icon-button.list-row-start { margin-left: auto; }
-.icon-button.list-row-close { opacity: 0; pointer-events: none; margin-left: -6px; }
+/* What starts work stands at the very end, in one column with the other rows'. */
+.icon-button.list-row-start { order: 1; }
+.list-row .linked-pulls { order: 2; }
+.icon-button.list-row-close { opacity: 0; pointer-events: none; margin-left: calc(-1 * var(--space-3)); }
 .list-row:hover .icon-button.list-row-close, .list-row.selected .icon-button.list-row-close { opacity: 1; pointer-events: auto; }
 .sidebar-tool.on { background: var(--select); color: var(--text); }
-.icon-button.tab-close { margin-right: -6px; }
-.icon-button.win-close { margin-right: -4px; }
+.icon-button.tab-close { margin-right: calc(-1 * var(--space-3)); }
+.icon-button.win-close { margin-right: calc(-1 * var(--space-2)); }
 .context-menu-shade { position: fixed; inset: 0; z-index: 30; }
-.context-menu { position: fixed; min-width: 220px; padding: 4px; border-radius: var(--radius-lg); background: var(--raised);
+.context-menu { position: fixed; min-width: 220px; padding: var(--space-2); border-radius: var(--radius-lg); background: var(--raised);
   border: 1px solid var(--line-strong); box-shadow: 0 8px 24px var(--shadow);
   max-height: calc(100vh - 8px); overflow-y: auto; }
-.context-menu-item { display: flex; align-items: center; gap: 9px; height: 34px;
-  padding: 0 8px; border-radius: var(--radius-md); color: var(--text); font-size: var(--ui-font-size); cursor: default; }
+.context-menu-item { display: flex; align-items: center; gap: var(--space-4); height: 34px;
+  padding: 0 var(--space-4); border-radius: var(--radius-md); color: var(--text); font-size: var(--ui-font-size); cursor: default; }
 .context-menu-item:hover, .context-menu-item.selected { background: var(--select); }
 .context-menu-icon { flex: none; display: inline-flex; width: 16px; color: var(--text-3); }
 .context-menu-item:hover .context-menu-icon, .context-menu-item.selected .context-menu-icon { color: var(--text); }
 .context-menu-label { flex: 1; white-space: nowrap; }
-.context-menu-keys { flex: none; display: inline-flex; gap: 3px; margin-left: 20px; }
-.context-menu-sep { height: 1px; margin: 4px 8px; background: var(--line-strong); }
+.context-menu-keys { flex: none; display: inline-flex; gap: var(--space-2); margin-left: var(--space-6); }
+.context-menu-sep { height: 1px; margin: var(--space-2) var(--space-4); background: var(--line-strong); }
 /* A file tree's rows, the tree's files and the picker's directories alike. */
 .nf { flex: none; width: 16px; text-align: center; font-family: "JetBrainsMono Nerd Font Mono", var(--term-font); font-size: var(--ui-font-large); line-height: 1; color: var(--text-2); }
 .list-row.file { height: 30px; font-family: var(--mono); font-size: var(--ui-font-small); color: var(--text-2); }

@@ -14,7 +14,7 @@ use tsumugi_protocol::{Answer, Ask};
 
 use crate::bridge::AppCtx;
 use crate::components::{
-    Button, Dialog, EffortSelect, ModelPicker, effort_choices, kept_effort, models_of,
+    Button, Dialog, EffortSelect, Hue, ModelPicker, effort_choices, kept_effort, models_of,
 };
 
 #[component]
@@ -168,20 +168,20 @@ fn Sheet(asked: NewTask) -> Element {
     };
     let typed = title().trim().chars().count();
     rsx! {
-        Dialog { kind: "local-issues-dialog", title: "New Task · {name}", escapes: true, onclose: move |_| close(),
-            div { class: "local-issues-body",
+        Dialog { kind: "sheet-dialog", icon: crate::icons::Icon::ListTree, hue: Hue::Issue, title: "New Task · {name}", escapes: true, onclose: move |_| close(),
+            div { class: "sheet-body",
                 p { class: "adding-note", "Name the task shortly and say what it is. Its leader finds the repositories it needs." }
-                div { class: "local-issue-form",
-                    div { class: "new-task-title-head",
+                div { class: "form",
+                    div { class: "form-label-line",
                         label { r#for: "new-task-title", "Title" }
                         span { class: if typed > TASK_TITLE_CHARS { "new-task-count over" } else { "new-task-count" },
                             "{typed}/{TASK_TITLE_CHARS}" }
                     }
-                    input { id: "new-task-title", class: "adding-input", value: "{title}", disabled: busy(),
+                    input { id: "new-task-title", class: "form-field", value: "{title}", disabled: busy(),
                         onmounted: move |e| async move { let _ = e.data().set_focus(true).await; },
                         onkeydown: field_key, oninput: move |e| { title.set(e.value()); keep_title(e.value(), request()); } }
                     label { r#for: "new-task-request", "Request" }
-                    textarea { id: "new-task-request", class: "local-issue-description", value: "{request}", disabled: busy(),
+                    textarea { id: "new-task-request", class: "form-field", value: "{request}", disabled: busy(),
                         rows: 8, onkeydown: field_key, oninput: move |e| { request.set(e.value()); keep_request(title(), e.value()); } }
                     crate::attach::FormAttachments { input: Input::NewTask, environment: asked.environment.clone(), paths: asked.attached.clone(), disabled: busy() }
                     if asked.start {
@@ -192,7 +192,7 @@ fn Sheet(asked: NewTask) -> Element {
                         }
                     }
                     if let Some(text) = error() { p { class: "adding-error", role: "alert", "{text}" } }
-                    div { class: "local-issue-actions",
+                    div { class: "form-actions",
                         Button { onclick: move |_| close(), "Close" }
                         Button { kind: "primary", disabled: busy() || task_title(&title()).is_none(), onclick: send,
                             if !asked.start { "Save issue" } else if busy() { "Starting…" } else { "Start task" }
@@ -219,8 +219,9 @@ pub(crate) fn bot_field(
     }
     let chosen = picked.unwrap_or_default();
     rsx! {
+        div { class: "new-task-bot",
         label { r#for: "{id}", "As bot" }
-        select { id: "{id}", class: "adding-input", disabled: busy, value: "{chosen}",
+        select { id: "{id}", class: "form-field", disabled: busy, value: "{chosen}",
             title: "The bot the leader is: it starts from the bot's soul and memory, and keeps what it learned there",
             onchange: move |e| {
                 let value = e.value();
@@ -230,6 +231,7 @@ pub(crate) fn bot_field(
             for bot in bots {
                 option { key: "{bot.id}", value: "{bot.id}", selected: bot.id == chosen, "{bot.name}" }
             }
+        }
         }
     }
 }

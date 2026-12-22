@@ -96,11 +96,11 @@ fn Edit(editing: Editing) -> Element {
     let on_command = editing.field == Field::Command;
     let field = editing.field;
     rsx! {
-        div { class: "command-form",
+        div { class: "command-form form",
             label { r#for: "saved-command-label", "Label" }
             InlineField {
                 key: "label-{on_command}",
-                class: "adding-input",
+                class: "form-field",
                 value: editing.label.clone(),
                 aria_label: "Label",
                 focus: !on_command,
@@ -113,7 +113,7 @@ fn Edit(editing: Editing) -> Element {
             textarea {
                 key: "text-{on_command}",
                 id: "saved-command-text",
-                class: "local-issue-description command-input",
+                class: "form-field mono",
                 value: "{editing.command}",
                 rows: 6,
                 spellcheck: "false",

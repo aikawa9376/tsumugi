@@ -7,7 +7,7 @@ use tsumugi_model::{EnvironmentId, SessionId};
 use tsumugi_protocol::{Answer, Ask};
 
 use crate::bridge::AppCtx;
-use crate::components::{Button, Dialog};
+use crate::components::{Button, Dialog, Hue, PlaceMark};
 use crate::icons::{Icon, IconView};
 
 #[component]
@@ -186,35 +186,40 @@ fn Sheet(asked: tsumugi_core::overlay::ProjectSheet) -> Element {
     };
     let repositories = kept.map(|p| p.repositories).unwrap_or_default();
     rsx! {
-        Dialog { kind: "local-issues-dialog", title, escapes: true, onclose: move |_| close(),
-            div { class: "local-issues-body",
-                div { class: "local-issue-form",
+        Dialog { kind: "sheet-dialog", icon: Icon::LayoutDashboard, hue: Hue::Project, title, escapes: true, onclose: move |_| close(),
+            div { class: "sheet-body",
+                div { class: "form",
                     label { r#for: "project-name", "Name" }
-                    input { id: "project-name", class: "adding-input", value: "{name}", disabled: busy(),
+                    input { id: "project-name", class: "form-field", value: "{name}", disabled: busy(),
                         autofocus: true, onkeydown: field_key, oninput: move |e| name.set(e.value()) }
                     label { r#for: "project-description", "Description" }
-                    textarea { id: "project-description", class: "adding-input", value: "{description}", disabled: busy(),
+                    textarea { id: "project-description", class: "form-field", value: "{description}", disabled: busy(),
                         rows: 3, onkeydown: field_key, oninput: move |e| description.set(e.value()) }
-                    div { class: "local-issue-actions",
+                    div { class: "form-actions",
+                        if !made {
+                            Button { onclick: move |_| close(), "Close" }
+                        }
                         Button { kind: "primary", disabled: busy() || name().trim().is_empty(), onclick: save,
                             if made { "Save" } else { "Make project" }
                         }
                     }
                 }
                 if made {
-                    div { class: "local-issues-list",
-                        p { class: "adding-note", "Repositories: each by the name its tasks know it by. Taking one out keeps the repository and its worktrees." }
+                    section { class: "sheet-part",
+                        h3 { class: "sheet-heading", "Repositories" }
+                        p { class: "adding-note", "Each by the name its tasks know it by. Taking one out keeps the repository and its worktrees." }
                         if repositories.is_empty() { p { class: "adding-note", "No repository yet." } }
                         for member in repositories {
-                            div { class: "local-issue-row", key: "{member.alias}",
-                                span { class: "list-row-name mono", "{member.alias}" }
-                                span { class: "dim", "{member.path.display()}" }
+                            div { class: "project-repository", key: "{member.alias}",
+                                PlaceMark { icon: Icon::Folder, hue: Hue::Repo }
+                                span { class: "project-repository-name", "{member.alias}" }
+                                span { class: "local-issue-directory", "{member.path.display()}" }
                                 if let Some(there) = &member.environment {
-                                    span { class: "dim", title: "The environment it is in",
+                                    span { class: "local-issue-state", title: "The environment it is in",
                                         "{app.environment_name(&EnvironmentId::new(there))}"
                                     }
                                 }
-                                button { r#type: "button", class: "icon-button local-issue-action",
+                                button { r#type: "button", class: "icon-button",
                                     title: "Take it out of the project", disabled: busy(),
                                     onclick: {
                                         let mut ask = ask.clone();
@@ -225,30 +230,32 @@ fn Sheet(asked: tsumugi_core::overlay::ProjectSheet) -> Element {
                                 }
                             }
                         }
-                    }
-                    div { class: "local-issue-form",
+                        div { class: "form",
                         label { r#for: "project-dir", "Add a repository by any directory of it" }
                         if places.len() > 1 {
-                            select { id: "project-place", class: "adding-input", disabled: busy(),
+                            select { id: "project-place", class: "form-field", disabled: busy(),
                                 onchange: move |e| place.set(EnvironmentId::new(e.value())),
                                 for (there, name) in places.clone() {
                                     option { value: "{there}", selected: there == place(), "{name}" }
                                 }
                             }
                         }
-                        input { id: "project-dir", class: "adding-input", value: "{dir}", disabled: busy(),
+                        input { id: "project-dir", class: "form-field mono", value: "{dir}", disabled: busy(),
                             placeholder: "/path/to/repository", onkeydown: field_key, oninput: move |e| dir.set(e.value()) }
-                        input { id: "project-alias", class: "adding-input", value: "{alias}", disabled: busy(),
+                        input { id: "project-alias", class: "form-field", value: "{alias}", disabled: busy(),
                             placeholder: "alias (its directory's name when empty)", onkeydown: field_key, oninput: move |e| alias.set(e.value()) }
-                        div { class: "local-issue-actions",
-                            Button { onclick: archive, disabled: busy(), "Archive project" }
+                        div { class: "form-actions",
                             Button { kind: "primary", disabled: busy() || dir().trim().is_empty(), onclick: add, "Add repository" }
                         }
                     }
+                    }
                 }
                 if let Some(text) = error() { p { class: "adding-error", role: "alert", "{text}" } }
-                div { class: "local-issue-actions",
-                    Button { onclick: move |_| close(), "Close" }
+                if made {
+                    div { class: "form-actions",
+                        Button { onclick: archive, disabled: busy(), "Archive project" }
+                        Button { onclick: move |_| close(), "Close" }
+                    }
                 }
             }
         }

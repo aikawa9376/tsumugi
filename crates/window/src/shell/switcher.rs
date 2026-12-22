@@ -7,6 +7,8 @@ use tsumugi_core::content::{Tab, TabKind, thing_name};
 use tsumugi_core::tree as tree_view;
 
 use super::ui::Ui;
+use crate::components::PlaceMark;
+use crate::content::tabs_bar::{kind_hue, kind_icon};
 
 /// The switcher open, or nothing.
 #[component]
@@ -17,7 +19,7 @@ pub(crate) fn TabSwitcher() -> Element {
     };
     let hosts = ui.app.hosts.read();
     let content = ui.app.content.read();
-    let rows: Vec<(bool, String, &'static str)> = open
+    let rows: Vec<_> = open
         .tabs
         .iter()
         .enumerate()
@@ -37,18 +39,19 @@ pub(crate) fn TabSwitcher() -> Element {
                 TabKind::Browser => "Browser",
                 TabKind::Other => "",
             };
-            Some((at == open.at, name, kind))
+            Some((at == open.at, name, kind, kind_icon(shows), kind_hue(shows)))
         })
         .collect();
     rsx! {
         div { class: "switcher",
             div { class: "switcher-frame", role: "listbox", aria_label: "Switch tabs",
                 div { class: "switcher-title", "Switch Tab" }
-                for (selected , name , kind) in rows {
+                for (selected , name , kind , icon , hue) in rows {
                     div {
                         class: if selected { "switcher-row selected" } else { "switcher-row" },
                         role: "option",
                         aria_selected: selected,
+                        PlaceMark { icon, size: 13, hue }
                         span { class: "switcher-name", "{name}" }
                         span { class: "switcher-kind", "{kind}" }
                     }

@@ -1,58 +1,58 @@
-.local-issues-dialog { width: min(720px, calc(100vw - 32px)); }
-/* The scrollbar keeps its own lane, off the fields' right edge. */
-.local-issues-body { display: flex; flex-direction: column; gap: 16px; max-height: calc(100vh - 160px); overflow-y: auto; scrollbar-gutter: stable; padding-right: 12px; }
-.local-issues-list { display: flex; flex-direction: column; gap: 8px; max-height: 34vh; overflow-y: auto; }
-.local-issue { padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-lg); }
-.local-issue > details > summary { display: flex; align-items: baseline; gap: 8px; cursor: pointer; }
-.local-issue > details > summary::before { content: "▸"; flex: none; color: var(--text-3); }
-.local-issue > details[open] > summary::before { content: "▾"; }
-.local-issue summary { cursor: pointer; }
-.issue-number { margin-right: 6px; color: var(--text-3); font-variant-numeric: tabular-nums; flex: none; }
-.local-issue-title { flex: 1; min-width: 0; font-weight: 500; overflow-wrap: anywhere; }
-.local-issue-state.run { background: var(--run-tint); padding: 2px 8px; border-radius: var(--radius-lg); }
+/* The issues of the sheet: cards in a list, or the one opened standing in the sheet itself. */
+.local-issues-list { display: flex; flex-direction: column; gap: var(--space-4); max-height: 34vh; overflow-y: auto; }
+/* The schedules are few, and the sheet itself scrolls. */
+.sheet-part > .local-issues-list { max-height: none; }
+.local-issue { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-5); border: 1px solid var(--line-strong); border-radius: var(--radius-md); }
+.issue-shown > .local-issue { padding: 0; border: 0; gap: var(--space-5); }
+.issue-shown .local-issue-title { font-size: var(--ui-font-large); }
+.local-issue > details > summary { display: flex; align-items: baseline; gap: var(--space-4); }
+.issue-number { color: var(--text-3); font-variant-numeric: tabular-nums; flex: none; }
+.local-issue-title { flex: 1; min-width: 0; color: var(--text); font-weight: 500; overflow-wrap: anywhere; }
+.local-issue-state.run { background: var(--run-tint); padding: 1px var(--space-4); border-radius: var(--radius-lg); }
 .local-issue-state .issue-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .local-issue-state .state-glyph { display: inline-flex; width: 10px; height: 10px; }
-.local-issue-state { display: inline-flex; align-items: center; gap: 6px; flex: none; color: var(--text-3); font-size: var(--ui-font-caption); }
+.local-issue-state { display: inline-flex; align-items: center; gap: var(--space-3); flex: none; color: var(--text-3); font-size: var(--ui-font-caption); }
 .local-issue-priority { flex: none; font-size: var(--ui-font-caption); color: var(--text-3); }
-.local-issue-priority-select { width: auto; min-width: 150px; margin-right: auto; }
+.form-field.local-issue-priority-select { width: 160px; }
+.form-actions .local-issue-priority-select { margin-right: auto; }
 .local-issue-request { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .local-issue-reference { color: var(--accent); text-decoration: underline; }
-.local-issue-directory { color: var(--text-3); font: var(--ui-font-caption) var(--mono); margin: 6px 0; overflow-wrap: anywhere; }
-.local-issue-consumption { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 8px 0; font-size: var(--ui-font-small); }
-.local-issue-consumption dt { color: var(--text-2); }
+.local-issue-directory { color: var(--text-3); font: var(--ui-font-caption) var(--mono); overflow-wrap: anywhere; }
+.local-issue-consumption { display: grid; grid-template-columns: max-content 1fr; gap: var(--space-2) var(--space-5); margin: 0; font-size: var(--ui-font-small); }
+.local-issue-consumption dt { color: var(--text-3); }
 .local-issue-consumption dd { margin: 0; overflow-wrap: anywhere; user-select: text; }
-.local-issue-form { display: flex; flex-direction: column; gap: 8px; }
-.local-issue-form label { color: var(--text-2); font-size: var(--ui-font-small); }
-/* A form's fields stand tall enough to type in, and apart from the label of the next. */
-.local-issue-form .adding-input { height: 36px; padding: 0 12px; }
-.local-issue-form label:not(:first-child) { margin-top: 4px; }
-/* What starts an issue stands clear of the choices above it. */
-.local-issue > .new-task-roles, .local-issue > .local-issue-actions { margin-top: 12px; }
-.new-task-title-head { display: flex; justify-content: space-between; align-items: baseline; }
-.new-task-count { color: var(--text-2); font-size: var(--ui-font-small); font-variant-numeric: tabular-nums; }
+.new-task-count { color: var(--text-3); font-size: var(--ui-font-small); font-variant-numeric: tabular-nums; }
 .new-task-count.over { color: var(--fail); }
-.launch-form.new-task-launch { margin: 0; padding: 0; border: 0; background: none; }
-.new-task-roles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 12px 20px; }
-.new-task-role { grid-column: 1 / -1; margin: 0; font-size: var(--ui-font-small); font-weight: 500; }
-.local-issue-description { resize: vertical; min-height: 96px; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: var(--radius-md); background: var(--raised); color: var(--text); font: inherit; outline: none; }
-.local-issue-description:focus { border-color: var(--input-focus); }
-.local-issue-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
-.schedules { display: flex; flex-direction: column; gap: 8px; }
-.schedules-title { margin: 0; font-size: var(--ui-font-small); color: var(--text-2); font-weight: 500; }
-.schedule-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+/* The bot, then the leader and the worker beside each other, every name in one column over the other. */
+.launch-form.new-task-launch { grid-template-columns: 44px minmax(0, 1fr); gap: var(--space-4); max-width: none; margin: 0; padding: 0; border: 0; background: none; }
+.new-task-roles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: var(--space-5) var(--space-7); }
+.form > .new-task-roles { margin-top: var(--space-3); }
+.new-task-bot { grid-column: 1 / -1; display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: var(--space-4); align-items: center; }
+.new-task-bot label { color: var(--text-3); font-size: var(--ui-font-small); white-space: nowrap; }
+.new-task-role { grid-column: 1 / -1; margin: 0; color: var(--text); font-size: var(--ui-font-small); font-weight: 600; }
+.schedule-head { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-5); }
 .schedule-next, .schedule-last { color: var(--text-3); font-size: var(--ui-font-caption); overflow-wrap: anywhere; }
-.schedule-when { display: flex; flex-wrap: wrap; gap: 8px; }
-.schedule-when .adding-input { flex: 1 1 120px; min-width: 0; }
-.local-issue-try-form { margin: 8px 0; }
-.local-issue-try-form summary { cursor: pointer; color: var(--text-2); font-size: var(--ui-font-small); }
-.local-issue-try { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
-.local-issue-try .adding-input { flex: 1 1 160px; min-width: 0; }
-.local-issue-attempts { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
-.local-issue-attempt { padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--radius-md); }
-.local-issue-attempt-head { display: flex; align-items: baseline; gap: 8px; }
+.schedule-when { display: flex; flex-wrap: wrap; gap: var(--space-4); margin-top: var(--space-2); }
+.schedule-when .form-field { flex: 1 1 120px; width: auto; }
+.local-issue-try-form > summary { display: flex; align-items: center; gap: var(--space-4); min-height: var(--row-height); color: var(--text-2); font-size: var(--ui-font-small); }
+.local-issue-try { display: flex; align-items: flex-end; gap: var(--space-4); margin: var(--space-4) 0; }
+.local-issue-attempts { display: flex; flex-direction: column; gap: var(--space-3); }
+.local-issue-attempt { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-4); border: 1px solid var(--line-strong); border-radius: var(--radius-md); }
+.local-issue-attempt-head { display: flex; align-items: center; gap: var(--space-4); }
 .local-issue-attempt-name { flex: 1; overflow-wrap: anywhere; }
+/* What a leader is handed: the issues ticked, each with where it is worked below its title. */
+.leader-issue { align-items: flex-start; color: var(--text); }
+.leader-issue > input { margin-top: var(--space-1); }
+.leader-issue-text { display: flex; flex-direction: column; min-width: 0; }
+.leader-workers { display: flex; align-items: center; gap: var(--space-4); }
+.leader-workers .form-field { width: 72px; }
+/* A repository a project holds: its name, then where it is. */
+.project-repository { display: flex; align-items: center; gap: var(--space-4); min-height: var(--row-height); }
+.project-repository .place-mark.hued { color: var(--hue); }
+.project-repository-name { flex: none; color: var(--text); }
+.project-repository .local-issue-directory { flex: 1; min-width: 0; }
 /* A form's attachments: the `+` as an empty tile, then what is attached. */
-.form-attachments { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 4px 0 2px; }
+.form-attachments { display: flex; align-items: center; gap: var(--space-5); flex-wrap: wrap; margin-top: var(--space-2); }
 .form-attachments .prompt-attachment { flex: 0 0 76px; height: 60px; }
 .form-attachments .attach-button { width: 60px; height: 60px; border: 1px dashed var(--line-strong); border-radius: var(--radius-md); background: transparent; }
 .form-attachments .attach-button:hover, .form-attachments .attach-button:focus-visible { border-color: var(--accent); }
@@ -61,8 +61,8 @@
 .attach-link-field { margin: 0; border-color: var(--line-strong); }
 .attach-link-field:focus-within { border-color: var(--input-focus); }
 /* What follows a task's or an issue's title, as marks: the title keeps the room and these give way first. */
-.issue-marks { display: inline-flex; flex: 0 100 auto; align-items: center; gap: 6px; min-width: 0; overflow: hidden; color: var(--text-3); }
-.issue-mark { display: inline-flex; flex: none; align-items: center; gap: 2px; font-size: var(--ui-font-tiny); font-variant-numeric: tabular-nums; }
+.issue-marks { display: inline-flex; flex: 0 100 auto; align-items: center; gap: var(--space-3); min-width: 0; overflow: hidden; color: var(--text-3); }
+.issue-mark { display: inline-flex; flex: none; align-items: center; gap: var(--space-1); font-size: var(--ui-font-tiny); font-variant-numeric: tabular-nums; }
 .issue-mark.priority-high { color: var(--wait); }
 .issue-mark.priority-low { color: var(--text-3); }
 .issue-mark.unmerged { color: var(--wait); }
@@ -72,45 +72,46 @@
 .list-row .local-issue-action { display: none; }
 .list-row:hover .local-issue-action, .list-row.selected .local-issue-action { display: inline-flex; }
 
-.issue-selection-bar, .issue-list-controls, .bulk-issue-options {
-    display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
-}
-.issue-selection-bar { padding: 4px 8px; font-size: var(--ui-font-small); color: var(--text-2); }
-.issue-selection-bar .button, .issue-list-focus { min-height: 0; padding: 2px 6px; }
-.issue-selection-checkbox { flex: none; margin: 0 3px 0 0; accent-color: var(--focus-line); }
-.issue-list-controls { position: sticky; top: 0; z-index: 1; background: var(--panel); }
-.bulk-issue-sheet-row { display: flex; align-items: flex-start; gap: 5px; border-radius: var(--radius-sm); }
+/* Choosing several issues, in the tree and in the sheet, and what is done to them. */
+.issue-selection-bar, .issue-list-controls, .bulk-issue-options { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); }
+.issue-selection-bar { font-size: var(--ui-font-small); color: var(--text-3); }
+.issue-selection-checkbox { flex: none; }
+/* It stays while the sheet scrolls below it, on the sheet's own ground. */
+.issue-list-controls { position: sticky; top: 0; z-index: 1; padding-bottom: var(--space-3); background: var(--raised); }
+.issue-list-controls .issue-selection-bar { flex: 1; }
+/* The sheet cuts what reaches past its side, so the ring is drawn inside. */
+.issue-list-focus:focus-visible { outline-offset: -2px; }
+.issue-list-controls .issue-selection-bar > :nth-child(2) { margin-left: auto; }
+.bulk-issue-sheet-row { display: flex; align-items: flex-start; gap: var(--space-4); border-radius: var(--radius-md); }
 .bulk-issue-sheet-row > .local-issue { flex: 1; min-width: 0; }
-.bulk-issue-sheet-row > .issue-selection-checkbox { margin: 11px 0 0 5px; }
-.bulk-issue-sheet-row[data-issue-cursor] { outline: 1px solid var(--line-strong); outline-offset: -1px; }
-.issue-list-controls:focus-within ~ .local-issues-list .bulk-issue-sheet-row[data-issue-cursor] {
-    outline-color: var(--focus-line);
-}
-.bulk-issue-dialog { width: min(460px, calc(100vw - 32px)); }
-.bulk-issue-body { display: grid; gap: 10px; padding: 12px; max-height: 65vh; overflow: auto; }
+/* Level with the first line of the card beside it. */
+.bulk-issue-sheet-row > .issue-selection-checkbox { margin-top: var(--space-6); }
+/* The issue the list's cursor is on: a bar while the list has the keys, a stronger line while it has not. */
+.bulk-issue-sheet-row[data-issue-cursor] > .local-issue { border-color: var(--focus-border); }
+.issue-list-controls:focus-within ~ .local-issues-list .bulk-issue-sheet-row[data-issue-cursor] > .local-issue { box-shadow: inset 2px 0 0 var(--accent); }
+.dialog.bulk-issue-dialog { width: 460px; }
+.bulk-issue-body { display: flex; flex-direction: column; gap: var(--space-5); max-height: 65vh; overflow: auto; }
 .bulk-issue-body:focus { outline: none; }
-.bulk-issue-body p, .bulk-issue-results { margin: 0; }
-.bulk-issue-results { padding-left: 20px; }
-.bulk-issue-bots .bulk-issue-options { margin-top: 4px; }
+.bulk-issue-body p { margin: 0; }
+.bulk-issue-menu { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-4); }
+.bulk-issue-bots { display: flex; flex-direction: column; gap: var(--space-3); }
 
 /* The dependency tree and the edit of what an issue follows, in its details. */
-.dependencies { display: flex; flex-direction: column; gap: 6px; margin: 10px 0 0; padding-top: 8px; border-top: 1px solid var(--line); }
-.dependencies-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-.dependencies-title { margin: 0; font-size: var(--ui-font-small); color: var(--text-2); font-weight: 500; }
-.dependency-toggle { flex: none; width: 18px; padding: 0; border: 0; background: none; color: var(--text-3); cursor: pointer; font: inherit; }
+.dependencies { display: flex; flex-direction: column; gap: var(--space-2); padding-top: var(--space-5); border-top: 1px solid var(--line-strong); }
+.dependencies-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); min-height: var(--row-height); }
+.dependency-toggle { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 18px; padding: 0; border: 0; background: none; color: var(--text-3); cursor: pointer; font: inherit; }
 .dependency-toggle.placeholder { cursor: default; }
-.dependency-section-head { display: flex; align-items: baseline; gap: 4px; width: auto; color: var(--text-2); font-size: var(--ui-font-small); text-align: left; }
-.dependency-caret { width: 18px; color: var(--text-3); }
-.dependency-rows, .dependency-children { display: flex; flex-direction: column; gap: 2px; }
-.dependency-children { margin-left: 14px; padding-left: 6px; border-left: 1px solid var(--line); }
-.dependency-line { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
-.dependency-link { display: flex; flex: 1; align-items: baseline; gap: 6px; min-width: 0; padding: 1px 2px; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
+.dependency-section-head { justify-content: flex-start; gap: var(--space-3); width: auto; min-height: var(--row-height); color: var(--text-2); font-size: var(--ui-font-small); }
+.dependency-rows, .dependency-children { display: flex; flex-direction: column; gap: var(--space-1); }
+.dependency-children { margin-left: var(--space-4); padding-left: var(--space-4); border-left: 1px solid var(--line-strong); }
+.dependency-line { display: flex; align-items: center; gap: var(--space-3); min-width: 0; min-height: var(--row-height); }
+.dependency-link { display: flex; flex: 1; align-items: baseline; gap: var(--space-3); min-width: 0; padding: 1px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
 button.dependency-link { cursor: pointer; }
 button.dependency-link:hover:not(:disabled) .local-issue-title, button.dependency-link:focus-visible .local-issue-title { text-decoration: underline; }
 .dependency-blocking { flex: none; color: var(--wait); font-size: var(--ui-font-caption); }
-.predecessor-editor { display: flex; flex-direction: column; gap: 8px; padding: 8px; border: 1px solid var(--line-strong); border-radius: var(--radius-md); }
-.predecessor-chosen, .predecessor-candidates, .predecessor-summary { display: flex; flex-direction: column; gap: 2px; }
-.predecessor-chip { display: flex; align-items: baseline; gap: 6px; padding: 2px 6px; border: 1px solid var(--line); border-radius: var(--radius-md); }
+.predecessor-editor { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-5); border: 1px solid var(--line-strong); border-radius: var(--radius-md); }
+.predecessor-chosen, .predecessor-candidates, .predecessor-summary { display: flex; flex-direction: column; gap: var(--space-1); }
+.predecessor-chip { display: flex; align-items: center; gap: var(--space-3); min-height: var(--row-height); padding: 0 var(--space-4); border-radius: var(--radius-sm); background: var(--select); }
 .predecessor-candidates { max-height: 22vh; overflow-y: auto; }
 .predecessor-change.added { color: var(--done); }
 .predecessor-change.removed { color: var(--fail); }
