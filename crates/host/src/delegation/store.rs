@@ -451,8 +451,10 @@ pub struct Store {
 
 impl Store {
     pub fn open(path: &Path) -> Result<Self> {
-        #[cfg(test)]
-        refuse_ambient_database(path);
+        #[cfg(any(test, debug_assertions))]
+        if in_test() {
+            refuse_ambient_database(path);
+        }
         let file = private_database(path)?;
         let mut connection = Connection::open(path)?;
         if database_file(path)? != file {
@@ -1678,7 +1680,7 @@ fn database_file(path: &Path) -> Result<DatabaseFile> {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, debug_assertions))]
 fn refuse_ambient_database(path: &Path) {
     use tsumugi_model::paths::{DEFAULT_INSTANCE, home, instance_dir, state_dir};
 
@@ -1699,9 +1701,20 @@ fn refuse_ambient_database(path: &Path) {
         });
     assert!(
         !ambient,
-        "host tests must open delegation stores in temporary directories: {}",
+        "tests must open delegation stores in temporary directories: {}",
         path.display()
     );
+}
+
+/// Whether this process runs tests: Cargo runs those of every crate, and
+/// nothing else, from a profile's `deps` folder.
+#[cfg(any(test, debug_assertions))]
+fn in_test() -> bool {
+    static IN_TEST: LazyLock<bool> = LazyLock::new(|| {
+        std::env::current_exe()
+            .is_ok_and(|exe| exe.parent().is_some_and(|folder| folder.ends_with("deps")))
+    });
+    cfg!(test) || *IN_TEST
 }
 
 /// Creates the database privately and records the identity of the file it will open.
@@ -1801,7 +1814,7 @@ mod tests {
 
     #[test]
     #[ignore = "run in a subprocess with a fake home"]
-    #[should_panic(expected = "host tests must open delegation stores in temporary directories")]
+    #[should_panic(expected = "tests must open delegation stores in temporary directories")]
     fn ambient_database_fixture() {
         let path = std::env::var_os("TSUMUGI_TEST_AMBIENT_DATABASE").unwrap();
         let _ = Store::open(Path::new(&path));
