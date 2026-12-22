@@ -847,8 +847,9 @@ Under **Work machine**, Settings covers the work host's categories:
   confirmation setting shows what the leader will be allowed to do without
   asking first.
 - **General** edits work-host preferences such as keeping the machine awake,
-  auto-naming sessions, scratch folder, picker directories and details panel
-  limits.
+  auto-naming sessions, scratch folder, picker directories, details panel
+  limits and the [usage guard](resource-limits.md#usage-left), whose fallback
+  profile is found by typing a part of its name.
 - **Programs** is separated as an advanced category for Neovim's shell launch
   setting while keeping raw execution commands and environment variables on the
   work machine.

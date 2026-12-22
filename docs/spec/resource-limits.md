@@ -112,7 +112,11 @@ the tree where the loss is told
 - `each_answer_lets_the_start_go_or_waits`
 - `a_held_start_outlives_the_store_being_opened_again`
 - `a_held_issue_keeps_its_place_in_the_queue_and_cancelling_it_withdraws_the_question`
+- `the_queue_clears_a_short_issue_only_as_the_settings_or_the_user_say`
+- `a_queued_issue_says_that_its_start_is_held_and_calls_while_it_asks`
 - `a_worker_is_held_and_its_opener_told_once_it_started`
 - `a_worker_of_an_opener_that_ended_is_dropped`
 - `a_held_start_is_told_only_to_clients_that_can_read_it`
+- `a_start_that_begins_to_ask_is_told_once`
+- `a_fallback_profile_is_found_by_its_name_or_its_agent`
 - `heldStartsStayInCatchUpAndAreAnsweredInPlace`
