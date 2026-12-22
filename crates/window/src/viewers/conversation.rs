@@ -332,10 +332,12 @@ fn question(tool: &Tool, asked: &[Question], index: usize, live: bool) -> String
         .iter()
         .enumerate()
         .map(|(at, q)| {
-            let answer = answers.get(at).and_then(Option::as_deref);
-            let picked = |label: &str| {
-                answer.is_some_and(|a| a == label || a.split(", ").any(|part| part == label))
-            };
+            let (chosen, own) = answers
+                .get(at)
+                .and_then(Option::as_deref)
+                .map(|answer| q.split_answer(answer))
+                .unwrap_or_default();
+            let picked = |label: &String| chosen.contains(label);
             let options: String = q
                 .options
                 .iter()
@@ -356,10 +358,8 @@ fn question(tool: &Tool, asked: &[Question], index: usize, live: bool) -> String
                     )
                 })
                 .collect();
-            // An answer that is none of the options was written by the user.
-            let own = answer
-                .filter(|a| !q.options.iter().any(|(l, _)| picked(l)) && !a.is_empty())
-                .map(|a| format!("<p class=\"conversation-question-own\">{}</p>", escape(a)))
+            let own = own
+                .map(|own| format!("<p class=\"conversation-question-own\">{}</p>", escape(&own)))
                 .unwrap_or_default();
             let header = if q.header.is_empty() {
                 String::new()

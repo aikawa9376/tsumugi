@@ -404,9 +404,26 @@ fn an_answered_question_keeps_the_answer_and_one_never_answered_says_so() {
     assert!(!answered.contains("Press 1"));
     let own = drawn(&[asked(Some("\"Which way?\"=\"Neither\""), false)]);
     assert!(own.contains("<p class=\"conversation-question-own\">Neither</p>"));
+    assert!(!own.contains("<li class=\"picked\""));
+    assert!(!answered.contains("conversation-question-own"));
     let dismissed = drawn(&[asked(Some("rejected"), true)]);
     assert!(dismissed.contains("conversation-question dismissed"));
     assert!(drawn(&[asked(None, false)]).contains("Not answered"));
+}
+
+#[test]
+fn words_written_beside_the_options_picked_are_drawn_under_them() {
+    let html = drawn(&[called(
+        "AskUserQuestion",
+        r#"{"questions":[{"question":"Which?","multiSelect":true,
+        "options":[{"label":"A"},{"label":"B"},{"label":"C"}]}]}"#,
+        Some("Your questions have been answered: \"Which?\"=\"A, C, not <now>, but\nlater\"."),
+        false,
+    )]);
+    assert_eq!(html.matches("<li class=\"picked\"").count(), 2);
+    assert!(
+        html.contains("<p class=\"conversation-question-own\">not &lt;now&gt;, but\nlater</p>")
+    );
 }
 
 #[test]
