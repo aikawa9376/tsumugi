@@ -107,10 +107,11 @@ Writes a guide to the change in the diff tab, run once on request.
 
 ## `[browser]`
 
-Where web links open, and when hidden pages of Tsumugi's browser are freed.
+What draws the pages of Tsumugi's browser, where web links open, and when hidden pages are freed.
 
 | Setting | Type | Default | Description |
 | --- | --- | --- | --- |
+| `browser.engine` | one of `auto`, `cef`, `webkit` | `"auto"` | What draws the pages on Linux: `cef`, the Chromium installed for Tsumugi, `webkit`, the system's WebKitGTK, or `auto`, Chromium where it can be used and WebKitGTK where it cannot. A page keeps the one it was opened with. Other platforms draw with their own web view. |
 | `browser.memory_saver` | boolean | `true` | Free the memory of pages that have gone unviewed for `memory_saver_hours`. A freed page keeps its address, its scroll position and the address being typed, and loads again when it is shown. A page an agent is using, or one with unsent input, is kept. |
 | `browser.memory_saver_hours` | integer | `4` | How many hours a page that is not shown goes unviewed before it is freed, from 1 to 168. |
 | `browser.modifier_inverts` | boolean | `false` | Let that modifier send a link to the other browser than the one `open_links_in_app` chooses: with links opening in the system's browser, it opens that one link in Tsumugi's. |
