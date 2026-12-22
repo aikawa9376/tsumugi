@@ -1043,6 +1043,8 @@ the offer and the installed app. If Android requires permission to install
 unknown apps from Tsumugi, **Install update** opens the setting for this
 app. Return to Tsumugi and tap **Install update** again. Android asks you
 to confirm the installation. An in-place update keeps the app's pairings.
+On Android 12 and later the update is compiled as it is installed, so a new
+version does not start out slower than the one it replaces.
 
 ## Building it
 
@@ -1280,6 +1282,7 @@ calls out requests for your reply without pulsing.
 - a short or modified download is refused before it replaces the output file
 - a download cannot switch to an update published after its offer
 - an update must be newer and match the advertised version, app and signer
+- an update hands over the compile profile packed in it, and one without a profile still installs
 
 - a session's status is worded by what it waits for, and toned by whether it works, waits on you, is done, is idle or has failed
 - a worker's turn ending or reply is badged by whom it reports to in the idle tone, and its question is still waiting on you

@@ -12,6 +12,7 @@ import android.os.Build
 import androidx.core.content.ContextCompat
 import java.io.Closeable
 import java.io.File
+import java.util.zip.ZipFile
 
 internal data class ApkIdentity(
     val packageName: String,
@@ -47,6 +48,14 @@ internal fun verifyUpdate(context: Context, apk: File, versionCode: Long) {
     }
 }
 
+/**
+ * What Android compiles the update from as it installs it. Without it a new version runs interpreted, visibly slower,
+ * until the device has idled long enough to compile it.
+ */
+internal fun compileProfile(apk: File): ByteArray? = ZipFile(apk).use { zip ->
+    zip.getEntry("assets/update/base.dm")?.let { entry -> zip.getInputStream(entry).use { it.readBytes() } }
+}
+
 internal class UpdateInstaller(
     private val context: Context,
     onStatus: (Intent) -> Unit,
@@ -78,9 +87,11 @@ internal class UpdateInstaller(
         check(!closed)
         val size = apk.length()
         check(size > 0) { "The downloaded APK is no longer in the cache" }
+        // The profile packed is in the format of Android 12 and later.
+        val profile = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) compileProfile(apk) else null
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(context.packageName)
-            setSize(size)
+            setSize(size + (profile?.size ?: 0))
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
             }
@@ -93,6 +104,13 @@ internal class UpdateInstaller(
                 session.openWrite("base.apk", 0, size).use { output ->
                     apk.inputStream().use { it.copyTo(output) }
                     session.fsync(output)
+                }
+                if (profile != null) {
+                    // Named after the APK it belongs to.
+                    session.openWrite("base.dm", 0, profile.size.toLong()).use { output ->
+                        output.write(profile)
+                        session.fsync(output)
+                    }
                 }
                 val result = PendingIntent.getBroadcast(
                     context, id, Intent(action).setPackage(context.packageName),
