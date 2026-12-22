@@ -229,11 +229,7 @@ fn BoardCard(card: Card, selected: bool, open: bool) -> Element {
                             app.dispatch(Msg::Window(tsumugi_core::actions::Action::BoardExpand));
                         }
                     },
-                    if open {
-                        "▾ "
-                    } else {
-                        "▸ "
-                    }
+                    IconView { icon: if open { Icon::ChevronDown } else { Icon::ChevronRight }, size: 12 }
                     "{children} opened"
                     if card.asking > 0 {
                         span { class: "board-children-asking", " · {card.asking} need you" }
