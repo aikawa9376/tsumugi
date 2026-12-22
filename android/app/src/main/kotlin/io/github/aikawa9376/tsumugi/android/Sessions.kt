@@ -64,6 +64,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -174,6 +175,9 @@ internal fun WorkScreen(
         val bot = project.bots.firstOrNull { it.id == address.bot } ?: return@openEditor
         editBot = BotEditorTarget(BotEditorKey(machine.key, address), project.name, bot.fields)
     }
+    // Everything under the provider is drawn again when it is given another function, so it keeps this one.
+    val openBotEditorNow by rememberUpdatedState(openBotEditor)
+    val editBotHere = remember<(BotAddress) -> Unit> { { openBotEditorNow(it) } }
     var view by rememberSaveable(machine.key) { mutableStateOf(WorkView.Sessions) }
     var returnView by rememberSaveable(machine.key) { mutableStateOf(WorkView.Sessions) }
     // The screen the Overview sent the user to; Back from it returns to the Overview.
@@ -188,7 +192,7 @@ internal fun WorkScreen(
     var catchUpQuestion by remember(machine.key) { mutableStateOf<CatchUpDestination.Question?>(null) }
     // The places whose merge readiness is open, the last on top; Back leaves one at a time.
     var readinessStack by rememberSaveable(machine.key) { mutableStateOf(arrayListOf<String>()) }
-    val readinessPlaces = readinessStack.mapNotNull(ReadinessPlace::decoded)
+    val readinessPlaces = remember(readinessStack) { readinessStack.mapNotNull(ReadinessPlace::decoded) }
     var reviewRequest by remember(machine.key) { mutableStateOf<SessionKey?>(null) }
     LaunchedEffect(reviewRequest) {
         // The Review page is there only once the session is known to have changes; a request not met soon is dropped.
@@ -319,8 +323,10 @@ internal fun WorkScreen(
         ) {
             CompositionLocalProvider(
                 LocalPullFeedbackLinks provides screen.board?.pullFeedback?.let { PullFeedbackLinks(it, feedbackActions.open) },
-                LocalEditBot provides openBotEditor.takeIf { screen.standing == Standing.Live },
-                LocalReadinessEntries provides ReadinessEntries(readiness, screen.machine, screen.liveGeneration(), openReadiness),
+                LocalEditBot provides editBotHere.takeIf { screen.standing == Standing.Live },
+                LocalReadinessEntries provides remember(readiness, screen.machine, screen.liveGeneration(), openReadiness) {
+                    ReadinessEntries(readiness, screen.machine, screen.liveGeneration(), openReadiness)
+                },
             ) {
                 WithIssueSheets(screen, issueActions, onAskBot = { asking = it }) { issueNavigation ->
                   Box(Modifier.fillMaxSize()) {
@@ -881,13 +887,17 @@ private fun SessionList(
     }
     val waiting = page.waiting
     var opened by rememberSaveable { mutableStateOf(ArrayList<String>()) }
-    val rows = SessionRows(
-        tree = page.tree,
-        selectedId = selectedId,
-        opened = opened,
-        onToggle = { id -> opened = ArrayList(if (id in opened) opened - id else opened + id) },
-        onOpen = onOpen,
-    )
+    val openNow by rememberUpdatedState(onOpen)
+    // The rows are skipped only while this is the same object.
+    val rows = remember(page.tree, selectedId, opened) {
+        SessionRows(
+            tree = page.tree,
+            selectedId = selectedId,
+            opened = opened,
+            onToggle = { id -> opened = ArrayList(if (id in opened) opened - id else opened + id) },
+            onOpen = { openNow(it) },
+        )
+    }
     Box(modifier, contentAlignment = Alignment.TopCenter) {
         Column(Modifier.fillMaxSize()) {
             Row(

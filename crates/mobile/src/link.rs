@@ -54,6 +54,10 @@ const STEP: Duration = Duration::from_secs(10);
 const NOTIFICATION_IDLE: Duration = Duration::from_secs(300);
 /// How long a reply's outcome is asked after, before it is told unknown.
 const OUTCOME: Duration = Duration::from_secs(30);
+/// How long the patches after one told are gathered before they are told
+/// together. Each telling hands the phone its whole view, which it draws anew,
+/// and a session at work sends many patches a second.
+const GATHER: Duration = Duration::from_millis(100);
 // Base64 and the inner request envelope must fit the host's 1 MiB mutation limit.
 pub(crate) const MAX_PROMPT_IMAGE_BYTES: u32 = 750 * 1024;
 /// The most bytes of a file one upload carries: what the work host keeps.
@@ -837,7 +841,11 @@ async fn watch_patches(
         ..Shown::default()
     };
     let mut probe = false;
+    // When the patches gathered since `told_at` are told; none while none are.
+    let mut due: Option<tokio::time::Instant> = None;
+    let mut told_at: Option<tokio::time::Instant> = None;
     loop {
+        let mut patched = false;
         let next = tokio::select! {
             biased;
             changed = async {
@@ -921,9 +929,23 @@ async fn watch_patches(
                 let issues = issue_pulls.as_mut().map(|wanted| wanted.borrow_and_update().clone()).unwrap_or_default();
                 shown.show_issue_pulls(issues)
             }
+            () = async {
+                match due {
+                    Some(due) => tokio::time::sleep_until(due).await,
+                    None => std::future::pending().await,
+                }
+            } => {
+                due = None;
+                Next::Tell
+            }
             event = read_until(deadline, work.next()) => match event {
                 Ok(Event::WatchBarrierAck { asked, seq }) => barrier.confirm(&mut shown, asked, seq),
-                Ok(event) => shown.take(event),
+                Ok(event) => {
+                    // The notification watch tells what each patch brought, so
+                    // only the display's patches are gathered.
+                    patched = !notifications_only && matches!(event, Event::Patch(_));
+                    shown.take(event)
+                }
                 Err(error) => return error,
             }
         };
@@ -948,7 +970,14 @@ async fn watch_patches(
         if !shown.syncing && barrier.pending.is_none() {
             deadline = None;
             if changed && phase.foreground {
-                tell(Some(&mut shown), phase.revision);
+                let now = tokio::time::Instant::now();
+                due = told_at
+                    .map(|told| told + GATHER)
+                    .filter(|due| patched && *due > now);
+                if due.is_none() {
+                    told_at = Some(now);
+                    tell(Some(&mut shown), phase.revision);
+                }
             }
         }
     }
@@ -1885,6 +1914,59 @@ mod tests {
             .await
             .unwrap();
         }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_burst_of_patches_is_told_at_once_and_then_together() {
+        use tokio::sync::{mpsc, watch};
+
+        let version = versions(SPOKEN, SPOKEN).unwrap();
+        let (app, host) = tokio::io::duplex(1 << 20);
+        let (read, requests) = tokio::io::split(app);
+        let mut work = Work {
+            events: Frames::new(BufReader::new(read)),
+            requests,
+            version,
+        };
+        let (_requests, mut events) = tokio::io::split(host);
+        let (_selected, selection) = watch::channel(None);
+        let (_shown, usage) = watch::channel(false);
+        let (_session, session_usage) = watch::channel(false);
+        let (tell, mut told) = mpsc::unbounded_channel();
+        tokio::spawn(async move {
+            watch_patches(
+                &mut work,
+                SPOKEN,
+                Views {
+                    selection,
+                    usage,
+                    session_usage,
+                    machine_ports: None,
+                    task_usage: None,
+                    issue_pulls: None,
+                    display: None,
+                },
+                false,
+                |shown, _| tell.send(shown.map(|shown| shown.work.seq)).unwrap(),
+            )
+            .await
+        });
+        let first: Event = snapshot().seq(5).into();
+        events.write_all(encode(&first).as_bytes()).await.unwrap();
+        assert_eq!(told.recv().await, Some(Some(Seq(5))));
+        // Quiet for longer than patches are gathered: the next is told at once.
+        tokio::time::sleep(GATHER * 2).await;
+        let asked = tokio::time::Instant::now();
+        for seq in 6..=30 {
+            let event: Event = patch(seq).into();
+            events.write_all(encode(&event).as_bytes()).await.unwrap();
+        }
+        assert_eq!(told.recv().await, Some(Some(Seq(6))));
+        assert!(asked.elapsed() < GATHER);
+        assert_eq!(told.recv().await, Some(Some(Seq(30))));
+        assert!(asked.elapsed() <= GATHER * 2);
+        tokio::time::sleep(GATHER * 3).await;
+        assert!(told.try_recv().is_err());
     }
 
     #[tokio::test]

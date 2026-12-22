@@ -3,6 +3,9 @@ package io.github.aikawa9376.tsumugi.android
 import io.github.aikawa9376.tsumugi.core.MobileStatusTone
 import io.github.aikawa9376.tsumugi.core.PendingQuestion
 import io.github.aikawa9376.tsumugi.core.Prompt
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -15,6 +18,15 @@ class SessionStatusTest {
         assertEquals(false, pulseEnabled(0, 1f))
         assertEquals(false, pulseEnabled(2, 0f))
         assertEquals(true, pulseEnabled(2, 1f))
+    }
+
+    @Test
+    fun a_pulse_goes_through_its_period_in_a_few_steps_rather_than_every_frame() = runTest {
+        val shown = mutableListOf<Float>()
+        val pulsing = launch { pulse(1_200) { shown += it } }
+        advanceTimeBy(1_201)
+        pulsing.cancel()
+        assertEquals((0 until PULSE_STEPS).map { it / 12f } + 0f, shown)
     }
 
     @Test

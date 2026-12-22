@@ -9,6 +9,7 @@ import io.github.aikawa9376.tsumugi.core.ConsoleSpan
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -90,6 +91,7 @@ class ConsoleModelTest {
         assertTrue(kept[c].sending)
         assertTrue(Pauses().isEmpty)
         assertFalse(kept.isEmpty)
+        assertSame("nothing forgotten is nothing to draw", kept, kept.keepOnly(setOf("a")))
     }
 
     @Test
