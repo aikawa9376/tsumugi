@@ -9,6 +9,23 @@ describe("Neovim's own completion", function()
     eq(true, complete.on())
   end)
 
+  it("shows and puts an offer as it was made, however Neovim would", function()
+    local offered = {
+      start = 1,
+      items = { { word = "$deploy ", abbr = "$deploy", menu = "Deploy the service", info = "[ops]" } },
+    }
+    local item = server.items(offered, "/deploy", { line = 0, character = 7 }).items[1]
+    eq({
+      word = "$deploy ",
+      abbr = "$deploy",
+      kind = "",
+      menu = "Deploy the service",
+      info = "[ops]",
+    }, complete.shown(item))
+    item.documentation = nil
+    eq("", complete.shown(item).info)
+  end)
+
   it("shows the language server's offers once it attaches", function()
     local buf = vim.api.nvim_create_buf(false, true)
     vim.api.nvim_set_current_buf(buf)

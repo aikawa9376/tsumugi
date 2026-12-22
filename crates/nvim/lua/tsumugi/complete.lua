@@ -13,13 +13,25 @@ function M.on()
   return vim.g.tsumugi_autocomplete ~= false
 end
 
+--- What the menu shows and puts for `item`, an item of the language server's.
+--- Neovim's own reading of an item differs from version to version: 0.14 puts
+--- what was typed in place of a word that does not begin with it, and shows
+--- the detail in the documentation rather than the menu.
+function M.shown(item)
+  return {
+    word = item.textEdit.newText,
+    abbr = item.label,
+    kind = "",
+    menu = item.detail,
+    info = item.documentation or "",
+  }
+end
+
 --- Show what the language server `client` offers in `buf` with Neovim's own
 --- completion.
 function M.enable(client, buf)
   vim.lsp.completion.enable(true, client.id, buf, {
-    convert = function()
-      return { kind = "" }
-    end,
+    convert = M.shown,
   })
   -- Asked on every change of a word that starts with one of them, not only
   -- as they are typed: Neovim's own trigger gives up on a character typed
