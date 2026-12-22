@@ -56,7 +56,7 @@ Android はドロワー → **Settings → Work machine** から作業マシン�
 | `[governor]` | 同時に動くセッション数やビルドの上限 | [下](#負荷の上限) |
 | `[worktree_setup]` | 新しい worktree の準備スクリプトを実行するか | [Git](git.md#新しい-worktree-の準備を自動にする) |
 | `[ai_actions.*]` | AI アクションのレシピ | [Git](git.md#ai-アクション) |
-| `[panel]` | 詳細パネルのタブの並び | — |
+| `[panel]` | 詳細パネルのタブの並び。`session`、`project`、`bot`、`environment`（Status）、`github` ごとに決める | [基本](basics.md#詳細パネル) |
 | `[picker]` | ピッカーのスコープ（`sources` に `bots` を入れるとボットも検索対象） | [基本](basics.md#ピッカー)、[ボット](bots.md#home-chat) |
 
 ## プロファイル
@@ -124,6 +124,8 @@ Tsumugi がモデルサーバーを起動したり、モデルをダウンロー
 | ライト・ダークを切り替える | Settings の外観の設定、または `settings.toml` の `appearance` |
 | コンソールの描き方を変える（Linux：内蔵 / kitty / VTE） | Settings → **Console panel** → **Terminal display** |
 | 自分の Neovim をテーマ色で描く | セッションに渡される `$TSUMUGI_THEME_FILE` を、同梱のカラースキームで読む |
+
+選択やフォーカスはテーマのアクセント色、フォルダー・ブランチ・ページなどのアイコンは種類ごとの色で出ます。どちらもテーマから決まり、状態の色（青・琥珀・緑・赤）とは別です。
 
 高解像度の画面では自動スケールが働きます。システムの倍率が優先です。ウィンドウを動かしても、あなたの Zoom の設定は上書きされません。
 
