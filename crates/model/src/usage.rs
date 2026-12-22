@@ -35,6 +35,37 @@ pub struct Limit {
     pub severity: Severity,
 }
 
+/// What becomes of a start whose account has too little usage left.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "lowercase")]
+pub enum GuardAction {
+    /// It waits, and you are asked how it goes on.
+    #[default]
+    Ask,
+    /// It starts from the fallback profile, and you are told.
+    Fallback,
+    /// It waits until the limit resets.
+    Pause,
+}
+
+impl GuardAction {
+    pub const ALL: [Self; 3] = [Self::Ask, Self::Fallback, Self::Pause];
+
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Ask => "ask",
+            Self::Fallback => "fallback",
+            Self::Pause => "pause",
+        }
+    }
+
+    pub fn parse(word: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|action| action.word() == word)
+    }
+}
+
 /// Which of an account's usage limits the details panel shows for a profile.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
