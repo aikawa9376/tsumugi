@@ -40,7 +40,7 @@ pub enum Command {
     Discover,
     /// A subcommand, and the arguments that follow it.
     Terminal(Vec<String>),
-    /// List the TCP ports the sessions of a worktree listen on.
+    /// List the TCP ports the sessions and terminals of a worktree listen on.
     Ports(Vec<String>),
     /// Drive the browser pages of the session's worktree.
     Browser(Vec<String>),

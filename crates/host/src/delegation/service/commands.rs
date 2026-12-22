@@ -2303,8 +2303,8 @@ pub(super) async fn merge_worktree(
     Ok(told)
 }
 
-/// The ports the sessions of a worktree listen on: the caller's own unless
-/// another is named, or every session's.
+/// The ports the sessions and terminals of a worktree listen on: the caller's
+/// own unless another is named, or every one's.
 pub(super) async fn ports(caller: &Session, asked: protocol::Ports) -> Result<Value> {
     let dir = (!asked.all).then(|| match asked.worktree {
         Some(dir) if dir.is_absolute() => dir,

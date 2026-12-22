@@ -277,7 +277,7 @@ fn tools() -> Vec<Value> {
         ),
         tool(
             "ports",
-            "List the TCP ports the processes of sessions listen on, each with its address, the process that listens and the session it belongs to: dev servers and the like, to read where to open or to stop one. Only your own worktree's sessions are listed unless you name another worktree or ask for all.",
+            "List the TCP ports the processes of sessions and running terminals listen on, each with its address, the process that listens and the session or terminal it belongs to: dev servers and the like, to read where to open or to stop one. Only your own worktree's are listed unless you name another worktree or ask for all.",
             schemars::schema_for!(Ports),
         ),
         tool(

@@ -93,7 +93,11 @@ window or such a row is described.
   here. Forwards end with the connection to the work machine, and none opens
   a port on the work machine's network. A port that does not answer HTTP when
   it is first read is left out until it listens anew. Status and a project
-  list every port, web server or not. It lists nothing where nothing listens.
+  list every port, web server or not, and those of the terminals beside those
+  of the sessions: a shell, a saved command or a terminal an agent started.
+  A project's terminals are those that run in its directories and those its
+  sessions started. The ports of a terminal go once its program has ended. It
+  lists nothing where nothing listens.
 - **about** — the facts that change little: the whole conversation’s
   recorded consumption, its prompt and tool call counts, the profile and the
   login it started from, the workspace and the worktree, and the
@@ -860,9 +864,10 @@ resources. You can manage resources even without a running session.
 ## Status
 
 The last tab gives access to environment health, accounts and machine meters
-from any selection. Listening ports identify their session and support opening,
-copying the address and stopping the owning process. Older layouts with a
-separate Profiles tab show those accounts in a foldable section of Status.
+from any selection. Listening ports identify their session or terminal and
+support opening, copying the address and stopping the owning process. Older
+layouts with a separate Profiles tab show those accounts in a foldable section
+of Status.
 
 ## Tests
 - legacy profiles tabs merge into Status once
@@ -874,6 +879,12 @@ separate Profiles tab show those accounts in a foldable section of Status.
 - bot layouts round trip alongside legacy Status tabs
 - bot history follows its home until Status opens
 - project layouts round trip alongside legacy Status tabs
+- Status lists the ports of running terminals beside those of sessions
+- a project lists the ports of the terminals in it and of those its sessions opened
+- a terminal's program is its own work but a session's agent is not
+- a window that lists every port has the running terminals read too
+- stopping a port kills the process that listens on it
+- a server in a terminal is listed in its worktree until it is killed
 - a project requests ports while its overview is visible
 - status subscribes to all ports only while selected
 - web servers go to a window on a session and every port to one that lists them all

@@ -1517,8 +1517,9 @@ Tests
 
 ### Preview a development server
 
-Open **Ports** from Overview to see listening processes across live sessions.
-Copy a machine address or open a loopback server in the phone browser.
+Open **Ports** from Overview to see listening processes across live sessions
+and running terminals. Copy a machine address or open a loopback server in the
+phone browser.
 The phone requests this list only while it is visible.
 
 A session with a web server shows a ports button with their number beside its
@@ -1531,6 +1532,8 @@ the app for a minute closes the preview and its connections.
 Tests
 
 - a_port_subscription_round_trips
+- machine_ports_follow_running_terminals
+- a_terminal_s_server_can_be_previewed_from_the_machine_s_list
 - only_loopback_servers_are_offered
 - only_ports_that_answer_with_an_http_status_are_web
 - aSheetRowNamesThePortAndOffersToOpenOrStopIt

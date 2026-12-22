@@ -2,7 +2,7 @@ use super::facts::plural;
 use super::{Entry, Group};
 use crate::{content::Tab, icons::Icon};
 use tsumugi_model::{
-    EnvironmentId, Session,
+    EnvironmentId, Session, TerminalSession,
     project::Project,
     repository::{Rev, Spot},
 };
@@ -33,6 +33,23 @@ pub(super) fn belongs(p: &Project, w: &TreeWork, s: &Session) -> bool {
             .workspace_of(&s.cwd)
             .is_some_and(|ws| p.includes_workspace(&ws.root))
         || p.repositories.iter().any(|m| s.cwd.starts_with(&m.path))
+}
+
+/// Whether `t` runs in what `p` holds, or was started by a session of it.
+pub(super) fn terminal_belongs(p: &Project, w: &TreeWork, t: &TerminalSession) -> bool {
+    p.bots.iter().any(|b| t.cwd.starts_with(&b.home))
+        || w.local_issues
+            .iter()
+            .any(|i| i.project.as_ref() == Some(&p.id) && t.cwd.starts_with(&i.dir))
+        || w.tree()
+            .terminal(t.id)
+            .is_some_and(|(ws, ..)| p.includes_workspace(&ws.root))
+        || p.repositories.iter().any(|m| t.cwd.starts_with(&m.path))
+        || t.opener.is_some_and(|opener| {
+            w.sessions()
+                .iter()
+                .any(|s| s.delegation == Some(opener) && belongs(p, w, s))
+        })
 }
 
 pub(super) fn project_rows(

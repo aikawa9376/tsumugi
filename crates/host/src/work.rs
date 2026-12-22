@@ -16,6 +16,7 @@ use tsumugi_protocol::{
 };
 
 mod session_questions;
+use crate::processes::Target;
 use session_questions::SessionQuestion;
 
 /// Everything the host holds of the work.
@@ -171,7 +172,8 @@ pub struct Redrawn {
 /// What a window shows, with the session it shows as the host lists it.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Seen {
-    pub port_sessions: Vec<Session>,
+    /// What the ports are read of for a window that lists every one's.
+    pub port_targets: Vec<Target>,
     pub sight: Sight,
     pub session: Option<Session>,
     /// Distinguishes new or reopened views of data a watcher already read.
@@ -696,7 +698,14 @@ impl Host {
     fn publish(&self) {
         let mut now: Vec<Seen> = self.windows.values().map(|s| s.seen.clone()).collect();
         if let Some(window) = now.iter_mut().find(|w| every_port(&w.sight)) {
-            window.port_sessions = self.work.tree().sessions().to_vec();
+            let tree = self.work.tree();
+            let running = tree.terminals().iter().filter(|t| t.running());
+            window.port_targets = tree
+                .sessions()
+                .iter()
+                .map(Target::from)
+                .chain(running.map(Target::from))
+                .collect();
         }
         self.seen.send_if_modified(|was| {
             let changed = *was != now;
@@ -765,6 +774,7 @@ impl Host {
         };
         let shared = placed(&self.work);
         self.patch_shared(vec![shared]);
+        self.publish();
         let ids: Vec<WindowId> = self.windows.keys().copied().collect();
         ids.into_iter()
             .filter_map(|id| {
@@ -1210,8 +1220,8 @@ fn in_sight(change: &Change, sight: &Sight) -> bool {
     }
 }
 
-/// Whether `sight` lists every listening port of every session. Any other
-/// lists the web servers of the session it shows.
+/// Whether `sight` lists every listening port of every session and terminal.
+/// Any other lists the web servers of the session it shows.
 pub(crate) fn every_port(sight: &Sight) -> bool {
     sight.details && sight.all_ports
 }

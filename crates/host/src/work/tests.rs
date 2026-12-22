@@ -507,6 +507,36 @@ fn a_listing_meant_for_some_windows_reaches_those_alone() {
 }
 
 #[test]
+fn a_window_that_lists_every_port_has_the_running_terminals_read_too() {
+    let mut host = Host::default();
+    host.handle(A, hello(&[SPOKEN[0].0]));
+    let seen = host.seen();
+    let ended = TerminalSession {
+        exit: Some(1),
+        ..shell(8, "/w")
+    };
+    for terminal in [shell(7, "/w"), ended] {
+        host.handle(A, Request::TerminalOpened { terminal });
+    }
+    assert!(seen.borrow()[0].port_targets.is_empty());
+    host.handle(
+        A,
+        Request::Watch(Box::new(Sight {
+            details: true,
+            all_ports: true,
+            ..Default::default()
+        })),
+    );
+    let read = |seen: &watch::Receiver<Vec<Seen>>| -> Vec<String> {
+        let seen = seen.borrow();
+        seen[0].port_targets.iter().map(|t| t.id.clone()).collect()
+    };
+    assert_eq!(read(&seen), [tsumugi_model::daemon::hex(7)]);
+    host.handle(A, Request::TerminalClosed { id: 7 });
+    assert!(read(&seen).is_empty());
+}
+
+#[test]
 fn web_servers_go_to_a_window_on_a_session_and_every_port_to_one_that_lists_them_all() {
     let mut host = two_windows("a", "a");
     host.handle(

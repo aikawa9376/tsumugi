@@ -189,11 +189,11 @@ pub fn link_sections(
                     format!("PID {} · {}", p.pid, p.command),
                 )
             }),
-            Entry::Listener(p, s) => Some(LinkRow::plain(
+            Entry::Listener(p, owner) => Some(LinkRow::plain(
                 at,
                 Icon::Server,
                 p.port.to_string(),
-                format!("{} · {} · {}", s.name, p.process.name, p.process.pid),
+                format!("{} · {} · {}", owner.name, p.process.name, p.process.pid),
                 p.address(),
             )),
             Entry::Port(p) => Some(LinkRow::plain(

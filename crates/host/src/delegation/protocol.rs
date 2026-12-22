@@ -111,7 +111,7 @@ pub enum Command {
     RemoveResource(RemoveResource),
     Send(Send),
     Sessions(Sessions),
-    /// The TCP ports the processes of sessions listen on.
+    /// The TCP ports the processes of sessions and terminals listen on.
     Ports(Ports),
     /// Ask the work host to run the repository's gate on the caller's commit.
     RequestGate(RequestGate),
@@ -985,14 +985,14 @@ pub struct Sessions {
     pub dir: Option<PathBuf>,
 }
 
-/// List the TCP ports the processes of sessions listen on.
+/// List the TCP ports the processes of sessions and terminals listen on.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Ports {
-    /// The worktree whose sessions' ports to list, by a directory in it; your own worktree when omitted.
+    /// The worktree whose sessions' and terminals' ports to list, by a directory in it; your own worktree when omitted.
     #[serde(default)]
     pub worktree: Option<PathBuf>,
-    /// Every session's ports on this work machine, whatever worktree it works in.
+    /// Every session's and terminal's ports on this work machine, whatever worktree it works in.
     #[serde(default)]
     pub all: bool,
 }

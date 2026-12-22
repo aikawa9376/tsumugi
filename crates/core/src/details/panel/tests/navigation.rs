@@ -1,4 +1,6 @@
 use super::*;
+use tsumugi_model::daemon::hex;
+use tsumugi_model::testing::shell;
 
 #[test]
 fn details_edits_the_displayed_project_across_tree_selections() {
@@ -408,6 +410,76 @@ fn status_keeps_the_listener_owner_when_another_session_is_selected() {
     assert!(
         matches!(used(&run.state().details,row,Use::Copy).as_slice(),[Effect::Copy{text,..}] if text.contains("5173"))
     );
+}
+
+/// The ports listed, as `owner:port`.
+fn listed_ports(run: &Scenario) -> Vec<String> {
+    let work = run.state().hosts.own_work().unwrap();
+    listeners(&run.state().details, work)
+        .iter()
+        .map(|row| match row {
+            Entry::Listener(port, owner) => format!("{}:{}", owner.name, port.port),
+            other => panic!("{other:?} is no port"),
+        })
+        .collect()
+}
+
+#[test]
+fn status_lists_the_ports_of_running_terminals_beside_those_of_sessions() {
+    let ended = tsumugi_model::TerminalSession {
+        exit: Some(0),
+        ..shell(8, "/r")
+    };
+    let mut read = DetailsWork::default();
+    for (id, port) in [("a".to_string(), 3000), (hex(7), 4000), (hex(8), 5000)] {
+        read.sessions.entry(id).or_default().ports = Some(vec![listening(port, "localhost")]);
+    }
+    let run = Scenario::new()
+        .event(crate::config::testing::configured(PORTS_TAB))
+        .event(
+            snapshot()
+                .listed(listing().terminals([shell(7, "/r"), ended]))
+                .details(read),
+        )
+        .send(shown(Some("a"), None))
+        .send(Msg::DetailsTab(1));
+    assert_eq!(listed_ports(&run), ["a:3000", "shell-7:4000"]);
+}
+
+#[test]
+fn a_project_lists_the_ports_of_the_terminals_in_it_and_of_those_its_sessions_opened() {
+    let opener = tsumugi_model::SessionId::new();
+    let lead = session("lead").cwd("/shop/api").delegation(opener);
+    let opened = tsumugi_model::TerminalSession {
+        opener: Some(opener),
+        ..shell(8, "/elsewhere")
+    };
+    let mut read = DetailsWork::default();
+    for (id, port) in [(7, 4000), (8, 5000), (9, 6000)] {
+        read.sessions.entry(hex(id)).or_default().ports = Some(vec![listening(port, "localhost")]);
+    }
+    let run = Scenario::new()
+        .event(
+            snapshot()
+                .listed(listed().outside_git().session(lead).terminals([
+                    shell(7, "/shop/web"),
+                    opened,
+                    shell(9, "/elsewhere"),
+                ]))
+                .with(|w| {
+                    w.tree.projects = vec![
+                        tsumugi_model::testing::project("p", "Shop")
+                            .repo("/shop")
+                            .build(),
+                    ];
+                })
+                .details(read),
+        )
+        .with_state(|s| {
+            s.details.shown.open = true;
+            s.details.shown.project = Some("p".into());
+        });
+    assert_eq!(listed_ports(&run), ["shell-7:4000", "shell-8:5000"]);
 }
 
 #[test]

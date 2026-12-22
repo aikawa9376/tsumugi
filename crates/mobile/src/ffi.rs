@@ -2842,6 +2842,25 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_terminal_s_server_can_be_previewed_from_the_machine_s_list() {
+        use tsumugi_protocol::testing::{listed, snapshot};
+        let id = tsumugi_model::daemon::hex(7);
+        let mut work = snapshot()
+            .listed(listed().terminal(tsumugi_model::testing::shell(7, "/w")))
+            .build();
+        work.details.sessions.entry(id.clone()).or_default().ports =
+            Some(vec![tsumugi_model::Port {
+                port: 3000,
+                host: "127.0.0.1".into(),
+                ..Default::default()
+            }]);
+        let rows = sessions::machine_ports(&work);
+        assert!(machine_offers(&rows, &id, 3000));
+        assert!(!machine_offers(&rows, &id, 3001));
+        assert!(!machine_offers(&rows, "a", 3000));
+    }
+
+    #[test]
     fn only_current_foreground_callbacks_can_publish_actionable_work() {
         let mut state = WatchState::default();
         assert!(state.can_publish(0));

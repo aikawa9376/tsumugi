@@ -191,12 +191,12 @@ cannot act as another.
 - **`sessions`** lists the sessions Tsumugi runs, each with its id, code, name,
   workspace, the directory it runs in, how it stands and which session opened
   it. It can be narrowed to one repository or directory.
-- **`ports`** lists the TCP ports the processes of sessions listen on, each
-  with its address, the process that listens and the session it belongs to.
-  It lists the caller's own worktree's sessions, or another worktree's by a
-  directory in it, or every session's; the same as `tsumugi ports`
-  (`--worktree <dir>` or `--all`), which lists the worktree of the directory
-  it runs in.
+- **`ports`** lists the TCP ports the processes of sessions and running
+  terminals listen on, each with its address, the process that listens and the
+  session or terminal it belongs to. It lists those of the caller's own
+  worktree, or of another worktree by a directory in it, or every one; the
+  same as `tsumugi ports` (`--worktree <dir>` or `--all`), which lists the
+  worktree of the directory it runs in.
 - **`browser_goto`**, **`browser_snapshot`**, **`browser_click`**,
   **`browser_fill`**, **`browser_wait`**, **`browser_screenshot`**,
   **`browser_full_screenshot`**, **`browser_pdf`**, **`browser_tab_list`**,

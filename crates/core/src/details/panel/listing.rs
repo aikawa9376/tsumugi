@@ -54,6 +54,38 @@ fn all_rows(
     rows_of(&whole, work, &placed, false)
 }
 
+/// The ports of every session and running terminal, or of those of the
+/// project shown.
+pub(super) fn listeners(details: &Details, work: Work<'_>) -> Vec<Entry> {
+    let tree = &work.work().tree;
+    let project = (!status(details)).then(|| details.shown.project(work.work()));
+    let of = |belongs: &dyn Fn(&tsumugi_model::project::Project) -> bool| match project {
+        Some(shown) => shown.is_some_and(belongs),
+        None => true,
+    };
+    let sessions = tree
+        .sessions()
+        .iter()
+        .filter(|s| of(&|p| crate::details::overview::belongs(p, tree, s)))
+        .map(crate::details::PortOwner::from);
+    let terminals = tree
+        .terminals()
+        .iter()
+        .filter(|t| t.running())
+        .filter(|t| of(&|p| crate::details::overview::terminal_belongs(p, tree, t)))
+        .map(crate::details::PortOwner::from);
+    sessions
+        .chain(terminals)
+        .flat_map(|owner| {
+            let read = work.details.sessions.get(&owner.id);
+            read.and_then(|r| r.ports.as_deref())
+                .unwrap_or_default()
+                .iter()
+                .map(move |port| Entry::Listener(port.clone(), owner.clone()))
+        })
+        .collect()
+}
+
 fn rows_of(details: &Details, work: Option<Work<'_>>, placed: &Placed, alone: bool) -> Vec<Entry> {
     let c = placed.component;
     let folded: HashSet<Group> = group_of(c)
@@ -184,30 +216,7 @@ fn rows_of(details: &Details, work: Option<Work<'_>>, placed: &Placed, alone: bo
             }];
         }
         Component::Ports if status(details) || details.shown.project.is_some() => {
-            let mut rows = Vec::new();
-            if let Some(w) = work {
-                for session in w.work().tree.sessions() {
-                    if !status(details)
-                        && !details.shown.project(w.work()).is_some_and(|p| {
-                            crate::details::overview::belongs(p, &w.work().tree, session)
-                        })
-                    {
-                        continue;
-                    }
-                    if let Some(ports) = w
-                        .details
-                        .sessions
-                        .get(&session.id)
-                        .and_then(|r| r.ports.as_ref())
-                    {
-                        rows.extend(
-                            ports.iter().map(|port| {
-                                Entry::Listener(port.clone(), Box::new(session.clone()))
-                            }),
-                        );
-                    }
-                }
-            }
+            let rows = work.map(|w| listeners(details, w)).unwrap_or_default();
             return grouped(Group::Ports, rows, &folded, opened, first(d.links_shown));
         }
         Component::Pinned => {
