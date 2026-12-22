@@ -134,7 +134,7 @@ fn a_start_on_an_account_whose_usage_is_not_known_is_not_held() {
     assert_eq!(readings.of(&account, start), Reading::Unknown);
     readings.begin();
     assert_eq!(readings.of(&account, start), Reading::Unread);
-    assert_eq!(readings.wanted(start), [account.clone()]);
+    assert_eq!(readings.wanted(start), std::slice::from_ref(&account));
     assert_eq!(readings.of(&account, start + PATIENCE), Reading::Unknown);
     // Read, but it said nothing.
     assert!(readings.settle(&account, start, None));
@@ -430,4 +430,79 @@ async fn an_answer_to_a_held_start_is_taken_once_and_an_old_wait_is_refused() {
     assert!(watched.host().work().tree().held_starts.is_empty());
     let row = store.held_starts().unwrap().remove(0);
     assert_eq!(row.held.cleared().unwrap().unwrap().to.profile, id("work"));
+}
+
+#[tokio::test]
+async fn the_queue_clears_a_short_issue_only_as_the_settings_or_the_user_say() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("root");
+    std::fs::create_dir_all(&root).unwrap();
+    let mut store = Store::open(&crate::delegation::app::database(&root)).unwrap();
+    let a = queue(&mut store, dir.path(), "a");
+    let watched = Watched::new(
+        std::sync::Arc::new(Mutex::new(crate::work::Host::default())),
+        std::sync::Arc::new(|_, _| {}),
+    );
+    let with = |guard: &str| {
+        let mut settings = settings(guard);
+        settings.profile = id("main");
+        settings
+    };
+    let read = |home: Option<&str>, percent| {
+        let account = Account {
+            agent: Agent::Claude,
+            home: home.map(Into::into),
+        };
+        let limits = vec![limit(
+            Window::Session,
+            percent,
+            Some(tsumugi_model::time::now_ms() + 60_000),
+        )];
+        watched
+            .usage_readings()
+            .settle(&account, Instant::now(), Some(limits));
+    };
+    // Its account is being read: it is neither started nor asked about.
+    watched.usage_readings().begin();
+    let ask = with("");
+    assert!(clear_queue(&watched, &root, &ask).await.unwrap().is_empty());
+    assert!(store.held_starts().unwrap().is_empty());
+
+    read(None, 86.0);
+    read(Some("/work"), 0.0);
+    assert!(clear_queue(&watched, &root, &ask).await.unwrap().is_empty());
+    let first = store.held_starts().unwrap().remove(0);
+    assert_eq!(first.held.standing, Standing::Asking);
+    // Looked at again, the question stays the one that was asked.
+    clear_queue(&watched, &root, &ask).await.unwrap();
+    assert_eq!(store.held_starts().unwrap()[0].key, first.key);
+
+    let pause = with("action = 'pause'");
+    assert!(
+        clear_queue(&watched, &root, &pause)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    let paused = store.held_starts().unwrap().remove(0);
+    assert_eq!(paused.held.standing, Standing::Paused);
+
+    let mut let_go = paused.held.clone();
+    let_go.standing = Standing::Cleared { moved: true };
+    store.replace_held_start(paused.key, &let_go).unwrap();
+    let cleared = clear_queue(&watched, &root, &ask).await.unwrap();
+    let moved = cleared[&a].as_ref().unwrap();
+    assert_eq!(moved.to.profile, id("work"));
+
+    // By itself it goes on once its account has enough left again.
+    store.hold_issue(&a, &a_held()).unwrap();
+    read(None, 10.0);
+    let cleared = clear_queue(&watched, &root, &ask).await.unwrap();
+    assert_eq!(cleared[&a], None);
+
+    store.hold_issue(&a, &a_held()).unwrap();
+    read(None, 86.0);
+    let fallback = with("action = 'fallback'");
+    let cleared = clear_queue(&watched, &root, &fallback).await.unwrap();
+    assert_eq!(cleared[&a].as_ref().unwrap().to.profile, id("work"));
 }

@@ -2031,7 +2031,7 @@ async fn start_attempts(
         ));
     }
     let mut moves = Vec::new();
-    for tried in &mut start.attempts {
+    for (at, tried) in start.attempts.iter_mut().enumerate() {
         let mut chosen = crate::attempts::context_of(settings, tried)
             .map_err(|error| Error::new(Code::Invalid, error))?;
         let moved = match &pass {
@@ -2075,7 +2075,7 @@ async fn start_attempts(
             *tried = moved.launch();
             chosen = crate::attempts::context_of(settings, tried)
                 .map_err(|error| Error::new(Code::Invalid, error))?;
-            moves.push(moved.says());
+            moves.push((at, moved));
         }
         let models = context.models.lock().expect("the models' lock");
         models
@@ -2099,8 +2099,8 @@ async fn start_attempts(
     };
     let usage_note = joined_notes(
         moves
-            .into_iter()
-            .map(Some)
+            .iter()
+            .map(|(_, moved)| Some(moved.says()))
             .chain([opener.limits.launch_note()]),
     );
     let host = crate::starting::Host {
@@ -2112,6 +2112,20 @@ async fn start_attempts(
         crate::attempts::start(host, settings, issue, start.attempts, Some(opener), None)
             .await
             .map_err(|error| Error::new(Code::Refused, error))?;
+    for (at, moved) in &moves {
+        let Some(id) = issue.attempts.get(*at).and_then(|attempt| attempt.record) else {
+            continue;
+        };
+        let session = context.call(move |store| store.known(id)).await?;
+        crate::usage_guard::record_move(
+            &context.watched,
+            &context.root,
+            &session.name,
+            session.code,
+            moved,
+        )
+        .await;
+    }
     let all = context.call(|store| store.numbered_local_issues()).await?;
     let mut result = serde_json::json!({"issue": crate::local_issues::view(number, &issue, &all)});
     if let Some(note) = usage_note {
