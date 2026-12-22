@@ -72,7 +72,12 @@ android {
     }
     buildTypes {
         debug {
-            if (updateSigning != null) signingConfig = updateSigning
+            if (updateSigning != null) {
+                signingConfig = updateSigning
+                // What devices install from. Android runs a debuggable app without most of its
+                // optimisation, which Compose feels on every screen.
+                isDebuggable = false
+            }
         }
         release {
             isMinifyEnabled = false

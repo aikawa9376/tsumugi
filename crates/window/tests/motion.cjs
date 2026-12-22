@@ -56,3 +56,9 @@ assert.equal(exiting.size, 0);
 reduce.matches = true;
 close(show());
 assert.equal(exiting.size, 0);
+
+// Endless marks begun at different moments share one clock, so their steps
+// fall on the same frames; what plays once keeps its own start.
+const played = ['work-breathe', 'work-ripple', 'spin', 'arrive'].map(animationName => ({animationName, startTime: 137}));
+enter({animationName: 'work-breathe', target: {getAnimations: () => played}});
+assert.deepEqual(played.map(a => a.startTime), [0, 0, 0, 137]);

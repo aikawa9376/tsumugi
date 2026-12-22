@@ -42,8 +42,10 @@ class Pauses(private val bySession: Map<SessionKey, PauseStatus> = emptyMap()) {
      * Forget how pausing went for sessions that cannot be paused now: a note about an earlier turn
      * has no place beside a later one. A pause on its way is kept to settle.
      */
-    fun keepOnly(pausable: Set<String>) =
-        Pauses(bySession.filter { (session, status) -> status.sending || session.session in pausable })
+    fun keepOnly(pausable: Set<String>): Pauses {
+        val kept = bySession.filter { (session, status) -> status.sending || session.session in pausable }
+        return if (kept.size == bySession.size) this else Pauses(kept)
+    }
 
     fun sending(session: SessionKey) = Pauses(bySession + (session to get(session).copy(sending = true, note = null)))
 

@@ -28,6 +28,22 @@ internal fun pulseEnabled(dots: Int, scale: Float) = dots > 0 && scale > 0f
 /** The solid dot fades from full to a third and back over one period; at rest (phase 0) it is full. */
 internal fun dotAlpha(phase: Float): Float = 1f - 0.7f * (0.5f - 0.5f * cos(2 * PI.toFloat() * phase))
 
+/** How many times a period the dots are drawn. */
+internal const val PULSE_STEPS = 12
+
+/**
+ * Tells each step of the pulse in turn. A dot moved on every frame keeps the whole screen drawing for as
+ * long as any session works; a dot this small breathes as well in a few steps a second.
+ */
+internal suspend fun pulse(periodMs: Long, show: (Float) -> Unit): Nothing {
+    while (true) {
+        for (step in 0 until PULSE_STEPS) {
+            show(step.toFloat() / PULSE_STEPS)
+            delay((periodMs / PULSE_STEPS).coerceAtLeast(1))
+        }
+    }
+}
+
 private class StatusClock {
     var dots by mutableIntStateOf(0)
     var phase by mutableFloatStateOf(0f)
@@ -55,11 +71,7 @@ internal fun LiveStatus(content: @Composable () -> Unit) {
             }.collectLatest { scale ->
                 if (scale == 0f) return@collectLatest
                 try {
-                    val start = withFrameMillis { it }
-                    val period = 1500f * scale
-                    while (true) {
-                        withFrameMillis { clock.phase = ((it - start) % period) / period }
-                    }
+                    pulse((1500 * scale).toLong()) { clock.phase = it }
                 } finally {
                     clock.phase = 0f
                 }

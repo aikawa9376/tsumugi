@@ -209,9 +209,7 @@ struct LiveWork {
     profile_models: Vec<tsumugi_model::ProfileModels>,
     board: Board,
     machine_ports: Vec<sessions::MachinePort>,
-    usage: Vec<AccountUsage>,
     history: Option<(String, CommandsSight)>,
-    session_account: Option<SessionAccount>,
 }
 
 struct NotificationWork {
@@ -446,8 +444,24 @@ pub struct WorkView {
     pub detail: Option<SessionDetail>,
     pub system_resources: Option<Vec<SystemResource>>,
     pub config_revision: u64,
+    /// The issues and tasks grouped under what they belong to, and how the
+    /// machine stands; none in what a notification watch tells.
+    pub board: Option<Board>,
+    pub machine_ports: Vec<sessions::MachinePort>,
+    /// The limits the work host last told of each login.
+    pub usage: Vec<AccountUsage>,
+    /// The account the open session runs in; none with no session open, or
+    /// when its agent has no usage limits.
+    pub session_account: Option<SessionAccount>,
+    pub review_supported: bool,
+    /// Whether the work machine takes the asks that pause a session and read
+    /// its console. The Pause button and the console view are shown only
+    /// while it does.
+    pub console_supported: bool,
 }
 
+/// Told on a thread of the core's: what a call carries is read there, off
+/// the app's main thread.
 #[uniffi::export(with_foreign)]
 pub trait WorkListener: Send + Sync {
     fn standing(&self, revision: u64, standing: Standing);
@@ -555,41 +569,11 @@ impl WorkWatch {
         }
     }
 
-    /// Whether the work machine takes the asks that pause a session and read
-    /// its console. The Pause button and the console view are shown only
-    /// while it does.
-    pub fn console_supported(&self) -> bool {
-        self.state
-            .lock()
-            .unwrap()
-            .live
-            .as_ref()
-            .is_some_and(|live| live.console_supported)
-    }
-
-    pub fn review_supported(&self) -> bool {
-        self.state
-            .lock()
-            .unwrap()
-            .live
-            .as_ref()
-            .is_some_and(|live| live.review_supported)
-    }
-
     pub fn show_machine_ports(&self, shown: bool) {
         self.machine_ports_shown.send_replace(shown);
         if !shown && self.selection.borrow().is_none() {
             self.stop_preview();
         }
-    }
-    pub fn machine_ports(&self) -> Vec<sessions::MachinePort> {
-        self.state
-            .lock()
-            .unwrap()
-            .live
-            .as_ref()
-            .map(|l| l.machine_ports.clone())
-            .unwrap_or_default()
     }
 
     /// Say whether the Overview shows agent and system usage.
@@ -612,40 +596,6 @@ impl WorkWatch {
     pub fn show_issue_pulls(&self, issues: Vec<String>) {
         self.issue_pulls_shown
             .send_replace(issues.into_iter().collect());
-    }
-
-    /// The account the open session runs in; none while not connected, with
-    /// no session open, or when its agent has no usage limits.
-    pub fn session_account(&self) -> Option<SessionAccount> {
-        self.state
-            .lock()
-            .unwrap()
-            .live
-            .as_ref()
-            .and_then(|live| live.session_account.clone())
-    }
-
-    /// The limits the work host last told of each login; none while not
-    /// connected.
-    pub fn usage(&self) -> Option<Vec<AccountUsage>> {
-        self.state
-            .lock()
-            .unwrap()
-            .live
-            .as_ref()
-            .map(|live| live.usage.clone())
-    }
-
-    /// The issues and tasks grouped under what they belong to, and how the
-    /// machine stands, as of the work last told to the listener; none while
-    /// not connected.
-    pub fn board(&self) -> Option<Board> {
-        self.state
-            .lock()
-            .unwrap()
-            .live
-            .as_ref()
-            .map(|live| live.board.clone())
     }
 
     pub fn stop(&self) {
@@ -1299,6 +1249,12 @@ impl Phone {
                                                 detail: None,
                                                 system_resources: None,
                                                 config_revision: 0,
+                                                board: None,
+                                                machine_ports: Vec::new(),
+                                                usage: Vec::new(),
+                                                session_account: None,
+                                                review_supported: false,
+                                                console_supported: false,
                                             });
                                             live = true;
                                         }
@@ -1325,12 +1281,14 @@ impl Phone {
                                         shown.reads_pull_feedback,
                                         shown.can_edit_predecessors,
                                     );
-                                    let usage = usage::accounts(shown.work());
-                                    let session_account =
-                                        shown.session_account().map(SessionAccount::from);
                                     let history = shown.selected_session().map(|session| {
                                         (session.id.clone(), sessions::command_sight(session))
                                     });
+                                    let machine_ports = if shown.machine_ports {
+                                        sessions::machine_ports(shown.work())
+                                    } else {
+                                        vec![]
+                                    };
                                     let config_revision = {
                                         let mut state = current.lock().unwrap();
                                         if !state.can_publish(revision) {
@@ -1359,11 +1317,6 @@ impl Phone {
                                         state.ports = selected.borrow().as_ref().map(|id| {
                                             (id.clone(), sessions::preview_ports(shown.work(), id))
                                         });
-                                        let machine_ports = if shown.machine_ports {
-                                            sessions::machine_ports(shown.work())
-                                        } else {
-                                            vec![]
-                                        };
                                         if let Some(p) = state.preview.as_ref()
                                             && ((!state.offers(&p.session, p.forward.remote())
                                                 && !machine_offers(
@@ -1387,11 +1340,9 @@ impl Phone {
                                             console_supported: shown.console_supported,
                                             config: shown.work().config.clone(),
                                             profile_models: shown.work().profile_models.clone(),
-                                            board,
-                                            machine_ports,
-                                            usage,
+                                            board: board.clone(),
+                                            machine_ports: machine_ports.clone(),
                                             history,
-                                            session_account,
                                         });
                                         config_revision
                                     };
@@ -1405,6 +1356,14 @@ impl Phone {
                                         detail: shown.take_detail().flatten(),
                                         system_resources: usage::system_resources(shown.work()),
                                         config_revision,
+                                        board: Some(board),
+                                        machine_ports,
+                                        usage: usage::accounts(shown.work()),
+                                        session_account: shown
+                                            .session_account()
+                                            .map(SessionAccount::from),
+                                        review_supported: shown.review_supported,
+                                        console_supported: shown.console_supported,
                                     });
                                     if !live {
                                         live = true;
