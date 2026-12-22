@@ -1330,7 +1330,7 @@ calls out requests for your reply without pulsing.
 - the sign-in row says how many profiles are signed out or that a sign-in is under way
 - an option is chosen by the number its dialog draws, and words of one's own go under the number after the options
 - an answer that did not reach the session is told, and one that did is not
-- a question in the conversation marks the options picked and keeps words written by the user
+- a question in the conversation marks the options picked and keeps words written by the user, alone or beside the options
 - a question that Codex, Antigravity or OpenCode asks is drawn as one of Claude Code's is, with the answer given to each of its questions
 - a question turned away or left without an answer is drawn as not answered
 - a question waiting on the user is offered with its options, one question or several
