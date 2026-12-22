@@ -331,7 +331,7 @@ private fun TimelineContent(
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (rollup != null) {
             if (rollup.showSummary) item(key = "rollup-summary") { RollupSummaryBar(rollup.summary, rollup.overall) }
@@ -398,7 +398,7 @@ private fun TimelineCard(tree: TimelineTree) {
         color = colors.surface,
         border = BorderStroke(1.dp, colors.outlineVariant),
     ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     task.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
@@ -616,7 +616,7 @@ private fun Composer(
                     // composer's surface would otherwise clip.
                     modifier = Modifier.fillMaxWidth().padding(top = if (typing) 8.dp else 0.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     val colors = MaterialTheme.colorScheme
                     Box(Modifier.weight(1f)) {
@@ -707,7 +707,7 @@ private fun ComposerMenuButton(
             }
         } else {
             IconButton(onClick = { expanded = true }, enabled = enabled) {
-                WorkspaceIcon(R.drawable.ic_plus, Modifier.size(22.dp), description = "Open composer menu")
+                WorkspaceIcon(R.drawable.ic_plus, Modifier.size(20.dp), description = "Open composer menu")
             }
         }
         DropdownMenu(expanded = enabled && expanded, onDismissRequest = { expanded = false }) {
@@ -755,7 +755,7 @@ private fun ComposerProblem(message: String) {
         color = colors.errorContainer,
         contentColor = colors.onErrorContainer,
     ) {
-        Text(message, Modifier.padding(10.dp), style = MaterialTheme.typography.bodySmall)
+        Text(message, Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall)
     }
 }
 

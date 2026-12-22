@@ -236,7 +236,7 @@ internal fun QuestionPanel(
                     shape = MaterialTheme.shapes.small,
                     color = colors.errorContainer,
                     contentColor = colors.onErrorContainer,
-                ) { Text(it, Modifier.padding(10.dp), style = MaterialTheme.typography.bodySmall) }
+                ) { Text(it, Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall) }
             }
         }
     }
@@ -246,7 +246,7 @@ internal fun QuestionPanel(
 private fun QuestionTag(text: String) {
     Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
         Text(
-            text, Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+            text, Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSecondaryContainer,
         )
@@ -258,7 +258,7 @@ private fun OptionButton(number: Int, option: QuestionOption, picked: Boolean, e
     val content: @Composable () -> Unit = {
         Row(
             Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             OptionNumber(number, picked = false)
@@ -285,7 +285,7 @@ private fun OptionCheckbox(number: Int, option: QuestionOption, picked: Boolean,
     ) {
         Row(
             Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Checkbox(checked = picked, onCheckedChange = null, enabled = enabled)
@@ -339,7 +339,7 @@ internal fun QuestionCard(questions: List<ConversationQuestion>) {
                     val isPicked = option.label in picked
                     Row(
                         Modifier.fillMaxWidth().semantics { selected = isPicked },
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.Top,
                     ) {
                         OptionNumber(index + 1, isPicked)

@@ -321,7 +321,7 @@ internal fun IssuesScreen(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     "Issues",
-                    Modifier.weight(1f).padding(start = 16.dp, end = 8.dp, top = 18.dp, bottom = 8.dp)
+                    Modifier.weight(1f).padding(start = 16.dp, end = 8.dp, top = 16.dp, bottom = 8.dp)
                         .semantics { heading() },
                     style = MaterialTheme.typography.headlineMedium,
                 )
@@ -360,12 +360,12 @@ internal fun IssuesScreen(
             LazyColumn(
                 state = list,
                 modifier = Modifier.fillMaxWidth().weight(1f),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 20.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 for (group in groups) {
                     item(key = "group/${group.kind}/${group.key}") {
-                        GroupHeader(group, enabled = live, Modifier.padding(top = 10.dp)) {
+                        GroupHeader(group, enabled = live, Modifier.padding(top = 8.dp)) {
                             navigation.compose(IssueSlot(group))
                         }
                     }
@@ -472,7 +472,7 @@ private fun IssueRow(
         border = BorderStroke(if (checked) 2.dp else 1.dp, if (checked) colors.primary else colors.outlineVariant),
     ) {
         Row(
-            Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.Top,
         ) {
@@ -550,7 +550,7 @@ private fun IssueDetailSheet(
     ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(
             Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp).padding(bottom = 20.dp),
+                .padding(horizontal = 16.dp).padding(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
@@ -663,8 +663,8 @@ private fun ComposeSheet(
     ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(
             Modifier.fillMaxWidth().imePadding().navigationBarsPadding().verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp).padding(bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+                .padding(horizontal = 16.dp).padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
                 slot.issue?.let { "Edit ${issueTag(it) ?: it.title}" }

@@ -121,7 +121,7 @@ private fun WorkerStrip(workers: List<SessionEntry>, open: Boolean, onToggle: ()
         }
         WorkspaceIcon(
             R.drawable.ic_chevron_right,
-            Modifier.size(17.dp).rotate(if (open) 90f else 0f),
+            Modifier.size(18.dp).rotate(if (open) 90f else 0f),
         )
     }
 }
@@ -137,7 +137,7 @@ internal fun WorkerChip(worker: SessionEntry, modifier: Modifier, onClick: (() -
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
         Row(
-            Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+            Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

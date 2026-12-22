@@ -122,7 +122,7 @@ internal fun ConversationContent(conversation: Conversation?, agent: String, loa
                     modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
                 ) {
                     Text("Latest")
-                    WorkspaceIcon(R.drawable.ic_chevron_down, Modifier.padding(start = 5.dp).size(18.dp))
+                    WorkspaceIcon(R.drawable.ic_chevron_down, Modifier.padding(start = 4.dp).size(18.dp))
                 }
             }
         }
@@ -212,7 +212,7 @@ private fun QuestionsCard(part: ConversationPart.Asked) {
         color = colors.surface,
         border = BorderStroke(1.dp, colors.outlineVariant),
     ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             CardHeader(
                 R.drawable.ic_message_question,
                 if (part.questions.size == 1) "Question" else "Questions",
@@ -233,7 +233,7 @@ private fun PlanCard(part: ConversationPart.Plan) {
         color = colors.surface,
         border = BorderStroke(1.dp, if (part.failed) work.danger else colors.outlineVariant),
     ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.weight(1f)) { CardHeader(R.drawable.ic_list_tree, "Plan", work.plan) }
                 Caption(planProgress(part.steps))
@@ -285,7 +285,7 @@ private fun WorkRun(part: ConversationPart.Work) {
             Column(
                 Modifier.padding(start = 8.dp, top = 2.dp).drawBehind {
                     drawLine(line, Offset(0f, 0f), Offset(0f, size.height), strokeWidth = 1.dp.toPx())
-                }.padding(start = 14.dp),
+                }.padding(start = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 part.items.forEach { RunLine(it) }
@@ -343,7 +343,7 @@ private fun StateMark(state: WorkState) {
 private fun Counts(added: UInt, removed: UInt) {
     val work = LocalConversationColors.current
     val counts = editCounts(added, removed) ?: return
-    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(counts.first, style = MaterialTheme.typography.labelMedium, color = work.added)
         Text(counts.second, style = MaterialTheme.typography.labelMedium, color = work.removed)
     }
@@ -456,7 +456,7 @@ private fun CallBody(call: CallLine) {
 @Composable
 private fun TextPart(label: String, text: String, labelColor: Color) {
     val colors = MaterialTheme.colorScheme
-    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(label, style = MaterialTheme.typography.labelMedium, color = labelColor)
         SelectionContainer {
             Text(
@@ -465,7 +465,7 @@ private fun TextPart(label: String, text: String, labelColor: Color) {
                     .background(colors.onSurface.copy(alpha = 0.06f), RoundedCornerShape(8.dp))
                     .heightIn(max = 260.dp)
                     .verticalScroll(rememberScrollState())
-                    .padding(10.dp),
+                    .padding(12.dp),
                 style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 17.sp),
                 color = colors.onSurface,
             )

@@ -131,7 +131,7 @@ internal fun SincePage(
         }
         return
     }
-    LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
                 Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -157,7 +157,7 @@ private fun SinceRow(group: SinceGroup, file: ReviewSinceFile, wrap: Boolean) {
     // Opening a file only reads it; nothing here confirms or marks it viewed.
     var open by rememberSaveable(group.name, file.path) { mutableStateOf(false) }
     Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow) {
-        Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(
                 Modifier.fillMaxWidth().clickable { open = !open },
                 verticalAlignment = Alignment.CenterVertically,
@@ -193,7 +193,7 @@ internal fun HistoryPage(ui: ResumeUi, wrap: Boolean, reload: () -> Unit) {
     }
     var all by rememberSaveable { mutableStateOf(false) }
     val shown = shownHistory(comments, all)
-    LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Caption(
@@ -212,7 +212,7 @@ internal fun HistoryPage(ui: ResumeUi, wrap: Boolean, reload: () -> Unit) {
 @Composable
 private fun HistoryCard(comment: ReviewCommentHistory, wrap: Boolean) {
     Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow) {
-        Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(historyPlace(comment), style = MaterialTheme.typography.labelLarge)
             val badges = historyBadges(comment)
             if (badges.isNotEmpty()) Caption(badges.joinToString(" · "))

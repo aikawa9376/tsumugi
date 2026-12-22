@@ -145,14 +145,14 @@ internal fun PullFeedbackSheet(
         sheetGesturesEnabled = canClose,
         properties = ModalBottomSheetProperties(shouldDismissOnBackPress = canClose, shouldDismissOnClickOutside = canClose),
     ) {
-        Column(Modifier.fillMaxWidth().fillMaxHeight(0.9f).navigationBarsPadding().padding(horizontal = 20.dp)) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight(0.9f).navigationBarsPadding().padding(horizontal = 16.dp)) {
             Text("Review comments", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
             Text("${pull.repository}#${pull.number}", style = MaterialTheme.typography.labelLarge)
             if (pull.title.isNotBlank()) Text(pull.title, style = MaterialTheme.typography.bodyMedium)
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
             LazyColumn(
                 Modifier.weight(1f).fillMaxWidth().padding(vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 if (!live) item { Text("Connect to the work machine to refresh or send comments.") }
                 else if (!supported) item { Text("Review comments are unavailable on this work machine.") }

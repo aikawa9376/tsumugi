@@ -91,14 +91,14 @@ internal fun QueuePanel(queued: List<String>, send: QueueSend, canSend: Boolean,
                         style = MaterialTheme.typography.bodySmall,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(start = 26.dp, bottom = 2.dp),
+                        modifier = Modifier.padding(start = IconIndent, bottom = 2.dp),
                     )
                 }
                 Text(
                     "Claude takes these in at its next step. Send now stops what it is doing and sends all of them.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 26.dp, top = 2.dp, bottom = 4.dp),
+                    modifier = Modifier.padding(start = IconIndent, top = 2.dp, bottom = 4.dp),
                 )
             }
             send.note?.let {

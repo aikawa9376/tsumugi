@@ -268,7 +268,7 @@ internal fun PairingLayout(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        WeaveMark(29.dp)
+                        WeaveMark(28.dp)
                         Text("Tsumugi")
                     }
                 },
@@ -282,7 +282,7 @@ internal fun PairingLayout(
             contentAlignment = Alignment.TopCenter,
         ) {
             Column(
-                Modifier.widthIn(max = 540.dp).fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 24.dp),
+                Modifier.widthIn(max = 540.dp).fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Surface(
@@ -292,7 +292,7 @@ internal fun PairingLayout(
                     contentColor = colors.onPrimaryContainer,
                 ) {
                     Column(
-                        Modifier.padding(22.dp),
+                        Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Surface(
@@ -300,8 +300,8 @@ internal fun PairingLayout(
                             contentColor = colors.primary,
                             shape = MaterialTheme.shapes.small,
                         ) {
-                            Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
-                                WorkspaceIcon(R.drawable.ic_device_desktop, Modifier.size(23.dp))
+                            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                                WorkspaceIcon(R.drawable.ic_device_desktop, Modifier.size(24.dp))
                             }
                         }
                         Text(
@@ -327,7 +327,7 @@ internal fun PairingPanel(content: @Composable ColumnScope.() -> Unit) {
     ) {
         Column(
             Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
             content = content,
         )
     }
@@ -341,10 +341,10 @@ private fun PairingHeading(title: String) {
 @Composable
 private fun PairingProgress(label: String) {
     Row(
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CircularProgressIndicator(Modifier.size(17.dp), strokeWidth = 2.dp)
+        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
         PairingNote(label)
     }
 }

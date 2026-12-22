@@ -93,23 +93,26 @@ internal fun drawerSections(
     ),
 )
 
+/** How far a drawer item's icon stands in: the item's own margin and the padding inside it, which Material fixes. */
+private val DrawerInset = 12.dp + 16.dp
+
 /** The content of the drawer sheet. */
 @Composable
 internal fun DrawerContent(sections: List<DrawerSection>, onOpen: (DrawerDestination) -> Unit) {
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 12.dp)) {
         Row(
-            Modifier.padding(horizontal = 28.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            Modifier.padding(horizontal = DrawerInset, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             WeaveMark(32.dp)
             Text("Tsumugi", style = MaterialTheme.typography.titleLarge)
         }
         sections.forEachIndexed { index, section ->
-            if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 28.dp, vertical = 8.dp))
+            if (index > 0) HorizontalDivider(Modifier.padding(horizontal = DrawerInset, vertical = 8.dp))
             section.title?.let {
                 Text(
-                    it, Modifier.padding(horizontal = 28.dp, vertical = 8.dp).semantics { heading() },
+                    it, Modifier.padding(horizontal = DrawerInset, vertical = 8.dp).semantics { heading() },
                     style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -123,7 +126,7 @@ internal fun DrawerContent(sections: List<DrawerSection>, onOpen: (DrawerDestina
                             }
                         }
                     },
-                    icon = { WorkspaceIcon(item.icon, Modifier.size(22.dp)) },
+                    icon = { WorkspaceIcon(item.icon, Modifier.size(20.dp)) },
                     selected = item.selected,
                     onClick = { if (item.enabled) onOpen(item.destination) },
                     modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),

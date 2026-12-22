@@ -159,7 +159,7 @@ private fun Quoted(depth: Int, content: @Composable () -> Unit) {
             Modifier.width(3.dp).fillMaxHeight()
                 .background(MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(2.dp)),
         )
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) { Quoted(depth - 1, content) }
     }
 }
@@ -195,7 +195,7 @@ private fun MarkdownBody(kind: BlockKind, style: TextStyle, color: Color) {
 internal fun CodeBlock(text: String, language: String?, color: Color, modifier: Modifier = Modifier) {
     val code = rememberCode(text, language)
     Column(
-        modifier.fillMaxWidth().background(color.copy(alpha = 0.08f), RoundedCornerShape(8.dp)).padding(10.dp),
+        modifier.fillMaxWidth().background(color.copy(alpha = 0.08f), RoundedCornerShape(8.dp)).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         if (language != null) {
@@ -244,7 +244,7 @@ private fun MarkdownTable(table: BlockKind.Table, style: TextStyle, color: Color
                                     if (!lastRow) drawRect(border, Offset(0f, size.height - w), Size(size.width, w))
                                     if (!lastColumn) drawRect(border, Offset(size.width - w, 0f), Size(w, size.height))
                                 }
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
                             style = style.copy(fontWeight = if (row == 0) FontWeight.SemiBold else null),
                             color = color,
                             textAlign = align,

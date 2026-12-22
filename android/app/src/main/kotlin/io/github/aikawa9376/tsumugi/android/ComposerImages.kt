@@ -45,7 +45,7 @@ internal fun AttachImageButton(
     var expanded by remember { mutableStateOf(false) }
     Box(modifier) {
         IconButton(onClick = { expanded = true }, enabled = enabled) {
-            WorkspaceIcon(R.drawable.ic_plus, Modifier.size(22.dp), description = "Attach image or file")
+            WorkspaceIcon(R.drawable.ic_plus, Modifier.size(20.dp), description = "Attach image or file")
         }
         DropdownMenu(expanded = enabled && expanded, onDismissRequest = { expanded = false }) {
             DropdownMenuItem(text = { Text("Choose photo") }, enabled = canTakeImage, onClick = {
@@ -128,7 +128,7 @@ internal fun ComposerImages(
         ) {
             for (file in attachments.files) key(file) {
                 Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.surfaceVariant) {
-                    Row(Modifier.padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         WorkspaceIcon(R.drawable.ic_file, Modifier.size(18.dp), description = null)
                         Text(
                             file.name,

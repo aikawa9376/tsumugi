@@ -29,6 +29,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
+/** How far what lies under a line's words stands in: past the line's icon and the gap after it. */
+internal val IconIndent = 18.dp + 8.dp
+
 @Composable
 internal fun WeaveMark(size: Dp, modifier: Modifier = Modifier) {
     Image(
@@ -65,7 +68,7 @@ internal fun IconTile(@DrawableRes icon: Int, size: Dp = 40.dp) {
 internal fun StatusBadge(text: String, background: Color, foreground: Color, modifier: Modifier = Modifier, pulse: Boolean = false) {
     Surface(modifier, color = background, contentColor = foreground, shape = CircleShape) {
         Row(
-            Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

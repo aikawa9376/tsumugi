@@ -105,7 +105,7 @@ internal fun OverviewScreen(
     }
     Column(modifier.fillMaxSize()) {
         Text(
-            "Overview", Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 8.dp).semantics { heading() },
+            "Overview", Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp).semantics { heading() },
             style = MaterialTheme.typography.headlineMedium,
         )
         Row(
@@ -114,15 +114,15 @@ internal fun OverviewScreen(
         ) {
             FilledTonalButton(
                 onClick = onCatchUp, Modifier.weight(1f),
-                contentPadding = PaddingValues(horizontal = 13.dp, vertical = 8.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
             ) { Text("Catch Up") }
             FilledTonalButton(
                 onClick = onBots, Modifier.weight(1f),
                 enabled = screen.standing == Standing.Live && !screen.openingBot,
-                contentPadding = PaddingValues(horizontal = 13.dp, vertical = 8.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
             ) {
                 WorkspaceIcon(R.drawable.ic_bot, Modifier.size(18.dp))
-                Text("Bots", Modifier.padding(start = 7.dp))
+                Text("Bots", Modifier.padding(start = 8.dp))
             }
             MachinePortsButton(screen, Modifier.weight(1f))
         }
@@ -137,7 +137,7 @@ internal fun OverviewScreen(
         }
         LazyColumn(
             Modifier.fillMaxWidth().weight(1f),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 20.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item(key = "sessions") {
@@ -240,7 +240,7 @@ private fun Panel(title: String, onOpen: (() -> Unit)? = null, content: @Composa
         color = colors.surface,
         border = BorderStroke(1.dp, colors.outlineVariant),
     ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             // A panel that leads somewhere says so by its heading, with a chevron.
             val heading = Modifier.fillMaxWidth().semantics { heading() }
             Row(
@@ -253,7 +253,7 @@ private fun Panel(title: String, onOpen: (() -> Unit)? = null, content: @Composa
                     style = MaterialTheme.typography.titleSmall, color = colors.onSurfaceVariant,
                 )
                 if (onOpen != null) {
-                    WorkspaceIcon(R.drawable.ic_chevron_right, Modifier.size(17.dp), tint = colors.onSurfaceVariant)
+                    WorkspaceIcon(R.drawable.ic_chevron_right, Modifier.size(18.dp), tint = colors.onSurfaceVariant)
                 }
             }
             content()
@@ -284,7 +284,7 @@ private fun NeedsYouRow(need: NeedsYou, onOpen: () -> Unit) {
     val palette = LocalStatusColors.current.of(need.tone.toStatusTone())
     Surface(onClick = onOpen, shape = MaterialTheme.shapes.small, color = palette.container, contentColor = palette.content) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -295,7 +295,7 @@ private fun NeedsYouRow(need: NeedsYou, onOpen: () -> Unit) {
                     style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
-            WorkspaceIcon(R.drawable.ic_chevron_right, Modifier.size(17.dp))
+            WorkspaceIcon(R.drawable.ic_chevron_right, Modifier.size(18.dp))
         }
     }
 }
@@ -329,7 +329,7 @@ private fun ActiveTask(task: IssueEntry, onOpen: () -> Unit) {
             maxLines = 2, overflow = TextOverflow.Ellipsis,
         )
         StatusBadge(task.label, task.tone.toStatusTone(), Modifier.widthIn(max = 140.dp))
-        WorkspaceIcon(R.drawable.ic_chevron_right, Modifier.size(17.dp))
+        WorkspaceIcon(R.drawable.ic_chevron_right, Modifier.size(18.dp))
     }
 }
 
@@ -343,7 +343,7 @@ internal const val CLOCK_MS = 30_000L
 private fun UsageRows(view: UsageView, nowMs: Long, onSignIn: () -> Unit) {
     when (view) {
         is UsageView.Say -> Quiet(view.text)
-        is UsageView.Rows -> Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        is UsageView.Rows -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             for (row in view.rows) {
                 ProfileUsageRow(
                     row, nowMs,
@@ -379,7 +379,7 @@ internal fun ProfileUsageRow(row: ProfileUsage, nowMs: Long, modifier: Modifier 
 private fun LimitBar(limit: UsageLimit, nowMs: Long) {
     val colors = LocalStatusColors.current
     val fill = colors.of(limitTone(limit.tone)).content
-    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(limit.label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
@@ -410,7 +410,7 @@ private fun SystemResourceRow(resource: SystemResource) {
         tone == StatusTone.Working -> MaterialTheme.colorScheme.onSurface
         else -> fill
     }
-    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(resource.label, style = MaterialTheme.typography.labelLarge)
             Text(resourceValue(used), style = MaterialTheme.typography.labelLarge, color = textColor)

@@ -98,8 +98,8 @@ internal fun ConsoleEntryRow(onOpen: () -> Unit) {
         color = MaterialTheme.colorScheme.surfaceContainer,
     ) {
         Row(
-            Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             WorkspaceIcon(R.drawable.ic_terminal_2, Modifier.size(20.dp))
@@ -283,7 +283,7 @@ private fun RescueKeys(enabled: Boolean, onKey: (RescueKey) -> Unit) {
             FilledTonalButton(
                 onClick = { onKey(key) },
                 enabled = enabled,
-                modifier = Modifier.weight(1f).heightIn(min = 44.dp),
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 2.dp),
                 colors = if (key.confirms) {
                     ButtonDefaults.filledTonalButtonColors(

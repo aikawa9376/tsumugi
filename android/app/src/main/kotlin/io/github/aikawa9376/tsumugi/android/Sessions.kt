@@ -816,7 +816,7 @@ private fun TsumugiBar(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                WeaveMark(29.dp)
+                WeaveMark(28.dp)
                 Column {
                     Text("Tsumugi", style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
@@ -901,7 +901,7 @@ private fun SessionList(
     Box(modifier, contentAlignment = Alignment.TopCenter) {
         Column(Modifier.fillMaxSize()) {
             Row(
-                Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 8.dp),
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -912,10 +912,10 @@ private fun SessionList(
                 FilledTonalButton(
                     onClick = onBots,
                     enabled = screen.standing == Standing.Live && !screen.openingBot,
-                    contentPadding = PaddingValues(horizontal = 13.dp, vertical = 8.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                 ) {
                     WorkspaceIcon(R.drawable.ic_bot, Modifier.size(18.dp))
-                    Text("Bots", Modifier.padding(start = 7.dp))
+                    Text("Bots", Modifier.padding(start = 8.dp))
                 }
             }
             if (page.filters.isNotEmpty()) {
@@ -932,7 +932,7 @@ private fun SessionList(
             LazyColumn(
                 state = key(page.selected) { rememberLazyListState() },
                 modifier = Modifier.fillMaxWidth().weight(1f),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 20.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (waiting.isNotEmpty()) {
@@ -985,8 +985,8 @@ internal fun SessionCard(
         border = BorderStroke(1.dp, if (isSelected) colors.primary else colors.outlineVariant),
     ) {
         Column(
-            Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(7.dp),
+            Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1000,7 +1000,7 @@ internal fun SessionCard(
                     NameWithStatus(session, MaterialTheme.typography.titleMedium, maxLines = 2)
                     SessionContext(session)
                 }
-                WorkspaceIcon(R.drawable.ic_chevron_right, Modifier.padding(top = 2.dp).size(17.dp))
+                WorkspaceIcon(R.drawable.ic_chevron_right, Modifier.padding(top = 2.dp).size(18.dp))
             }
             session.lastAgent?.let { SessionPreview(session.agent, it) }
             session.lastUser?.let { SessionPreview("You", it) }

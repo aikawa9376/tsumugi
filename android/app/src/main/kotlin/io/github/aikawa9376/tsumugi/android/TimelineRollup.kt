@@ -171,7 +171,7 @@ internal fun RollupCardView(
         contentColor = if (prominent) palette.content else colors.onSurface,
         border = BorderStroke(if (prominent) 1.5.dp else 1.dp, if (prominent) palette.content else colors.outlineVariant),
     ) {
-        Column(Modifier.padding(start = 14.dp, top = 6.dp, end = 4.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.padding(start = 12.dp, top = 6.dp, end = 4.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     card.title,
@@ -202,7 +202,7 @@ internal fun RollupCardView(
                 }
             }
             Row(
-                Modifier.padding(end = 10.dp),
+                Modifier.padding(end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -223,7 +223,7 @@ internal fun RollupCardView(
             card.percent?.let {
                 LinearProgressIndicator(
                     progress = { (it / 100.0).toFloat().coerceIn(0f, 1f) },
-                    modifier = Modifier.fillMaxWidth().padding(end = 10.dp),
+                    modifier = Modifier.fillMaxWidth().padding(end = 8.dp),
                     color = palette.content,
                     trackColor = if (prominent) colors.surface else colors.surfaceContainerHigh,
                 )
@@ -237,12 +237,12 @@ internal fun RollupCardView(
             )
             Text(
                 facts.joinToString(" · "),
-                Modifier.padding(end = 10.dp),
+                Modifier.padding(end = 8.dp),
                 style = MaterialTheme.typography.bodySmall,
                 color = if (prominent) palette.content else colors.onSurfaceVariant,
             )
             if (item.unfolded && card.steps.isNotEmpty()) {
-                Column(Modifier.padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(Modifier.padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     TimelineSteps(card.steps)
                 }
             }

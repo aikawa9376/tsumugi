@@ -178,7 +178,7 @@ private fun DependencyLine(row: DependencyRow, side: Side, path: List<String>, v
         }
         if (open && row.expandable) {
             val below = path + link.id
-            Column(Modifier.padding(start = 20.dp)) {
+            Column(Modifier.padding(start = 16.dp)) {
                 val next = view.lookup(link.id)
                 if (next != null) {
                     for (child in dependencyRows(view.lookup, next, side, below)) {

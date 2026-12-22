@@ -273,7 +273,7 @@ internal fun BotEditor(
     ) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-                .navigationBarsPadding().imePadding().padding(horizontal = 20.dp).padding(bottom = 24.dp),
+                .navigationBarsPadding().imePadding().padding(horizontal = 16.dp).padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             SectionHeading("Edit Bot")

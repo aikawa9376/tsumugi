@@ -152,7 +152,7 @@ private fun McpListScreen(
     LazyColumn(
         modifier = modifier,
         contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item(key = "banners") { McpBanners(state, source, unavailable, controller) }
         item(key = "note") {
@@ -319,7 +319,7 @@ private fun McpFormScreen(
     LazyColumn(
         modifier = modifier,
         contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item(key = "banners") { McpBanners(state, source, unavailable, controller) }
         if (draft == null) {
@@ -456,7 +456,7 @@ private fun McpFormScreen(
                     for (agent in page.agents) {
                         val given = agent.key in draft.agents
                         Row(
-                            Modifier.fillMaxWidth().heightIn(min = 44.dp).toggleable(
+                            Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
                                 value = given,
                                 enabled = editable,
                                 role = Role.Checkbox,
@@ -579,7 +579,7 @@ private fun McpReviewScreen(
         LazyColumn(
             modifier = Modifier.weight(1f).fillMaxWidth(),
             contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item(key = "banners") { McpBanners(state, source, unavailable, controller) }
             if (review == null) {
@@ -682,7 +682,7 @@ private fun McpSearchScreen(
     LazyColumn(
         modifier = modifier,
         contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item(key = "banners") { McpBanners(state, source, unavailable, controller) }
         item(key = "search") {
@@ -777,7 +777,7 @@ private fun McpFoundScreen(
     LazyColumn(
         modifier = modifier,
         contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item(key = "banners") { McpBanners(state, source, unavailable, controller) }
         item(key = "scan") {

@@ -91,7 +91,7 @@ private fun SessionPortsSheet(detail: SessionDetail, generation: String?, onClos
     ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(
             Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp).padding(bottom = 20.dp),
+                .padding(horizontal = 16.dp).padding(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text("Ports", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
@@ -118,10 +118,10 @@ internal fun MachinePortsButton(screen: Screen, modifier: Modifier = Modifier) {
     androidx.compose.material3.FilledTonalButton(
         onClick = { open = true }, modifier,
         enabled = screen.standing == Standing.Live,
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 13.dp, vertical = 8.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 8.dp),
     ) {
         WorkspaceIcon(R.drawable.ic_world, Modifier.size(18.dp))
-        Text("Ports", Modifier.padding(start = 7.dp))
+        Text("Ports", Modifier.padding(start = 8.dp))
     }
     if (!open) return
     DisposableEffect(model) {
