@@ -195,6 +195,11 @@ pub const REVIEW_SCOPE: Version = Version(70);
 pub const MCP_OAUTH: Version = Version(71);
 pub const CI_FAILURES: Version = Version(72);
 
+/// The first work protocol that tells of the starts the usage guard holds and
+/// takes their answers. 73 and 74 are held for other changes. A host leaves
+/// held starts out of the work it sends an older peer.
+pub const HELD_STARTS: Version = Version(75);
+
 /// The versions this build speaks, oldest first.
 pub const SPOKEN: &[Version] = &[
     Version(20),
@@ -244,6 +249,7 @@ pub const SPOKEN: &[Version] = &[
     REVIEW_SCOPE,
     MCP_OAUTH,
     CI_FAILURES,
+    HELD_STARTS,
 ];
 
 /// The version two peers work in: the newest both speak, or none.
