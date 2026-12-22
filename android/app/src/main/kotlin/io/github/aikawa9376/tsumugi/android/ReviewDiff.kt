@@ -54,7 +54,6 @@ internal class ReviewDiffContent(
     val source: ReviewSource,
     val review: ReviewSnapshot,
     val actions: ReviewActions,
-    val patches: ReviewPatches,
     val drafts: ReviewDrafts,
     val activeLine: ReviewDraftLine?,
     val selectLine: (ReviewDraftLine?) -> Unit,
@@ -68,14 +67,10 @@ internal fun ReviewFileDiff(file: ReviewFile, item: ReviewItem, content: ReviewD
     var retry by remember { mutableIntStateOf(0) }
     val target = content.review.target
     val result by produceState<Result<ReviewPatch>?>(
-        content.patches[target, file]?.let { Result.success(it) }, content.source, target, file.path, file.digest, retry,
+        null, content.source, target, file.path, file.digest, retry,
     ) {
-        val kept = content.patches[target, file]
-        value = kept?.let { Result.success(it) }
-        if (kept == null) {
-            value = content.actions.patch(content.source, target, file.path)
-                .onSuccess { content.patches.put(target, file, it) }
-        }
+        value = null
+        value = content.actions.patch(content.source, target, file.path)
     }
     val patch = result?.getOrNull()
     when {
