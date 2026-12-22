@@ -102,7 +102,7 @@ details[open]>summary>.conversation-icon:last-child{transform:rotate(90deg)}
 .conversation-option-words{display:flex;flex-direction:column;min-width:0}
 .conversation-option-label{color:var(--fgColor-default)}
 .conversation-option-about{color:var(--fgColor-muted);font-size:.75rem}
-.conversation-question-own{margin:8px 0 0!important;padding:6px 8px;border-left:2px solid var(--fgColor-success,#1a7f37);color:var(--fgColor-default)}
+.conversation-question-own{margin:8px 0 0!important;padding:6px 8px;border-left:2px solid var(--fgColor-success,#1a7f37);color:var(--fgColor-default);white-space:pre-wrap;overflow-wrap:anywhere}
 .conversation-question>footer{margin-top:8px;color:var(--fgColor-muted);font-size:.75rem}
 
 .conversation-turn-end{display:flex;align-items:center;gap:6px;margin:-8px 0 24px;color:var(--fgColor-muted);font-size:.75rem}

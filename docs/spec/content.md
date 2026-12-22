@@ -142,7 +142,8 @@ A question the assistant asks shows as a card of numbered options, which
 keeps the answer given once it is answered. Claude Code, Codex, Antigravity and
 OpenCode each ask through a question tool of their own, and a question of any
 of them shows as the same card, waiting and answered, however long it is, with
-the options picked marked and words the user wrote kept; one the user turned
+the options picked marked and words the user wrote kept, alone or beside the
+options picked, on the lines they were written on; one the user turned
 away shows as not answered. Pi has no question tool of its own, and Cursor
 records neither what a call returned nor when, so a question it asks stays a
 line among its calls. A message can be copied as it was
@@ -660,6 +661,7 @@ by its key, its close button or a click outside it.
 - the number keys pick for the first question left unanswered
 - the question tools of Claude Code, Codex, Antigravity and OpenCode read as the same questions, and what each returned is read back to the question it answered
 - a question of any length is kept whole, in the call and in what it returned
+- an answered question marks the options picked and keeps the words written beside them, whatever commas and line breaks the options and the words hold
 - an Antigravity question is offered once its dialog is open, and answered by the number of each option picked, with a question that takes several options ticked by number and moved on, and words of one's own written under the number after the options
 - an Antigravity question is not answered while its terminal shows another question, a partly ticked one, or a field already opened
 - a question of OpenCode, Pi or Cursor is not answered from the card

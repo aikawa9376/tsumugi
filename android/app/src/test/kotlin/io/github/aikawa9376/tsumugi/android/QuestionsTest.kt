@@ -116,15 +116,19 @@ class QuestionsTest {
     }
 
     @Test
-    fun an_answered_question_marks_the_options_picked_or_keeps_the_words_written() {
-        fun asked(answer: String?, multiple: Boolean = false) =
-            ConversationQuestion("Way", "Which way?", options, multiple, answer, dismissed = false)
-        assertEquals(setOf("Fast"), pickedOptions(asked("Fast")))
-        assertEquals(setOf("Fast", "Slow"), pickedOptions(asked("Fast, Slow", multiple = true)))
-        assertEquals(emptySet<String>(), pickedOptions(asked(null)))
-        assertNull(ownAnswer(asked("Fast")))
-        assertEquals("Neither", ownAnswer(asked("Neither")))
-        assertNull(ownAnswer(asked(null)))
+    fun an_answered_question_keeps_the_words_written_alone_or_beside_the_options_picked() {
+        fun asked(answer: String?, picked: List<String>, own: String?) =
+            ConversationQuestion(
+                "Way", "Which way?", options, multiple = true, answer = answer, picked = picked, own = own,
+                dismissed = false,
+            )
+        assertNull(ownAnswer(asked(null, emptyList(), null)))
+        assertNull(ownAnswer(asked("Fast, Slow", listOf("Fast", "Slow"), null)))
+        assertEquals("Answered: Neither", ownAnswer(asked("Neither", emptyList(), "Neither")))
+        assertEquals(
+            "Answered: not now,\nlater",
+            ownAnswer(asked("Fast, not now,\nlater", listOf("Fast"), "not now,\nlater")),
+        )
     }
 }
 

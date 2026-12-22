@@ -317,10 +317,13 @@ fn a_question_in_the_conversation_carries_its_options_and_the_answer_given() {
     let asked = questions_of(None, false);
     assert_eq!(asked[0].options[0].about, "quick");
     assert_eq!(asked[0].answer, None);
+    assert!(asked[0].picked.is_empty() && asked[0].own.is_none());
     assert!(!asked[0].dismissed);
 
     let given = questions_of(Some(r#"User has answered: "Which way?"="Neither"."#), false);
     assert_eq!(given[0].answer.as_deref(), Some("Neither"));
+    assert_eq!(given[0].own.as_deref(), Some("Neither"));
+    assert!(given[0].picked.is_empty());
     assert!(questions_of(None, true)[0].dismissed);
 }
 
@@ -358,8 +361,19 @@ fn a_question_codex_and_antigravity_ask_carries_its_answers_like_claude_code_s()
         Some("Created At: 2026-12-08T14:01:17+09:00\nA1: A, B\nA2: C"),
     );
     assert_eq!(given[0].answer.as_deref(), Some("A, B"));
+    assert_eq!(given[0].picked, ["A", "B"]);
+    assert_eq!(given[0].own, None);
     assert_eq!(given[1].answer.as_deref(), Some("C"));
     assert!(given[0].multiple && given[0].options[0].about.is_empty());
+
+    let given = part(
+        "ask_question",
+        agy,
+        Some("A1: B, neither, really\nask again\nA2: C"),
+    );
+    assert_eq!(given[0].picked, ["B"]);
+    assert_eq!(given[0].own.as_deref(), Some("neither, really\nask again"));
+    assert_eq!((given[1].picked.len(), &given[1].own), (1, &None));
 }
 
 #[test]
