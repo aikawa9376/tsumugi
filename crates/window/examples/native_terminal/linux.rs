@@ -695,6 +695,7 @@ mod tests {
                 shape: CursorShape::Beam,
                 blink: false,
             }),
+            caret: Some((0, 2)),
             background: palette.background,
         };
         let frame = frame(&screen);

@@ -315,6 +315,69 @@ const colourAt = (cursor) => {
 const shown = document.getElementById('tsumugi-compose') || document.createElement('div');
 shown.id = 'tsumugi-compose';
 document.body.appendChild(shown);
+// Where the keys type: the cursor of the screen that has them; the end of a
+// command line, which is drawn without one; or the prompt.
+const laid = (r) => r.width > 0 || r.height > 0;
+const endOf = (line) => {
+  const text = document.createRange();
+  text.selectNodeContents(line);
+  const r = text.getBoundingClientRect();
+  return { left: r.right, top: r.top, width: 0, height: r.height };
+};
+const spot = () => {
+  gridCursor = [...document.querySelectorAll('.screen-cursor, .screen-caret')]
+    .find((c) => c.getClientRects().length > 0) || null;
+  onGrid = !!gridCursor;
+  if (gridCursor) return gridCursor.getBoundingClientRect();
+  const line = document.querySelector('.prompt.focused .vim-cmdline, .app-panel.focused .console-reader-line');
+  if (line) return endOf(line);
+  // Text typed over a console that takes none starts in its prompt.
+  const c = document.querySelector('.prompt.focused .prompt-lines')
+    || document.querySelector('.app-panel.focused .list-row.selected')
+    || document.querySelector('.app-panel.focused .prompt-lines')
+    || document.querySelector('.app-panel.focused');
+  if (!c) return null;
+  // A line of it: beside the whole of a panel, the input method finds no room
+  // but above the window.
+  const { left, top, width, height } = c.getBoundingClientRect();
+  return { left, top, width, height: Math.min(height, t.offsetHeight || height) };
+};
+// Puts the text area there. With nowhere to go it stays where it was: in the
+// window's corner the input method would open over whatever is there.
+//
+// WebKitGTK tells the input method of the caret as a selection or focus
+// changes, never as the text area that holds it moves, so the window tells of
+// each move itself; a text field's caret is WebKit's to tell.
+let caretTold = '';
+const place = () => {
+  if (!current() || !t.isConnected) return;
+  const r = spot();
+  if (!r || !laid(r)) return;
+  const k = r.left + ',' + r.top;
+  if (k !== at) {
+    at = k;
+    for (const e of [t, shown]) {
+      e.style.left = r.left + 'px';
+      e.style.top = r.top + 'px';
+    }
+  }
+  const caret = k + ',' + r.height;
+  if (caret !== caretTold && document.activeElement === t) {
+    caretTold = caret;
+    dioxus.send({ kind: 'caret', x: r.left, y: r.top, height: r.height });
+  }
+};
+// Focus come back, WebKit tells the caret it knew: the window tells its own
+// again.
+const arrived = () => {
+  caretTold = '';
+  place();
+};
+// At once, before the input method is given the key or answers it.
+window.addEventListener('keydown', place, true);
+for (const kind of ['compositionstart', 'compositionupdate', 'beforeinput']) t.addEventListener(kind, place, true);
+t.addEventListener('focus', arrived);
+window.addEventListener('focus', arrived);
 let queued = false;
 let looking = 0;
 const follow = () => {
@@ -335,23 +398,7 @@ const follow = () => {
   // Focus left where the keys are not used, as on a text field gone or
   // hidden, gives them back to the text area.
   if (document.hasFocus()) take();
-  const cursor = document.querySelector('.screen-cursor');
-  const c = cursor
-    || document.querySelector('.app-panel.focused .list-row.selected')
-    || document.querySelector('.app-panel.focused');
-  onGrid = !!cursor;
-  gridCursor = cursor;
-  if (c) {
-    const r = c.getBoundingClientRect();
-    const k = r.left + ',' + r.top;
-    if (k !== at) {
-      at = k;
-      t.style.left = r.left + 'px';
-      t.style.top = r.top + 'px';
-      shown.style.left = r.left + 'px';
-      shown.style.top = r.top + 'px';
-    }
-  }
+  place();
 };
 // Once a frame at most, and only as the page changes: a frame asked for on
 // every frame keeps WebKit and the window awake sixty times a second with
@@ -388,10 +435,15 @@ document.body.appendChild(probe);
 // East Asian wide and fullwidth characters, which a terminal gives two cells.
 const wide = /[ᄀ-ᅟ⺀-〾ぁ-㏿㐀-䶿一-鿿ꀀ-꓏가-힣豈-﫿︰-﹏＀-｠￠-￦]|[\u{1F300}-\u{1F64F}\u{1F900}-\u{1F9FF}\u{20000}-\u{3FFFD}]/u;
 let cell = 0;
+// Whether the composition is drawn on the grid, for as long as it is open: a
+// program that hides its cursor meanwhile would leave it drawn nowhere.
+let gridded = false;
 t.addEventListener('compositionstart', () => {
+  if (!current()) return;
   compose(true);
   t.classList.add('composing');
-  if (onGrid) {
+  gridded = onGrid;
+  if (gridded) {
     probe.textContent = 'M'.repeat(100);
     cell = probe.getBoundingClientRect().width / 100;
     shown.style.color = gridCursor ? colourAt(gridCursor) : '';
@@ -400,10 +452,11 @@ t.addEventListener('compositionstart', () => {
   }
 });
 t.addEventListener('compositionupdate', (e) => {
+  if (!current()) return;
   const text = e.data || '';
   probe.textContent = text;
   t.style.width = Math.ceil(probe.getBoundingClientRect().width) + 2 + 'px';
-  if (!onGrid) return;
+  if (!gridded) return;
   // Each character is drawn in the cells the grid will give it once it is
   // committed, and as large as the grid draws it, so the text neither spreads
   // out nor grows when it lands.

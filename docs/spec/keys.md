@@ -107,6 +107,10 @@ In a text field, the key that ends an input method's composition, as the
 Enter that commits it, only ends the composition: it does not also keep a
 name being typed or close the filter.
 
+An input method composes and offers its candidates where the text will go: at
+the cursor of the prompt or the terminal that has the keys, whichever display
+draws it and even when the program there hides its cursor.
+
 An input method that stops answering keys, so that every key vanishes, is
 restarted after a few of them, as choosing an input source in the menu bar
 would: what it was composing is dropped and keys reach the window again. That

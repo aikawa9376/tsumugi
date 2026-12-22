@@ -403,6 +403,7 @@ impl UiState {
             rows,
             lines,
             cursor,
+            caret: cursor.map(|c| (c.row, c.col)),
             background: self.bg,
         }
     }

@@ -196,6 +196,7 @@ mod tests {
                 shape: CursorShape::Block,
                 blink: false,
             }),
+            caret: cursor,
             background: Rgb { r: 0, g: 0, b: 0 },
         }
     }

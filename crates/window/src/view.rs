@@ -36,6 +36,11 @@ pub fn ScreenView(
             c.row as f64 * ch + top
         )
     });
+    // A cursor the program hides is not drawn, but text still goes there.
+    let caret = screen
+        .caret
+        .filter(|_| show_cursor && cursor.is_none())
+        .map(|at| caret_style(at, cw, ch));
     rsx! {
         div { class: "screen",
             for (i , line) in screen.lines.iter().enumerate() {
@@ -74,8 +79,32 @@ pub fn ScreenView(
             if let Some(style) = cursor {
                 div { class: if blinks { "screen-cursor blink" } else { "screen-cursor" }, style: "{style}" }
             }
+            if let Some(style) = caret {
+                div { class: "screen-caret", style: "{style}" }
+            }
         }
     }
+}
+
+/// Where typed text goes on a screen a native display draws, for the text area
+/// that has the keys to sit on: the page draws nothing of the screen itself.
+#[component]
+pub fn ScreenCaret(at: (usize, usize), cell_width: f64, cell_height: f64) -> Element {
+    let style = caret_style(at, cell_width, cell_height);
+    rsx! {
+        div { class: "screen",
+            div { class: "screen-caret", style: "{style}" }
+        }
+    }
+}
+
+/// The cell at a row and a column, of cells `cw` wide and `ch` tall.
+fn caret_style((row, col): (usize, usize), cw: f64, ch: f64) -> String {
+    format!(
+        "left:{}px;top:{}px;width:{cw}px;height:{ch}px",
+        col as f64 * cw,
+        row as f64 * ch
+    )
 }
 
 /// How a run is drawn in cells `cw` wide and `ch` tall.
