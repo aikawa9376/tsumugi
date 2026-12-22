@@ -43,6 +43,25 @@ sweep, even when a check fails, keeping the newest builds of each and taking
 the rest away. Their builds disable incremental compilation unless
 `CARGO_INCREMENTAL` is set. Run `cargo xtask sweep` separately when needed.
 
+## Chromium for the Linux browser
+
+`crates/cef` holds the program that draws the browser's pages in Chromium. It
+links CEF, so it is built only with the crate's `runtime` feature, which no
+other build and no check turns on. `cargo xtask cef` fetches the CEF release
+that `cef-dll-sys` names, builds the program in `target/cef` and puts it beside
+`libcef.so`, where the window finds the two. Set `CEF_PATH` to keep a copy
+apart from the installed one, for the build and the window alike.
+
+After a change to it, run its checks with the feature, and the tests of the
+window against it on an X11 display with `xdotool` installed:
+
+```sh
+export CEF_PATH=$PWD/target/cef-runtime
+cargo clippy -p tsumugi-cef --features runtime --all-targets --target-dir target/cef -- -D warnings
+cargo xtask cef
+cargo xtask test -p tsumugi-window --lib chromium -- --ignored
+```
+
 ## Packaging
 
 `cargo xtask bundle-linux VERSION` builds a Linux archive with its installer, desktop
