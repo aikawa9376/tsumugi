@@ -4,12 +4,12 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use dioxus::desktop::wry::WebView;
 use dioxus::prelude::*;
 use serde::Deserialize;
 use tsumugi_core::content::WindowId;
 
 use super::Page;
+use super::engine::PageView;
 use crate::icons::{Icon, IconView};
 
 pub(super) const SCRIPT: &str = include_str!("../../assets/js/browser-find.js");
@@ -56,23 +56,19 @@ impl Outcome {
 /// Show the next match of `query` in the page `view` shows, or the previous
 /// when `backwards`, from the top of the page when `fresh`.
 pub(super) async fn search(
-    view: &WebView,
+    view: &dyn PageView,
     query: &str,
     backwards: bool,
     fresh: bool,
 ) -> Result<Outcome, String> {
     let query = serde_json::to_string(query).map_err(|e| e.to_string())?;
     let (tx, rx) = tokio::sync::oneshot::channel();
-    let tx = std::sync::Mutex::new(Some(tx));
     view.evaluate_script_with_callback(
         &format!("window.tsumugiFind.run({query},{backwards},{fresh})"),
-        move |answer| {
-            if let Some(tx) = tx.lock().expect("search answer lock").take() {
-                let _ = tx.send(answer);
-            }
-        },
-    )
-    .map_err(|e| e.to_string())?;
+        Box::new(move |answer| {
+            let _ = tx.send(answer);
+        }),
+    )?;
     let answer = rx
         .await
         .map_err(|_| "The page did not answer".to_string())?;
@@ -80,7 +76,7 @@ pub(super) async fn search(
 }
 
 /// Let go of the match shown.
-pub(super) fn stop(view: &WebView) {
+pub(super) fn stop(view: &dyn PageView) {
     let _ = view.evaluate_script("window.tsumugiFind?.stop()");
 }
 
@@ -136,7 +132,7 @@ pub(super) fn Bar(window: WindowId, page: Searched, find: Find) -> Element {
             latest.set(this);
             let page = page.clone();
             spawn(async move {
-                let said = match search(&page.view, &text, backwards, fresh).await {
+                let said = match search(&*page.view, &text, backwards, fresh).await {
                     Ok(_) if text.is_empty() => String::new(),
                     Ok(outcome) => outcome.label(),
                     Err(message) => message,
@@ -164,7 +160,7 @@ pub(super) fn Bar(window: WindowId, page: Searched, find: Find) -> Element {
     let close = {
         let page = page.0.clone();
         move || {
-            stop(&page.view);
+            stop(&*page.view);
             status.set(String::new());
             open.set(false);
         }

@@ -93,6 +93,12 @@ impl Layer {
         Ok(Self { overlay, fixed })
     }
 
+    /// What was placed on the layer last.
+    #[cfg(test)]
+    pub(crate) fn last_child(&self) -> gtk::Widget {
+        self.overlay.children().pop().expect("a child")
+    }
+
     #[cfg(test)]
     pub(crate) fn passes_input(&self) -> bool {
         self.overlay.is_overlay_pass_through(&self.fixed)

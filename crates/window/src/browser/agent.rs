@@ -8,10 +8,8 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Mutex;
 use std::time::Duration;
 
-use dioxus::desktop::wry::WebView;
 use dioxus::prelude::*;
 use serde_json::{Value, json};
 use tsumugi_core::content::{BrowserId, Tab};
@@ -19,6 +17,7 @@ use tsumugi_core::msg::Msg;
 use tsumugi_model::EnvironmentId;
 use tsumugi_protocol::{BrowserCall, BrowserCommand, BrowserResult, ImageFormat};
 
+use super::engine::PageView;
 use super::{Browsers, Page, capture, name_of, shown_address, target, viewport};
 use crate::bridge::AppCtx;
 
@@ -157,15 +156,14 @@ fn script(command: &BrowserCommand) -> Result<Option<String>, String> {
     })
 }
 
-async fn evaluate(view: &WebView, script: &str) -> Result<Value, String> {
+async fn evaluate(view: &dyn PageView, script: &str) -> Result<Value, String> {
     let (done, answered) = tokio::sync::oneshot::channel();
-    let done = Mutex::new(Some(done));
-    view.evaluate_script_with_callback(script, move |raw| {
-        if let Some(done) = done.lock().expect("script result lock").take() {
+    view.evaluate_script_with_callback(
+        script,
+        Box::new(move |raw| {
             let _ = done.send(raw);
-        }
-    })
-    .map_err(|e| e.to_string())?;
+        }),
+    )?;
     let raw = tokio::time::timeout(SCRIPT, answered)
         .await
         .map_err(|_| "The page did not answer; it may be busy or gone".to_string())?
@@ -174,7 +172,7 @@ async fn evaluate(view: &WebView, script: &str) -> Result<Value, String> {
 }
 
 /// What the page has for a title.
-async fn title_of(view: &WebView) -> String {
+async fn title_of(view: &dyn PageView) -> String {
     let title = tokio::time::timeout(
         Duration::from_secs(2),
         evaluate(view, "JSON.stringify(document.title)"),
@@ -272,7 +270,7 @@ async fn execute(
         app.dispatch(Msg::OpenBehind(tab));
         let page = page_of(app, browsers, environment, id)?;
         if let Some(url) = url {
-            page.view.load_url(&url).map_err(|e| e.to_string())?;
+            page.view.load_url(&url)?;
         }
         CHOSEN.with(|chosen| chosen.borrow_mut().insert(key.clone(), id));
         Ok(id)
@@ -298,7 +296,7 @@ async fn execute(
                 tabs.push(json!({
                     "index": index,
                     "url": shown_address(&url, |local| app.work_port(environment, local)),
-                    "title": title_of(&page.view).await,
+                    "title": title_of(&*page.view).await,
                     "active": Some(*id) == now,
                     "shown": shown(*id),
                 }));
@@ -340,7 +338,7 @@ async fn execute(
             let before = page.loads.get();
             if !fresh {
                 let resolved = target(&url, |port| app.forward_port(environment, port))?;
-                page.view.load_url(&resolved).map_err(|e| e.to_string())?;
+                page.view.load_url(&resolved)?;
             }
             let waited = tokio::time::timeout(LOAD, async {
                 while page.loads.get() == before {
@@ -351,7 +349,7 @@ async fn execute(
             let at = page.view.url().unwrap_or_default();
             done(json!({
                 "url": shown_address(&at, |local| app.work_port(environment, local)),
-                "title": title_of(&page.view).await,
+                "title": title_of(&*page.view).await,
                 "loaded": waited.is_ok(),
             }))
         }
@@ -359,16 +357,16 @@ async fn execute(
             let id = now.ok_or("This worktree has no browser page open; use goto first")?;
             let page = page_of(app, browsers, environment, id)?;
             let url = page_address(&page)?;
-            let (_, png) = capture::page(&page.view, &url).await?;
+            let (_, png) = capture::page(&*page.view, &url).await?;
             Ok(picture(png, ImageFormat::Png))
         }
         BrowserCommand::FullScreenshot { format } => {
             let id = now.ok_or("This worktree has no browser page open; use goto first")?;
             let page = page_of(app, browsers, environment, id)?;
             let url = page_address(&page)?;
-            let size = document_size(&evaluate(&page.view, "window.tsumugiAgent?.size()").await?)?;
+            let size = document_size(&evaluate(&*page.view, "window.tsumugiAgent?.size()").await?)?;
             let format = format.unwrap_or(ImageFormat::Png);
-            let image = capture::whole(&page.view, &url, size).await?;
+            let image = capture::whole(&*page.view, &url, size).await?;
             Ok(picture(capture::encode_as(&image, format)?, format))
         }
         BrowserCommand::Pdf => {
@@ -378,7 +376,7 @@ async fn execute(
             use base64::Engine;
             Ok(BrowserResult::Pdf {
                 data: base64::engine::general_purpose::STANDARD
-                    .encode(capture::pdf(&page.view).await?),
+                    .encode(capture::pdf(&*page.view).await?),
             })
         }
         BrowserCommand::SetDevice { name } => {
@@ -423,7 +421,7 @@ async fn execute(
                     if !conditions.asks_page() {
                         return Ok(true);
                     }
-                    match evaluate(&page.view, &script).await {
+                    match evaluate(&*page.view, &script).await {
                         Ok(said) => Ok(wait::held(&said)),
                         Err(failure) if not_ready(&failure) => Ok(false),
                         Err(failure) => Err(failure),
@@ -438,7 +436,7 @@ async fn execute(
             let id = now.ok_or("This worktree has no browser page open; use goto first")?;
             let page = page_of(app, browsers, environment, id)?;
             let script = script(&command)?.expect("a command that reads or acts on the page");
-            done(evaluate(&page.view, &script).await?)
+            done(evaluate(&*page.view, &script).await?)
         }
     }
 }
