@@ -20,6 +20,7 @@ internal fun needsUser(session: SessionEntry): Boolean = when (session.prompt) {
 internal class SessionTree(sessions: List<SessionEntry>) {
     private val all = sessions
     private val byId = sessions.associateBy { it.session }
+    private val byOpener by lazy { all.groupBy { opener(it)?.session } }
 
     /** The listed session that opened [session], unless that would make it its own opener. */
     fun opener(session: SessionEntry): SessionEntry? {
@@ -49,13 +50,13 @@ internal class SessionTree(sessions: List<SessionEntry>) {
 
     /** The sessions [session] opened, in the order of the list. */
     fun workers(session: SessionEntry): List<SessionEntry> =
-        all.filter { it.session != session.session && opener(it)?.session == session.session }
+        byOpener[session.session].orEmpty().filter { it.session != session.session }
 
     /** The workers the row of [session] folds: those that wait on the user have rows of their own. */
     fun folded(session: SessionEntry): List<SessionEntry> = workers(session).filterNot(::needsUser)
 
     /** The sessions that opened none, and so are the rows of the list. */
-    fun roots(): List<SessionEntry> = all.filter { opener(it) == null }
+    fun roots(): List<SessionEntry> = byOpener[null].orEmpty()
 }
 
 /**
