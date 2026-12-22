@@ -43,7 +43,9 @@ cannot act as another.
   is not defined or starts another agent is refused, and a
   refused start leaves no record and runs nothing. Where you set a most for
   running sessions, a start waits for room and is then refused
-  ([limits](resource-limits.md#sessions)).
+  ([limits](resource-limits.md#sessions)). A new session on an account with
+  little usage left may be held: the caller is told so in place of the new
+  session, and hears once it started ([usage left](resource-limits.md#usage-left)).
   A new worktree is a Git worktree, made where the tree makes its own
   ([worktrees](tree.md#making-and-deleting-worktrees)), in a directory and on a
   branch no other has; it starts from the given revision, or from

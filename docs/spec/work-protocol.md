@@ -835,3 +835,33 @@ before 70, and an overview that names neither is the whole change.
 - the change of each range is its own, and a scope of one is refused as moved for the other
 - a worktree with no base has one change whichever range is asked for, and the count stays that of the whole change
 - the phone sends no range to a host that did not advertise version 70
+
+## Held starts
+
+Work protocol 75 tells a client of the starts the
+[usage guard](resource-limits.md#usage-left) holds. 73 and 74 are held for
+other changes. The tree's work carries `held_starts`, and the `held_starts`
+change replaces the list; a host sends neither to a peer that negotiated an
+older version. Each says what waits, the profile it waits on, the limit and
+how much of it is left, when it resets, whether it is `paused` until then, the
+issue or the session it belongs to, and a `question` of the same shape as a
+session's.
+
+A client answers with `AnswerQuestions`, naming the held start's `id` in place
+of a session and the question's `wait`. An answer to a question that has been
+answered, withdrawn or replaced is refused.
+
+The session-state stream of version 75 lists each start that asks beside the
+sessions, as one waiting for input with its question, so a client that only
+follows states tells of it as of any other. One that is paused is not listed.
+
+Android's machine settings carry `usage_guard`, and their patch the fields of
+it that changed. A host before it sends none, and the phone then offers no
+such settings.
+
+### Tests
+
+- `a_held_start_crosses_the_wire_and_work_written_before_it_reads_with_none`
+- `a_held_start_is_told_only_to_clients_that_can_read_it`
+- `an_answer_to_a_held_start_is_taken_once_and_an_old_wait_is_refused`
+- `the_usage_guard_crosses_the_wire_and_a_snapshot_without_it_reads_with_none`
