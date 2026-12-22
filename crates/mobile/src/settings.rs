@@ -7,13 +7,14 @@ use tsumugi_model::config::{
     PromptDelivery, SessionOptions, format_rules, parse_rules,
 };
 use tsumugi_model::profile::ProfileId;
-use tsumugi_model::usage::ShownLimits;
+use tsumugi_model::usage::{GuardAction, ShownLimits};
 use tsumugi_protocol::{
     MobileAgentOptions, MobileAgentProfile, MobileAgentProfilePatch, MobileDiscretionPatch,
     MobileDiscretionSettings, MobileGeneralPatch, MobileGeneralSettings, MobileLeaderPatch,
     MobileLeaderSettings, MobileMachineSettings, MobileModelTarget, MobileProfileModels,
     MobileProgramsPatch, MobileProgramsSettings, MobileSettingsPatch, MobileSettingsSnapshot,
-    MobileSuggestionsPatch, MobileSuggestionsSettings,
+    MobileSuggestionsPatch, MobileSuggestionsSettings, MobileUsageGuardPatch,
+    MobileUsageGuardSettings,
 };
 
 use crate::bots::{EditorChoice, EditorProfile};
@@ -38,6 +39,59 @@ pub struct MachineSettings {
     pub leader: MachineLeader,
     pub general: MachineGeneral,
     pub programs: MachinePrograms,
+    /// None from a work host that has no usage guard.
+    pub usage_guard: Option<MachineUsageGuard>,
+}
+
+/// What becomes of a start whose account has too little usage left.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum MachineGuardAction {
+    Ask,
+    Fallback,
+    Pause,
+}
+
+impl From<GuardAction> for MachineGuardAction {
+    fn from(action: GuardAction) -> Self {
+        match action {
+            GuardAction::Ask => Self::Ask,
+            GuardAction::Fallback => Self::Fallback,
+            GuardAction::Pause => Self::Pause,
+        }
+    }
+}
+
+impl From<MachineGuardAction> for GuardAction {
+    fn from(action: MachineGuardAction) -> Self {
+        match action {
+            MachineGuardAction::Ask => Self::Ask,
+            MachineGuardAction::Fallback => Self::Fallback,
+            MachineGuardAction::Pause => Self::Pause,
+        }
+    }
+}
+
+/// The guard that holds starts while their account has little usage left. A
+/// percentage of 0 leaves that limit out.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct MachineUsageGuard {
+    pub enabled: bool,
+    pub session_min_left_pct: u8,
+    pub week_min_left_pct: u8,
+    pub action: MachineGuardAction,
+    pub fallback_profile: Option<String>,
+}
+
+impl From<MobileUsageGuardSettings> for MachineUsageGuard {
+    fn from(guard: MobileUsageGuardSettings) -> Self {
+        Self {
+            enabled: guard.enabled,
+            session_min_left_pct: guard.session_min_left_pct,
+            week_min_left_pct: guard.week_min_left_pct,
+            action: guard.action.into(),
+            fallback_profile: guard.fallback_profile.map(|id| id.to_string()),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -230,6 +284,7 @@ impl From<MobileMachineSettings> for MachineSettings {
             leader: settings.leader.into(),
             general: settings.general.into(),
             programs: settings.programs.into(),
+            usage_guard: settings.usage_guard.map(Into::into),
         }
     }
 }
@@ -694,6 +749,23 @@ pub(crate) fn diff_machine_settings(
         });
     }
 
+    if let (Some(was), Some(next)) = (&was.usage_guard, &next.usage_guard)
+        && was != next
+    {
+        let changed = |was: u8, next: u8| (was != next).then_some(next);
+        patch.usage_guard = Some(MobileUsageGuardPatch {
+            enabled: (was.enabled != next.enabled).then_some(next.enabled),
+            session_min_left_pct: changed(was.session_min_left_pct, next.session_min_left_pct),
+            week_min_left_pct: changed(was.week_min_left_pct, next.week_min_left_pct),
+            action: (was.action != next.action).then(|| next.action.into()),
+            fallback_profile: match &next.fallback_profile {
+                same if *same == was.fallback_profile => Set::Keep,
+                None => Set::Clear,
+                Some(id) => Set::To(parse_profile_id(id)?),
+            },
+        });
+    }
+
     Ok(patch)
 }
 
@@ -770,7 +842,41 @@ mod tests {
                 neovim_via_shell: false,
                 neovim_env_count: 0,
             },
+            usage_guard: Some(MachineUsageGuard {
+                enabled: true,
+                session_min_left_pct: 20,
+                week_min_left_pct: 10,
+                action: MachineGuardAction::Ask,
+                fallback_profile: Some("codex".into()),
+            }),
         }
+    }
+
+    #[test]
+    fn the_usage_guard_is_patched_by_what_changed() {
+        let was = sample();
+        let mut next = was.clone();
+        let guard = next.usage_guard.as_mut().unwrap();
+        guard.week_min_left_pct = 0;
+        guard.action = MachineGuardAction::Pause;
+        guard.fallback_profile = None;
+        let patch = diff_machine_settings(&was, &next, true).unwrap();
+        assert_eq!(
+            patch,
+            MobileSettingsPatch {
+                usage_guard: Some(MobileUsageGuardPatch {
+                    week_min_left_pct: Some(0),
+                    action: Some(GuardAction::Pause),
+                    fallback_profile: Set::Clear,
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }
+        );
+        // A host without the guard is sent nothing of it.
+        next.usage_guard = None;
+        let patch = diff_machine_settings(&was, &next, true).unwrap();
+        assert_eq!(patch, MobileSettingsPatch::default());
     }
 
     #[test]

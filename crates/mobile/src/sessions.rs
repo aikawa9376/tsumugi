@@ -641,7 +641,7 @@ fn prompt(
     }
 }
 
-fn from_host_question(question: &ChoiceQuestion) -> PendingQuestion {
+pub(crate) fn from_host_question(question: &ChoiceQuestion) -> PendingQuestion {
     PendingQuestion {
         header: question.header.clone(),
         text: question.text.clone(),

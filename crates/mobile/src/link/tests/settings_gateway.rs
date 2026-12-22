@@ -70,6 +70,7 @@ fn sample_snapshot(rev: &str) -> MobileSettingsSnapshot {
                 neovim_via_shell: false,
                 neovim_env_count: 0,
             },
+            usage_guard: None,
         },
         profile_models: Vec::new(),
     }
