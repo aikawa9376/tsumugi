@@ -18,7 +18,7 @@ use crate::components::{EmptyState, Hint, KeyHint, Spacer};
 use crate::content::Tab;
 use crate::icons::{Icon, IconView};
 use crate::style::use_cell_height;
-use crate::view::ScreenView;
+use crate::view::{ScreenCaret, ScreenView};
 
 mod prompt;
 mod reader;
@@ -270,6 +270,8 @@ pub fn ConsoleScreen(
             // drawing it at each key keeps the page from the keys.
             if native.is_none() {
                 ScreenView { screen, cell_width, show_cursor: focused, pictures }
+            } else if let Some(at) = screen.caret.filter(|_| focused) {
+                ScreenCaret { at, cell_width: hit_width, cell_height: hit_height }
             }
             Clicks { cell_width: hit_width, cell_height: Some(hit_height), onclick }
         }

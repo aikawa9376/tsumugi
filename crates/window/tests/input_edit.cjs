@@ -50,6 +50,7 @@ const document = Object.assign(new Target(), {
   getElementById: (id) => id === 'tsumugi-keys' ? hidden : null,
   createElement: () => new Element(),
   querySelector: () => null,
+  querySelectorAll: () => [],
   hasFocus: () => true,
   execCommand(...args) { commands.push(args); return true; },
 });

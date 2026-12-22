@@ -372,6 +372,7 @@ mod tests {
                 shape: CursorShape::Beam,
                 blink: false,
             }),
+            caret: Some((1, 2)),
             background: palette.background,
         }
     }

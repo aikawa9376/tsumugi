@@ -13,6 +13,10 @@ pub struct Screen {
     pub rows: usize,
     pub lines: Vec<Line>,
     pub cursor: Option<Cursor>,
+    /// The row and column the program left its cursor at, whether it shows it
+    /// or not: an agent that draws a cursor of its own hides the terminal's
+    /// and leaves it where typed text goes, for the input method.
+    pub caret: Option<(usize, usize)>,
     pub background: Rgb,
 }
 
@@ -307,6 +311,7 @@ pub(crate) fn screen_of(
             },
             blink: buffer.cursor_blink(),
         }),
+        caret: cursor.then(|| (usize::from(c.row), usize::from(c.col))),
         background: colours.background,
     }
 }
@@ -632,6 +637,12 @@ pub(crate) mod tests {
     fn a_hidden_cursor_is_not_reported() {
         let s = screen(10, 1, b"\x1b[?25l");
         assert_eq!(s.cursor, None);
+    }
+
+    #[test]
+    fn the_caret_is_where_the_program_left_a_cursor_it_hides() {
+        let s = screen(10, 3, b"\x1b[?25lab\r\ncd");
+        assert_eq!((s.cursor, s.caret), (None, Some((1, 2))));
     }
 
     #[test]

@@ -276,6 +276,14 @@ async fn listen(
             keys::Message::Focused { on } => page_focused.set(on),
             keys::Message::Routing { on } => input_focused.set(on),
             keys::Message::Composing { on } => composing.set(on),
+            keys::Message::Caret { x, y, height } => {
+                keys::trace(|| format!("caret at {x},{y}, {height} tall"));
+                #[cfg(target_os = "linux")]
+                tell_caret(
+                    &desktop,
+                    [x, y, height].map(|v| v * crate::scaling::current()),
+                );
+            }
             keys::Message::Dropped { answered } => match unanswered.dropped(answered) {
                 keys::Lost::Nothing => {
                     keys::trace(|| format!("left to the input method, answered={answered}"))
@@ -427,6 +435,43 @@ enum Clip {
 #[cfg(not(target_os = "linux"))]
 async fn read_clipboard() -> std::io::Result<Option<Clip>> {
     Ok(None)
+}
+
+/// Tell the input method where its composition and candidates belong, in the
+/// window's pixels. WebKitGTK tells it of a caret only as a selection or focus
+/// changes, so a text area moved under its caret leaves it where it was.
+#[cfg(target_os = "linux")]
+fn tell_caret(desktop: &dioxus::desktop::DesktopContext, [x, y, height]: [f64; 3]) {
+    use dioxus::desktop::wry::WebViewExtUnix;
+    use gtk::glib::{gobject_ffi::GObject, object::ObjectType};
+    use gtk::prelude::WidgetExt;
+    // WebKit's binding is Wry's own, as where media is turned off.
+    unsafe extern "C" {
+        fn webkit_web_view_get_input_method_context(view: *mut GObject) -> *mut GObject;
+        fn webkit_input_method_context_notify_cursor_area(
+            context: *mut GObject,
+            x: std::ffi::c_int,
+            y: std::ffi::c_int,
+            width: std::ffi::c_int,
+            height: std::ffi::c_int,
+        );
+    }
+    let webview = desktop.webview.webview();
+    let place = webview.allocation();
+    // SAFETY: the view is alive on this, its own thread, and the context it
+    // returns is borrowed from it only for these calls.
+    unsafe {
+        let context = webkit_web_view_get_input_method_context(webview.as_ptr().cast());
+        if !context.is_null() {
+            webkit_input_method_context_notify_cursor_area(
+                context,
+                place.x() + x.round() as i32,
+                place.y() + y.round() as i32,
+                1,
+                (height.round() as i32).max(1),
+            );
+        }
+    }
 }
 
 /// Tell of keys the input method lost, on the standard error and in the

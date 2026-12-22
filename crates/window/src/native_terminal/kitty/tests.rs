@@ -418,6 +418,7 @@ fn screen_on(background: Rgb) -> tsumugi_term::Screen {
         rows: 1,
         lines: vec![],
         cursor: None,
+        caret: None,
         background,
     }
 }

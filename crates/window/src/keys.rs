@@ -63,6 +63,12 @@ pub enum Message {
     Composing {
         on: bool,
     },
+    /// Where the text area that has the keys now sits, in the page's pixels.
+    Caret {
+        x: f64,
+        y: f64,
+        height: f64,
+    },
     /// A key reached the page, wherever in it the keys were and whatever
     /// became of it.
     Seen,
@@ -664,6 +670,14 @@ mod tests {
     #[test]
     fn the_page_telling_of_a_key_it_saw_is_read() {
         assert_eq!(read(r#"{"kind":"seen"}"#), Message::Seen);
+        assert_eq!(
+            read(r#"{"kind":"caret","x":12.5,"y":640,"height":17}"#),
+            Message::Caret {
+                x: 12.5,
+                y: 640.0,
+                height: 17.0
+            }
+        );
     }
 
     #[test]
