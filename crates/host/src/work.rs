@@ -210,6 +210,7 @@ struct Shown {
     reads_question: bool,
     reads_linked_pulls: bool,
     reads_pull_request_comments: bool,
+    reads_held_starts: bool,
 }
 
 impl Shown {
@@ -222,6 +223,10 @@ impl Shown {
         let reads_linked_pulls = version >= tsumugi_protocol::PULL_REQUEST_HANDOFF;
         if !reads_linked_pulls {
             work.0.tree.linked_pulls.clear();
+        }
+        let reads_held_starts = version >= tsumugi_protocol::HELD_STARTS;
+        if !reads_held_starts {
+            work.0.tree.held_starts.clear();
         }
         let reads_tidy = version >= TIDY_SCHEDULE;
         let reads_bot_schedules = version >= tsumugi_protocol::BOT_SCHEDULE;
@@ -262,6 +267,7 @@ impl Shown {
             reads_question,
             reads_linked_pulls,
             reads_pull_request_comments,
+            reads_held_starts,
             ..Self::default()
         }
     }
@@ -329,6 +335,7 @@ pub struct Host {
     /// The commands agents gave the browser, which windows have not answered.
     browser: std::sync::Arc<crate::browser::Relay>,
     pub(crate) pull_request_comments: std::sync::Arc<crate::pull_request_comments::Watch>,
+    pub(crate) usage_readings: std::sync::Arc<crate::usage_guard::Readings>,
     pub(crate) task_overlaps: BTreeMap<PathBuf, Vec<tsumugi_protocol::TaskOverlap>>,
 }
 
@@ -366,6 +373,7 @@ impl Host {
             quits: Some(quits),
             browser: Default::default(),
             pull_request_comments: Default::default(),
+            usage_readings: Default::default(),
             task_overlaps: BTreeMap::new(),
         }
     }
@@ -797,13 +805,16 @@ impl Host {
         let waits_changed = shared
             .iter()
             .any(|c| matches!(c, Change::Tree(TreeChange::Waits { .. })));
+        let held_changed = shared
+            .iter()
+            .any(|c| matches!(c, Change::Tree(TreeChange::HeldStarts { .. })));
         let questions_changed = self.reads_session_questions()
             && changes
                 .iter()
                 .any(|change| matches!(change, Change::Details(DetailsChange::Question { .. })));
         let previous_states = (!self.session_watchers.is_empty()
-            && (relisted || waits_changed || questions_changed))
-            .then(|| self.session_states(QUESTION_STATES));
+            && (relisted || waits_changed || questions_changed || held_changed))
+            .then(|| self.session_states(tsumugi_protocol::HELD_STARTS));
         let before_comments = (self
             .session_watchers
             .values()
@@ -917,11 +928,15 @@ impl Host {
         let reads_question = shown.reads_question;
         let reads_linked_pulls = shown.reads_linked_pulls;
         let reads_pull_request_comments = shown.reads_pull_request_comments;
+        let reads_held_starts = shown.reads_held_starts;
         let work = &mut shown.work;
         let changes: Vec<Change> = changes
             .into_iter()
             .filter(|change| {
                 reads_pull_request_comments || !matches!(change, Change::PullRequestInbox(_))
+            })
+            .filter(|change| {
+                reads_held_starts || !matches!(change, Change::Tree(TreeChange::HeldStarts { .. }))
             })
             .filter(|change| {
                 reads_linked_pulls
@@ -1124,6 +1139,7 @@ fn common(change: &Change) -> bool {
                 | TreeChange::Schedules { .. }
                 | TreeChange::Notices { .. }
                 | TreeChange::Waits { .. }
+                | TreeChange::HeldStarts { .. }
                 | TreeChange::Standings { .. }
         ) | Change::Details(
             DetailsChange::Usage { .. }
@@ -1154,6 +1170,7 @@ fn in_sight(change: &Change, sight: &Sight) -> bool {
             | TreeChange::Schedules { .. }
             | TreeChange::Notices { .. }
             | TreeChange::Waits { .. }
+            | TreeChange::HeldStarts { .. }
             | TreeChange::Standings { .. },
         ) => true,
         Change::Tree(TreeChange::Marks { worktree, .. } | TreeChange::MarksLeft { worktree }) => {

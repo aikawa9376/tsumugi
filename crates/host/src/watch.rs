@@ -49,6 +49,7 @@ mod usage;
 
 pub(crate) use past::preview as past_preview;
 pub use sessions::read_sessions;
+pub(crate) use usage::polled;
 
 /// What tells a window an event; it never waits.
 pub type Outbox = Arc<dyn Fn(WindowId, Event) + Send + Sync>;
@@ -67,11 +68,12 @@ pub struct Watched {
     linked_pulls: Arc<Mutex<github::LinkedReads>>,
     github_changed: Arc<tokio::sync::Notify>,
     pull_request_comments: Arc<crate::pull_request_comments::Watch>,
+    usage_readings: Arc<crate::usage_guard::Readings>,
 }
 
 impl Watched {
     pub fn new(host: Arc<Mutex<Host>>, events: Outbox) -> Self {
-        let (seen, again, relist, commands, inputs, pull_request_comments) = {
+        let (seen, again, relist, commands, inputs, pull_request_comments, usage_readings) = {
             let host = lock(&host);
             (
                 host.seen(),
@@ -80,6 +82,7 @@ impl Watched {
                 host.commands_wanted(),
                 host.inputs(),
                 host.pull_request_comments.clone(),
+                host.usage_readings.clone(),
             )
         };
         Self {
@@ -94,7 +97,13 @@ impl Watched {
             linked_pulls: Arc::default(),
             github_changed: Arc::default(),
             pull_request_comments,
+            usage_readings,
         }
+    }
+
+    /// What is known of the accounts' usage, for the starts judged by it.
+    pub(crate) fn usage_readings(&self) -> Arc<crate::usage_guard::Readings> {
+        self.usage_readings.clone()
     }
 
     pub(crate) fn pull_request_comments(&self) -> &crate::pull_request_comments::Watch {

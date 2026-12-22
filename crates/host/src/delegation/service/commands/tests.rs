@@ -3461,3 +3461,102 @@ async fn issue_start_303_three_background_worktrees_start_during_reconciliation(
     })
     .await;
 }
+
+/// Settings whose one Claude account keeps 20% of its Session limit.
+fn guarded() -> Settings {
+    let mut settings = Settings::parse("[governor]\nwait_seconds = 0\n").unwrap();
+    let launch = &mut settings.profile_of_mut(Agent::Claude).launch;
+    launch.command = vec!["/bin/sh".into(), "-c".into(), "read answer".into()];
+    launch.via_shell = false;
+    settings
+}
+
+/// Have Claude's account read as `percent` used.
+fn read_usage(context: &super::Context, percent: f64) {
+    context.watched.usage_readings().settle(
+        &tsumugi_protocol::Account {
+            agent: Agent::Claude,
+            home: None,
+        },
+        std::time::Instant::now(),
+        Some(vec![tsumugi_model::usage::Limit {
+            window: tsumugi_model::usage::Window::Session,
+            percent,
+            resets_ms: Some(crate::delegation::now_ms() + 60_000),
+            severity: tsumugi_model::usage::Severity::Normal,
+        }]),
+    );
+}
+
+#[tokio::test]
+#[cfg_attr(windows, ignore = "runs its terminal's program with /bin/sh")]
+async fn a_worker_is_held_and_its_opener_told_once_it_started() {
+    let (dir, mut context, caller, _) = conversation_watch("review");
+    let environment = crate::environment::Environment::at("test", dir.path()).unwrap();
+    let (daemon, _sockets) =
+        crate::environment::run(Some(environment.clone()), serving_an_agent(dir.path())).await;
+    context.daemon = daemon;
+    context.settings = Arc::new(|| Ok(guarded()));
+    let work = dir.path().join("repo");
+    std::fs::create_dir(&work).unwrap();
+    read_usage(&context, 86.0);
+
+    crate::environment::run(Some(environment), async {
+        let answered = start(&context, &caller, plain_start(&work)).await.unwrap();
+        let held: protocol::StartHeld = serde_json::from_value(answered).unwrap();
+        assert!(held.held);
+        assert!(held.note.contains("14%"), "{}", held.note);
+        let sessions = context.call(|store| store.sessions()).await.unwrap();
+        assert_eq!(sessions.len(), 1);
+
+        // Still short, it stays held.
+        release_held(&context).await.unwrap();
+        assert_eq!(context.watched.host().work().tree().held_starts.len(), 1);
+
+        read_usage(&context, 10.0);
+        release_held(&context).await.unwrap();
+        assert!(context.watched.host().work().tree().held_starts.is_empty());
+        let opener = caller.id;
+        let told = tokio::time::timeout(Duration::from_secs(20), async {
+            loop {
+                let messages = context
+                    .call(move |store| store.messages_of(opener))
+                    .await
+                    .unwrap();
+                if let Some(message) = messages.into_iter().next() {
+                    return message.body;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert!(told.starts_with("held_start_started"), "{told}");
+        let sessions = context.call(|store| store.sessions()).await.unwrap();
+        assert_eq!(sessions.len(), 2);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_worker_of_an_opener_that_ended_is_dropped() {
+    let (dir, mut context, caller, _) = conversation_watch("review");
+    context.settings = Arc::new(|| Ok(guarded()));
+    read_usage(&context, 86.0);
+    let mut asked = plain_start(dir.path());
+    asked.agent = Some(Agent::Claude);
+    start(&context, &caller, asked).await.unwrap();
+    let opener = caller.id;
+    context.call(move |store| store.end(opener)).await.unwrap();
+
+    release_held(&context).await.unwrap();
+
+    assert!(
+        context
+            .call(|store| store.held_starts())
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(context.watched.host().work().tree().held_starts.is_empty());
+}

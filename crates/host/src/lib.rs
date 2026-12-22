@@ -104,6 +104,7 @@ mod testing;
 pub mod themes;
 pub mod transcript_pictures;
 mod turn_snapshots;
+mod usage_guard;
 pub mod viewed_files;
 mod waits;
 pub mod watch;

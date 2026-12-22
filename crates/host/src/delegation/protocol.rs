@@ -686,7 +686,7 @@ pub struct CloseSession {
 }
 
 /// Open a session beside you with a first prompt.
-#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Start {
     /// The complete first prompt: the line of work and all it needs to know of what you know. Optional with `resume`, where it is sent to the resumed session as a message; with `issue` it follows the issue's own text.
@@ -1130,6 +1130,18 @@ pub struct Started {
     pub dir: PathBuf,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage_note: Option<String>,
+}
+
+/// The other answer to [`Command::StartSession`]: the start is held until the
+/// user lets it go or its account's usage limit resets, and the caller hears
+/// what became of it by a message.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StartHeld {
+    /// Always true, which tells it from [`Started`].
+    pub held: bool,
+    pub name: String,
+    /// Why, and what the caller is to do.
+    pub note: String,
 }
 
 /// One session of the answer to [`Command::Sessions`].

@@ -17,6 +17,7 @@ pub(crate) fn tree_work(watched: &Watched) -> TreeWork {
         listed: tree.listed.clone(),
         replies: tree.replies.clone(),
         failing: tree.failing.clone(),
+        held_starts: tree.held_starts.clone(),
         ..TreeWork::default()
     }
 }

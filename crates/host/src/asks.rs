@@ -382,6 +382,18 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
         } => question::answer_question(&session, agent, wait, &answer).await,
         Ask::AnswerQuestions {
             session,
+            wait,
+            replies,
+            ..
+        } if tsumugi_protocol::HeldStart::is_id(&session) => {
+            let root = crate::delegation::app::root();
+            crate::usage_guard::answer(watched, &root, &session, wait, &replies)
+                .await
+                .map(|()| Answer::Done)
+                .map_err(|error| error.message)
+        }
+        Ask::AnswerQuestions {
+            session,
             agent,
             wait,
             replies,

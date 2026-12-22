@@ -14,6 +14,7 @@ use crate::delegation::store::{Asker, Store};
 use crate::delegation::{Code, Error, Result, Session, protocol};
 use crate::local_issues::{IssueQueue, TaskLaunch};
 use crate::starting::Stage;
+use crate::usage_guard::{Alternative, Held, Moved, Shortage, Standing, Verdict};
 
 pub(super) mod pull_request;
 pub(super) mod pull_request_comments;
@@ -1535,11 +1536,32 @@ fn issue_prompt(number: u64, issue: &tsumugi_model::LocalIssue, added: &str) -> 
     }
 }
 
+/// How a start a session asks for stands with the usage guard.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) enum Pass {
+    /// It is judged, and may be held.
+    Judge,
+    /// It was held and let go, from another profile when it was moved.
+    Go(Option<Moved>),
+}
+
 pub(super) async fn start(
     context: &Context,
     caller: &Session,
-    mut start: protocol::Start,
+    start: protocol::Start,
 ) -> Result<Value> {
+    start_passing(context, caller, start, Pass::Judge).await
+}
+
+/// [`start`], as `pass` says of the usage guard.
+pub(super) async fn start_passing(
+    context: &Context,
+    caller: &Session,
+    mut start: protocol::Start,
+    pass: Pass,
+) -> Result<Value> {
+    // Kept as it was asked for, to be made anew when it is held.
+    let asked = start.clone();
     if let Some(issue) = &start.issue {
         check_issue(context, caller, issue).await?;
     }
@@ -1583,7 +1605,7 @@ pub(super) async fn start(
         None => None,
     };
     if !start.attempts.is_empty() {
-        return start_attempts(context, caller, &settings, start).await;
+        return start_attempts(context, caller, &settings, start, asked, pass).await;
     }
     // A bot starts from its own launch, wherever the session works.
     if start.supervised && start.resume.is_none() && start.issue.is_none() && bot.is_none() {
@@ -1599,7 +1621,7 @@ pub(super) async fn start(
         }
     }
     let tier = start.tier;
-    let start = with_tier(&settings, start)?;
+    let mut start = with_tier(&settings, start)?;
     let resumed = match &start.resume {
         Some(wanted) => {
             if start.dir.is_some()
@@ -1669,7 +1691,7 @@ pub(super) async fn start(
         None => crate::programs::starting(&settings, start.agent, start.profile.as_ref()),
     }
     .map_err(|error| Error::new(Code::Invalid, tiered_error(tier, error)))?;
-    let (agent, profile) = (chosen.agent(), chosen.profile);
+    let (mut agent, mut profile) = (chosen.agent(), chosen.profile);
     if resumed.is_none() {
         let models = context.models.lock().expect("the models' lock");
         models
@@ -1700,6 +1722,38 @@ pub(super) async fn start(
     context
         .call(move |store| store.check_start_dir(&source, named.as_deref()))
         .await?;
+    // A conversation brought back belongs to the login it ran in, so it is
+    // neither held nor moved.
+    let moved = match pass {
+        _ if resumed.is_some() => None,
+        Pass::Go(moved) => moved,
+        Pass::Judge => {
+            match crate::usage_guard::settled(&context.watched, &settings, &profile, |_| true).await
+            {
+                Verdict::Go | Verdict::Unread => None,
+                Verdict::Move(moved) => Some(moved),
+                Verdict::Hold {
+                    short,
+                    alternative,
+                    standing,
+                } => {
+                    let name = match &worked {
+                        Some((number, issue)) => format!("#{number} {}", issue.title),
+                        None => held_name(&asked),
+                    };
+                    return hold(context, caller, name, asked, (short, alternative, standing))
+                        .await;
+                }
+            }
+        }
+    };
+    if let Some(moved) = &moved {
+        let context = crate::programs::starting(&settings, None, Some(&moved.to.profile))
+            .map_err(|error| Error::new(Code::Invalid, error))?;
+        (agent, profile) = (context.agent(), context.profile);
+        // They belong to the profile they were chosen for.
+        (start.model, start.effort) = (None, None);
+    }
     // A session opened by a session waits for room, so the machine is not
     // loaded past what the user allows; the user's own starts are never held.
     let daemon = context.daemon.clone();
@@ -1755,6 +1809,16 @@ pub(super) async fn start(
         }
     }
     let started = launched?;
+    if let Some(moved) = &moved {
+        crate::usage_guard::record_move(
+            &context.watched,
+            &context.root,
+            &started.name,
+            started.recorded.code.clone(),
+            moved,
+        )
+        .await;
+    }
     if start.supervised {
         // Recorded as soon as it has started: its agent needs longer than
         // that to make a first report.
@@ -1772,8 +1836,159 @@ pub(super) async fn start(
         code: started.recorded.code,
         name: started.name,
         dir: started.dir,
-        usage_note: usage_limits(&start, &settings).launch_note(),
+        usage_note: joined_notes([
+            moved.as_ref().map(Moved::says),
+            usage_limits(&start, &settings).launch_note(),
+        ]),
     })
+}
+
+fn joined_notes(notes: impl IntoIterator<Item = Option<String>>) -> Option<String> {
+    let notes: Vec<String> = notes.into_iter().flatten().collect();
+    (!notes.is_empty()).then(|| notes.join("\n"))
+}
+
+/// What a start held before it was named is called.
+fn held_name(start: &protocol::Start) -> String {
+    crate::starting::name_for(start.name.as_deref(), &start.prompt, &[])
+}
+
+/// Hold the start `asked` that `caller` made, telling it so in place of the
+/// session it asked for.
+async fn hold(
+    context: &Context,
+    caller: &Session,
+    name: String,
+    asked: protocol::Start,
+    (short, alternative, standing): (Shortage, Option<Alternative>, Standing),
+) -> Result<Value> {
+    let why = short.says();
+    let until = match standing {
+        Standing::Paused => "until that limit resets",
+        _ => "until the user chooses how it goes on, or that limit resets",
+    };
+    let held = Held {
+        name: name.clone(),
+        short,
+        alternative,
+        standing,
+        start: Some(Box::new(asked)),
+    };
+    let opener = caller.id;
+    context
+        .call(move |store| store.hold_session(opener, &held))
+        .await?;
+    crate::usage_guard::publish(&context.watched, &context.root).await?;
+    answer(protocol::StartHeld {
+        held: true,
+        note: format!(
+            "“{name}” has not started: {why}. Tsumugi holds it {until}, then starts it by \
+             itself and sends you a message with its code, or why it could not start. The user \
+             has been told. Do not start it again or do its work yourself; go on with what does \
+             not depend on it, or end your turn."
+        ),
+        name,
+    })
+}
+
+/// Make the held starts of sessions that may go on now, each on its own, as
+/// one may wait for room.
+pub(super) async fn release_held(context: &Context) -> Result<()> {
+    let rows = context
+        .call(|store| {
+            let mut rows = store.held_starts()?;
+            rows.retain(|row| row.opener.is_some());
+            Ok(rows)
+        })
+        .await?;
+    if rows.is_empty() {
+        return Ok(());
+    }
+    let settings = context.settings()?;
+    let mut changed = false;
+    for row in rows {
+        let (Some(opener), Some(start)) = (row.opener, row.held.start.clone()) else {
+            continue;
+        };
+        let key = row.key;
+        let Some(caller) = context
+            .call(move |store| store.standing_opener(opener))
+            .await?
+        else {
+            context
+                .call(move |store| store.take_held_start(key))
+                .await?;
+            changed = true;
+            continue;
+        };
+        let moved = match row.held.cleared() {
+            Some(moved) => moved,
+            None => {
+                let verdict = crate::usage_guard::verdict(
+                    &context.watched,
+                    &settings,
+                    &row.held.short.profile,
+                    |_| true,
+                );
+                let now = crate::delegation::now_ms();
+                match crate::usage_guard::again(&row.held, &verdict, now) {
+                    None | Some(Verdict::Unread) => continue,
+                    Some(Verdict::Go) => None,
+                    Some(Verdict::Move(moved)) => Some(moved),
+                    Some(Verdict::Hold {
+                        short,
+                        alternative,
+                        standing,
+                    }) => {
+                        let held = Held {
+                            short,
+                            alternative,
+                            standing,
+                            ..row.held
+                        };
+                        context
+                            .call(move |store| store.replace_held_start(key, &held))
+                            .await?;
+                        changed = true;
+                        continue;
+                    }
+                }
+            }
+        };
+        // Taken out before it is made: a host that goes down meanwhile does
+        // not make it twice.
+        if !context
+            .call(move |store| store.take_held_start(key))
+            .await?
+        {
+            continue;
+        }
+        changed = true;
+        let (context, name) = (context.clone(), row.held.name);
+        crate::environment::spawn(async move {
+            let made = start_passing(&context, &caller, *start, Pass::Go(moved)).await;
+            let told = match made {
+                Ok(made) => {
+                    format!("held_start_started\n“{name}” was held and has started: {made}")
+                }
+                Err(error) => format!(
+                    "held_start_failed\n“{name}” was held and could not start: {}",
+                    error.message
+                ),
+            };
+            let caller = caller.id;
+            if let Err(error) = context
+                .call(move |store| store.notice(caller, &told).map(|_| ()))
+                .await
+            {
+                tracing::warn!(%error, "cannot tell a session what became of its held start");
+            }
+        });
+    }
+    if changed {
+        crate::usage_guard::publish(&context.watched, &context.root).await?;
+    }
+    Ok(())
 }
 
 /// Start the issue `start` names as the attempts it lists, each opened by
@@ -1782,7 +1997,9 @@ async fn start_attempts(
     context: &Context,
     caller: &Session,
     settings: &crate::settings::Settings,
-    start: protocol::Start,
+    mut start: protocol::Start,
+    asked: protocol::Start,
+    pass: Pass,
 ) -> Result<Value> {
     let Some(issue) = start.issue.clone() else {
         return Err(Error::new(
@@ -1813,9 +2030,53 @@ async fn start_attempts(
             ),
         ));
     }
-    for tried in &start.attempts {
-        let chosen = crate::attempts::context_of(settings, tried)
+    let mut moves = Vec::new();
+    for tried in &mut start.attempts {
+        let mut chosen = crate::attempts::context_of(settings, tried)
             .map_err(|error| Error::new(Code::Invalid, error))?;
+        let moved = match &pass {
+            Pass::Go(moved) => moved
+                .clone()
+                .filter(|moved| moved.from.profile == chosen.profile),
+            Pass::Judge => {
+                match crate::usage_guard::settled(
+                    &context.watched,
+                    settings,
+                    &chosen.profile,
+                    |_| true,
+                )
+                .await
+                {
+                    Verdict::Go | Verdict::Unread => None,
+                    Verdict::Move(moved) => Some(moved),
+                    // One that is held holds them all, as they are compared.
+                    Verdict::Hold {
+                        short,
+                        alternative,
+                        standing,
+                    } => {
+                        let wanted = issue.clone();
+                        let (number, issue) = context
+                            .call(move |store| store.local_issue_named(&wanted))
+                            .await?;
+                        return hold(
+                            context,
+                            caller,
+                            format!("#{number} {}", issue.title),
+                            asked,
+                            (short, alternative, standing),
+                        )
+                        .await;
+                    }
+                }
+            }
+        };
+        if let Some(moved) = moved {
+            *tried = moved.launch();
+            chosen = crate::attempts::context_of(settings, tried)
+                .map_err(|error| Error::new(Code::Invalid, error))?;
+            moves.push(moved.says());
+        }
         let models = context.models.lock().expect("the models' lock");
         models
             .check(&chosen.profile, tried.model.as_deref())
@@ -1836,7 +2097,12 @@ async fn start_attempts(
         show: !start.background,
         limits: usage_limits(&start, settings),
     };
-    let usage_note = opener.limits.launch_note();
+    let usage_note = joined_notes(
+        moves
+            .into_iter()
+            .map(Some)
+            .chain([opener.limits.launch_note()]),
+    );
     let host = crate::starting::Host {
         daemon: &context.daemon,
         root: &context.root,
