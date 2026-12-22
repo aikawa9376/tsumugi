@@ -489,8 +489,9 @@ fn drawing_on_a_still_exports_the_still_with_the_marks() {
         );
         pump();
     }
+    // An eval's script is the body of an async function.
     let script = include_str!("../../assets/js/browser-markup.js");
-    let _ = view.evaluate_script(script);
+    let _ = view.evaluate_script(&format!("(async () => {{{script}\n}})()"));
     let _ = view.evaluate_script("window.__push({window:'7'})");
     for _ in 0..50 {
         pump();
