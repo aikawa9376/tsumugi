@@ -77,10 +77,11 @@ cargo xtask cef
 
 It is fetched into `~/.local/share/cef`, or the folder `CEF_PATH` names, and
 used from the next start. Run it again after updating Tsumugi, which also brings
-Chromium's security fixes; delete the folder to return to WebKitGTK. Chromium's
-sandbox needs unprivileged user namespaces. Where the distribution restricts
-them, as Ubuntu does, make the `chrome-sandbox` in that folder owned by root with
-mode 4755; without a sandbox Chromium does not start and WebKitGTK is used.
+Chromium's security fixes. To browse with WebKitGTK all the same, choose it as
+the browser engine in Settings › Window. Chromium's sandbox needs unprivileged
+user namespaces. Where the distribution restricts them, as Ubuntu does, make the
+`chrome-sandbox` in that folder owned by root with mode 4755; without a sandbox
+Chromium does not start and WebKitGTK is used.
 
 Configuration and state use the `tsumugi` directory beneath the corresponding
 XDG roots. Advanced controls use `TSUMUGI_*`. `--instance playground` separates

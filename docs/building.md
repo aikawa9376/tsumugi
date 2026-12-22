@@ -53,13 +53,18 @@ that `cef-dll-sys` names, builds the program in `target/cef` and puts it beside
 apart from the installed one, for the build and the window alike.
 
 After a change to it, run its checks with the feature, and the tests of the
-window against it on an X11 display with `xdotool` installed:
+window against it on an X11 display with `xdotool` installed. Each of those
+runs in a process of its own, since GTK stays on the thread it started on:
 
 ```sh
 export CEF_PATH=$PWD/target/cef-runtime
 cargo clippy -p tsumugi-cef --features runtime --all-targets --target-dir target/cef -- -D warnings
 cargo xtask cef
-cargo xtask test -p tsumugi-window --lib chromium -- --ignored
+cargo xtask test -p tsumugi-cef --features runtime --target-dir target/cef
+window="cargo xtask test -p tsumugi-window --lib"
+for test in $($window chromium_native -- --ignored --list | sed -n 's/: test$//p'); do
+  $window "$test" -- --ignored --exact
+done
 ```
 
 ## Packaging
