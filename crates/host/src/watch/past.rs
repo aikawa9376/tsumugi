@@ -94,6 +94,17 @@ mod tests {
         path
     }
 
+    /// `agent`'s own login, keeping its state in `home` whatever the
+    /// environment the tests run in says of it.
+    fn login(agent: Agent, home: &std::path::Path) -> AgentContext {
+        let mut login = AgentContext::builtin(agent);
+        for (name, folder) in [("CLAUDE_CONFIG_DIR", ".claude"), ("CODEX_HOME", ".codex")] {
+            let folder = home.join(folder).to_string_lossy().into_owned();
+            login.launch.env.insert(name.into(), folder);
+        }
+        login
+    }
+
     fn asked(id: &str, log: Option<std::path::PathBuf>) -> Past {
         Past {
             agent: Agent::Claude,
@@ -108,7 +119,7 @@ mod tests {
     fn a_conversation_is_previewed_from_the_file_its_login_keeps_it_in() {
         let home = tempfile::tempdir().unwrap();
         kept(home.path());
-        let logins = [AgentContext::builtin(Agent::Claude)];
+        let logins = [login(Agent::Claude, home.path())];
         let got = found(&logins, home.path(), &asked("c1", None)).unwrap();
         assert_eq!(got.first, "hello");
         assert_eq!(got.recent.last().map(|t| t.speaker), Some(Speaker::Agent));
@@ -124,13 +135,13 @@ mod tests {
         )
         .unwrap();
         kept(home.path());
-        let logins = [AgentContext::builtin(Agent::Claude)];
+        let logins = [login(Agent::Claude, home.path())];
         assert_eq!(
             found(&logins, home.path(), &asked("nope", Some(secret))),
             None
         );
         // Nor is one kept by another agent's login.
-        let codex = [AgentContext::builtin(Agent::Codex)];
+        let codex = [login(Agent::Codex, home.path())];
         assert_eq!(found(&codex, home.path(), &asked("c1", None)), None);
     }
 }
