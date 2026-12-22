@@ -15,8 +15,8 @@ use gtk::prelude::*;
 use tsumugi_cef::{Ask, PageId, Tell};
 
 use super::{
-    BrowserContext, DownloadStarted, Later, Load, PageEvents, PageStart, PageView, Profile, Region,
-    Stage, Termination,
+    BrowserContext, DownloadStarted, Later, Load, Log, PageEvents, PageStart, PageView, Profile,
+    Region, Stage, Termination,
 };
 use crate::native_layer::{Child, Layer};
 use host::Host;
@@ -223,6 +223,16 @@ impl Page {
             .map_err(|error| error.to_string())
     }
 
+    /// Ask something `done` hears the answer to; it is dropped when none comes.
+    fn call(&self, done: Answered, ask: impl FnOnce(PageId, u64) -> Ask) {
+        if self.at.borrow().is_none() {
+            return;
+        }
+        let call = self.new_call();
+        self.calls.borrow_mut().insert(call, done);
+        self.ask(|page| ask(page, call));
+    }
+
     fn new_call(&self) -> u64 {
         self.next_call.replace(self.next_call.get() + 1)
     }
@@ -388,17 +398,23 @@ impl PageView for View {
         script: &str,
         done: Box<dyn FnOnce(String) + Send>,
     ) -> Result<(), String> {
-        if self.page.at.borrow().is_none() {
-            return Ok(());
-        }
-        let call = self.page.new_call();
-        self.page.calls.borrow_mut().insert(call, done);
-        self.page.ask(|page| Ask::Evaluate {
+        self.page.call(done, |page, call| Ask::Evaluate {
             page,
             call,
             script: script.into(),
         });
         Ok(())
+    }
+
+    fn log(&self, log: Log, done: Box<dyn FnOnce(String) + Send>) -> bool {
+        let log = match log {
+            Log::Console(limit) => tsumugi_cef::Log::Console { limit },
+            Log::Network(limit) => tsumugi_cef::Log::Network { limit },
+            Log::Capture(on) => tsumugi_cef::Log::Capture { on },
+        };
+        self.page
+            .call(done, |page, call| Ask::Log { page, call, log });
+        true
     }
 
     fn capture_snapshot(&self, region: Region) -> Later<'_, image::DynamicImage> {

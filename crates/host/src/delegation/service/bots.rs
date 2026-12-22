@@ -457,6 +457,7 @@ mod tests {
             model: Some("gpt-5".into()),
             effort: Some("high".into()),
             connectors: Vec::new(),
+            cross_project_read: false,
             home: PathBuf::new(),
         };
         let start = |json: serde_json::Value| {
@@ -517,6 +518,7 @@ mod tests {
             model: None,
             effort: None,
             connectors: Vec::new(),
+            cross_project_read: false,
             home: "/data/projects/p1/bots/b1".into(),
         };
         let chat = crate::testing::record("Reviewer")

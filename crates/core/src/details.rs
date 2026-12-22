@@ -22,7 +22,7 @@ mod conflicts;
 mod environment;
 mod layout;
 mod overview;
-pub use overview::OverviewRow;
+pub use overview::{OverviewRow, belongs};
 pub(crate) mod panel;
 mod readiness;
 mod rows;

@@ -25,6 +25,7 @@ mod fixtures;
 mod mirroring;
 mod models;
 mod moves;
+mod projects;
 mod review;
 mod serve;
 mod settling;

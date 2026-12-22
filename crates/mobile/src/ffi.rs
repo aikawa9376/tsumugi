@@ -205,6 +205,7 @@ struct LiveWork {
     held_starts: Vec<HeldStartEntry>,
     bot_edit_supported: bool,
     connector_login_supported: bool,
+    cross_project_read_supported: bool,
     effort_supported: bool,
     console_supported: bool,
     config: tsumugi_protocol::ConfigWork,
@@ -1365,6 +1366,8 @@ impl Phone {
                                             bot_edit_supported: shown.bot_edit_supported,
                                             connector_login_supported: shown
                                                 .connector_login_supported,
+                                            cross_project_read_supported: shown
+                                                .cross_project_read_supported,
                                             effort_supported: shown.effort_supported,
                                             console_supported: shown.console_supported,
                                             config: shown.work().config.clone(),
@@ -2031,6 +2034,7 @@ impl Phone {
             live.bot_edit_supported,
             live.connector_login_supported,
             live.effort_supported,
+            live.cross_project_read_supported,
         ))
     }
 

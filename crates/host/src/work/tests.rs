@@ -2417,7 +2417,9 @@ fn pull_request_feedback_reaches_only_capable_work_and_notification_peers() {
 fn a_held_start_is_told_only_to_clients_that_can_read_it() {
     use tsumugi_model::Wait;
     use tsumugi_model::usage::Window;
-    use tsumugi_protocol::{CI_FAILURES, HELD_STARTS, HeldStart, QuestionRead};
+    use tsumugi_protocol::{
+        BOT_CROSS_PROJECT_READ, CI_FAILURES, HELD_STARTS, HeldStart, QuestionRead,
+    };
 
     let held = |paused| HeldStart {
         id: HeldStart::id_of("1"),
@@ -2450,6 +2452,7 @@ fn a_held_start_is_told_only_to_clients_that_can_read_it() {
     for (window, version, read) in [
         (WindowId(20), CI_FAILURES, 0),
         (WindowId(21), HELD_STARTS, 1),
+        (WindowId(22), BOT_CROSS_PROJECT_READ, 1),
     ] {
         let first = to(window, host.handle(window, hello(version)));
         let snapshot = first

@@ -11,7 +11,7 @@ use crate::delegation::Error;
 use crate::delegation::store::BotChange;
 use crate::watch::Watched;
 
-const USAGE: &str = "usage: tsumugi bot <list | roles | show <bot> | create --name <name> [--description <text>] [--role <role>] [--profile <profile>] [--model <model>] [--effort <effort>] | edit <bot> [--name <name>] [--description <text>] [--role <role> | --no-role] [--profile <profile> | --default-profile] [--model <model> | --default-model] [--effort <effort> | --default-effort] | delete <bot> | chat <bot> [--new] | tidy <bot> [--last | --on | --off | --new-chat | --keep-chat] | prompt <bot-id> [--slack-reply] | reply-draft <bot-id> --session <session-id> --reference <reference> [--slack-reply] | refresh-pull-request <bot-id> --url <pull-request-url> | connector …> --project <project> [--json] [--instance <name>]";
+const USAGE: &str = "usage: tsumugi bot <list | roles | show <bot> | create --name <name> [--description <text>] [--role <role>] [--profile <profile>] [--model <model>] [--effort <effort>] | edit <bot> [--name <name>] [--description <text>] [--role <role> | --no-role] [--profile <profile> | --default-profile] [--model <model> | --default-model] [--effort <effort> | --default-effort] [--cross-project-read | --no-cross-project-read] | delete <bot> | chat <bot> [--new] | tidy <bot> [--last | --on | --off | --new-chat | --keep-chat] | prompt <bot-id> [--slack-reply] | reply-draft <bot-id> --session <session-id> --reference <reference> [--slack-reply] | refresh-pull-request <bot-id> --url <pull-request-url> | connector …> --project <project> [--json] [--instance <name>]";
 
 #[derive(Debug, PartialEq, Eq)]
 struct Asked {
@@ -85,6 +85,7 @@ fn parse(args: &[String]) -> Option<Asked> {
     let mut role: Option<Option<String>> = None;
     let (mut profile, mut model): (Option<Option<String>>, Option<Option<String>>) = (None, None);
     let mut effort: Option<Option<String>> = None;
+    let mut cross_project_read = None;
     let mut words: Vec<String> = Vec::new();
     while let Some((word, after)) = rest.split_first() {
         rest = after;
@@ -113,6 +114,12 @@ fn parse(args: &[String]) -> Option<Asked> {
             ("edit", "--default-effort") if effort.is_none() => effort = Some(None),
             ("edit", "--default-profile") if profile.is_none() => profile = Some(None),
             ("edit", "--default-model") if model.is_none() => model = Some(None),
+            ("edit", "--cross-project-read") if cross_project_read.is_none() => {
+                cross_project_read = Some(true);
+            }
+            ("edit", "--no-cross-project-read") if cross_project_read.is_none() => {
+                cross_project_read = Some(false);
+            }
             ("chat", "--new") if !fresh => fresh = true,
             ("chat", "--force") if !force => force = true,
             ("tidy", "--last") if tidying.is_none() => tidying = Some(Tidying::Last),
@@ -146,7 +153,8 @@ fn parse(args: &[String]) -> Option<Asked> {
                 || role.is_some()
                 || profile.is_some()
                 || model.is_some()
-                || effort.is_some() =>
+                || effort.is_some()
+                || cross_project_read.is_some() =>
         {
             What::Edit(
                 bot.clone(),
@@ -157,6 +165,7 @@ fn parse(args: &[String]) -> Option<Asked> {
                     profile,
                     model,
                     effort,
+                    cross_project_read,
                 },
             )
         }
@@ -626,6 +635,9 @@ fn detail(bot: &Bot) -> String {
     if !bot.connectors.is_empty() {
         text.push_str(&format!("\nconnectors: {}", bot.connectors.join(", ")));
     }
+    if bot.cross_project_read {
+        text.push_str("\nreads all projects' progress");
+    }
     text
 }
 
@@ -679,6 +691,21 @@ mod tests {
                 }
             ))
         );
+        for (flag, on) in [
+            ("--cross-project-read", true),
+            ("--no-cross-project-read", false),
+        ] {
+            assert_eq!(
+                asked(&["edit", "rev", "--project", "ec", flag]),
+                Some(What::Edit(
+                    "rev".into(),
+                    BotChange {
+                        cross_project_read: Some(on),
+                        ..Default::default()
+                    }
+                ))
+            );
+        }
         assert_eq!(
             asked(&["delete", "rev", "--project", "ec"]),
             Some(What::Delete("rev".into()))
@@ -841,6 +868,7 @@ mod tests {
             description: String::new(),
             role: Some("reviewer".into()),
             connectors: Vec::new(),
+            cross_project_read: false,
             profile: None,
             model: None,
             effort: None,
@@ -870,6 +898,7 @@ mod tests {
             model: Some("opus".into()),
             effort: None,
             connectors: Vec::new(),
+            cross_project_read: false,
             home: "/data/projects/p1/bots/0123456789abcdef".into(),
         };
         assert_eq!(line(&bot), "01234567  Reviewer  [claude:opus]");
@@ -937,6 +966,7 @@ mod tests {
             effort: None,
             role: None,
             connectors: Vec::new(),
+            cross_project_read: false,
             home: "/h".into(),
         };
         let schedule = Schedule {
@@ -984,6 +1014,7 @@ mod tests {
             effort: None,
             role: None,
             connectors: Vec::new(),
+            cross_project_read: false,
             home: "/h".into(),
         };
         let last = crate::bots::tidy::Last {

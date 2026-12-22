@@ -199,6 +199,7 @@ async fn dispatch(context: &Context, request: Request) -> Result<Value> {
         }
         Command::AddResource(asked) => super::commands::add_resource(context, &caller, asked).await,
         Command::Bots(asked) => super::bots::bots(context, &caller, asked).await,
+        Command::ProjectsSummary => super::projects::summary(context, &caller).await,
         Command::BotChat(asked) => super::bots::bot_chat(context, &caller, asked).await,
         Command::BotTidy(asked) => super::bots::bot_tidy(context, &caller, asked).await,
         Command::ResetHomeChat => super::bots::reset_after_turn(context, &caller).await,

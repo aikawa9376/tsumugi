@@ -63,6 +63,7 @@ class ReadinessTest {
         assertEquals("Fix", sessionReadinessPlace(testSession("s", cwd = "/work/a", name = "Fix"))?.title)
         assertNull(sessionReadinessPlace(testSession("s", cwd = "")))
         assertNull(sessionReadinessPlace(testSession("s", cwd = "  ")))
+        assertNull(sessionReadinessPlace(testSession("s", cwd = "/bots/b", offersReadiness = false)))
     }
 
     @Test

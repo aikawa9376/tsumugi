@@ -200,6 +200,11 @@ pub const CI_FAILURES: Version = Version(72);
 /// held starts out of the work it sends an older peer.
 pub const HELD_STARTS: Version = Version(75);
 
+/// Letting a bot read how every project stands. Used only with a host that
+/// advertised this version itself, since versions below it are
+/// spoken without it.
+pub const BOT_CROSS_PROJECT_READ: Version = Version(76);
+
 /// The versions this build speaks, oldest first.
 pub const SPOKEN: &[Version] = &[
     Version(20),
@@ -250,6 +255,7 @@ pub const SPOKEN: &[Version] = &[
     MCP_OAUTH,
     CI_FAILURES,
     HELD_STARTS,
+    BOT_CROSS_PROJECT_READ,
 ];
 
 /// The version two peers work in: the newest both speak, or none.
@@ -315,6 +321,10 @@ impl Hello {
 
     pub fn supports_review_scope(&self, negotiated: Version) -> bool {
         negotiated >= REVIEW_SCOPE && self.speaks.contains(&REVIEW_SCOPE)
+    }
+
+    pub fn supports_bot_cross_project_read(&self, negotiated: Version) -> bool {
+        negotiated >= BOT_CROSS_PROJECT_READ && self.speaks.contains(&BOT_CROSS_PROJECT_READ)
     }
 
     pub fn supports_bot_connector_login(&self, negotiated: Version) -> bool {
@@ -934,4 +944,52 @@ fn the_review_scope_requires_an_exact_advertisement_even_if_both_peers_speak_69(
     assert!(!new.supports_mcp_oauth(REVIEW_SCOPE));
     assert!(new.supports_review_scope(REVIEW_SCOPE));
     assert!(!new.supports_review_scope(SESSION_CONSOLE));
+}
+
+#[cfg(test)]
+#[test]
+fn reading_every_project_as_a_bot_requires_an_exact_advertisement_even_if_both_peers_speak_72() {
+    let old = Hello {
+        speaks: vec![REVIEW_SCOPE, MCP_OAUTH, CI_FAILURES],
+        build: "old".into(),
+        endpoint: None,
+        terminal: None,
+        mutation_epoch: None,
+    };
+    assert_eq!(BOT_CROSS_PROJECT_READ, Version(76));
+    assert_eq!(agree(SPOKEN, &old.speaks), Some(CI_FAILURES));
+    assert!(!old.supports_bot_cross_project_read(CI_FAILURES));
+    assert!(!old.supports_bot_cross_project_read(BOT_CROSS_PROJECT_READ));
+    let new = Hello {
+        speaks: SPOKEN.to_vec(),
+        ..old
+    };
+    assert!(new.supports_bot_cross_project_read(BOT_CROSS_PROJECT_READ));
+    assert!(!new.supports_bot_cross_project_read(CI_FAILURES));
+}
+
+#[cfg(test)]
+#[test]
+fn a_host_that_speaks_76_still_speaks_75_with_a_peer_that_stops_there() {
+    assert_eq!(HELD_STARTS, Version(75));
+    let host = Hello {
+        speaks: SPOKEN.to_vec(),
+        build: "new".into(),
+        endpoint: None,
+        terminal: None,
+        mutation_epoch: None,
+    };
+    let until = |last| {
+        let spoken = SPOKEN.iter().copied();
+        spoken
+            .filter(|version| *version <= last)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(agree(&until(HELD_STARTS), &host.speaks), Some(HELD_STARTS));
+    assert!(!host.supports_bot_cross_project_read(HELD_STARTS));
+    assert_eq!(agree(&until(CI_FAILURES), &host.speaks), Some(CI_FAILURES));
+    assert_eq!(
+        agree(&until(BOT_CROSS_PROJECT_READ), &host.speaks),
+        Some(BOT_CROSS_PROJECT_READ)
+    );
 }

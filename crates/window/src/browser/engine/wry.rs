@@ -10,7 +10,7 @@ use std::sync::Mutex;
 use dioxus::desktop::DesktopContext;
 use dioxus::desktop::wry::{NewWindowResponse, PageLoadEvent, WebContext, WebView, WebViewBuilder};
 
-use super::{BrowserContext, Later, Load, PageEvents, PageStart, PageView, Profile, Region};
+use super::{BrowserContext, Later, Load, Log, PageEvents, PageStart, PageView, Profile, Region};
 #[cfg(target_os = "linux")]
 use super::{Stage, Termination};
 
@@ -278,6 +278,10 @@ impl PageView for View {
                 }
             })
             .map_err(|e| e.to_string())
+    }
+
+    fn log(&self, _log: Log, _done: Box<dyn FnOnce(String) + Send>) -> bool {
+        false
     }
 
     fn capture_snapshot(&self, region: Region) -> Later<'_, image::DynamicImage> {

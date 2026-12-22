@@ -216,6 +216,8 @@ pub(super) fn PartView(
                 }
                 match (kind, commits.is_empty()) {
                     (Worktree::None, _) => rsx! { ListRow { kind: "dim", "Open a worktree to see it here" } },
+                    // The changes beside it say so already.
+                    (Worktree::OutsideGit, _) if tsumugi_core::details::shows(&app.details.read(), Component::Changes) => rsx! {},
                     (Worktree::OutsideGit, _) => rsx! { ListRow { kind: "dim", "Not a Git repository" } },
                     (_, true) => rsx! {},
                     (_, false) => rsx! {

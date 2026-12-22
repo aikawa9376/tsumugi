@@ -16,7 +16,7 @@ pub use runtime::{PROGRAM, Runtime, find};
 
 /// Raised with every change to the messages: a program of another build is
 /// refused rather than misunderstood.
-pub const PROTOCOL: u32 = 2;
+pub const PROTOCOL: u32 = 3;
 
 /// The option naming the socket to connect to.
 pub const CONNECT: &str = "tsumugi-connect";
@@ -99,6 +99,13 @@ pub enum Ask {
         call: u64,
         paper: [f64; 2],
     },
+    /// Carry out `log` on what Chromium keeps of the page's console and
+    /// requests, and tell what it gives as `Evaluated` of `call`.
+    Log {
+        page: PageId,
+        call: u64,
+        log: Log,
+    },
     /// The page is told as `Closed` once its downloads have ended too.
     Close {
         page: PageId,
@@ -119,6 +126,19 @@ pub enum Ask {
         question: u64,
         path: Option<PathBuf>,
     },
+}
+
+/// What is done with the log of a page. Each gives JSON of the form the
+/// script `browser-agent.js` answers in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "log", rename_all = "snake_case")]
+pub enum Log {
+    /// Give the latest entries of the console, `limit` at most.
+    Console { limit: Option<usize> },
+    /// Give the latest requests, `limit` at most.
+    Network { limit: Option<usize> },
+    /// Empty the log and go on with it, or stop it.
+    Capture { on: bool },
 }
 
 /// Where the window puts a popup.

@@ -288,7 +288,7 @@ while it lasts, and the repository's row names the task it shows.
 ## In the tree
 
 Every row at the top of the tree is a project ([the tree](tree.md#projects)).
-Under a project are five headings, each folding apart:
+Under a project are up to five headings, each folding apart:
 
 - **Tasks**: its tasks once started, each with its leader, what runs in
   its folder, and each worktree made inside it with what runs there and
@@ -297,8 +297,8 @@ Under a project are five headings, each folding apart:
   Each link opens the pull request. A task led as a bot names the bot and
   its requester when it has another ([local issues](local-issues.md#telling-the-requester));
 - **Bots**: its [bots](bots.md), each with its Home Chat;
-- **Repositories**: each of its repositories by its main checkout, with its
-  branch, what runs there, its own issues and resources, followed by each
+- **Repositories**, once the project has one: each of its repositories by its
+  main checkout, with its branch, what runs there, its own issues and resources, followed by each
   of its worktrees made outside tasks with what runs there; one on a work
   machine is marked with it;
 - **Resources**: the project's own resources;
@@ -446,6 +446,7 @@ again until it is removed from the tree.
 - a task of an archived project leaves its worktrees in their repository
 - an archived project is not listed and its repositories are listed as projects of their own
 - a project without tasks is still listed
+- a project without repositories lists no Repositories heading until it has one
 - a new session asked on a project or its tasks asks for a task instead
 - a task's branch is named after its title and kept apart by its id
 - a worktree is made where and on the branch it is asked for from the primary checkout

@@ -863,5 +863,19 @@ such settings.
 
 - `a_held_start_crosses_the_wire_and_work_written_before_it_reads_with_none`
 - `a_held_start_is_told_only_to_clients_that_can_read_it`
+- `a_host_that_speaks_76_still_speaks_75_with_a_peer_that_stops_there`
 - `an_answer_to_a_held_start_is_taken_once_and_an_old_wait_is_refused`
 - `the_usage_guard_crosses_the_wire_and_a_snapshot_without_it_reads_with_none`
+
+## Reading every project's progress as a bot
+
+Work protocol 76 adds `Ask::SetBotCrossProjectRead { id, on }`, which turns a
+bot's reading of [every project's progress](bots.md#other-projects) on or off.
+The bot in the work carries it as `cross_project_read`, left out while off, so
+an older window or phone reads the bot as before. A window or a phone asks it
+only of a work host that advertises version 76 itself.
+
+### Tests
+
+- the switch for other projects requires explicit version 76 advertisement even when both peers speak 72
+- the ask reads back as sent and a bot is sent without the setting while it is off

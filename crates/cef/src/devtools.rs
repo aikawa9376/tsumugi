@@ -1,5 +1,5 @@
-//! The pictures and PDFs of a page, asked of Chromium over the protocol of its
-//! tools for developers.
+//! What Chromium is asked over the protocol of its tools for developers: the
+//! pictures and PDFs of a page, and its log.
 
 use cef::*;
 use serde_json::{Value, json};
@@ -49,11 +49,16 @@ fn density() -> f64 {
     f64::from(screen).max(1.0)
 }
 
-fn ask(own: &Own, host: &BrowserHost, call: u64, method: &str, params: Value) {
+/// Hear what Chromium's tools tell of the page.
+pub fn watch(own: &Own, host: &BrowserHost) {
     if !own.watched() {
         let watch = host.add_dev_tools_message_observer(Some(&mut Results::new(own.clone())));
         own.watch(watch);
     }
+}
+
+fn ask(own: &Own, host: &BrowserHost, call: u64, method: &str, params: Value) {
+    watch(own, host);
     let Some(id) = own.making(call) else { return };
     let message = json!({ "id": id, "method": method, "params": params }).to_string();
     if host.send_dev_tools_message(Some(message.as_bytes())) != 1 {
@@ -77,6 +82,11 @@ wrap_dev_tools_message_observer! {
     }
 
     impl DevToolsMessageObserver {
+        /// The log takes all but the answers about pictures and PDFs.
+        fn on_dev_tools_message(&self, _browser: Option<&mut Browser>, message: Option<&[u8]>) -> i32 {
+            self.own.heard(message.unwrap_or_default()).into()
+        }
+
         fn on_dev_tools_method_result(
             &self,
             _browser: Option<&mut Browser>,

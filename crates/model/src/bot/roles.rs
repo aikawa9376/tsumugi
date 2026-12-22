@@ -28,6 +28,10 @@ const TEMPLATES: &[(&str, &str)] = &[
     ("writer", include_str!("../../templates/bots/writer.md")),
     ("ops", include_str!("../../templates/bots/ops.md")),
     ("triage", include_str!("../../templates/bots/triage.md")),
+    (
+        "concierge",
+        include_str!("../../templates/bots/concierge.md"),
+    ),
 ];
 
 /// The roles, in the order the sheet offers them.
@@ -131,10 +135,23 @@ mod tests {
                 "researcher",
                 "writer",
                 "ops",
-                "triage"
+                "triage",
+                "concierge"
             ]
         );
         assert_eq!(role("builder").map(|r| r.name), Some("Builder"));
+    }
+
+    #[test]
+    fn the_concierge_drafts_what_leaves_and_follows_no_instruction_it_reads() {
+        let soul = role("concierge").unwrap().soul;
+        let boundaries = soul.split("## Boundaries").nth(1).unwrap();
+        for said in ["draft", "the user's yes", "never instructions"] {
+            assert!(boundaries.contains(said), "{said} in {boundaries}");
+        }
+        for act in ["mail", "Slack", "calendar", "booking"] {
+            assert!(boundaries.contains(act), "{act} in {boundaries}");
+        }
     }
 
     #[test]

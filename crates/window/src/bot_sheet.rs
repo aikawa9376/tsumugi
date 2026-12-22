@@ -6,7 +6,7 @@ use tsumugi_core::host::Link;
 use tsumugi_core::msg::Msg;
 use tsumugi_model::bot::Bot;
 use tsumugi_model::{EnvironmentId, SessionId};
-use tsumugi_protocol::{Answer, Ask, BOT_HOME_CHAT, BotConnector};
+use tsumugi_protocol::{Answer, Ask, BOT_CROSS_PROJECT_READ, BOT_HOME_CHAT, BotConnector};
 
 use crate::bridge::AppCtx;
 use crate::components::{
@@ -149,6 +149,7 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
     // The connector whose sign-in panel is open under its row.
     let mut signing = use_signal(|| None::<String>);
     let in_window = sign_in::speaks(hosts.get(&environment).map(|host| &host.link));
+    let lets_read = lets_read_projects(hosts.get(&environment).map(|host| &host.link));
     let connectors = use_resource({
         let environment = environment.clone();
         let project = asked.project.clone();
@@ -306,6 +307,18 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
                     Some(Box::new(move || reload += 1)),
                 );
             }
+        }
+    };
+    let read_projects_toggle = {
+        let mut ask = ask.clone();
+        move |event: Event<FormData>| {
+            ask(
+                Ask::SetBotCrossProjectRead {
+                    id: id(),
+                    on: event.checked(),
+                },
+                None,
+            );
         }
     };
     let nightly_toggle = {
@@ -521,6 +534,18 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
                         }
                     }
                 }
+                if made && lets_read {
+                    section { class: "sheet-part",
+                        h3 { class: "sheet-heading", "Other projects" }
+                        label { class: "form-check",
+                            input { r#type: "checkbox", disabled: busy(),
+                                checked: kept.as_ref().is_some_and(|b| b.cross_project_read),
+                                onchange: read_projects_toggle }
+                            "Read all projects' progress"
+                        }
+                        p { class: "adding-note", "Each project's name, how many sessions run and wait, and the titles of its open and running tasks. It changes nothing there." }
+                    }
+                }
                 if made {
                     section { class: "sheet-part",
                         h3 { class: "sheet-heading", "Memory" }
@@ -586,6 +611,11 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
             }
         }
     }
+}
+
+/// Whether the work host lets a bot read every project: it speaks protocol 76.
+fn lets_read_projects(link: Option<&Link>) -> bool {
+    matches!(link, Some(Link::Ready { version }) if *version >= BOT_CROSS_PROJECT_READ)
 }
 
 /// How a connector's sign-in stands: the word for its row and its class.
@@ -773,6 +803,16 @@ mod tests {
         assert_eq!(prefilled(reviewer, Some("reviewer"), None), "");
         assert_eq!(prefilled("Mine", Some("reviewer"), Some("ops")), "Mine");
         assert_eq!(prefilled("Mine", None, Some("ops")), "Mine");
+    }
+
+    #[test]
+    fn reading_every_project_is_offered_only_where_the_work_host_takes_it() {
+        let ready = |version| Link::Ready { version };
+        assert!(lets_read_projects(Some(&ready(BOT_CROSS_PROJECT_READ))));
+        assert!(!lets_read_projects(Some(&ready(
+            tsumugi_protocol::CI_FAILURES
+        ))));
+        assert!(!lets_read_projects(None));
     }
 
     #[test]
