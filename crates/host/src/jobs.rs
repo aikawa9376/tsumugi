@@ -10,6 +10,7 @@ use tokio::sync::mpsc::UnboundedReceiver;
 use tsumugi_model::{Agent, Process, Session};
 use tsumugi_protocol::{Answer, Event, Request, Told, Typing};
 
+use crate::processes::Target;
 use crate::sessions::{self, id_of};
 use crate::watch::Watched;
 use crate::work::WindowId;
@@ -25,9 +26,10 @@ pub(crate) async fn run(watched: Watched, mut jobs: UnboundedReceiver<(WindowId,
 }
 
 pub(crate) async fn apply(watched: &Watched, window: WindowId, mut job: Request) -> Answer {
-    if let Err(text) = authorize(&mut job).await {
-        return Answer::Failed { text };
-    }
+    let target = match authorize(&mut job).await {
+        Ok(target) => target,
+        Err(text) => return Answer::Failed { text },
+    };
     let uncertain_error = crate::remote::active()
         && matches!(
             &job,
@@ -35,7 +37,10 @@ pub(crate) async fn apply(watched: &Watched, window: WindowId, mut job: Request)
         );
     let result = match job {
         Request::Stop { session } => stop(watched, window, *session).await,
-        Request::Kill { session, process } => kill(watched, window, *session, process).await,
+        Request::Kill { process, .. } => match target {
+            Some(target) => kill(watched, window, target, process).await,
+            None => Err("the session no longer exists".into()),
+        },
         Request::Rename {
             id,
             name,
@@ -68,10 +73,12 @@ pub(crate) async fn apply(watched: &Watched, window: WindowId, mut job: Request)
     }
 }
 
-async fn authorize(job: &mut Request) -> Result<(), String> {
+/// Whether `job` may be carried out on what the daemon holds now, with what
+/// the process of a kill has to work for.
+async fn authorize(job: &mut Request) -> Result<Option<Target>, String> {
     // No program runs for it, so the terminal host holds nothing to check.
     if matches!(job, Request::Stop { session } if session.rest.is_some()) {
-        return Ok(());
+        return Ok(None);
     }
     let id = match job {
         Request::Stop { session } | Request::Kill { session, .. } => {
@@ -81,7 +88,7 @@ async fn authorize(job: &mut Request) -> Result<(), String> {
             id_of(id).ok_or("invalid session ID")?
         }
         Request::Release { id } | Request::EndTerminal { id } => *id,
-        _ => return Ok(()),
+        _ => return Ok(None),
     };
     let listed = crate::daemon::daemon()
         .sessions()
@@ -89,7 +96,7 @@ async fn authorize(job: &mut Request) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     let Some(actual) = listed.iter().find(|session| session.id == id) else {
         return if matches!(job, Request::Release { .. } | Request::EndTerminal { .. }) {
-            Ok(())
+            Ok(None)
         } else {
             Err("the session no longer exists".into())
         };
@@ -97,13 +104,21 @@ async fn authorize(job: &mut Request) -> Result<(), String> {
     if !crate::environment::owns(&actual.tags) {
         return Err("the session belongs to another working environment".into());
     }
-    if let Request::Stop { session } | Request::Kill { session, .. } = job {
-        let Some(sessions::Kept::Agent(actual)) = sessions::read(actual) else {
-            return Err("the target is not an agent session".into());
-        };
-        **session = actual;
+    match job {
+        Request::Stop { session } => {
+            let Some(sessions::Kept::Agent(actual)) = sessions::read(actual) else {
+                return Err("the target is not an agent session".into());
+            };
+            **session = actual;
+            Ok(None)
+        }
+        Request::Kill { .. } => match sessions::read(actual) {
+            Some(sessions::Kept::Agent(session)) => Ok(Some((&session).into())),
+            Some(sessions::Kept::Terminal(terminal)) => Ok(Some((&terminal).into())),
+            None => Err("the target is neither a session nor a terminal".into()),
+        },
+        _ => Ok(None),
     }
-    Ok(())
 }
 
 /// Ask each Neovim `quits` brings to quit, for as long as the host lives.
@@ -270,17 +285,16 @@ async fn leave_project(
     result
 }
 
-/// Kill `process`, which runs in `session`.
+/// Kill `process`, which works for `target`.
 async fn kill(
     watched: &Watched,
     window: WindowId,
-    session: Session,
+    target: Target,
     process: Process,
 ) -> Result<(), String> {
     let pid = process.pid;
     let killed =
-        crate::environment::spawn_blocking(move || crate::processes::kill(&session, &process))
-            .await;
+        crate::environment::spawn_blocking(move || crate::processes::kill(&target, &process)).await;
     let result = killed.map_err(|e| e.to_string()).and_then(|result| result);
     watched.tell(
         window,

@@ -1,13 +1,14 @@
-//! The TCP ports a session's processes listen on.
+//! The TCP ports the processes of a session or a terminal listen on.
 
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
-use tsumugi_model::{Port, Process, Session};
+use tsumugi_model::{Port, Process};
 
-use crate::processes::Sampler;
+use crate::processes::{Sampler, Target};
+use crate::sessions::Kept;
 
 pub(crate) mod web;
 
@@ -119,7 +120,8 @@ pub(crate) fn attribute(listeners: &[Listener], processes: &[Process]) -> Vec<Po
     ports
 }
 
-/// What `tsumugi ports` lists of one session: the ports it listens on.
+/// What `tsumugi ports` lists of one session or terminal: the ports it
+/// listens on. A terminal has no code.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Listing {
     pub code: Option<String>,
@@ -128,59 +130,79 @@ pub struct Listing {
     pub ports: Vec<Port>,
 }
 
-/// The sessions among `sessions` that work in the worktree `top` names for
-/// `dir`, or all of them. A nested worktree is another worktree: its
-/// sessions, and the ports of its processes, are not this one's.
-pub(crate) fn select<'a>(
-    sessions: &'a [Session],
-    dir: Option<&Path>,
-    top: impl Fn(&Path) -> PathBuf,
-) -> Vec<&'a Session> {
+/// A session or terminal whose ports may be listed.
+struct Owner {
+    target: Target,
+    code: Option<String>,
+    name: String,
+    dir: PathBuf,
+}
+
+impl Owner {
+    /// What `kept` is listed as; none for a terminal whose program ended.
+    fn of(kept: Kept) -> Option<Self> {
+        match kept {
+            Kept::Agent(session) => Some(Self {
+                target: (&session).into(),
+                code: session.code.as_ref().map(ToString::to_string),
+                name: session.name,
+                dir: session.cwd,
+            }),
+            Kept::Terminal(terminal) => terminal.running().then(|| Self {
+                target: (&terminal).into(),
+                code: None,
+                name: terminal.name,
+                dir: terminal.cwd,
+            }),
+        }
+    }
+}
+
+/// Those among `owners` that work in the worktree `top` names for `dir`, or
+/// all of them. A nested worktree is another worktree: its sessions and
+/// terminals, and the ports of their processes, are not this one's.
+fn select(owners: Vec<Owner>, dir: Option<&Path>, top: impl Fn(&Path) -> PathBuf) -> Vec<Owner> {
     let wanted = dir.map(&top);
-    sessions
-        .iter()
-        .filter(|s| wanted.as_ref().is_none_or(|w| top(&s.cwd) == *w))
+    owners
+        .into_iter()
+        .filter(|o| wanted.as_ref().is_none_or(|w| top(&o.dir) == *w))
         .collect()
 }
 
-/// The sessions `select` chooses, each with the ports its processes listen
+/// The sessions and terminals `select` chooses, each with the ports its processes listen
 /// on, those that listen on none left out.
 pub async fn listed(dir: Option<PathBuf>) -> Result<Vec<Listing>, String> {
     let live = crate::daemon::daemon()
         .sessions()
         .await
         .map_err(|e| format!("cannot reach the daemon: {e}"))?;
-    let agents: Vec<Session> = live
+    let owners: Vec<Owner> = live
         .iter()
-        .filter_map(|s| match crate::sessions::read(s) {
-            Some(crate::sessions::Kept::Agent(agent)) => Some(agent),
-            _ => None,
-        })
+        .filter_map(crate::sessions::read)
+        .filter_map(Owner::of)
         .collect();
     let mut tops = std::collections::HashMap::new();
-    for path in agents.iter().map(|s| s.cwd.clone()).chain(dir.clone()) {
+    for path in owners.iter().map(|o| o.dir.clone()).chain(dir.clone()) {
         let top = match tsumugi_vcs::inspect(&path).await {
             Some(worktree) => worktree.path,
             None => path.clone(),
         };
         tops.insert(path, top);
     }
-    let chosen: Vec<Session> = select(&agents, dir.as_deref(), |p| {
+    let chosen = select(owners, dir.as_deref(), |p| {
         tops.get(p).cloned().unwrap_or_else(|| p.to_path_buf())
-    })
-    .into_iter()
-    .cloned()
-    .collect();
+    });
     crate::environment::spawn_blocking(move || {
-        let processes = Sampler::default().sample_all(&chosen);
-        let ports = for_sessions(&processes);
+        let targets: Vec<_> = chosen.iter().map(|o| o.target.clone()).collect();
+        let processes = Sampler::default().sample_all(&targets);
+        let ports = for_groups(&processes);
         chosen
             .into_iter()
             .zip(ports)
-            .map(|(session, ports)| Listing {
-                code: session.code.as_ref().map(ToString::to_string),
-                name: session.name,
-                dir: session.cwd,
+            .map(|(owner, ports)| Listing {
+                code: owner.code,
+                name: owner.name,
+                dir: owner.dir,
                 ports,
             })
             .filter(|l| !l.ports.is_empty())
@@ -191,7 +213,7 @@ pub async fn listed(dir: Option<PathBuf>) -> Result<Vec<Listing>, String> {
 }
 
 /// `tsumugi ports`'s options: the directory whose worktree to list, none
-/// for every session's.
+/// for every one's.
 pub(crate) fn parse_args(args: &[String]) -> Option<Option<PathBuf>> {
     match args {
         [] => Some(Some(PathBuf::from("."))),
@@ -317,8 +339,8 @@ fn listeners(_pids: &[u32]) -> Vec<Listener> {
     Vec::new()
 }
 
-/// Find listeners for the sampled process groups, keeping their session order.
-pub(crate) fn for_sessions(groups: &[Vec<Process>]) -> Vec<Vec<Port>> {
+/// Find listeners for the sampled process groups, keeping their order.
+pub(crate) fn for_groups(groups: &[Vec<Process>]) -> Vec<Vec<Port>> {
     let mut pids: Vec<_> = groups.iter().flatten().map(|p| p.pid).collect();
     pids.sort_unstable();
     pids.dedup();
@@ -407,7 +429,7 @@ mod tests {
     }
 
     #[test]
-    fn only_the_sessions_of_the_worktree_asked_are_chosen_and_all_when_none_is() {
+    fn only_what_works_in_the_worktree_asked_is_chosen_and_all_when_none_is() {
         let sessions = [
             tsumugi_model::testing::session("a")
                 .cwd("/repo/sub")
@@ -417,6 +439,19 @@ mod tests {
                 .build(),
             tsumugi_model::testing::session("c").cwd("/repo").build(),
         ];
+        let shells = [
+            tsumugi_model::testing::shell(1, "/repo/sub"),
+            tsumugi_model::testing::shell(2, "/repo/.wt/x"),
+        ];
+        let owners = || -> Vec<Owner> {
+            sessions
+                .iter()
+                .cloned()
+                .map(Kept::Agent)
+                .chain(shells.iter().cloned().map(Kept::Terminal))
+                .filter_map(Owner::of)
+                .collect()
+        };
         // `/repo/.wt/x` is a worktree of its own, nested under `/repo`.
         let top = |p: &Path| {
             if p.starts_with("/repo/.wt/x") {
@@ -425,16 +460,29 @@ mod tests {
                 PathBuf::from("/repo")
             }
         };
-        let ids = |chosen: Vec<&Session>| chosen.iter().map(|s| s.id.clone()).collect::<Vec<_>>();
+        let names = |chosen: Vec<Owner>| chosen.into_iter().map(|o| o.name).collect::<Vec<_>>();
         assert_eq!(
-            ids(select(&sessions, Some(Path::new("/repo")), top)),
-            ["a", "c"]
+            names(select(owners(), Some(Path::new("/repo")), top)),
+            ["a", "c", "shell-1"]
         );
         assert_eq!(
-            ids(select(&sessions, Some(Path::new("/repo/.wt/x")), top)),
-            ["b"]
+            names(select(owners(), Some(Path::new("/repo/.wt/x")), top)),
+            ["b", "shell-2"]
         );
-        assert_eq!(ids(select(&sessions, None, top)), ["a", "b", "c"]);
+        assert_eq!(
+            names(select(owners(), None, top)),
+            ["a", "b", "c", "shell-1", "shell-2"]
+        );
+    }
+
+    #[test]
+    fn a_terminal_is_listed_by_its_daemon_id_until_its_program_ends() {
+        let mut shell = tsumugi_model::testing::shell(7, "/w");
+        let owner = Owner::of(Kept::Terminal(shell.clone())).unwrap();
+        assert_eq!(owner.target.id, crate::sessions::hex(7));
+        assert_eq!(owner.code, None);
+        shell.exit = Some(0);
+        assert!(Owner::of(Kept::Terminal(shell)).is_none());
     }
 
     #[test]

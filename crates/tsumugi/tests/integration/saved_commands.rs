@@ -12,9 +12,9 @@ use tsumugi_protocol::{
     Answer, Ask, Event, HostPath, Request, SPOKEN, TerminalStart, decode, encode,
 };
 
-type Link = std::io::BufReader<UnixStream>;
+pub(crate) type Link = std::io::BufReader<UnixStream>;
 
-fn link(root: &Path) -> Link {
+pub(crate) fn link(root: &Path) -> Link {
     let stream = UnixStream::connect(root.join("work.sock")).unwrap();
     stream
         .set_read_timeout(Some(Duration::from_secs(15)))
@@ -38,7 +38,7 @@ fn link(root: &Path) -> Link {
     }
 }
 
-fn event(reader: &mut Link) -> Event {
+pub(crate) fn event(reader: &mut Link) -> Event {
     let mut line = String::new();
     assert!(reader.read_line(&mut line).unwrap() > 0, "the host hung up");
     decode(&line).unwrap()
@@ -100,7 +100,7 @@ fn git(dir: &Path, args: &[&str]) {
 
 /// A repository and a second worktree of it, in directories whose names
 /// hold a space and non-ASCII characters.
-fn repository(root: &Path) -> (PathBuf, PathBuf) {
+pub(crate) fn repository(root: &Path) -> (PathBuf, PathBuf) {
     let main = root.join("リポジトリ a");
     std::fs::create_dir_all(&main).unwrap();
     git(&main, &["init", "-q", "-b", "main"]);

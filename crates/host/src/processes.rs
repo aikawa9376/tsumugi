@@ -1,16 +1,49 @@
-//! The live processes of a terminal agent session, and stopping one.
+//! The live processes of an agent session or a terminal, and stopping one.
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, UpdateKind};
-use tsumugi_model::Session;
 use tsumugi_model::config::format_command;
+use tsumugi_model::daemon::hex;
+use tsumugi_model::{Session, TerminalSession};
 
 pub use tsumugi_model::Process;
 
 type ProcessKey = (Pid, u64);
+
+/// What processes work for: an agent session or a terminal.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Target {
+    /// The daemon's id, which it names to the programs it starts.
+    pub id: String,
+    pid: Option<u32>,
+    /// Whether the first program it runs is work too. A shell may have
+    /// replaced itself with a server; an agent's own program is no work of
+    /// its session.
+    root_works: bool,
+}
+
+impl From<&Session> for Target {
+    fn from(session: &Session) -> Self {
+        Self {
+            id: session.id.clone(),
+            pid: session.pid,
+            root_works: false,
+        }
+    }
+}
+
+impl From<&TerminalSession> for Target {
+    fn from(terminal: &TerminalSession) -> Self {
+        Self {
+            id: hex(terminal.id),
+            pid: None,
+            root_works: true,
+        }
+    }
+}
 
 #[derive(Default)]
 pub struct Sampler {
@@ -45,7 +78,7 @@ impl Sampler {
         self.refresh_owners();
     }
 
-    fn groups(&self, sessions: &[Session]) -> Vec<Vec<ProcessKey>> {
+    fn groups(&self, targets: &[Target]) -> Vec<Vec<ProcessKey>> {
         let links: Vec<_> = self
             .system
             .processes()
@@ -57,7 +90,7 @@ impl Sampler {
                 owner: self.owner((p.pid(), p.start_time())),
             })
             .collect();
-        associated_by_session(&links, sessions)
+        associated_by_target(&links, targets)
     }
 
     fn row(&self, key @ (pid, started): ProcessKey) -> Option<Process> {
@@ -69,13 +102,13 @@ impl Sampler {
         process_row(p, self.owner(key))
     }
 
-    /// The live work processes of each session, in the order given.
-    pub fn sample_all(&mut self, sessions: &[Session]) -> Vec<Vec<Process>> {
-        if sessions.is_empty() {
+    /// The live work processes of each target, in the order given.
+    pub fn sample_all(&mut self, targets: &[Target]) -> Vec<Vec<Process>> {
+        if targets.is_empty() {
             return Vec::new();
         }
         self.scan(ProcessRefreshKind::nothing());
-        let groups = self.groups(sessions);
+        let groups = self.groups(targets);
         let pids: HashSet<_> = groups.iter().flatten().map(|&(pid, _)| pid).collect();
         if !pids.is_empty() {
             let pids: Vec<_> = pids.into_iter().collect();
@@ -191,11 +224,11 @@ struct ProcessLink<'a> {
     owner: Option<&'a str>,
 }
 
-fn associated_by_session(all: &[ProcessLink<'_>], sessions: &[Session]) -> Vec<Vec<ProcessKey>> {
-    sessions
+fn associated_by_target(all: &[ProcessLink<'_>], targets: &[Target]) -> Vec<Vec<ProcessKey>> {
+    targets
         .iter()
-        .map(|session| {
-            candidates(all, session)
+        .map(|target| {
+            candidates(all, target)
                 .into_iter()
                 .map(|p| (Pid::from_u32(p.pid), p.started_secs))
                 .collect()
@@ -203,9 +236,9 @@ fn associated_by_session(all: &[ProcessLink<'_>], sessions: &[Session]) -> Vec<V
         .collect()
 }
 
-fn candidates<'a>(all: &'a [ProcessLink<'a>], session: &Session) -> Vec<&'a ProcessLink<'a>> {
-    let own = (!session.id.is_empty()).then_some(session.id.as_str());
-    let root = session
+fn candidates<'a>(all: &'a [ProcessLink<'a>], target: &Target) -> Vec<&'a ProcessLink<'a>> {
+    let own = (!target.id.is_empty()).then_some(target.id.as_str());
+    let root = target
         .pid
         .and_then(|pid| all.iter().find(|p| p.pid == pid))
         .or_else(|| {
@@ -232,7 +265,8 @@ fn candidates<'a>(all: &'a [ProcessLink<'a>], session: &Session) -> Vec<&'a Proc
     let mut selected: Vec<_> = all
         .iter()
         .filter(|p| {
-            p.pid != root.pid && (included.contains(&p.pid) || (own.is_some() && p.owner == own))
+            (target.root_works || p.pid != root.pid)
+                && (included.contains(&p.pid) || (own.is_some() && p.owner == own))
         })
         .collect();
     selected.sort_by_key(|p| p.pid);
@@ -243,9 +277,7 @@ fn verified<'a>(rows: &'a [Process], target: &Process) -> Result<&'a Process, St
     let found = rows
         .iter()
         .find(|p| p.pid == target.pid && p.started_secs == target.started_secs)
-        .ok_or_else(|| {
-            "The process ended, changed, or no longer belongs to this session".to_string()
-        })?;
+        .ok_or_else(|| "The process ended, changed, or no longer runs there".to_string())?;
     if found.zombie {
         return Err(format!(
             "PID {} has already exited; its parent PID {} must reap it",
@@ -256,25 +288,26 @@ fn verified<'a>(rows: &'a [Process], target: &Process) -> Result<&'a Process, St
     Ok(found)
 }
 
-pub fn kill(session: &Session, target: &Process) -> Result<(), String> {
+/// Kill `process`, which still has to work for `target`.
+pub fn kill(target: &Target, process: &Process) -> Result<(), String> {
     let mut sampler = Sampler::default();
     // Read ancestry and executable metadata together before checking the signal target.
     sampler.scan(command_details());
-    let wanted = (Pid::from_u32(target.pid), target.started_secs);
+    let wanted = (Pid::from_u32(process.pid), process.started_secs);
     let rows: Vec<_> = sampler
-        .groups(std::slice::from_ref(session))
+        .groups(std::slice::from_ref(target))
         .into_iter()
         .flatten()
         .filter(|&key| key == wanted)
         .filter_map(|key| sampler.row(key))
         .collect();
-    let current = verified(&rows, target)?;
-    let process = sampler
+    let current = verified(&rows, process)?;
+    let running = sampler
         .system
         .process(Pid::from_u32(current.pid))
         .filter(|p| p.exists())
         .ok_or_else(|| "The process has ended".to_string())?;
-    match process.kill_with(sysinfo::Signal::Kill) {
+    match running.kill_with(sysinfo::Signal::Kill) {
         Some(true) => Ok(()),
         Some(false) => Err(format!(
             "Cannot kill PID {}: permission denied or process ended",
@@ -316,7 +349,7 @@ mod tests {
     }
 
     fn associated<'a>(all: &'a [Process], session: &Session) -> Vec<&'a Process> {
-        candidates(&links(all), session)
+        candidates(&links(all), &session.into())
             .into_iter()
             .filter_map(|link| all.iter().find(|p| p.pid == link.pid))
             .filter(|p| !is_runtime(p))
@@ -436,6 +469,29 @@ mod tests {
     }
 
     #[test]
+    fn a_terminal_s_program_is_its_own_work_but_a_session_s_agent_is_not() {
+        let id = hex(7);
+        let all = [
+            process(10, 1, Some(&id)),
+            process(11, 10, Some(&id)),
+            process(12, 11, None),
+            process(20, 10, Some("other")),
+            process(30, 1, None),
+        ];
+        let pids = |target: Target| {
+            candidates(&links(&all), &target)
+                .iter()
+                .map(|p| p.pid)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            pids((&tsumugi_model::testing::shell(7, "/w")).into()),
+            [10, 11, 12]
+        );
+        assert_eq!(pids((&session(&id).build()).into()), [11, 12]);
+    }
+
+    #[test]
     fn one_snapshot_groups_processes_in_the_order_of_the_shown_sessions() {
         let all = [
             process(10, 1, Some("first")),
@@ -446,12 +502,14 @@ mod tests {
             process(11, 10, Some("first")),
             process(30, 1, None),
         ];
-        let sessions = [
+        let targets = [
             session("second").pid(20).build(),
             session("missing").pid(99).build(),
             session("first").build(),
-        ];
-        let groups: Vec<Vec<_>> = associated_by_session(&links(&all), &sessions)
+        ]
+        .each_ref()
+        .map(Target::from);
+        let groups: Vec<Vec<_>> = associated_by_target(&links(&all), &targets)
             .into_iter()
             .map(|group| group.into_iter().map(|(pid, _)| pid.as_u32()).collect())
             .collect();
@@ -513,9 +571,9 @@ mod tests {
         launch.arg("30");
         let mut shown = launch.env("FELIS_SESSION_ID", "shown").spawn().unwrap();
         let mut other = launch.env("FELIS_SESSION_ID", "other").spawn().unwrap();
-        let session = session("shown").pid(std::process::id()).build();
+        let target = Target::from(&session("shown").pid(std::process::id()).build());
         let mut sampler = Sampler::default();
-        let rows = sampler.sample_all(std::slice::from_ref(&session));
+        let rows = sampler.sample_all(std::slice::from_ref(&target));
         let pids = [shown.id(), other.id()];
         let details = pids.map(|pid| {
             sampler.system.process(Pid::from_u32(pid)).map(|p| {
@@ -543,7 +601,7 @@ mod tests {
                 Some((true, true, Some("other".into()))),
             ]
         );
-        sampler.sample_all(&[session]);
+        sampler.sample_all(&[target]);
         assert!(
             sampler
                 .owners
@@ -559,12 +617,12 @@ mod tests {
             .arg("30")
             .spawn()
             .unwrap();
-        let session = Session {
+        let this = Target {
             pid: Some(std::process::id()),
-            ..Session::default()
+            ..Target::default()
         };
         let target = Sampler::default()
-            .sample_all(std::slice::from_ref(&session))
+            .sample_all(std::slice::from_ref(&this))
             .into_iter()
             .flatten()
             .find(|p| p.pid == child.id());
@@ -573,13 +631,13 @@ mod tests {
             let _ = child.wait();
             panic!("the child must be associated with its test parent");
         };
-        let result = kill(&session, &target);
+        let result = kill(&this, &target);
         if result.is_err() {
             let _ = child.kill();
         }
         let status = child.wait().unwrap();
         assert!(result.is_ok(), "{result:?}");
         assert!(!status.success());
-        assert!(kill(&session, &target).is_err());
+        assert!(kill(&this, &target).is_err());
     }
 }

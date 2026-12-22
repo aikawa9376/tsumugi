@@ -131,7 +131,7 @@ pub enum Group {
     History,
     /// The live processes the session started.
     Processes,
-    /// The TCP ports the session's processes listen on.
+    /// The TCP ports the processes listen on.
     Ports,
 }
 
@@ -178,6 +178,44 @@ impl Group {
     }
 }
 
+/// The session or terminal a listening port belongs to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PortOwner {
+    /// The daemon's id, which the work host reads and kills by.
+    pub id: String,
+    pub name: String,
+}
+
+impl PortOwner {
+    /// The owner as a request to kill one of its processes names it, of
+    /// which the work host takes the id alone.
+    pub fn session(&self) -> Session {
+        Session {
+            id: self.id.clone(),
+            name: self.name.clone(),
+            ..Session::default()
+        }
+    }
+}
+
+impl From<&Session> for PortOwner {
+    fn from(session: &Session) -> Self {
+        Self {
+            id: session.id.clone(),
+            name: session.name.clone(),
+        }
+    }
+}
+
+impl From<&tsumugi_model::TerminalSession> for PortOwner {
+    fn from(terminal: &tsumugi_model::TerminalSession) -> Self {
+        Self {
+            id: tsumugi_model::daemon::hex(terminal.id),
+            name: terminal.name.clone(),
+        }
+    }
+}
+
 /// An entry: the heading of a group, or one of its rows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Entry {
@@ -193,7 +231,8 @@ pub enum Entry {
     Process(tsumugi_model::Process),
     /// A port a process of the session listens on.
     Port(tsumugi_model::Port),
-    Listener(tsumugi_model::Port, Box<Session>),
+    /// A port listed among every one's, with what it belongs to.
+    Listener(tsumugi_model::Port, PortOwner),
     Fact(Fact),
     Link(Link),
     /// A resource the user keeps in the project.
