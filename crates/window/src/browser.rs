@@ -183,6 +183,18 @@ fn target(typed: &str, forward: impl FnOnce(u16) -> Result<u16, String>) -> Resu
         .and_then(|url| through_forward(&url, forward))
 }
 
+fn load_pending<E: std::fmt::Display>(
+    pending: &Mutex<Option<String>>,
+    load: impl FnOnce(&str) -> Result<(), E>,
+) -> Option<String> {
+    // Release the lock before the webview can request another navigation.
+    let url = pending.lock().expect("browser navigation lock").take()?;
+    Some(match load(&url) {
+        Ok(()) => String::new(),
+        Err(e) => e.to_string(),
+    })
+}
+
 /// Load `page` again. A page that went through a forward goes through one
 /// made again, as the one it was loaded through went with the connection that
 /// made it; any other is reloaded as it is, past the cache when `hard`.
@@ -808,6 +820,11 @@ fn BrowserView(
                         searching.open.set(true);
                         searching.asked += 1;
                     }
+                    if let Some(message) =
+                        load_pending(&page.pending, |url| page.view.load_url(url))
+                    {
+                        error.set(message);
+                    }
                     let shown_url = page.view.url().unwrap_or_default();
                     let blank = shown_url.is_empty() || shown_url == "about:blank";
                     // A page freed to save memory is scrolled back once it has
@@ -1274,6 +1291,23 @@ fn BrowserView(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pending_navigation_loads_once_and_reports_each_attempt() {
+        let pending = Mutex::new(Some("https://example.org".to_owned()));
+        let result = load_pending(&pending, |url| {
+            assert_eq!(url, "https://example.org");
+            *pending.try_lock().unwrap() = Some("https://example.org/next".to_owned());
+            Err("load failed")
+        });
+        assert_eq!(result.as_deref(), Some("load failed"));
+        let result = load_pending(&pending, |url| {
+            assert_eq!(url, "https://example.org/next");
+            Ok::<(), &str>(())
+        });
+        assert_eq!(result.as_deref(), Some(""));
+        assert_eq!(load_pending(&pending, |_| Err("unexpected retry")), None);
+    }
 
     #[test]
     fn addresses_accept_web_pages_and_local_development_servers() {
