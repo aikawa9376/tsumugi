@@ -1,7 +1,6 @@
-/* The sign-in panel under a connector's row in the bot sheet. */
-.connector-login { display: flex; flex-direction: column; gap: 8px; margin: 6px 0 10px 22px; padding: 10px 12px;
-  border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--raised); }
-.connector-login .adding-note { font-size: var(--ui-font-small); }
-.connector-login-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+/* The sign-in panel under a connector's row in the bot sheet, in from the row's name. */
+.connector-login { display: flex; flex-direction: column; gap: var(--space-4); margin: var(--space-2) 0 var(--space-4) var(--space-7); padding: var(--space-5);
+  border: 1px solid var(--line-strong); border-radius: var(--radius-md); background: var(--panel); }
+.connector-login-line { display: flex; align-items: center; gap: var(--space-4); flex-wrap: wrap; }
 .connector-login-line code { user-select: text; overflow-wrap: anywhere; }
-.connector-login-choice { display: flex; flex-direction: column; gap: 4px; }
+.connector-login-choice { display: flex; flex-direction: column; gap: var(--space-2); }

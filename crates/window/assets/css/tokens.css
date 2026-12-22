@@ -89,10 +89,16 @@
   --space-4: 8px;
   --space-5: 12px;
   --space-6: 16px;
+  /* Between the groups of a page, which is roomier than a panel. */
+  --space-7: 24px;
   /* How far the details panel's content stands in from the panel's sides. */
   --panel-inset: var(--space-6);
   /* A list row's height, and that of the compact buttons standing among rows. */
   --row-height: 28px;
+  /* The height of a field and of the buttons of a form, so they stand level beside each other. */
+  --control-height: 32px;
+  /* The mark at the end of a field that offers choices. */
+  --choices-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23868c96' stroke-width='1.5'/%3E%3C/svg%3E");
   /* The width of a fact's name, so the facts of a head and those listed as rows share their columns. */
   --facts-key: 88px;
 }

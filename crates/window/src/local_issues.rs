@@ -11,7 +11,7 @@ use tsumugi_model::{
 use tsumugi_protocol::{Answer, Ask};
 
 use crate::bridge::AppCtx;
-use crate::components::{Button, Dialog};
+use crate::components::{Button, Dialog, Hue};
 use crate::icons::{Icon, IconView};
 
 mod attempts;
@@ -268,7 +268,7 @@ fn IssueSheet(
     let close = move || app.dispatch(Msg::LocalIssuesClose);
     if leader {
         return rsx! {
-            Dialog { kind: "local-issues-dialog", title: "Let the leader handle it · {name}", escapes: true, onclose: move |_| close(),
+            Dialog { kind: "sheet-dialog", icon: Icon::ListTree, hue: Hue::Issue, title: "Let the leader handle it · {name}", escapes: true, onclose: move |_| close(),
                 LeaderHandOver { environment: place.environment.clone(), issues }
             }
         };
@@ -304,20 +304,20 @@ fn IssueSheet(
         }
     };
     rsx! {
-        Dialog { kind: "local-issues-dialog", title: "Local Issues · {name}", escapes: true, onclose: move |_| clear_or_close(),
-            div { class: "local-issues-body",
+        Dialog { kind: "sheet-dialog", icon: Icon::ListTree, hue: Hue::Issue, title: "Local Issues · {name}", escapes: true, onclose: move |_| clear_or_close(),
+            div { class: "sheet-body",
                 if selected.is_none() {
                     p { class: "adding-note", "Save issues for later, then choose an agent and model to start, or try one several ways, each in a worktree of its own. One issue runs at a time in each working directory." }
                 }
                 if selected.is_some() && has_trail {
-                    div { class: "local-issue-actions dependency-back",
+                    div { class: "form-actions dependency-back",
                         Button { onclick: move |_| app.dispatch(Msg::LocalIssueBack), "← Back" }
                     }
                 }
                 if has_list {
                     crate::bulk_issues::SheetKeys { environment: environment.clone(), issues: issues.clone(), cursor, selection }
                 }
-                div { class: "local-issues-list",
+                div { class: if selected.is_some() { "issue-shown" } else { "local-issues-list" },
                     if selected.is_none() && issues.iter().all(|issue| issue.hidden) {
                         p { class: "adding-note", "No local issues yet." }
                     }
@@ -340,23 +340,25 @@ fn IssueSheet(
                     crate::schedules::Schedules { environment: place.environment.clone(), schedules, dir: dir() }
                 }
                 if selected.is_none() {
-                  div { class: "local-issue-form",
+                  div { class: "sheet-part",
+                    h3 { class: "sheet-heading", "New issue" }
+                    div { class: "form",
                     label { r#for: "local-issue-dir", "Working directory" }
-                    input { id: "local-issue-dir", class: "adding-input", value: "{dir}", disabled: busy(),
+                    input { id: "local-issue-dir", class: "form-field mono", value: "{dir}", disabled: busy(),
                         onkeydown: field_key, oninput: move |e| dir.set(e.value()) }
                     label { r#for: "local-issue-title", "Title" }
-                    input { id: "local-issue-title", class: "adding-input", value: "{title}", disabled: busy(),
+                    input { id: "local-issue-title", class: "form-field", value: "{title}", disabled: busy(),
                         onmounted: move |e| async move { let _ = e.data().set_focus(true).await; },
                         onkeydown: field_key, oninput: move |e| { title.set(e.value()); keep(e.value(), body()); } }
                     label { r#for: "local-issue-body", "Description" }
-                    textarea { id: "local-issue-body", class: "local-issue-description", value: "{body}", disabled: busy(),
+                    textarea { id: "local-issue-body", class: "form-field", value: "{body}", disabled: busy(),
                         rows: 5, onkeydown: field_key, oninput: move |e| { body.set(e.value()); keep(title(), e.value()); } }
                     label { r#for: "local-issue-priority", "Priority" }
                     PrioritySelect { id: "local-issue-priority", current: priority(), disabled: busy(),
                         onkeydown: field_key, onpick: move |picked| priority.set(picked) }
                     crate::attach::FormAttachments { input: Input::LocalIssue, environment: place.environment.clone(), paths: attached.clone(), disabled: busy() }
                     if let Some(text) = error() { p { class: "adding-error", role: "alert", "{text}" } }
-                    div { class: "local-issue-actions",
+                    div { class: "form-actions",
                         Button { onclick: move |_| close(), "Close" }
                         Button { kind: "primary", disabled: busy() || title().trim().is_empty() || dir().trim().is_empty(),
                             onclick: move |_| mutate.call(Ask::CreateLocalIssue(NewLocalIssue {
@@ -368,10 +370,13 @@ fn IssueSheet(
                             if busy() { "Saving…" } else { "Save issue" }
                         }
                     }
+                    }
                   }
                 } else {
                     if let Some(text) = error() { p { class: "adding-error", role: "alert", "{text}" } }
-                    Button { onclick: move |_| close(), "Close" }
+                    div { class: "form-actions",
+                        Button { onclick: move |_| close(), "Close" }
+                    }
                 }
             }
         }
@@ -396,7 +401,7 @@ fn PrioritySelect(
     onpick: EventHandler<Priority>,
 ) -> Element {
     rsx! {
-        select { id: "{id}", class: "adding-input local-issue-priority-select", aria_label: "Priority", disabled,
+        select { id: "{id}", class: "form-field local-issue-priority-select", aria_label: "Priority", disabled,
             onkeydown: move |e| onkeydown.call(e),
             onchange: move |e| if let Some(picked) = Priority::parse(&e.value()) { onpick.call(picked) },
             for priority in Priority::ALL {
@@ -483,16 +488,16 @@ fn IssueRow(
     rsx! {
         div { class: "local-issue",
             if editing {
-                div { class: "local-issue-form",
+                div { class: "form",
                     label { "Title" }
-                    input { class: "adding-input", value: "{edit_title}", disabled: edit_busy(),
+                    input { class: "form-field", value: "{edit_title}", disabled: edit_busy(),
                         onkeydown: edit_key, oninput: move |e| edit_title.set(e.value()) }
                     label { "Description" }
-                    textarea { class: "local-issue-description", value: "{edit_body}", rows: 5, disabled: edit_busy(),
+                    textarea { class: "form-field", value: "{edit_body}", rows: 5, disabled: edit_busy(),
                         onkeydown: edit_key, oninput: move |e| edit_body.set(e.value()) }
                     crate::attach::FormAttachments { input: Input::IssueEdit, environment: attach_environment, paths: edit_attached.clone(), disabled: edit_busy() }
                     if let Some(text) = edit_error() { p { class: "adding-error", role: "alert", "{text}" } }
-                    div { class: "local-issue-actions",
+                    div { class: "form-actions",
                         Button { disabled: edit_busy(), onclick: move |_| { app.dispatch(Msg::IssueEdit(None)); edit_error.set(None); }, "Cancel" }
                         Button { kind: "primary", disabled: edit_busy() || edit_title().trim().is_empty(), onclick: move |_| {
                             edit_busy.set(true);
@@ -570,7 +575,7 @@ fn IssueRow(
                 attempts::TryForm { environment: environment.clone(), issue: issue.id.clone(), busy, mutate }
             }
             if !editing {
-            div { class: "local-issue-actions",
+            div { class: "form-actions",
                 PrioritySelect { id: "issue-{issue.id}-priority", current: issue.priority, disabled: busy,
                     onkeydown: |e: Event<KeyboardData>| e.stop_propagation(),
                     onpick: move |picked| mutate.call(Ask::OrderLocalIssue { id: priority_id.clone(), priority: Some(picked), after: None, expected_after: None }) }
@@ -677,7 +682,7 @@ fn StartForm(
     );
     rsx! {
         div { class: "new-task-roles", if project { {bot_fields} } {fields} if project { {worker_fields} } }
-        div { class: "local-issue-actions",
+        div { class: "form-actions",
             Button { kind: "primary", disabled: busy, onclick: move |_| mutate.call(Ask::StartLocalIssueAs { id: issue.id.clone(), retry, launch: launch.clone(), worker: worker.clone(), bot: as_bot(), }),
                 if retry { "Retry" } else { "▸ Start" }
             }
@@ -749,12 +754,13 @@ fn LeaderHandOver(environment: tsumugi_model::EnvironmentId, issues: Vec<LocalIs
         });
     };
     rsx! {
-        div { class: "local-issues-body leader-hand-over",
+        div { class: "sheet-body",
             p { class: "adding-note", "The leader carries these issues through itself and asks you only for what is outside its discretion." }
-            h3 { "Issues" }
+            section { class: "sheet-part",
+            h3 { class: "sheet-heading", "Issues" }
             if open.is_empty() { p { class: "adding-note", "No open issues to hand over." } }
             for issue in open {
-                label { key: "{issue.id}", class: "leader-issue",
+                label { key: "{issue.id}", class: "form-check leader-issue",
                     input {
                         r#type: "checkbox",
                         checked: chosen().contains(&issue.id),
@@ -769,15 +775,21 @@ fn LeaderHandOver(environment: tsumugi_model::EnvironmentId, issues: Vec<LocalIs
                             }
                         },
                     }
-                    " {issue.title} "
-                    span { class: "local-issue-directory", "{issue.dir.display()}" }
+                    span { class: "leader-issue-text",
+                        "{issue.title}"
+                        span { class: "local-issue-directory", "{issue.dir.display()}" }
+                    }
                 }
             }
-            h3 { "Workers" }
-            label { r#for: "leader-workers", "At most at once " }
-            input { id: "leader-workers", class: "adding-input", r#type: "number", min: "1", max: "32",
+            }
+            section { class: "sheet-part",
+            h3 { class: "sheet-heading", "Workers" }
+            div { class: "leader-workers",
+            label { r#for: "leader-workers", "At most at once" }
+            input { id: "leader-workers", class: "form-field", r#type: "number", min: "1", max: "32",
                 value: "{workers}", disabled: busy(), oninput: move |e| workers.set(e.value()) }
-            ul { class: "leader-tiers",
+            }
+            ul { class: "sheet-list",
                 for tier in Tier::ALL {
                     li { key: "{tier.name()}", "{tier.name()}: {tier_line(tier, &settings)}" }
                 }
@@ -786,13 +798,16 @@ fn LeaderHandOver(environment: tsumugi_model::EnvironmentId, issues: Vec<LocalIs
                 "Leader: {profile_called(settings.leader.profile.as_ref(), &settings)}"
                 if !settings.leader.model.is_empty() { ", {settings.leader.model}" }
             }
-            h3 { "It decides" }
-            ul { for act in decides { li { key: "{act.label()}", "{act.label()}" } } }
-            h3 { "It asks you first" }
-            ul { for act in asks { li { key: "{act.label()}", "{act.label()}" } } }
+            }
+            section { class: "sheet-part",
+            h3 { class: "sheet-heading", "It decides" }
+            ul { class: "sheet-list", for act in decides { li { key: "{act.label()}", "{act.label()}" } } }
+            h3 { class: "sheet-heading", "It asks you first" }
+            ul { class: "sheet-list", for act in asks { li { key: "{act.label()}", "{act.label()}" } } }
             p { class: "adding-note", "Change these under Settings → Leader." }
+            }
             if let Some(text) = error() { p { class: "adding-error", role: "alert", "{text}" } }
-            div { class: "local-issue-actions",
+            div { class: "form-actions",
                 Button { onclick: move |_| app.dispatch(Msg::LocalIssuesClose), "Cancel" }
                 Button { kind: "primary", disabled: !ready, onclick: hand_over,
                     if busy() { "Starting…" } else { "Start the leader" }

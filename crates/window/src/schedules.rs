@@ -53,8 +53,8 @@ pub(crate) fn Schedules(
     let hosts = app.hosts.read();
     let projects = tsumugi_core::tree::listed_projects(hosts.work(&environment));
     rsx! {
-        div { class: "schedules",
-            h3 { class: "schedules-title", "Schedules" }
+        section { class: "sheet-part",
+            h3 { class: "sheet-heading", "Schedules" }
             p { class: "adding-note",
                 "Schedules are saved paused. Use `tsumugi schedule create --session` for a session or `--bot` for a bot."
             }
@@ -64,31 +64,31 @@ pub(crate) fn Schedules(
                     ScheduleRow { key: "{schedule.id}", place: target_label(&schedule, projects), schedule, now, busy: busy(), mutate }
                 }
             }
-            div { class: "local-issue-form",
+            div { class: "form",
                 label { r#for: "schedule-name", "Schedule name" }
-                input { id: "schedule-name", class: "adding-input", value: "{name}", disabled: busy(),
+                input { id: "schedule-name", class: "form-field", value: "{name}", disabled: busy(),
                     oninput: move |e| name.set(e.value()) }
                 label { r#for: "schedule-prompt", "Prompt" }
-                textarea { id: "schedule-prompt", class: "local-issue-description", value: "{prompt}", disabled: busy(),
+                textarea { id: "schedule-prompt", class: "form-field", value: "{prompt}", disabled: busy(),
                     rows: 3, oninput: move |e| prompt.set(e.value()) }
                 div { class: "schedule-when",
-                    select { aria_label: "Trigger", value: "{trigger}", disabled: busy(),
+                    select { class: "form-field", aria_label: "Trigger", value: "{trigger}", disabled: busy(),
                         onchange: move |e| trigger.set(e.value()),
                         for word in ["hourly", "daily", "weekdays", "weekly"] {
                             option { value: word, selected: trigger() == word, "{word}" }
                         }
                     }
-                    input { class: "adding-input", aria_label: "Time (HH:MM; minutes only when hourly)", placeholder: "09:00",
+                    input { class: "form-field", aria_label: "Time (HH:MM; minutes only when hourly)", placeholder: "09:00",
                         value: "{at}", disabled: busy(), oninput: move |e| at.set(e.value()) }
                     if trigger() == "weekly" {
-                        input { class: "adding-input", aria_label: "Days", placeholder: "mon,thu",
+                        input { class: "form-field", aria_label: "Days", placeholder: "mon,thu",
                             value: "{days}", disabled: busy(), oninput: move |e| days.set(e.value()) }
                     }
-                    input { class: "adding-input", aria_label: "Time zone", placeholder: "this machine's zone",
+                    input { class: "form-field", aria_label: "Time zone", placeholder: "this machine's zone",
                         value: "{zone}", disabled: busy(), oninput: move |e| zone.set(e.value()) }
                 }
                 if let Some(text) = error() { p { class: "adding-error", role: "alert", "{text}" } }
-                div { class: "local-issue-actions",
+                div { class: "form-actions",
                     Button { kind: "primary",
                         disabled: busy() || name().trim().is_empty() || prompt().trim().is_empty() || dir.trim().is_empty(),
                         onclick: move |_| {
@@ -140,14 +140,14 @@ fn ScheduleRow(
                 "{schedule.cadence.describe()} · {schedule.timezone} · {place}"
             }
             {timing(&schedule, now)}
-            div { class: "local-issue-actions",
-                Button { disabled: busy,
+            div { class: "form-actions",
+                Button { kind: "compact", disabled: busy,
                     title: if enable { "Allow the times from now on" } else { "Pause; times that pass are not run" },
                     onclick: move |_| mutate.call((Ask::SetScheduleEnabled { id: toggle_id.clone(), enabled: enable }, false)),
                     if enable { "Enable" } else { "Pause" }
                 }
-                Button { disabled: busy, onclick: move |_| mutate.call((Ask::RunSchedule { id: run_id.clone() }, false)), "Run now" }
-                Button { kind: "danger", disabled: busy,
+                Button { kind: "compact", disabled: busy, onclick: move |_| mutate.call((Ask::RunSchedule { id: run_id.clone() }, false)), "Run now" }
+                Button { kind: "danger compact", disabled: busy,
                     onclick: move |_| mutate.call((Ask::DeleteSchedule { id: delete_id.clone() }, false)), "Delete schedule" }
             }
         }

@@ -402,7 +402,7 @@ fn ReviewerEntry(
         Dialog { kind: "adding-dialog", title: "Request reviewers for PR #{number}", escapes: true, onclose: close,
             div { class: "adding-body",
                 label { class: "adding-label", r#for: "github-reviewer-names", "GitHub logins or teams" }
-                input { id: "github-reviewer-names", class: "adding-input", placeholder: "login, organization/team", value: "{text()}",
+                input { id: "github-reviewer-names", class: "form-field", placeholder: "login, organization/team", value: "{text()}",
                         onmounted: move |e| async move { let _ = e.data().set_focus(true).await; },
                         oninput: move |e| text.set(e.value()),
                         onkeydown: move |e: Event<KeyboardData>| {

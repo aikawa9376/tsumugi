@@ -1,10 +1,10 @@
 use dioxus::prelude::*;
 
-use super::classes;
+use super::{Hue, classes};
 use crate::icons::{Icon, IconView};
 
 /// A dialog over the window, shaded around: `title` at its head, with
-/// `icon` before it, and `children` below; with no `title`, `children` draw
+/// `icon` before it in the colour of `hue`, the kind of thing it is of, and `children` below; with no `title`, `children` draw
 /// the head themselves and `label` names the dialog. `kind` names a look of
 /// its own. A click on the shade runs `onclose`; so does Escape inside it
 /// with `escapes`, for a dialog whose buttons take the focus, since the
@@ -13,6 +13,7 @@ use crate::icons::{Icon, IconView};
 pub fn Dialog(
     #[props(default)] kind: String,
     #[props(default)] icon: Option<Icon>,
+    #[props(default)] hue: Option<Hue>,
     #[props(default)] title: String,
     #[props(default)] label: String,
     #[props(default)] escapes: bool,
@@ -48,7 +49,7 @@ pub fn Dialog(
                     }
                 },
                 if !title.is_empty() {
-                    div { class: "dialog-title",
+                    div { class: classes("dialog-title", hue.map_or("", Hue::class)),
                         if let Some(icon) = icon {
                             IconView { icon, size: 16 }
                         }

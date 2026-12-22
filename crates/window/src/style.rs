@@ -43,7 +43,6 @@ pub const CSS: &str = concat!(
     include_str!("../assets/css/adding.css"),
     include_str!("../assets/css/connector-login.css"),
     include_str!("../assets/css/local-issues.css"),
-    include_str!("../assets/css/resources.css"),
     include_str!("../assets/css/lightbox.css"),
     include_str!("../assets/css/capture.css"),
     include_str!("../assets/css/switcher.css"),

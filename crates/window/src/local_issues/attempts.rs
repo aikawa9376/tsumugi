@@ -109,7 +109,7 @@ pub(super) fn TryForm(
                     }
                 }
             }
-            div { class: "local-issue-actions",
+            div { class: "form-actions",
                 Button { disabled: busy, onclick: move |_| {
                     let mut now = tries();
                     now.push(now.last().cloned().unwrap_or_default());
@@ -158,7 +158,7 @@ pub(super) fn Attempts(environment: EnvironmentId, issue: LocalIssue) -> Element
                 }
             }
             if let (Some((first, second)), Some(label)) = (pair, compare_label) {
-                div { class: "local-issue-actions",
+                div { class: "form-actions",
                     span { class: "adding-note", "What either has not committed is left out." }
                     Button { onclick: move |_| {
                         let compared = {
@@ -217,7 +217,7 @@ fn AttemptRow(
             }
             if let Some(path) = &worktree { div { class: "local-issue-directory", "{path.display()}" } }
             if let Some(text) = &attempt.error { p { class: "adding-error", "{text}" } }
-            div { class: "local-issue-actions",
+            div { class: "form-actions",
                 if let Some(session) = session {
                     Button { onclick: move |_| {
                         app.dispatch(Msg::LocalIssuesClose);

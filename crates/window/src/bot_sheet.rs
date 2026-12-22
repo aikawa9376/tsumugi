@@ -10,7 +10,7 @@ use tsumugi_protocol::{Answer, Ask, BOT_HOME_CHAT, BotConnector};
 
 use crate::bridge::AppCtx;
 use crate::components::{
-    Button, Dialog, EffortSelect, ModelPicker, effort_choices, kept_effort, models_of,
+    Button, Dialog, EffortSelect, Hue, ModelPicker, effort_choices, kept_effort, models_of,
 };
 use crate::shell::Ui;
 
@@ -52,14 +52,14 @@ fn DefaultVaultRow(environment: EnvironmentId) -> Element {
         None => (None, "Checking availability…"),
     };
     rsx! {
-        div { class: "local-issue-form",
-            label { "Default Obsidian Vault" }
+        section { class: "sheet-part",
+            h3 { class: "sheet-heading", "Default Obsidian Vault" }
             if let Some(path) = path {
                 code { style: "overflow-wrap: anywhere; user-select: text;", "{path}" }
             }
             p { class: "adding-note", role: "status", "{status}" }
             p { class: "adding-note", "Change the default in the work machine's Settings → General." }
-            div { class: "local-issue-actions",
+            div { class: "form-actions",
                 Button { onclick: move |_| app.open_settings(&environment), "Open Settings" }
                 Button { onclick: move |_| loaded.restart(), "Refresh" }
             }
@@ -384,18 +384,18 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
     let chosen_effort = effort();
     let efforts = effort_choices(catalog, &effective.id, effective.agent(), &chosen_model);
     rsx! {
-        Dialog { kind: "local-issues-dialog", title, escapes: true, onclose: move |_| close(),
-            div { class: "local-issues-body",
+        Dialog { kind: "sheet-dialog", icon: crate::icons::Icon::Message, hue: Hue::Bot, title, escapes: true, onclose: move |_| close(),
+            div { class: "sheet-body",
                 p { class: "adding-note", "A bot starts every session it leads, its Home Chat and the tasks led as it, from its SOUL.md and its MEMORY.md." }
-                div { class: "local-issue-form",
+                div { class: "form",
                     label { r#for: "bot-name", "Name" }
-                    input { id: "bot-name", class: "adding-input", value: "{name}", disabled: busy(),
+                    input { id: "bot-name", class: "form-field", value: "{name}", disabled: busy(),
                         autofocus: true, onkeydown: field_key, oninput: move |e| name.set(e.value()) }
                     label { r#for: "bot-description", "Description" }
-                    textarea { id: "bot-description", class: "adding-input", value: "{description}", disabled: busy(),
+                    textarea { id: "bot-description", class: "form-field", value: "{description}", disabled: busy(),
                         rows: 2, onkeydown: field_key, oninput: move |e| description.set(e.value()) }
                     label { r#for: "bot-role", "Role" }
-                    select { id: "bot-role", class: "adding-input", disabled: busy(), value: "{chosen_role}",
+                    select { id: "bot-role", class: "form-field", disabled: busy(), value: "{chosen_role}",
                         onkeydown: field_key,
                         onchange: move |e| {
                             let value = e.value();
@@ -414,7 +414,7 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
                         }
                     }
                     label { r#for: "bot-profile", "Agent" }
-                    select { id: "bot-profile", class: "adding-input", disabled: busy(), value: "{chosen}",
+                    select { id: "bot-profile", class: "form-field", disabled: busy(), value: "{chosen}",
                         onchange: move |e| {
                             let value = e.value();
                             profile.set((!value.is_empty()).then_some(value));
@@ -429,7 +429,7 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
                     label { r#for: "bot-model", "Model" }
                     ModelPicker {
                         id: "bot-model",
-                        class: "adding-input",
+                        class: "form-field",
                         aria_label: "Bot model",
                         disabled: busy(),
                         value: chosen_model.clone(),
@@ -448,7 +448,7 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
                         div { onkeydown: field_key,
                             EffortSelect {
                                 id: "bot-effort",
-                                class: "adding-input",
+                                class: "form-field",
                                 label: "Bot effort",
                                 disabled: busy(),
                                 value: chosen_effort.clone(),
@@ -457,7 +457,10 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
                             }
                         }
                     }
-                    div { class: "local-issue-actions",
+                    div { class: "form-actions",
+                        if !made {
+                            Button { onclick: move |_| close(), "Close" }
+                        }
                         Button { kind: "primary", disabled: busy() || name().trim().is_empty(), onclick: save,
                             if made { "Save" } else { "Make bot" }
                         }
@@ -466,7 +469,7 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
                         p { class: "adding-note", role: "status",
                             "Settings saved. To use them, switch to a new Home Chat; the current conversation stays in the conversation history."
                         }
-                        div { class: "local-issue-actions",
+                        div { class: "form-actions",
                             Button { kind: "primary", onclick: reset.clone(), disabled: busy(), "Switch now" }
                             Button { onclick: move |_| offer.set(false), "Later" }
                         }
@@ -476,24 +479,25 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
                     DefaultVaultRow { environment: environment.clone() }
                 }
                 if made {
-                    div { class: "local-issue-form",
+                    section { class: "sheet-part",
+                        h3 { class: "sheet-heading", "Connectors" }
                         p { class: "adding-note", "Connectors give this bot's Claude Code, Codex and OpenCode sessions tools in other services. Each needs its own sign-in." }
                         for found in tsumugi_model::connector::CATALOG.iter() {
                             div { key: "{found.id}",
                                 div { class: "connector-row",
-                                    label { title: "{found.summary}",
+                                    label { class: "form-check", title: "{found.summary}",
                                         input { r#type: "checkbox", disabled: busy(),
                                             checked: kept.as_ref().is_some_and(|b| b.connectors.iter().any(|c| c == found.id)),
                                             onchange: connector_toggle(found.id) }
-                                        " {found.label}"
+                                        "{found.label}"
                                     }
                                     if let Some(row) = connectors.iter().find(|row| row.id == found.id) {
                                         span { class: "connector-state {sign_in_state(row).1}", "{sign_in_state(row).0}" }
-                                        Button { onclick: sign_in(row), disabled: busy(),
+                                        Button { kind: "compact", onclick: sign_in(row), disabled: busy(),
                                             "{sign_in_label(row)}"
                                         }
                                         if in_window && row.signed_in {
-                                            Button { onclick: sign_out(row.id.clone()), disabled: busy(), "Sign out" }
+                                            Button { kind: "compact", onclick: sign_out(row.id.clone()), disabled: busy(), "Sign out" }
                                         }
                                     }
                                 }
@@ -512,27 +516,28 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
                                 }
                             }
                         }
-                        div { class: "local-issue-actions",
+                        div { class: "form-actions",
                             Button { onclick: move |_| reload += 1, "Refresh" }
                         }
                     }
                 }
                 if made {
-                    div { class: "local-issue-form",
+                    section { class: "sheet-part",
+                        h3 { class: "sheet-heading", "Memory" }
                         p { class: "adding-note", "The memory is tidied in a session of its own: MEMORY.md is rewritten short and what it replaced is kept in the bot's home." }
-                        label {
+                        label { class: "form-check",
                             input { r#type: "checkbox", disabled: busy() || tidy.is_none(),
                                 checked: tidy.as_ref().is_some_and(|t| t.nightly),
                                 onchange: nightly_toggle }
-                            " Tidy the memory each night"
+                            "Tidy the memory each night"
                         }
-                        label { title: "A Home Chat that neither works nor waits is ended and a new one started; the earlier conversation stays in the conversation history.",
+                        label { class: "form-check", title: "A Home Chat that neither works nor waits is ended and a new one started; the earlier conversation stays in the conversation history.",
                             input { r#type: "checkbox", disabled: busy() || tidy.is_none(),
                                 checked: tidy.as_ref().is_some_and(|t| t.new_chat),
                                 onchange: new_chat_toggle }
-                            " Move to a new Home Chat after a tidy"
+                            "Move to a new Home Chat after a tidy"
                         }
-                        div { class: "local-issue-actions",
+                        div { class: "form-actions",
                             Button { onclick: tidy_now, disabled: busy() || tidy.as_ref().is_some_and(|t| t.running),
                                 if tidy.as_ref().is_some_and(|t| t.running) { "Tidying…" } else { "Tidy now" }
                             }
@@ -551,8 +556,8 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
                     }
                 }
                 if !schedules.is_empty() {
-                    div { class: "schedules",
-                        h3 { class: "schedules-title", "Schedules" }
+                    section { class: "sheet-part",
+                        h3 { class: "sheet-heading", "Schedules" }
                         for (schedule, mode) in schedules {
                             div { class: "local-issue schedule", key: "{schedule.id}",
                                 div { class: "schedule-head",
@@ -564,17 +569,19 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
                         }
                     }
                 }
+                if let Some(text) = error() { p { class: "adding-error", role: "alert", "{text}" } }
                 if let Some(bot) = kept.clone() {
-                    div { class: "local-issue-actions",
+                    div { class: "form-actions",
                         Button { onclick: open(bot.soul()), disabled: busy(), "Open SOUL.md" }
                         Button { onclick: open(bot.memory()), disabled: busy(), "Open MEMORY.md" }
                         Button { onclick: reset, disabled: busy(), "New Home Chat" }
                         Button { kind: "danger", onclick: delete, disabled: busy(), "Delete bot…" }
+                        Button { onclick: move |_| close(), "Close" }
                     }
-                }
-                if let Some(text) = error() { p { class: "adding-error", role: "alert", "{text}" } }
-                div { class: "local-issue-actions",
-                    Button { onclick: move |_| close(), "Close" }
+                } else if made {
+                    div { class: "form-actions",
+                        Button { onclick: move |_| close(), "Close" }
+                    }
                 }
             }
         }
