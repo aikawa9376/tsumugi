@@ -9,6 +9,7 @@ use std::net::TcpListener;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::TryRecvError;
 use std::time::Instant;
+use tsumugi_protocol::BrowserCommand;
 
 struct Site {
     url: String,
@@ -707,14 +708,22 @@ pub(super) fn waits_reads_logs_and_photographs(context: impl FnOnce(PathBuf) -> 
         serde_json::from_str(text.as_str().unwrap()).unwrap()
     };
 
+    // As an agent asks, whoever keeps the log.
+    let ask = |command| block(agent::in_place(&*view, &command)).unwrap();
+    let console = |limit| ask(BrowserCommand::Console { limit: Some(limit) });
+
+    // Chromium itself has something to say of a password outside a form.
+    let own = console(500);
+    let own = own["total"].as_u64().unwrap();
+
     // What the page logs is kept, in order, with its level.
     value(
         &*view,
         "console.log('hello', {a: 1}); console.warn('careful'); console.error(new Error('boom').message); 1",
     );
-    let logged = said("window.tsumugiAgent.console(10)");
+    let logged = console(3);
     let entries = logged["entries"].as_array().unwrap();
-    assert_eq!(logged["total"], 3);
+    assert_eq!(logged["total"], own + 3, "{logged}");
     assert_eq!(
         entries[0],
         serde_json::json!({"level": "log", "text": "hello {\"a\":1}"})
@@ -722,11 +731,8 @@ pub(super) fn waits_reads_logs_and_photographs(context: impl FnOnce(PathBuf) -> 
     assert_eq!(entries[1]["level"], "warning");
     assert_eq!(entries[2]["text"], "boom");
     // Only the latest entries are given.
-    assert_eq!(
-        said("window.tsumugiAgent.console(1)")["entries"][0]["text"],
-        "boom"
-    );
-    assert_eq!(said("window.tsumugiAgent.console(1)")["total"], 3);
+    assert_eq!(console(1)["entries"][0]["text"], "boom");
+    assert_eq!(console(1)["total"], own + 3);
 
     // The page's requests are kept with their status and kind, and no body.
     value(
@@ -738,7 +744,7 @@ pub(super) fn waits_reads_logs_and_photographs(context: impl FnOnce(PathBuf) -> 
         pump();
         assert!(start.elapsed() < Duration::from_secs(15), "no fetch");
     }
-    let requests = said("window.tsumugiAgent.network(50)");
+    let requests = ask(BrowserCommand::Network { limit: Some(50) });
     let entries = requests["entries"].as_array().unwrap();
     let document = &entries[0];
     assert_eq!(document["method"], "GET");
@@ -754,14 +760,11 @@ pub(super) fn waits_reads_logs_and_photographs(context: impl FnOnce(PathBuf) -> 
     assert_eq!(fetched["mimeType"], "text/html");
 
     // A stopped capture keeps what it has; a started one begins afresh.
-    assert_eq!(
-        said("window.tsumugiAgent.capture(false)")["capturing"],
-        false
-    );
+    assert_eq!(ask(BrowserCommand::CaptureStop)["capturing"], false);
     value(&*view, "console.log('after stop'); 1");
-    assert_eq!(said("window.tsumugiAgent.console(10)")["total"], 3);
-    assert_eq!(said("window.tsumugiAgent.capture(true)")["capturing"], true);
-    assert_eq!(said("window.tsumugiAgent.console(10)")["total"], 0);
+    assert_eq!(console(10)["total"], own + 3);
+    assert_eq!(ask(BrowserCommand::CaptureStart)["capturing"], true);
+    assert_eq!(console(10)["total"], 0);
 
     // A wait looks at what the page shows, and never at what a field holds.
     let check = |wanted: serde_json::Value| {

@@ -9,6 +9,8 @@ mod link;
 #[cfg(target_os = "linux")]
 mod pages;
 #[cfg(target_os = "linux")]
+mod records;
+#[cfg(target_os = "linux")]
 mod renderer;
 
 #[cfg(target_os = "linux")]
