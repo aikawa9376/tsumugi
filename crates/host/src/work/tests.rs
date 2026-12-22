@@ -507,6 +507,35 @@ fn a_listing_meant_for_some_windows_reaches_those_alone() {
 }
 
 #[test]
+fn web_servers_go_to_a_window_on_a_session_and_every_port_to_one_that_lists_them_all() {
+    let mut host = two_windows("a", "a");
+    host.handle(
+        B,
+        Request::Watch(Box::new(Sight {
+            session: Some("a".into()),
+            details: true,
+            all_ports: true,
+            ..Default::default()
+        })),
+    );
+    let listing = |numbers: &[u16]| DetailsChange::Ports {
+        session: "a".into(),
+        ports: numbers
+            .iter()
+            .map(|&port| tsumugi_model::Port {
+                port,
+                ..Default::default()
+            })
+            .collect(),
+    };
+    let (every, web) = (listing(&[3000, 5037]), listing(&[3000]));
+    let mut sent = host.record_to([every.clone()], every_port);
+    sent.extend(host.record_to([web.clone()], |s| !every_port(s)));
+    assert_eq!(changes(to(A, sent.clone()).pop()), vec![web]);
+    assert_eq!(changes(to(B, sent).pop()), vec![every]);
+}
+
+#[test]
 fn what_takes_a_while_is_queued_for_the_background_and_answers_nothing_at_once() {
     let mut host = Host::default();
     let mut jobs = host.take_jobs().expect("taken once");

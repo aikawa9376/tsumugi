@@ -1521,7 +1521,9 @@ Open **Ports** from Overview to see listening processes across live sessions.
 Copy a machine address or open a loopback server in the phone browser.
 The phone requests this list only while it is visible.
 
-Tap a listening port in session details to open it in the phone browser.
+A session with a web server shows a ports button with their number beside its
+pages. It lists the servers, each to open in the phone browser or stop
+previewing. A listening port that serves no web page is not offered there.
 One preview at a time uses the paired route and a phone loopback address.
 Stopping, leaving the session, losing the connection or leaving
 the app for a minute closes the preview and its connections.
@@ -1530,6 +1532,8 @@ Tests
 
 - a_port_subscription_round_trips
 - only_loopback_servers_are_offered
+- only_ports_that_answer_with_an_http_status_are_web
+- aSheetRowNamesThePortAndOffersToOpenOrStopIt
 - a_forwarded_port_carries_bytes_to_the_work_machine_s_loopback_and_back
 
 ### Failed CI checks

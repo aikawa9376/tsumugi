@@ -79,10 +79,11 @@ window or such a row is described.
 - **running** — what works for the session right now: the subagents still at
   work, its live work processes, and the sessions tied to it that still run.
 - **processes** — its live work processes alone.
-- **ports** — the TCP ports its work processes listen on, each by its port,
-  the process that listens and that process's ID, as read on the machine the
-  session runs on. Only the session's own processes are counted, so another
-  worktree's servers are never listed. A port opens in the default browser
+- **ports** — the web servers among the TCP ports its work processes listen
+  on, each by its port, the process that listens and that process's ID, as
+  read on the machine the session runs on. Only the session's own processes
+  are counted, so another worktree's servers are never listed. A port opens in
+  the default browser
   when the session runs on this computer, copies its address as the work
   machine itself reaches it, and is stopped by killing the process that
   listens, as a process of **processes** is. A port of a work machine is
@@ -90,7 +91,9 @@ window or such a row is described.
   loopback and carries each connection over the paired connection to the work
   machine's loopback, so `localhost` there is never taken for `localhost`
   here. Forwards end with the connection to the work machine, and none opens
-  a port on the work machine's network. It lists nothing where nothing listens.
+  a port on the work machine's network. A port that does not answer HTTP when
+  it is first read is left out until it listens anew. Status and a project
+  list every port, web server or not. It lists nothing where nothing listens.
 - **about** — the facts that change little: the whole conversation’s
   recorded consumption, its prompt and tool call counts, the profile and the
   login it started from, the workspace and the worktree, and the
@@ -873,6 +876,11 @@ separate Profiles tab show those accounts in a foldable section of Status.
 - project layouts round trip alongside legacy Status tabs
 - a project requests ports while its overview is visible
 - status subscribes to all ports only while selected
+- web servers go to a window on a session and every port to one that lists them all
+- only ports that answer with an HTTP status are web
+- a port is asked once while the same process listens
+- a port another process takes or that listens anew is asked again
+- a slow server is listed once it answers without being asked again
 
 - nothing is sampled while no window shows the details
 - every resource some window shows is sampled, and the host's own settings

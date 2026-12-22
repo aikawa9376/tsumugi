@@ -9,6 +9,8 @@ use tsumugi_model::{Port, Process, Session};
 
 use crate::processes::Sampler;
 
+pub(crate) mod web;
+
 /// A socket listening, and the process that holds it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Listener {

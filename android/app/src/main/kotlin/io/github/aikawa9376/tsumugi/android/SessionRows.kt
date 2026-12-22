@@ -152,9 +152,10 @@ internal fun WorkerChip(worker: SessionEntry, modifier: Modifier, onClick: (() -
 }
 
 /**
- * One row under a session's title: the sessions that opened it, each a link, then the workers it
- * opened as chips, all scrolling sideways together, and at the right end, pinned, the icons that
- * choose between the conversation and the timeline.
+ * One row under a session's title: at the left end, pinned, the button of its ports, if it has
+ * any; then the sessions that opened it, each a link, and the workers it opened as chips, all
+ * scrolling sideways together; and at the right end, pinned, the icons that choose between the
+ * conversation and the timeline.
  */
 @Composable
 internal fun WorkersRow(
@@ -165,8 +166,10 @@ internal fun WorkersRow(
     reviewFiles: UInt?,
     onPage: (DetailPage) -> Unit,
     onOpen: (String) -> Unit,
+    ports: @Composable () -> Unit,
 ) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        ports()
         Row(
             Modifier.weight(1f).horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp),

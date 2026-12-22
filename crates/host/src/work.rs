@@ -687,10 +687,7 @@ impl Host {
     /// Tell the watchers what every window shows now.
     fn publish(&self) {
         let mut now: Vec<Seen> = self.windows.values().map(|s| s.seen.clone()).collect();
-        if let Some(window) = now
-            .iter_mut()
-            .find(|w| w.sight.details && w.sight.all_ports)
-        {
+        if let Some(window) = now.iter_mut().find(|w| every_port(&w.sight)) {
             window.port_sessions = self.work.tree().sessions().to_vec();
         }
         self.seen.send_if_modified(|was| {
@@ -1196,6 +1193,12 @@ fn in_sight(change: &Change, sight: &Sight) -> bool {
     }
 }
 
+/// Whether `sight` lists every listening port of every session. Any other
+/// lists the web servers of the session it shows.
+pub(crate) fn every_port(sight: &Sight) -> bool {
+    sight.details && sight.all_ports
+}
+
 fn details_in_sight(change: &DetailsChange, sight: &Sight) -> bool {
     match change {
         DetailsChange::Transcript { session, .. }
@@ -1204,7 +1207,7 @@ fn details_in_sight(change: &DetailsChange, sight: &Sight) -> bool {
         DetailsChange::Permission { session, .. } | DetailsChange::Question { session, .. } => {
             sight.conversations.contains(session) || sight.questions.contains(session)
         }
-        DetailsChange::Ports { .. } if sight.details && sight.all_ports => true,
+        DetailsChange::Ports { .. } if every_port(sight) => true,
         DetailsChange::Processes { .. } if sight.ports && !sight.overview => false,
         DetailsChange::Conversation { session, .. }
         | DetailsChange::Context { session, .. }
@@ -1221,7 +1224,7 @@ fn details_in_sight(change: &DetailsChange, sight: &Sight) -> bool {
             sight.turn_snapshots && sight.session.as_ref() == Some(session)
         }
         DetailsChange::SessionLeft { session } => {
-            (sight.details && sight.all_ports)
+            every_port(sight)
                 || sight.session.as_ref() == Some(session)
                 || sight.conversations.contains(session)
                 || sight.questions.contains(session)
