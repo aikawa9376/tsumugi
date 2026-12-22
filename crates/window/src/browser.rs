@@ -6,6 +6,7 @@ mod capture;
 mod card;
 mod closed;
 mod downloads;
+mod engine;
 mod feedback;
 mod find;
 mod markup;
@@ -13,7 +14,6 @@ mod markup;
 mod native_tests;
 mod profiles;
 mod reach;
-mod reload;
 #[cfg(all(test, target_os = "linux"))]
 mod reload_native_tests;
 mod retention;
@@ -28,7 +28,6 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use dioxus::core::{Runtime, RuntimeGuard};
-use dioxus::desktop::wry::{WebContext, WebView, WebViewBuilder};
 use dioxus::prelude::*;
 use tsumugi_core::actions::Action;
 use tsumugi_core::content::{BrowserId, Tab, WindowId};
@@ -38,6 +37,7 @@ use tsumugi_model::EnvironmentId;
 use crate::bridge::AppCtx;
 use crate::components::{IconButton, InlineField};
 use crate::icons::{Icon, IconView};
+use engine::{BrowserContext, Engine, Load, PageEvents, PageStart, PageView, Profile, Termination};
 
 thread_local! {
     /// The address a page opened for one starts at, kept until its view is made.
@@ -216,7 +216,7 @@ fn reload_page(app: AppCtx, page: &Page, mut error: Signal<String>, hard: bool) 
     let reach::Reload::Through(home) = reach::reload(&home, blank) else {
         error.set(String::new());
         if hard {
-            reload::hard(&page.view);
+            let _ = page.view.reload_bypass_cache();
         } else {
             let _ = page.view.reload();
         }
@@ -225,7 +225,7 @@ fn reload_page(app: AppCtx, page: &Page, mut error: Signal<String>, hard: bool) 
     match target(home, |port| app.forward_port(&page.environment, port)) {
         Ok(url) => match page.view.load_url(&url) {
             Ok(()) => error.set(String::new()),
-            Err(e) => error.set(e.to_string()),
+            Err(e) => error.set(e),
         },
         Err(message) => error.set(message),
     }
@@ -235,133 +235,18 @@ fn allowed(url: String) -> bool {
     url == "about:blank" || address(&url).is_ok_and(|a| a == url)
 }
 
-fn set_bounds(page: &Page, rect: [f64; 4]) {
-    #[cfg(target_os = "linux")]
-    page.child.set_bounds(rect);
-    #[cfg(not(target_os = "linux"))]
-    {
-        let [x, y, w, h] = rect;
-        let _ = page.view.set_bounds(dioxus::desktop::wry::Rect {
-            position: dioxus::desktop::LogicalPosition::new(x, y).into(),
-            size: dioxus::desktop::LogicalSize::new(w, h).into(),
-        });
-    }
-}
-
-/// Whether this computer's GStreamer can play sound. WebKitGTK aborts its
-/// whole page process when a page starts media and no audio sink exists,
-/// which Google's search results do, so such a computer browses without
-/// media.
-#[cfg(target_os = "linux")]
-fn media_would_abort() -> bool {
-    let dirs = std::env::var("GST_PLUGIN_SYSTEM_PATH_1_0")
-        .or_else(|_| std::env::var("GST_PLUGIN_SYSTEM_PATH"))
-        .map(|paths| paths.split(':').map(PathBuf::from).collect::<Vec<_>>())
-        .unwrap_or_else(|_| {
-            [
-                "/usr/lib/gstreamer-1.0",
-                "/usr/lib64/gstreamer-1.0",
-                "/usr/lib/x86_64-linux-gnu/gstreamer-1.0",
-                "/usr/lib/aarch64-linux-gnu/gstreamer-1.0",
-                "/usr/local/lib/gstreamer-1.0",
-            ]
-            .map(PathBuf::from)
-            .to_vec()
-        });
-    !dirs
-        .iter()
-        .any(|dir| dir.join("libgstautodetect.so").exists())
-}
-
-// WebKitGTK can abort in the compositor during a CSS view transition
-// when the DMA-BUF renderer is disabled.
-#[cfg(target_os = "linux")]
-const WITHOUT_VIEW_TRANSITIONS_JS: &str = r#"(() => {
-  try {
-    if (typeof Document !== 'undefined' && 'startViewTransition' in Document.prototype) {
-      delete Document.prototype.startViewTransition;
-    }
-    if (typeof Document !== 'undefined' && 'startViewTransition' in Document.prototype) {
-      Object.defineProperty(Document.prototype, 'startViewTransition', {
-        value: undefined,
-        configurable: true,
-        writable: true,
-      });
-    }
-  } catch {}
-})();"#;
-
-#[cfg(any(target_os = "linux", test))]
-fn termination_message(reason: i32) -> Option<&'static str> {
+fn termination_message(reason: Termination) -> &'static str {
     match reason {
-        0 => Some("The page process crashed — click Reload to open it again"),
-        1 => Some("The page ran out of memory — click Reload to open it again"),
-        _ => None, // Includes intentional termination through the API.
+        Termination::Crashed => "The page process crashed — click Reload to open it again",
+        Termination::OutOfMemory => "The page ran out of memory — click Reload to open it again",
     }
-}
-
-#[cfg(target_os = "linux")]
-fn watch_termination(view: &WebView) -> Rc<Cell<Option<&'static str>>> {
-    use dioxus::desktop::wry::WebViewExtUnix;
-    use gtk::glib::{EnumValue, object::ObjectExt};
-
-    let pending = Rc::new(Cell::new(None));
-    let notification = pending.clone();
-    view.webview()
-        .connect_local("web-process-terminated", false, move |args| {
-            if let Some((_, reason)) = EnumValue::from_value(&args[1])
-                && let Some(message) = termination_message(reason.value())
-            {
-                notification.set(Some(message));
-            }
-            None
-        });
-    pending
-}
-
-/// Turn off media in `view`.
-#[cfg(target_os = "linux")]
-fn without_media(view: &WebView) {
-    use dioxus::desktop::wry::WebViewExtUnix;
-    use gtk::glib::object::ObjectType;
-    // The WebKit dependency is owned by Wry; these stable C entry points
-    // avoid a second binding just for two settings.
-    unsafe extern "C" {
-        fn webkit_web_view_get_settings(
-            view: *mut gtk::glib::gobject_ffi::GObject,
-        ) -> *mut std::ffi::c_void;
-        fn webkit_settings_set_enable_media(settings: *mut std::ffi::c_void, on: i32);
-        fn webkit_settings_set_enable_webaudio(settings: *mut std::ffi::c_void, on: i32);
-    }
-    let webview = view.webview();
-    // SAFETY: the view is alive, and the settings it returns are borrowed
-    // from it only for these calls.
-    unsafe {
-        let settings = webkit_web_view_get_settings(webview.as_ptr().cast());
-        if !settings.is_null() {
-            webkit_settings_set_enable_media(settings, 0);
-            webkit_settings_set_enable_webaudio(settings, 0);
-        }
-    }
-}
-
-fn set_visible(view: &WebView, on: bool) {
-    #[cfg(target_os = "linux")]
-    {
-        use dioxus::desktop::wry::WebViewExtUnix;
-        use gtk::prelude::*;
-        if let Some(parent) = view.webview().parent() {
-            parent.set_visible(on);
-        }
-    }
-    let _ = view.set_visible(on);
 }
 
 struct Page {
-    #[cfg(target_os = "linux")]
-    terminated: Rc<Cell<Option<&'static str>>>,
     environment: EnvironmentId,
-    view: WebView,
+    view: Box<dyn PageView>,
+    /// Why the page's process ended, until the page's loop says so.
+    terminated: Rc<Cell<Option<Termination>>>,
     /// Whether the user has typed into the page since it loaded; such a page
     /// is not freed.
     edited: Rc<Cell<bool>>,
@@ -383,27 +268,20 @@ struct Page {
     /// What the page was asked to download, which the shelf lists.
     downloads: Rc<RefCell<downloads::Shelf>>,
     next_note: Cell<u64>,
-    // WebKit's context must outlive every view built with it.
-    _context: Rc<RefCell<WebContext>>,
-    #[cfg(target_os = "linux")]
-    child: crate::native_layer::Child,
 }
 
 /// What the pages of one environment share: the engine's context, which
 /// keeps their website data, and the downloads they were asked for.
 struct Site {
-    context: Rc<RefCell<WebContext>>,
+    context: Rc<dyn BrowserContext>,
     downloads: Rc<RefCell<downloads::Shelf>>,
-    /// Whether a page of the context records its downloads already.
-    recording: Cell<bool>,
 }
 
 #[derive(Default)]
 struct Pool {
     pages: HashMap<BrowserId, Rc<Page>>,
     contexts: HashMap<(EnvironmentId, Option<String>), Site>,
-    #[cfg(target_os = "linux")]
-    layer: Option<Rc<crate::native_layer::Layer>>,
+    engine: Engine,
 }
 
 #[derive(Clone, Default)]
@@ -431,25 +309,24 @@ impl Pool {
             .contexts
             .entry((environment.clone(), profile.clone()))
             .or_insert_with(|| Site {
-                context: Rc::new(RefCell::new(WebContext::new(Some(directory)))),
+                context: self.engine.context(Profile {
+                    directory,
+                    id: profiles::digest(environment, profile.as_deref()),
+                }),
                 downloads: Default::default(),
-                recording: Cell::new(false),
             });
         let context = site.context.clone();
         let downloads = site.downloads.clone();
-        // WebKitGTK takes download handlers on the context the pages share,
-        // so one page of a context records for all of them; the other
-        // engines take them on the page.
-        let records = !cfg!(target_os = "linux") || !site.recording.replace(true);
-        let mut context_ref = context.borrow_mut();
         let return_to = desktop.clone();
-        // Native WebView callbacks run outside Dioxus's event dispatch.
+        // The engine's events arrive outside Dioxus's event dispatch.
         let runtime = Runtime::current();
         let pending = Arc::new(Mutex::new(None));
         let new_window = pending.clone();
         let selection = Rc::new(RefCell::new(annotations::Selection::default()));
         let receive = selection.clone();
         let loading = selection.clone();
+        let terminated = Rc::new(Cell::new(None));
+        let ended = terminated.clone();
         let loads = Rc::new(Cell::new(0));
         let loaded = loads.clone();
         let edited = Rc::new(Cell::new(false));
@@ -468,40 +345,37 @@ impl Pool {
             .unwrap_or_else(|| "about:blank".into());
         let download_started = downloads.clone();
         let download_finished = downloads.clone();
-        let builder = WebViewBuilder::new_with_web_context(&mut context_ref);
-        #[cfg(target_os = "linux")]
-        let builder = builder.with_initialization_script(WITHOUT_VIEW_TRANSITIONS_JS);
-        let builder = builder
-            .with_url(start)
-            .with_visible(false)
-            .with_navigation_handler(allowed)
-            .with_new_window_req_handler(move |url, _| {
+        let start = PageStart {
+            url: start,
+            scripts: vec![
+                include_str!("../assets/js/browser.js"),
+                include_str!("../assets/js/browser-annotate.js"),
+                find::SCRIPT,
+                include_str!("../assets/js/browser-agent.js"),
+            ],
+        };
+        let events = PageEvents {
+            navigation: Box::new(allowed),
+            new_window: Box::new(move |url| {
                 if allowed(url.clone()) {
                     *new_window.lock().expect("browser navigation lock") = Some(url);
                 }
-                dioxus::desktop::wry::NewWindowResponse::Deny
-            })
-            .with_initialization_script(include_str!("../assets/js/browser.js"))
-            .with_initialization_script(include_str!("../assets/js/browser-annotate.js"))
-            .with_initialization_script(find::SCRIPT)
-            .with_initialization_script(include_str!("../assets/js/browser-agent.js"))
-            .with_on_page_load_handler(move |event, _| {
-                // The picking goes on across pages; what was picked on the
-                // last one has gone with it.
-                match event {
-                    dioxus::desktop::wry::PageLoadEvent::Started => {
-                        loading.borrow_mut().pending.clear();
-                        edit_reset.set(false);
-                    }
-                    dioxus::desktop::wry::PageLoadEvent::Finished => loaded.set(loaded.get() + 1),
+            }),
+            // The picking goes on across pages; what was picked on the
+            // last one has gone with it.
+            load: Box::new(move |load| match load {
+                Load::Started => {
+                    loading.borrow_mut().pending.clear();
+                    edit_reset.set(false);
                 }
-            })
-            .with_ipc_handler(move |request| {
+                Load::Finished => loaded.set(loaded.get() + 1),
+            }),
+            message: Box::new(move |message| {
                 let _guard = RuntimeGuard::new(runtime.clone());
                 // A page kept hidden runs its scripts too, so it is the page shown
                 // that the keys and focus answer to, in whichever window shows it.
                 let shown = app.content.peek().window_of_page(browser);
-                match (request.body().as_str(), shown) {
+                match (message.as_str(), shown) {
                     ("focus" | "workspace" | "address" | "find" | "reopen", None) => {}
                     ("focus", Some(window)) => {
                         FOCUSED.set(true);
@@ -512,7 +386,7 @@ impl Pool {
                         FOCUSED.set(false);
                         let _ = return_to.webview.focus();
                         app.perform(
-                            if request.body() == "find" {
+                            if message == "find" {
                                 Action::BrowserFind
                             } else {
                                 Action::BrowserReopen
@@ -543,66 +417,23 @@ impl Pool {
                         receive.borrow_mut().receive(message);
                     }
                 }
-            });
-        let builder = if records {
-            builder
-                .with_download_started_handler(move |url, path| {
-                    download_started
-                        .borrow_mut()
-                        .started(url, path, |path| path.exists());
-                    true
-                })
-                .with_download_completed_handler(move |url, path, ok| {
-                    download_finished.borrow_mut().finished(&url, path, ok);
-                })
-        } else {
-            builder
+            }),
+            terminated: Box::new(move |reason| ended.set(Some(reason))),
+            download_started: Box::new(move |url, path| {
+                download_started
+                    .borrow_mut()
+                    .started(url, path, |path| path.exists());
+                true
+            }),
+            download_finished: Box::new(move |url, path, ok| {
+                download_finished.borrow_mut().finished(&url, path, ok);
+            }),
         };
-        #[cfg(target_os = "macos")]
-        let builder = {
-            use dioxus::desktop::wry::WebViewBuilderExtDarwin;
-            use objc2_foundation::{NSOperatingSystemVersion, NSProcessInfo};
-            let digest = profiles::digest(environment, profile.as_deref());
-            let persistent = NSProcessInfo::processInfo().isOperatingSystemAtLeastVersion(
-                NSOperatingSystemVersion {
-                    majorVersion: 14,
-                    minorVersion: 0,
-                    patchVersion: 0,
-                },
-            );
-            builder
-                .with_incognito(!persistent)
-                .with_data_store_identifier(digest[..16].try_into().expect("SHA-256 has 32 bytes"))
-        };
-        #[cfg(target_os = "linux")]
-        let (view, child) = {
-            use dioxus::desktop::wry::WebViewBuilderExtUnix;
-            let layer = match &self.layer {
-                Some(layer) => layer.clone(),
-                None => {
-                    let layer = Rc::new(crate::native_layer::Layer::install(&desktop)?);
-                    self.layer = Some(layer.clone());
-                    layer
-                }
-            };
-            let child = layer.interactive_child();
-            (builder.build_gtk(&child.widget), child)
-        };
-        #[cfg(not(target_os = "linux"))]
-        let view = builder.build_as_child(desktop.window.as_ref());
-        let view = view.map_err(|e| e.to_string())?;
-        #[cfg(target_os = "linux")]
-        let terminated = watch_termination(&view);
-        #[cfg(target_os = "linux")]
-        if media_would_abort() {
-            without_media(&view);
-        }
-        drop(context_ref);
+        let view = context.page(&desktop, start, events)?;
         let page = Rc::new(Page {
-            #[cfg(target_os = "linux")]
-            terminated,
             environment: environment.clone(),
             view,
+            terminated,
             edited,
             scroll,
             restore: Cell::new(saved.as_ref().map(|saved| saved.scroll)),
@@ -614,9 +445,6 @@ impl Pool {
             notes: Default::default(),
             downloads,
             next_note: Cell::new(1),
-            _context: context,
-            #[cfg(target_os = "linux")]
-            child,
         });
         self.pages.insert(browser, page.clone());
         Ok(page)
@@ -787,7 +615,7 @@ fn BrowserView(
             let _ = page
                 .view
                 .evaluate_script("window.tsumugiInspector?.set(false)");
-            set_visible(&page.view, false);
+            page.view.set_visible(false);
             FOCUSED.set(false);
         }
     });
@@ -832,7 +660,7 @@ fn BrowserView(
                             .view
                             .evaluate_script("window.tsumugiInspector?.cover(true)");
                         tokio::time::sleep(Duration::from_millis(60)).await;
-                        let shot = capture::page(&page.view, &element.url).await;
+                        let shot = capture::page(&*page.view, &element.url).await;
                         let _ = page
                             .view
                             .evaluate_script("window.tsumugiInspector?.cover(false)");
@@ -898,9 +726,8 @@ fn BrowserView(
                     {
                         error.set(message);
                     }
-                    #[cfg(target_os = "linux")]
-                    if let Some(message) = page.terminated.take() {
-                        error.set(message.into());
+                    if let Some(reason) = page.terminated.take() {
+                        error.set(termination_message(reason).into());
                     }
                     let shown_url = page.view.url().unwrap_or_default();
                     let blank = shown_url.is_empty() || shown_url == "about:blank";
@@ -947,7 +774,7 @@ fn BrowserView(
                         || drawing.peek().is_some()
                         || route.peek().is_away()
                     {
-                        set_visible(&page.view, false);
+                        page.view.set_visible(false);
                         FOCUSED.set(false);
                         continue;
                     }
@@ -957,7 +784,7 @@ fn BrowserView(
                     let rect = query.recv::<Option<[f64; 4]>>().await.ok().flatten();
                     if !app.held().is_empty() || draft.peek().is_some() || drawing.peek().is_some()
                     {
-                        set_visible(&page.view, false);
+                        page.view.set_visible(false);
                         continue;
                     }
                     if let Some(rect) =
@@ -968,12 +795,12 @@ fn BrowserView(
                         let rect =
                             viewport::fit(rect, viewport::chosen(id).and_then(viewport::preset));
                         if bounds != Some(rect) {
-                            set_bounds(&page, rect);
+                            page.view.set_bounds(rect);
                             bounds = Some(rect);
                         }
-                        set_visible(&page.view, true);
+                        page.view.set_visible(true);
                     } else {
-                        set_visible(&page.view, false);
+                        page.view.set_visible(false);
                     }
                     if let Ok(url) = page.view.url()
                         && url != "about:blank"
@@ -1012,7 +839,7 @@ fn BrowserView(
                             app.work_port(&navigating, local)
                         }));
                     }
-                    Err(e) => error.set(e.to_string()),
+                    Err(e) => error.set(e),
                 },
                 Err(e) => error.set(e),
             }
@@ -1086,8 +913,8 @@ fn BrowserView(
     rsx! {
         div { class: "browser",
             div { id: "browser-toolbar-{window}", class: "browser-toolbar",
-                IconButton { icon: Icon::SquareArrowLeft, title: "Back", onclick: move |_| { let _ = back.view.evaluate_script("history.back()"); } }
-                IconButton { icon: Icon::SquareArrowRight, title: "Forward", onclick: move |_| { let _ = forward.view.evaluate_script("history.forward()"); } }
+                IconButton { icon: Icon::SquareArrowLeft, title: "Back", onclick: move |_| { let _ = back.view.go_back(); } }
+                IconButton { icon: Icon::SquareArrowRight, title: "Forward", onclick: move |_| { let _ = forward.view.go_forward(); } }
                 IconButton {
                     icon: Icon::Refresh,
                     title: "Reload (Shift-click or right-click: past the cache)",
@@ -1205,7 +1032,7 @@ fn BrowserView(
                                     error.set("Open a page to draw on".into());
                                     return;
                                 }
-                                match capture::page(&page.view, &url).await {
+                                match capture::page(&*page.view, &url).await {
                                     Ok((_, png)) => {
                                         use base64::Engine;
                                         error.set(String::new());
@@ -1370,23 +1197,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn termination_is_reported_once_and_api_shutdown_is_silent() {
-        let pending = Cell::new(None);
+    fn a_page_whose_process_ended_says_why_and_how_to_open_it_again() {
         for (reason, message) in [
             (
-                0,
+                Termination::Crashed,
                 "The page process crashed — click Reload to open it again",
             ),
             (
-                1,
+                Termination::OutOfMemory,
                 "The page ran out of memory — click Reload to open it again",
             ),
         ] {
-            pending.set(termination_message(reason));
-            assert_eq!(pending.take(), Some(message));
-            assert_eq!(pending.take(), None);
+            assert_eq!(termination_message(reason), message);
         }
-        assert_eq!(termination_message(2), None);
     }
 
     #[test]

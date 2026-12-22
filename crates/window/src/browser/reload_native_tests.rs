@@ -1,6 +1,6 @@
+use super::engine::testing::TestContext;
 use super::native_tests::pump;
 use super::*;
-use dioxus::desktop::wry::WebViewBuilderExtUnix;
 use gtk::prelude::*;
 use std::io::{Read, Write};
 use std::net::TcpListener;
@@ -62,14 +62,18 @@ fn a_hard_reload_asks_the_network_for_what_the_cache_holds() {
     parent.pack_start(&page, true, true, 0);
     window.add(&parent);
     let layer = crate::native_layer::Layer::wrap(&page).unwrap();
-    let child = layer.interactive_child();
-    child.set_bounds([0.0, 0.0, 400.0, 300.0]);
     let data = tempfile::tempdir().unwrap();
-    let mut context = WebContext::new(Some(data.path().to_path_buf()));
-    let view = WebViewBuilder::new_with_web_context(&mut context)
-        .with_url(&url)
-        .build_gtk(&child.widget)
-        .unwrap();
+    let context = TestContext::new(data.path().to_path_buf());
+    let view = context.page(
+        &layer,
+        PageStart {
+            url,
+            scripts: Vec::new(),
+        },
+        PageEvents::default(),
+    );
+    view.set_bounds([0.0, 0.0, 400.0, 300.0]);
+    view.set_visible(true);
     window.show_all();
     let wait_for = |count: usize| {
         let start = Instant::now();
@@ -89,7 +93,7 @@ fn a_hard_reload_asks_the_network_for_what_the_cache_holds() {
     }
     assert_eq!(asked.load(Ordering::Relaxed), 1, "a reload used the cache");
 
-    reload::hard(&view);
+    view.reload_bypass_cache().unwrap();
     wait_for(2);
 
     drop(view);

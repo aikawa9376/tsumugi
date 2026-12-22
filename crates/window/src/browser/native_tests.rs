@@ -1,5 +1,8 @@
+use super::engine::testing::TestContext;
 use super::*;
-use dioxus::desktop::wry::WebViewBuilderExtUnix;
+use dioxus::desktop::wry::{
+    PageLoadEvent, WebContext, WebView, WebViewBuilder, WebViewBuilderExtUnix,
+};
 use gtk::prelude::*;
 use std::io::{Read, Write};
 use std::net::TcpListener;
@@ -60,12 +63,33 @@ pub(super) fn pump() {
     std::thread::sleep(Duration::from_millis(2));
 }
 
-fn value(view: &WebView, js: &str) -> serde_json::Value {
-    let (tx, rx) = std::sync::mpsc::channel();
-    view.evaluate_script_with_callback(js, move |result| {
-        let _ = tx.send(result);
+/// What `js` gives in a page of the browser.
+fn value(view: &dyn PageView, js: &str) -> serde_json::Value {
+    answer(js, |tx| {
+        view.evaluate_script_with_callback(
+            js,
+            Box::new(move |result| {
+                let _ = tx.send(result);
+            }),
+        )
+        .unwrap();
     })
-    .unwrap();
+}
+
+/// What `js` gives in a document of the window's own, which no engine of the
+/// browser draws.
+fn window_value(view: &WebView, js: &str) -> serde_json::Value {
+    answer(js, |tx| {
+        view.evaluate_script_with_callback(js, move |result| {
+            let _ = tx.send(result);
+        })
+        .unwrap();
+    })
+}
+
+fn answer(js: &str, ask: impl FnOnce(std::sync::mpsc::Sender<String>)) -> serde_json::Value {
+    let (tx, rx) = std::sync::mpsc::channel();
+    ask(tx);
     let start = Instant::now();
     loop {
         pump();
@@ -74,12 +98,22 @@ fn value(view: &WebView, js: &str) -> serde_json::Value {
         }
         assert!(
             start.elapsed() < Duration::from_secs(15),
-            "WebView did not answer: {js}"
+            "The page did not answer: {js}"
         );
     }
 }
 
-fn loaded(view: &WebView, path: &str) {
+/// The event that sets `ready` once the page has loaded.
+fn sets(ready: &Rc<Cell<bool>>) -> Box<dyn Fn(Load)> {
+    let ready = ready.clone();
+    Box::new(move |load| {
+        if load == Load::Finished {
+            ready.set(true);
+        }
+    })
+}
+
+fn loaded(view: &dyn PageView, path: &str) {
     let start = Instant::now();
     loop {
         if value(
@@ -113,27 +147,27 @@ fn browser_pages_keep_input_and_history_while_profiles_isolate_website_data() {
     let layer = crate::native_layer::Layer::wrap(&page).unwrap();
     assert!(layer.passes_input());
     let a = EnvironmentId::new("a");
-    let mut a_context = WebContext::new(Some(profiles::directory(data.path(), &a, None)));
-    let mut b_context = WebContext::new(Some(profiles::directory(data.path(), &a, Some("Admin"))));
+    let a_context = TestContext::new(profiles::directory(data.path(), &a, None));
+    let b_context = TestContext::new(profiles::directory(data.path(), &a, Some("Admin")));
     let messages = Rc::new(RefCell::new(Vec::<String>::new()));
-    let build = |context: &mut WebContext| {
-        let child = layer.interactive_child();
-        child.set_bounds([0.0, 0.0, 800.0, 500.0]);
+    let build = |context: &TestContext| {
         let ready = Rc::new(Cell::new(false));
-        let loaded = ready.clone();
         let received = messages.clone();
-        let view = WebViewBuilder::new_with_web_context(context)
-            .with_url(format!("{}/one", site.url))
-            .with_navigation_handler(allowed)
-            .with_initialization_script(include_str!("../../assets/js/browser-annotate.js"))
-            .with_ipc_handler(move |request| received.borrow_mut().push(request.body().clone()))
-            .with_on_page_load_handler(move |event, _| {
-                if matches!(event, dioxus::desktop::wry::PageLoadEvent::Finished) {
-                    loaded.set(true);
-                }
-            })
-            .build_gtk(&child.widget)
-            .unwrap();
+        let view = context.page(
+            &layer,
+            PageStart {
+                url: format!("{}/one", site.url),
+                scripts: vec![include_str!("../../assets/js/browser-annotate.js")],
+            },
+            PageEvents {
+                navigation: Box::new(allowed),
+                load: sets(&ready),
+                message: Box::new(move |message| received.borrow_mut().push(message)),
+                ..Default::default()
+            },
+        );
+        view.set_bounds([0.0, 0.0, 800.0, 500.0]);
+        view.set_visible(true);
         let start = Instant::now();
         while !ready.get() {
             pump();
@@ -142,22 +176,22 @@ fn browser_pages_keep_input_and_history_while_profiles_isolate_website_data() {
                 "Initial navigation did not finish"
             );
         }
-        (view, child)
+        view
     };
-    let (a_view, a_child) = build(&mut a_context);
-    let (b_view, _b_child) = build(&mut b_context);
+    let a_view = build(&a_context);
+    // What is placed on the layer last is the page made last.
+    let a_child = layer.last_child();
+    let b_view = build(&b_context);
     window.show_all();
-    loaded(&a_view, "/one");
-    loaded(&b_view, "/one");
-    a_child.set_bounds([40.0, 60.0, 320.0, 240.0]);
+    loaded(&*a_view, "/one");
+    loaded(&*b_view, "/one");
+    a_view.set_bounds([40.0, 60.0, 320.0, 240.0]);
     {
-        use dioxus::desktop::wry::WebViewExtUnix;
-        let child = a_view.webview().parent().unwrap();
         let start = Instant::now();
         loop {
             pump();
-            let (x, y) = child.translate_coordinates(&page, 0, 0).unwrap();
-            let rect = (x, y, child.allocated_width(), child.allocated_height());
+            let (x, y) = a_child.translate_coordinates(&page, 0, 0).unwrap();
+            let rect = (x, y, a_child.allocated_width(), a_child.allocated_height());
             if rect == (40, 60, 320, 240) {
                 break;
             }
@@ -168,25 +202,25 @@ fn browser_pages_keep_input_and_history_while_profiles_isolate_website_data() {
         }
     }
     value(
-        &a_view,
+        &*a_view,
         "localStorage.setItem('workspace','A'); document.cookie='workspace=A; path=/'; document.getElementById('field').value='unfinished'; true",
     );
     assert_eq!(
-        value(&b_view, "localStorage.getItem('workspace')"),
+        value(&*b_view, "localStorage.getItem('workspace')"),
         serde_json::Value::Null
     );
-    assert_eq!(value(&b_view, "document.cookie"), "");
-    set_visible(&a_view, false);
-    set_visible(&b_view, true);
+    assert_eq!(value(&*b_view, "document.cookie"), "");
+    a_view.set_visible(false);
+    b_view.set_visible(true);
     pump();
-    set_visible(&b_view, false);
-    set_visible(&a_view, true);
+    b_view.set_visible(false);
+    a_view.set_visible(true);
     assert_eq!(
-        value(&a_view, "document.getElementById('field').value"),
+        value(&*a_view, "document.getElementById('field').value"),
         "unfinished"
     );
     let description = value(
-        &a_view,
+        &*a_view,
         "tsumugiInspector.describe(document.querySelector('#save'))",
     );
     let element: annotations::Element = serde_json::from_value(description.clone()).unwrap();
@@ -195,7 +229,7 @@ fn browser_pages_keep_input_and_history_while_profiles_isolate_website_data() {
     assert!(!element.nearby.contains("private-secret"));
     assert_eq!(element.text, "Save");
     value(
-        &a_view,
+        &*a_view,
         "tsumugiInspector.set(true); document.querySelector('#save').click(); true",
     );
     assert!(
@@ -207,7 +241,7 @@ fn browser_pages_keep_input_and_history_while_profiles_isolate_website_data() {
         .build()
         .unwrap();
     let png = runtime.block_on(async {
-        let image = capture::element(&a_view, &element);
+        let image = capture::element(&*a_view, &element);
         tokio::pin!(image);
         loop {
             tokio::select! {
@@ -228,27 +262,26 @@ fn browser_pages_keep_input_and_history_while_profiles_isolate_website_data() {
         "Snapshot must contain the selected element's rendered color"
     );
     a_view.load_url(&format!("{}/two", site.url)).unwrap();
-    loaded(&a_view, "/two");
-    a_view.evaluate_script("history.back()").unwrap();
-    loaded(&a_view, "/one");
-    a_view.evaluate_script("history.forward()").unwrap();
-    loaded(&a_view, "/two");
+    loaded(&*a_view, "/two");
+    a_view.go_back().unwrap();
+    loaded(&*a_view, "/one");
+    a_view.go_forward().unwrap();
+    loaded(&*a_view, "/two");
     a_view.reload().unwrap();
-    loaded(&a_view, "/two");
-    assert_eq!(value(&a_view, "localStorage.getItem('workspace')"), "A");
+    loaded(&*a_view, "/two");
+    assert_eq!(value(&*a_view, "localStorage.getItem('workspace')"), "A");
     assert!(
-        value(&a_view, "document.cookie")
+        value(&*a_view, "document.cookie")
             .as_str()
             .unwrap()
             .contains("workspace=A")
     );
     drop(a_view);
-    drop(a_child);
-    let (a_view, _a_child) = build(&mut a_context);
-    loaded(&a_view, "/one");
-    assert_eq!(value(&a_view, "localStorage.getItem('workspace')"), "A");
+    let a_view = build(&a_context);
+    loaded(&*a_view, "/one");
+    assert_eq!(value(&*a_view, "localStorage.getItem('workspace')"), "A");
     assert_eq!(
-        value(&b_view, "localStorage.getItem('workspace')"),
+        value(&*b_view, "localStorage.getItem('workspace')"),
         serde_json::Value::Null
     );
     drop(a_view);
@@ -260,6 +293,133 @@ fn browser_pages_keep_input_and_history_while_profiles_isolate_website_data() {
     println!(
         "BROWSER_NATIVE_OK framing=true input=true history=true reload=true isolation=true reopen=true annotations=true screenshot=true"
     );
+}
+
+/// Wait until `done`, as the window's main loop goes on.
+fn wait_until(what: &str, done: impl Fn() -> bool) {
+    let start = Instant::now();
+    while !done() {
+        pump();
+        assert!(start.elapsed() < Duration::from_secs(15), "{what}");
+    }
+}
+
+/// The processes that run this test's pages.
+fn page_processes() -> Vec<String> {
+    std::fs::read_dir("/proc")
+        .unwrap()
+        .filter_map(|entry| {
+            let entry = entry.ok()?;
+            let stat = std::fs::read_to_string(entry.path().join("stat")).ok()?;
+            let (name, rest) = stat.rsplit_once(") ")?;
+            let parent = rest.split(' ').nth(1)?;
+            (name.contains("(WebKitWebProces") && parent == std::process::id().to_string())
+                .then(|| entry.file_name().to_string_lossy().into_owned())
+        })
+        .collect()
+}
+
+#[test]
+#[ignore = "requires a GTK display and WebKitGTK"]
+fn a_page_tells_of_new_windows_downloads_and_the_end_of_its_process() {
+    gtk::init().unwrap();
+    let site = Site::start();
+    let window = gtk::Window::new(gtk::WindowType::Toplevel);
+    window.set_default_size(800, 500);
+    let host = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    let page = gtk::DrawingArea::new();
+    host.pack_start(&page, true, true, 0);
+    window.add(&host);
+    let layer = crate::native_layer::Layer::wrap(&page).unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let context = TestContext::new(data.path().join("profile"));
+    let kept = data.path().join("kept.html");
+    let asked = Arc::new(Mutex::new(Vec::<String>::new()));
+    let ended = Rc::new(Cell::new(None));
+    let started = Rc::new(RefCell::new(Vec::<String>::new()));
+    let finished = Rc::new(RefCell::new(Vec::<bool>::new()));
+    let build = || {
+        let (asked, ended, kept) = (asked.clone(), ended.clone(), kept.clone());
+        let (begun, done) = (started.clone(), finished.clone());
+        let ready = Rc::new(Cell::new(false));
+        let view = context.page(
+            &layer,
+            PageStart {
+                url: format!("{}/one", site.url),
+                scripts: Vec::new(),
+            },
+            PageEvents {
+                load: sets(&ready),
+                new_window: Box::new(move |url| asked.lock().unwrap().push(url)),
+                terminated: Box::new(move |reason| ended.set(Some(reason))),
+                download_started: Box::new(move |url, path| {
+                    begun.borrow_mut().push(url);
+                    *path = kept.clone();
+                    true
+                }),
+                download_finished: Box::new(move |_, _, ok| done.borrow_mut().push(ok)),
+                ..Default::default()
+            },
+        );
+        wait_until("the page did not load", || ready.get());
+        view
+    };
+    let first = build();
+    let second = build();
+    window.show_all();
+    loaded(&*first, "/one");
+    loaded(&*second, "/one");
+    assert_eq!(value(&*first, "'startViewTransition' in document"), false);
+
+    value(&*first, "window.open('/two'); 1");
+    wait_until("no new window was asked for", || {
+        !asked.lock().unwrap().is_empty()
+    });
+    assert_eq!(*asked.lock().unwrap(), [format!("{}/two", site.url)]);
+
+    // The context's downloads are told once, whichever page asks for one.
+    value(
+        &*second,
+        "const a = document.createElement('a'); a.href = '/file'; a.download = 'x'; document.body.append(a); a.click(); 1",
+    );
+    wait_until("the download did not finish", || {
+        !finished.borrow().is_empty()
+    });
+    for _ in 0..50 {
+        pump();
+    }
+    assert_eq!(*started.borrow(), [format!("{}/file", site.url)]);
+    assert_eq!(*finished.borrow(), [true]);
+    assert!(kept.exists());
+
+    // A view closed is not a process that ended by itself.
+    drop(second);
+    for _ in 0..50 {
+        pump();
+    }
+    assert_eq!(ended.get(), None);
+    let processes = page_processes();
+    assert!(!processes.is_empty());
+    assert!(
+        std::process::Command::new("kill")
+            .arg("-KILL")
+            .args(&processes)
+            .status()
+            .unwrap()
+            .success()
+    );
+    wait_until("the end of the process was not told", || {
+        ended.get().is_some()
+    });
+    assert_eq!(ended.get(), Some(Termination::Crashed));
+    first.reload().unwrap();
+    loaded(&*first, "/one");
+
+    drop(first);
+    // SAFETY: this test owns the GTK window and every child on this thread.
+    unsafe {
+        window.destroy();
+    }
 }
 
 /// The browser-markup script, run against a stand-in for the channel the
@@ -302,7 +462,7 @@ fn drawing_on_a_still_exports_the_still_with_the_marks() {
     let view = WebViewBuilder::new_with_web_context(&mut context)
         .with_html(html)
         .with_on_page_load_handler(move |event, _| {
-            if matches!(event, dioxus::desktop::wry::PageLoadEvent::Finished) {
+            if matches!(event, PageLoadEvent::Finished) {
                 finished.set(true);
             }
         })
@@ -318,7 +478,7 @@ fn drawing_on_a_still_exports_the_still_with_the_marks() {
         pump();
     }
     let start = Instant::now();
-    while value(
+    while window_value(
         &view,
         "document.getElementById('browser-markup-base-7')?.complete === true",
     ) != true
@@ -368,7 +528,7 @@ fn drawing_on_a_still_exports_the_still_with_the_marks() {
     let _ = view.evaluate_script("window.__push({export:true})");
     let start = Instant::now();
     let exported = loop {
-        let sent = value(
+        let sent = window_value(
             &view,
             "JSON.stringify(window.__sent.filter((m)=>m.png).map((m)=>m.png))",
         );
@@ -411,19 +571,26 @@ fn an_agent_reads_a_page_by_references_and_acts_on_them_without_reading_a_passwo
     let window = gtk::Window::new(gtk::WindowType::Toplevel);
     window.set_default_size(800, 500);
     let host = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    let page = gtk::DrawingArea::new();
+    host.pack_start(&page, true, true, 0);
     window.add(&host);
+    let layer = crate::native_layer::Layer::wrap(&page).unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let context = TestContext::new(data.path().to_path_buf());
     let ready = Rc::new(Cell::new(false));
-    let loaded_once = ready.clone();
-    let view = WebViewBuilder::new()
-        .with_url(format!("{}/one", site.url))
-        .with_initialization_script(include_str!("../../assets/js/browser-agent.js"))
-        .with_on_page_load_handler(move |event, _| {
-            if matches!(event, dioxus::desktop::wry::PageLoadEvent::Finished) {
-                loaded_once.set(true);
-            }
-        })
-        .build_gtk(&host)
-        .unwrap();
+    let view = context.page(
+        &layer,
+        PageStart {
+            url: format!("{}/one", site.url),
+            scripts: vec![include_str!("../../assets/js/browser-agent.js")],
+        },
+        PageEvents {
+            load: sets(&ready),
+            ..Default::default()
+        },
+    );
+    view.set_bounds([0.0, 0.0, 800.0, 500.0]);
+    view.set_visible(true);
     window.show_all();
     let start = Instant::now();
     while !ready.get() {
@@ -432,7 +599,7 @@ fn an_agent_reads_a_page_by_references_and_acts_on_them_without_reading_a_passwo
     }
     // A script answers with the JSON text of its object.
     let said = |js: &str| -> serde_json::Value {
-        let text = value(&view, js);
+        let text = value(&*view, js);
         serde_json::from_str(text.as_str().unwrap()).unwrap()
     };
     let read = said("window.tsumugiAgent.snapshot({})");
@@ -446,7 +613,7 @@ fn an_agent_reads_a_page_by_references_and_acts_on_them_without_reading_a_passwo
         "@e1"
     );
     assert_eq!(
-        value(&view, "document.getElementById('field').value"),
+        value(&*view, "document.getElementById('field').value"),
         "typed"
     );
     assert!(
@@ -463,7 +630,7 @@ fn an_agent_reads_a_page_by_references_and_acts_on_them_without_reading_a_passwo
         .unwrap()
         .to_string();
     said(&format!(r#"window.tsumugiAgent.click("{link}")"#));
-    loaded(&view, "/two");
+    loaded(&*view, "/two");
     drop(view);
     // SAFETY: this test owns the GTK window and every child on this thread.
     unsafe {
@@ -496,19 +663,26 @@ fn an_agent_waits_for_a_page_reads_what_it_logged_and_photographs_it_though_it_i
     let window = gtk::Window::new(gtk::WindowType::Toplevel);
     window.set_default_size(800, 500);
     let host = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    let page = gtk::DrawingArea::new();
+    host.pack_start(&page, true, true, 0);
     window.add(&host);
+    let layer = crate::native_layer::Layer::wrap(&page).unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let context = TestContext::new(data.path().to_path_buf());
     let ready = Rc::new(Cell::new(false));
-    let loaded_once = ready.clone();
-    let view = WebViewBuilder::new()
-        .with_url(format!("{}/one", site.url))
-        .with_initialization_script(include_str!("../../assets/js/browser-agent.js"))
-        .with_on_page_load_handler(move |event, _| {
-            if matches!(event, dioxus::desktop::wry::PageLoadEvent::Finished) {
-                loaded_once.set(true);
-            }
-        })
-        .build_gtk(&host)
-        .unwrap();
+    let view = context.page(
+        &layer,
+        PageStart {
+            url: format!("{}/one", site.url),
+            scripts: vec![include_str!("../../assets/js/browser-agent.js")],
+        },
+        PageEvents {
+            load: sets(&ready),
+            ..Default::default()
+        },
+    );
+    view.set_bounds([0.0, 0.0, 800.0, 500.0]);
+    view.set_visible(true);
     window.show_all();
     let start = Instant::now();
     while !ready.get() {
@@ -516,13 +690,13 @@ fn an_agent_waits_for_a_page_reads_what_it_logged_and_photographs_it_though_it_i
         assert!(start.elapsed() < Duration::from_secs(15), "no load");
     }
     let said = |js: &str| -> serde_json::Value {
-        let text = value(&view, js);
+        let text = value(&*view, js);
         serde_json::from_str(text.as_str().unwrap()).unwrap()
     };
 
     // What the page logs is kept, in order, with its level.
     value(
-        &view,
+        &*view,
         "console.log('hello', {a: 1}); console.warn('careful'); console.error(new Error('boom').message); 1",
     );
     let logged = said("window.tsumugiAgent.console(10)");
@@ -543,11 +717,11 @@ fn an_agent_waits_for_a_page_reads_what_it_logged_and_photographs_it_though_it_i
 
     // The page's requests are kept with their status and kind, and no body.
     value(
-        &view,
+        &*view,
         "fetch('/two').then(() => { window.fetched = true; }); 1",
     );
     let start = Instant::now();
-    while value(&view, "window.fetched === true") != true {
+    while value(&*view, "window.fetched === true") != true {
         pump();
         assert!(start.elapsed() < Duration::from_secs(15), "no fetch");
     }
@@ -571,7 +745,7 @@ fn an_agent_waits_for_a_page_reads_what_it_logged_and_photographs_it_though_it_i
         said("window.tsumugiAgent.capture(false)")["capturing"],
         false
     );
-    value(&view, "console.log('after stop'); 1");
+    value(&*view, "console.log('after stop'); 1");
     assert_eq!(said("window.tsumugiAgent.console(10)")["total"], 3);
     assert_eq!(said("window.tsumugiAgent.capture(true)")["capturing"], true);
     assert_eq!(said("window.tsumugiAgent.console(10)")["total"], 0);
@@ -604,13 +778,13 @@ fn an_agent_waits_for_a_page_reads_what_it_logged_and_photographs_it_though_it_i
     }
 
     // The whole page is taller than the part in view.
-    value(&view, "document.body.style.height = '3000px'; 1");
+    value(&*view, "document.body.style.height = '3000px'; 1");
     let size = said("window.tsumugiAgent.size()");
     assert!(size["height"].as_f64().unwrap() >= 3000.0, "{size}");
     let url = view.url().unwrap();
-    let shown = block(capture::page(&view, &url)).unwrap().0;
+    let shown = block(capture::page(&*view, &url)).unwrap().0;
     let whole = block(capture::whole(
-        &view,
+        &*view,
         &url,
         [
             size["width"].as_f64().unwrap(),
@@ -628,16 +802,15 @@ fn an_agent_waits_for_a_page_reads_what_it_logged_and_photographs_it_though_it_i
     assert_eq!(&jpeg[..2], &[0xFF, 0xD8]);
 
     // The page is a PDF.
-    let pdf = block(capture::pdf(&view)).unwrap();
+    let pdf = block(capture::pdf(&*view)).unwrap();
     assert_eq!(&pdf[..5], b"%PDF-", "{:?}", &pdf[..pdf.len().min(16)]);
 
     // A page that is not shown can still be photographed and exported.
-    let _ = view.set_visible(false);
-    host.hide();
+    view.set_visible(false);
     pump();
-    let hidden = block(capture::page(&view, &url));
-    let hidden_whole = block(capture::whole(&view, &url, [800.0, 3000.0]));
-    let hidden_pdf = block(capture::pdf(&view));
+    let hidden = block(capture::page(&*view, &url));
+    let hidden_whole = block(capture::whole(&*view, &url, [800.0, 3000.0]));
+    let hidden_pdf = block(capture::pdf(&*view));
     assert!(hidden.is_ok(), "hidden screenshot: {:?}", hidden.err());
     assert!(
         hidden_whole.is_ok(),
@@ -692,7 +865,7 @@ fn bulk_issues_click_and_dismiss_return_to_the_list_keys() {
     let view = WebViewBuilder::new_with_web_context(&mut context)
         .with_html(html)
         .with_on_page_load_handler(move |event, _| {
-            if matches!(event, dioxus::desktop::wry::PageLoadEvent::Finished) {
+            if matches!(event, PageLoadEvent::Finished) {
                 loaded.set(true);
             }
         })
@@ -705,7 +878,7 @@ fn bulk_issues_click_and_dismiss_return_to_the_list_keys() {
         assert!(start.elapsed() < Duration::from_secs(15), "no load");
     }
     assert_eq!(
-        value(
+        window_value(
             &view,
             r#"
             document.getElementById('tree-check').focus();
@@ -723,7 +896,7 @@ fn bulk_issues_click_and_dismiss_return_to_the_list_keys() {
         serde_json::json!(["tsumugi-keys", true, ["j", " ", "*", "F2", "Escape"]])
     );
     assert_eq!(
-        value(
+        window_value(
             &view,
             r#"
             received.length = 0;
@@ -762,7 +935,7 @@ fn bulk_issues_click_and_dismiss_return_to_the_list_keys() {
         ),
     ] {
         assert_eq!(
-            value(
+            window_value(
                 &view,
                 &format!(
                     r#"
@@ -784,7 +957,7 @@ fn bulk_issues_click_and_dismiss_return_to_the_list_keys() {
         );
     }
     assert_eq!(
-        value(
+        window_value(
             &view,
             &format!(
                 "document.getElementById('local-issue-list-keys').remove(); {} document.activeElement.id",
