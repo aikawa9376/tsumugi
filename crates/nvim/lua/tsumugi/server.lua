@@ -36,6 +36,8 @@ end
 function M.serve(complete)
   return function(dispatchers)
     local closing, id = false, 0
+    -- What ends each request not yet answered without an answer, by its id.
+    local waiting = {}
     local answers = {
       initialize = function()
         return {
@@ -63,19 +65,29 @@ function M.serve(complete)
           if answered then
             return
           end
-          answered = true
+          answered, waiting[mine] = true, nil
           callback(nil, result)
           if notify_reply then
             notify_reply(mine)
           end
         end
+        waiting[mine] = function()
+          answered, waiting[mine] = true, nil
+          if notify_reply then
+            notify_reply(mine)
+          end
+        end
         vim.schedule(function()
+          if answered then
+            return
+          end
           if answer then
             local result = answer(params, done)
             if result ~= nil then
               done(result)
             end
           else
+            waiting[mine] = nil
             callback({ code = -32601, message = M.NAME .. " serves no " .. method })
             if notify_reply then
               notify_reply(mine)
@@ -84,10 +96,14 @@ function M.serve(complete)
         end)
         return true, mine
       end,
-      notify = function(method)
+      notify = function(method, params)
         if method == "exit" then
           closing = true
           dispatchers.on_exit(0, 15)
+        elseif method == "$/cancelRequest" and waiting[params.id] then
+          -- Neovim shows whatever answer reaches it, a late one over the
+          -- menu that has been moved through since.
+          waiting[params.id]()
         end
         return true
       end,

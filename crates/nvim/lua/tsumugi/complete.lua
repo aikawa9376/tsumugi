@@ -13,13 +13,35 @@ function M.on()
   return vim.g.tsumugi_autocomplete ~= false
 end
 
+--- What the menu shows and puts for `item`, an item of the language server's.
+--- Neovim's own reading of an item differs from version to version: 0.14 puts
+--- what was typed in place of a word that does not begin with it, and shows
+--- the detail in the documentation rather than the menu.
+function M.shown(item)
+  return {
+    word = item.textEdit.newText,
+    abbr = item.label,
+    kind = "",
+    menu = item.detail,
+    info = item.documentation or "",
+  }
+end
+
+--- Take back what `client` was asked to complete in `buf` and has not
+--- answered.
+local function take_back(client, buf)
+  for id, request in pairs(vim.deepcopy(client.requests)) do
+    if request.type == "pending" and request.bufnr == buf and request.method == "textDocument/completion" then
+      client:cancel_request(id)
+    end
+  end
+end
+
 --- Show what the language server `client` offers in `buf` with Neovim's own
 --- completion.
 function M.enable(client, buf)
   vim.lsp.completion.enable(true, client.id, buf, {
-    convert = function()
-      return { kind = "" }
-    end,
+    convert = M.shown,
   })
   -- Asked on every change of a word that starts with one of them, not only
   -- as they are typed: Neovim's own trigger gives up on a character typed
@@ -30,6 +52,10 @@ function M.enable(client, buf)
     callback = function()
       if M.on() and offer.offers(vim.api.nvim_get_current_line():sub(1, vim.fn.col(".") - 1)) then
         vim.lsp.completion.get()
+      else
+        -- An answer to what was typed before, such as the start of a word
+        -- just picked from the menu, would show the menu anew.
+        take_back(client, buf)
       end
     end,
   })

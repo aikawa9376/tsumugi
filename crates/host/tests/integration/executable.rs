@@ -5,6 +5,15 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+/// Copy the program `from` to `to` in a process of its own. This one's other
+/// tests start programs all the while, and a child forked while the copy was
+/// open for writing here would hold it so until its own exec: running the
+/// copy then fails with "Text file busy".
+fn copy_program(from: &Path, to: &Path) {
+    let status = Command::new("cp").arg(from).arg(to).status().unwrap();
+    assert!(status.success(), "cp {from:?} {to:?}: {status}");
+}
+
 #[test]
 fn a_running_host_finds_its_executable_after_replacement() {
     for (name, replace) in [
@@ -15,7 +24,7 @@ fn a_running_host_finds_its_executable_after_replacement() {
         let dir = tempfile::tempdir().unwrap();
         let program = dir.path().join(name);
         let ready = dir.path().join("ready");
-        std::fs::copy(std::env::current_exe().unwrap(), &program).unwrap();
+        copy_program(&std::env::current_exe().unwrap(), &program);
         let mut child = Command::new(&program)
             .args([
                 "--exact",
@@ -41,11 +50,11 @@ fn a_running_host_finds_its_executable_after_replacement() {
         }
         if replace {
             let replacement = dir.path().join("replacement");
-            std::fs::copy(&program, &replacement).unwrap();
+            copy_program(&program, &replacement);
             std::fs::rename(replacement, &program).unwrap();
         } else {
             // A real filename ending in the kernel's marker must stay intact.
-            std::fs::copy(&program, dir.path().join("tsumugi")).unwrap();
+            copy_program(&program, &dir.path().join("tsumugi"));
         }
         child.stdin.take().unwrap().write_all(b"x").unwrap();
         let output = child.wait_with_output().unwrap();
