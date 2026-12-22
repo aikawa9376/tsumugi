@@ -41,7 +41,12 @@ impl Shelf {
     /// one nothing is kept at, as `exists` says, so that no file is
     /// overwritten.
     pub fn started(&mut self, url: String, path: &mut PathBuf, exists: impl Fn(&Path) -> bool) {
-        *path = unused(path, exists);
+        // One running may not have made its file yet.
+        let running = |path: &Path| {
+            let mut rows = self.rows.iter();
+            rows.any(|row| row.state == State::Running && row.path == path)
+        };
+        *path = unused(path, |path| exists(path) || running(path));
         self.next += 1;
         self.rows.push(Row {
             id: self.next,
@@ -202,6 +207,19 @@ mod tests {
         let mut free = PathBuf::from("/d/b");
         shelf.started("https://b.example/".into(), &mut free, taken);
         assert_eq!(free, Path::new("/d/b"));
+    }
+
+    #[test]
+    fn a_file_a_running_download_is_kept_at_is_taken_too() {
+        let mut shelf = Shelf::default();
+        assert_eq!(
+            start(&mut shelf, "https://a.example/", "/d/a.zip"),
+            Path::new("/d/a.zip")
+        );
+        assert_eq!(
+            start(&mut shelf, "https://a.example/", "/d/a.zip"),
+            Path::new("/d/a (1).zip")
+        );
     }
 
     #[test]

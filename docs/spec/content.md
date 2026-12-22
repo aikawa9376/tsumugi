@@ -283,7 +283,7 @@ worktree it was opened in, beside that worktree's sessions and terminals
 as any row there is, and is named after the site it shows. Its address field
 opens web pages and local development servers; the toolbar goes back, forward
 and reloads, and a Shift-click or right-click on reload does it past the cache,
-to see changed assets. Links requesting a new window open in the same page.
+to see changed assets, and opens the page in the system's browser. Links requesting a new window open in the same page.
 Where Chromium draws the pages ([Linux](linux.md#browser-pages)), a window a
 page opens at a size of its own, or empty to fill it, as a sign-in with another
 service does, opens as a window over Tsumugi's that shows the site it is at,

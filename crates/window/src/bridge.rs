@@ -556,6 +556,10 @@ impl AppCtx {
     ) {
         self.link_of(environment).query_remote(stamp);
     }
+    /// What the settings have draw the pages of the browser opened now.
+    pub(crate) fn browser_engine(&self) -> tsumugi_core::settings::BrowserEngine {
+        self.view.peek().config.settings.browser.engine
+    }
     /// How long a page of the browser may go unviewed before it is freed,
     /// none when pages are not freed.
     pub(crate) fn page_idle_limit(&self) -> Option<std::time::Duration> {

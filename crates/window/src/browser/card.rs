@@ -87,7 +87,10 @@ pub(super) fn Card(
                     span { class: "card-label", "{label}" }
                 }
                 textarea {
-                    class: "card-comment", aria_label: "Annotation comment", rows: "4", autofocus: true,
+                    class: "card-comment", aria_label: "Annotation comment", rows: "4",
+                    // `autofocus` leaves the keys with a field that has them, as
+                    // the address does after a page was opened by it.
+                    onmounted: move |e| async move { let _ = e.data().set_focus(true).await; },
                     placeholder: "Describe what the agent should change here…", value: "{comment}",
                     oninput: move |e| comment.set(e.value()),
                     onkeydown: {

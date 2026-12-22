@@ -2,7 +2,7 @@
 //! builds it, `CEF_PATH` names it and the display is an X11 one.
 
 use super::engine::testing::TestContext;
-use super::native_tests::pump;
+use super::native_tests::{block, pump, reads_and_acts, waits_reads_logs_and_photographs};
 use super::*;
 use gtk::prelude::*;
 use std::io::{BufRead, BufReader, Write};
@@ -28,6 +28,9 @@ fn site() -> String {
                     rest.clear();
                 }
                 let path = line.split(' ').nth(1).unwrap_or("/");
+                if let Some(file) = path.strip_prefix("/files/") {
+                    return send_file(&stream, file);
+                }
                 let body = match path {
                     "/early" => {
                         "<script>document.title = typeof window.ipc + window.first</script>early"
@@ -49,6 +52,31 @@ fn site() -> String {
     });
     url
 }
+
+/// Send `file` as a download. A slow one comes in pieces over a second, and a
+/// broken one stops before its end.
+fn send_file(mut to: &std::net::TcpStream, file: &str) {
+    let (slow, broken) = (file.starts_with("slow"), file.starts_with("broken"));
+    let _ = to.write_all(
+        format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Disposition: attachment; filename=\"{file}\"\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            FILE.len()
+        )
+        .as_bytes(),
+    );
+    for (n, piece) in FILE.chunks(FILE.len() / 10).enumerate() {
+        if broken && n == 5 {
+            return;
+        }
+        if slow {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let _ = to.write_all(piece);
+    }
+}
+
+/// What every file of the site holds.
+const FILE: &[u8] = &[b'x'; 200_000];
 
 fn until(what: &str, mut done: impl FnMut() -> bool) {
     let start = Instant::now();
@@ -345,4 +373,273 @@ fn chromium_draws_the_pages_and_comes_back_after_it_ends() {
     drop((here, admin, again));
     until("the program's leave", || programs(&root).is_empty());
     assert_eq!(heard.ended.get(), 2);
+}
+
+/// A window with a layer to place pages on, and a field beside it.
+fn desk() -> (gtk::Window, crate::native_layer::Layer) {
+    gtk::init().unwrap();
+    let window = gtk::Window::new(gtk::WindowType::Toplevel);
+    window.set_default_size(800, 500);
+    let parent = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    let page = gtk::DrawingArea::new();
+    parent.pack_start(&page, true, true, 0);
+    window.add(&parent);
+    let layer = crate::native_layer::Layer::wrap(&page).unwrap();
+    window.show_all();
+    (window, layer)
+}
+
+fn chromium(directory: PathBuf) -> TestContext {
+    let [context] = TestContext::chromium([directory]);
+    context
+}
+
+#[test]
+#[ignore = "requires an X11 display and the CEF program CEF_PATH names"]
+fn chromium_pages_are_read_and_acted_on_by_an_agent() {
+    reads_and_acts(chromium);
+}
+
+#[test]
+#[ignore = "requires an X11 display and the CEF program CEF_PATH names"]
+fn chromium_pages_are_photographed_and_printed_though_they_are_not_shown() {
+    waits_reads_logs_and_photographs(chromium);
+}
+
+#[test]
+#[ignore = "requires an X11 display and the CEF program CEF_PATH names"]
+fn chromium_pages_are_photographed_though_they_were_never_shown() {
+    let (_window, layer) = desk();
+    let site = site();
+    let data = tempfile::tempdir().unwrap();
+    let context = chromium(data.path().join("profile"));
+    let open = |url: String| PageStart {
+        url,
+        scripts: Vec::new(),
+    };
+    // An agent opens its tab behind the user's, and goes on there.
+    let view = context.page(&layer, open(format!("{site}/one")), PageEvents::default());
+    until("the page loads", || {
+        value(&*view, "document.readyState").is_some_and(|state| state == "complete")
+    });
+    let photographed = || {
+        let url = view.url().unwrap();
+        block(capture::page(&*view, &url)).map(|(image, _)| image.to_rgba8())
+    };
+    let first = photographed().unwrap();
+    assert!(first.pixels().any(|p| p != first.get_pixel(0, 0)));
+    // Another site's page comes in a process of its own, with nothing drawn.
+    let elsewhere = site.replace("127.0.0.1", "localhost");
+    view.load_url(&format!("{elsewhere}/two")).unwrap();
+    until("the other site loads", || {
+        value(&*view, "location.hostname + document.readyState")
+            .is_some_and(|state| state == "localhostcomplete")
+    });
+    let second = photographed().unwrap();
+    assert!(second.pixels().any(|p| p != second.get_pixel(0, 0)));
+    // It is still out of view once they are taken.
+    until("the page is hidden again", || {
+        value(&*view, "document.visibilityState").is_some_and(|state| state == "hidden")
+    });
+}
+
+#[test]
+#[ignore = "requires an X11 display and the CEF program CEF_PATH names"]
+fn chromium_pages_say_how_each_of_their_downloads_ended() {
+    let (_window, layer) = desk();
+    let site = site();
+    let data = tempfile::tempdir().unwrap();
+    let context = chromium(data.path().join("profile"));
+    let folder = data.path().join("kept");
+    let shelf = Rc::new(RefCell::new(downloads::Shelf::default()));
+    let loads = Rc::new(Cell::new(0));
+    let open = || {
+        let (begun, ended, loading) = (shelf.clone(), shelf.clone(), loads.clone());
+        let folder = folder.clone();
+        let before = loads.get();
+        let view = context.page(
+            &layer,
+            PageStart {
+                url: format!("{site}/one"),
+                scripts: Vec::new(),
+            },
+            PageEvents {
+                load: Box::new(move |load| {
+                    if load == Load::Finished {
+                        loading.set(loading.get() + 1);
+                    }
+                }),
+                download_started: Box::new(move |url, path| {
+                    *path = folder.join(path.file_name().unwrap());
+                    if url.contains("refused") {
+                        return false;
+                    }
+                    begun.borrow_mut().started(url, path, |path| path.exists());
+                    true
+                }),
+                download_finished: Box::new(move |url, path, ok| {
+                    ended.borrow_mut().finished(&url, path, ok);
+                }),
+                ..Default::default()
+            },
+        );
+        view.set_bounds([0.0, 0.0, 640.0, 400.0]);
+        view.set_visible(true);
+        until("the page", || loads.get() > before);
+        view
+    };
+    let rows = || {
+        let rows = shelf.borrow().since(&mut u64::MAX.clone()).unwrap();
+        rows.into_iter()
+            .map(|row| (row.name, row.state))
+            .collect::<Vec<_>>()
+    };
+    let settled = |what: &str, count: usize| {
+        let now = rows();
+        until(&format!("{what} in {now:?}"), || {
+            let rows = rows();
+            rows.len() == count && rows.iter().all(|(_, s)| *s != downloads::State::Running)
+        });
+    };
+    let download = |view: &dyn PageView, file: &str| {
+        view.evaluate_script(&format!("location.href = '/files/{file}'"))
+            .unwrap();
+    };
+    use downloads::State::{Done, Failed, Running};
+
+    // The same file twice is two files, and what is refused is not kept.
+    let view = open();
+    download(&*view, "refused.bin");
+    a_moment();
+    for count in 1..=2 {
+        download(&*view, "a.bin");
+        settled("the file", count);
+    }
+    assert_eq!(rows(), [("a.bin".into(), Done), ("a (1).bin".into(), Done)]);
+    for name in ["a.bin", "a (1).bin"] {
+        assert_eq!(std::fs::read(folder.join(name)).unwrap(), FILE);
+    }
+    assert!(!folder.join("refused.bin").exists());
+    // The page the link was on is still there.
+    assert_eq!(value(&*view, "location.pathname"), Some("/one".into()));
+
+    // One that breaks off says so.
+    download(&*view, "broken.bin");
+    settled("the broken file", 3);
+    assert_eq!(rows()[2], ("broken.bin".into(), Failed));
+
+    // One running goes on after its page has closed, and is told to end.
+    download(&*view, "slow.bin");
+    until("the slow file", || rows().len() == 4);
+    drop(view);
+    assert_eq!(rows()[3].1, Running);
+    settled("the file of the closed page", 4);
+    assert_eq!(rows()[3], ("slow.bin".into(), Done));
+    assert_eq!(std::fs::read(folder.join("slow.bin")).unwrap(), FILE);
+
+    // One running when Chromium ends has failed.
+    let view = open();
+    download(&*view, "slow2.bin");
+    until("the last file", || rows().len() == 5);
+    kill(&programs(&data.path().join("chromium")));
+    settled("the file Chromium left", 5);
+    assert_eq!(rows()[4], ("slow2.bin".into(), Failed));
+    drop(view);
+}
+
+#[test]
+#[ignore = "requires an X11 display and the CEF program CEF_PATH names"]
+fn chromium_pages_pass_on_what_is_done_in_them_and_picks_and_are_searched() {
+    let (_window, layer) = desk();
+    let site = site();
+    let data = tempfile::tempdir().unwrap();
+    let context = chromium(data.path().join("profile"));
+    let heard = Rc::new(Heard::default());
+    let view = context.page(
+        &layer,
+        PageStart {
+            url: format!("{site}/one"),
+            scripts: scripts(),
+        },
+        listen(&heard, &Arc::default()),
+    );
+    view.set_bounds([0.0, 0.0, 640.0, 400.0]);
+    view.set_visible(true);
+    until("the page", || heard.loads.get() == 1);
+    let told = |what: &str| {
+        until(what, || {
+            let mut heard = heard.messages.borrow_mut();
+            let at = heard.iter().position(|message| message == what);
+            at.map(|at| heard.remove(at)).is_some()
+        });
+    };
+
+    click_opens(&*view, "field.focus()");
+    told("focus");
+    until("the page's focus", || {
+        value(&*view, "document.hasFocus()") == Some(true.into())
+    });
+    // The browser's own keys, with Ctrl held, are not typed here: XWayland takes what is held
+    // from the compositor's keyboard, not from `xdotool`.
+    key_after_a_moment("a");
+    told("edited");
+
+    // Where the page is scrolled to, for when it is freed.
+    value(
+        &*view,
+        "document.body.style.height = '3000px'; scrollTo(0, 700); 1",
+    );
+    told("scroll:0,700");
+    value(&*view, "scrollTo(0, 0); 1");
+    told("scroll:0,0");
+
+    // An element picked with the pointer, with a picture of it.
+    value(
+        &*view,
+        "document.body.insertAdjacentHTML('beforeend', '<div id=red style=\"position:fixed;inset:80px 400px 220px 80px;background:rgb(200,10,20)\">RED</div>'); window.tsumugiInspector.set(true); 1",
+    );
+    click_opens(&*view, "window.reached = true");
+    until("the pick", || {
+        heard.messages.borrow().iter().any(|m| m.starts_with('{'))
+    });
+    assert_eq!(value(&*view, "window.reached === true"), Some(false.into()));
+    let mut picks = annotations::Selection {
+        armed: true,
+        ..Default::default()
+    };
+    for message in heard.messages.borrow().iter() {
+        picks.receive(message);
+    }
+    let pick = picks.pending.pop_front().unwrap();
+    assert_eq!(pick.element.selector, "#red");
+    let png = block(capture::element(&*view, &pick.element)).unwrap();
+    let picture = image::load_from_memory(&png).unwrap().to_rgba8();
+    assert_eq!(picture.get_pixel(60, 90).0, [200, 10, 20, 255]);
+    // Its number is drawn on it, and Escape ends the picking.
+    value(
+        &*view,
+        &format!("window.tsumugiInspector.marks([{}]); 1", pick.key),
+    );
+    let marked = block(capture::element(&*view, &pick.element)).unwrap();
+    assert_ne!(marked, png);
+    key_after_a_moment("Escape");
+    told("annotation-cancel");
+
+    // The page's text is searched forward and back.
+    value(
+        &*view,
+        "document.body.insertAdjacentHTML('afterbegin', '<p>needle one</p><p>Needle two</p>'); 1",
+    );
+    for (backwards, fresh, label) in [
+        (false, true, "1 of 2"),
+        (false, false, "2 of 2"),
+        (false, false, "1 of 2"),
+        (true, false, "2 of 2"),
+    ] {
+        let found = block(find::search(&*view, "needle", backwards, fresh)).unwrap();
+        assert_eq!(found.label(), label);
+    }
+    let none = block(find::search(&*view, "haystack", false, true)).unwrap();
+    assert_eq!(none.label(), "No matches");
+    find::stop(&*view);
 }

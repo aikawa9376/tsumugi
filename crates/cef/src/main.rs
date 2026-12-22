@@ -3,6 +3,8 @@
 //! again for each of its own processes.
 
 #[cfg(target_os = "linux")]
+mod devtools;
+#[cfg(target_os = "linux")]
 mod link;
 #[cfg(target_os = "linux")]
 mod pages;

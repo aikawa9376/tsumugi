@@ -16,10 +16,14 @@ pub use runtime::{PROGRAM, Runtime, find};
 
 /// Raised with every change to the messages: a program of another build is
 /// refused rather than misunderstood.
-pub const PROTOCOL: u32 = 1;
+pub const PROTOCOL: u32 = 2;
 
 /// The option naming the socket to connect to.
 pub const CONNECT: &str = "tsumugi-connect";
+/// The option of Chromium's own for how many device pixels a CSS pixel takes.
+/// Left to itself Chromium reads the desktop's settings, and can come to
+/// another number than the window its pages are in.
+pub const SCALE: &str = "force-device-scale-factor";
 /// The option naming the directory every profile's data is under.
 pub const DATA: &str = "tsumugi-data";
 
@@ -27,7 +31,7 @@ pub const DATA: &str = "tsumugi-data";
 pub type PageId = u64;
 
 /// What the window asks.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "ask", rename_all = "snake_case")]
 pub enum Ask {
     /// Draw a new page in the X11 window `parent`, `size` device pixels large.
@@ -59,6 +63,12 @@ pub enum Ask {
         page: PageId,
         size: [i32; 2],
     },
+    /// Whether the page is in view. A page is not until it is told so, and one
+    /// out of view stops drawing.
+    Show {
+        page: PageId,
+        on: bool,
+    },
     /// Give the page the keys. X11 takes them away when the window takes its
     /// own input focus back.
     Focus {
@@ -75,6 +85,21 @@ pub enum Ask {
         call: u64,
         script: String,
     },
+    /// Make a PNG of what the page shows, or of the whole document, `whole`
+    /// CSS pixels large, and tell it as `Made` of `call`.
+    Capture {
+        page: PageId,
+        call: u64,
+        whole: Option<[f64; 2]>,
+    },
+    /// Print the page to a PDF on paper of `paper` inches, and tell it as
+    /// `Made` of `call`.
+    Print {
+        page: PageId,
+        call: u64,
+        paper: [f64; 2],
+    },
+    /// The page is told as `Closed` once its downloads have ended too.
     Close {
         page: PageId,
     },
@@ -87,6 +112,12 @@ pub enum Ask {
     Popup {
         question: u64,
         place: Option<Place>,
+    },
+    /// The answer to `Tell::Downloading`: the file to keep it in, or none to
+    /// refuse it.
+    Download {
+        question: u64,
+        path: Option<PathBuf>,
     },
 }
 
@@ -152,6 +183,26 @@ pub enum Tell {
         page: PageId,
         call: u64,
         result: Option<String>,
+    },
+    /// What `Capture` or `Print` made, in base64, or why it could not.
+    Made {
+        page: PageId,
+        call: u64,
+        result: Result<String, String>,
+    },
+    /// The page asks to download `url`, which calls the file `name`.
+    /// `download` names it for as long as the program runs.
+    Downloading {
+        page: PageId,
+        question: u64,
+        download: u64,
+        url: String,
+        name: String,
+    },
+    /// The download ended, whole when `ok`.
+    Downloaded {
+        download: u64,
+        ok: bool,
     },
     /// The page has taken the keys, as when it is clicked.
     Focused {

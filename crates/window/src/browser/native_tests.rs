@@ -7,6 +7,7 @@ use gtk::prelude::*;
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::TryRecvError;
 use std::time::Instant;
 
 struct Site {
@@ -93,8 +94,11 @@ fn answer(js: &str, ask: impl FnOnce(std::sync::mpsc::Sender<String>)) -> serde_
     let start = Instant::now();
     loop {
         pump();
-        if let Ok(result) = rx.try_recv() {
-            return serde_json::from_str(&result).unwrap();
+        match rx.try_recv() {
+            Ok(result) => return serde_json::from_str(&result).unwrap_or_default(),
+            // The page went on to another before it answered.
+            Err(TryRecvError::Disconnected) => return serde_json::Value::Null,
+            Err(TryRecvError::Empty) => {}
         }
         assert!(
             start.elapsed() < Duration::from_secs(15),
@@ -567,6 +571,10 @@ fn drawing_on_a_still_exports_the_still_with_the_marks() {
 #[test]
 #[ignore = "requires a GTK display and WebKitGTK"]
 fn an_agent_reads_a_page_by_references_and_acts_on_them_without_reading_a_password() {
+    reads_and_acts(TestContext::new);
+}
+
+pub(super) fn reads_and_acts(context: impl FnOnce(PathBuf) -> TestContext) {
     gtk::init().unwrap();
     let site = Site::start();
     let window = gtk::Window::new(gtk::WindowType::Toplevel);
@@ -577,7 +585,7 @@ fn an_agent_reads_a_page_by_references_and_acts_on_them_without_reading_a_passwo
     window.add(&host);
     let layer = crate::native_layer::Layer::wrap(&page).unwrap();
     let data = tempfile::tempdir().unwrap();
-    let context = TestContext::new(data.path().to_path_buf());
+    let context = context(data.path().join("profile"));
     let ready = Rc::new(Cell::new(false));
     let view = context.page(
         &layer,
@@ -640,7 +648,7 @@ fn an_agent_reads_a_page_by_references_and_acts_on_them_without_reading_a_passwo
 }
 
 /// Run `future` while the GTK main loop goes on, as the window's own does.
-fn block<T>(future: impl std::future::Future<Output = T>) -> T {
+pub(super) fn block<T>(future: impl std::future::Future<Output = T>) -> T {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -659,6 +667,10 @@ fn block<T>(future: impl std::future::Future<Output = T>) -> T {
 #[test]
 #[ignore = "requires a GTK display and WebKitGTK"]
 fn an_agent_waits_for_a_page_reads_what_it_logged_and_photographs_it_though_it_is_not_shown() {
+    waits_reads_logs_and_photographs(TestContext::new);
+}
+
+pub(super) fn waits_reads_logs_and_photographs(context: impl FnOnce(PathBuf) -> TestContext) {
     gtk::init().unwrap();
     let site = Site::start();
     let window = gtk::Window::new(gtk::WindowType::Toplevel);
@@ -669,7 +681,7 @@ fn an_agent_waits_for_a_page_reads_what_it_logged_and_photographs_it_though_it_i
     window.add(&host);
     let layer = crate::native_layer::Layer::wrap(&page).unwrap();
     let data = tempfile::tempdir().unwrap();
-    let context = TestContext::new(data.path().to_path_buf());
+    let context = context(data.path().join("profile"));
     let ready = Rc::new(Cell::new(false));
     let view = context.page(
         &layer,
@@ -809,6 +821,9 @@ fn an_agent_waits_for_a_page_reads_what_it_logged_and_photographs_it_though_it_i
     // A page that is not shown can still be photographed and exported.
     view.set_visible(false);
     pump();
+    wait_until("the page does not know that it is hidden", || {
+        value(&*view, "document.visibilityState") == "hidden"
+    });
     let hidden = block(capture::page(&*view, &url));
     let hidden_whole = block(capture::whole(&*view, &url, [800.0, 3000.0]));
     let hidden_pdf = block(capture::pdf(&*view));
@@ -819,14 +834,17 @@ fn an_agent_waits_for_a_page_reads_what_it_logged_and_photographs_it_though_it_i
         hidden_whole.err()
     );
     assert!(hidden_pdf.is_ok(), "hidden pdf: {:?}", hidden_pdf.err());
-    let hidden = hidden.unwrap().0;
+    let hidden = hidden.unwrap().0.to_rgba8();
     assert!(
         hidden
-            .to_rgba8()
             .pixels()
-            .any(|p| p.0 != [0, 0, 0, 0] && p.0 != hidden.to_rgba8().get_pixel(0, 0).0),
+            .any(|p| p.0 != [0, 0, 0, 0] && p != hidden.get_pixel(0, 0)),
         "the hidden page's picture is blank"
     );
+    view.set_visible(true);
+    wait_until("the page does not know that it is shown", || {
+        value(&*view, "document.visibilityState") == "visible"
+    });
     drop(view);
     // SAFETY: this test owns the GTK window and every child on this thread.
     unsafe {

@@ -4,11 +4,13 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use cef::*;
 use tsumugi_cef::{Ask, PageId, Place, Tell};
 
+use crate::devtools;
 use crate::link::{Answer, Link};
 use crate::renderer::{EVALUATE, MESSAGE, SCRIPTS};
 
@@ -23,6 +25,17 @@ struct Page {
     waiting: Vec<Ask>,
     /// The evaluations sent to the page, by the frame that is to answer.
     calls: HashMap<u64, String>,
+    /// Hears what Chromium's tools answer, once they were asked something.
+    watch: Option<Registration>,
+    /// The pictures and PDFs being made: the call each is for, by the number
+    /// Chromium's tools were given.
+    made: HashMap<i32, u64>,
+    next_made: i32,
+    /// Whether the window shows the page.
+    shown: bool,
+    /// The downloads running and where each is kept, by Chromium's number for
+    /// them.
+    downloads: HashMap<u32, (u64, PathBuf)>,
     /// The popups the page opened, by Chromium's number for them.
     popups: HashMap<i32, PageId>,
     /// Whether the window has given the page the keys and Chromium is still to
@@ -31,9 +44,14 @@ struct Page {
     /// Whether it may close: its window asked for it, or it is a popup, which
     /// closes itself.
     closes: bool,
+    /// Whether it is to close once its downloads have ended.
+    leaving: bool,
 }
 
 type Key = (u64, PageId);
+
+/// The page that holds nothing.
+const BLANK: &str = "about:blank";
 
 #[derive(Default)]
 struct Pages {
@@ -100,15 +118,18 @@ pub fn asked(link: &Arc<Link>, ask: Ask) {
     let page = match &ask {
         Ask::Open { .. } => return open(link, ask),
         // Answers, which the link has passed on.
-        Ask::Navigate { .. } | Ask::Popup { .. } => return,
+        Ask::Navigate { .. } | Ask::Popup { .. } | Ask::Download { .. } => return,
         Ask::Load { page, .. }
         | Ask::Reload { page, .. }
         | Ask::Back { page }
         | Ask::Forward { page }
         | Ask::Resize { page, .. }
+        | Ask::Show { page, .. }
         | Ask::Focus { page, .. }
         | Ask::Run { page, .. }
         | Ask::Evaluate { page, .. }
+        | Ask::Capture { page, .. }
+        | Ask::Print { page, .. }
         | Ask::Close { page } => *page,
     };
     let own = Own {
@@ -211,6 +232,10 @@ fn act(own: &Own, browser: &Browser, ask: Ask) {
         Ask::Back { .. } => browser.go_back(),
         Ask::Forward { .. } => browser.go_forward(),
         Ask::Resize { size, .. } => resize(host.window_handle(), size),
+        Ask::Show { on, .. } => {
+            own.with(|page| page.shown = on);
+            own.bring_into_view();
+        }
         Ask::Focus { on, .. } => {
             own.with(|page| page.given = on);
             host.set_focus(on.into());
@@ -230,17 +255,34 @@ fn act(own: &Own, browser: &Browser, ask: Ask) {
             own.with(|page| page.calls.insert(call, answers));
             frame.send_process_message(ProcessId::RENDERER, Some(&mut message));
         }
+        Ask::Capture { call, whole, .. } => devtools::capture(own, &host, call, whole),
+        Ask::Print { call, paper, .. } => devtools::print(own, &host, call, paper),
         Ask::Close { .. } => {
             own.with(|page| page.closes = true);
             host.close_browser(1);
         }
-        Ask::Open { .. } | Ask::Navigate { .. } | Ask::Popup { .. } => {}
+        Ask::Open { .. } | Ask::Navigate { .. } | Ask::Popup { .. } | Ask::Download { .. } => {}
     }
 }
 
 #[link(name = "X11")]
 unsafe extern "C" {
     fn XResizeWindow(display: *mut std::ffi::c_void, window: u64, width: u32, height: u32) -> i32;
+    fn XInternAtom(
+        display: *mut std::ffi::c_void,
+        name: *const std::ffi::c_char,
+        only_if_exists: i32,
+    ) -> std::ffi::c_ulong;
+    fn XChangeProperty(
+        display: *mut std::ffi::c_void,
+        window: u64,
+        property: std::ffi::c_ulong,
+        kind: std::ffi::c_ulong,
+        format: i32,
+        mode: i32,
+        data: *const std::ffi::c_ulong,
+        count: i32,
+    ) -> i32;
     fn XFlush(display: *mut std::ffi::c_void) -> i32;
 }
 
@@ -257,16 +299,43 @@ fn resize(window: u64, [width, height]: [i32; 2]) {
     }
 }
 
+/// Chromium takes its window for in view even while the one around it is not
+/// mapped, and hears otherwise through the property that window managers set.
+fn show(window: u64, on: bool) {
+    const REPLACE: i32 = 0;
+    let display = get_xdisplay().cast::<std::ffi::c_void>();
+    if display.is_null() || window == 0 {
+        return;
+    }
+    // SAFETY: as in `resize`; atoms are passed as the longs Xlib wants, and
+    // none are read when the count is none.
+    unsafe {
+        let atom = |name: &std::ffi::CStr| XInternAtom(display, name.as_ptr(), 0);
+        let hidden = atom(c"_NET_WM_STATE_HIDDEN");
+        XChangeProperty(
+            display,
+            window,
+            atom(c"_NET_WM_STATE"),
+            atom(c"ATOM"),
+            32,
+            REPLACE,
+            &hidden,
+            (!on).into(),
+        );
+        XFlush(display);
+    }
+}
+
 /// Whether the window a script opens goes on speaking to the page that opened
 /// it, as a sign-in does that hands its result back: it asked for a window of
 /// its own, or for an empty one to fill. Any other is a link to somewhere.
 fn speaks_back(disposition: WindowOpenDisposition, url: &str) -> bool {
-    disposition == WindowOpenDisposition::NEW_POPUP || url.is_empty() || url == "about:blank"
+    disposition == WindowOpenDisposition::NEW_POPUP || url.is_empty() || url == BLANK
 }
 
 /// Which page of which window something is about.
 #[derive(Clone)]
-struct Own {
+pub struct Own {
     link: Arc<Link>,
     page: PageId,
 }
@@ -305,9 +374,68 @@ impl Own {
         }
     }
 
+    /// Whether what Chromium's tools answer about the page is heard.
+    pub fn watched(&self) -> bool {
+        self.with(|page| page.watch.is_some()) == Some(true)
+    }
+
+    pub fn watch(&self, watch: Option<Registration>) {
+        self.with(|page| page.watch = watch);
+    }
+
+    /// The number to ask Chromium's tools for what `call` wants by.
+    pub fn making(&self, call: u64) -> Option<i32> {
+        let id = self.with(|page| {
+            page.next_made += 1;
+            page.made.insert(page.next_made, call);
+            page.next_made
+        });
+        self.bring_into_view();
+        id
+    }
+
+    /// Have Chromium draw the page while the window shows it or something is
+    /// made of it: a page that was never drawn gives no picture.
+    fn bring_into_view(&self) {
+        let seen = self.with(|page| (page.browser.clone(), page.shown || !page.made.is_empty()));
+        if let Some((Some(browser), on)) = seen
+            && let Some(host) = browser.host()
+        {
+            show(host.window_handle(), on);
+        }
+    }
+
+    /// What was asked for by the number `id` is made, or is not.
+    pub fn made(&self, id: i32, result: Result<String, String>) {
+        if let Some(call) = self.with(|page| page.made.remove(&id)).flatten() {
+            self.link.tell(&Tell::Made {
+                page: self.page,
+                call,
+                result,
+            });
+            self.bring_into_view();
+        }
+    }
+
+    /// Nothing asked of the page's process so far is answered any more.
+    fn ended(&self) {
+        self.unanswered(None);
+        let making = self.with(|page| page.made.keys().copied().collect::<Vec<_>>());
+        for id in making.unwrap_or_default() {
+            self.made(id, Err("The page ended".into()));
+        }
+    }
+
     /// The page is no more.
     fn gone(&self) {
-        self.unanswered(None);
+        self.ended();
+        let left = self.with(|page| std::mem::take(&mut page.downloads));
+        for (download, _) in left.unwrap_or_default().into_values() {
+            self.link.tell(&Tell::Downloaded {
+                download,
+                ok: false,
+            });
+        }
         PAGES.with_borrow_mut(|pages| pages.open.remove(&self.key()));
         self.link.tell(&Tell::Closed { page: self.page });
         quit_if_idle();
@@ -328,6 +456,10 @@ wrap_client! {
             Some(Display::new(self.own.clone()))
         }
 
+        fn download_handler(&self) -> Option<DownloadHandler> {
+            Some(Downloads::new(self.own.clone()))
+        }
+
         fn focus_handler(&self) -> Option<FocusHandler> {
             Some(Focus::new(self.own.clone()))
         }
@@ -342,6 +474,10 @@ wrap_client! {
 
         fn load_handler(&self) -> Option<LoadHandler> {
             Some(Loads::new(self.own.clone()))
+        }
+
+        fn permission_handler(&self) -> Option<PermissionHandler> {
+            Some(Permissions::new())
         }
 
         fn request_handler(&self) -> Option<RequestHandler> {
@@ -401,6 +537,95 @@ wrap_display_handler! {
                 page: self.own.page,
                 title: title.map(CefString::to_string).unwrap_or_default(),
             });
+        }
+    }
+}
+
+/// Names a download among those of every page.
+fn new_download() -> u64 {
+    static DOWNLOADS: AtomicU64 = AtomicU64::new(1);
+    DOWNLOADS.fetch_add(1, Ordering::Relaxed)
+}
+
+wrap_download_handler! {
+    struct Downloads {
+        own: Own,
+    }
+
+    impl DownloadHandler {
+        /// The window is asked once the name of the file is known.
+        fn can_download(
+            &self,
+            _browser: Option<&mut Browser>,
+            _url: Option<&CefString>,
+            _request_method: Option<&CefString>,
+        ) -> i32 {
+            1
+        }
+
+        fn on_before_download(
+            &self,
+            _browser: Option<&mut Browser>,
+            download_item: Option<&mut DownloadItem>,
+            suggested_name: Option<&CefString>,
+            callback: Option<&mut BeforeDownloadCallback>,
+        ) -> i32 {
+            // One whose callback is let go is cancelled.
+            const HANDLED: i32 = 1;
+            let (Some(item), Some(callback)) = (download_item, callback) else {
+                return HANDLED;
+            };
+            let goes_on = |path: &Path| {
+                callback.cont(Some(&CefString::from(&*path.to_string_lossy())), 0);
+                HANDLED
+            };
+            // One that broke off is asked about again as Chromium takes it up.
+            let known = self.own.with(|page| page.downloads.get(&item.id()).cloned());
+            if let Some((_, path)) = known.flatten() {
+                return goes_on(&path);
+            }
+            let page = self.own.page;
+            let download = new_download();
+            let url = CefString::from(&item.url()).to_string();
+            let name = suggested_name.map(CefString::to_string).unwrap_or_default();
+            let answer = self.own.link.ask(|question| Tell::Downloading {
+                page,
+                question,
+                download,
+                url,
+                name,
+            });
+            let Some(Answer::Download(Some(path))) = answer else {
+                return HANDLED;
+            };
+            let kept = (download, path.clone());
+            self.own.with(|page| page.downloads.insert(item.id(), kept));
+            goes_on(&path)
+        }
+
+        fn on_download_updated(
+            &self,
+            browser: Option<&mut Browser>,
+            download_item: Option<&mut DownloadItem>,
+            callback: Option<&mut DownloadItemCallback>,
+        ) {
+            let Some(item) = download_item else { return };
+            let ok = item.is_complete() == 1;
+            let interrupted = item.is_interrupted() == 1;
+            if !ok && !interrupted && item.is_canceled() != 1 {
+                return;
+            }
+            let ended = self.own.with(|page| page.downloads.remove(&item.id())).flatten();
+            let Some((download, _)) = ended else { return };
+            // Else Chromium can take it up again, with nobody told.
+            if let Some(callback) = callback.filter(|_| interrupted) {
+                callback.cancel();
+            }
+            self.own.link.tell(&Tell::Downloaded { download, ok });
+            let leaves = self.own.with(|page| page.leaving && page.downloads.is_empty());
+            if let (Some(true), Some(host)) = (leaves, browser.and_then(|browser| browser.host())) {
+                host.close_browser(1);
+            }
         }
     }
 }
@@ -507,22 +732,35 @@ wrap_life_span_handler! {
             let Some(browser) = browser else { return };
             let waiting = self.own.with(|page| {
                 page.browser = Some(browser.clone());
+                // A popup is in view from the start, and a page once it is told.
+                page.shown = page.closes;
                 std::mem::take(&mut page.waiting)
             });
+            self.own.bring_into_view();
             for ask in waiting.unwrap_or_default() {
                 act(&self.own, browser, ask);
             }
         }
 
         /// Chromium lets a script close any page that has no history, as one
-        /// in a tab has until it moves on.
-        fn do_close(&self, _browser: Option<&mut Browser>) -> i32 {
+        /// in a tab has until it moves on. It tells nothing more of the
+        /// downloads of a page that closed, so one with some is only emptied
+        /// until they end.
+        fn do_close(&self, browser: Option<&mut Browser>) -> i32 {
             const REFUSE: i32 = 1;
             const CLOSE: i32 = 0;
-            match self.own.with(|page| page.closes) {
-                Some(false) => REFUSE,
-                _ => CLOSE,
+            let (closes, waits) = self
+                .own
+                .with(|page| {
+                    let waits = page.closes && !page.downloads.is_empty();
+                    page.leaving |= waits;
+                    (page.closes, waits)
+                })
+                .unwrap_or((true, false));
+            if let Some(frame) = browser.filter(|_| waits).and_then(|browser| browser.main_frame()) {
+                frame.load_url(Some(&CefString::from(BLANK)));
             }
+            if closes && !waits { CLOSE } else { REFUSE }
         }
 
         fn on_before_close(&self, _browser: Option<&mut Browser>) {
@@ -578,6 +816,35 @@ wrap_load_handler! {
     }
 }
 
+wrap_permission_handler! {
+    struct Permissions;
+
+    impl PermissionHandler {
+        /// A page may download several files at once, each of which the window
+        /// is asked about. Chromium would drop all but the first, and refuses
+        /// whatever else a page asks for, as nothing here asks the user.
+        fn on_show_permission_prompt(
+            &self,
+            _browser: Option<&mut Browser>,
+            _prompt_id: u64,
+            _requesting_origin: Option<&CefString>,
+            requested_permissions: u32,
+            callback: Option<&mut PermissionPromptCallback>,
+        ) -> i32 {
+            const HANDLED: i32 = 1;
+            const UNHANDLED: i32 = 0;
+            let downloads = *PermissionRequestTypes::MULTIPLE_DOWNLOADS.as_ref() as u32;
+            match callback.filter(|_| requested_permissions == downloads) {
+                Some(callback) => {
+                    callback.cont(PermissionRequestResult::ACCEPT);
+                    HANDLED
+                }
+                None => UNHANDLED,
+            }
+        }
+    }
+}
+
 wrap_request_handler! {
     struct Requests {
         own: Own,
@@ -599,6 +866,10 @@ wrap_request_handler! {
             }
             let page = self.own.page;
             let url = CefString::from(&request.url()).to_string();
+            // The window has let go of a page that waits for its downloads.
+            if url == BLANK && self.own.with(|page| page.leaving) == Some(true) {
+                return 0;
+            }
             let answer = self.own.link.ask(|question| Tell::Navigating { page, question, url });
             (!matches!(answer, Some(Answer::Navigate(true)))).into()
         }
@@ -610,7 +881,7 @@ wrap_request_handler! {
             _error_code: i32,
             _error_string: Option<&CefString>,
         ) {
-            self.own.unanswered(None);
+            self.own.ended();
             self.own.link.tell(&Tell::Terminated {
                 page: self.own.page,
                 out_of_memory: status == TerminationStatus::PROCESS_OOM,

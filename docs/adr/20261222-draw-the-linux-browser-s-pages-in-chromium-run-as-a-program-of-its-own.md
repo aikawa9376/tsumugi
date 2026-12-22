@@ -23,7 +23,8 @@ program exchange messages over a socket.
 
 The program lives with the CEF it was built against, apart from Tsumugi. Where
 the two are missing, cannot start, or cannot be embedded because the window is
-not an X11 one, pages are drawn by WebKitGTK as before.
+not an X11 one, pages are drawn by WebKitGTK as before, unless the settings
+name Chromium: then the page says what is missing.
 
 Windows that share website data share one such program, since Chromium lets one
 process at a time use a data directory.

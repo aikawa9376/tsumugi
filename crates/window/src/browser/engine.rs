@@ -16,6 +16,7 @@ use std::pin::Pin;
 use std::rc::Rc;
 
 use dioxus::desktop::DesktopContext;
+use tsumugi_core::settings::BrowserEngine;
 
 /// What an engine gives later: the future is polled on the window's thread.
 pub(super) type Later<'a, T> = Pin<Box<dyn Future<Output = Result<T, String>> + 'a>>;
@@ -26,10 +27,6 @@ pub(super) enum Region {
     /// What is in view.
     Visible,
     /// The whole document, scrolled or not, `[width, height]` in CSS pixels.
-    #[cfg_attr(
-        target_os = "linux",
-        allow(dead_code, reason = "only macOS is told the size to take in")
-    )]
     Whole([f64; 2]),
 }
 
@@ -148,47 +145,103 @@ pub(super) struct PageEvents {
     pub download_finished: Box<dyn Fn(String, Option<PathBuf>, bool)>,
 }
 
+/// The engine that draws a page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) enum Kind {
+    /// The platform's own web view.
+    Platform,
+    #[cfg(target_os = "linux")]
+    Chromium,
+}
+
+/// The engine for a page where the settings want `wanted`, or why it has
+/// none: Chromium draws where it can, which `chromium` says, and one wanted
+/// by name is not replaced by the other unasked.
+#[cfg(target_os = "linux")]
+fn choose(
+    wanted: BrowserEngine,
+    chromium: impl FnOnce() -> Result<(), String>,
+) -> Result<Kind, String> {
+    match wanted {
+        BrowserEngine::Webkit => Ok(Kind::Platform),
+        BrowserEngine::Auto => Ok(chromium().map_or(Kind::Platform, |()| Kind::Chromium)),
+        BrowserEngine::Cef => chromium().map(|()| Kind::Chromium).map_err(|reason| {
+            format!("Chromium, which the settings choose, cannot draw the page: {reason}")
+        }),
+    }
+}
+
+/// Whether this window can draw pages in Chromium, as far as can be told
+/// without starting it, or why not.
+#[cfg(target_os = "linux")]
+pub(crate) fn chromium_installed() -> Result<(), String> {
+    cef::Chromium::installed().map(drop)
+}
+
 /// Makes the contexts of a window, and holds what the pages of all of them
 /// are placed on.
 #[derive(Default)]
 pub(super) struct Engine {
     #[cfg(target_os = "linux")]
     stage: Rc<Stage>,
-    /// Chromium, once the first context asked for it; none where this window
-    /// has to do without it.
+    /// Chromium once it was wanted, or why this window does without it.
     #[cfg(target_os = "linux")]
-    chromium: std::cell::OnceCell<Option<Rc<cef::Chromium>>>,
+    chromium: std::cell::RefCell<Option<Result<Rc<cef::Chromium>, String>>>,
 }
 
 impl Engine {
-    /// A context keeping its website data in `profile`. On Linux Chromium
-    /// draws its pages where it is installed, and the platform's web view
-    /// anywhere else.
-    pub fn context(&self, profile: Profile) -> Rc<dyn BrowserContext> {
+    /// The engine that draws the pages opened now, where the settings want
+    /// `wanted`. `profile` is the one of the page asked for.
+    #[cfg_attr(
+        not(target_os = "linux"),
+        allow(unused_variables, reason = "only Linux has a choice")
+    )]
+    pub fn kind(&self, wanted: BrowserEngine, profile: &Profile) -> Result<Kind, String> {
         #[cfg(target_os = "linux")]
-        {
-            let chromium = self
-                .chromium
-                .get_or_init(|| match cef::Chromium::start(&profile) {
-                    Ok(chromium) => Some(chromium),
-                    Err(reason) => {
-                        tracing::info!("browsing with WebKitGTK: {reason}");
-                        None
-                    }
-                });
-            if let Some(chromium) = chromium {
-                return Rc::new(cef::Context::new(
+        return choose(wanted, || self.start_chromium(wanted, profile));
+        #[cfg(not(target_os = "linux"))]
+        Ok(Kind::Platform)
+    }
+
+    /// Start Chromium if this window has not yet. Without it the window goes
+    /// on without asking again, unless the settings want no other.
+    #[cfg(target_os = "linux")]
+    fn start_chromium(&self, wanted: BrowserEngine, profile: &Profile) -> Result<(), String> {
+        let mut chromium = self.chromium.borrow_mut();
+        if wanted == BrowserEngine::Cef && matches!(&*chromium, Some(Err(_))) {
+            *chromium = None;
+        }
+        chromium
+            .get_or_insert_with(|| {
+                cef::Chromium::start(profile)
+                    .inspect_err(|reason| tracing::info!("browsing without Chromium: {reason}"))
+            })
+            .as_ref()
+            .map(drop)
+            .map_err(Clone::clone)
+    }
+
+    /// A context of the engine `kind` keeping its website data in `profile`.
+    pub fn context(&self, kind: Kind, profile: Profile) -> Rc<dyn BrowserContext> {
+        match kind {
+            Kind::Platform => Rc::new(wry::Context::new(
+                profile,
+                #[cfg(target_os = "linux")]
+                self.stage.clone(),
+            )),
+            #[cfg(target_os = "linux")]
+            Kind::Chromium => {
+                let chromium = self.chromium.borrow();
+                let Some(Ok(chromium)) = &*chromium else {
+                    unreachable!("`kind` started Chromium")
+                };
+                Rc::new(cef::Context::new(
                     chromium.clone(),
                     &profile,
                     self.stage.clone(),
-                ));
+                ))
             }
         }
-        Rc::new(wry::Context::new(
-            profile,
-            #[cfg(target_os = "linux")]
-            self.stage.clone(),
-        ))
     }
 }
 
@@ -208,6 +261,26 @@ impl Stage {
         let installed = Rc::new(crate::native_layer::Layer::install(desktop)?);
         *layer = Some(installed.clone());
         Ok(installed)
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chromium_draws_where_it_can_unless_the_settings_say_otherwise() {
+        let can = || Ok(());
+        let cannot = || Err("CEF is not installed".to_string());
+        assert_eq!(choose(BrowserEngine::Auto, can), Ok(Kind::Chromium));
+        assert_eq!(choose(BrowserEngine::Auto, cannot), Ok(Kind::Platform));
+        assert_eq!(choose(BrowserEngine::Cef, can), Ok(Kind::Chromium));
+        // Whoever chose it is told, not given the other.
+        let refused = choose(BrowserEngine::Cef, cannot).unwrap_err();
+        assert!(refused.ends_with("CEF is not installed"), "{refused}");
+        // Chromium is not started for whoever wants the other.
+        let untouched = || panic!("Chromium was asked for");
+        assert_eq!(choose(BrowserEngine::Webkit, untouched), Ok(Kind::Platform));
     }
 }
 
