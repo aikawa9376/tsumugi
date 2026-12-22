@@ -33,6 +33,7 @@ enum Task {
     MacosImportIdentity,
     InstallLinux,
     BundleLinux,
+    Cef,
     SourceArchive,
     Sweep,
 }
@@ -60,6 +61,7 @@ impl Task {
         Task::MacosImportIdentity,
         Task::InstallLinux,
         Task::BundleLinux,
+        Task::Cef,
         Task::SourceArchive,
         Task::Sweep,
     ];
@@ -87,6 +89,7 @@ impl Task {
             Task::MacosImportIdentity => "macos-import-identity",
             Task::InstallLinux => "install-linux",
             Task::BundleLinux => "bundle-linux",
+            Task::Cef => "cef",
             Task::SourceArchive => "source-archive",
             Task::Sweep => "sweep",
         }
@@ -137,6 +140,9 @@ impl Task {
             }
             Task::BundleLinux => {
                 "[version] build a Linux archive with its installer and notices (Linux)"
+            }
+            Task::Cef => {
+                "install CEF in CEF_PATH, or in the user's data folder, with the program that draws the browser's pages in it (Linux)"
             }
             Task::SourceArchive => {
                 "[version] package the source and vendored dependencies of a release"
@@ -788,11 +794,77 @@ fn perform_inner(task: Task, args: &[String], in_gate: bool) -> Result<(), Strin
             run(cargo().args(["build", "--release", "--locked", "-p", "tsumugi"]))?;
             run(script("assets/linux/bundle.sh").args([version(args), "dist"]))
         }
+        Task::Cef => {
+            only_on(Os::Linux, task)?;
+            install_cef()
+        }
         Task::SourceArchive => {
             run(script("assets/release/source.sh").args([version(args), "dist"]))
         }
         Task::Sweep => sweep(),
     }
+}
+
+/// The folder CEF is kept in, by version: what `CEF_PATH` names, else `cef` in
+/// the user's data folder, where the window looks.
+fn cef_folder(var: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    let given = |name| var(name).filter(|value| !value.is_empty());
+    given("CEF_PATH").map(PathBuf::from).or_else(|| {
+        let data = given("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .or_else(|| Some(Path::new(&given("HOME")?).join(".local/share")))?;
+        Some(data.join("cef"))
+    })
+}
+
+/// The CEF version `lock`, the text of Cargo.lock, has `cef-dll-sys` link.
+fn cef_version(lock: &str) -> Option<&str> {
+    let (_, package) = lock.split_once("name = \"cef-dll-sys\"\nversion = \"")?;
+    let (version, _) = package.split_once('"')?;
+    Some(version.split_once('+')?.1)
+}
+
+/// Have `cef-dll-sys` fetch CEF, and put the program linked to it beside it.
+fn install_cef() -> Result<(), String> {
+    let folder = cef_folder(|name| std::env::var_os(name)).ok_or("HOME is not set")?;
+    let folder = std::path::absolute(folder).map_err(|e| e.to_string())?;
+    // A target directory of its own: the build copies all of CEF into it.
+    let target = Path::new("target/cef");
+    run(cargo()
+        .args(["build", "--release", "--locked", "-p", "tsumugi-cef"])
+        .args(["--features", "runtime", "--target-dir"])
+        .arg(target)
+        .env("CEF_PATH", &folder))?;
+    let lock = std::fs::read_to_string("Cargo.lock").map_err(|e| e.to_string())?;
+    let version = folder.join(cef_version(&lock).ok_or("Cargo.lock names no CEF")?);
+    let fetched = version.join(format!("cef_linux_{}", std::env::consts::ARCH));
+    let cef = if fetched.is_dir() { fetched } else { folder };
+    // Each is written beside the one it replaces, which can be running.
+    let replace = |name: &str, write: &mut dyn FnMut(&Path) -> Result<(), String>| {
+        let new = cef.join(format!(".{name}.new"));
+        write(&new)?;
+        std::fs::rename(&new, cef.join(name)).map_err(|e| e.to_string())
+    };
+    replace("tsumugi-cef", &mut |new| {
+        std::fs::copy(target.join("release/tsumugi-cef"), new)
+            .map(drop)
+            .map_err(|e| e.to_string())
+    })?;
+    // It comes with more than a gigabyte of symbols.
+    replace("libcef.so", &mut |new| {
+        run(Command::new("strip")
+            .args(["--strip-unneeded", "-o"])
+            .arg(new)
+            .arg(cef.join("libcef.so")))
+    })?;
+    let _ = std::fs::remove_file(target.join("release/libcef.so"));
+    for name in names(&version) {
+        if name.starts_with("cef_binary_") && name.ends_with(".tar.bz2") {
+            remove(&version.join(name)).map_err(|e| e.to_string())?;
+        }
+    }
+    println!("installed in {}", cef.display());
+    Ok(())
 }
 
 fn list() {
