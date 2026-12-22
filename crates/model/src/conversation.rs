@@ -159,6 +159,42 @@ pub struct Question {
     pub multiple: bool,
 }
 
+impl Question {
+    /// The labels `answer` picked, and the words the user wrote themselves.
+    /// An agent records both as one text joined by `, `, the words last, so
+    /// labels are taken off its front, the longest that fits first as one may
+    /// hold a comma itself, until what is left is no label.
+    pub fn split_answer(&self, answer: &str) -> (Vec<String>, Option<String>) {
+        let most = if self.multiple { self.options.len() } else { 1 };
+        let mut picked: Vec<String> = Vec::new();
+        let mut rest = answer;
+        while picked.len() < most {
+            let taken = self
+                .options
+                .iter()
+                .map(|(label, _)| label)
+                .filter(|label| !label.is_empty() && !picked.contains(label))
+                .filter_map(|label| {
+                    let after = rest.strip_prefix(label.as_str())?;
+                    let after = if after.is_empty() {
+                        after
+                    } else {
+                        after.strip_prefix(", ")?
+                    };
+                    Some((label, after))
+                })
+                .max_by_key(|(label, _)| label.len());
+            let Some((label, after)) = taken else {
+                break;
+            };
+            picked.push(label.clone());
+            rest = after;
+        }
+        let own = (!rest.trim().is_empty()).then(|| rest.to_string());
+        (picked, own)
+    }
+}
+
 /// Whether a tool called `name` asks the user questions: Claude Code's,
 /// Codex's, Antigravity's and OpenCode's each name theirs, and a namespace
 /// before the name is left out.
@@ -577,6 +613,95 @@ mod tests {
         assert_eq!(skipped.answered(), [Some("x".into()), None]);
         assert!(!skipped.dismissed());
         assert!(tool("A1: User Skipped\nA2: User Skipped").dismissed());
+    }
+
+    fn split(multiple: bool, options: &[&str], answer: &str) -> (Vec<String>, Option<String>) {
+        let question = Question {
+            id: String::new(),
+            header: String::new(),
+            text: String::new(),
+            options: options
+                .iter()
+                .map(|label| (label.to_string(), String::new()))
+                .collect(),
+            multiple,
+        };
+        question.split_answer(answer)
+    }
+
+    fn parts(picked: &[&str], own: Option<&str>) -> (Vec<String>, Option<String>) {
+        (
+            picked.iter().map(|label| label.to_string()).collect(),
+            own.map(str::to_string),
+        )
+    }
+
+    #[test]
+    fn an_answer_of_options_alone_picks_them_in_any_order_and_has_no_own_words() {
+        let options = ["Fast", "Slow", "Fast lane"];
+        assert_eq!(split(false, &options, "Slow"), parts(&["Slow"], None));
+        assert_eq!(
+            split(true, &options, "Fast lane, Fast"),
+            parts(&["Fast lane", "Fast"], None)
+        );
+        assert_eq!(split(true, &options, ""), parts(&[], None));
+    }
+
+    #[test]
+    fn an_answer_of_own_words_alone_is_kept_as_it_was_written() {
+        let options = ["Fast", "Slow", ""];
+        for own in [
+            "Neither",
+            "Faster",
+            "neither, really\nask, again",
+            "not Fast, Slow",
+            ", Fast",
+        ] {
+            assert_eq!(split(true, &options, own), parts(&[], Some(own)));
+            assert_eq!(split(false, &options, own), parts(&[], Some(own)));
+        }
+        assert_eq!(split(false, &[], "teal"), parts(&[], Some("teal")));
+    }
+
+    #[test]
+    fn own_words_beside_the_options_picked_are_told_apart_from_them() {
+        let options = [
+            "PC画面のデザイン詰めの続き",
+            "AndroidのデザインをPCにそろえる",
+            "不安定なテストの掃除",
+            "重さの残りとwiki更新",
+        ];
+        let answer = format!(
+            "{}, 4の計測はやらなくていいです\nwikiだけで",
+            options.join(", ")
+        );
+        assert_eq!(
+            split(true, &options, &answer),
+            parts(&options, Some("4の計測はやらなくていいです\nwikiだけで"))
+        );
+        // An option named again in the words is part of the words.
+        assert_eq!(
+            split(true, &["A", "B"], "A, A, then B, B"),
+            parts(&["A"], Some("A, then B, B"))
+        );
+        // Codex puts a note beside the one option a question takes.
+        assert_eq!(
+            split(false, &["A", "B"], "A, B, or so"),
+            parts(&["A"], Some("B, or so"))
+        );
+    }
+
+    #[test]
+    fn an_option_whose_label_holds_a_comma_is_picked_whole() {
+        let options = ["Red", "Red, green", "Blue"];
+        assert_eq!(
+            split(true, &options, "Red, green, Blue, a, b"),
+            parts(&["Red, green", "Blue"], Some("a, b"))
+        );
+        assert_eq!(
+            split(false, &options, "Red, green"),
+            parts(&["Red, green"], None)
+        );
     }
 
     #[test]
