@@ -203,6 +203,7 @@ fn reload_page(app: AppCtx, page: &Page, mut error: Signal<String>, hard: bool) 
     let url = page.view.url().unwrap_or_default();
     let blank = url.is_empty() || url == "about:blank";
     let reach::Reload::Through(home) = reach::reload(&home, blank) else {
+        error.set(String::new());
         if hard {
             reload::hard(&page.view);
         } else {
@@ -261,6 +262,68 @@ fn media_would_abort() -> bool {
         .any(|dir| dir.join("libgstautodetect.so").exists())
 }
 
+// WebKitGTK can abort in the compositor during a CSS view transition
+// when the DMA-BUF renderer is disabled.
+#[cfg(target_os = "linux")]
+fn without_view_transitions(view: &WebView) {
+    use dioxus::desktop::wry::WebViewExtUnix;
+    use gtk::glib::object::ObjectType;
+    use std::ffi::{c_char, c_void};
+    unsafe extern "C" {
+        fn webkit_web_view_get_settings(view: *mut gtk::glib::gobject_ffi::GObject) -> *mut c_void;
+        fn webkit_settings_get_all_features() -> *mut c_void;
+        fn webkit_feature_list_find(list: *mut c_void, identifier: *const c_char) -> *mut c_void;
+        fn webkit_feature_list_unref(list: *mut c_void);
+        fn webkit_settings_set_feature_enabled(
+            settings: *mut c_void,
+            feature: *mut c_void,
+            enabled: i32,
+        );
+    }
+    let webview = view.webview();
+    // SAFETY: the view owns its settings and the list keeps the borrowed
+    // feature alive until the setting has been applied.
+    unsafe {
+        let settings = webkit_web_view_get_settings(webview.as_ptr().cast());
+        let list = webkit_settings_get_all_features();
+        if !list.is_null() {
+            let feature = webkit_feature_list_find(list, c"ViewTransitions".as_ptr());
+            if !feature.is_null() && !settings.is_null() {
+                webkit_settings_set_feature_enabled(settings, feature, 0);
+            }
+            webkit_feature_list_unref(list);
+        }
+    }
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn termination_message(reason: i32) -> Option<&'static str> {
+    match reason {
+        0 => Some("The page process crashed — click Reload to open it again"),
+        1 => Some("The page ran out of memory — click Reload to open it again"),
+        _ => None, // Includes intentional termination through the API.
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn watch_termination(view: &WebView) -> Rc<Cell<Option<&'static str>>> {
+    use dioxus::desktop::wry::WebViewExtUnix;
+    use gtk::glib::{EnumValue, object::ObjectExt};
+
+    let pending = Rc::new(Cell::new(None));
+    let notification = pending.clone();
+    view.webview()
+        .connect_local("web-process-terminated", false, move |args| {
+            if let Some((_, reason)) = EnumValue::from_value(&args[1])
+                && let Some(message) = termination_message(reason.value())
+            {
+                notification.set(Some(message));
+            }
+            None
+        });
+    pending
+}
+
 /// Turn off media in `view`.
 #[cfg(target_os = "linux")]
 fn without_media(view: &WebView) {
@@ -300,6 +363,8 @@ fn set_visible(view: &WebView, on: bool) {
 }
 
 struct Page {
+    #[cfg(target_os = "linux")]
+    terminated: Rc<Cell<Option<&'static str>>>,
     environment: EnvironmentId,
     view: WebView,
     /// Whether the user has typed into the page since it loaded; such a page
@@ -529,11 +594,17 @@ impl Pool {
         let view = builder.build_as_child(desktop.window.as_ref());
         let view = view.map_err(|e| e.to_string())?;
         #[cfg(target_os = "linux")]
+        without_view_transitions(&view);
+        #[cfg(target_os = "linux")]
+        let terminated = watch_termination(&view);
+        #[cfg(target_os = "linux")]
         if media_would_abort() {
             without_media(&view);
         }
         drop(context_ref);
         let page = Rc::new(Page {
+            #[cfg(target_os = "linux")]
+            terminated,
             environment: environment.clone(),
             view,
             edited,
@@ -621,6 +692,10 @@ pub(crate) fn use_browsers(app: AppCtx) {
 #[derive(Clone, Copy)]
 struct Moves(Signal<u64>);
 
+fn view_key(id: BrowserId, profile: &str) -> String {
+    format!("{id}:{profile}")
+}
+
 /// The page `id`, shown by its own view in the profile it is in.
 #[component]
 pub(crate) fn BrowserWindow(
@@ -632,7 +707,8 @@ pub(crate) fn BrowserWindow(
     // A moved page is a new view; the old one goes with its component.
     let _ = use_context::<Moves>().0();
     let profile = profiles::chosen(id).unwrap_or_default();
-    rsx! { BrowserView { key: "{profile}", window, environment, worktree, id } }
+    let key = view_key(id, &profile);
+    rsx! { BrowserView { key: "{key}", window, environment, worktree, id } }
 }
 
 #[component]
@@ -824,6 +900,10 @@ fn BrowserView(
                         load_pending(&page.pending, |url| page.view.load_url(url))
                     {
                         error.set(message);
+                    }
+                    #[cfg(target_os = "linux")]
+                    if let Some(message) = page.terminated.take() {
+                        error.set(message.into());
                     }
                     let shown_url = page.view.url().unwrap_or_default();
                     let blank = shown_url.is_empty() || shown_url == "about:blank";
@@ -1291,6 +1371,35 @@ fn BrowserView(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn termination_is_reported_once_and_api_shutdown_is_silent() {
+        let pending = Cell::new(None);
+        for (reason, message) in [
+            (
+                0,
+                "The page process crashed — click Reload to open it again",
+            ),
+            (
+                1,
+                "The page ran out of memory — click Reload to open it again",
+            ),
+        ] {
+            pending.set(termination_message(reason));
+            assert_eq!(pending.take(), Some(message));
+            assert_eq!(pending.take(), None);
+        }
+        assert_eq!(termination_message(2), None);
+        let home = "https://example.com/";
+        assert_eq!(reach::reload(home, true), reach::Reload::Through(home));
+    }
+
+    #[test]
+    fn view_keys_distinguish_pages_and_profiles() {
+        let id = BrowserId::new();
+        assert_ne!(view_key(id, ""), view_key(BrowserId::new(), ""));
+        assert_ne!(view_key(id, ""), view_key(id, "work"));
+    }
 
     #[test]
     fn pending_navigation_loads_once_and_reports_each_attempt() {
