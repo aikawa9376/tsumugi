@@ -6,6 +6,8 @@ pub struct ProjectDetail {
     pub status: String,
     pub sessions: ProjectSection,
     pub tasks: ProjectSection,
+    /// What its scheduled runs reported, the newest first.
+    pub reports: Vec<crate::reports::ReportEntry>,
     pub repositories: ProjectSection,
     pub bots: ProjectSection,
     pub resources: ProjectSection,
@@ -183,6 +185,13 @@ pub(super) fn detail(work: &WorkSnapshot, p: &Project) -> ProjectDetail {
         status: if p.archived { "Archived" } else { "Active" }.into(),
         sessions: sessions.finish("session", "sessions"),
         tasks: tasks.finish("task", "tasks"),
+        reports: w
+            .reports
+            .iter()
+            .filter(|r| r.project.as_ref() == Some(&p.id))
+            .cloned()
+            .map(Into::into)
+            .collect(),
         repositories: repositories.finish("repository", "repositories"),
         bots: bots.finish("bot", "bots"),
         resources: resources.finish("pinned", "pinned"),

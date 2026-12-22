@@ -189,6 +189,7 @@ internal fun WorkScreen(
     }
     var settingsRoute by remember(machine.key) { mutableStateOf<SettingsRoute>(SettingsRoute.Home) }
     var asking by remember(machine.key) { mutableStateOf<BotRequest?>(null) }
+    var openReport by rememberSaveable(machine.key) { mutableStateOf<Long?>(null) }
     var catchUpQuestion by remember(machine.key) { mutableStateOf<CatchUpDestination.Question?>(null) }
     // The places whose merge readiness is open, the last on top; Back leaves one at a time.
     var readinessStack by rememberSaveable(machine.key) { mutableStateOf(arrayListOf<String>()) }
@@ -369,6 +370,9 @@ internal fun WorkScreen(
                                     open(SessionKey(machine.key, destination.id))
                                 }
                                 is CatchUpDestination.Issue -> issueNavigation.show(destination.id)
+                                is CatchUpDestination.Report -> {
+                                    openReport = destination.id.toLong()
+                                }
                                 is CatchUpDestination.Pull -> {
                                     runCatching { uri.openUri(destination.url) }
                                 }
@@ -385,6 +389,24 @@ internal fun WorkScreen(
                         draftFields, onPickImage, onRemoveImage, onReplaceImage, onSend, onAllowAnotherSend, onChoose,
                         onDownloadUpdate, onInstallUpdate, onAgentLogin, notifications,
                     )
+                    openReport?.let { id ->
+                        ReportScreen(
+                            id.toULong(), screen, catchUpActions.readReport,
+                            onSource = { source ->
+                                openReport = null
+                                when (source) {
+                                    is CatchUpDestination.Session -> {
+                                        if (view == WorkView.Overview) leaveOverviewFor(WorkView.Sessions)
+                                        else view = WorkView.Sessions
+                                        open(SessionKey(machine.key, source.id))
+                                    }
+                                    is CatchUpDestination.Issue -> issueNavigation.show(source.id)
+                                    else -> Unit
+                                }
+                            },
+                            onClose = { openReport = null },
+                        )
+                    }
                     readinessPlaces.lastOrNull()?.let { place ->
                         key(place.path) {
                             // Leaving the last place shows again the task it was opened from.
@@ -572,7 +594,8 @@ private fun WorkContent(
                     WorkView.Overview -> Box(Modifier.weight(1f).fillMaxWidth()) {
                         paneState.SaveableStateProvider("overview/${machine.key}") {
                             OverviewScreen(
-                                screen, usageActions, onOpenSessionFromOverview, onProjectBot, onCatchUp, onBots, onOpenSessions,
+                                screen, usageActions, onOpenSessionFromOverview, onProjectBot,
+                                { onCatchUpDestination(CatchUpDestination.Report(it)) }, onCatchUp, onBots, onOpenSessions,
                                 onOpenIssues, onOpenIssue = issueNavigation.show, onAgentLogin, Modifier.fillMaxSize(),
                             )
                         }

@@ -6,6 +6,7 @@ import io.github.aikawa9376.tsumugi.core.CatchUpGroup
 import io.github.aikawa9376.tsumugi.core.CatchUpQuestion
 import io.github.aikawa9376.tsumugi.core.CatchUpSnapshot
 import io.github.aikawa9376.tsumugi.core.MobileStatusTone
+import io.github.aikawa9376.tsumugi.core.ReportEntry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -17,9 +18,10 @@ class CatchUpTest {
         MobileStatusTone.ERROR, "Done", MobileStatusTone.DONE, "hidden-issue", null, null, null,
     )
     private val question = CatchUpQuestion("session-id", "Question", "waiting for input")
+    private val report = ReportEntry(4uL, 6uL, "Morning brief", "Planner", 20uL, true, "abcd", null)
     private val snapshot = CatchUpSnapshot(
         2uL, 7uL, 1uL, 2uL, 20uL, null, null,
-        listOf(CatchUpGroup(null, "Other work", listOf(question), listOf(event))),
+        listOf(CatchUpGroup(null, "Other work", listOf(question), listOf(report), listOf(event))),
     )
     private val ready = CatchUpState().beginRead(source).read(snapshot, 100)
 
@@ -30,6 +32,7 @@ class CatchUpTest {
         assertEquals(CatchUpStatus.Confirmed(more = true), finished.status)
         val group = requireNotNull(finished.snapshot).groups.single()
         assertEquals(emptyList<CatchUpEvent>(), group.events)
+        assertEquals(emptyList<ReportEntry>(), group.reports)
         assertEquals(listOf(question), group.questions)
     }
 
@@ -72,5 +75,9 @@ class CatchUpTest {
         assertEquals(CatchUpDestination.Pull("https://example.org/pull/2"), event.copy(
             issue = null, url = "https://example.org/pull/2",
         ).destination(emptyList()))
+    }
+
+    @Test fun aReportOpensItsPageByItsId() {
+        assertEquals(CatchUpDestination.Report(4uL), report.destination())
     }
 }

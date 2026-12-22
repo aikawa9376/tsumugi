@@ -20,6 +20,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.aikawa9376.tsumugi.core.ProjectSection
 import io.github.aikawa9376.tsumugi.core.ProjectStatus
+import io.github.aikawa9376.tsumugi.core.ReportEntry
 
 @Composable
 internal fun ProjectDetailScreen(
@@ -27,6 +28,7 @@ internal fun ProjectDetailScreen(
     onSession: (String) -> Unit,
     onTask: (String) -> Unit,
     onBot: (String) -> Unit,
+    onReport: (ULong) -> Unit,
     canOpenBot: Boolean,
     onClose: () -> Unit,
 ) {
@@ -52,6 +54,7 @@ internal fun ProjectDetailScreen(
                     }
                     section("Sessions", Kind.Session, detail.sessions, expanded, toggle, onSession)
                     section("Tasks", Kind.Issue, detail.tasks, expanded, toggle, onTask)
+                    reports(detail.reports, expanded, toggle, onReport)
                     section("Repositories", Kind.Repo, detail.repositories, expanded, toggle)
                     section("Bots", Kind.Bot, detail.bots, expanded, toggle, onBot.takeIf { canOpenBot })
                     section("Pinned resources", null, detail.resources, expanded, toggle)
@@ -69,34 +72,11 @@ private fun LazyListScope.section(
     toggle: (String) -> Unit,
     open: ((String) -> Unit)? = null,
 ) {
-    val shown = name in expanded
-    item(key = name) {
-        HorizontalDivider(Modifier.padding(top = 8.dp))
-        Row(
-            Modifier.fillMaxWidth().clickable(role = Role.Button) { toggle(name) }
-                .semantics { stateDescription = if (shown) "Expanded" else "Collapsed" }
-                .padding(vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (kind == null) WorkspaceIcon(R.drawable.ic_paperclip, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            else KindIcon(kind, 18.dp)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(name, style = MaterialTheme.typography.titleMedium)
-                if (!shown || section.rows.isEmpty()) {
-                    Text(
-                        section.summary, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            WorkspaceIcon(
-                R.drawable.ic_chevron_down, Modifier.size(18.dp).rotate(if (shown) 180f else 0f),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+    heading(name, section.summary.takeIf { name !in expanded || section.rows.isEmpty() }, name in expanded, toggle) {
+        if (kind == null) WorkspaceIcon(R.drawable.ic_paperclip, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        else KindIcon(kind, 18.dp)
     }
-    if (shown) items(section.rows, key = { "$name/${it.id}" }) { row ->
+    if (name in expanded) items(section.rows, key = { "$name/${it.id}" }) { row ->
         val action = if (open == null) Modifier else Modifier.clickable { open(row.id) }
         Column(
             Modifier.fillMaxWidth().then(action).padding(start = IconIndent, top = 8.dp, bottom = 8.dp),
@@ -108,6 +88,64 @@ private fun LazyListScope.section(
             } else if (row.detail.isNotEmpty()) {
                 Text(row.detail, style = MaterialTheme.typography.bodyMedium)
             }
+        }
+    }
+}
+
+/** What the project's scheduled runs reported; nothing at all for a project without reports. */
+private fun LazyListScope.reports(
+    reports: List<ReportEntry>,
+    expanded: List<String>,
+    toggle: (String) -> Unit,
+    open: (ULong) -> Unit,
+) {
+    val name = "Reports"
+    val summary = reportsSummary(reports, ::catchUpTime) ?: return
+    heading(name, summary.takeIf { name !in expanded }, name in expanded, toggle) {
+        WorkspaceIcon(R.drawable.ic_file, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    if (name in expanded) items(reports, key = { "$name/${it.id}" }) { report ->
+        Column(
+            Modifier.fillMaxWidth().clickable { open(report.id) }.padding(start = IconIndent, top = 8.dp, bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(report.title, style = MaterialTheme.typography.titleSmall)
+            Text(report.said(::catchUpTime), style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
+/** The row that folds and unfolds the section `name`, saying `summary` under it. */
+private fun LazyListScope.heading(
+    name: String,
+    summary: String?,
+    shown: Boolean,
+    toggle: (String) -> Unit,
+    icon: @Composable () -> Unit,
+) {
+    item(key = name) {
+        HorizontalDivider(Modifier.padding(top = 8.dp))
+        Row(
+            Modifier.fillMaxWidth().clickable(role = Role.Button) { toggle(name) }
+                .semantics { stateDescription = if (shown) "Expanded" else "Collapsed" }
+                .padding(vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            icon()
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(name, style = MaterialTheme.typography.titleMedium)
+                if (summary != null) {
+                    Text(
+                        summary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            WorkspaceIcon(
+                R.drawable.ic_chevron_down, Modifier.size(18.dp).rotate(if (shown) 180f else 0f),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

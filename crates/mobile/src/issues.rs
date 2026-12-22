@@ -999,7 +999,27 @@ mod tests {
             label: Some("Guide".into()),
             note: Some("Start here".into()),
         });
+        w.tree.reports = [(3, "p"), (2, "other"), (1, "p")]
+            .map(|(id, project)| tsumugi_model::Report {
+                id,
+                title: format!("Brief {id}"),
+                at_ms: id,
+                project: Some(project.into()),
+                bot: None,
+                issue: None,
+                session: Some("abcd".into()),
+                sequence: id,
+                unread: id == 3,
+            })
+            .into();
         let d = &board(&w).overview.projects[0].detail;
+        assert_eq!(
+            d.reports
+                .iter()
+                .map(|r| (r.id, r.unread, r.session_code.as_deref()))
+                .collect::<Vec<_>>(),
+            [(3, true, Some("abcd")), (1, false, Some("abcd"))]
+        );
         assert!(d.sessions.summary.starts_with("3 sessions"));
         assert_eq!(
             d.sessions
