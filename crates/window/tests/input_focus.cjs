@@ -34,17 +34,26 @@ const document = {
   getElementById: (id) => id === 'tsumugi-keys' ? hidden : null,
   createElement: () => new Element(),
   querySelector: () => null,
-  addEventListener() {},
+  addEventListener(kind, act) { (heard[kind] ||= []).push(act); },
+  removeEventListener() {},
   hasFocus: () => true,
 };
+const heard = {}, frames = [], watchers = [], ticks = [];
 const sent = [];
 const context = {
   document, Element, HTMLInputElement, HTMLTextAreaElement, HTMLSelectElement,
-  MutationObserver: class { observe() {} },
-  requestAnimationFrame() {},
+  MutationObserver: class {
+    constructor(act) { this.act = act; }
+    observe(target) { this.target = target; watchers.push(this); }
+    disconnect() { this.target = null; }
+  },
+  requestAnimationFrame(act) { frames.push(act); },
   setTimeout() {},
+  setInterval(act) { ticks.push(act); return ticks.length; },
+  clearInterval(id) { ticks[id - 1] = null; },
   dioxus: { send(message) { sent.push(message); } },
   addEventListener() {},
+  removeEventListener() {},
 };
 context.window = context;
 vm.createContext(context);
@@ -117,3 +126,35 @@ for (const selector of ['NonConvert', 'Eisu', 'Alphanumeric']) {
   assert.deepEqual(sent.filter(m => m.kind === 'key' && m.key !== 'Control').map(m => m.key),
     ['Escape', 'Escape'], selector + ' does not interrupt consecutive Escapes');
 }
+
+// The text area follows the cursor as the page changes. At rest it asks for
+// no frame: a frame asked for on every frame keeps the whole window awake.
+const draw = () => { for (const act of frames.splice(0)) act(); };
+const page = watchers.find(w => w.target === document.body);
+const cursor = new Element();
+cursor.getBoundingClientRect = () => ({ left: 40, top: 60 });
+draw();
+assert.equal(frames.length, 0, 'a page at rest asks for no frame');
+document.querySelector = (selector) => selector === '.screen-cursor' ? cursor : null;
+page.act();
+page.act();
+assert.equal(frames.length, 1, 'changes before a frame share it');
+draw();
+assert.equal(hidden.style.left, '40px', 'the text area sits on the cursor');
+assert.equal(frames.length, 0, 'following asks for no further frame');
+cursor.getBoundingClientRect = () => ({ left: 40, top: 80 });
+for (const act of heard.scroll) act();
+draw();
+assert.equal(hidden.style.top, '80px', 'a scroll moves the text area with the cursor');
+cursor.getBoundingClientRect = () => ({ left: 50, top: 80 });
+ticks[0]();
+assert.equal(hidden.style.left, '50px', 'a move nothing tells of is found at the next look');
+assert.equal(frames.length, 0, 'the look asks for no frame');
+
+// The text area gone is told once, by the run that has the page.
+sent.length = 0;
+hidden.isConnected = false;
+page.act();
+draw();
+ticks.forEach(act => act?.());
+assert.equal(sent.filter(m => m.kind === 'lost').length, 1, 'the text area gone is told once');
