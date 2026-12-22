@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -74,8 +73,8 @@ internal fun SessionPortsButton(detail: SessionDetail?, generation: String?) {
             Modifier.matchParentSize().clip(CircleShape).clickable(role = Role.Button) { open = true }
                 .semantics { contentDescription = if (count == 1) "1 port" else "$count ports" },
         )
-        BadgedBox(badge = { Badge { Text("$count") } }, modifier = Modifier.clearAndSetSemantics {}) {
-            WorkspaceIcon(R.drawable.ic_world, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        BadgedBox(badge = { CountBadge("$count", LocalKindColors.current.port) }, modifier = Modifier.clearAndSetSemantics {}) {
+            WorkspaceIcon(kindIcon(Kind.Port), Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
     if (open) SessionPortsSheet(detail, generation) { open = false }
@@ -97,7 +96,8 @@ private fun SessionPortsSheet(detail: SessionDetail, generation: String?, onClos
             Text("Ports", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
             failure?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             for (port in detail.ports) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    KindIcon(Kind.Port, 18.dp)
                     Text(portLabel(port), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                     TextButton(enabled = generation != null, onClick = {
                         if (generation != null) {
@@ -120,7 +120,7 @@ internal fun MachinePortsButton(screen: Screen, modifier: Modifier = Modifier) {
         enabled = screen.standing == Standing.Live,
         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 8.dp),
     ) {
-        WorkspaceIcon(R.drawable.ic_world, Modifier.size(18.dp))
+        KindIcon(Kind.Port, 18.dp, enabled = screen.standing == Standing.Live)
         Text("Ports", Modifier.padding(start = 8.dp))
     }
     if (!open) return
@@ -136,6 +136,7 @@ internal fun MachinePortsButton(screen: Screen, modifier: Modifier = Modifier) {
     androidx.compose.material3.AlertDialog(
         onDismissRequest = { open = false },
         title = { Text("Listening ports") },
+        containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerLow,
         confirmButton = { TextButton(onClick = { open = false }) { Text("Close") } },
         text = {
             androidx.compose.foundation.lazy.LazyColumn {
@@ -146,10 +147,13 @@ internal fun MachinePortsButton(screen: Screen, modifier: Modifier = Modifier) {
                 items(screen.machinePorts.size) { index ->
                     val port = screen.machinePorts[index]
                     if (index > 0) androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 6.dp))
-                    Text(
-                        ":${port.number}  ${port.process}",
-                        style = androidx.compose.material3.MaterialTheme.typography.titleMedium,
-                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        KindIcon(Kind.Port, 18.dp)
+                        Text(
+                            ":${port.number}  ${port.process}",
+                            style = androidx.compose.material3.MaterialTheme.typography.titleMedium,
+                        )
+                    }
                     Text(
                         "${port.sessionName} · ${port.address}",
                         style = androidx.compose.material3.MaterialTheme.typography.bodySmall,

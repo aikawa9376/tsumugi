@@ -154,6 +154,7 @@ internal fun SessionPane(
                 R.drawable.ic_message,
                 if (screen.asOfMs == null) "Waiting for the session list…" else "This session is no longer listed",
                 modifier = Modifier.align(Alignment.Center),
+                kind = Kind.Session,
             )
             return@BoxWithConstraints
         }
@@ -445,6 +446,7 @@ internal fun TimelineSteps(steps: List<TimelineTask>) {
         val tone = timelineTaskTone(step.status)
         val prominent = tone == StatusTone.Working || tone == StatusTone.Error
         val color = if (prominent) LocalStatusColors.current.of(tone).content else MaterialTheme.colorScheme.onSurfaceVariant
+        val text = if (prominent) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
         Row(
             Modifier.fillMaxWidth().clickable { details = !details }
                 .padding(start = (step.depth.coerceAtMost(4u).toInt() * 12).dp, top = 6.dp, bottom = 6.dp),
@@ -453,9 +455,9 @@ internal fun TimelineSteps(steps: List<TimelineTask>) {
         ) {
             StepGlyph(step.status, color, Modifier.semantics { stateDescription = step.status })
             Text(step.title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodyMedium, color = color,
+                style = MaterialTheme.typography.bodyMedium, color = text,
                 fontWeight = if (prominent) FontWeight.SemiBold else FontWeight.Normal)
-            Text(percent(step.percent), style = MaterialTheme.typography.labelSmall, color = color)
+            Text(percent(step.percent), style = MaterialTheme.typography.labelSmall, color = text)
         }
         if (details) TaskHistory(step)
     }

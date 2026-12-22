@@ -609,7 +609,7 @@ private fun WorkContent(
                                 if (selection == null) {
                                     WorkspaceEmpty(
                                         R.drawable.ic_message, "Select a session",
-                                        detail = "Its conversation and timeline will open here.",
+                                        detail = "Its conversation and timeline will open here.", kind = Kind.Session,
                                     )
                                 } else {
                                     paneState.SaveableStateProvider("detail/${selection.machine}/${selection.session}") {
@@ -691,7 +691,7 @@ internal fun BotChooser(
         // rather than the platform's narrow dialog.
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         properties = DialogProperties(usePlatformDefaultWidth = false),
-        icon = { IconTile(R.drawable.ic_bot, size = 48.dp) },
+        icon = { KindTile(Kind.Bot, size = 48.dp) },
         title = { Text("Bots", Modifier.semantics { heading() }) },
         text = {
             if (projects.isEmpty()) {
@@ -710,7 +710,7 @@ internal fun BotChooser(
                     }
                     for (project in projects) {
                         item(key = "project/${project.id}") {
-                            SectionHeading(project.name, Modifier.padding(top = 12.dp))
+                            SectionHeading(project.name, Modifier.padding(top = 12.dp), Kind.Project)
                         }
                         items(project.bots, key = { "bot/${project.id}/${it.id}" }) { bot ->
                             Surface(
@@ -718,7 +718,7 @@ internal fun BotChooser(
                                 shape = MaterialTheme.shapes.small,
                             ) {
                                 ListItem(
-                                    leadingContent = { WorkspaceIcon(R.drawable.ic_bot, Modifier.size(20.dp)) },
+                                    leadingContent = { KindIcon(Kind.Bot, 20.dp, enabled = connected) },
                                     supportingContent = if (onEdit == null) {
                                         bot.role?.let { role -> @Composable { Text(role) } }
                                     } else {
@@ -803,8 +803,7 @@ private fun TsumugiBar(
     }
     val colors = MaterialTheme.colorScheme
     val statusColor = when (standing) {
-        Standing.Live -> colors.primary
-        null, Standing.Connecting -> colors.onSurfaceVariant
+        null, Standing.Live, Standing.Connecting -> colors.onSurfaceVariant
         is Standing.Lost -> colors.tertiary
         is Standing.Refused -> colors.error
     }
@@ -900,27 +899,20 @@ private fun SessionList(
     }
     Box(modifier, contentAlignment = Alignment.TopCenter) {
         Column(Modifier.fillMaxSize()) {
-            Row(
-                Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    "Sessions", Modifier.weight(1f).semantics { heading() },
-                    style = MaterialTheme.typography.headlineMedium,
-                )
+            PageHeading("Sessions") {
+                val canOpenBot = screen.standing == Standing.Live && !screen.openingBot
                 FilledTonalButton(
                     onClick = onBots,
-                    enabled = screen.standing == Standing.Live && !screen.openingBot,
+                    enabled = canOpenBot,
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                 ) {
-                    WorkspaceIcon(R.drawable.ic_bot, Modifier.size(18.dp))
+                    KindIcon(Kind.Bot, 18.dp, enabled = canOpenBot)
                     Text("Bots", Modifier.padding(start = 8.dp))
                 }
             }
             if (page.filters.isNotEmpty()) {
                 Row(
-                    Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                    Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     FilterChip(selected = page.selected == null, onClick = { onProject(null) }, label = { Text("All") })
@@ -932,7 +924,7 @@ private fun SessionList(
             LazyColumn(
                 state = key(page.selected) { rememberLazyListState() },
                 modifier = Modifier.fillMaxWidth().weight(1f),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (waiting.isNotEmpty()) {
@@ -943,14 +935,18 @@ private fun SessionList(
                 }
                 for (group in page.groups) {
                     item(key = "project/${group.key}") {
-                        SectionHeading(group.title, Modifier.padding(top = 12.dp, bottom = 2.dp))
+                        SectionHeading(
+                            group.title, Modifier.padding(top = 12.dp, bottom = 2.dp),
+                            // The group without a key holds the sessions of no project.
+                            Kind.Project.takeIf { group.key.isNotEmpty() },
+                        )
                     }
                     items(group.roots, key = { "session/${it.session}" }) { rows.Branch(it, depth = 0) }
                 }
                 if (screen.sessions.isEmpty() && screen.standing == Standing.Live) {
                     item(key = "empty") {
                         Box(Modifier.fillMaxWidth().padding(top = 24.dp), contentAlignment = Alignment.Center) {
-                            WorkspaceEmpty(R.drawable.ic_message, "No sessions on this machine")
+                            WorkspaceEmpty(R.drawable.ic_message, "No sessions on this machine", kind = Kind.Session)
                         }
                     }
                 }
@@ -960,11 +956,14 @@ private fun SessionList(
 }
 
 @Composable
-internal fun SectionHeading(title: String, modifier: Modifier = Modifier) {
-    Text(
-        title, modifier.semantics { heading() },
-        style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
+internal fun SectionHeading(title: String, modifier: Modifier = Modifier, kind: Kind? = null) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (kind != null) KindIcon(kind, 16.dp)
+        Text(
+            title, Modifier.semantics { heading() },
+            style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
 }
 
 /** A session's row: [caption] says whose worker it is, and [below] holds what folds into it. */
@@ -981,7 +980,7 @@ internal fun SessionCard(
         onClick = onOpen,
         modifier = Modifier.fillMaxWidth().semantics { selected = isSelected },
         shape = MaterialTheme.shapes.medium,
-        color = if (isSelected) colors.primaryContainer else colors.surface,
+        color = if (isSelected) colors.secondaryContainer else colors.surface,
         border = BorderStroke(1.dp, if (isSelected) colors.primary else colors.outlineVariant),
     ) {
         Column(

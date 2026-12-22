@@ -10,6 +10,10 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -34,20 +38,23 @@ internal fun ProjectDetailScreen(
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.safeDrawingPadding().padding(horizontal = 16.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    KindIcon(Kind.Project, 20.dp)
                     Text(project.name, Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
                     TextButton(onClick = onClose) { Text("Back") }
                 }
                 LazyColumn(contentPadding = PaddingValues(vertical = 12.dp)) {
                     item {
-                        Text(detail.status, style = MaterialTheme.typography.labelLarge)
-                        if (detail.description.isNotBlank()) Text(detail.description)
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(detail.status, style = MaterialTheme.typography.labelLarge)
+                            if (detail.description.isNotBlank()) Text(detail.description, style = MaterialTheme.typography.bodyMedium)
+                        }
                     }
-                    section("Sessions", detail.sessions, expanded, toggle, onSession)
-                    section("Tasks", detail.tasks, expanded, toggle, onTask)
-                    section("Repositories", detail.repositories, expanded, toggle)
-                    section("Bots", detail.bots, expanded, toggle, onBot.takeIf { canOpenBot })
-                    section("Pinned resources", detail.resources, expanded, toggle)
+                    section("Sessions", Kind.Session, detail.sessions, expanded, toggle, onSession)
+                    section("Tasks", Kind.Issue, detail.tasks, expanded, toggle, onTask)
+                    section("Repositories", Kind.Repo, detail.repositories, expanded, toggle)
+                    section("Bots", Kind.Bot, detail.bots, expanded, toggle, onBot.takeIf { canOpenBot })
+                    section("Pinned resources", null, detail.resources, expanded, toggle)
                 }
             }
         }
@@ -56,6 +63,7 @@ internal fun ProjectDetailScreen(
 
 private fun LazyListScope.section(
     name: String,
+    kind: Kind?,
     section: ProjectSection,
     expanded: List<String>,
     toggle: (String) -> Unit,
@@ -63,18 +71,37 @@ private fun LazyListScope.section(
 ) {
     val shown = name in expanded
     item(key = name) {
-        HorizontalDivider(Modifier.padding(top = 12.dp))
-        Column(Modifier.fillMaxWidth().clickable { toggle(name) }.padding(vertical = 12.dp)) {
-            Text((if (shown) "− " else "+ ") + name, style = MaterialTheme.typography.titleMedium)
-            if (!shown || section.rows.isEmpty()) {
-                Text(section.summary, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodySmall)
+        HorizontalDivider(Modifier.padding(top = 8.dp))
+        Row(
+            Modifier.fillMaxWidth().clickable(role = Role.Button) { toggle(name) }
+                .semantics { stateDescription = if (shown) "Expanded" else "Collapsed" }
+                .padding(vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (kind == null) WorkspaceIcon(R.drawable.ic_paperclip, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            else KindIcon(kind, 18.dp)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(name, style = MaterialTheme.typography.titleMedium)
+                if (!shown || section.rows.isEmpty()) {
+                    Text(
+                        section.summary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
+            WorkspaceIcon(
+                R.drawable.ic_chevron_down, Modifier.size(18.dp).rotate(if (shown) 180f else 0f),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
     if (shown) items(section.rows, key = { "$name/${it.id}" }) { row ->
         val action = if (open == null) Modifier else Modifier.clickable { open(row.id) }
-        Column(Modifier.fillMaxWidth().then(action).padding(vertical = 8.dp)) {
+        Column(
+            Modifier.fillMaxWidth().then(action).padding(start = IconIndent, top = 8.dp, bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
             Text(row.title, style = MaterialTheme.typography.titleSmall)
             if (name == "Sessions" || name == "Tasks") {
                 StatusBadge(row.detail, row.tone.toStatusTone())

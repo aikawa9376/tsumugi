@@ -104,12 +104,10 @@ internal fun OverviewScreen(
         }
     }
     Column(modifier.fillMaxSize()) {
-        Text(
-            "Overview", Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp).semantics { heading() },
-            style = MaterialTheme.typography.headlineMedium,
-        )
+        PageHeading("Overview")
+        val canOpenBot = screen.standing == Standing.Live && !screen.openingBot
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             FilledTonalButton(
@@ -118,10 +116,10 @@ internal fun OverviewScreen(
             ) { Text("Catch Up") }
             FilledTonalButton(
                 onClick = onBots, Modifier.weight(1f),
-                enabled = screen.standing == Standing.Live && !screen.openingBot,
+                enabled = canOpenBot,
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
             ) {
-                WorkspaceIcon(R.drawable.ic_bot, Modifier.size(18.dp))
+                KindIcon(Kind.Bot, 18.dp, enabled = canOpenBot)
                 Text("Bots", Modifier.padding(start = 8.dp))
             }
             MachinePortsButton(screen, Modifier.weight(1f))
@@ -137,11 +135,11 @@ internal fun OverviewScreen(
         }
         LazyColumn(
             Modifier.fillMaxWidth().weight(1f),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item(key = "sessions") {
-                Panel("Sessions", onOpen = onOpenSessions) {
+                Panel("Sessions", Kind.Session, onOpenSessions) {
                     val rows = sessionCountRows(overview.sessions)
                     if (rows.isEmpty()) Quiet("No sessions on this machine.") else CountChips(rows, onOpenSessions)
                 }
@@ -162,15 +160,15 @@ internal fun OverviewScreen(
             if (issues.isNotEmpty()) {
                 item(key = "issues") {
                     val open = { onOpenIssues(issueFilterOf(GroupKind.DIRECTORY)) }
-                    Panel("Repository issues", onOpen = open) { CountChips(issues, open) }
+                    Panel("Repository issues", Kind.Issue, open) { CountChips(issues, open) }
                 }
             }
             if (overview.projects.isEmpty() && issues.isEmpty()) {
-                item(key = "no-issues") { Panel("Issues and tasks") { Quiet("None yet.") } }
+                item(key = "no-issues") { Panel("Issues and tasks", Kind.Issue) { Quiet("None yet.") } }
             }
             overview.awaitingReview?.let { pulls ->
                 item(key = "awaiting-review") {
-                    Panel("Pull requests awaiting review") {
+                    Panel("Pull requests awaiting review", Kind.Repo) {
                         if (pulls.isEmpty()) Quiet("No linked pull requests awaiting review.")
                         for (pull in pulls) PullRequestRow(pull)
                     }
@@ -179,7 +177,7 @@ internal fun OverviewScreen(
             val feedback = extraFeedbackPulls(overview.awaitingReview.orEmpty(), screen.board?.pullFeedback)
             if (feedback.isNotEmpty()) {
                 item(key = "pull-feedback") {
-                    Panel("Pull requests with review comments") {
+                    Panel("Pull requests with review comments", Kind.Repo) {
                         for (pull in feedback) PullRequestRow(pull)
                     }
                 }
@@ -214,7 +212,6 @@ internal fun PullRequestRow(pull: PullRequest, showTitle: Boolean = true, before
                     Text(
                         address, Modifier.weight(1f),
                         style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                     StatusWords(pull.stage, pull.tone.toStatusTone())
@@ -232,7 +229,7 @@ internal fun PullRequestRow(pull: PullRequest, showTitle: Boolean = true, before
 }
 
 @Composable
-private fun Panel(title: String, onOpen: (() -> Unit)? = null, content: @Composable () -> Unit) {
+private fun Panel(title: String, kind: Kind? = null, onOpen: (() -> Unit)? = null, content: @Composable () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Surface(
         Modifier.fillMaxWidth(),
@@ -248,6 +245,7 @@ private fun Panel(title: String, onOpen: (() -> Unit)? = null, content: @Composa
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (kind != null) KindIcon(kind, 18.dp)
                 Text(
                     title, Modifier.weight(1f),
                     style = MaterialTheme.typography.titleSmall, color = colors.onSurfaceVariant,
@@ -303,7 +301,7 @@ private fun NeedsYouRow(need: NeedsYou, onOpen: () -> Unit) {
 @Composable
 private fun ProjectPanel(project: ProjectStatus, onOpenIssues: (IssueFilter) -> Unit, onOpenIssue: (String) -> Unit, onProject: () -> Unit) {
     val open = { onOpenIssues(issueFilterOf(GroupKind.PROJECT)) }
-    Panel(if (project.archived) "${project.name} · archived" else project.name, onOpen = onProject) {
+    Panel(if (project.archived) "${project.name} · archived" else project.name, Kind.Project, onProject) {
         val rows = issueCountRows(project.tasks)
         if (rows.isEmpty()) Quiet("No tasks yet.") else CountChips(rows, open)
         if (project.active.isNotEmpty()) {
@@ -322,7 +320,7 @@ private fun ActiveTask(task: IssueEntry, onOpen: () -> Unit) {
     ) {
         Text(
             issueTag(task) ?: "–", style = MaterialTheme.typography.titleSmall, fontFamily = FontFamily.Monospace,
-            color = MaterialTheme.colorScheme.primary,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Text(
             task.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,

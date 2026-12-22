@@ -220,7 +220,7 @@ internal fun ReadinessScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                WorkspaceIcon(R.drawable.ic_git_branch, Modifier.size(18.dp))
+                                KindIcon(Kind.Repo, 18.dp)
                                 Column(Modifier.weight(1f)) {
                                     Text(worktree.title, style = MaterialTheme.typography.titleSmall)
                                     Text(

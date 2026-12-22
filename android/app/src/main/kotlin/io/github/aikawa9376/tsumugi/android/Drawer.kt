@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.NavigationDrawerItemDefaults
@@ -40,6 +41,8 @@ internal data class DrawerItem(
     val selected: Boolean = false,
     val enabled: Boolean = true,
     val detail: String? = null,
+    /** What it lists, whose colour its icon takes; none for what lists no one kind of thing. */
+    val kind: Kind? = null,
 )
 
 /** Rows under an optional heading. */
@@ -59,7 +62,7 @@ internal fun drawerSections(
         listOf(
             DrawerItem(
                 DrawerDestination.Sessions, "Sessions", R.drawable.ic_message,
-                selected = view == WorkView.Sessions,
+                selected = view == WorkView.Sessions, kind = Kind.Session,
             ),
             DrawerItem(
                 DrawerDestination.Overview, "Overview", R.drawable.ic_layout_dashboard,
@@ -72,9 +75,9 @@ internal fun drawerSections(
             ),
             DrawerItem(
                 DrawerDestination.Issues, "Issues", R.drawable.ic_list_check,
-                selected = view == WorkView.Issues,
+                selected = view == WorkView.Issues, kind = Kind.Issue,
             ),
-            DrawerItem(DrawerDestination.Bots, "Bots", R.drawable.ic_bot, enabled = connected),
+            DrawerItem(DrawerDestination.Bots, "Bots", R.drawable.ic_bot, enabled = connected, kind = Kind.Bot),
             DrawerItem(
                 DrawerDestination.Settings, "Settings", R.drawable.ic_settings,
                 selected = view == WorkView.Settings,
@@ -126,7 +129,10 @@ internal fun DrawerContent(sections: List<DrawerSection>, onOpen: (DrawerDestina
                             }
                         }
                     },
-                    icon = { WorkspaceIcon(item.icon, Modifier.size(20.dp)) },
+                    icon = {
+                        val hue = item.kind?.takeIf { item.enabled }?.let { LocalKindColors.current.of(it) }
+                        WorkspaceIcon(item.icon, Modifier.size(20.dp), tint = hue ?: LocalContentColor.current)
+                    },
                     selected = item.selected,
                     onClick = { if (item.enabled) onOpen(item.destination) },
                     modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),

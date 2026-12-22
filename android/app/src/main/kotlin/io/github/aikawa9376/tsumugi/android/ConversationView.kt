@@ -92,7 +92,7 @@ internal fun editCounts(added: UInt, removed: UInt): Pair<String, String>? =
 internal fun ConversationContent(conversation: Conversation?, agent: String, loading: Boolean) {
     if (conversation == null || conversation.parts.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            WorkspaceEmpty(R.drawable.ic_message, if (loading) "Loading conversation…" else "No conversation recorded")
+            WorkspaceEmpty(R.drawable.ic_message, if (loading) "Loading conversation…" else "No conversation recorded", kind = Kind.Session)
         }
         return
     }

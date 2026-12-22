@@ -146,7 +146,7 @@ internal fun RollupSummaryBar(summary: RollupSummary, overall: UInt?, modifier: 
 internal fun RollupMoreRow(more: RollupItem.More, modifier: Modifier = Modifier) {
     Text(
         moreFinishedText(more.count),
-        modifier.padding(start = (more.depth.coerceAtMost(4) * 12 + 14).dp),
+        modifier.padding(start = (more.depth.coerceAtMost(4) * 12 + 12).dp),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -167,8 +167,9 @@ internal fun RollupCardView(
     Surface(
         modifier = Modifier.padding(start = (card.depth.toInt().coerceAtMost(4) * 12).dp).fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
-        color = if (prominent) palette.container else colors.surface,
-        contentColor = if (prominent) palette.content else colors.onSurface,
+        // What stands out does so by its edge: a fill of the state's colour would cover the page.
+        color = colors.surface,
+        contentColor = colors.onSurface,
         border = BorderStroke(if (prominent) 1.5.dp else 1.dp, if (prominent) palette.content else colors.outlineVariant),
     ) {
         Column(Modifier.padding(start = 12.dp, top = 6.dp, end = 4.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -184,11 +185,6 @@ internal fun RollupCardView(
                     style = MaterialTheme.typography.titleMedium,
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
-                    color = when {
-                        prominent -> palette.content
-                        session != null -> colors.primary
-                        else -> colors.onSurface
-                    },
                 )
                 if (card.expandable) Box(
                     Modifier.size(48.dp).clickable(
@@ -208,7 +204,7 @@ internal fun RollupCardView(
             ) {
                 Box(Modifier.weight(1f)) {
                     StatusBadge(
-                        card.word, if (prominent) colors.surface else palette.container, palette.content,
+                        card.word, palette.container, palette.content,
                         pulse = card.tone.toStatusTone().pulses,
                     )
                 }
@@ -225,7 +221,7 @@ internal fun RollupCardView(
                     progress = { (it / 100.0).toFloat().coerceIn(0f, 1f) },
                     modifier = Modifier.fillMaxWidth().padding(end = 8.dp),
                     color = palette.content,
-                    trackColor = if (prominent) colors.surface else colors.surfaceContainerHigh,
+                    trackColor = colors.surfaceContainerHigh,
                 )
             }
             card.current?.let { CurrentStep(it) }
@@ -239,7 +235,7 @@ internal fun RollupCardView(
                 facts.joinToString(" · "),
                 Modifier.padding(end = 8.dp),
                 style = MaterialTheme.typography.bodySmall,
-                color = if (prominent) palette.content else colors.onSurfaceVariant,
+                color = colors.onSurfaceVariant,
             )
             if (item.unfolded && card.steps.isNotEmpty()) {
                 Column(Modifier.padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {

@@ -7,7 +7,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.height
-import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.ui.draw.clip
@@ -236,7 +235,7 @@ private fun PageToggle(page: DetailPage, reviewFiles: UInt?, onPage: (DetailPage
                         },
                 )
                 BadgedBox(
-                    badge = { if (badge != null) Badge { Text(badge) } },
+                    badge = { if (badge != null) CountBadge(badge, colors.primary) },
                     modifier = Modifier.clearAndSetSemantics {},
                 ) {
                     WorkspaceIcon(
