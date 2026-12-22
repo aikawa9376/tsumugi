@@ -134,16 +134,8 @@ internal fun choiceNote(outcome: ReplyOutcome): String? = when (outcome) {
     is ReplyOutcome.Held -> outcome.why
 }
 
-/** Which of a question's options an answer picked: one label, or labels joined by commas. */
-internal fun pickedOptions(question: ConversationQuestion): Set<String> {
-    val answer = question.answer ?: return emptySet()
-    val labels = question.options.map { it.label }
-    return labels.filter { it == answer || answer.split(", ").contains(it) }.toSet()
-}
-
-/** The words the user wrote themselves, when the answer is none of the options. */
-internal fun ownAnswer(question: ConversationQuestion): String? =
-    question.answer?.takeIf { it.isNotEmpty() && pickedOptions(question).isEmpty() }
+/** What an answered question tells of the words the user wrote, alone or beside the options picked. */
+internal fun ownAnswer(question: ConversationQuestion): String? = question.own?.let { "Answered: $it" }
 
 /**
  * The questions a session waits on, one after another: a question that takes one option shows its options as
@@ -331,12 +323,11 @@ internal fun QuestionCard(questions: List<ConversationQuestion>) {
     val answered = questions.all { it.answer != null }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         for (question in questions) {
-            val picked = pickedOptions(question)
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (question.header.isNotEmpty()) QuestionTag(question.header)
                 Text(question.text, style = MaterialTheme.typography.titleSmall)
                 question.options.forEachIndexed { index, option ->
-                    val isPicked = option.label in picked
+                    val isPicked = option.label in question.picked
                     Row(
                         Modifier.fillMaxWidth().semantics { selected = isPicked },
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -358,7 +349,7 @@ internal fun QuestionCard(questions: List<ConversationQuestion>) {
                     }
                 }
                 ownAnswer(question)?.let {
-                    Text("Answered: $it", style = MaterialTheme.typography.bodyMedium, color = colors.primary)
+                    Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.primary)
                 }
             }
         }

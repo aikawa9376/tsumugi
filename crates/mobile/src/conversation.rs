@@ -167,8 +167,12 @@ pub struct ConversationQuestion {
     pub options: Vec<QuestionOption>,
     pub multiple: bool,
     /// What the user answered once they did: an option's label, labels joined
-    /// by `, `, or words of their own.
+    /// by `, `, words of their own, or labels and then words.
     pub answer: Option<String>,
+    /// The labels of the options the answer picked.
+    pub picked: Vec<String>,
+    /// The words the user wrote themselves, alone or beside the options.
+    pub own: Option<String>,
     /// The question was dismissed, or the session moved on without it.
     pub dismissed: bool,
 }
@@ -376,13 +380,22 @@ fn questions(tool: &Tool) -> Vec<ConversationQuestion> {
         .unwrap_or_default()
         .into_iter()
         .enumerate()
-        .map(|(at, question)| ConversationQuestion {
-            answer: given.get(at).cloned().flatten(),
-            dismissed: tool.dismissed(),
-            header: question.header,
-            text: question.text,
-            options: question.options.into_iter().map(option).collect(),
-            multiple: question.multiple,
+        .map(|(at, question)| {
+            let answer = given.get(at).cloned().flatten();
+            let (picked, own) = answer
+                .as_deref()
+                .map(|answer| question.split_answer(answer))
+                .unwrap_or_default();
+            ConversationQuestion {
+                answer,
+                picked,
+                own,
+                dismissed: tool.dismissed(),
+                header: question.header,
+                text: question.text,
+                options: question.options.into_iter().map(option).collect(),
+                multiple: question.multiple,
+            }
         })
         .collect()
 }
