@@ -284,6 +284,10 @@ as any row there is, and is named after the site it shows. Its address field
 opens web pages and local development servers; the toolbar goes back, forward
 and reloads, and a Shift-click or right-click on reload does it past the cache,
 to see changed assets. Links requesting a new window open in the same page.
+Where Chromium draws the pages ([Linux](linux.md#browser-pages)), a window a
+page opens at a size of its own, or empty to fill it, as a sign-in with another
+service does, opens as a window over Tsumugi's that shows the site it is at,
+hands its result back to the page and closes with it.
 
 Find in the page opens a bar under the toolbar that searches the page's text,
 without regard to case, and says how many matches there are and which is
@@ -339,7 +343,8 @@ pair, and stays separate from every other pair's. On macOS before 14, website
 data is temporary.
 
 The page takes its own keys. Ctrl+Shift+Escape gives the keys back to the
-workspace. Browsing runs on the computer displaying Tsumugi, including for
+workspace. On Linux, a page that had the keys when the user left the window has
+them again when the user is back. Browsing runs on the computer displaying Tsumugi, including for
 a work machine: localhost reaches this computer, not its work host.
 A development server the work machine runs is listed in the details panel's
 ports ([details](details.md#components)). In a page of a work machine,
