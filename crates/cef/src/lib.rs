@@ -1,0 +1,260 @@
+//! What the window and the program that draws its browser pages in Chromium
+//! say to each other, and where the window finds that program.
+//!
+//! Each side writes messages as lines of JSON to one socket. The window
+//! listens on it and starts the program with its address; the program
+//! connects and says it is ready. A window's pages end with its connection.
+
+mod runtime;
+
+use std::io::{self, BufRead, Write};
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+
+pub use runtime::{PROGRAM, Runtime, find};
+
+/// Raised with every change to the messages: a program of another build is
+/// refused rather than misunderstood.
+pub const PROTOCOL: u32 = 1;
+
+/// The option naming the socket to connect to.
+pub const CONNECT: &str = "tsumugi-connect";
+/// The option naming the directory every profile's data is under.
+pub const DATA: &str = "tsumugi-data";
+
+/// Names a page for as long as its connection lasts. The window chooses it.
+pub type PageId = u64;
+
+/// What the window asks.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "ask", rename_all = "snake_case")]
+pub enum Ask {
+    /// Draw a new page in the X11 window `parent`, `size` device pixels large.
+    Open {
+        page: PageId,
+        parent: u64,
+        size: [i32; 2],
+        /// The profile's directory, directly under the data directory.
+        profile: PathBuf,
+        url: String,
+        /// Run in the main frame of every document before its own.
+        scripts: Vec<String>,
+    },
+    Load {
+        page: PageId,
+        url: String,
+    },
+    Reload {
+        page: PageId,
+        bypass_cache: bool,
+    },
+    Back {
+        page: PageId,
+    },
+    Forward {
+        page: PageId,
+    },
+    Resize {
+        page: PageId,
+        size: [i32; 2],
+    },
+    /// Give the page the keys. X11 takes them away when the window takes its
+    /// own input focus back.
+    Focus {
+        page: PageId,
+        on: bool,
+    },
+    Run {
+        page: PageId,
+        script: String,
+    },
+    /// Run `script` and tell its result as `Evaluated` of `call`.
+    Evaluate {
+        page: PageId,
+        call: u64,
+        script: String,
+    },
+    Close {
+        page: PageId,
+    },
+    /// The answer to `Tell::Navigating`.
+    Navigate {
+        question: u64,
+        allow: bool,
+    },
+    /// The answer to `Tell::Popup`: where to draw it, or none to refuse it.
+    Popup {
+        question: u64,
+        place: Option<Place>,
+    },
+}
+
+/// Where the window puts a popup.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Place {
+    pub page: PageId,
+    pub parent: u64,
+    pub size: [i32; 2],
+}
+
+/// What the program tells.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "tell", rename_all = "snake_case")]
+pub enum Tell {
+    /// Chromium runs. Told once, before anything else.
+    Ready {
+        protocol: u32,
+    },
+    /// The page is at `url`.
+    Address {
+        page: PageId,
+        url: String,
+    },
+    Title {
+        page: PageId,
+        title: String,
+    },
+    /// May the page go to `url`? The page waits for the answer.
+    Navigating {
+        page: PageId,
+        question: u64,
+        url: String,
+    },
+    /// A script of `page` opens a window it will go on speaking to. The page
+    /// waits for the answer.
+    Popup {
+        page: PageId,
+        question: u64,
+        url: String,
+        /// The size asked for, if one was.
+        size: Option<[i32; 2]>,
+    },
+    /// The page asked for a new window that has nothing to say back to it.
+    NewWindow {
+        page: PageId,
+        url: String,
+    },
+    LoadStarted {
+        page: PageId,
+    },
+    LoadFinished {
+        page: PageId,
+    },
+    /// A script called `window.ipc.postMessage`.
+    Message {
+        page: PageId,
+        text: String,
+    },
+    /// The JSON of what `Evaluate` gave, empty for none; `result` is none
+    /// when the page could not answer.
+    Evaluated {
+        page: PageId,
+        call: u64,
+        result: Option<String>,
+    },
+    /// The page has taken the keys, as when it is clicked.
+    Focused {
+        page: PageId,
+    },
+    /// The process that runs the page ended by itself.
+    Terminated {
+        page: PageId,
+        out_of_memory: bool,
+    },
+    /// The page is gone, asked to or by its own script, and its X11 window
+    /// with it.
+    Closed {
+        page: PageId,
+    },
+}
+
+/// Write `message` as one line.
+pub fn write(to: &mut impl Write, message: &impl Serialize) -> io::Result<()> {
+    let mut line = serde_json::to_vec(message)?;
+    line.push(b'\n');
+    to.write_all(&line)
+}
+
+/// The next message, or none once the other side has closed the socket.
+pub fn read<T: DeserializeOwned>(from: &mut impl BufRead) -> io::Result<Option<T>> {
+    let mut line = Vec::new();
+    if from.read_until(b'\n', &mut line)? == 0 {
+        return Ok(None);
+    }
+    Ok(Some(serde_json::from_slice(&line)?))
+}
+
+/// The messages in what has been read of a socket so far.
+#[derive(Default)]
+pub struct Lines(Vec<u8>);
+
+impl Lines {
+    /// Take in `bytes` and give the messages they complete, in order.
+    pub fn push<T: DeserializeOwned>(&mut self, bytes: &[u8]) -> io::Result<Vec<T>> {
+        // Only what is new can hold the end of a line.
+        let seen = self.0.len();
+        self.0.extend_from_slice(bytes);
+        let Some(last) = self.0[seen..].iter().rposition(|b| *b == b'\n') else {
+            return Ok(Vec::new());
+        };
+        let rest = self.0.split_off(seen + last + 1);
+        let whole = std::mem::replace(&mut self.0, rest);
+        whole
+            .split(|b| *b == b'\n')
+            .filter(|line| !line.is_empty())
+            .map(|line| serde_json::from_slice(line).map_err(io::Error::from))
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_message_is_one_line_whatever_it_holds() {
+        let ask = Ask::Run {
+            page: 7,
+            script: "a\nb\r\n\"日本語\"\u{2028}".into(),
+        };
+        let mut wire = Vec::new();
+        write(&mut wire, &ask).unwrap();
+        write(&mut wire, &Ask::Close { page: 7 }).unwrap();
+        assert_eq!(wire.iter().filter(|b| **b == b'\n').count(), 2);
+        let mut from = wire.as_slice();
+        assert_eq!(read(&mut from).unwrap(), Some(ask));
+        assert_eq!(read(&mut from).unwrap(), Some(Ask::Close { page: 7 }));
+        assert_eq!(read::<Ask>(&mut from).unwrap(), None);
+    }
+
+    #[test]
+    fn messages_are_found_however_the_socket_cuts_them() {
+        let told = [
+            Tell::Ready { protocol: PROTOCOL },
+            Tell::Title {
+                page: 1,
+                title: "つむぎ".into(),
+            },
+            Tell::Closed { page: 1 },
+        ];
+        let mut wire = Vec::new();
+        for tell in &told {
+            write(&mut wire, tell).unwrap();
+        }
+        for size in 1..=wire.len() {
+            let mut lines = Lines::default();
+            let heard: Vec<Tell> = wire
+                .chunks(size)
+                .flat_map(|bytes| lines.push(bytes).unwrap())
+                .collect();
+            assert_eq!(heard, told, "in pieces of {size}");
+        }
+    }
+
+    #[test]
+    fn what_is_not_a_message_is_an_error() {
+        assert!(Lines::default().push::<Tell>(b"hello\n").is_err());
+        assert!(read::<Tell>(&mut b"{\"tell\":\"unheard_of\"}\n".as_slice()).is_err());
+    }
+}

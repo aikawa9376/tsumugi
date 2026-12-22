@@ -39,6 +39,7 @@ ttf-parser = "0.25.1"
 # GTK 0.19 uses a different GLib ABI crate; match Tao/Wry's GTK types.
 gtk = "0.18.2"
 libc.workspace = true
+tsumugi-cef.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2.workspace = true
