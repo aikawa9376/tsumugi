@@ -29,7 +29,7 @@
 .state-glyph.synced { color: var(--coord); }
 .state-glyph.idle { color: var(--text-3); }
 .state-glyph.fail { color: var(--fail); }
-.state-glyph.run .icon svg { animation: spin 1.2s var(--tick-spin) infinite; }
+.state-glyph.run .icon svg { animation: spin var(--dur-ripple) var(--tick-spin) infinite; }
 .state-glyph.behind .icon svg { animation: behind-pulse var(--dur-ripple) var(--tick-half) infinite; }
 @keyframes behind-pulse { 50% { opacity: 0.25; } }
 @media (prefers-reduced-motion: reduce) { .state-glyph.run .icon svg, .state-glyph.behind .icon svg { animation: none; } }
@@ -50,7 +50,7 @@
 .list-row .remote-mark { display: inline-flex; align-items: center; gap: 4px; color: var(--text-3); }
 .standing-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; }
 .standing-dot.fail { background: var(--fail); }
-.standing-dot.busy { width: 9px; height: 9px; border: 1.5px solid var(--run); border-right-color: transparent; animation: spin 1.2s var(--tick-spin) infinite; }
+.standing-dot.busy { width: 9px; height: 9px; border: 1.5px solid var(--run); border-right-color: transparent; animation: spin var(--dur-ripple) var(--tick-spin) infinite; }
 @media (prefers-reduced-motion: reduce) { .standing-dot.busy { animation: none; } }
 /* One soft pill says a state where there is room: a heading, a card, the details panel. Its tone, one of run, wait, done, fail and idle, sets its colours; the gap and the margin keep it off what stands beside it. */
 .standing-pill, .state-badge { display: inline-flex; align-items: center; gap: 4px; margin: 0 2px; padding: 0 8px; border-radius: var(--radius-lg); font-weight: 500; }
@@ -83,6 +83,10 @@
 /* Keep the glyph box and its title so a state change cannot shift the name. */
 :is(.sidebar-tree-body, .tabs, .win-bar, .agent-row, .local-issue-state) .state-glyph:is(.run, .behind) {
   position: relative; align-items: center; justify-content: center;
+}
+/* The box of a dot, as large as its ripple grows and set where the 13px icon stands, is of a fixed size and holds its paint. A step of the dots then costs one repaint however many play; without both, WebKitGTK repaints the window many times over once a few sessions work. */
+:is(.sidebar-tree-body, .tabs, .win-bar, .agent-row) .state-glyph:is(.run, .behind):not(.tree-count) {
+  box-sizing: border-box; width: 18px; height: 18px; margin: -2.5px; contain: paint;
 }
 :is(.sidebar-tree-body, .tabs, .win-bar, .agent-row, .local-issue-state) .state-glyph:is(.run, .behind) .icon {
   visibility: hidden;

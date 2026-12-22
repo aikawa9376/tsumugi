@@ -59,6 +59,8 @@ Object.assign(window, {
   document, Element, HTMLInputElement, HTMLTextAreaElement, HTMLSelectElement,
   MutationObserver: class { observe() {} },
   requestAnimationFrame() {},
+  setInterval() { return 1; },
+  clearInterval() {},
   setTimeout() {},
   performance: { now: () => 0 },
   dioxus: { send(message) { sent.push(message); } },

@@ -315,11 +315,20 @@ const colourAt = (cursor) => {
 const shown = document.getElementById('tsumugi-compose') || document.createElement('div');
 shown.id = 'tsumugi-compose';
 document.body.appendChild(shown);
+let queued = false;
+let looking = 0;
 const follow = () => {
-  if (!current()) return;
+  queued = false;
+  if (!looking) return;
+  // A later run has the page.
+  if (!current()) {
+    rest();
+    return;
+  }
   // The text area gone, as when the page is drawn anew, takes the listeners
   // with it: the window runs the script again.
   if (!t.isConnected) {
+    rest();
     dioxus.send({ kind: 'lost' });
     return;
   }
@@ -343,7 +352,34 @@ const follow = () => {
       shown.style.top = r.top + 'px';
     }
   }
+};
+// Once a frame at most, and only as the page changes: a frame asked for on
+// every frame keeps WebKit and the window awake sixty times a second with
+// nothing to draw.
+const queue = () => {
+  if (queued) return;
+  queued = true;
   requestAnimationFrame(follow);
+};
+const changes = new MutationObserver(queue);
+changes.observe(document.body, {
+  subtree: true, childList: true, characterData: true, attributes: true,
+  attributeFilter: ['class', 'style', 'hidden', 'disabled', 'readonly'],
+});
+const moves = ['scroll', 'transitionend', 'animationend', 'focusin', 'focusout'];
+for (const kind of moves) document.addEventListener(kind, queue, true);
+window.addEventListener('resize', queue);
+window.addEventListener('focus', queue);
+// What none of these tells of, such as the zoom, is found at the next look,
+// which is taken without asking for a frame.
+looking = setInterval(follow, 250);
+const rest = () => {
+  clearInterval(looking);
+  looking = 0;
+  changes.disconnect();
+  for (const kind of moves) document.removeEventListener(kind, queue, true);
+  window.removeEventListener('resize', queue);
+  window.removeEventListener('focus', queue);
 };
 follow();
 const probe = document.createElement('span');

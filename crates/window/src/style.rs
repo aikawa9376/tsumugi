@@ -100,3 +100,22 @@ fn what_plays_without_end_moves_in_steps() {
         );
     }
 }
+
+#[test]
+fn marks_that_play_without_end_share_ticks_and_a_box_of_their_own() {
+    // A spinner on another beat than the dots draws the window between them.
+    assert!(!CSS.contains("animation: spin 1.2s"));
+    assert!(CSS.contains("animation: spin var(--dur-ripple) var(--tick-spin) infinite"));
+    let box_of_a_dot = CSS
+        .split('}')
+        .find(|rule| rule.contains(":not(.tree-count) {"))
+        .expect("the dots of rows and tabs have a box");
+    for part in [
+        "contain: paint",
+        "width: 18px",
+        "height: 18px",
+        "margin: -2.5px",
+    ] {
+        assert!(box_of_a_dot.contains(part), "{part}");
+    }
+}
