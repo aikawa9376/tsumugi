@@ -97,6 +97,39 @@ android {
     }
 }
 
+/**
+ * Packs into the APK the profile Android compiles the app from at install, which only counts when it is handed over
+ * beside the APK. The updater reads it back out, so an update needs no second file. An APK's own `baseline.prof`
+ * cannot stand in for it: that one is in an older format, and is compiled from only when the device idles.
+ */
+abstract class PackCompileProfile : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val profiles: ConfigurableFileCollection
+
+    @get:OutputDirectory
+    abstract val output: DirectoryProperty
+
+    @TaskAction
+    fun pack() {
+        // Of the two written, 0 is the one for Android 12 and later.
+        val profile = profiles.asFileTree.matching { include("0/.dm") }.singleFile
+        profile.copyTo(output.get().file("update/base.dm").asFile, overwrite = true)
+    }
+}
+
+androidComponents {
+    onVariants { variant ->
+        // Android does not compile a debuggable app, and none is written for one.
+        if (variant.debuggable) return@onVariants
+        val name = variant.name.replaceFirstChar(Char::uppercase)
+        val pack = tasks.register<PackCompileProfile>("pack${name}CompileProfile") {
+            profiles.from(tasks.named("compile${name}ArtProfile"))
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(pack, PackCompileProfile::output)
+    }
+}
+
 val tailcatBuild = tasks.register<Exec>("tailcatBuild") {
     description = "Builds the private Tailcat bridge for each ABI."
     workingDir = rootDir.resolve("tailcat")
