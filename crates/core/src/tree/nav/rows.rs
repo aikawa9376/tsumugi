@@ -154,7 +154,9 @@ pub fn organized(
         }
         let heading = part(ProjectPart::Repositories);
         let shown = folds.is_open(&heading);
-        out.push(heading, 1);
+        if !project.repositories.is_empty() {
+            out.push(heading, 1);
+        }
         for member in &project.repositories {
             let Some(source) = sources.iter().find(|p| member.is_in(p.environment, keeper)) else {
                 continue;

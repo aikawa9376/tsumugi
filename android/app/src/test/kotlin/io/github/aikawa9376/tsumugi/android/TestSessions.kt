@@ -23,6 +23,7 @@ internal fun testSession(
     agent: String = "Claude Code",
     agentKey: String = "claude",
     workspace: String = "test",
+    offersReadiness: Boolean = true,
 ) = SessionEntry(
     session = id,
     name = name,
@@ -40,6 +41,7 @@ internal fun testSession(
     requestedBy = requestedBy,
     code = code,
     cwd = cwd,
+    offersReadiness = offersReadiness,
     profile = profile,
     model = model,
     bot = bot,
