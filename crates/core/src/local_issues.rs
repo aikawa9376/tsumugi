@@ -132,14 +132,14 @@ pub(crate) fn chosen_place(state: &ViewState) -> Place {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use tsumugi_model::{LocalIssue, LocalIssueState, Priority};
 
     use crate::msg::Msg;
     use crate::scenario::Scenario;
     use crate::testing::{here, listing};
 
-    fn issue(id: &str) -> LocalIssue {
+    pub(crate) fn issue(id: &str) -> LocalIssue {
         LocalIssue {
             hidden: false,
             number: 0,

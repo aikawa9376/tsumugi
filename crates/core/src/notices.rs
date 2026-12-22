@@ -18,6 +18,7 @@ use crate::state::ViewState;
 
 pub mod mute;
 pub use mute::Mutes;
+pub(crate) mod held;
 pub(crate) mod usage;
 
 /// The notices this window has read, by the environment keeping them.
@@ -97,6 +98,9 @@ pub struct NoticeView {
     /// The limits of each environment's accounts over the warning threshold
     /// when last heard from it; none before its host first said.
     usage_warned: BTreeMap<EnvironmentId, BTreeSet<usage::Warned>>,
+    /// The held starts of each environment that asked when last heard from
+    /// it; none before its host first said.
+    held_told: BTreeMap<EnvironmentId, BTreeSet<String>>,
 }
 
 /// The list open: what is typed to narrow it, and where the cursor is.

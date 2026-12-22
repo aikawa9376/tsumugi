@@ -473,6 +473,7 @@ pub(crate) fn told(state: &mut ViewState, environment: EnvironmentId, event: Eve
             }
             effects.extend(crate::notices::heard(state, &environment));
             effects.extend(crate::notices::usage::heard(state, &environment));
+            effects.extend(crate::notices::held::heard(state, &environment));
             effects
         }
     }

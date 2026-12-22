@@ -25,4 +25,6 @@
 .question-sent { margin: 0; color: var(--text-2); font-size: var(--ui-font-small); }
 .question-actions { display: flex; gap: var(--space-4); flex: none; }
 .question-bar { display: flex; align-items: center; gap: var(--space-4); padding: var(--space-3) var(--space-5); color: var(--wait); }
+/* Among an issue's details the card is a part of them. */
+.local-issue .question-card, .local-issue .question-bar { position: static; max-height: none; box-shadow: none; }
 .question-bar-text { flex: 1; min-width: 0; color: var(--text); }
