@@ -116,7 +116,7 @@ internal fun ReadOnlyPatch(patch: ReviewPatch, wrap: Boolean) {
                         Text(
                             hunk.heading,
                             Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                .padding(horizontal = 8.dp, vertical = 7.dp),
+                                .padding(horizontal = 8.dp, vertical = 8.dp),
                             style = DiffTextStyle,
                         )
                     }
@@ -160,7 +160,7 @@ private fun HunkBlock(
             if (hunk.number != null) {
                 Row(
                     Modifier.fillMaxWidth().background(colors.surfaceContainerHigh)
-                        .clickable { open = !open }.padding(horizontal = 8.dp, vertical = 7.dp),
+                        .clickable { open = !open }.padding(horizontal = 8.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(hunk.heading, Modifier.weight(1f), style = DiffTextStyle)
@@ -303,7 +303,7 @@ internal fun Remark(remark: ReviewRemark, canChange: Boolean, remove: () -> Unit
         else MaterialTheme.colorScheme.secondaryContainer,
         shape = MaterialTheme.shapes.small,
     ) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
             Caption(label)
             Text(remark.text, style = MaterialTheme.typography.bodySmall)
             if (remark.author == null) {

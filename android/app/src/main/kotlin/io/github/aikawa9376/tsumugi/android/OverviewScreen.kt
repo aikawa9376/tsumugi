@@ -104,25 +104,23 @@ internal fun OverviewScreen(
         }
     }
     Column(modifier.fillMaxSize()) {
-        Text(
-            "Overview", Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 8.dp).semantics { heading() },
-            style = MaterialTheme.typography.headlineMedium,
-        )
+        PageHeading("Overview")
+        val canOpenBot = screen.standing == Standing.Live && !screen.openingBot
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             FilledTonalButton(
                 onClick = onCatchUp, Modifier.weight(1f),
-                contentPadding = PaddingValues(horizontal = 13.dp, vertical = 8.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
             ) { Text("Catch Up") }
             FilledTonalButton(
                 onClick = onBots, Modifier.weight(1f),
-                enabled = screen.standing == Standing.Live && !screen.openingBot,
-                contentPadding = PaddingValues(horizontal = 13.dp, vertical = 8.dp),
+                enabled = canOpenBot,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
             ) {
-                WorkspaceIcon(R.drawable.ic_bot, Modifier.size(18.dp))
-                Text("Bots", Modifier.padding(start = 7.dp))
+                KindIcon(Kind.Bot, 18.dp, enabled = canOpenBot)
+                Text("Bots", Modifier.padding(start = 8.dp))
             }
             MachinePortsButton(screen, Modifier.weight(1f))
         }
@@ -137,11 +135,11 @@ internal fun OverviewScreen(
         }
         LazyColumn(
             Modifier.fillMaxWidth().weight(1f),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 20.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item(key = "sessions") {
-                Panel("Sessions", onOpen = onOpenSessions) {
+                Panel("Sessions", Kind.Session, onOpenSessions) {
                     val rows = sessionCountRows(overview.sessions)
                     if (rows.isEmpty()) Quiet("No sessions on this machine.") else CountChips(rows, onOpenSessions)
                 }
@@ -162,15 +160,15 @@ internal fun OverviewScreen(
             if (issues.isNotEmpty()) {
                 item(key = "issues") {
                     val open = { onOpenIssues(issueFilterOf(GroupKind.DIRECTORY)) }
-                    Panel("Repository issues", onOpen = open) { CountChips(issues, open) }
+                    Panel("Repository issues", Kind.Issue, open) { CountChips(issues, open) }
                 }
             }
             if (overview.projects.isEmpty() && issues.isEmpty()) {
-                item(key = "no-issues") { Panel("Issues and tasks") { Quiet("None yet.") } }
+                item(key = "no-issues") { Panel("Issues and tasks", Kind.Issue) { Quiet("None yet.") } }
             }
             overview.awaitingReview?.let { pulls ->
                 item(key = "awaiting-review") {
-                    Panel("Pull requests awaiting review") {
+                    Panel("Pull requests awaiting review", Kind.Repo) {
                         if (pulls.isEmpty()) Quiet("No linked pull requests awaiting review.")
                         for (pull in pulls) PullRequestRow(pull)
                     }
@@ -179,7 +177,7 @@ internal fun OverviewScreen(
             val feedback = extraFeedbackPulls(overview.awaitingReview.orEmpty(), screen.board?.pullFeedback)
             if (feedback.isNotEmpty()) {
                 item(key = "pull-feedback") {
-                    Panel("Pull requests with review comments") {
+                    Panel("Pull requests with review comments", Kind.Repo) {
                         for (pull in feedback) PullRequestRow(pull)
                     }
                 }
@@ -214,7 +212,6 @@ internal fun PullRequestRow(pull: PullRequest, showTitle: Boolean = true, before
                     Text(
                         address, Modifier.weight(1f),
                         style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                     StatusWords(pull.stage, pull.tone.toStatusTone())
@@ -232,7 +229,7 @@ internal fun PullRequestRow(pull: PullRequest, showTitle: Boolean = true, before
 }
 
 @Composable
-private fun Panel(title: String, onOpen: (() -> Unit)? = null, content: @Composable () -> Unit) {
+private fun Panel(title: String, kind: Kind? = null, onOpen: (() -> Unit)? = null, content: @Composable () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Surface(
         Modifier.fillMaxWidth(),
@@ -240,7 +237,7 @@ private fun Panel(title: String, onOpen: (() -> Unit)? = null, content: @Composa
         color = colors.surface,
         border = BorderStroke(1.dp, colors.outlineVariant),
     ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             // A panel that leads somewhere says so by its heading, with a chevron.
             val heading = Modifier.fillMaxWidth().semantics { heading() }
             Row(
@@ -248,12 +245,13 @@ private fun Panel(title: String, onOpen: (() -> Unit)? = null, content: @Composa
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (kind != null) KindIcon(kind, 18.dp)
                 Text(
                     title, Modifier.weight(1f),
                     style = MaterialTheme.typography.titleSmall, color = colors.onSurfaceVariant,
                 )
                 if (onOpen != null) {
-                    WorkspaceIcon(R.drawable.ic_chevron_right, Modifier.size(17.dp), tint = colors.onSurfaceVariant)
+                    WorkspaceIcon(R.drawable.ic_chevron_right, Modifier.size(18.dp), tint = colors.onSurfaceVariant)
                 }
             }
             content()
@@ -284,7 +282,7 @@ private fun NeedsYouRow(need: NeedsYou, onOpen: () -> Unit) {
     val palette = LocalStatusColors.current.of(need.tone.toStatusTone())
     Surface(onClick = onOpen, shape = MaterialTheme.shapes.small, color = palette.container, contentColor = palette.content) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -295,7 +293,7 @@ private fun NeedsYouRow(need: NeedsYou, onOpen: () -> Unit) {
                     style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
-            WorkspaceIcon(R.drawable.ic_chevron_right, Modifier.size(17.dp))
+            WorkspaceIcon(R.drawable.ic_chevron_right, Modifier.size(18.dp))
         }
     }
 }
@@ -303,7 +301,7 @@ private fun NeedsYouRow(need: NeedsYou, onOpen: () -> Unit) {
 @Composable
 private fun ProjectPanel(project: ProjectStatus, onOpenIssues: (IssueFilter) -> Unit, onOpenIssue: (String) -> Unit, onProject: () -> Unit) {
     val open = { onOpenIssues(issueFilterOf(GroupKind.PROJECT)) }
-    Panel(if (project.archived) "${project.name} · archived" else project.name, onOpen = onProject) {
+    Panel(if (project.archived) "${project.name} · archived" else project.name, Kind.Project, onProject) {
         val rows = issueCountRows(project.tasks)
         if (rows.isEmpty()) Quiet("No tasks yet.") else CountChips(rows, open)
         if (project.active.isNotEmpty()) {
@@ -322,14 +320,14 @@ private fun ActiveTask(task: IssueEntry, onOpen: () -> Unit) {
     ) {
         Text(
             issueTag(task) ?: "–", style = MaterialTheme.typography.titleSmall, fontFamily = FontFamily.Monospace,
-            color = MaterialTheme.colorScheme.primary,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Text(
             task.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
             maxLines = 2, overflow = TextOverflow.Ellipsis,
         )
         StatusBadge(task.label, task.tone.toStatusTone(), Modifier.widthIn(max = 140.dp))
-        WorkspaceIcon(R.drawable.ic_chevron_right, Modifier.size(17.dp))
+        WorkspaceIcon(R.drawable.ic_chevron_right, Modifier.size(18.dp))
     }
 }
 
@@ -343,7 +341,7 @@ internal const val CLOCK_MS = 30_000L
 private fun UsageRows(view: UsageView, nowMs: Long, onSignIn: () -> Unit) {
     when (view) {
         is UsageView.Say -> Quiet(view.text)
-        is UsageView.Rows -> Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        is UsageView.Rows -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             for (row in view.rows) {
                 ProfileUsageRow(
                     row, nowMs,
@@ -379,7 +377,7 @@ internal fun ProfileUsageRow(row: ProfileUsage, nowMs: Long, modifier: Modifier 
 private fun LimitBar(limit: UsageLimit, nowMs: Long) {
     val colors = LocalStatusColors.current
     val fill = colors.of(limitTone(limit.tone)).content
-    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(limit.label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
@@ -410,7 +408,7 @@ private fun SystemResourceRow(resource: SystemResource) {
         tone == StatusTone.Working -> MaterialTheme.colorScheme.onSurface
         else -> fill
     }
-    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(resource.label, style = MaterialTheme.typography.labelLarge)
             Text(resourceValue(used), style = MaterialTheme.typography.labelLarge, color = textColor)

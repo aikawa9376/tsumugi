@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -161,119 +162,125 @@ internal fun CatchUpScreen(
     val events = groups.flatMap { it.events }.groupingBy { it.kind }.eachCount()
     val questions = groups.sumOf { it.questions.size }
     val feedback = LocalPullFeedbackLinks.current
-    LazyColumn(
-        modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        feedback?.let { links ->
-            for (row in links.inbox.filter { it.failedChecks.isNotEmpty() }) {
-                item { androidx.compose.material3.TextButton(onClick = { links.open(row.pull) }) {
-                    Text("${row.pull.repository}#${row.pull.number} · ${links.label(row.pull)}")
-                } }
+    Column(modifier.fillMaxWidth()) {
+        PageHeading("Catch Up")
+        LazyColumn(
+            Modifier.fillMaxWidth().weight(1f),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            feedback?.let { links ->
+                for (row in links.inbox.filter { it.failedChecks.isNotEmpty() }) {
+                    item { androidx.compose.material3.TextButton(onClick = { links.open(row.pull) }) {
+                        Text("${row.pull.repository}#${row.pull.number} · ${links.label(row.pull)}")
+                    } }
+                }
             }
-        }
-        item("summary") {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Catch Up", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
-                Text("${machine.name} · ${machine.address}", style = MaterialTheme.typography.titleMedium)
-                when {
-                    screen.standing == Standing.Connecting -> StatusWords("Connecting", StatusTone.Working)
-                    source == null -> StatusWords("Offline", StatusTone.Idle)
-                }
-                review.lastFetchMs?.let { Text("Last fetched ${catchUpTime(it)}") }
-                val status = when (val status = review.status) {
-                    CatchUpStatus.Initial -> "Waiting for a connection" to StatusTone.Idle
-                    CatchUpStatus.Loading -> "Loading Catch Up…" to StatusTone.Working
-                    CatchUpStatus.Unsupported -> "This work machine does not support Catch Up." to StatusTone.Idle
-                    CatchUpStatus.Stale -> "Snapshot is stale. Refresh to review current activity." to StatusTone.Attention
-                    CatchUpStatus.Confirming -> "Confirming acknowledgment…" to StatusTone.Working
-                    is CatchUpStatus.Confirmed -> (
-                        if (status.more) "Acknowledged. Newer activity is pending. Refresh to review it."
-                        else "Activity acknowledged."
-                    ) to StatusTone.Done
-                    is CatchUpStatus.Failed -> status.message to StatusTone.Error
-                    CatchUpStatus.Ready -> if (groups.isEmpty() && snapshot?.lostThrough == null) {
-                        "No current questions or activity in this period." to StatusTone.Idle
-                    } else null
-                }
-                status?.let { (words, tone) -> StatusWords(words, tone, maxLines = Int.MAX_VALUE) }
-                if (snapshot != null) {
-                    val acknowledgedAt = snapshot.acknowledgedAtMs
-                    val start = when {
-                        snapshot.checkpoint == 0uL -> "Coverage began ${catchUpTime(snapshot.coverageStartedAtMs.toLong())}"
-                        acknowledgedAt != null -> "Since last confirmation ${catchUpTime(acknowledgedAt.toLong())}"
-                        else -> "Since confirmation #${snapshot.checkpoint} (time unavailable)"
+            item("summary") {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("${machine.name} · ${machine.address}", style = MaterialTheme.typography.titleSmall)
+                    when {
+                        screen.standing == Standing.Connecting -> StatusWords("Connecting", StatusTone.Working)
+                        source == null -> StatusWords("Offline", StatusTone.Idle)
                     }
-                    val end = snapshot.snapshotAtMs?.toLong() ?: review.lastFetchMs
-                    Text(if (end == null) start else "$start through ${catchUpTime(end)}")
-                    snapshot.lostThrough?.let { lost ->
-                        val date = snapshot.lostAtMs?.let { " through ${catchUpTime(it.toLong())}" }.orEmpty()
-                        Text("Missing activity #${snapshot.checkpoint + 1uL}–#$lost$date")
+                    review.lastFetchMs?.let { Quiet("Last fetched ${catchUpTime(it)}") }
+                    val status = when (val status = review.status) {
+                        CatchUpStatus.Initial -> "Waiting for a connection" to StatusTone.Idle
+                        CatchUpStatus.Loading -> "Loading Catch Up…" to StatusTone.Working
+                        CatchUpStatus.Unsupported -> "This work machine does not support Catch Up." to StatusTone.Idle
+                        CatchUpStatus.Stale -> "Snapshot is stale. Refresh to review current activity." to StatusTone.Attention
+                        CatchUpStatus.Confirming -> "Confirming acknowledgment…" to StatusTone.Working
+                        is CatchUpStatus.Confirmed -> (
+                            if (status.more) "Acknowledged. Newer activity is pending. Refresh to review it."
+                            else "Activity acknowledged."
+                        ) to StatusTone.Done
+                        is CatchUpStatus.Failed -> status.message to StatusTone.Error
+                        CatchUpStatus.Ready -> if (groups.isEmpty() && snapshot?.lostThrough == null) {
+                            "No current questions or activity in this period." to StatusTone.Idle
+                        } else null
                     }
-                    Text(
-                        "$questions questions · ${events[CatchUpEventKind.ISSUE_CREATED] ?: 0} new issues · " +
-                            "${events[CatchUpEventKind.TASK_CREATED] ?: 0} new tasks · " +
-                            "${events[CatchUpEventKind.TASK_COMPLETED] ?: 0} completed tasks · " +
-                            "${events[CatchUpEventKind.TASK_FAILED] ?: 0} failed tasks · " +
-                            "${events[CatchUpEventKind.SESSION_FAILED] ?: 0} failed sessions · " +
-                            "${events[CatchUpEventKind.PULL_READY] ?: 0} pulls ready",
-                    )
-                }
-                val confirmation = source?.let(review::confirmation)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(
-                        enabled = source != null && review.canRefresh(),
-                        onClick = { actions.refresh(machine.key) },
-                    ) { Text(if (review.status is CatchUpStatus.Failed) "Retry refresh" else "Refresh") }
-                    FilledTonalButton(
-                        enabled = confirmation != null,
-                        onClick = {
-                            if (source != null && confirmation != null) actions.acknowledge(source, confirmation)
-                        },
-                    ) { Text("Acknowledge all projects") }
-                }
-            }
-        }
-        for (group in groups) {
-            item("project/${group.project}") {
-                Column {
-                    HorizontalDivider()
-                    Text(group.name, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
-                }
-            }
-            items(group.questions, key = { "question/${it.session}" }) { question ->
-                val target = question.destination(machine.key)
-                val modifier = if (sessions.containsKey(question.session)) Modifier.clickable { onOpen(target) } else Modifier
-                ListItem(
-                    modifier = modifier,
-                    supportingContent = { Text(question.reason) },
-                ) { Text(question.name) }
-            }
-            items(group.events, key = { "event/${it.sequence}" }) { event ->
-                val target = event.destination(screen.sessions)
-                val modifier = if (target != null) Modifier.clickable { onOpen(target) } else Modifier
-                val endedSinceFetch = event.session != null && source != null && target == null && event.currentState != ENDED
-                ListItem(
-                    modifier = modifier,
-                    supportingContent = {
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("${event.kind.label()} · ${catchUpTime(event.atMs.toLong())}")
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
-                                itemVerticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text("Then")
-                                StatusWords(event.stateAtEvent, event.stateAtEventTone.toStatusTone())
-                                Text("· At fetch")
-                                StatusWords(event.currentState, event.currentTone.toStatusTone())
-                                if (endedSinceFetch) Text("· Session ended")
-                            }
-                            event.freshness?.let { Text(it.label()) }
+                    status?.let { (words, tone) -> StatusWords(words, tone, maxLines = Int.MAX_VALUE) }
+                    if (snapshot != null) {
+                        val acknowledgedAt = snapshot.acknowledgedAtMs
+                        val start = when {
+                            snapshot.checkpoint == 0uL -> "Coverage began ${catchUpTime(snapshot.coverageStartedAtMs.toLong())}"
+                            acknowledgedAt != null -> "Since last confirmation ${catchUpTime(acknowledgedAt.toLong())}"
+                            else -> "Since confirmation #${snapshot.checkpoint} (time unavailable)"
                         }
-                    },
-                ) { Text(event.title, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                        val end = snapshot.snapshotAtMs?.toLong() ?: review.lastFetchMs
+                        Quiet(if (end == null) start else "$start through ${catchUpTime(end)}")
+                        snapshot.lostThrough?.let { lost ->
+                            val date = snapshot.lostAtMs?.let { " through ${catchUpTime(it.toLong())}" }.orEmpty()
+                            Quiet("Missing activity #${snapshot.checkpoint + 1uL}–#$lost$date")
+                        }
+                        Text(
+                            "$questions questions · ${events[CatchUpEventKind.ISSUE_CREATED] ?: 0} new issues · " +
+                                "${events[CatchUpEventKind.TASK_CREATED] ?: 0} new tasks · " +
+                                "${events[CatchUpEventKind.TASK_COMPLETED] ?: 0} completed tasks · " +
+                                "${events[CatchUpEventKind.TASK_FAILED] ?: 0} failed tasks · " +
+                                "${events[CatchUpEventKind.SESSION_FAILED] ?: 0} failed sessions · " +
+                                "${events[CatchUpEventKind.PULL_READY] ?: 0} pulls ready",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                    val confirmation = source?.let(review::confirmation)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(
+                            enabled = source != null && review.canRefresh(),
+                            onClick = { actions.refresh(machine.key) },
+                        ) { Text(if (review.status is CatchUpStatus.Failed) "Retry refresh" else "Refresh") }
+                        FilledTonalButton(
+                            enabled = confirmation != null,
+                            onClick = {
+                                if (source != null && confirmation != null) actions.acknowledge(source, confirmation)
+                            },
+                        ) { Text("Acknowledge all projects") }
+                    }
+                }
+            }
+            for (group in groups) {
+                item("project/${group.project}") {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        HorizontalDivider()
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (group.project != null) KindIcon(Kind.Project, 18.dp)
+                            Text(group.name, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+                        }
+                    }
+                }
+                items(group.questions, key = { "question/${it.session}" }) { question ->
+                    val target = question.destination(machine.key)
+                    val modifier = if (sessions.containsKey(question.session)) Modifier.clickable { onOpen(target) } else Modifier
+                    ListItem(
+                        modifier = modifier,
+                        supportingContent = { Text(question.reason) },
+                    ) { Text(question.name) }
+                }
+                items(group.events, key = { "event/${it.sequence}" }) { event ->
+                    val target = event.destination(screen.sessions)
+                    val modifier = if (target != null) Modifier.clickable { onOpen(target) } else Modifier
+                    val endedSinceFetch = event.session != null && source != null && target == null && event.currentState != ENDED
+                    ListItem(
+                        modifier = modifier,
+                        supportingContent = {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("${event.kind.label()} · ${catchUpTime(event.atMs.toLong())}")
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    itemVerticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text("Then")
+                                    StatusWords(event.stateAtEvent, event.stateAtEventTone.toStatusTone())
+                                    Text("· At fetch")
+                                    StatusWords(event.currentState, event.currentTone.toStatusTone())
+                                    if (endedSinceFetch) Text("· Session ended")
+                                }
+                                event.freshness?.let { Text(it.label()) }
+                            }
+                        },
+                    ) { Text(event.title, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                }
             }
         }
     }

@@ -306,7 +306,7 @@ internal fun ReviewPane(
             onDismissRequest = { showRemarks = false },
             title = { Text("コメントとメモ") },
             text = {
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(review.remarks, key = { it.id.toLong() }) { remark ->
                         Column {
                             Caption("${remark.path} · ${if (remark.side == ReviewSide.OLD) "変更前" else "変更後"} ${remark.start}")
@@ -366,7 +366,7 @@ private fun ReviewChoice(label: String, selected: Boolean, select: () -> Unit) {
         shape = MaterialTheme.shapes.small,
         color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
     ) {
-        Text(label, Modifier.padding(horizontal = 10.dp, vertical = 8.dp), style = MaterialTheme.typography.labelLarge)
+        Text(label, Modifier.padding(horizontal = 12.dp, vertical = 8.dp), style = MaterialTheme.typography.labelLarge)
     }
 }
 
@@ -525,7 +525,7 @@ private fun SectionDiffs(
     navigate: (ReviewNavigation) -> Unit,
     focused: (String?) -> Unit,
 ) {
-    Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         for ((index, item) in guide.section.items.withIndex()) key(item.path, index) {
             val file = content.review.files.firstOrNull { it.path == item.path }
             // Tapping a file's name is going to it, which moves the shared position.
@@ -598,7 +598,7 @@ private fun ReviewNav(label: String, selected: Boolean, open: () -> Unit) {
         Modifier.fillMaxWidth().selectable(selected, role = Role.Tab, onClick = open),
         shape = MaterialTheme.shapes.small,
         color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
-    ) { Text(label, Modifier.padding(10.dp), style = MaterialTheme.typography.labelLarge) }
+    ) { Text(label, Modifier.padding(12.dp), style = MaterialTheme.typography.labelLarge) }
 }
 
 @Composable
@@ -609,7 +609,7 @@ private fun FileRow(file: ReviewFile, selected: Boolean, content: ReviewDiffCont
         color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).clickable(onClick = open).padding(horizontal = 8.dp, vertical = 9.dp)) {
+            Column(Modifier.weight(1f).clickable(onClick = open).padding(horizontal = 8.dp, vertical = 8.dp)) {
                 Text(file.path, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
                 DiffCounts(file.added.toLong(), file.removed.toLong())
             }

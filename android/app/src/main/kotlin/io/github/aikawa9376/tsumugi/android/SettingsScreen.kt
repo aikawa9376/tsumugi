@@ -314,7 +314,7 @@ private fun SettingsNoticeBanner(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -346,7 +346,7 @@ private fun SettingsHome(
     LazyColumn(
         modifier = modifier,
         contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item(key = "work-machine-heading") {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -613,7 +613,7 @@ private fun SuggestionsSettingsPage(
                 )
             }
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     ProfileModelPicker(
                         profiles = catalog,
                         defaultProfile = current.defaultProfile,
@@ -662,7 +662,7 @@ private fun AgentsSettingsPage(
     LazyColumn(
         modifier = modifier,
         contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item(key = "agents-note") {
             InfoCard("Changes apply to new sessions only. Running sessions keep the settings they started with.")
@@ -675,7 +675,7 @@ private fun AgentsSettingsPage(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
-                    Modifier.fillMaxWidth().padding(14.dp),
+                    Modifier.fillMaxWidth().padding(12.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -822,7 +822,7 @@ private fun AgentProfileSettingsPage(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
-                    Modifier.fillMaxWidth().padding(14.dp),
+                    Modifier.fillMaxWidth().padding(12.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -1381,7 +1381,7 @@ private fun LeaderSettingsPage(
         item { HorizontalDivider() }
         item { SectionHeading("Leader session") }
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 ProfileModelPicker(
                     profiles = catalog,
                     defaultProfile = current.defaultProfile,
@@ -1746,7 +1746,7 @@ private fun ProgramsSettingsPage(
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         if (programs.shellCustomCommand) "Custom shell command configured" else "Default login shell",
                         style = MaterialTheme.typography.bodyLarge,
@@ -1788,7 +1788,7 @@ private fun ProgramsSettingsPage(
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         if (programs.neovimCustomCommand) "Custom Neovim command configured" else "Default nvim command",
                         style = MaterialTheme.typography.bodyLarge,
@@ -1858,7 +1858,7 @@ private fun PhoneMachinesPage(
     LazyColumn(
         modifier = modifier,
         contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
             InfoCard("Saved on this phone. Tap a machine to rename it, update its address or Tailcat route, or forget it.")
@@ -1912,7 +1912,7 @@ private fun SettingsCategoryCard(
             leadingContent = {
                 WorkspaceIcon(
                     icon,
-                    Modifier.size(22.dp),
+                    Modifier.size(20.dp),
                     tint = if (enabled) colors.onSurface else colors.onSurfaceVariant.copy(alpha = 0.5f),
                 )
             },
@@ -1973,7 +1973,7 @@ private fun SettingsCheckboxRow(
 ) {
     Row(
         Modifier.fillMaxWidth()
-            .heightIn(min = 44.dp)
+            .heightIn(min = 48.dp)
             .toggleable(value = checked, enabled = enabled, role = Role.Checkbox, onValueChange = onCheckedChange),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1998,7 +1998,7 @@ internal fun InfoCard(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

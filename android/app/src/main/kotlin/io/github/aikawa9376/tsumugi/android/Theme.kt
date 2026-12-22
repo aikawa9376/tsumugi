@@ -22,7 +22,7 @@ import io.github.aikawa9376.tsumugi.core.TokenKind
 private val lightErrorStatus = StatusPalette(Color(0xFFF8DAD6), Color(0xFF8A1C13))
 private val darkErrorStatus = StatusPalette(Color(0xFF5C211C), Color(0xFFFFB4AB))
 
-private val light = lightColorScheme(
+internal val light = lightColorScheme(
     primary = Color(0xFF125B53),
     onPrimary = Color.White,
     primaryContainer = Color(0xFFD6ECE4),
@@ -53,7 +53,7 @@ private val light = lightColorScheme(
     onErrorContainer = lightErrorStatus.content,
 )
 
-private val dark = darkColorScheme(
+internal val dark = darkColorScheme(
     primary = Color(0xFF94D6C5),
     onPrimary = Color(0xFF113A32),
     primaryContainer = Color(0xFF244D43),
@@ -123,6 +123,57 @@ internal val darkStatusColors = StatusColors(
 )
 
 internal val LocalStatusColors = staticCompositionLocalOf { lightStatusColors }
+
+/** What a thing is, told by the colour of its icon wherever it is listed. */
+internal enum class Kind { Project, Repo, Session, Bot, Issue, Port }
+
+/**
+ * A colour for each kind of thing, the hue the desktop gives it. Only an icon or a small mark
+ * takes one: text and surfaces stay neutral, and a state keeps its own colour.
+ */
+@Immutable
+internal class KindColors(
+    val project: Color,
+    val repo: Color,
+    val session: Color,
+    val bot: Color,
+    val issue: Color,
+    val port: Color,
+) {
+    fun of(kind: Kind): Color = when (kind) {
+        Kind.Project -> project
+        Kind.Repo -> repo
+        Kind.Session -> session
+        Kind.Bot -> bot
+        Kind.Issue -> issue
+        Kind.Port -> port
+    }
+}
+
+// The app has no theme to draw these from, so they are what the desktop's rule makes of its own
+// light and dark defaults, Catppuccin Latte and Nightfox, against this app's surfaces.
+internal val lightKindColors = KindColors(
+    project = Color(0xFFBE692C),
+    repo = Color(0xFF409131),
+    session = Color(0xFF2565DE),
+    bot = Color(0xFFAD649C),
+    issue = Color(0xFFA67426),
+    port = Color(0xFF1F8A8F),
+)
+
+internal val darkKindColors = KindColors(
+    project = Color(0xFFD1AA7E),
+    repo = Color(0xFF89B5A0),
+    session = Color(0xFF7CA3D3),
+    bot = Color(0xFFA185D3),
+    issue = Color(0xFFD6C17F),
+    port = Color(0xFF70CCCD),
+)
+
+internal val LocalKindColors = staticCompositionLocalOf { lightKindColors }
+
+/** How much of a kind's colour the tile behind its icon takes. */
+internal const val KIND_TINT = 0.14f
 
 /** What the conversation colours: each kind of work, a diff's lines and the words of code. */
 @Immutable
@@ -238,6 +289,7 @@ fun TsumugiTheme(content: @Composable () -> Unit) {
     val darkTheme = isSystemInDarkTheme()
     CompositionLocalProvider(
         LocalStatusColors provides if (darkTheme) darkStatusColors else lightStatusColors,
+        LocalKindColors provides if (darkTheme) darkKindColors else lightKindColors,
         LocalConversationColors provides if (darkTheme) darkConversationColors else lightConversationColors,
     ) {
         MaterialTheme(

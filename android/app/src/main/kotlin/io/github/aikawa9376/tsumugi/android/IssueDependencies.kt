@@ -147,7 +147,7 @@ private fun DependencyLine(row: DependencyRow, side: Side, path: List<String>, v
                     Text(
                         if (link.number > 0uL) "#${link.number}" else "–",
                         style = MaterialTheme.typography.titleSmall, fontFamily = FontFamily.Monospace,
-                        color = MaterialTheme.colorScheme.primary,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Text(
                         link.title, Modifier.weight(1f),
@@ -178,7 +178,7 @@ private fun DependencyLine(row: DependencyRow, side: Side, path: List<String>, v
         }
         if (open && row.expandable) {
             val below = path + link.id
-            Column(Modifier.padding(start = 20.dp)) {
+            Column(Modifier.padding(start = 16.dp)) {
                 val next = view.lookup(link.id)
                 if (next != null) {
                     for (child in dependencyRows(view.lookup, next, side, below)) {
@@ -312,7 +312,7 @@ private fun PredecessorEditor(issue: IssueEntry, view: DependencyView, edit: Pre
                             Text(
                                 if (link.number > 0uL) "#${link.number}" else "–",
                                 style = MaterialTheme.typography.titleSmall, fontFamily = FontFamily.Monospace,
-                                color = MaterialTheme.colorScheme.primary,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Text(
                                 link.title, Modifier.weight(1f),

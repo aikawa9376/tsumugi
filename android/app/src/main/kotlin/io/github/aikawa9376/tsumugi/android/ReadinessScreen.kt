@@ -99,8 +99,8 @@ internal fun ReadinessEntryRow(place: ReadinessPlace?, beforeOpen: () -> Unit, m
         color = MaterialTheme.colorScheme.surfaceContainer,
     ) {
         Row(
-            Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             WorkspaceIcon(R.drawable.ic_list_check, Modifier.size(20.dp))
@@ -199,7 +199,7 @@ internal fun ReadinessScreen(
                     onDragStopped = { if (swipe.release()) goBack() },
                 ),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item(key = "header") { ReadinessHeaderCard(header) }
                 if (worktrees.isNotEmpty()) {
@@ -216,11 +216,11 @@ internal fun ReadinessScreen(
                             color = MaterialTheme.colorScheme.surfaceContainer,
                         ) {
                             Row(
-                                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                WorkspaceIcon(R.drawable.ic_git_branch, Modifier.size(18.dp))
+                                KindIcon(Kind.Repo, 18.dp)
                                 Column(Modifier.weight(1f)) {
                                     Text(worktree.title, style = MaterialTheme.typography.titleSmall)
                                     Text(
@@ -290,7 +290,7 @@ private fun ReadinessRowCard(row: ReadinessRow, onAction: (ReadinessAction) -> U
         shape = MaterialTheme.shapes.small,
     ) {
         Column(
-            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {

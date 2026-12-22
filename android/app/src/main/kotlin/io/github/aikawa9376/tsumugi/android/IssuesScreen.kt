@@ -318,17 +318,10 @@ internal fun IssuesScreen(
         if (selection.active) {
             SelectionBar(selection, groups, bulk)
         } else {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "Issues",
-                    Modifier.weight(1f).padding(start = 16.dp, end = 8.dp, top = 18.dp, bottom = 8.dp)
-                        .semantics { heading() },
-                    style = MaterialTheme.typography.headlineMedium,
-                )
+            PageHeading("Issues") {
                 TextButton(
                     onClick = { bulk.change { it.start() } },
                     enabled = groups.any { it.issues.isNotEmpty() },
-                    modifier = Modifier.padding(end = 8.dp),
                 ) { Text("Select") }
             }
         }
@@ -354,25 +347,26 @@ internal fun IssuesScreen(
                     R.drawable.ic_list_check,
                     if (board == null) "No issues received yet" else "No groups to show",
                     detail = if (board == null) "They appear once the machine has told of its work." else null,
+                    kind = Kind.Issue,
                 )
             }
         } else {
             LazyColumn(
                 state = list,
                 modifier = Modifier.fillMaxWidth().weight(1f),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 20.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 for (group in groups) {
                     item(key = "group/${group.kind}/${group.key}") {
-                        GroupHeader(group, enabled = live, Modifier.padding(top = 10.dp)) {
+                        GroupHeader(group, enabled = live, Modifier.padding(top = 8.dp)) {
                             navigation.compose(IssueSlot(group))
                         }
                     }
                     if (group.issues.isEmpty()) {
                         item(key = "empty/${group.kind}/${group.key}") {
                             Text(
-                                "Nothing here yet.", Modifier.padding(start = 4.dp, bottom = 2.dp),
+                                "Nothing here yet.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -409,18 +403,13 @@ private fun slotWritten(machine: String, board: Board, key: String?): IssueSlot?
     return null
 }
 
+private fun groupKind(kind: GroupKind): Kind = if (kind == GroupKind.PROJECT) Kind.Project else Kind.Repo
+
 @Composable
 private fun GroupHeader(group: IssueGroup, enabled: Boolean, modifier: Modifier, onAdd: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Surface(shape = MaterialTheme.shapes.small, color = colors.secondaryContainer, contentColor = colors.onSecondaryContainer) {
-            Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
-                WorkspaceIcon(
-                    if (group.kind == GroupKind.PROJECT) R.drawable.ic_briefcase else R.drawable.ic_git_branch,
-                    Modifier.size(20.dp),
-                )
-            }
-        }
+        KindTile(groupKind(group.kind))
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             Text(
                 group.name, Modifier.semantics { heading() },
@@ -472,7 +461,7 @@ private fun IssueRow(
         border = BorderStroke(if (checked) 2.dp else 1.dp, if (checked) colors.primary else colors.outlineVariant),
     ) {
         Row(
-            Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.Top,
         ) {
@@ -498,7 +487,7 @@ private fun IssueNumber(issue: IssueEntry, modifier: Modifier = Modifier) {
     Text(
         issueTag(issue) ?: "–", modifier,
         style = MaterialTheme.typography.titleMedium, fontFamily = FontFamily.Monospace,
-        color = MaterialTheme.colorScheme.primary,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }
 
@@ -550,17 +539,20 @@ private fun IssueDetailSheet(
     ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(
             Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp).padding(bottom = 20.dp),
+                .padding(horizontal = 16.dp).padding(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
                 IssueNumber(issue)
                 Text(issue.title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
             }
-            Text(
-                "${groupKindLabel(group.kind)} · ${group.name}",
-                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                KindIcon(groupKind(group.kind), 16.dp)
+                Text(
+                    "${groupKindLabel(group.kind)} · ${group.name}",
+                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             IssueFacts(issue)
             ReadinessEntryRow(taskReadinessPlace(issue), beforeOpen = onClose)
             for (pull in issue.pullRequests) PullRequestRow(pull, showTitle = false, beforeReview = onClose)
@@ -582,8 +574,8 @@ private fun IssueDetailSheet(
                 Text("No request written.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Dependencies(issue, dependencies)
-            Button(onClick = { onAskBot(group, issue) }, enabled = connected, modifier = Modifier.fillMaxWidth()) {
-                WorkspaceIcon(R.drawable.ic_bot, Modifier.size(18.dp))
+            FilledTonalButton(onClick = { onAskBot(group, issue) }, enabled = connected, modifier = Modifier.fillMaxWidth()) {
+                KindIcon(Kind.Bot, 18.dp, enabled = connected)
                 Text("Ask a bot", Modifier.padding(start = 8.dp))
             }
             Text(
@@ -663,8 +655,8 @@ private fun ComposeSheet(
     ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(
             Modifier.fillMaxWidth().imePadding().navigationBarsPadding().verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp).padding(bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+                .padding(horizontal = 16.dp).padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
                 slot.issue?.let { "Edit ${issueTag(it) ?: it.title}" }

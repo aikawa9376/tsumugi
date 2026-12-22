@@ -90,7 +90,7 @@ internal fun PermissionPanel(
                 ) {
                     Text(
                         "This looks destructive. Read the whole command before you allow it.",
-                        Modifier.padding(10.dp), style = MaterialTheme.typography.bodySmall,
+                        Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall,
                     )
                 }
             }
@@ -118,7 +118,7 @@ internal fun PermissionPanel(
                     shape = MaterialTheme.shapes.small,
                     color = colors.errorContainer,
                     contentColor = colors.onErrorContainer,
-                ) { Text(it, Modifier.padding(10.dp), style = MaterialTheme.typography.bodySmall) }
+                ) { Text(it, Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall) }
             }
         }
     }
@@ -147,7 +147,7 @@ private fun RequestText(text: String, small: Boolean = false) {
     ) {
         SelectionContainer {
             Text(
-                text, Modifier.padding(10.dp), fontFamily = FontFamily.Monospace,
+                text, Modifier.padding(12.dp), fontFamily = FontFamily.Monospace,
                 style = if (small) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
             )
         }

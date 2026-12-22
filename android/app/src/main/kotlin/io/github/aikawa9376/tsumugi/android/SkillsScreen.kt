@@ -116,7 +116,7 @@ private fun SkillsListPage(
     LazyColumn(
         modifier = modifier,
         contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item(key = "banners") { SkillsBanners(state, source, unavailable, controller) }
         if (page == null) return@LazyColumn
@@ -349,7 +349,7 @@ private fun SkillTextPage(
     LazyColumn(
         modifier = modifier,
         contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item(key = "banners") { SkillsBanners(state, source, unavailable, controller) }
         item(key = "where") {
@@ -426,7 +426,7 @@ private fun SkillAddPage(
     LazyColumn(
         modifier = modifier,
         contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item(key = "banners") { SkillsBanners(state, source, unavailable, controller) }
         item(key = "search") {
@@ -543,7 +543,7 @@ private fun SkillAddPage(
                 Text("Install into", style = MaterialTheme.typography.labelLarge)
                 page?.places.orEmpty().forEach { place ->
                     Row(
-                        Modifier.fillMaxWidth().heightIn(min = 44.dp).selectable(
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(
                             selected = form.target == place.id,
                             role = Role.RadioButton,
                             onClick = { controller.form { it.copy(target = place.id) } },
@@ -620,7 +620,7 @@ private fun SkillConfirmPage(
         LazyColumn(
             modifier = Modifier.weight(1f).fillMaxWidth(),
             contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item(key = "banners") { SkillsBanners(state, source, unavailable, controller) }
             if (proposal == null) {
