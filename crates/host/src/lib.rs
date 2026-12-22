@@ -72,6 +72,7 @@ mod pull_request_comments;
 mod questions;
 pub mod remote;
 mod replies;
+mod reports;
 mod resources;
 pub mod restore;
 pub mod review_comments;

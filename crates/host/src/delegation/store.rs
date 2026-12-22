@@ -28,7 +28,7 @@ impl Drop for LaunchClaim {
     }
 }
 
-const SCHEMA_VERSION: i64 = 43;
+const SCHEMA_VERSION: i64 = 46;
 
 use super::budget::{Budget, Limits};
 use reads::ReadCache;
@@ -47,9 +47,11 @@ mod pull_request_comments;
 mod pulls;
 mod questions;
 mod reads;
+mod reports;
 mod requesters;
 pub use bots::BotChange;
 pub use projects::Claim;
+pub use reports::{Awaited, Source};
 pub use requesters::{Asker, KeptRequester};
 pub use stamps::Stamp;
 pub use workers::Hints;
@@ -1473,6 +1475,10 @@ fn migrate(connection: &mut Connection) -> Result<()> {
             migrate_efforts(&transaction)?;
         } else if version == 42 {
             transaction.execute_batch(LOOKUP_INDEXES)?;
+        } else if version == 43 || version == 44 {
+            // Held for other changes.
+        } else if version == 45 {
+            transaction.execute_batch(reports::SCHEMA)?;
         } else if version == 32 {
             // Databases made at 31 before bots kept connectors skipped the
             // step that creates their table; make it for them.

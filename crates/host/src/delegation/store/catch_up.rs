@@ -328,13 +328,18 @@ impl Store {
                     });
             }
         }
+        for report in super::reports::unread(&tx, through)? {
+            group(&mut groups, projects.label(report.project.as_deref(), None))
+                .reports
+                .push(report);
+        }
         let mut query = tx.prepare(
             "SELECT e.seq, e.at_ms, e.kind, e.subject, e.title, e.project, e.project_name, e.dir,
                     e.number, e.state, e.url, i.state, cp.stage, cp.observed_ms, cp.failed_ms
                FROM catch_up_events e LEFT JOIN local_issues i ON e.subject = i.id AND e.number = i.seq
                     LEFT JOIN catch_up_pulls cp ON e.kind = 'pull_ready'
                         AND e.subject = cp.repository AND e.number = cp.number
-              WHERE e.seq > ?1 AND e.seq <= ?2 ORDER BY e.seq DESC",
+              WHERE e.seq > ?1 AND e.seq <= ?2 AND e.kind <> 'report' ORDER BY e.seq DESC",
         )?;
         let mut rows = query.query(params![checkpoint, through])?;
         while let Some(row) = rows.next()? {
@@ -414,8 +419,14 @@ fn group(groups: &mut BTreeMap<Option<String>, Group>, project: Option<Project>)
         .or_insert_with(|| Group {
             project,
             questions: Vec::new(),
+            reports: Vec::new(),
             events: Vec::new(),
         })
+}
+
+/// The one project whose repository holds `dir`.
+pub(super) fn project_of(db: &Connection, dir: &Path) -> Result<Option<String>> {
+    Ok(Projects::read(db)?.repository(dir).map(str::to_owned))
 }
 
 fn read_event(row: &rusqlite::Row<'_>, work: &TreeWork) -> Result<Event> {

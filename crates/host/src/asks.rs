@@ -78,6 +78,7 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
     let answered = match ask {
         Ask::ReadCatchUp => crate::catch_up::read(watched).await,
         Ask::AcknowledgeCatchUp { through } => crate::catch_up::acknowledge(through).await,
+        Ask::ReadReport { id } => crate::reports::read(id).await,
         Ask::ReadMobileSettings => crate::mobile_settings::read(watched),
         Ask::ReadMobileReadiness { path } => mobile_readiness::read(watched, path).await,
         Ask::PatchMobileSettings {
