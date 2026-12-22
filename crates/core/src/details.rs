@@ -107,6 +107,7 @@ pub enum Group {
     ProjectTasks,
     ProjectRepositories,
     ProjectBots,
+    ProjectReports,
     Sessions,
     Messages,
     Agents,
@@ -168,6 +169,7 @@ impl Group {
             Group::ProjectTasks => "Tasks",
             Group::ProjectRepositories => "Repositories",
             Group::ProjectBots => "Bots",
+            Group::ProjectReports => "Reports",
             Group::BotSetup => "Setup",
             Group::BotFiles => "Files",
             Group::BotConnectors => "Connectors",
@@ -300,6 +302,7 @@ impl Entry {
                 Group::ProjectTasks => "\0ProjectTasks",
                 Group::ProjectRepositories => "\0ProjectRepositories",
                 Group::ProjectBots => "\0ProjectBots",
+                Group::ProjectReports => "\0ProjectReports",
                 Group::BotSetup => "\0BotSetup",
                 Group::BotFiles => "\0BotFiles",
                 Group::BotConnectors => "\0BotConnectors",
@@ -352,6 +355,7 @@ impl Entry {
                 Group::ProjectTasks => "\0more ProjectTasks",
                 Group::ProjectRepositories => "\0more ProjectRepositories",
                 Group::ProjectBots => "\0more ProjectBots",
+                Group::ProjectReports => "\0more ProjectReports",
                 Group::BotSetup => "\0more BotSetup",
                 Group::BotFiles => "\0more BotFiles",
                 Group::BotConnectors => "\0more BotConnectors",
@@ -870,6 +874,7 @@ pub fn said(group: Group, rows: &[Entry]) -> String {
         | Group::ProjectTasks
         | Group::ProjectBots
         | Group::ProjectRepositories => overview::summary(group, rows),
+        Group::ProjectReports => overview::reports_summary(rows),
         Group::Ports => line(
             plural(n as u64, "port", "ports"),
             names(&|e| match e {

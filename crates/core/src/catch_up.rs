@@ -163,6 +163,9 @@ impl Listing {
                 if let Some(snapshot) = &mut self.snapshot {
                     for group in &mut snapshot.projects {
                         group.events.retain(|event| event.sequence > ack.checkpoint);
+                        group
+                            .reports
+                            .retain(|report| report.sequence > ack.checkpoint);
                     }
                     snapshot.lost_through = None;
                 }
@@ -218,7 +221,9 @@ impl Listing {
                 });
             }
         }
-        groups.retain(|group| !group.questions.is_empty() || !group.events.is_empty());
+        groups.retain(|group| {
+            !group.questions.is_empty() || !group.reports.is_empty() || !group.events.is_empty()
+        });
         groups
     }
 }
@@ -226,6 +231,7 @@ impl Listing {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Destination {
     Question(String),
+    Report(tsumugi_model::Report),
     Issue(String),
     Session(String),
     Pull(LinkedPull),
@@ -265,6 +271,7 @@ fn destinations(view: &Listing, work: Option<&WorkSnapshot>) -> impl Iterator<It
             .questions
             .into_iter()
             .map(|question| Destination::Question(question.session))
+            .chain(group.reports.into_iter().map(Destination::Report))
             .chain(
                 group
                     .events
@@ -402,6 +409,10 @@ pub(crate) fn open_destination(state: &mut ViewState, destination: Destination) 
                 },
             ));
             effects
+        }
+        Destination::Report(report) => {
+            crate::report::open(state, environment, report);
+            Vec::new()
         }
         Destination::Session(id) => content::show_session(state, environment, id),
         Destination::Issue(id) => update::step(state, Msg::LocalIssueShow(environment, id)),

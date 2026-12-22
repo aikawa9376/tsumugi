@@ -451,6 +451,9 @@ pub(super) fn used(details: &Details, entry: &Entry, how: Use) -> Vec<Effect> {
             details.shown.session.as_deref(),
         ),
         Entry::Overview(row) => match how {
+            Use::Open(_) if let Some(id) = row.report => {
+                vec![Effect::ShowReport(details.shown.environment.clone(), id)]
+            }
             Use::Open(how) => row
                 .target
                 .as_ref()

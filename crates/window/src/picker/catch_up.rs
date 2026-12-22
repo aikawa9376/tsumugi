@@ -59,6 +59,7 @@ pub(super) fn CatchUp(list: Listing) -> Element {
         .filter(|_| remote.is_none_or(|remote| remote.writable));
     let groups = list.groups(work);
     let mut counts = [0; 7];
+    let reports: usize = groups.iter().map(|group| group.reports.len()).sum();
     for group in &groups {
         counts[0] += group.questions.len();
         for event in &group.events {
@@ -143,7 +144,7 @@ pub(super) fn CatchUp(list: Listing) -> Element {
                         if let Some(lost) = snapshot.lost_through {
                             div { "Missing activity #{snapshot.checkpoint + 1}–#{lost.sequence} through " When { at: lost.at_ms } }
                         }
-                        div { "{questions} questions · {issues} new issues · {tasks} new tasks · {completed} completed tasks · {failed} failed tasks · {sessions} failed sessions · {pulls} pulls ready" }
+                        div { "{questions} questions · {reports} reports · {issues} new issues · {tasks} new tasks · {completed} completed tasks · {failed} failed tasks · {sessions} failed sessions · {pulls} pulls ready" }
                     }
                 }
                 div { class: "list-rows",
@@ -168,6 +169,23 @@ pub(super) fn CatchUp(list: Listing) -> Element {
                                                 onclick: move |_| app.dispatch(Msg::CatchUpOpenDestination(Destination::Question(id.clone()))),
                                                 span { class: "list-row-name", "{name}" }
                                                 span { class: "list-row-meta", "{reason}" }
+                                            } }
+                                        }
+                                    }
+                                    for report in group.reports {
+                                        {
+                                            let row = at;
+                                            at += 1;
+                                            let said = report.bot.as_ref().map_or_else(|| "Report".to_owned(), |bot| format!("Report · {bot}"));
+                                            rsx! { ListRow { key: "report-{report.id}", selected: row == list.list.cursor,
+                                                onclick: {
+                                                    let report = report.clone();
+                                                    move |_| app.dispatch(Msg::CatchUpOpenDestination(Destination::Report(report.clone())))
+                                                },
+                                                span { class: "list-row-name",
+                                                    "{report.title}"
+                                                    span { class: "catch-up-detail", "{said} · " When { at: report.at_ms } }
+                                                }
                                             } }
                                         }
                                     }

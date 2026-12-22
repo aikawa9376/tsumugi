@@ -287,6 +287,7 @@ fn group_of(component: Component) -> Option<Group> {
         Component::ProjectTasks => Group::ProjectTasks,
         Component::ProjectRepositories => Group::ProjectRepositories,
         Component::ProjectBots => Group::ProjectBots,
+        Component::ProjectReports => Group::ProjectReports,
         Component::BotSetup => Group::BotSetup,
         Component::BotFiles => Group::BotFiles,
         Component::BotConnectors => Group::BotConnectors,

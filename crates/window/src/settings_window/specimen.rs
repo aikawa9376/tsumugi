@@ -98,6 +98,14 @@ pub(super) fn Specimen(placed: Placed) -> Element {
             "Bots",
             &[Link::new(Icon::UsersGroup, "Planner", "chatting")],
         ),
+        Component::ProjectReports => links(
+            "Reports",
+            &[Link::new(
+                Icon::FileText,
+                "Morning brief",
+                "Planner · 2h ago",
+            )],
+        ),
         Component::Bot => links("Bot", &[Link::new(Icon::Book, "Planner", "Not started")]),
         Component::BotSetup => links(
             "Setup",
@@ -364,6 +372,7 @@ fn folded_said(c: Component) -> String {
         Component::ProjectTasks => "Checkout · waiting".into(),
         Component::ProjectRepositories => "shop · main · dirty".into(),
         Component::ProjectBots => "Planner · chatting".into(),
+        Component::ProjectReports => "1 report · Morning brief (2h ago)".into(),
         Component::BotSetup => "Claude · high".into(),
         Component::BotFiles => "SOUL.md · MEMORY.md".into(),
         Component::BotConnectors => "Slack · enabled".into(),

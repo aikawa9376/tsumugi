@@ -44,6 +44,7 @@ pub mod prompt;
 pub mod pull_change;
 pub mod question;
 pub mod reference;
+pub mod report;
 mod resources;
 pub mod review;
 pub mod review_resume;

@@ -19,6 +19,7 @@ fn snapshot() -> Snapshot {
                 name: "Question".into(),
                 kind: QuestionKind::Reply,
             }],
+            reports: Vec::new(),
             events: vec![Event {
                 sequence: 7,
                 at_ms: 3,
@@ -292,4 +293,54 @@ fn catch_up_rejects_a_confirmation_from_an_older_rendered_snapshot() {
     assert_eq!(view.acknowledge(earlier), None);
     let current = view.confirmation().unwrap();
     assert_eq!(view.acknowledge(current), Some(Operation::Acknowledge(8)));
+}
+
+fn reported() -> Snapshot {
+    let mut snapshot = snapshot();
+    snapshot.projects[0].reports = vec![tsumugi_model::Report {
+        id: 4,
+        title: "Morning brief".into(),
+        at_ms: 3,
+        project: None,
+        bot: None,
+        issue: None,
+        session: None,
+        sequence: 6,
+        unread: true,
+    }];
+    snapshot
+}
+
+#[test]
+fn catch_up_opens_a_report_from_the_keyboard() {
+    let run = shows_there(
+        Scenario::new().event(listing([session("a")])),
+        [session("question")],
+    );
+    let mut state = run.state().clone();
+    let mut view = Listing::new(there(), 1);
+    view.connected(Some(LIVE));
+    view.complete(1, Operation::Read, Answer::CatchUp(reported()), 100);
+    // Its question is no longer asked, so the report is the first row.
+    state.picker.open = Some(Picking::CatchUp(view));
+    let effects = update::step(&mut state, Msg::PickerKey(tsumugi_model::Key::new("Enter")));
+    assert!(effects.is_empty(), "{effects:?}");
+    assert!(state.picker.open.is_none());
+    let sheet = state.overlays.report.unwrap();
+    assert_eq!((sheet.environment, sheet.report.id), (there(), 4));
+}
+
+#[test]
+fn an_acknowledged_report_leaves_catch_up() {
+    let mut view = Listing::new(there(), 1);
+    view.connected(Some(LIVE));
+    view.complete(1, Operation::Read, Answer::CatchUp(reported()), 100);
+    assert_eq!(view.groups(None)[0].reports.len(), 1);
+    let ack = view.acknowledge(SHOWN).unwrap();
+    let answer = Answer::CatchUpAcknowledged(Acknowledged {
+        checkpoint: 7,
+        through: 7,
+    });
+    view.complete(1, ack, answer, 200);
+    assert!(view.groups(None).iter().all(|g| g.reports.is_empty()));
 }
