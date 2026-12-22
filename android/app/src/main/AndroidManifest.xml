@@ -24,6 +24,8 @@
         android:allowBackup="false"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.NoActionBar">
+        <!-- What devices install is not debuggable; this lets adb still sample where its time goes. -->
+        <profileable android:shell="true" />
         <service
             android:name=".SessionNotificationService"
             android:exported="false"
