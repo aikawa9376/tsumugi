@@ -4,6 +4,8 @@ mod agent;
 mod annotations;
 mod capture;
 mod card;
+#[cfg(all(test, target_os = "linux"))]
+mod chromium_native_tests;
 mod closed;
 mod downloads;
 mod engine;

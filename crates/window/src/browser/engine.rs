@@ -6,6 +6,8 @@
 //! An event may arrive in the middle of a call to the view, so whoever makes
 //! a call holds no lock or borrow that a handler takes.
 
+#[cfg(target_os = "linux")]
+mod cef;
 mod wry;
 
 use std::future::Future;
@@ -152,11 +154,36 @@ pub(super) struct PageEvents {
 pub(super) struct Engine {
     #[cfg(target_os = "linux")]
     stage: Rc<Stage>,
+    /// Chromium, once the first context asked for it; none where this window
+    /// has to do without it.
+    #[cfg(target_os = "linux")]
+    chromium: std::cell::OnceCell<Option<Rc<cef::Chromium>>>,
 }
 
 impl Engine {
-    /// A context keeping its website data in `profile`.
+    /// A context keeping its website data in `profile`. On Linux Chromium
+    /// draws its pages where it is installed, and the platform's web view
+    /// anywhere else.
     pub fn context(&self, profile: Profile) -> Rc<dyn BrowserContext> {
+        #[cfg(target_os = "linux")]
+        {
+            let chromium = self
+                .chromium
+                .get_or_init(|| match cef::Chromium::start(&profile) {
+                    Ok(chromium) => Some(chromium),
+                    Err(reason) => {
+                        tracing::info!("browsing with WebKitGTK: {reason}");
+                        None
+                    }
+                });
+            if let Some(chromium) = chromium {
+                return Rc::new(cef::Context::new(
+                    chromium.clone(),
+                    &profile,
+                    self.stage.clone(),
+                ));
+            }
+        }
         Rc::new(wry::Context::new(
             profile,
             #[cfg(target_os = "linux")]
@@ -190,15 +217,39 @@ impl Stage {
 pub(super) mod testing {
     use super::*;
 
-    pub(in crate::browser) struct TestContext(wry::Context);
+    pub(in crate::browser) struct TestContext(Kind);
+
+    enum Kind {
+        WebKit(wry::Context),
+        Chromium(cef::Context),
+    }
+
+    fn profile(directory: PathBuf) -> Profile {
+        Profile {
+            directory,
+            id: [0; 32],
+        }
+    }
 
     impl TestContext {
         pub fn new(directory: PathBuf) -> Self {
-            let profile = Profile {
-                directory,
-                id: [0; 32],
-            };
-            Self(wry::Context::new(profile, Rc::default()))
+            Self(Kind::WebKit(wry::Context::new(
+                profile(directory),
+                Rc::default(),
+            )))
+        }
+
+        /// Contexts of one Chromium, which the test needs `CEF_PATH` for.
+        pub fn chromium<const N: usize>(directories: [PathBuf; N]) -> [Self; N] {
+            let profiles = directories.map(profile);
+            let chromium = cef::Chromium::start(&profiles[0]).unwrap();
+            profiles.map(|profile| {
+                Self(Kind::Chromium(cef::Context::new(
+                    chromium.clone(),
+                    &profile,
+                    Rc::default(),
+                )))
+            })
         }
 
         pub fn page(
@@ -207,7 +258,10 @@ pub(super) mod testing {
             start: PageStart,
             events: PageEvents,
         ) -> Box<dyn PageView> {
-            Box::new(self.0.page_on(layer, start, events).unwrap())
+            match &self.0 {
+                Kind::WebKit(context) => Box::new(context.page_on(layer, start, events).unwrap()),
+                Kind::Chromium(context) => Box::new(context.page_on(layer, start, events).unwrap()),
+            }
         }
     }
 
