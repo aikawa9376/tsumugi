@@ -20,6 +20,7 @@ type Reader = Box<dyn ConversationReader>;
 
 struct Held {
     session: Session,
+    sampled_tokens: bool,
     key: Key,
     reader: Reader,
     last: Option<Sample>,
@@ -123,6 +124,7 @@ pub(super) async fn watch(mut watched: Watched) {
                     };
                     Held {
                         session: s.clone(),
+                        sampled_tokens: false,
                         key: Key::of(&s),
                         reader,
                         last: None,
@@ -245,6 +247,12 @@ pub(super) async fn watch(mut watched: Watched) {
                     tracing::warn!(%error, "cannot check a session's usage limit");
                 }
                 if let Some(id) = s.delegation {
+                    // Keep the first token sample as the baseline even if
+                    // another write arrives before the next periodic flush.
+                    if !held.sampled_tokens && stats.tokens.is_some() {
+                        held.sampled_tokens = true;
+                        flush = std::time::Instant::now();
+                    }
                     pending.insert(id, usage_sample(&s, stats.clone()));
                 }
                 super::models::note(&s.id, stats.model.as_deref());

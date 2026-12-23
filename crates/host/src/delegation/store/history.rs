@@ -16,6 +16,8 @@ CREATE TABLE IF NOT EXISTS usage_readings(
 CREATE TABLE IF NOT EXISTS session_usage(
  session TEXT PRIMARY KEY, profile TEXT, account_agent TEXT, account_home TEXT,
  model TEXT, effort TEXT, issue TEXT, tier TEXT, started_ms INTEGER, ended_ms INTEGER,
+ base_input INTEGER, base_cached INTEGER, base_writes INTEGER, base_output INTEGER,
+ base_tools INTEGER, base_turns INTEGER,
  last_failure TEXT, last_growth_ms INTEGER, sampled INTEGER DEFAULT 0,
  outcome TEXT DEFAULT 'running', input_tokens INTEGER DEFAULT 0, cached_tokens INTEGER,
  cache_write_tokens INTEGER, output_tokens INTEGER DEFAULT 0, tool_calls INTEGER, user_turns INTEGER,
@@ -47,15 +49,20 @@ pub(super) fn begin(
     tx: &rusqlite::Transaction<'_>,
     id: SessionId,
     issue: Option<&str>,
+    inherits_transcript: bool,
 ) -> Result<()> {
+    // A fresh conversation starts at zero. A resume or fork starts at the
+    // first observed counters, even if a later reader replaces this one.
+    let baseline = (!inherits_transcript).then_some(0);
     tx.execute("INSERT INTO session_usage(session,profile,account_agent,account_home,model,effort,issue,started_ms,
+ base_input,base_cached,base_writes,base_output,base_tools,base_turns,
  start_session_pct,start_session_resets_ms,start_week_pct,start_week_resets_ms,
  end_session_pct,end_session_resets_ms,end_week_pct,end_week_resets_ms)
- SELECT s.id,s.profile,s.agent,coalesce(s.home,''),s.model,s.effort,?2,s.started_ms,
+ SELECT s.id,s.profile,s.agent,coalesce(s.home,''),s.model,s.effort,?2,s.started_ms,?4,?4,?4,?4,?4,?4,
  r.session_pct,r.session_resets_ms,r.week_pct,r.week_resets_ms,
  r.session_pct,r.session_resets_ms,r.week_pct,r.week_resets_ms
  FROM sessions s LEFT JOIN usage_readings r ON r.agent=s.agent AND r.home=coalesce(s.home,'') AND r.taken_ms>=?3
- WHERE s.id=?1",params![id.to_string(),issue,cutoff() as i64])?;
+ WHERE s.id=?1",params![id.to_string(),issue,cutoff() as i64,baseline])?;
     Ok(())
 }
 
@@ -73,9 +80,20 @@ impl Store {
         let t = s.tokens.unwrap_or_default();
         self.connection.execute(
             "UPDATE session_usage SET model=coalesce(?2,model),effort=?3,
- last_growth_ms=CASE WHEN input_tokens+output_tokens<?4+?7 THEN ?10 ELSE last_growth_ms END,
- input_tokens=?4,cached_tokens=?5,cache_write_tokens=?6,output_tokens=?7,tool_calls=?8,user_turns=?9
- WHERE session=?1 AND input_tokens+output_tokens<=?4+?7",
+                base_input=coalesce(base_input,CASE WHEN ?11 THEN ?4 END),
+                base_output=coalesce(base_output,CASE WHEN ?11 THEN ?7 END),
+                base_cached=coalesce(base_cached,?5),base_writes=coalesce(base_writes,?6),
+                base_tools=coalesce(base_tools,?8),base_turns=coalesce(base_turns,?9),
+                last_growth_ms=CASE WHEN input_tokens+output_tokens<?4+?7-base_input-base_output
+                                    THEN ?10 ELSE last_growth_ms END,
+                input_tokens=max(0,coalesce(?4-base_input,0)),
+                cached_tokens=max(0,?5-coalesce(base_cached,?5)),
+                cache_write_tokens=max(0,?6-coalesce(base_writes,?6)),
+                output_tokens=max(0,coalesce(?7-base_output,0)),
+                tool_calls=max(0,coalesce(?8-base_tools,0)),
+                user_turns=max(0,coalesce(?9-base_turns,0))
+             WHERE session=?1 AND (base_input IS NULL OR
+                input_tokens+output_tokens<=?4+?7-base_input-base_output)",
             params![
                 id.to_string(),
                 s.model,
@@ -86,7 +104,8 @@ impl Store {
                 t.output as i64,
                 s.tool_calls as i64,
                 s.user_turns as i64,
-                now_ms() as i64
+                now_ms() as i64,
+                s.tokens.is_some()
             ],
         )?;
         Ok(())
@@ -545,5 +564,83 @@ mod tests {
         read(&mut db, 1., RESET - 1);
         read(&mut db, 2., RESET - 1);
         assert_eq!(db.usage_report(&account(), 0, 10).unwrap().reserved, 0.);
+    }
+
+    #[test]
+    fn a_resumed_conversation_shares_only_its_new_tokens_with_a_fresh_session() {
+        let (_dir, mut db) = store();
+        read(&mut db, 0., RESET);
+        let (resumed, _, _claim) = db
+            .register_launch(
+                new(None, "resumed"),
+                Default::default(),
+                None,
+                None,
+                super::super::LaunchAttributes {
+                    inherits_transcript: true,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        let fresh = started(&mut db);
+        let stats = |n: u64| ConversationStats {
+            tokens: Some(tsumugi_model::Tokens {
+                input: 20_000_000 + 2 * n,
+                output: 100_000 + n,
+                cached: Some(10_000_000 + n),
+                cache_write: Some(200 + n),
+            }),
+            user_turns: 50 + n,
+            tool_calls: 200 + n,
+            model: Some("model".into()),
+            ..Default::default()
+        };
+        db.save_usage(resumed, &stats(0), Some("medium")).unwrap();
+        let initial: (String, String, Option<i64>, i64, i64, i64) = db
+            .connection
+            .query_row(
+                "SELECT model,effort,last_growth_ms,input_tokens,output_tokens,checkpoint
+             FROM session_usage WHERE session=?",
+                [resumed.to_string()],
+                |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get(1)?,
+                        r.get(2)?,
+                        r.get(3)?,
+                        r.get(4)?,
+                        r.get(5)?,
+                    ))
+                },
+            )
+            .unwrap();
+        assert_eq!(initial, ("model".into(), "medium".into(), None, 0, 0, 0));
+        db.save_usage(resumed, &stats(1), Some("medium")).unwrap();
+        sample(&mut db, fresh, 9);
+        read(&mut db, 40., RESET);
+        let counters = |id: SessionId| {
+            db.connection
+                .query_row(
+                    "SELECT input_tokens,output_tokens,cached_tokens,cache_write_tokens,
+                    user_turns,tool_calls,checkpoint,estimated_session_pct
+             FROM session_usage WHERE session=?",
+                    [id.to_string()],
+                    |r| {
+                        Ok((
+                            r.get::<_, i64>(0)?,
+                            r.get::<_, i64>(1)?,
+                            r.get::<_, Option<i64>>(2)?,
+                            r.get::<_, Option<i64>>(3)?,
+                            r.get::<_, i64>(4)?,
+                            r.get::<_, i64>(5)?,
+                            r.get::<_, i64>(6)?,
+                            r.get::<_, f64>(7)?,
+                        ))
+                    },
+                )
+                .unwrap()
+        };
+        assert_eq!(counters(resumed), (2, 1, Some(1), Some(1), 1, 1, 3, 10.));
+        assert_eq!(counters(fresh), (9, 0, None, None, 0, 0, 9, 30.));
     }
 }

@@ -424,6 +424,7 @@ const MIGRATIONS: &[&str] = &[
 /// Launch attributes kept for a restart. Access is resolved again at launch.
 #[derive(Default)]
 pub(crate) struct LaunchAttributes {
+    pub inherits_transcript: bool,
     pub home_chat: Option<String>,
     pub started_as: Option<String>,
     pub effort: Option<String>,
@@ -565,7 +566,7 @@ impl Store {
                 attributes.effort,
             ],
         )?;
-        history::begin(&transaction, id, issue)?;
+        history::begin(&transaction, id, issue, attributes.inherits_transcript)?;
         match (issue, attempt) {
             (Some(issue), Some(number)) => {
                 Self::attach_attempt_in(&transaction, issue, number, id)?
