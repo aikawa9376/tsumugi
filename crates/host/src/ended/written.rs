@@ -164,14 +164,15 @@ struct Written {
 
 type Slot = Arc<tokio::sync::Mutex<Option<Written>>>;
 
+/// A session's code and the language its summary is written in.
+type Key = (SessionCode, String);
+
 /// The summaries written, each with the record it tells of, so one asked for
 /// again is answered without a model until the record changes.
 #[derive(Default)]
 pub(super) struct Summaries {
-    slots: Mutex<(
-        HashMap<(SessionCode, String), Slot>,
-        VecDeque<(SessionCode, String)>,
-    )>,
+    /// The slots, and their keys oldest first.
+    slots: Mutex<(HashMap<Key, Slot>, VecDeque<Key>)>,
 }
 
 impl Summaries {
