@@ -234,6 +234,7 @@ pub const ENDED_SUMMARIES: Version = Version(81);
 /// that advertised this version itself, since versions below it are spoken
 /// without it.
 pub const LESSONS: Version = Version(82);
+pub const ORDERED_FALLBACKS: Version = Version(87);
 pub const USAGE_ESTIMATES: Version = Version(85);
 
 /// An older host ignores the request to end and may reopen the chat.
@@ -298,6 +299,7 @@ pub const SPOKEN: &[Version] = &[
     LESSONS,
     TIDY_AND_END,
     USAGE_ESTIMATES,
+    ORDERED_FALLBACKS,
 ];
 
 /// The version two peers work in: the newest both speak, or none.

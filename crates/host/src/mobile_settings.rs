@@ -163,8 +163,11 @@ fn curate(settings: &Settings) -> MobileMachineSettings {
             ask_opener: settings.delegation.ask_opener,
             tiers: MobileWorkerTiers {
                 light: settings.worker_tiers.light.as_ref().map(curate_tier),
+                light_fallbacks: Some(curate_fallbacks(settings.worker_tiers.light.as_ref())),
                 standard: settings.worker_tiers.standard.as_ref().map(curate_tier),
+                standard_fallbacks: Some(curate_fallbacks(settings.worker_tiers.standard.as_ref())),
                 heavy: settings.worker_tiers.heavy.as_ref().map(curate_tier),
+                heavy_fallbacks: Some(curate_fallbacks(settings.worker_tiers.heavy.as_ref())),
             },
             discretion: MobileDiscretionSettings {
                 manage_sessions: settings.leader.discretion.manage_sessions == Discretion::Decide,
@@ -208,6 +211,7 @@ fn curate(settings: &Settings) -> MobileMachineSettings {
                 week_min_left_pct: guard.week_min_left_pct,
                 action: guard.action,
                 fallback_profile: guard.fallback_profile.clone(),
+                fallback_profiles: Some(guard.fallback_profiles.clone()),
             }
         }),
         voice_input: Some(MobileVoiceInputSettings {
@@ -225,6 +229,17 @@ fn curate(settings: &Settings) -> MobileMachineSettings {
             enabled: settings.lessons.enabled,
         }),
     }
+}
+
+fn curate_fallbacks(tier: Option<&WorkerTier>) -> Vec<MobileModelTarget> {
+    tier.into_iter()
+        .flat_map(|t| &t.fallbacks)
+        .map(|f| MobileModelTarget {
+            profile: Some(f.profile.clone()),
+            model: f.model.clone(),
+            effort: f.effort.clone(),
+        })
+        .collect()
 }
 
 fn curate_tier(tier: &WorkerTier) -> MobileModelTarget {
@@ -316,7 +331,13 @@ fn apply_usage_guard(settings: &mut Settings, patch: MobileUsageGuardPatch) -> R
     if let Set::To(profile) = &patch.fallback_profile {
         ensure_profile_exists(settings, profile)?;
     }
+    for id in patch.fallback_profiles.iter().flatten() {
+        ensure_profile_exists(settings, id)?;
+    }
     let guard = &mut settings.governor.usage_guard;
+    if let Some(ids) = patch.fallback_profiles {
+        guard.fallback_profiles = ids;
+    }
     guard.enabled = patch.enabled.unwrap_or(guard.enabled);
     guard.session_min_left_pct = patch
         .session_min_left_pct
@@ -590,9 +611,27 @@ fn apply_leader(
     if let Some(ask_opener) = patch.ask_opener {
         settings.delegation.ask_opener = ask_opener;
     }
-    let light = resolve_tier_patch(settings, catalog, patch.light)?;
-    let standard = resolve_tier_patch(settings, catalog, patch.standard)?;
-    let heavy = resolve_tier_patch(settings, catalog, patch.heavy)?;
+    let light = resolve_tier_patch(
+        settings,
+        catalog,
+        settings.worker_tiers.light.as_ref(),
+        patch.light,
+        patch.light_fallbacks,
+    )?;
+    let standard = resolve_tier_patch(
+        settings,
+        catalog,
+        settings.worker_tiers.standard.as_ref(),
+        patch.standard,
+        patch.standard_fallbacks,
+    )?;
+    let heavy = resolve_tier_patch(
+        settings,
+        catalog,
+        settings.worker_tiers.heavy.as_ref(),
+        patch.heavy,
+        patch.heavy_fallbacks,
+    )?;
     if let Some(val) = light {
         settings.worker_tiers.light = val;
     }
@@ -611,34 +650,51 @@ fn apply_leader(
 fn resolve_tier_patch(
     settings: &Settings,
     catalog: &[ProfileModels],
+    old: Option<&WorkerTier>,
     patch: Set<MobileModelTarget>,
+    alternatives: Option<Vec<MobileModelTarget>>,
 ) -> Result<Option<Option<WorkerTier>>, String> {
-    match patch {
-        Set::Keep => Ok(None),
-        Set::Clear => Ok(Some(None)),
+    let mut tier = match patch {
+        Set::Keep if alternatives.is_none() => return Ok(None),
+        Set::Keep => old.cloned().unwrap_or_default(),
+        Set::Clear => return Ok(Some(None)),
         Set::To(target) => {
             if let Some(profile) = &target.profile {
                 ensure_profile_exists(settings, profile)?;
             }
-            let model = target.model.trim().to_string();
-            let effort = target.effort.trim().to_string();
-            if target.profile.is_none() && model.is_empty() && effort.is_empty() {
-                return Ok(Some(None));
-            }
+            let model = target.model.trim().to_owned();
+            let effort = target.effort.trim().to_owned();
             refuse_unknown_effort(
                 catalog,
                 target.profile.as_ref().unwrap_or(&settings.profile),
                 &model,
                 &effort,
             )?;
-            Ok(Some(Some(WorkerTier {
-                fallbacks: Vec::new(),
+            WorkerTier {
                 profile: target.profile,
                 model,
                 effort,
-            })))
+                fallbacks: old.map(|t| t.fallbacks.clone()).unwrap_or_default(),
+            }
+        }
+    };
+    if let Some(list) = alternatives {
+        tier.fallbacks.clear();
+        for target in list {
+            let profile = target.profile.ok_or("Choose a fallback profile")?;
+            ensure_profile_exists(settings, &profile)?;
+            let model = target.model.trim().to_owned();
+            let effort = target.effort.trim().to_owned();
+            refuse_unknown_effort(catalog, &profile, &model, &effort)?;
+            tier.fallbacks
+                .push(tsumugi_core::settings::WorkerTierFallback {
+                    profile,
+                    model,
+                    effort,
+                });
         }
     }
+    Ok(Some((tier != WorkerTier::default()).then_some(tier)))
 }
 
 fn apply_discretion(
@@ -1212,6 +1268,51 @@ mod tests {
             (claude.model.as_str(), claude.effort.as_str()),
             ("opus", "max")
         );
+    }
+
+    #[test]
+    fn editing_a_tier_from_an_older_phone_preserves_its_alternatives() {
+        let mut settings = Settings::default();
+        let choice = MobileModelTarget {
+            profile: Some("claude".parse().unwrap()),
+            model: "opus".into(),
+            effort: "high".into(),
+        };
+        apply_leader(
+            &mut settings,
+            &effort_catalog(),
+            MobileLeaderPatch {
+                light_fallbacks: Some(vec![choice.clone()]),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        apply_leader(
+            &mut settings,
+            &[],
+            MobileLeaderPatch {
+                light: Set::To(MobileModelTarget {
+                    model: "haiku".into(),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            curate(&settings).leader.tiers.light_fallbacks,
+            Some(vec![choice])
+        );
+        apply_leader(
+            &mut settings,
+            &[],
+            MobileLeaderPatch {
+                light_fallbacks: Some(vec![]),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(settings.worker_tiers.light.unwrap().fallbacks.is_empty());
     }
 
     #[test]
