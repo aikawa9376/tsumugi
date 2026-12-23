@@ -366,6 +366,7 @@ pub struct Shown {
     pub(crate) bot_edit_supported: bool,
     pub(crate) connector_login_supported: bool,
     pub(crate) cross_project_read_supported: bool,
+    pub(crate) event_triggers_supported: bool,
     pub(crate) effort_supported: bool,
     pub(crate) console_supported: bool,
     pub(crate) reads_linked_pulls: bool,
@@ -813,6 +814,10 @@ async fn watch_patches(
         // advertised explicitly.
         cross_project_read_supported: work.version >= tsumugi_protocol::BOT_CROSS_PROJECT_READ
             && speaks.contains(&tsumugi_protocol::BOT_CROSS_PROJECT_READ),
+        // The rule of `Hello::supports_event_triggers`: 78 is advertised
+        // explicitly.
+        event_triggers_supported: work.version >= tsumugi_protocol::EVENT_TRIGGERS
+            && speaks.contains(&tsumugi_protocol::EVENT_TRIGGERS),
         // The rule of `Hello::supports_mobile_effort`: 68 is advertised
         // explicitly.
         effort_supported: work.version >= tsumugi_protocol::MOBILE_EFFORT
@@ -1498,6 +1503,11 @@ pub(crate) async fn change_bot(
         {
             return Err(not_sent(
                 "Update Tsumugi on the work machine to let a bot read all projects",
+            ));
+        }
+        if matches!(ask, Ask::SetTrigger { .. }) && !hello.supports_event_triggers(work.version) {
+            return Err(not_sent(
+                "Update Tsumugi on the work machine to start a bot on an event",
             ));
         }
         check_current(still_current)?;

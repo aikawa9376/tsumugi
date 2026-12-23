@@ -6,6 +6,7 @@ import io.github.aikawa9376.tsumugi.core.BotEditOutcome
 import io.github.aikawa9376.tsumugi.core.BotEntry
 import io.github.aikawa9376.tsumugi.core.BotFields
 import io.github.aikawa9376.tsumugi.core.BotProject
+import io.github.aikawa9376.tsumugi.core.BotTrigger
 import io.github.aikawa9376.tsumugi.core.EditorChoice
 import io.github.aikawa9376.tsumugi.core.EditorProfile
 import org.junit.Assert.assertEquals
@@ -87,6 +88,37 @@ class BotEditingTest {
         assertEquals(null, crossProjectRead(offered, projects, BotAddress("home", "gone")))
         assertEquals(null, crossProjectRead(choices, projects, BotAddress("home", "a")))
         assertEquals(null, crossProjectRead(null, projects, BotAddress("home", "a")))
+    }
+
+    @Test
+    fun eventsAreOfferedOnlyWhereTheWorkMachineStartsABotOnThemAndAChangeKeepsTheRest() {
+        val older = BotChoices(
+            editable = true,
+            connectorLogin = true,
+            effortEditable = true,
+            defaultProfile = "claude",
+            profiles = emptyList(),
+            roles = emptyList(),
+        )
+        val offered = older.copy(
+            triggerModes = listOf(EditorChoice("investigate", "Investigate only", "", emptyList())),
+            triggerRests = listOf(EditorChoice("30", "30 minutes", "", emptyList())),
+        )
+        val trigger = BotTrigger("github_check_failed", "Failed check", false, "investigate", "30")
+        val projects = listOf(
+            BotProject("home", "Home", listOf(BotEntry("a", "Ops", null, bot(), triggers = listOf(trigger)))),
+        )
+        val address = BotAddress("home", "a")
+        assertEquals(listOf(trigger), botTriggers(offered, projects, address))
+        assertEquals(emptyList<BotTrigger>(), botTriggers(older, projects, address))
+        assertEquals(emptyList<BotTrigger>(), botTriggers(null, projects, address))
+        assertEquals(emptyList<BotTrigger>(), botTriggers(offered, projects, BotAddress("home", "gone")))
+        val asked = trigger.asked(enabled = true)
+        assertEquals("github_check_failed", asked.source)
+        assertTrue(asked.enabled)
+        assertEquals("investigate", asked.mode)
+        assertEquals("30", asked.rest)
+        assertEquals("draft_fix", trigger.asked(mode = "draft_fix").mode)
     }
 
     @Test

@@ -1,6 +1,6 @@
 //! The bot editor's fields and the work asks that read or change them.
 
-use tsumugi_model::{ProfileModels, bot};
+use tsumugi_model::{ProfileModels, TriggerMode, TriggerSource, bot};
 use tsumugi_protocol::{Answer, Ask};
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -96,6 +96,71 @@ pub struct BotChoices {
     /// Whether the work host lets a bot read how every project stands.
     #[uniffi(default = false)]
     pub cross_project_read: bool,
+    /// What a bot started on an event may do, the usual first; none where the
+    /// work host starts none on an event.
+    #[uniffi(default = [])]
+    pub trigger_modes: Vec<EditorChoice>,
+    /// How long a trigger may rest after a run, the usual first.
+    #[uniffi(default = [])]
+    pub trigger_rests: Vec<EditorChoice>,
+}
+
+/// An event a bot can be started on, as its editor shows it.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct BotTrigger {
+    pub source: String,
+    pub label: String,
+    pub enabled: bool,
+    /// The one of `BotChoices::trigger_modes` it runs as, by id.
+    pub mode: String,
+    /// The one of `BotChoices::trigger_rests` it rests for, by id.
+    pub rest: String,
+    /// The other bot the event starts now, which turning it on here replaces.
+    #[uniffi(default = None)]
+    pub held_by: Option<String>,
+}
+
+/// The events `bot` of `project` can be started on.
+pub(crate) fn triggers(project: &tsumugi_model::project::Project, bot: &str) -> Vec<BotTrigger> {
+    tsumugi_model::offered(project, bot)
+        .into_iter()
+        .map(|kept| BotTrigger {
+            source: kept.source.word().into(),
+            label: kept.source.label().into(),
+            enabled: kept.enabled,
+            mode: kept.mode.word().into(),
+            rest: kept.cooldown_minutes.to_string(),
+            held_by: tsumugi_model::held_by_another(project, kept.source, bot).map(str::to_owned),
+        })
+        .collect()
+}
+
+fn trigger_modes() -> Vec<EditorChoice> {
+    TriggerMode::ALL
+        .into_iter()
+        .map(|mode| choice(mode.word().into(), mode.label().into()))
+        .collect()
+}
+
+fn trigger_rests() -> Vec<EditorChoice> {
+    let usual = tsumugi_model::DEFAULT_COOLDOWN_MINUTES;
+    std::iter::once(usual)
+        .chain(
+            tsumugi_model::COOLDOWNS
+                .into_iter()
+                .filter(|&rest| rest != usual),
+        )
+        .map(|rest| choice(rest.to_string(), tsumugi_model::cooldown_label(rest)))
+        .collect()
+}
+
+fn choice(id: String, label: String) -> EditorChoice {
+    EditorChoice {
+        id,
+        label,
+        description: String::new(),
+        efforts: Vec::new(),
+    }
 }
 
 impl BotChoices {
@@ -106,6 +171,7 @@ impl BotChoices {
         connector_login: bool,
         effort_editable: bool,
         cross_project_read: bool,
+        event_triggers: bool,
     ) -> Self {
         let settings = tsumugi_core::config::Config::of_work(config).settings;
         let default = settings.profile_of(settings.default_agent());
@@ -114,6 +180,8 @@ impl BotChoices {
             connector_login,
             effort_editable,
             cross_project_read,
+            trigger_modes: event_triggers.then(trigger_modes).unwrap_or_default(),
+            trigger_rests: event_triggers.then(trigger_rests).unwrap_or_default(),
             default_profile: default.id.to_string(),
             profiles: tsumugi_core::profiles::startable(&settings)
                 .iter()
@@ -167,14 +235,23 @@ pub enum BotAction {
     CrossProjectRead {
         on: bool,
     },
+    /// Keep what the event `source` starts, each by the id it is offered under.
+    Trigger {
+        source: String,
+        enabled: bool,
+        mode: String,
+        rest: String,
+    },
     NewChat {
         force: bool,
     },
 }
 
 impl BotAction {
-    pub(crate) fn ask(self, id: String) -> Ask {
-        match self {
+    /// What the bot `target` is asked for, or why it cannot be.
+    pub(crate) fn ask(self, target: &BotAddress) -> Result<Ask, String> {
+        let id = target.bot.clone();
+        Ok(match self {
             Self::Save { was, fields } => Ask::EditBot {
                 id,
                 name: fields.name,
@@ -189,12 +266,30 @@ impl BotAction {
             Self::Nightly { on } => Ask::SetBotTidy { id, on },
             Self::SwitchAfterTidy { on } => Ask::SetBotNewChat { id, on },
             Self::CrossProjectRead { on } => Ask::SetBotCrossProjectRead { id, on },
+            Self::Trigger {
+                source,
+                enabled,
+                mode,
+                rest,
+            } => {
+                let unknown = || "This app does not know that choice".to_owned();
+                Ask::SetTrigger {
+                    trigger: tsumugi_model::Trigger {
+                        project: target.project.clone(),
+                        source: TriggerSource::parse(&source).ok_or_else(unknown)?,
+                        bot: id,
+                        mode: TriggerMode::parse(&mode).ok_or_else(unknown)?,
+                        cooldown_minutes: rest.parse().map_err(|_| unknown())?,
+                        enabled,
+                    },
+                }
+            }
             Self::NewChat { force } => Ask::OpenBotChat {
                 id,
                 fresh: true,
                 force,
             },
-        }
+        })
     }
 }
 
@@ -296,8 +391,12 @@ mod tests {
                 ..Default::default()
             }]),
         }];
-        let choices = BotChoices::of(&Default::default(), &models, true, false, true, true);
+        let choices = BotChoices::of(&Default::default(), &models, true, false, true, true, true);
         assert!(choices.cross_project_read);
+        assert_eq!(choices.trigger_modes[0].id, "investigate");
+        assert_eq!(choices.trigger_rests[0].label, "30 minutes");
+        let older = BotChoices::of(&Default::default(), &models, true, false, true, true, false);
+        assert!(older.trigger_modes.is_empty() && older.trigger_rests.is_empty());
         assert!(choices.effort_editable);
         let profile = choices
             .profiles
@@ -313,12 +412,50 @@ mod tests {
         assert!(choices.roles.iter().all(|role| role.efforts.is_empty()));
     }
 
+    fn address(bot: &str) -> BotAddress {
+        BotAddress {
+            project: "p".into(),
+            bot: bot.into(),
+        }
+    }
+
+    #[test]
+    fn a_trigger_is_shown_and_asked_for_by_the_ids_it_is_offered_under() {
+        let mut home = tsumugi_model::testing::project("p", "Home")
+            .bot("a", "Ops", "/a")
+            .bot("b", "Desk", "/b")
+            .build();
+        let kept = tsumugi_model::Trigger {
+            enabled: true,
+            mode: TriggerMode::DraftFix,
+            cooldown_minutes: 60,
+            ..tsumugi_model::Trigger::new("p", TriggerSource::GithubCheckFailed, "a")
+        };
+        home.triggers = vec![kept.clone()];
+        let shown = triggers(&home, "a");
+        assert!(!shown[0].enabled && shown[1].enabled);
+        assert!(trigger_modes().iter().any(|mode| mode.id == shown[1].mode));
+        assert!(trigger_rests().iter().any(|rest| rest.id == shown[1].rest));
+        assert_eq!(triggers(&home, "b")[1].held_by.as_deref(), Some("Ops"));
+        let action = |shown: &BotTrigger, rest: &str| BotAction::Trigger {
+            source: shown.source.clone(),
+            enabled: shown.enabled,
+            mode: shown.mode.clone(),
+            rest: rest.into(),
+        };
+        assert_eq!(
+            action(&shown[1], &shown[1].rest).ask(&address("a")),
+            Ok(Ask::SetTrigger { trigger: kept })
+        );
+        assert!(action(&shown[1], "soon").ask(&address("a")).is_err());
+    }
+
     #[test]
     fn letting_a_bot_read_every_project_is_asked_on_its_own() {
         for on in [true, false] {
             assert_eq!(
-                BotAction::CrossProjectRead { on }.ask("b".into()),
-                Ask::SetBotCrossProjectRead { id: "b".into(), on }
+                BotAction::CrossProjectRead { on }.ask(&address("b")),
+                Ok(Ask::SetBotCrossProjectRead { id: "b".into(), on })
             );
         }
     }
@@ -337,7 +474,8 @@ mod tests {
             was: Box::new(fields(Some("high"))),
             fields: fields(None),
         }
-        .ask("bot-1".into());
+        .ask(&address("bot-1"))
+        .unwrap();
         let Ask::EditBot { effort, was, .. } = ask else {
             panic!("expected EditBot");
         };

@@ -38,6 +38,21 @@ pub struct CatchUpEvent {
     pub session: Option<String>,
     pub url: Option<String>,
     pub freshness: Option<CatchUpPullFreshness>,
+    /// The event from outside that started the task; none for any other.
+    #[uniffi(default = None)]
+    pub trigger: Option<CatchUpTrigger>,
+}
+
+/// What started a task by itself and what its bot found, in words.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct CatchUpTrigger {
+    /// `Failed check · owner/repo#12 · build`.
+    pub event: String,
+    pub url: String,
+    /// What the bot was to do: `Investigate only`.
+    pub mode: String,
+    /// What it reported, or that it did not; none for a run just queued.
+    pub report: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
@@ -145,6 +160,12 @@ impl From<catch_up::Event> for CatchUpEvent {
             session: None,
             url: None,
             freshness: None,
+            trigger: event.trigger.as_ref().map(|run| CatchUpTrigger {
+                event: run.line(),
+                url: run.url.clone(),
+                mode: run.mode.label().into(),
+                report: run.told(event.kind != EventKind::IssueCreated),
+            }),
         };
         if let Some(issue) = event.issue {
             shown.title = format!("#{} {}", issue.number, issue.title);
@@ -214,6 +235,7 @@ mod tests {
             issue: None,
             session: None,
             pull: None,
+            trigger: None,
         }
     }
 
@@ -238,6 +260,42 @@ mod tests {
         let shown = CatchUpEvent::from(task);
         assert_eq!(shown.current_state, "Removed");
         assert_eq!(shown.current_tone, MobileStatusTone::Idle);
+    }
+
+    #[test]
+    fn a_task_an_event_started_carries_where_it_happened_and_what_was_found() {
+        use tsumugi_model::{TriggerMode, TriggerReport, TriggerRun, TriggerSource};
+        let mut task = event(EventKind::TaskCompleted);
+        task.issue = Some(Issue {
+            id: "i".into(),
+            number: 7,
+            title: "#12 failed check".into(),
+            project_task: true,
+            state_at_event: LocalIssueState::Done,
+            current_state: Some(LocalIssueState::Done),
+        });
+        assert_eq!(CatchUpEvent::from(task.clone()).trigger, None);
+        task.trigger = Some(TriggerRun {
+            source: TriggerSource::GithubCheckFailed,
+            mode: TriggerMode::Investigate,
+            subject: "o/r#12".into(),
+            url: "https://github.com/o/r/pull/12".into(),
+            items: vec!["build".into()],
+            report: Some(TriggerReport {
+                succeeded: true,
+                summary: "A missing import".into(),
+            }),
+        });
+        let shown = CatchUpEvent::from(task.clone());
+        // The task stays what the row opens; the pull request is beside it.
+        assert_eq!((shown.issue.as_deref(), shown.url), (Some("i"), None));
+        let told = shown.trigger.unwrap();
+        assert_eq!(told.event, "Failed check · o/r#12 · build");
+        assert_eq!(told.url, "https://github.com/o/r/pull/12");
+        assert_eq!(told.report.as_deref(), Some("A missing import"));
+        task.trigger.as_mut().unwrap().report = None;
+        let silent = CatchUpEvent::from(task).trigger.unwrap();
+        assert_eq!(silent.report.as_deref(), Some("It ended without a report"));
     }
 
     #[test]

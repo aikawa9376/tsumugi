@@ -30,6 +30,7 @@ import io.github.aikawa9376.tsumugi.core.CatchUpGroup
 import io.github.aikawa9376.tsumugi.core.CatchUpPullFreshness
 import io.github.aikawa9376.tsumugi.core.CatchUpQuestion
 import io.github.aikawa9376.tsumugi.core.CatchUpSnapshot
+import io.github.aikawa9376.tsumugi.core.CatchUpTrigger
 import io.github.aikawa9376.tsumugi.core.MachineEntry
 import io.github.aikawa9376.tsumugi.core.Prompt
 import io.github.aikawa9376.tsumugi.core.ReportEntry
@@ -133,6 +134,8 @@ internal fun CatchUpEvent.destination(sessions: List<SessionEntry>): CatchUpDest
     issue?.let { CatchUpDestination.Issue(it) }
         ?: session?.takeIf { id -> sessions.any { it.session == id } }?.let { CatchUpDestination.Session(it) }
         ?: url?.let { CatchUpDestination.Pull(it) }
+
+internal fun CatchUpTrigger.destination() = CatchUpDestination.Pull(url)
 
 internal class CatchUpActions(
     val refresh: (String) -> Unit,
@@ -303,6 +306,7 @@ internal fun CatchUpScreen(
                                     if (endedSinceFetch) Text("· Session ended")
                                 }
                                 event.freshness?.let { Text(it.label()) }
+                                event.trigger?.let { TriggerRun(it, onOpen) }
                             }
                         },
                     ) { Text(event.title, maxLines = 2, overflow = TextOverflow.Ellipsis) }
@@ -310,6 +314,18 @@ internal fun CatchUpScreen(
             }
         }
     }
+}
+
+/** The event that started a task, its pull request to open and what the bot found. */
+@Composable
+private fun TriggerRun(trigger: CatchUpTrigger, onOpen: (CatchUpDestination) -> Unit) {
+    Text("${trigger.event} · ${trigger.mode}")
+    Text(
+        trigger.url,
+        Modifier.clickable { onOpen(trigger.destination()) },
+        color = MaterialTheme.colorScheme.primary,
+    )
+    trigger.report?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
 }
 
 /** What the core says of a session that is no longer listed when Catch Up was fetched. */

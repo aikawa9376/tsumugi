@@ -3,8 +3,8 @@ use super::*;
 use crate::connector_login::{self as login, ConnectorLoginOutcome};
 use tokio::io::{AsyncWriteExt, BufReader};
 use tsumugi_protocol::{
-    BOT_CONNECTOR_LOGIN, BOT_CROSS_PROJECT_READ, CATCH_UP, CI_FAILURES, MOBILE_EFFORT,
-    MOBILE_READINESS, REVIEW_RESUME, Secret, TASK_OVERLAPS,
+    BOT_CONNECTOR_LOGIN, BOT_CROSS_PROJECT_READ, CATCH_UP, CI_FAILURES, EVENT_TRIGGERS,
+    MOBILE_EFFORT, MOBILE_READINESS, REVIEW_RESUME, Secret, TASK_OVERLAPS,
 };
 
 fn start() -> Ask {
@@ -200,6 +200,40 @@ async fn letting_a_bot_read_every_project_is_offered_and_sent_only_to_a_host_tha
     );
     let done = through_gateway_mutations_at(
         BOT_CROSS_PROJECT_READ,
+        vec![(ask(), Answer::Done)],
+        |remote, identity| async move { change_bot(&remote, &identity, ask(), || true).await },
+    )
+    .await;
+    assert_eq!(done, crate::BotEditOutcome::Done);
+}
+
+#[tokio::test]
+async fn starting_a_bot_on_an_event_is_offered_and_sent_only_to_a_host_that_advertises_78() {
+    let read = |shown: &Shown| shown.event_triggers_supported;
+    assert!(!watched(&[BOT_CROSS_PROJECT_READ], read).await);
+    assert!(watched(&[BOT_CROSS_PROJECT_READ, EVENT_TRIGGERS], read).await);
+
+    let ask = || Ask::SetTrigger {
+        trigger: tsumugi_model::Trigger::new(
+            "p",
+            tsumugi_model::TriggerSource::GithubCheckFailed,
+            "b",
+        ),
+    };
+    let refused = through_gateway_mutations_at(
+        BOT_CROSS_PROJECT_READ,
+        Vec::new(),
+        |remote, identity| async move { change_bot(&remote, &identity, ask(), || true).await },
+    )
+    .await;
+    assert_eq!(
+        refused,
+        crate::BotEditOutcome::Failed {
+            why: "Update Tsumugi on the work machine to start a bot on an event".into()
+        }
+    );
+    let done = through_gateway_mutations_at(
+        EVENT_TRIGGERS,
         vec![(ask(), Answer::Done)],
         |remote, identity| async move { change_bot(&remote, &identity, ask(), || true).await },
     )
