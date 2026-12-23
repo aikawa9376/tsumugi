@@ -2,10 +2,12 @@
 //! prose, and the work between them folded into one line a run.
 
 use tsumugi_core::icons::Icon;
+use tsumugi_model::KnownCodes;
 use tsumugi_model::conversation::runs::{self, Item, Part, RunState};
 use tsumugi_model::conversation::tools::{self, Change, Kind, Phase, Question, Step};
 use tsumugi_model::conversation::{CUT, Message, Role, Tool};
 
+use super::session_codes::link_codes;
 use super::{escape, render_post};
 
 pub fn conversation_update_script(id: &str, message: &str) -> String {
@@ -31,8 +33,8 @@ fn kind_icon(kind: Kind) -> Icon {
 
 /// The conversation as the page draws it. `working`: the session is still
 /// at its turn, whose last calls may still run and whose time is not yet
-/// known.
-pub fn conversation_fragment(messages: &[Message], working: bool) -> String {
+/// known. The codes of the sessions `known` link to them.
+pub fn conversation_fragment(messages: &[Message], working: bool, known: &KnownCodes) -> String {
     if messages.is_empty() {
         return "<p class=\"conversation-empty\">No conversation yet.</p>".into();
     }
@@ -59,11 +61,11 @@ pub fn conversation_fragment(messages: &[Message], working: bool) -> String {
                 escape(&m.text),
                 foot(m)
             )),
-            Part::Said(i, m) => out.push_str(&said(m, *i)),
+            Part::Said(i, m) => out.push_str(&said(m, *i, known)),
             Part::Plan(i, tool, steps) => out.push_str(&plan(tool, steps, *i)),
             Part::Asked(i, tool, asked) => out.push_str(&question(tool, asked, *i, live)),
-            Part::Progress(i, m) => out.push_str(&progress(m, *i)),
-            Part::Work(work) => out.push_str(&run(work, live)),
+            Part::Progress(i, m) => out.push_str(&progress(m, *i, known)),
+            Part::Work(work) => out.push_str(&run(work, live, known)),
         }
     }
     if !working {
@@ -118,18 +120,23 @@ fn foot(m: &Message) -> String {
     )
 }
 
-fn said(m: &Message, index: usize) -> String {
+/// What is written in `markdown`, with the sessions it names linked.
+fn post(markdown: &str, known: &KnownCodes) -> String {
+    link_codes(render_post(markdown), known)
+}
+
+fn said(m: &Message, index: usize, known: &KnownCodes) -> String {
     match m.role {
         Role::User => format!(
             "<section class=\"conversation-message user\" data-message=\"{index}\">\
             <div class=\"conversation-bubble markdown-body\">{}</div>{}</section>",
-            render_post(&m.text),
+            post(&m.text, known),
             foot(m)
         ),
         Role::Assistant => format!(
             "<section class=\"conversation-message assistant\" data-message=\"{index}\">\
             <div class=\"conversation-text markdown-body\">{}</div>{}</section>",
-            render_post(&m.text),
+            post(&m.text, known),
             foot(m)
         ),
     }
@@ -138,19 +145,19 @@ fn said(m: &Message, index: usize) -> String {
 /// A summary of progress the agent wrote before a call, as a dimmed note
 /// that is not folded, headed as a summary, since the words are Claude
 /// Code's shortening of what the agent said.
-fn progress(m: &Message, index: usize) -> String {
+fn progress(m: &Message, index: usize, known: &KnownCodes) -> String {
     format!(
         "<section class=\"conversation-message conversation-progress\" data-message=\"{index}\">\
         <div class=\"conversation-progress-label\">Progress (summary)</div>\
         <div class=\"conversation-text markdown-body\">{}</div></section>",
-        render_post(&m.text),
+        post(&m.text, known),
     )
 }
 
 /// The work between two things said: one line for a single thing done,
 /// else one folded line telling all of it, which opens to a line each.
-fn run(work: &[(usize, &Message)], live: bool) -> String {
-    let lines = lines(work, live);
+fn run(work: &[(usize, &Message)], live: bool, known: &KnownCodes) -> String {
+    let lines = lines(work, live, known);
     if lines.len() == 1 {
         return lines.into_iter().next().unwrap_or_default();
     }
@@ -186,7 +193,7 @@ fn run(work: &[(usize, &Message)], live: bool) -> String {
 }
 
 /// A line for each thing the work did: thinking that follows on, as one.
-fn lines(work: &[(usize, &Message)], live: bool) -> Vec<String> {
+fn lines(work: &[(usize, &Message)], live: bool, known: &KnownCodes) -> Vec<String> {
     runs::items(work)
         .into_iter()
         .map(|item| match item {
@@ -197,7 +204,7 @@ fn lines(work: &[(usize, &Message)], live: bool) -> Vec<String> {
                 <div class=\"conversation-thought-text markdown-body\">{}</div></details>",
                 icon(Icon::Message),
                 icon(Icon::ChevronRight),
-                render_post(&text),
+                post(&text, known),
             ),
         })
         .collect()

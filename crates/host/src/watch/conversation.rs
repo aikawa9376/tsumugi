@@ -3,13 +3,13 @@
 //! its links, the small copies of its images, and what it told other
 //! sessions through Tsumugi; the human transcript for conversation views.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use tsumugi_agents::ConversationReader;
 use tsumugi_model::links::Links;
-use tsumugi_model::{ConversationStats, Session, SessionId, State};
+use tsumugi_model::{ConversationStats, Session, SessionCode, SessionId, State};
 use tsumugi_protocol::{ConversationRead, DetailsChange, TranscriptRead};
 
 use super::{Watched, shown_sessions};
@@ -25,6 +25,8 @@ struct Held {
     images: Vec<(String, Option<pictures::Stamp>)>,
     cached: Vec<PathBuf>,
     had_permission: bool,
+    /// The codes the messages last read quote.
+    quoted: BTreeSet<SessionCode>,
 }
 
 #[derive(Clone, Default, PartialEq)]
@@ -97,6 +99,7 @@ pub(super) async fn watch(mut watched: Watched) {
                         images: Vec::new(),
                         cached: Vec::new(),
                         had_permission: false,
+                        quoted: BTreeSet::new(),
                     }
                 }
             };
@@ -144,6 +147,10 @@ pub(super) async fn watch(mut watched: Watched) {
                 if reads_question {
                     let messages = held.reader.messages();
                     watched.record([question_change(&s, messages).await]);
+                }
+                // Sessions end without a write to the transcript too.
+                if transcript {
+                    watched.record(ended_codes(&s, &held.quoted).await);
                 }
                 readers.insert(s.id, held);
                 continue;
@@ -209,6 +216,13 @@ pub(super) async fn watch(mut watched: Watched) {
                 }
                 super::models::note(&s.id, stats.model.as_deref());
                 thumbs = kept;
+                if let Some((messages, ..)) = &messages {
+                    held.quoted = messages
+                        .iter()
+                        .flat_map(|m| tsumugi_model::quoted_codes(&m.text))
+                        .collect();
+                }
+                let quoted = held.quoted.clone();
                 readers.insert(s.id.clone(), held);
                 let mut changes = vec![DetailsChange::Conversation {
                     session: s.id.clone(),
@@ -236,6 +250,7 @@ pub(super) async fn watch(mut watched: Watched) {
                             queued,
                         },
                     });
+                    changes.extend(ended_codes(&s, &quoted).await);
                 }
                 if let Some(links) = links {
                     changes.extend(overview_changes(&s, links, &thumbs).await);
@@ -251,6 +266,25 @@ pub(super) async fn watch(mut watched: Watched) {
             })
             .await;
     }
+}
+
+/// Which of the codes `quoted` in the conversation of `session` lead to an
+/// ended one; nothing told when the store cannot be read.
+async fn ended_codes(session: &Session, quoted: &BTreeSet<SessionCode>) -> Option<DetailsChange> {
+    let codes = if quoted.is_empty() {
+        BTreeSet::new()
+    } else {
+        let (reader, quoted) = (session.delegation, quoted.clone());
+        crate::delegation::app::with_store(&crate::delegation::app::root(), move |store| {
+            store.ended_codes(reader, &quoted, tsumugi_model::time::now_ms())
+        })
+        .await
+        .ok()?
+    };
+    Some(DetailsChange::EndedCodes {
+        session: session.id.clone(),
+        codes,
+    })
 }
 
 pub(crate) async fn reader_of(session: &Session) -> Option<Reader> {

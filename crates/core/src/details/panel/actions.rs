@@ -322,7 +322,7 @@ fn pressed_below(
 ) -> Option<Vec<Effect>> {
     match (below, key) {
         (Below::Node(card), Key::Open | Key::OpenIn(Opening::Existing)) => {
-            if card.session.is_some() {
+            if card.session.is_some() || card.ended().is_some() {
                 return Some(jump(details, card));
             }
             fold_below(details, work, card, !card.folded);
@@ -355,7 +355,10 @@ fn jump(details: &Details, card: &NodeCard) -> Vec<Effect> {
             details.shown.environment.clone(),
             id.clone(),
         )],
-        None => Vec::new(),
+        None => match card.ended() {
+            Some(code) => vec![Effect::ShowEnded(details.shown.environment.clone(), code)],
+            None => Vec::new(),
+        },
     }
 }
 

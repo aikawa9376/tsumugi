@@ -2,6 +2,7 @@
 
 use std::collections::HashSet;
 
+use tsumugi_model::SessionCode;
 use tsumugi_model::timeline::rollup::{Kind, Node, Rollup, Standing, Summary};
 use tsumugi_model::timeline::{
     Revision, Shares, Status, Task, Timeline,
@@ -292,6 +293,14 @@ impl NodeCard {
     /// user.
     pub fn marked(&self) -> bool {
         self.standing.is_active()
+    }
+
+    /// The code of its session, once that is listed no more.
+    pub fn ended(&self) -> Option<SessionCode> {
+        match self.session {
+            Some(_) => None,
+            None => self.code.as_ref()?.parse().ok(),
+        }
     }
 
     /// How long it has taken until it ended, or until `now_ms`.

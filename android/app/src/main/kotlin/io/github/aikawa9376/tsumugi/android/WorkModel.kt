@@ -33,6 +33,7 @@ import io.github.aikawa9376.tsumugi.core.BotProject
 import io.github.aikawa9376.tsumugi.core.QuestionChoice
 import io.github.aikawa9376.tsumugi.core.DiscoveredMachine
 import io.github.aikawa9376.tsumugi.core.DisplayRoute
+import io.github.aikawa9376.tsumugi.core.EndedOutcome
 import io.github.aikawa9376.tsumugi.core.ExternalSkillOutcome
 import io.github.aikawa9376.tsumugi.core.ShippedChangeOutcome
 import io.github.aikawa9376.tsumugi.core.SkillDeleteOutcome
@@ -78,6 +79,7 @@ import io.github.aikawa9376.tsumugi.core.ReviewAction
 import io.github.aikawa9376.tsumugi.core.ReviewTarget
 import io.github.aikawa9376.tsumugi.core.ReplyOutcome
 import io.github.aikawa9376.tsumugi.core.ReportOutcome
+import io.github.aikawa9376.tsumugi.core.ResumeOutcome
 import io.github.aikawa9376.tsumugi.core.SessionDetail
 import io.github.aikawa9376.tsumugi.core.SessionAccount
 import io.github.aikawa9376.tsumugi.core.SessionEntry
@@ -564,6 +566,8 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
 
     internal val catchUpActions = CatchUpActions(::refreshCatchUp, ::acknowledgeCatchUp, ::readReport)
 
+    internal val endedActions = EndedActions(::readEnded, ::resumeEnded)
+
     internal val machineSettingsActions = MachineSettingsActions(
         refresh = ::refreshMachineSettings,
         edit = ::editMachineSettings,
@@ -785,6 +789,22 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     private suspend fun readReport(ask: ReportAsk): ReportOutcome {
         val watch = watching ?: return ReportOutcome.Failed("The work machine is disconnected")
         return withContext(Dispatchers.IO) { phone.readReport(watch, ask.generation, ask.id) }
+    }
+
+    private suspend fun readEnded(ask: EndedAsk): EndedOutcome {
+        val watch = watching ?: return EndedOutcome.Failed("The work machine is disconnected")
+        return withContext(Dispatchers.IO) { phone.readEndedSession(watch, ask.generation, ask.code) }
+    }
+
+    /** Resume an ended session and, while its connection stands, show the session that goes on with it. */
+    private suspend fun resumeEnded(ask: EndedAsk): ResumeOutcome {
+        val watch = watching ?: return ResumeOutcome.Failed("The work machine is disconnected")
+        val outcome = withContext(Dispatchers.IO) { phone.resumeEndedSession(watch, ask.generation, ask.code) }
+        if (outcome is ResumeOutcome.Resumed && watching === watch && state.value.generation == ask.generation) {
+            state.update { it.showSession(outcome.session) }
+            watch.select(outcome.session)
+        }
+        return outcome
     }
 
     private fun acknowledgeCatchUp(source: CatchUpSource, through: ULong) = requestCatchUp(source, through)

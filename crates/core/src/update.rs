@@ -147,6 +147,18 @@ pub fn update(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
             Vec::new()
         }
         Msg::ReportFollow => crate::report::follow(state),
+        Msg::EndedShow(environment, code) => crate::ended::show(state, environment, code),
+        Msg::EndedRead { asked, answer } => {
+            crate::ended::answered(state, asked, *answer);
+            Vec::new()
+        }
+        Msg::EndedRetry => crate::ended::retry(state),
+        Msg::EndedResume => crate::ended::resume(state),
+        Msg::EndedIssue => crate::ended::show_issue(state),
+        Msg::EndedClose => {
+            state.overlays.ended = None;
+            Vec::new()
+        }
         Msg::ProjectSheetClose => {
             state.overlays.project_sheet = None;
             Vec::new()

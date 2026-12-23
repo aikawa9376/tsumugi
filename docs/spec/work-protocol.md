@@ -948,3 +948,38 @@ before 79 sends no `voice_input`, and the phone then offers no such setting.
 - speech that is empty or too long is refused before a model is run
 - without a choice the suggestions model is used, else the default profile
 - the refiner crosses the wire, is set and cleared by a patch, and a snapshot without it reads with none
+
+## Reading an ended session
+
+Work protocol 80 adds `Ask::ReadEndedSession { code }`, which reads the
+[summary of an ended session](sessions.md#an-ended-session) by the code it
+keeps, answered with `EndedSession`: its `code`, `name`, `agent`, `profile`,
+`cwd` and `started_ms`, how it ended as `end` (`completed`, `failed`, `exited`,
+`interrupted` or `ended`), its `timeline` and its `resume`, which is either
+`ready` with the `past` conversation `StartSession` resumes or `refused` with
+the reason. `model`, `ended_ms`, `report` (`succeeded`, `summary`, `files` and
+`at_ms`), `exit_tail`, `preview` and `issue` (`id`, `number` and `title`) are
+left out where they are not known. A session that runs, and a code no session
+had, are answered with `Failed`. The ask is not a mutation. A client asks only a
+host that advertised version 80 itself, since versions below it are spoken
+without it, and the host refuses it from a peer that did not, also inside a
+stamped request.
+
+For each conversation in sight, the details carry `EndedCodes { session, codes }`,
+the ended sessions among those whose code the conversation quotes in inline
+code, limited to the ones a client may link. They are sent only to a peer that
+negotiated version 80 or newer, and follow the sessions as they end.
+
+A Catch Up event of a failed session carries the session's `code`, left out when
+it is not known. An older peer skips it.
+
+### Tests
+
+- reading an ended session requires explicit version 80 advertisement
+- the ask is refused for a peer without the advertisement, also inside a stamped request
+- the ask and its answer read back as sent, the ask is not a mutation, and an answer with only what must be there reads with nothing else
+- the summary holds the report, the timeline, the exit and the issue of a session that ended
+- a session whose log and worktree are gone is summarized from its record, saying why it cannot be resumed
+- a code no session had, and that of a session that runs, are refused
+- the ended codes hold only quoted codes of related or recent sessions that ended
+- the ended codes are sent only to a window that can read them, and only for a conversation in its sight

@@ -196,6 +196,10 @@ pub struct SessionRead {
     pub suggestions: Option<SuggestionsRead>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turn_snapshots: Option<TurnSnapshotsRead>,
+    /// The ended sessions a client may link, by the codes its conversation
+    /// quotes; empty from a host that does not tell.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub ended_codes: BTreeSet<tsumugi_model::SessionCode>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -385,6 +389,13 @@ pub enum DetailsChange {
         session: String,
         read: Option<TurnSnapshotsRead>,
     },
+    /// The ended sessions among those whose code the conversation of
+    /// `session` quotes. Told only to a window that speaks
+    /// [`crate::ENDED_SESSIONS`].
+    EndedCodes {
+        session: String,
+        codes: BTreeSet<tsumugi_model::SessionCode>,
+    },
     /// Recorded consumption of a task, or none when it leaves sight.
     TaskUsage {
         task: String,
@@ -499,6 +510,9 @@ impl DetailsWork {
                 &mut self.sessions.entry(session).or_default().turn_snapshots,
                 read,
             ),
+            DetailsChange::EndedCodes { session, codes } => {
+                set(&mut self.session(session).ended_codes, codes)
+            }
             DetailsChange::SessionLeft { session } => self.sessions.remove(&session).is_some(),
             DetailsChange::Repository { worktree, read } => {
                 let reads = self.repositories.entry(worktree).or_default();

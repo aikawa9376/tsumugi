@@ -248,6 +248,20 @@ pub fn report(keymap: &Keymap, leads: bool) -> Vec<Hint> {
     .collect()
 }
 
+/// What the sheet of an ended session names along its foot; `chooses` what
+/// choosing does, when it does anything.
+pub fn ended(keymap: &Keymap, chooses: Option<&'static str>) -> Vec<Hint> {
+    let over = [Context::Overlay];
+    [
+        moving(keymap, "scroll"),
+        chooses.and_then(|does| bound(keymap, &over, &Action::OverlayChoose, does)),
+        bound(keymap, &over, &Action::OverlayClose, "close"),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
 /// The keys a question's buttons show: those that answer no, and yes.
 pub fn answers(keymap: &Keymap) -> (Option<String>, Option<String>) {
     let question = [Context::Confirm, Context::Overlay];

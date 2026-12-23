@@ -12,6 +12,18 @@
 .dialog.report-sheet { width: 860px; height: calc(100vh - 96px); }
 .report-said { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); color: var(--text-3); font-size: var(--ui-font-small); }
 .report-body { border: 1px solid var(--line); border-radius: var(--radius-md); }
+/* What an ended session left: its parts in a column, its words to be selected. */
+.ended-sheet .sheet-body { max-height: calc(100vh - 260px); user-select: text; }
+.ended-said { display: flex; align-items: center; gap: var(--space-4); color: var(--text-3); font-size: var(--ui-font-small); }
+.ended-part { display: flex; flex-direction: column; gap: var(--space-3); }
+.ended-words { color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ended-files { margin: 0; padding-left: var(--space-6); font-size: var(--ui-font-small); overflow-wrap: anywhere; }
+.ended-step { display: flex; align-items: baseline; gap: var(--space-3); }
+.ended-tail { margin: 0; padding: var(--space-4) var(--space-5); background: var(--ground); border: 1px solid var(--line); border-radius: var(--radius-md); font-size: var(--ui-font-small); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ended-turn { display: flex; flex-direction: column; }
+.ended-who { color: var(--text-3); font-size: var(--ui-font-small); }
+.ended-actions { align-items: center; }
+.ended-refused { flex: 1; color: var(--text-3); font-size: var(--ui-font-small); overflow-wrap: anywhere; }
 /* The scrollbar runs in the dialog's own inset, so the fields keep the title's sides. */
 .sheet-body { display: flex; flex-direction: column; gap: var(--space-6); max-height: calc(100vh - 128px); overflow-y: auto; margin-right: calc(-1 * var(--space-6)); padding-right: var(--space-6); }
 .sheet-body > * { flex: none; }

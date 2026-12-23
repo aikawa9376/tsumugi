@@ -168,7 +168,8 @@ where
             else {
                 panic!("expected an ask");
             };
-            let answer = if mutation {
+            // What a change reads on its way is asked as any read is.
+            let answer = if mutation && expected.mutates() {
                 let Ask::Apply { stamp, request } = *ask else {
                     panic!("remote changes require a stamped mutation")
                 };
@@ -201,7 +202,31 @@ where
                 .await
                 .unwrap();
         }
-        assert!(read.next().await.unwrap().is_none());
+        let mut next = read.next().await.unwrap();
+        // A session started is let go once it is confirmed.
+        if let Some(line) = next {
+            let Request::Ask { asked, ask } = decode(line).unwrap() else {
+                panic!("expected an ask");
+            };
+            let Ask::Apply { stamp, request } = *ask else {
+                panic!("remote changes require a stamped mutation")
+            };
+            assert!(stamps.insert(stamp.id));
+            assert!(
+                matches!(*request, Request::Release { .. }),
+                "an unexpected change"
+            );
+            let status = MutationState::Result {
+                answer: Box::new(Answer::Done),
+            };
+            let answer = Answer::Mutation { status };
+            write
+                .write_all(encode(&Event::Answer { asked, answer }).as_bytes())
+                .await
+                .unwrap();
+            next = read.next().await.unwrap();
+        }
+        assert!(next.is_none());
     });
 
     let outcome = act(remote, identity).await;

@@ -99,6 +99,7 @@ fn App() -> Element {
             crate::project_sheet::ProjectSheet {}
             crate::bot_sheet::BotSheet {}
             crate::report_sheet::ReportSheet {}
+            crate::ended_sheet::EndedSheet {}
             super::composer::ComposerDialog {}
             super::cleanup::CleanupDialog {}
             crate::resources::ResourceSheet {}

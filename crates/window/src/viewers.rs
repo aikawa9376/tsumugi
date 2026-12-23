@@ -5,6 +5,7 @@ mod conversation;
 mod markdown;
 mod pdf;
 mod serve;
+mod session_codes;
 mod thread;
 mod trial;
 mod view;

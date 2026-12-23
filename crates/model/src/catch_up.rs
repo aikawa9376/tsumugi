@@ -117,6 +117,10 @@ pub struct Session {
     pub name: String,
     /// None when the session has ended or is no longer live.
     pub current_state: Option<State>,
+    /// The code its record keeps, by which it is reached once it has ended;
+    /// none where it is not known. An older client skips it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<crate::SessionCode>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

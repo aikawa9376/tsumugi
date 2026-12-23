@@ -110,3 +110,6 @@ details[open]>summary>.conversation-icon:last-child{transform:rotate(90deg)}
 .conversation-error{border-left:3px solid var(--fgColor-danger,#d1242f);padding-left:12px;overflow-wrap:anywhere}
 .conversation-error summary{cursor:pointer;color:var(--fgColor-danger,#d1242f);font-weight:600}
 .conversation-error pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.markdown-body a.session-code{color:var(--fgColor-accent);text-decoration:underline solid;text-underline-offset:2px}
+.markdown-body a.session-code.ended{color:var(--fgColor-muted);text-decoration:underline dotted}
+.markdown-body a.session-code.ended:hover{color:var(--fgColor-default)}

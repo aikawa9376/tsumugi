@@ -608,6 +608,42 @@ sessions of an instance have the same code, and a code is never given again.
 The tree and the session's tab show it beside the name, and other sessions and
 the `tsumugi session` commands take it wherever they take the session's id.
 
+A code met in a conversation is a link: it leads to the session while it is
+listed, and to [its summary](#an-ended-session) once it has ended. A running
+session's code links in plain words and in inline code alike. An ended one's is
+drawn muted with a dotted underline, so that it is told apart before it is
+opened, and turns so by itself when the session ends. Codes can read as
+ordinary words, such as `test` or `card`, so only the code of a session that is
+known links, and an ended one's only where inline code holds nothing else, for a
+session this one worked with, by opening it, being opened by it or through a
+task, or one that started within the last month. A code in a code block,
+another link, a web address or a file's path is left as it is.
+
+### An ended session
+
+The summary of an ended session opens over the window, and as a sheet on
+Android, from its code in a conversation, from its card in the
+[rollup](details.md#below-the-session) and from its event in
+[Catch Up](catch-up.md). The work host puts it together from what it already
+keeps when it is asked, and runs no model for it. It shows, as far as each is
+known:
+
+- its name, code, agent, profile and model, directory, when it started and
+  ended, how long it took, and how it ended: completed or failed as it reported,
+  exited on its own, interrupted, or ended
+- what it reported when its work ended, with the files it changed, first
+- the steps of its [timeline](details.md#the-timeline)
+- the last lines of its screen, when its program exited on its own
+- its first prompt and latest turns, read from what its agent kept
+
+What its agent kept may be gone, and its worktree deleted: the rest is shown all
+the same. **Resume** goes on with its conversation in a new session, as
+[Resume Conversation](#resuming-a-past-conversation) does, and shows it. Where
+that cannot be done, as when its directory is gone or its conversation was never
+told, the summary says why in place of the button. It leads to the local issue
+the session worked on while that exists. A session that runs again under the
+code by then is shown itself.
+
 ## Where a session works
 
 A session is listed under the worktree it works in, and that worktree is the
@@ -664,4 +700,8 @@ short summary of the error that ended the turn.
 - a prompt history within the part read is recalled as it was when the whole file was read
 - a prompt history longer than the part read recalls the newest prompts, whether or not the cut falls inside a multi-byte character
 - a prompt history that is empty, missing or has no final newline is read without a failure
+- a code is found between word boundaries and stays out of addresses, paths, options and longer words
+- only a code alone between backquotes is taken for a quoted one
+- a report is read back as it was made, whatever its summary holds
+- how a program left is kept with its session after it is closed
 - Codex's conversation names are read from the latest part of its index, and a cut line is passed over

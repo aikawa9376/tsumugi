@@ -31,6 +31,7 @@ fn snapshot() -> Snapshot {
                     id: "ended".into(),
                     name: "Ended".into(),
                     current_state: None,
+                    code: None,
                 }),
             }],
         }],
@@ -415,4 +416,22 @@ fn a_run_opens_the_pull_request_its_event_happened_on() {
     };
     assert_eq!((pull.key.repository.as_str(), pull.key.number), ("o/r", 12));
     assert_eq!(pull.url, run.url);
+}
+
+#[test]
+fn catch_up_opens_the_summary_of_a_failed_session_that_ended() {
+    let code: tsumugi_model::SessionCode = "f9vu".parse().unwrap();
+    let mut event = snapshot().projects[0].events[0].clone();
+    let shown = |event: &Event, listed: Option<tsumugi_model::testing::SessionBuilder>| {
+        let work = listing(listed);
+        event_destination(event, Some(&work.build()))
+    };
+    // One from before codes were kept has nothing to be found by.
+    assert_eq!(shown(&event, None), None);
+    event.session.as_mut().unwrap().code = Some(code.clone());
+    assert_eq!(shown(&event, None), Some(Destination::Ended(code.clone())));
+    assert_eq!(
+        shown(&event, Some(session("again").code("f9vu"))),
+        Some(Destination::Session("again".into()))
+    );
 }

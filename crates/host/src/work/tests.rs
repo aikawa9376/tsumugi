@@ -2129,6 +2129,31 @@ fn turn_snapshots_are_sent_only_to_windows_that_can_read_them() {
 }
 
 #[test]
+fn ended_codes_are_sent_only_to_windows_that_read_them_and_show_the_conversation() {
+    let mut host = Host::default();
+    let reads = tsumugi_protocol::ENDED_SESSIONS.0;
+    let old = tsumugi_protocol::VOICE_INPUT.0;
+    let watch = |session: &str| {
+        Request::Watch(Box::new(Sight {
+            conversations: [session.to_string()].into(),
+            ..Default::default()
+        }))
+    };
+    for (window, version, session) in [(A, reads, "a"), (B, old, "a"), (WindowId(3), reads, "b")] {
+        host.handle(window, hello(&[version]));
+        host.handle(window, watch(session));
+    }
+    let change = DetailsChange::EndedCodes {
+        session: "a".into(),
+        codes: ["f9vu".parse().unwrap()].into(),
+    };
+    let sent = host.record([change.clone()]);
+    assert_eq!(changes(to(A, sent.clone()).pop()), vec![change]);
+    assert!(to(B, sent.clone()).is_empty());
+    assert!(to(WindowId(3), sent).is_empty());
+}
+
+#[test]
 fn the_rollup_is_sent_only_to_windows_that_speak_it_and_show_the_session() {
     let mut host = Host::default();
     for (window, version, session) in [

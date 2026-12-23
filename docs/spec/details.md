@@ -652,7 +652,9 @@ and the current step as on the session's own timeline. Unfold it to see its
 children and the steps of its unfinished trees. Open a step for its history.
 The finished children left out of a node are said by a row, "N more finished", that shows no more. A click on a
 card's title, or its key, shows the session the card stands for in its own tab
-as any session is opened, and a task that has no session yet cannot be opened.
+as any session is opened. Where that session has ended, it opens
+[its summary](sessions.md#an-ended-session) instead, and a task that has no
+session yet cannot be opened.
 The rollup follows what happens below the session while it is shown.
 
 Siblings split their parent's share of the work by their weights, so
@@ -692,6 +694,7 @@ completed; and not started otherwise.
 - a node's standing is read from its session's state, its issue's state and its agent's tasks
 - a node's share is that of its agent's tasks, and a done node's is whole
 - a session with nothing below it has no rollup
+- a card whose session ended opens its summary, by its title and by its key
 - the rollup is built again only when a journal, a session, a task or a standing below changed
 - a rollup that comes out as it was is not sent again
 - a running, blocked or awaiting node starts unfolded, and a done or failed one folded

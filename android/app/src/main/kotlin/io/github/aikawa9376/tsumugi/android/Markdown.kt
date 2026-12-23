@@ -1,6 +1,7 @@
 package io.github.aikawa9376.tsumugi.android
 
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.Layout
@@ -29,14 +30,19 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -53,8 +59,12 @@ import androidx.compose.ui.unit.sp
 import io.github.aikawa9376.tsumugi.core.BlockKind
 import io.github.aikawa9376.tsumugi.core.ColumnAlign
 import io.github.aikawa9376.tsumugi.core.MarkdownBlock
+import io.github.aikawa9376.tsumugi.core.SessionCodes
+import io.github.aikawa9376.tsumugi.core.SessionDetail
+import io.github.aikawa9376.tsumugi.core.SessionEntry
 import io.github.aikawa9376.tsumugi.core.Span
 import io.github.aikawa9376.tsumugi.core.TableRow
+import io.github.aikawa9376.tsumugi.core.sessionLinks
 
 private val ListMarkerWidth = 24.dp
 private val ListIndent = 16.dp
@@ -62,6 +72,21 @@ private val ListIndent = 16.dp
 internal class IssueLinks(val numbers: Set<ULong>, val open: (ULong) -> Unit)
 
 internal val LocalIssueLinks = compositionLocalOf { IssueLinks(emptySet()) {} }
+
+/** The sessions whose codes link in the text drawn here, and what a tap on one's code does. */
+internal class SessionLinks(val codes: SessionCodes, val open: (String) -> Unit)
+
+internal val LocalSessionLinks = compositionLocalOf { SessionLinks(SessionCodes(emptyList(), emptyList())) {} }
+
+/** The codes of the sessions listed, and those `detail`'s conversation quotes of sessions that ended. */
+internal fun sessionCodes(sessions: List<SessionEntry>, detail: SessionDetail?): SessionCodes {
+    val running = sessions.mapNotNull { it.code }
+    return SessionCodes(running, detail?.endedCodes.orEmpty() - running.toSet())
+}
+
+/** Whether a code of `codes` is written anywhere in `spans`: most text has none and need not be looked through. */
+internal fun mayLink(spans: List<Span>, codes: SessionCodes): Boolean =
+    spans.any { span -> codes.running.any(span.text::contains) || codes.ended.any(span.text::contains) }
 
 /** Whether tapping `url` can be handed to Android: a page or a mail address. */
 internal fun isOpenable(url: String): Boolean {
@@ -75,10 +100,17 @@ internal fun rememberSpans(spans: List<Span>, linkColor: Color, codeBackground: 
     val uri = LocalUriHandler.current
     val issueLinks = LocalIssueLinks.current
     val openIssue = rememberUpdatedState(issueLinks.open)
-    return remember(spans, linkColor, codeBackground, uri, issueLinks.numbers) {
+    val sessionLinks = LocalSessionLinks.current
+    val openSession = rememberUpdatedState(sessionLinks.open)
+    val endedColor = MaterialTheme.colorScheme.onSurfaceVariant
+    return remember(spans, linkColor, codeBackground, endedColor, uri, issueLinks.numbers, sessionLinks.codes) {
         val styles = TextLinkStyles(SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline))
+        // Its underline is dotted, which no text decoration is: [SpansText] draws it.
+        val endedStyles = TextLinkStyles(SpanStyle(color = endedColor))
+        val codes = sessionLinks.codes
+        val linked = if (mayLink(spans, codes)) sessionLinks(spans, codes) else spans
         buildAnnotatedString {
-            for (span in spans) {
+            for (span in linked) {
                 val style = SpanStyle(
                     fontWeight = if (span.bold) FontWeight.SemiBold else null,
                     fontStyle = if (span.italic) FontStyle.Italic else null,
@@ -89,6 +121,7 @@ internal fun rememberSpans(spans: List<Span>, linkColor: Color, codeBackground: 
                 )
                 val link = span.link?.takeIf(::isOpenable)
                 val number = span.issueNumber?.takeIf { it in issueLinks.numbers }
+                val session = span.session
                 val annotation = when {
                     link != null -> LinkAnnotation.Url(link, styles) {
                         try {
@@ -98,6 +131,10 @@ internal fun rememberSpans(spans: List<Span>, linkColor: Color, codeBackground: 
                         }
                     }
                     number != null -> LinkAnnotation.Clickable("issue/$number", styles) { openIssue.value(number) }
+                    session != null -> LinkAnnotation.Clickable(
+                        (if (session.ended) ENDED_LINK else "session/") + session.code,
+                        if (session.ended) endedStyles else styles,
+                    ) { openSession.value(session.code) }
                     else -> null
                 }
                 withStyle(style) {
@@ -106,6 +143,49 @@ internal fun rememberSpans(spans: List<Span>, linkColor: Color, codeBackground: 
             }
         }
     }
+}
+
+private const val ENDED_LINK = "ended-session/"
+
+/** The spans of [rememberSpans] drawn, the codes of sessions that ended underlined with dots. */
+@Composable
+private fun SpansText(
+    text: AnnotatedString,
+    style: TextStyle,
+    color: Color,
+    modifier: Modifier = Modifier,
+    textAlign: TextAlign? = null,
+) {
+    val ended = remember(text) {
+        text.getLinkAnnotations(0, text.length).filter { range ->
+            (range.item as? LinkAnnotation.Clickable)?.tag?.startsWith(ENDED_LINK) == true
+        }
+    }
+    if (ended.isEmpty()) {
+        Text(text, modifier, style = style, color = color, textAlign = textAlign)
+        return
+    }
+    val dots = MaterialTheme.colorScheme.onSurfaceVariant
+    var laid by remember(text) { mutableStateOf<TextLayoutResult?>(null) }
+    val underlined = modifier.drawWithContent {
+        drawContent()
+        val layout = laid ?: return@drawWithContent
+        val dot = 1.5.dp.toPx()
+        for (range in ended) {
+            val last = layout.getLineForOffset(range.end - 1)
+            for (line in layout.getLineForOffset(range.start)..last) {
+                val from = maxOf(range.start, layout.getLineStart(line))
+                val to = minOf(range.end, layout.getLineEnd(line, visibleEnd = true))
+                if (from >= to) continue
+                val y = layout.getLineBaseline(line) + 2.dp.toPx()
+                drawLine(
+                    dots, Offset(layout.getBoundingBox(from).left, y), Offset(layout.getBoundingBox(to - 1).right, y),
+                    strokeWidth = dot, pathEffect = PathEffect.dashPathEffect(floatArrayOf(dot, dot)),
+                )
+            }
+        }
+    }
+    Text(text, underlined, style = style, color = color, textAlign = textAlign, onTextLayout = { laid = it })
 }
 
 /** What was said, read as Markdown, whose text can be selected across its blocks. */
@@ -170,14 +250,14 @@ private fun MarkdownBody(kind: BlockKind, style: TextStyle, color: Color) {
     val codeBackground = color.copy(alpha = 0.1f)
     when (kind) {
         is BlockKind.Paragraph ->
-            Text(rememberSpans(kind.spans, colors.primary, codeBackground), style = style, color = color)
+            SpansText(rememberSpans(kind.spans, colors.primary, codeBackground), style = style, color = color)
         is BlockKind.Heading -> {
             val heading = when (kind.level.toInt()) {
                 1 -> MaterialTheme.typography.titleLarge
                 2 -> MaterialTheme.typography.titleMedium
                 else -> MaterialTheme.typography.titleSmall
             }
-            Text(
+            SpansText(
                 rememberSpans(kind.spans, colors.primary, codeBackground),
                 style = heading,
                 color = color,
@@ -235,7 +315,7 @@ private fun MarkdownTable(table: BlockKind.Table, style: TextStyle, color: Color
                         val spans = cells.cells.getOrNull(column)?.spans.orEmpty()
                         val lastRow = row == rows.lastIndex
                         val lastColumn = column == columns - 1
-                        Text(
+                        SpansText(
                             rememberSpans(spans, colors.primary, color.copy(alpha = 0.1f)),
                             modifier = Modifier
                                 .then(if (row == 0) Modifier.background(color.copy(alpha = 0.06f)) else Modifier)

@@ -136,8 +136,13 @@ class TimelineRollupTest {
 
     @Test
     fun a_card_opens_the_session_it_stands_for_and_a_waiting_task_opens_nothing() {
-        assertTrue(canOpen(card("a", session = "listed")))
-        assertFalse(canOpen(card("t", standing = RollupStanding.WAITING, session = null)))
+        assertEquals(CatchUpDestination.Session("listed"), card("a", session = "listed").destination())
+        assertNull(card("t", standing = RollupStanding.WAITING, session = null).copy(code = null).destination())
+    }
+
+    @Test
+    fun a_card_whose_session_ended_opens_its_summary_by_its_code() {
+        assertEquals(CatchUpDestination.Ended("f9vu"), card("a", session = null).copy(code = "f9vu").destination())
     }
 
     @Test

@@ -264,7 +264,8 @@ fn Activity(event: ActivityEvent, target: Option<Destination>, selected: bool) -
             issue.current_state.map_or(idle("removed"), issue_state),
         )
     } else if let Some(session) = event.session {
-        ended_since_fetch = target.is_none() && session.current_state.is_some();
+        ended_since_fetch =
+            !matches!(target, Some(Destination::Session(_))) && session.current_state.is_some();
         (
             session.name,
             ("failed", "fail"),
@@ -293,7 +294,7 @@ fn Activity(event: ActivityEvent, target: Option<Destination>, selected: bool) -
                 span { class: "tone-text {before.1}", "{before.0}" }
                 " · At fetch "
                 span { class: "tone-text {now.1}", "{now.0}" }
-                if ended_since_fetch { " · Session unavailable" }
+                if ended_since_fetch { " · Session ended since" }
             }
             if let Some(run) = run {
                 TriggerRun { run, ended }

@@ -213,6 +213,7 @@ struct Shown {
     reads_linked_pulls: bool,
     reads_pull_request_comments: bool,
     reads_held_starts: bool,
+    reads_ended_codes: bool,
 }
 
 impl Shown {
@@ -241,6 +242,7 @@ impl Shown {
         let reads_turn_snapshots = version >= tsumugi_protocol::TURN_SNAPSHOTS;
         let reads_permission = version >= tsumugi_protocol::PERMISSION_ANSWER;
         let reads_question = version >= tsumugi_protocol::QUESTION_DETAILS;
+        let reads_ended_codes = version >= tsumugi_protocol::ENDED_SESSIONS;
         for read in work.0.details.sessions.values_mut() {
             if !reads_question {
                 read.question = None;
@@ -253,6 +255,9 @@ impl Shown {
             }
             if !reads_turn_snapshots {
                 read.turn_snapshots = None;
+            }
+            if !reads_ended_codes {
+                read.ended_codes.clear();
             }
         }
         Self {
@@ -270,6 +275,7 @@ impl Shown {
             reads_linked_pulls,
             reads_pull_request_comments,
             reads_held_starts,
+            reads_ended_codes,
             ..Self::default()
         }
     }
@@ -939,6 +945,7 @@ impl Host {
         let reads_linked_pulls = shown.reads_linked_pulls;
         let reads_pull_request_comments = shown.reads_pull_request_comments;
         let reads_held_starts = shown.reads_held_starts;
+        let reads_ended_codes = shown.reads_ended_codes;
         let work = &mut shown.work;
         let changes: Vec<Change> = changes
             .into_iter()
@@ -959,6 +966,10 @@ impl Host {
             .filter(|change| {
                 reads_turn_snapshots
                     || !matches!(change, Change::Details(DetailsChange::TurnSnapshots { .. }))
+            })
+            .filter(|change| {
+                reads_ended_codes
+                    || !matches!(change, Change::Details(DetailsChange::EndedCodes { .. }))
             })
             .filter(|change| {
                 reads_permission
@@ -1229,7 +1240,8 @@ pub(crate) fn every_port(sight: &Sight) -> bool {
 fn details_in_sight(change: &DetailsChange, sight: &Sight) -> bool {
     match change {
         DetailsChange::Transcript { session, .. }
-        | DetailsChange::TranscriptAppend { session, .. } => sight.conversations.contains(session),
+        | DetailsChange::TranscriptAppend { session, .. }
+        | DetailsChange::EndedCodes { session, .. } => sight.conversations.contains(session),
         // A console shows the card above its prompt too.
         DetailsChange::Permission { session, .. } | DetailsChange::Question { session, .. } => {
             sight.conversations.contains(session) || sight.questions.contains(session)

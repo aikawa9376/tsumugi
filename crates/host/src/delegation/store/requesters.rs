@@ -366,7 +366,7 @@ fn unmerged_notice(number: u64, issue: &LocalIssue, end: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::path::PathBuf;
 
     use tsumugi_model::{Agent, AgentPermissions, NewLocalIssue, Set, TryAs, profile::ProfileId};
@@ -424,7 +424,11 @@ mod tests {
     }
 
     /// Saves and queues a task of `p1`, and returns its id.
-    fn queue(dir: &tempfile::TempDir, store: &mut Store, asker: Option<&Asker>) -> String {
+    pub(in crate::delegation::store) fn queue(
+        dir: &tempfile::TempDir,
+        store: &mut Store,
+        asker: Option<&Asker>,
+    ) -> String {
         let id = SessionId::new().to_string();
         store
             .add_project_task(

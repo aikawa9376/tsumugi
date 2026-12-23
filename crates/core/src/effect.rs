@@ -167,6 +167,15 @@ pub enum Effect {
     /// Open the report of a scheduled run in its sheet.
     ShowReport(EnvironmentId, u64),
     ScrollReport(crate::viewers::Scroll),
+    /// Show the session with this code, or its summary once it has ended.
+    ShowEnded(EnvironmentId, tsumugi_model::SessionCode),
+    /// Read the summary of an ended session, answered under `asked`.
+    AskEnded {
+        environment: EnvironmentId,
+        code: tsumugi_model::SessionCode,
+        asked: u64,
+    },
+    ScrollEnded(crate::viewers::Scroll),
     /// Show `thing` in the content as `how` says, the keys staying where
     /// they are.
     Show {

@@ -220,6 +220,11 @@ pub const EVENT_TRIGGERS: Version = Version(78);
 /// are spoken without it.
 pub const VOICE_INPUT: Version = Version(79);
 
+/// Reading the summary of an ended session, and being told which codes in a
+/// conversation are of ended ones. Asked only of a host that advertised this
+/// version itself, since versions below it are spoken without it.
+pub const ENDED_SESSIONS: Version = Version(80);
+
 /// The versions this build speaks, oldest first.
 pub const SPOKEN: &[Version] = &[
     Version(20),
@@ -274,6 +279,7 @@ pub const SPOKEN: &[Version] = &[
     REPORTS,
     EVENT_TRIGGERS,
     VOICE_INPUT,
+    ENDED_SESSIONS,
 ];
 
 /// The version two peers work in: the newest both speak, or none.
@@ -351,6 +357,10 @@ impl Hello {
 
     pub fn supports_event_triggers(&self, negotiated: Version) -> bool {
         negotiated >= EVENT_TRIGGERS && self.speaks.contains(&EVENT_TRIGGERS)
+    }
+
+    pub fn supports_ended_sessions(&self, negotiated: Version) -> bool {
+        negotiated >= ENDED_SESSIONS && self.speaks.contains(&ENDED_SESSIONS)
     }
 
     pub fn supports_voice_input(&self, negotiated: Version) -> bool {
@@ -1078,4 +1088,21 @@ fn correcting_dictation_requires_an_exact_advertisement() {
     assert!(!hello(&[EVENT_TRIGGERS, later]).supports_voice_input(later));
     assert!(hello(SPOKEN).supports_voice_input(VOICE_INPUT));
     assert!(!hello(SPOKEN).supports_voice_input(EVENT_TRIGGERS));
+}
+
+#[cfg(test)]
+#[test]
+fn reading_an_ended_session_requires_an_exact_advertisement() {
+    let hello = |speaks: &[Version]| Hello {
+        speaks: speaks.to_vec(),
+        build: "x".into(),
+        endpoint: None,
+        terminal: None,
+        mutation_epoch: None,
+    };
+    let later = Version(ENDED_SESSIONS.0 + 1);
+    assert_eq!(ENDED_SESSIONS, Version(80));
+    assert!(!hello(&[VOICE_INPUT, later]).supports_ended_sessions(later));
+    assert!(hello(SPOKEN).supports_ended_sessions(ENDED_SESSIONS));
+    assert!(!hello(SPOKEN).supports_ended_sessions(VOICE_INPUT));
 }

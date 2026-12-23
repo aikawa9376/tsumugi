@@ -5,7 +5,7 @@
 //! receives free of recursion.
 
 use pulldown_cmark::{Alignment, CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
-use tsumugi_model::issue_references;
+use tsumugi_model::{CodeStanding, KnownCodes, Run, RunKind, code_mentions, issue_references};
 
 /// A run of text in one style.
 #[derive(Debug, Clone, Default, PartialEq, Eq, uniffi::Record)]
@@ -19,6 +19,80 @@ pub struct Span {
     pub link: Option<String>,
     /// A candidate number, linked only when the phone has its issue record.
     pub issue_number: Option<u64>,
+    /// The session its code leads to, once [`session_links`] looked for one.
+    #[uniffi(default = None)]
+    pub session: Option<SessionLink>,
+}
+
+/// A session's code said in a text, which a tap follows.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SessionLink {
+    pub code: String,
+    /// Whether the session has ended, so that it leads to its summary and is
+    /// drawn apart from the others.
+    pub ended: bool,
+}
+
+/// The codes of the sessions the phone knows.
+#[derive(Debug, Clone, Default, PartialEq, Eq, uniffi::Record)]
+pub struct SessionCodes {
+    pub running: Vec<String>,
+    pub ended: Vec<String>,
+}
+
+/// The spans of one block, with the codes in them of the sessions `known`
+/// cut out and linked.
+#[uniffi::export]
+pub fn session_links(spans: Vec<Span>, known: SessionCodes) -> Vec<Span> {
+    let codes = |codes: &[String]| codes.iter().filter_map(|c| c.parse().ok()).collect();
+    let known = KnownCodes {
+        running: codes(&known.running),
+        ended: codes(&known.ended),
+    };
+    if known.is_empty() {
+        return spans;
+    }
+    let runs: Vec<Run> = spans
+        .iter()
+        .map(|span| Run {
+            text: &span.text,
+            kind: match (&span.link, span.code) {
+                (Some(_), _) => RunKind::Kept,
+                (None, true) => RunKind::Code,
+                (None, false) => RunKind::Prose,
+            },
+        })
+        .collect();
+    let mut found = code_mentions(&runs)
+        .into_iter()
+        .filter_map(|mention| Some((known.standing(&mention)?, mention)))
+        .peekable();
+    let mut out = Vec::with_capacity(spans.len());
+    for (at, span) in spans.iter().enumerate() {
+        let part = |range: std::ops::Range<usize>, session| Span {
+            text: span.text[range].into(),
+            session,
+            ..span.clone()
+        };
+        let mut offset = 0;
+        while let Some((standing, mention)) = found.next_if(|(_, mention)| mention.run == at) {
+            if offset < mention.range.start {
+                out.push(part(offset..mention.range.start, None));
+            }
+            offset = mention.range.end;
+            out.push(part(
+                mention.range,
+                Some(SessionLink {
+                    code: mention.code.to_string(),
+                    ended: standing == CodeStanding::Ended,
+                }),
+            ));
+        }
+        if offset < span.text.len() || span.text.is_empty() {
+            out.push(part(offset..span.text.len(), None));
+        }
+    }
+    out
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -294,6 +368,7 @@ impl Reader {
             code: false,
             link: self.links.last().cloned(),
             issue_number: None,
+            session: None,
         }
     }
 

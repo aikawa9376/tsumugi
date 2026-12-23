@@ -3,6 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
+use tsumugi_model::ended::WorkReport;
 use tsumugi_model::{Rest, Session as Shown, SessionId, State};
 
 use super::{
@@ -126,6 +127,32 @@ pub(super) fn report(outcome: &str, summary: &str, files: &[String]) -> String {
         }
     }
     body
+}
+
+/// The report `body` was made of by [`report`]; none for another word of a
+/// worker.
+pub(super) fn read_report(body: &str, at_ms: u64) -> Option<WorkReport> {
+    let (outcome, said) = body
+        .strip_prefix("worker_done\noutcome: ")?
+        .split_once("\nsummary: ")?;
+    let said = said.strip_suffix('\n').unwrap_or(said);
+    let files = |list: &str| -> Option<Vec<String>> {
+        list.lines()
+            .map(|line| line.strip_prefix("- ").map(str::to_owned))
+            .collect()
+    };
+    // The summary may hold such a line of its own; only a list to the end is
+    // the files.
+    let (summary, files) = said
+        .rsplit_once("\nfiles modified:\n")
+        .and_then(|(summary, list)| Some((summary, files(list)?)))
+        .unwrap_or((said, Vec::new()));
+    Some(WorkReport {
+        succeeded: outcome == "succeeded",
+        summary: summary.into(),
+        files,
+        at_ms,
+    })
 }
 
 impl Store {
@@ -507,6 +534,30 @@ mod tests {
 
     fn none() -> std::collections::HashSet<SessionId> {
         std::collections::HashSet::new()
+    }
+
+    #[test]
+    fn a_report_is_read_back_as_it_was_made() {
+        let files = ["a.rs".to_string(), "b c.rs".to_string()];
+        for summary in [
+            "Merged",
+            "Two\n\nparagraphs\n- and a list",
+            "files modified:\nnone\n\nThe rest",
+        ] {
+            for files in [&files[..], &[]] {
+                let read =
+                    super::read_report(&super::report("succeeded", summary, files), 5).unwrap();
+                assert_eq!((read.summary.as_str(), read.at_ms), (summary, 5));
+                assert_eq!(read.files, files);
+                assert!(read.succeeded);
+            }
+        }
+        assert!(
+            !super::read_report(&super::report("failed", "No", &[]), 5)
+                .unwrap()
+                .succeeded
+        );
+        assert!(super::read_report("worker_stopped\nevent: ended\n", 5).is_none());
     }
 
     #[test]

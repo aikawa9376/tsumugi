@@ -788,6 +788,58 @@ mod tests {
     }
 
     #[test]
+    fn an_ended_session_reads_back_as_sent_and_with_only_what_must_be_there() {
+        use crate::{Answer, Ask};
+        use tsumugi_model::ended::{End, EndedIssue, EndedSession, Resumable, WorkReport};
+        let ask = Ask::ReadEndedSession {
+            code: "f9vu".parse().unwrap(),
+        };
+        assert!(!ask.mutates());
+        round_trips(ask);
+        let full = EndedSession {
+            code: "f9vu".parse().unwrap(),
+            name: "Fix".into(),
+            agent: tsumugi_model::Agent::Claude,
+            profile: "Claude Code".into(),
+            model: Some("opus".into()),
+            cwd: "/r".into(),
+            started_ms: 1,
+            ended_ms: Some(2),
+            end: End::Completed,
+            report: Some(WorkReport {
+                succeeded: true,
+                summary: "Done".into(),
+                files: vec!["a.rs".into()],
+                at_ms: 2,
+            }),
+            timeline: vec![tsumugi_model::timeline::Entry {
+                at_ms: 1,
+                ops: Vec::new(),
+            }],
+            exit_tail: Some("boom".into()),
+            preview: Some(tsumugi_model::Preview::default()),
+            issue: Some(EndedIssue {
+                id: "i".into(),
+                number: 3,
+                title: "Links".into(),
+            }),
+            resume: Resumable::Ready {
+                past: Box::default(),
+            },
+        };
+        round_trips(Answer::EndedSession(Box::new(full)));
+        let least = serde_json::json!({"code": "f9vu", "name": "Fix", "agent": "claude",
+            "profile": "Claude Code", "cwd": "/r", "started_ms": 1, "end": "ended",
+            "resume": {"state": "refused", "why": "Gone"}});
+        let read: EndedSession = serde_json::from_value(least.clone()).unwrap();
+        assert_eq!(serde_json::to_value(read).unwrap(), least);
+        round_trips(DetailsChange::EndedCodes {
+            session: "a".into(),
+            codes: ["f9vu".parse().unwrap()].into(),
+        });
+    }
+
+    #[test]
     fn a_report_and_what_carries_it_round_trip_and_read_as_none_when_left_out() {
         use crate::{Answer, Ask};
         use tsumugi_model::{Report, ReportRead, catch_up};

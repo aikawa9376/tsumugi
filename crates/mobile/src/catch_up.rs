@@ -36,6 +36,9 @@ pub struct CatchUpEvent {
     pub current_tone: MobileStatusTone,
     pub issue: Option<String>,
     pub session: Option<String>,
+    /// The code of that session, which leads to its summary once it ended.
+    #[uniffi(default = None)]
+    pub session_code: Option<String>,
     pub url: Option<String>,
     pub freshness: Option<CatchUpPullFreshness>,
     /// The event from outside that started the task; none for any other.
@@ -158,6 +161,7 @@ impl From<catch_up::Event> for CatchUpEvent {
             current_tone: MobileStatusTone::Idle,
             issue: None,
             session: None,
+            session_code: None,
             url: None,
             freshness: None,
             trigger: event.trigger.as_ref().map(|run| CatchUpTrigger {
@@ -193,6 +197,7 @@ impl From<catch_up::Event> for CatchUpEvent {
             }
             // Keep the ID even when ended at fetch. Only the live list determines navigation.
             shown.session = Some(session.id);
+            shown.session_code = session.code.map(|code| code.to_string());
         } else if let Some(pull) = event.pull {
             shown.title = format!("{}#{} {}", pull.key.repository, pull.key.number, pull.title);
             shown.state_at_event = pull_stage_word(pull.stage_at_event).into();
@@ -305,6 +310,7 @@ mod tests {
             id: "s".into(),
             name: "Broken".into(),
             current_state: Some(State::Done),
+            code: Some("f9vu".parse().unwrap()),
         });
         let shown = CatchUpEvent::from(failed.clone());
         assert_eq!(shown.state_at_event, "Failed");
@@ -316,6 +322,7 @@ mod tests {
         let shown = CatchUpEvent::from(failed);
         assert_eq!(shown.current_state, "Ended");
         assert_eq!(shown.current_tone, MobileStatusTone::Idle);
+        assert_eq!(shown.session_code.as_deref(), Some("f9vu"));
     }
 
     #[test]

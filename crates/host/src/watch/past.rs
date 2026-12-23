@@ -43,21 +43,45 @@ pub(super) async fn watch(mut watched: Watched) {
 /// in. The conversation is found again among those its login keeps, so a
 /// file named by whoever asks is never read.
 pub(crate) async fn preview(past: tsumugi_model::Past) -> Option<tsumugi_model::Preview> {
+    match past_kept(past).await {
+        PastKept::Found { preview, .. } => preview,
+        PastKept::Gone | PastKept::Unread => None,
+    }
+}
+
+/// What looking for a conversation came to.
+pub(crate) enum PastKept {
+    /// As its login keeps it, with what it says when that can be read.
+    Found {
+        past: Box<tsumugi_model::Past>,
+        preview: Option<tsumugi_model::Preview>,
+    },
+    Gone,
+    /// The look took too long or failed, so it may be kept or not.
+    Unread,
+}
+
+/// The conversation `past` names, found as [`preview`] finds it.
+pub(crate) async fn past_kept(past: tsumugi_model::Past) -> PastKept {
     let read = crate::environment::spawn_blocking(move || {
         let (settings, home) = (crate::settings::current(), crate::paths::home());
         found(&crate::programs::logins(&settings), &home, &past)
     });
-    tokio::time::timeout(Duration::from_secs(5), read)
-        .await
-        .ok()?
-        .ok()?
+    match tokio::time::timeout(Duration::from_secs(5), read).await {
+        Ok(Ok(Some((past, preview)))) => PastKept::Found {
+            past: Box::new(past),
+            preview,
+        },
+        Ok(Ok(None)) => PastKept::Gone,
+        Ok(Err(_)) | Err(_) => PastKept::Unread,
+    }
 }
 
 fn found(
     logins: &[tsumugi_agents::AgentContext],
     home: &std::path::Path,
     past: &tsumugi_model::Past,
-) -> Option<tsumugi_model::Preview> {
+) -> Option<(tsumugi_model::Past, Option<tsumugi_model::Preview>)> {
     logins
         .iter()
         .filter(|c| c.agent() == past.agent && c.home == past.home)
@@ -67,7 +91,8 @@ fn found(
                 .past(c, home, Some(&past.cwd))
                 .into_iter()
                 .find(|kept| kept.id == past.id)?;
-            adapter.preview(&kept)
+            let preview = adapter.preview(&kept);
+            Some((kept, preview))
         })
 }
 
@@ -120,7 +145,9 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         kept(home.path());
         let logins = [login(Agent::Claude, home.path())];
-        let got = found(&logins, home.path(), &asked("c1", None)).unwrap();
+        let (past, got) = found(&logins, home.path(), &asked("c1", None)).unwrap();
+        assert_eq!(past.id, "c1");
+        let got = got.unwrap();
         assert_eq!(got.first, "hello");
         assert_eq!(got.recent.last().map(|t| t.speaker), Some(Speaker::Agent));
     }

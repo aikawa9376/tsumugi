@@ -164,6 +164,9 @@ prompt. While the session waits on a numbered choice, such as a question
 or an approval, a number pressed picks that option; anything else in the
 agent's interface is answered by switching back to the console.
 
+A [session's code](sessions.md#a-sessions-code) in what is said links to that
+session, and a [local issue's number](local-issues.md) to that issue.
+
 The host can discard old cached conversation images. Images embedded in the
 transcript are restored when the conversation is reopened.
 
@@ -178,6 +181,10 @@ transcript are restored when the conversation is reopened.
 - `a_long_opencode_and_pi_edit_keep_their_diff_and_exact_counts`
 - `a_long_patch_is_counted_whole`
 - `a_question_longer_than_a_tool_s_cut_is_kept_whole_with_its_answer`
+- `a_running_session_s_code_links_in_plain_words_and_in_inline_code`
+- `an_ended_session_s_code_links_only_alone_in_inline_code_and_is_marked`
+- `codes_in_blocks_links_addresses_and_paths_are_left_as_they_are`
+- `a_code_is_matched_across_the_formatting_around_it_but_never_split_by_it`
 
 ## Answering a session's question
 
