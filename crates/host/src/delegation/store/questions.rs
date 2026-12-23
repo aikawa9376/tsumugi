@@ -3,6 +3,7 @@
 use rusqlite::{TransactionBehavior, params};
 use tsumugi_model::SessionId;
 
+use super::requesters::Owners;
 use super::workers::{ASKING, ENDED, REPORTED, event_of, opener_of};
 use super::{Code, Error, MessageId, Result, Session, Store, insert_kind};
 
@@ -18,7 +19,7 @@ impl Store {
     /// notices of the task it leads.
     fn question_route(&self, caller: SessionId) -> Result<(Session, Option<String>)> {
         if event_of(&self.connection, caller)?.is_some() {
-            let opener = opener_of(&self.connection, caller, &mut Default::default())?;
+            let opener = opener_of(&self.connection, caller, &mut Owners::cached(self))?;
             if opener.ended {
                 return Err(Error::new(
                     Code::Refused,
@@ -38,11 +39,7 @@ impl Store {
                 ),
             ));
         };
-        let requester = self.describe_requester(
-            &kept,
-            &crate::projects::projects_root(),
-            &mut Default::default(),
-        )?;
+        let requester = self.describe_requester(&kept, &mut Owners::cached(self))?;
         let Some(holder) = requester.holder else {
             return Err(Error::new(
                 Code::Refused,

@@ -366,7 +366,7 @@ impl Store {
             REPORTED,
             ENDED
         ])?;
-        let mut owners = Owners::default();
+        let mut owners = Owners::cached(self);
         while let Some(row) = parents.next()? {
             let parent = row.get::<_, String>(0)?.parse().map_err(Error::storage)?;
             if owners.holder(&self.connection, &self.known(parent)?, None)? == Some(supervisor) {

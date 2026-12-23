@@ -1,6 +1,7 @@
 //! The session that queued a task, kept beside the task: who to tell how it
 //! ended, and what was told already.
 
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -56,11 +57,20 @@ fn read(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<KeptRequester>> {
 /// A transaction can see a different set of running chats from the store cache.
 /// Keep one directory index for the whole pass, built only on a handoff.
 #[derive(Default)]
-pub(super) struct Owners {
+pub(super) struct Owners<'a> {
+    store: Option<&'a Store>,
+    projects: Option<&'a Path>,
     dirs: Option<Arc<RunningSessionDirs>>,
 }
 
-impl Owners {
+impl<'a> Owners<'a> {
+    pub(super) fn cached(store: &'a Store) -> Self {
+        Self {
+            store: Some(store),
+            ..Default::default()
+        }
+    }
+
     pub(super) fn holder(
         &mut self,
         db: &rusqlite::Connection,
@@ -73,21 +83,31 @@ impl Owners {
         if original.started_as.is_some() {
             return Ok(None);
         }
-        let projects = crate::projects::projects_root();
+        let root;
+        let projects = match self.projects {
+            Some(p) => p,
+            None => {
+                root = crate::projects::projects_root();
+                &root
+            }
+        };
         let tagged = requester_bot.or(original.home_chat.as_deref());
         let mut bots =
             db.prepare_cached("SELECT id, project FROM bots WHERE ?1 IS NULL OR id = ?1")?;
         let mut rows = bots.query([tagged])?;
         while let Some(row) = rows.next()? {
             let home = tsumugi_model::bot::home(
-                &projects,
+                projects,
                 &row.get::<_, String>(1)?,
                 &row.get::<_, String>(0)?,
             );
             if tagged.is_some() || home == original.started_dir() {
                 let dirs = match &mut self.dirs {
                     Some(dirs) => dirs,
-                    slot @ None => slot.insert(RunningSessionDirs::read(db)?),
+                    slot @ None => slot.insert(match self.store {
+                        Some(store) => store.running_session_dirs()?,
+                        None => RunningSessionDirs::read(db)?,
+                    }),
                 };
                 return Ok(dirs.first_at(&home));
             }
@@ -105,25 +125,18 @@ pub(crate) enum Owner {
 
 impl Store {
     pub(crate) fn owner_role(&self, target: &Session, caller: SessionId) -> Result<Option<Owner>> {
-        if let Some(parent) = target.parent {
-            if parent == caller {
-                return Ok(Some(Owner::Opener));
-            }
-            if Owners::default().holder(&self.connection, &self.known(parent)?, None)?
-                == Some(caller)
-            {
-                return Ok(Some(Owner::Successor));
-            }
+        let mut owners = Owners::cached(self);
+        if let Some(parent) = target.parent
+            && owners.holder(&self.connection, &self.known(parent)?, None)? == Some(caller)
+        {
+            return Ok(Some(if parent == caller {
+                Owner::Opener
+            } else {
+                Owner::Successor
+            }));
         }
         if let Some(kept) = self.requester_of_leader(target.id)?
-            && self
-                .describe_requester(
-                    &kept,
-                    &crate::projects::projects_root(),
-                    &mut Owners::default(),
-                )?
-                .holder
-                == Some(caller)
+            && self.describe_requester(&kept, &mut owners)?.holder == Some(caller)
         {
             return Ok(Some(Owner::Requester));
         }
@@ -134,26 +147,27 @@ impl Store {
     /// the session that actually opened each child.
     pub(crate) fn rollup_records(&self) -> Result<Arc<[Session]>> {
         let mut records = self.session_records()?;
-        let mut owners = Owners::default();
-        let ended: std::collections::HashSet<_> =
-            records.iter().filter(|s| s.ended).map(|s| s.id).collect();
-        let mut inherited = std::collections::HashMap::new();
-        for i in 0..records.len() {
-            let child = &records[i];
-            if child.ended {
-                continue;
+        let parents: HashSet<_> = records
+            .iter()
+            .filter(|s| !s.ended)
+            .filter_map(|s| s.parent)
+            .collect();
+        let mut owners = Owners::cached(self);
+        let mut inherited = HashMap::new();
+        for original in records
+            .iter()
+            .filter(|s| s.ended && parents.contains(&s.id))
+        {
+            if let Some(holder) = owners.holder(&self.connection, original, None)? {
+                inherited.insert(original.id, holder);
             }
-            if let Some(parent) = child.parent.filter(|id| ended.contains(id)) {
-                let holder = match inherited.entry(parent) {
-                    std::collections::hash_map::Entry::Occupied(e) => *e.get(),
-                    std::collections::hash_map::Entry::Vacant(e) => {
-                        *e.insert(owners.holder(&self.connection, &self.known(parent)?, None)?)
-                    }
-                };
-                if let Some(id) = holder
-                    && id != child.id
+        }
+        if !inherited.is_empty() {
+            for child in Arc::make_mut(&mut records).iter_mut().filter(|s| !s.ended) {
+                if let Some(&holder) = child.parent.and_then(|id| inherited.get(&id))
+                    && holder != child.id
                 {
-                    Arc::make_mut(&mut records)[i].parent = Some(id);
+                    child.parent = Some(holder);
                 }
             }
         }
@@ -248,22 +262,14 @@ impl Store {
 
 impl Store {
     /// `kept` as clients read it: its name, and the session holding what
-    /// reaches it now. The directory index is read once, and only when a bot's Home Chat
-    /// has to be found.
+    /// reaches it now. The directory index is read once, only for a handoff.
     pub(super) fn describe_requester(
         &self,
         kept: &KeptRequester,
-        projects: &Path,
         owners: &mut Owners,
     ) -> Result<Requester> {
         let session = self.session(kept.asker.session)?;
-        let bot = match &kept.asker.bot {
-            Some(id) => self.bot(id).ok().map(|mut bot| {
-                bot.home = tsumugi_model::bot::home(projects, &bot.project, &bot.id);
-                bot
-            }),
-            None => None,
-        };
+        let bot = kept.asker.bot.as_deref().and_then(|id| self.bot(id).ok());
         let name = match (&bot, &session) {
             (Some(bot), _) => bot.name.clone(),
             (None, Some(session)) => session.name.clone(),
@@ -288,11 +294,12 @@ impl Store {
         &self,
         projects: &Path,
     ) -> Result<std::collections::HashMap<String, Requester>> {
-        let mut owners = Owners::default();
+        let mut owners = Owners::cached(self);
+        owners.projects = Some(projects);
         self.requesters()?
             .into_iter()
             .map(|kept| {
-                let described = self.describe_requester(&kept, projects, &mut owners)?;
+                let described = self.describe_requester(&kept, &mut owners)?;
                 Ok((kept.issue, described))
             })
             .collect()
@@ -402,11 +409,7 @@ impl Store {
         if kept.reported {
             return Err(Error::new(Code::Refused, "this session already reported"));
         }
-        let requester = self.describe_requester(
-            &kept,
-            &crate::projects::projects_root(),
-            &mut Owners::default(),
-        )?;
+        let requester = self.describe_requester(&kept, &mut Owners::cached(self))?;
         let Some(holder) = requester.holder else {
             return Err(Error::new(
                 Code::Refused,
