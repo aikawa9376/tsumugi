@@ -1,9 +1,9 @@
 use super::images::{through_gateway_mutations_at, through_gateway_reads_at};
 use super::*;
-use crate::ended::{EndedOutcome, ResumeOutcome};
+use crate::ended::{AiSummaryOutcome, EndedOutcome, ResumeOutcome};
 use tsumugi_model::Past;
 use tsumugi_model::ended::{EndedSession, Resumable};
-use tsumugi_protocol::{ENDED_SESSIONS, HostPath, SessionStart, VOICE_INPUT};
+use tsumugi_protocol::{ENDED_SESSIONS, ENDED_SUMMARIES, HostPath, SessionStart, VOICE_INPUT};
 
 fn past() -> Past {
     Past {
@@ -59,6 +59,65 @@ async fn an_ended_session_is_read_by_its_code() {
     .await;
     let summary = ended(gone).into();
     assert_eq!(read, EndedOutcome::Read { summary });
+}
+
+#[tokio::test]
+async fn a_summary_read_of_a_host_that_can_write_one_offers_it() {
+    let gone = Resumable::Refused { why: "Gone".into() };
+    let read = through_gateway_reads_at(
+        ENDED_SUMMARIES,
+        vec![answers(gone.clone())],
+        |remote, identity| async move { ended::read(&remote, &identity, "f9vu").await },
+    )
+    .await;
+    let EndedOutcome::Read { summary } = read else {
+        panic!("{read:?}");
+    };
+    assert!(summary.summarizes);
+    let older = crate::ended::EndedSummary::from(ended(gone));
+    assert!(!older.summarizes);
+}
+
+fn summarizes() -> Ask {
+    Ask::SummarizeEndedSession {
+        code: "f9vu".parse().unwrap(),
+    }
+}
+
+async fn summarized(version: Version, asked: Vec<(Ask, Answer)>) -> AiSummaryOutcome {
+    through_gateway_reads_at(version, asked, |remote, identity| async move {
+        ended::summarize(&remote, &identity, "f9vu").await
+    })
+    .await
+}
+
+#[tokio::test]
+async fn a_summary_is_written_on_request_and_a_failure_says_why() {
+    let told = Answer::Told {
+        text: "要約".into(),
+    };
+    assert_eq!(
+        summarized(ENDED_SUMMARIES, vec![(summarizes(), told)]).await,
+        AiSummaryOutcome::Written {
+            text: "要約".into()
+        }
+    );
+    let failed = Answer::Failed {
+        text: "slow".into(),
+    };
+    assert_eq!(
+        summarized(ENDED_SUMMARIES, vec![(summarizes(), failed)]).await,
+        AiSummaryOutcome::Failed { why: "slow".into() }
+    );
+}
+
+#[tokio::test]
+async fn a_host_without_the_81_advertisement_is_not_asked_for_a_summary() {
+    // The fake host panics on an ask it was not told of.
+    assert_eq!(
+        summarized(ENDED_SESSIONS, Vec::new()).await,
+        AiSummaryOutcome::Unsupported
+    );
 }
 
 #[tokio::test]

@@ -33,6 +33,7 @@ import io.github.aikawa9376.tsumugi.core.BotProject
 import io.github.aikawa9376.tsumugi.core.QuestionChoice
 import io.github.aikawa9376.tsumugi.core.DiscoveredMachine
 import io.github.aikawa9376.tsumugi.core.DisplayRoute
+import io.github.aikawa9376.tsumugi.core.AiSummaryOutcome
 import io.github.aikawa9376.tsumugi.core.EndedOutcome
 import io.github.aikawa9376.tsumugi.core.ExternalSkillOutcome
 import io.github.aikawa9376.tsumugi.core.ShippedChangeOutcome
@@ -566,7 +567,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
 
     internal val catchUpActions = CatchUpActions(::refreshCatchUp, ::acknowledgeCatchUp, ::readReport)
 
-    internal val endedActions = EndedActions(::readEnded, ::resumeEnded)
+    internal val endedActions = EndedActions(::readEnded, ::resumeEnded, ::summarizeEnded)
 
     internal val machineSettingsActions = MachineSettingsActions(
         refresh = ::refreshMachineSettings,
@@ -794,6 +795,11 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     private suspend fun readEnded(ask: EndedAsk): EndedOutcome {
         val watch = watching ?: return EndedOutcome.Failed("The work machine is disconnected")
         return withContext(Dispatchers.IO) { phone.readEndedSession(watch, ask.generation, ask.code) }
+    }
+
+    private suspend fun summarizeEnded(ask: EndedAsk): AiSummaryOutcome {
+        val watch = watching ?: return AiSummaryOutcome.Failed("The work machine is disconnected")
+        return withContext(Dispatchers.IO) { phone.summarizeEndedSession(watch, ask.generation, ask.code) }
     }
 
     /** Resume an ended session and, while its connection stands, show the session that goes on with it. */

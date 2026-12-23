@@ -34,6 +34,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import io.github.aikawa9376.tsumugi.core.AiSummaryOutcome
 import io.github.aikawa9376.tsumugi.core.EndedOutcome
 import io.github.aikawa9376.tsumugi.core.EndedStep
 import io.github.aikawa9376.tsumugi.core.EndedSummary
@@ -47,6 +48,7 @@ internal data class EndedAsk(val code: String, val generation: String)
 internal class EndedActions(
     val read: suspend (EndedAsk) -> EndedOutcome,
     val resume: suspend (EndedAsk) -> ResumeOutcome,
+    val summarize: suspend (EndedAsk) -> AiSummaryOutcome,
 )
 
 /** What the sheet of an ended session shows: only the answer to what it last asked for. */
@@ -55,12 +57,22 @@ internal data class EndedPage(
     val outcome: EndedOutcome? = null,
     val resuming: Boolean = false,
     val problem: String? = null,
+    /** What a model wrote of the session, once asked for. */
+    val ai: AiSummaryOutcome? = null,
+    val summarizing: Boolean = false,
 ) {
     /** The summary once read; a lost connection does not take it away. */
     val read: EndedSummary? get() = (outcome as? EndedOutcome.Read)?.summary
 
     /** Whether the summary offers to resume the session. */
     val offersResume: Boolean get() = read?.let { it.refused == null } == true
+
+    /** Whether the sheet offers to have a model write a summary: only of a machine that can, until one is written. */
+    val offersSummary: Boolean get() = read?.summarizes == true && ai !is AiSummaryOutcome.Written
+
+    fun summarize(): EndedPage = if (offersSummary && !summarizing) copy(summarizing = true, ai = null) else this
+
+    fun summarized(outcome: AiSummaryOutcome): EndedPage = copy(summarizing = false, ai = outcome)
 
     fun ask(next: EndedAsk): EndedPage = EndedPage(next, outcome?.takeIf { read?.code == next.code })
 
@@ -111,7 +123,10 @@ internal fun EndedSheet(
                 Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                if (shown != null) EndedBody(shown) else when (val outcome = page.outcome) {
+                if (shown != null) {
+                    AiSummaryPart(page)
+                    EndedBody(shown)
+                } else when (val outcome = page.outcome) {
                     is EndedOutcome.Failed -> {
                         StatusWords(outcome.why, StatusTone.Error, maxLines = Int.MAX_VALUE)
                         TextButton(enabled = generation != null, onClick = { page = EndedPage(); tries += 1 }) { Text("Try again") }
@@ -128,6 +143,12 @@ internal fun EndedSheet(
             shown?.refused?.let { Quiet(it) }
             EndedButtons(
                 shown, page, live = generation != null, onIssue = onIssue, onClose = onClose,
+                onSummarize = {
+                    if (generation != null && page.offersSummary && !page.summarizing) {
+                        page = page.summarize()
+                        scope.launch { page = page.summarized(actions.summarize(EndedAsk(code, generation))) }
+                    }
+                },
                 onResume = {
                     if (generation != null && page.offersResume && !page.resuming) {
                         page = page.resume()
@@ -151,6 +172,7 @@ private fun EndedButtons(
     live: Boolean,
     onIssue: (String) -> Unit,
     onClose: () -> Unit,
+    onSummarize: () -> Unit,
     onResume: () -> Unit,
 ) {
     FlowRow(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.End) {
@@ -160,8 +182,25 @@ private fun EndedButtons(
                 Text(if (issue.number == 0uL) "Open issue" else "Open #${issue.number}")
             }
         }
+        if (page.offersSummary) TextButton(enabled = live && !page.summarizing, onClick = onSummarize) {
+            Text(if (page.summarizing) "Summarizing…" else "Summarize with AI")
+        }
         if (page.offersResume) Button(enabled = live && !page.resuming, onClick = onResume) {
             Text(if (page.resuming) "Resuming…" else "Resume")
+        }
+    }
+}
+
+/** What a model wrote of the session, above its record; nothing until it is asked for. */
+@Composable
+private fun AiSummaryPart(page: EndedPage) {
+    if (!page.summarizing && page.ai == null) return
+    Part("AI summary") {
+        when (val ai = page.ai) {
+            is AiSummaryOutcome.Written -> SelectionContainer { MarkdownText(ai.text) }
+            is AiSummaryOutcome.Failed -> StatusWords("Could not summarize it. ${ai.why}", StatusTone.Error, maxLines = Int.MAX_VALUE)
+            AiSummaryOutcome.Unsupported -> Quiet("This work machine cannot summarize sessions.")
+            null -> Quiet("Summarizing what the session did…")
         }
     }
 }
