@@ -27,7 +27,7 @@ limits with a threshold for each; a threshold of 0 leaves that limit out.
 Limits of a single model are not compared.
 
 For the Session limit, the guard reserves the expected remaining use of
-other sessions on the same login when recent runs of their profile, model
+active sessions on the same login when recent runs of their profile, model
 and effort give enough evidence. Status and Android show a typical cost and
 how many more runs fit. The read-only `usage_stats` tool also reports the
 readings and reservations behind that estimate.

@@ -1401,6 +1401,8 @@ pub(super) fn goes_on(caller: &Session) {
 /// its timeline, to record the plan of its work there. Nothing when neither
 /// applies.
 pub(super) async fn prompted(context: &Context, caller: &Session, cleared: bool) -> Result<Value> {
+    let id = caller.id;
+    context.call(move |db| db.usage_turn(id)).await?;
     super::mirroring::sync(context, caller).await;
     // A prompt typed answers or dismisses a question that was waiting.
     if let Some(terminal) = caller.terminal {

@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS usage_readings(
 CREATE TABLE IF NOT EXISTS session_usage(
  session TEXT PRIMARY KEY, profile TEXT, account_agent TEXT, account_home TEXT,
  model TEXT, effort TEXT, issue TEXT, tier TEXT, started_ms INTEGER, ended_ms INTEGER,
+ last_failure TEXT, last_growth_ms INTEGER, sampled INTEGER DEFAULT 0,
  outcome TEXT DEFAULT 'running', input_tokens INTEGER DEFAULT 0, cached_tokens INTEGER,
  cache_write_tokens INTEGER, output_tokens INTEGER DEFAULT 0, tool_calls INTEGER, user_turns INTEGER,
  start_session_pct REAL,start_session_resets_ms INTEGER,start_week_pct REAL,start_week_resets_ms INTEGER,
@@ -25,7 +26,8 @@ CREATE INDEX IF NOT EXISTS usage_account ON session_usage(account_agent,account_
 CREATE TRIGGER IF NOT EXISTS finish_usage AFTER UPDATE OF ended ON sessions WHEN NEW.ended != OLD.ended
 BEGIN
  UPDATE session_usage SET ended_ms=CASE WHEN NEW.ended THEN CAST(unixepoch('subsec')*1000 AS INTEGER) END,
- outcome=CASE WHEN NOT NEW.ended THEN 'running' WHEN NEW.interrupted THEN 'aborted' ELSE 'done' END
+ outcome=CASE WHEN NOT NEW.ended THEN 'running' WHEN last_failure IS NOT NULL THEN last_failure
+              WHEN NEW.interrupted THEN 'aborted' ELSE 'done' END, last_failure=NULL
  WHERE session=NEW.id AND (outcome='running' OR NOT NEW.ended);
 END;";
 
@@ -71,6 +73,7 @@ impl Store {
         let t = s.tokens.unwrap_or_default();
         self.connection.execute(
             "UPDATE session_usage SET model=coalesce(?2,model),effort=?3,
+ last_growth_ms=CASE WHEN input_tokens+output_tokens<?4+?7 THEN ?10 ELSE last_growth_ms END,
  input_tokens=?4,cached_tokens=?5,cache_write_tokens=?6,output_tokens=?7,tool_calls=?8,user_turns=?9
  WHERE session=?1 AND input_tokens+output_tokens<=?4+?7",
             params![
@@ -82,7 +85,8 @@ impl Store {
                 t.cache_write.map(|n| n as i64),
                 t.output as i64,
                 s.tool_calls as i64,
-                s.user_turns as i64
+                s.user_turns as i64,
+                now_ms() as i64
             ],
         )?;
         Ok(())
@@ -99,9 +103,20 @@ impl Store {
     pub(crate) fn failed_usage(&mut self, id: SessionId, limited: bool) -> Result<()> {
         let outcome = if limited { "rate_limited" } else { "failed" };
         self.connection.execute(
-            "UPDATE session_usage SET outcome=?2,ended_ms=?3
+            "UPDATE session_usage SET last_failure=?2
              WHERE session=?1 AND outcome='running'",
-            params![id.to_string(), outcome, now_ms() as i64],
+            params![id.to_string(), outcome],
+        )?;
+        Ok(())
+    }
+
+    // A late transcript flush still belongs to the failed turn. Only a
+    // new prompt supersedes the failure before the terminal closes.
+    pub(crate) fn usage_turn(&mut self, id: SessionId) -> Result<()> {
+        self.connection.execute(
+            "UPDATE session_usage SET last_failure=NULL
+             WHERE session=? AND ended_ms IS NULL AND last_failure IS NOT NULL",
+            [id.to_string()],
         )?;
         Ok(())
     }
@@ -140,7 +155,7 @@ impl Store {
  estimated_week_pct=CASE WHEN start_week_resets_ms=?6 AND end_week_resets_ms=?6 AND ?5>=end_week_pct
  AND (estimated_week_pct IS NOT NULL OR end_week_pct=start_week_pct)
  THEN coalesce(estimated_week_pct,0)+(?5-end_week_pct)*CASE WHEN ?7=1 OR ?5=end_week_pct THEN 1 ELSE (input_tokens+output_tokens-checkpoint)*1.0/?8 END END,
- end_session_pct=?3,end_session_resets_ms=?4,end_week_pct=?5,end_week_resets_ms=?6,checkpoint=input_tokens+output_tokens
+ end_session_pct=?3,end_session_resets_ms=?4,end_week_pct=?5,end_week_resets_ms=?6,sampled=1,checkpoint=input_tokens+output_tokens
  WHERE account_agent=?1 AND account_home=?2 AND ended_ms IS NULL",params![a.agent.key(),home(a),p,r,w,v,count,total])?;
         }
         tx.commit()?;
@@ -156,6 +171,7 @@ pub(crate) struct Report {
     pub week_left: Option<f64>,
     pub week_resets_ms: Option<i64>,
     pub running: usize,
+    pub reserving: usize,
     pub reserved: f64,
     pub effective_left: Option<f64>,
     pub groups: Vec<Group>,
@@ -233,11 +249,20 @@ impl Store {
             .unwrap_or_default();
         let mut stmt = self.connection.prepare(
             "SELECT profile,model,effort,outcome,input_tokens,output_tokens,
-                    ended_ms-started_ms,estimated_session_pct,estimated_week_pct
+                    ended_ms-started_ms,estimated_session_pct,estimated_week_pct,
+                    sampled=0 AND start_session_resets_ms=?5 AND start_session_pct IS NOT NULL
              FROM session_usage WHERE account_agent=?1 AND account_home=?2
-             AND (ended_ms IS NULL OR (ended_ms>=?3 AND outcome IN ('done','rate_limited')))",
+             AND ((ended_ms IS NULL AND coalesce(last_growth_ms,started_ms)>=?4)
+                  OR (ended_ms>=?3 AND outcome IN ('done','rate_limited')))",
         )?;
-        let mut rows = stmt.query(params![a.agent.key(), home(a), since as i64])?;
+        let recent = now_ms().saturating_sub(10 * 60_000);
+        let mut rows = stmt.query(params![
+            a.agent.key(),
+            home(a),
+            since as i64,
+            recent as i64,
+            report.session_resets_ms
+        ])?;
         let mut groups = std::collections::BTreeMap::new();
         let mut active = Vec::new();
         while let Some(row) = rows.next()? {
@@ -249,7 +274,13 @@ impl Store {
             let outcome: String = row.get(3)?;
             let pct: Option<f64> = row.get(7)?;
             if outcome == "running" {
-                active.push((key, pct.unwrap_or_default()));
+                report.running += 1;
+                // Only a fresh start in this same window has a known zero
+                // before its first interval. A gap or reset is unknown.
+                let fresh = row.get::<_, Option<bool>>(9)?.unwrap_or(false);
+                if let Some(spent) = pct.or_else(|| fresh.then_some(0.)) {
+                    active.push((key, spent));
+                }
                 continue;
             }
             groups.entry(key).or_insert_with(Vec::new).push(Run {
@@ -261,7 +292,6 @@ impl Store {
                 week: row.get(8)?,
             });
         }
-        report.running = active.len();
         for (key, runs) in groups {
             let samples = runs.len();
             let rate_limited = runs.iter().filter(|r| r.limited).count();
@@ -269,11 +299,13 @@ impl Store {
             if let Some(cost) = avg_session_pct
                 && key.1.is_some()
             {
-                report.reserved += active
+                for (_, spent) in active
                     .iter()
-                    .filter(|(k, _)| k == &key)
-                    .map(|(_, spent)| (cost - spent).max(0.))
-                    .sum::<f64>();
+                    .filter(|(k, spent)| k == &key && *spent < cost)
+                {
+                    report.reserved += cost - spent;
+                    report.reserving += 1;
+                }
             }
             let (profile, model, effort) = key;
             report.groups.push(Group {
@@ -407,5 +439,111 @@ mod tests {
         assert_eq!(db.usage_report(&a, 0, 10).unwrap().reserved, 15.);
         read(&mut db, 5., u64::MAX / 2 - 1);
         assert_eq!(cost(&db, w), None);
+    }
+
+    fn account() -> Account {
+        Account {
+            agent: Agent::Claude,
+            home: None,
+        }
+    }
+    fn read(db: &mut Store, p: f64, reset: u64) {
+        db.read_usage(
+            &account(),
+            &[Limit {
+                window: Window::Session,
+                percent: p,
+                resets_ms: Some(reset),
+                severity: tsumugi_model::usage::Severity::Normal,
+            }],
+        )
+        .unwrap();
+    }
+    fn started(db: &mut Store) -> SessionId {
+        let mut session = new(None, "run");
+        session.model = Some("model".into());
+        session.started_ms = now_ms();
+        db.register(session).unwrap().0
+    }
+    fn sample(db: &mut Store, id: SessionId, n: u64) {
+        db.save_usage(
+            id,
+            &ConversationStats {
+                tokens: Some(tsumugi_model::Tokens {
+                    input: n,
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+            None,
+        )
+        .unwrap();
+    }
+    const RESET: u64 = i64::MAX as u64;
+    fn with_history(db: &mut Store) -> SessionId {
+        read(db, 0., RESET);
+        for n in 1..=3 {
+            let id = started(db);
+            read(db, 10. * f64::from(n), RESET);
+            db.end(id).unwrap();
+        }
+        started(db)
+    }
+    #[test]
+    fn a_failure_counts_only_if_the_session_ends_without_another_turn() {
+        let (_dir, mut db) = store();
+        let x = with_history(&mut db);
+        db.failed_usage(x, true).unwrap();
+        sample(&mut db, x, 3);
+        let y = started(&mut db);
+        sample(&mut db, y, 1);
+        read(&mut db, 38., RESET);
+        let report = db.usage_report(&account(), 0, 10).unwrap();
+        assert_eq!(report.running, 2);
+        assert_eq!(report.reserved, 12.);
+        db.usage_turn(x).unwrap();
+        db.failed_usage(y, true).unwrap();
+        sample(&mut db, y, 2);
+        db.end(x).unwrap();
+        db.end(y).unwrap();
+        let outcome = |id: SessionId| {
+            db.connection
+                .query_row(
+                    "SELECT outcome FROM session_usage WHERE session=?",
+                    [id.to_string()],
+                    |r| r.get::<_, String>(0),
+                )
+                .unwrap()
+        };
+        assert_eq!(outcome(x), "done");
+        assert_eq!(outcome(y), "rate_limited");
+    }
+    #[test]
+    fn idle_sessions_reserve_again_only_after_token_growth() {
+        let (_dir, mut db) = store();
+        let id = with_history(&mut db);
+        db.connection
+            .execute(
+                "UPDATE session_usage SET started_ms=1 WHERE session=?",
+                [id.to_string()],
+            )
+            .unwrap();
+        sample(&mut db, id, 0);
+        let report = db.usage_report(&account(), 0, 10).unwrap();
+        assert_eq!(report.reserved, 0.);
+        assert_eq!(report.running, 0);
+        sample(&mut db, id, 1);
+        let report = db.usage_report(&account(), 0, 10).unwrap();
+        assert_eq!(report.reserved, 10.);
+        assert_eq!(report.running, 1);
+    }
+    #[test]
+    fn a_session_with_unknown_spending_after_a_reset_does_not_reserve() {
+        let (_dir, mut db) = store();
+        let _id = with_history(&mut db);
+        assert_eq!(db.usage_report(&account(), 0, 10).unwrap().reserved, 10.);
+        read(&mut db, 1., RESET - 1);
+        read(&mut db, 2., RESET - 1);
+        assert_eq!(db.usage_report(&account(), 0, 10).unwrap().reserved, 0.);
     }
 }

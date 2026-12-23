@@ -500,7 +500,7 @@ pub(crate) fn verdict(
                     return Reading::Reserved(
                         limits.clone(),
                         report.reserved,
-                        report.running,
+                        report.reserving,
                         typical,
                     );
                 }
