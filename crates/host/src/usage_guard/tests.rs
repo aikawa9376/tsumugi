@@ -1,0 +1,520 @@
+use super::*;
+use crate::delegation::store::NewSession;
+use tsumugi_model::{LocalIssueState, NewLocalIssue};
+
+const NOW: u64 = 1_000_000;
+
+/// Two logins of Claude, `work` the fallback of `main`, with `guard` said
+/// besides.
+fn settings(guard: &str) -> Settings {
+    Settings::parse(&format!(
+        "[governor.usage_guard]\nfallback_profile = 'work'\n{guard}\n\
+         [[profiles]]\nid = 'main'\nname = 'Main'\nagent = 'claude'\n\
+         [[profiles]]\nid = 'work'\nname = 'Work'\nagent = 'claude'\nhome = '/work'\n\
+         [[profiles]]\nid = 'twin'\nname = 'Twin'\nagent = 'claude'\n\
+         [[profiles]]\nid = 'codex'\nname = 'Codex'\nagent = 'codex'\n"
+    ))
+    .unwrap()
+}
+
+fn id(profile: &str) -> ProfileId {
+    profile.parse().unwrap()
+}
+
+fn limit(window: Window, percent: f64, resets_ms: Option<u64>) -> Limit {
+    Limit {
+        window,
+        percent,
+        resets_ms,
+        severity: tsumugi_model::usage::Severity::Normal,
+    }
+}
+
+fn session(percent: f64) -> Reading {
+    Reading::Known(vec![limit(Window::Session, percent, Some(NOW + 10))])
+}
+
+/// What becomes of a start from Main, with what is read of Main and of any
+/// other profile.
+fn judged(settings: &Settings, main: Reading, other: Reading) -> Verdict {
+    judge(
+        settings,
+        &id("main"),
+        |_| true,
+        |profile| {
+            if profile.id == id("main") {
+                main.clone()
+            } else {
+                other.clone()
+            }
+        },
+        NOW,
+    )
+}
+
+fn held(verdict: Verdict) -> Held {
+    let Verdict::Hold {
+        short,
+        alternative,
+        standing,
+    } = verdict
+    else {
+        panic!("{verdict:?} holds nothing");
+    };
+    Held {
+        name: "Fix the login".into(),
+        short,
+        alternative,
+        standing,
+        start: None,
+    }
+}
+
+#[test]
+fn a_start_goes_on_while_its_account_has_the_threshold_left_or_more() {
+    let settings = settings("");
+    assert_eq!(judged(&settings, session(79.9), session(0.0)), Verdict::Go);
+    assert_eq!(judged(&settings, session(80.0), session(0.0)), Verdict::Go);
+    let short = held(judged(&settings, session(80.1), session(0.0))).short;
+    assert_eq!(
+        (short.window, short.left, short.keep),
+        (Window::Session, 19, 20)
+    );
+    let week = |percent| Reading::Known(vec![limit(Window::Week, percent, None)]);
+    assert_eq!(judged(&settings, week(90.0), session(0.0)), Verdict::Go);
+    let short = held(judged(&settings, week(130.0), session(0.0))).short;
+    assert_eq!(
+        (short.window, short.left, short.keep),
+        (Window::Week, 0, 10)
+    );
+}
+
+#[test]
+fn the_limit_with_the_later_reset_is_named_when_both_are_short() {
+    let both = Reading::Known(vec![
+        limit(Window::Week, 95.0, Some(NOW + 90)),
+        limit(Window::Session, 95.0, Some(NOW + 10)),
+    ]);
+    let short = held(judged(&settings(""), both, session(0.0))).short;
+    assert_eq!(short.window, Window::Week);
+}
+
+#[test]
+fn a_limit_past_its_reset_or_with_a_threshold_of_zero_holds_nothing() {
+    let past = Reading::Known(vec![limit(Window::Session, 100.0, Some(NOW))]);
+    assert_eq!(judged(&settings(""), past, session(0.0)), Verdict::Go);
+    let off = settings("session_min_left_pct = 0");
+    assert_eq!(judged(&off, session(100.0), session(0.0)), Verdict::Go);
+    let off = settings("enabled = false");
+    assert_eq!(judged(&off, session(100.0), session(0.0)), Verdict::Go);
+}
+
+#[test]
+fn a_limit_of_one_model_is_not_compared() {
+    let model = Reading::Known(vec![
+        limit(Window::WeekOf("Opus".into()), 100.0, None),
+        limit(Window::Other("extra".into()), 100.0, None),
+    ]);
+    assert_eq!(judged(&settings(""), model, session(0.0)), Verdict::Go);
+}
+
+#[test]
+fn a_start_on_an_account_whose_usage_is_not_known_is_not_held() {
+    assert_eq!(
+        judged(&settings(""), Reading::Unknown, session(100.0)),
+        Verdict::Go
+    );
+    let account = Account {
+        agent: Agent::Claude,
+        home: None,
+    };
+    let readings = Readings::default();
+    let start = Instant::now();
+    // No usage watcher runs, so there is nothing to wait for.
+    assert_eq!(readings.of(&account, start), Reading::Unknown);
+    readings.begin();
+    assert_eq!(readings.of(&account, start), Reading::Unread);
+    assert_eq!(readings.wanted(start), std::slice::from_ref(&account));
+    assert_eq!(readings.of(&account, start + PATIENCE), Reading::Unknown);
+    // Read, but it said nothing.
+    assert!(readings.settle(&account, start, None));
+    assert_eq!(readings.of(&account, start), Reading::Unknown);
+    readings.settle(&account, start, Some(Vec::new()));
+    assert_eq!(readings.of(&account, start), Reading::Known(Vec::new()));
+    // Too old to go by, it is asked for again.
+    assert_eq!(readings.of(&account, start + CURRENT), Reading::Unread);
+    assert!(readings.wanted(start + CURRENT + PATIENCE * 2).is_empty());
+}
+
+#[test]
+fn each_action_holds_or_moves_a_short_start_as_it_says() {
+    let ask = held(judged(&settings(""), session(86.0), session(0.0)));
+    assert_eq!(ask.standing, Standing::Asking);
+    let work = Alternative {
+        profile: id("work"),
+        label: "Work".into(),
+    };
+    assert_eq!(ask.alternative, Some(work.clone()));
+
+    let pause = held(judged(
+        &settings("action = 'pause'"),
+        session(86.0),
+        session(0.0),
+    ));
+    assert_eq!(pause.standing, Standing::Paused);
+
+    let Verdict::Move(moved) = judged(
+        &settings("action = 'fallback'"),
+        session(86.0),
+        session(0.0),
+    ) else {
+        panic!("it was not moved");
+    };
+    assert_eq!(moved.to, work);
+    assert_eq!(moved.launch().profile.as_deref(), Some("work"));
+    assert_eq!(
+        moved.says(),
+        "Started from Work instead: Main has 14% of its Session limit left, below the 20% to keep"
+    );
+}
+
+#[test]
+fn a_fallback_that_is_short_itself_asks_instead_of_going_round() {
+    let settings = settings("action = 'fallback'");
+    let asked = held(judged(&settings, session(86.0), session(90.0)));
+    assert_eq!(asked.standing, Standing::Asking);
+    assert_eq!(asked.alternative, None);
+    assert_eq!(asked.short.profile, id("main"));
+    // One that cannot be read is not known to be short.
+    assert!(matches!(
+        judged(&settings, session(86.0), Reading::Unknown),
+        Verdict::Move(_)
+    ));
+    assert_eq!(
+        judged(&settings, session(86.0), Reading::Unread),
+        Verdict::Unread
+    );
+}
+
+#[test]
+fn a_fallback_of_the_same_account_is_not_offered() {
+    for guard in ["'twin'", "'main'", "'gone'"] {
+        let mut settings = settings("action = 'fallback'");
+        settings.governor.usage_guard.fallback_profile = Some(id(guard.trim_matches('\'')));
+        let asked = held(judged(&settings, session(86.0), session(0.0)));
+        assert_eq!(
+            (asked.standing, asked.alternative),
+            (Standing::Asking, None)
+        );
+    }
+    // Nor one that cannot do what is started.
+    let refused = judge(
+        &settings("action = 'fallback'"),
+        &id("main"),
+        |_| false,
+        |_| session(86.0),
+        NOW,
+    );
+    assert_eq!(held(refused).alternative, None);
+}
+
+#[test]
+fn each_answer_lets_the_start_go_or_waits() {
+    let mut ask = held(judged(&settings(""), session(86.0), session(0.0)));
+    let labels = |held: &Held| {
+        held.question()
+            .options
+            .into_iter()
+            .map(|option| option.label)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        labels(&ask),
+        [
+            "Start it from Work",
+            "Start it as it is",
+            "Wait until the limit resets"
+        ]
+    );
+    assert_eq!(ask.cleared(), None);
+    assert_eq!(ask.chosen(0), None);
+    assert_eq!(ask.chosen(4), None);
+
+    ask.standing = ask.chosen(1).unwrap();
+    assert_eq!(ask.cleared().unwrap().unwrap().to.profile, id("work"));
+    ask.standing = Standing::Asking;
+    ask.standing = ask.chosen(2).unwrap();
+    assert_eq!(ask.cleared(), Some(None));
+    ask.standing = Standing::Asking;
+    ask.standing = ask.chosen(3).unwrap();
+    assert_eq!(ask.standing, Standing::Paused);
+    // Waiting, it can still be let go, and is asked no more by itself.
+    assert_eq!(labels(&ask), ["Start it from Work", "Start it as it is"]);
+    let short = judged(&settings(""), session(99.0), session(0.0));
+    assert_eq!(again(&ask, &short, NOW), None);
+    assert_eq!(again(&ask, &Verdict::Go, NOW), Some(Verdict::Go));
+    // Past the reset it is judged anew.
+    assert_eq!(again(&ask, &short, NOW + 10), Some(short));
+}
+
+fn store() -> (tempfile::TempDir, Store) {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(&dir.path().join("state.sqlite3")).unwrap();
+    (dir, store)
+}
+
+/// Queue an issue called `name`: its id.
+fn queue(store: &mut Store, dir: &Path, name: &str) -> String {
+    let id = tsumugi_model::SessionId::new().to_string();
+    store
+        .add_local_issue(NewLocalIssue {
+            id: id.clone(),
+            title: name.into(),
+            body: String::new(),
+            dir: dir.into(),
+            project: None,
+            priority: Default::default(),
+            after: Vec::new(),
+            bot: None,
+        })
+        .unwrap();
+    store.start_local_issue(&id).unwrap();
+    id
+}
+
+fn a_held() -> Held {
+    held(judged(&settings(""), session(86.0), session(0.0)))
+}
+
+#[test]
+fn a_held_start_outlives_the_store_being_opened_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state.sqlite3");
+    let start = serde_json::from_value(serde_json::json!({
+        "prompt": "review", "model": "opus", "attempts": [{"profile": "main"}]
+    }))
+    .unwrap();
+    let kept = Held {
+        start: Some(Box::new(start)),
+        ..a_held()
+    };
+    let mut store = Store::open(&path).unwrap();
+    let a = queue(&mut store, dir.path(), "a");
+    store.hold_issue(&a, &a_held()).unwrap();
+    let opener = opener(&mut store, dir.path());
+    store.hold_session(opener, &kept).unwrap();
+    drop(store);
+
+    let mut store = Store::open(&path).unwrap();
+    let rows = store.held_starts().unwrap();
+    assert_eq!(rows[0].issue.as_deref(), Some(a.as_str()));
+    assert_eq!((rows[1].opener, &rows[1].held), (Some(opener), &kept));
+    // Asked anew, a start has a key of its own.
+    store.replace_held_start(rows[0].key, &a_held()).unwrap();
+    let again = store.held_starts().unwrap();
+    assert!(again.iter().all(|row| row.key != rows[0].key));
+    assert!(store.take_held_start(rows[1].key).unwrap());
+    assert!(!store.take_held_start(rows[1].key).unwrap());
+}
+
+fn opener(store: &mut Store, dir: &Path) -> tsumugi_model::SessionId {
+    store
+        .register(NewSession {
+            parent: None,
+            agent: Agent::Claude,
+            profile: id("main"),
+            home: None,
+            name: "lead".into(),
+            cwd: dir.into(),
+            launch: Settings::default(),
+            model: None,
+            permissions: Default::default(),
+            started_ms: 1,
+            name_given: false,
+            code: None,
+        })
+        .unwrap()
+        .0
+}
+
+#[test]
+fn a_held_issue_keeps_its_place_in_the_queue_and_cancelling_it_withdraws_the_question() {
+    let (dir, mut store) = store();
+    let a = queue(&mut store, dir.path(), "a");
+    let b = queue(&mut store, dir.path(), "b");
+    let due = |store: &Store| {
+        store
+            .due_local_issues()
+            .unwrap()
+            .into_iter()
+            .map(|issue| issue.id)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(due(&store), [a.as_str()]);
+    store.hold_issue(&a, &a_held()).unwrap();
+    // It is still the one to start next, and nothing passes it.
+    assert_eq!(due(&store), [a.as_str()]);
+    assert!(
+        store
+            .claim_cleared_issues(&BTreeSet::new())
+            .unwrap()
+            .is_empty()
+    );
+    let shown = store.shown_held_starts().unwrap();
+    assert_eq!(shown[0].issue.as_deref(), Some(a.as_str()));
+    assert_eq!(shown[0].reading(), "Session 14% left");
+
+    store.cancel_local_issue(&a).unwrap();
+    store.forget_idle_held_issues().unwrap();
+    assert!(store.shown_held_starts().unwrap().is_empty());
+    assert_eq!(due(&store), [b.as_str()]);
+
+    store.hold_issue(&b, &a_held()).unwrap();
+    let claimed = store
+        .claim_cleared_issues(&BTreeSet::from([b.clone()]))
+        .unwrap();
+    assert_eq!(claimed[0].state, LocalIssueState::Starting);
+    assert!(store.held_starts().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn an_answer_to_a_held_start_is_taken_once_and_an_old_wait_is_refused() {
+    let (dir, mut store) = store();
+    let root = dir.path().join("root");
+    drop(store);
+    std::fs::create_dir_all(&root).unwrap();
+    store = Store::open(&crate::delegation::app::database(&root)).unwrap();
+    let a = queue(&mut store, dir.path(), "a");
+    store.hold_issue(&a, &a_held()).unwrap();
+    let watched = Watched::new(
+        std::sync::Arc::new(Mutex::new(crate::work::Host::default())),
+        std::sync::Arc::new(|_, _| {}),
+    );
+    let pick = |picked: Vec<u8>| {
+        vec![QuestionReply {
+            multiple: false,
+            options: 3,
+            picked,
+            own: None,
+        }]
+    };
+    let first = store.shown_held_starts().unwrap().remove(0);
+    let wait = first.question.wait;
+    for wrong in [Vec::new(), vec![1, 2], vec![9]] {
+        assert!(
+            answer(&watched, &root, &first.id, wait, &pick(wrong))
+                .await
+                .is_err()
+        );
+    }
+    answer(&watched, &root, &first.id, wait, &pick(vec![3]))
+        .await
+        .unwrap();
+    let paused = watched.host().work().tree().held_starts.clone();
+    assert!(paused[0].paused);
+    // The question answered is gone, though the start waits on.
+    let refused = answer(&watched, &root, &first.id, wait, &pick(vec![1]))
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, Code::NotFound);
+    let next = &paused[0];
+    answer(
+        &watched,
+        &root,
+        &next.id,
+        next.question.wait,
+        &pick(vec![1]),
+    )
+    .await
+    .unwrap();
+    assert!(watched.host().work().tree().held_starts.is_empty());
+    let row = store.held_starts().unwrap().remove(0);
+    assert_eq!(row.held.cleared().unwrap().unwrap().to.profile, id("work"));
+}
+
+#[tokio::test]
+async fn the_queue_clears_a_short_issue_only_as_the_settings_or_the_user_say() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("root");
+    std::fs::create_dir_all(&root).unwrap();
+    let mut store = Store::open(&crate::delegation::app::database(&root)).unwrap();
+    let a = queue(&mut store, dir.path(), "a");
+    let watched = Watched::new(
+        std::sync::Arc::new(Mutex::new(crate::work::Host::default())),
+        std::sync::Arc::new(|_, _| {}),
+    );
+    let with = |guard: &str| {
+        let mut settings = settings(guard);
+        settings.profile = id("main");
+        settings
+    };
+    let read = |home: Option<&str>, percent| {
+        let account = Account {
+            agent: Agent::Claude,
+            home: home.map(Into::into),
+        };
+        let limits = vec![limit(
+            Window::Session,
+            percent,
+            Some(tsumugi_model::time::now_ms() + 60_000),
+        )];
+        watched
+            .usage_readings()
+            .settle(&account, Instant::now(), Some(limits));
+    };
+    // Its account is being read: it is neither started nor asked about.
+    watched.usage_readings().begin();
+    let ask = with("");
+    assert!(clear_queue(&watched, &root, &ask).await.unwrap().is_empty());
+    assert!(store.held_starts().unwrap().is_empty());
+
+    read(None, 86.0);
+    read(Some("/work"), 0.0);
+    assert!(clear_queue(&watched, &root, &ask).await.unwrap().is_empty());
+    let first = store.held_starts().unwrap().remove(0);
+    assert_eq!(first.held.standing, Standing::Asking);
+    // Looked at again, the question stays the one that was asked.
+    clear_queue(&watched, &root, &ask).await.unwrap();
+    assert_eq!(store.held_starts().unwrap()[0].key, first.key);
+
+    let pause = with("action = 'pause'");
+    assert!(
+        clear_queue(&watched, &root, &pause)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    let paused = store.held_starts().unwrap().remove(0);
+    assert_eq!(paused.held.standing, Standing::Paused);
+
+    let mut let_go = paused.held.clone();
+    let_go.standing = Standing::Cleared { moved: true };
+    store.replace_held_start(paused.key, &let_go).unwrap();
+    let cleared = clear_queue(&watched, &root, &ask).await.unwrap();
+    let moved = cleared[&a].as_ref().unwrap();
+    assert_eq!(moved.to.profile, id("work"));
+
+    // By itself it goes on once its account has enough left again.
+    store.hold_issue(&a, &a_held()).unwrap();
+    read(None, 10.0);
+    let cleared = clear_queue(&watched, &root, &ask).await.unwrap();
+    assert_eq!(cleared[&a], None);
+
+    store.hold_issue(&a, &a_held()).unwrap();
+    read(None, 86.0);
+    let fallback = with("action = 'fallback'");
+    let cleared = clear_queue(&watched, &root, &fallback).await.unwrap();
+    assert_eq!(cleared[&a].as_ref().unwrap().to.profile, id("work"));
+}
+
+#[tokio::test]
+async fn a_request_goes_on_when_its_account_is_not_read_in_time() {
+    let watched = Watched::new(
+        std::sync::Arc::new(Mutex::new(crate::work::Host::default())),
+        std::sync::Arc::new(|_, _| {}),
+    );
+    watched.usage_readings().begin();
+    let settings = settings("");
+    let within = |until| settled(&watched, &settings, &settings.profile, |_| true, until);
+    assert_eq!(within(Instant::now()).await, Verdict::Unread);
+}

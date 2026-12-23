@@ -499,6 +499,11 @@ fn settings_written_read_back_the_same() {
             build_cache: BuildCache::Shared,
             worktree_warn_gib: 50,
             cleanup_branches: true,
+            usage_guard: UsageGuardSettings {
+                action: GuardAction::Pause,
+                fallback_profile: Some("codex-review".parse().unwrap()),
+                ..Default::default()
+            },
         },
         gate: GateSettings {
             repositories: vec![RepositoryGate {

@@ -44,6 +44,7 @@ mod profiles;
 mod skills;
 mod specimen;
 mod suggestions;
+mod usage_guard;
 
 pub(crate) use neovim::use_asks;
 
@@ -613,6 +614,7 @@ fn General(now: Settings, change: Callback<Change>) -> Element {
                 }
             }
         }
+        usage_guard::UsageGuard { now: now.clone(), change }
         SettingGroup { title: "Details panel",
             SettingRow { label: "Changes in Log", hint: "How many changes the log lists.",
                 NumberField {

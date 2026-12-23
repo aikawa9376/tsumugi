@@ -179,6 +179,9 @@ internal fun ModelPicker(
     choices: List<EditorChoice>,
     enabled: Boolean,
     onChoice: (String?) -> Unit,
+    /** Whether only what is listed may be chosen, as for profiles, and not what is typed. */
+    listedOnly: Boolean = false,
+    search: String = "Search models",
 ) {
     var open by remember { mutableStateOf(false) }
     val held = value?.takeIf { it.isNotEmpty() }
@@ -202,6 +205,8 @@ internal fun ModelPicker(
             default = default,
             held = held,
             choices = listed,
+            listedOnly = listedOnly,
+            search = search,
             onDismiss = { open = false },
             onChoice = { open = false; onChoice(it) },
         )
@@ -214,10 +219,12 @@ private fun ModelSearchDialog(
     default: String,
     held: String?,
     choices: List<EditorChoice>,
+    listedOnly: Boolean,
+    search: String,
     onDismiss: () -> Unit,
     onChoice: (String?) -> Unit,
 ) {
-    val search = remember { TextFieldState() }
+    val typed = remember { TextFieldState() }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -229,24 +236,24 @@ private fun ModelSearchDialog(
             Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 16.dp))
                 OutlinedTextField(
-                    state = search,
-                    label = { Text("Search models") },
+                    state = typed,
+                    label = { Text(search) },
                     lineLimits = TextFieldLineLimits.SingleLine,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).focusRequester(focus),
                 )
                 LazyColumn(Modifier.weight(1f, fill = false)) {
-                    val query = search.text.toString()
+                    val query = typed.text.toString()
                     val shown = filterModels(query, choices)
-                    val custom = customModelId(query, choices)
+                    val custom = if (listedOnly) null else customModelId(query, choices)
                     if (query.isBlank()) {
                         item(key = "default") {
                             ModelRow(default, "", selected = held == null) { onChoice(null) }
                         }
                     }
-                    custom?.let { typed ->
+                    custom?.let { id ->
                         item(key = "custom") {
-                            ModelRow("Use \"$typed\"", "A model id outside this list.", selected = false) { onChoice(typed) }
+                            ModelRow("Use \"$id\"", "A model id outside this list.", selected = false) { onChoice(id) }
                         }
                     }
                     items(shown, key = { "model/${it.id}" }) { choice ->
@@ -259,7 +266,7 @@ private fun ModelSearchDialog(
                     if (shown.isEmpty() && custom == null) {
                         item(key = "none") {
                             Text(
-                                "No model matches.",
+                                if (listedOnly) "Nothing matches." else "No model matches.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),

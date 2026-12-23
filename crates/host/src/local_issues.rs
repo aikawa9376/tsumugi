@@ -605,7 +605,7 @@ pub(crate) async fn advance(
     let handoffs = pulls::check_ending(&root(), &settings.finish, &listed)
         .await
         .map_err(|error| error.to_string())?;
-    let (before, after, claimed) = with_store(&root(), move |store| {
+    let (before, after) = with_store(&root(), move |store| {
         let before = store.local_issue_records()?;
         store.follow_local_issues_finishing(&listed, Some(&replies), handoffs.as_ref())?;
         // A failure to tell a requester must not hold the queue back; it is
@@ -617,21 +617,46 @@ pub(crate) async fn advance(
             store.forget_task_member(&id, &alias)?;
         }
         let after = store.local_issue_records()?;
-        Ok((before, after, store.claim_local_issues()?))
+        Ok((before, after))
     })
     .await
     .map_err(|e| e.to_string())?;
+    let cleared = crate::usage_guard::clear_queue(watched, &root(), &settings)
+        .await
+        .map_err(|error| error.to_string())?;
+    let claimable = crate::usage_guard::claimable(&cleared);
+    let claimed = with_store(&root(), move |store| store.claim_cleared_issues(&claimable))
+        .await
+        .map_err(|e| e.to_string())?;
     crate::cleanup::tasks::follow(&before, &after);
     publish(watched).await?;
     for issue in claimed {
-        if let Err(error) = start(&issue).await {
-            with_store(&root(), move |store| {
-                store.fail_local_issue(&issue.id, &error)
-            })
-            .await
-            .map_err(|e| e.to_string())?;
+        let moved = cleared.get(&issue.id).and_then(Option::as_ref);
+        match start(&issue, moved).await {
+            Ok(started) => {
+                if let Some(moved) = moved {
+                    crate::usage_guard::record_move(
+                        watched,
+                        &root(),
+                        &started.name,
+                        started.recorded.code,
+                        moved,
+                    )
+                    .await;
+                }
+            }
+            Err(error) => {
+                with_store(&root(), move |store| {
+                    store.fail_local_issue(&issue.id, &error)
+                })
+                .await
+                .map_err(|e| e.to_string())?;
+            }
         }
     }
+    crate::usage_guard::publish(watched, &root())
+        .await
+        .map_err(|error| error.to_string())?;
     publish(watched).await?;
     let issues = with_store(&root(), |store| store.local_issue_records())
         .await
@@ -653,7 +678,11 @@ fn name_requesters(sessions: &mut [Session], issues: &[LocalIssue]) {
     }
 }
 
-async fn start(issue: &tsumugi_model::LocalIssue) -> Result<(), String> {
+/// Start `issue`, from the profile it was `moved` to when it was.
+async fn start(
+    issue: &tsumugi_model::LocalIssue,
+    moved: Option<&crate::usage_guard::Moved>,
+) -> Result<crate::starting::Started, String> {
     let settings = crate::settings::current();
     let launch = with_store(&root(), {
         let id = issue.id.clone();
@@ -671,7 +700,10 @@ async fn start(issue: &tsumugi_model::LocalIssue) -> Result<(), String> {
         ),
         None => None,
     };
-    let launch = led_as(launch, bot.as_ref());
+    let launch = moved.map_or_else(
+        || led_as(launch, bot.as_ref()),
+        crate::usage_guard::Moved::launch,
+    );
     let profile = profile_id(&launch)?;
     let context = crate::programs::starting(&settings, None, profile.as_ref())?;
     let daemon = crate::daemon::daemon();
@@ -759,13 +791,12 @@ async fn start(issue: &tsumugi_model::LocalIssue) -> Result<(), String> {
     };
     crate::starting::start(host, &settings, None, place, request)
         .await
-        .map(|_| ())
         .map_err(|failure| failure.message)
 }
 
 /// The launch a task's leader starts with: the one chosen for it, else the
 /// profile and model of the bot it is led as.
-fn led_as(launch: TryAs, bot: Option<&tsumugi_model::bot::Bot>) -> TryAs {
+pub(crate) fn led_as(launch: TryAs, bot: Option<&tsumugi_model::bot::Bot>) -> TryAs {
     match bot {
         Some(bot) if launch == TryAs::default() => TryAs {
             profile: bot.profile.clone(),

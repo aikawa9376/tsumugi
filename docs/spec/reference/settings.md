@@ -214,6 +214,18 @@ What sessions may use of the work machine: how many run at once, how their build
 | `governor.wait_seconds` | integer | `120` | How many seconds a session another opens waits for room under `max_sessions` before it is refused. |
 | `governor.worktree_warn_gib` | integer | `0` | The size, in GiB, of a repository's worktrees above which Tsumugi warns. |
 
+### `[governor.usage_guard]`
+
+The usage each account keeps from what Tsumugi starts for you.
+
+| Setting | Type | Default | Description |
+| --- | --- | --- | --- |
+| `governor.usage_guard.action` |  | `"ask"` | What becomes of a start that is held: `ask` you, start it from the `fallback` profile, or `pause` it until the limit resets. |
+| `governor.usage_guard.enabled` | boolean | `true` | Whether starts are held at all. An account whose usage is not known is never held. |
+| `governor.usage_guard.fallback_profile` | string |  | The profile offered in place of one whose account runs low, by id. It is used only when it is another account with enough left itself. |
+| `governor.usage_guard.session_min_left_pct` | integer | `20` | The percentage of the Session limit to keep: a start is held while less is left. `0` leaves the Session limit out. |
+| `governor.usage_guard.week_min_left_pct` | integer | `10` | The percentage of the Week limit to keep: a start is held while less is left. `0` leaves the Week limit out. |
+
 ## `[leader]`
 
 Leader mode: the session that supervises the others, how many workers it keeps at work and how far its discretion goes.

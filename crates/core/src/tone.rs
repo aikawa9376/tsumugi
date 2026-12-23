@@ -80,6 +80,16 @@ pub fn issue_status(
             }
         }
     }
+    if issue.state == LocalIssueState::Queued
+        && let Some(held) = crate::held::of_issue(work, &issue.id)
+    {
+        if held.paused {
+            status.label = "queued · until usage resets";
+        } else {
+            status.label = "queued · low on usage";
+            status.tone = Tone::Attention;
+        }
+    }
     status
 }
 
@@ -252,6 +262,27 @@ mod tests {
             ],
             |tone| tone,
         );
+    }
+
+    #[test]
+    fn a_queued_issue_says_that_its_start_is_held_and_calls_while_it_asks() {
+        let issue = LocalIssue {
+            state: LocalIssueState::Queued,
+            ..crate::local_issues::tests::issue("i")
+        };
+        let mut work = tsumugi_protocol::WorkSnapshot::default();
+        assert_eq!(issue_status(&issue, Some(&work)).label, "queued");
+        work.tree.held_starts = vec![crate::held::tests::held(1, Some("i"), None)];
+        let asks = issue_status(&issue, Some(&work));
+        assert_eq!(
+            (asks.label, asks.tone),
+            ("queued · low on usage", Tone::Attention)
+        );
+        assert_eq!(asks.state, LocalIssueState::Queued);
+        work.tree.held_starts[0].paused = true;
+        let waits = issue_status(&issue, Some(&work));
+        assert_eq!(waits.label, "queued · until usage resets");
+        assert_eq!(waits.tone, Tone::Working);
     }
 
     #[test]

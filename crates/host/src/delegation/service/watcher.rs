@@ -39,6 +39,9 @@ pub(super) async fn supervise(context: Context) {
     loop {
         interval.tick().await;
         let result = watcher.tick(&context).await;
+        if let Err(error) = super::commands::release_held(&context).await {
+            tracing::warn!(%error, "cannot go on with the starts held for usage");
+        }
         let error = result.err().map(|error| error.to_string());
         if let Some(error) = error.as_deref().filter(|_| error != last_error) {
             tracing::warn!(%error, "cannot watch sessions");

@@ -470,7 +470,7 @@ pub fn shown_gauges(limits: &[Limit], shown: ShownLimits, now_ms: u64) -> Vec<Ga
 }
 
 /// `ms` milliseconds ahead, in the two largest whole units.
-pub(super) fn until(ms: u64) -> String {
+pub(crate) fn until(ms: u64) -> String {
     let min = ms / 60_000;
     let (h, m) = (min / 60, min % 60);
     let (d, dh) = (h / 24, h % 24);

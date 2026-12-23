@@ -10,6 +10,7 @@ mod console;
 pub mod consumption;
 pub mod conversation;
 mod ffi;
+mod held;
 pub mod highlight;
 pub mod issues;
 pub mod link;

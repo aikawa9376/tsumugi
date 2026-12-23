@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use tsumugi_model::SessionId;
-use tsumugi_model::timeline::{Entry, Status, Timeline};
+use tsumugi_model::timeline::{Entry, Status, Timeline, mirror};
 
 use super::Context;
 use super::serve::envelope;
@@ -221,7 +221,7 @@ async fn timeline_to_bring_up(context: &Context, caller: &Session) -> Result<Opt
             }
             let entries = store.timeline_of(&code)?;
             let timeline = Timeline::replay(&entries);
-            if timeline.tasks().is_empty() {
+            if !mirror::planned(&timeline) {
                 return Ok((!has_rollup(store, id)?).then_some(Why::Empty));
             }
             Ok(began
@@ -236,7 +236,7 @@ pub(super) fn needs_plan(
     id: SessionId,
     entries: &[Entry],
 ) -> Result<bool> {
-    Ok(Timeline::replay(entries).tasks().is_empty() && !has_rollup(store, id)?)
+    Ok(!mirror::planned(&Timeline::replay(entries)) && !has_rollup(store, id)?)
 }
 
 fn has_rollup(store: &crate::delegation::store::Store, id: SessionId) -> Result<bool> {

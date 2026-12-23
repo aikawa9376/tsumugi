@@ -344,3 +344,56 @@ fn an_acknowledged_report_leaves_catch_up() {
     view.complete(1, ack, answer, 200);
     assert!(view.groups(None).iter().all(|g| g.reports.is_empty()));
 }
+
+#[test]
+fn a_held_start_is_a_question_while_it_asks_and_opens_its_issue() {
+    let mut view = displayed();
+    let held = crate::held::tests::held(1, Some("i"), None);
+    let question = &mut view.snapshot.as_mut().unwrap().projects[0].questions[0];
+    question.session = held.id.clone();
+    let mut work = tsumugi_protocol::testing::snapshot()
+        .listed(tsumugi_protocol::testing::listed())
+        .build();
+    let asked = |view: &Listing, work: &WorkSnapshot| {
+        view.groups(Some(work))
+            .iter()
+            .map(|group| group.questions.len())
+            .sum::<usize>()
+    };
+    assert_eq!(asked(&view, &work), 0);
+    work.tree.held_starts = vec![held.clone()];
+    assert_eq!(asked(&view, &work), 1);
+    work.tree.held_starts[0].paused = true;
+    assert_eq!(asked(&view, &work), 0);
+
+    let mut answered = snapshot();
+    answered.projects[0].questions[0].session = held.id.clone();
+    let run = Scenario::new()
+        .event(
+            tsumugi_protocol::testing::snapshot()
+                .listed(tsumugi_protocol::testing::listed())
+                .with({
+                    let held = held.clone();
+                    move |work| {
+                        work.tree.held_starts = vec![held];
+                        work.tree.local_issues = vec![crate::local_issues::tests::issue("i")];
+                    }
+                }),
+        )
+        .send(Msg::CatchUpOpen)
+        .send(Msg::CatchUpConnection {
+            view: 1,
+            connection: Some(LIVE),
+        })
+        .send(Msg::CatchUpResult {
+            view: 1,
+            epoch: 1,
+            operation: Operation::Read,
+            answer: Answer::CatchUp(answered),
+            at_ms: 100,
+        })
+        .send(Msg::CatchUpOpenDestination(Destination::Question(held.id)));
+    assert!(run.state().picker.open.is_none());
+    let sheet = run.state().overlays.local_issues.as_ref().unwrap();
+    assert_eq!(sheet.selected.as_deref(), Some("i"));
+}

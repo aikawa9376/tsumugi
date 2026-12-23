@@ -2419,3 +2419,91 @@ fn pull_request_feedback_reaches_only_capable_work_and_notification_peers() {
             .any(|(id, e)| *id == lean && matches!(e, Event::PullRequestCommentStates { .. }))
     );
 }
+
+#[test]
+fn a_held_start_is_told_only_to_clients_that_can_read_it() {
+    use tsumugi_model::Wait;
+    use tsumugi_model::usage::Window;
+    use tsumugi_protocol::{
+        BOT_CROSS_PROJECT_READ, CI_FAILURES, HELD_STARTS, HeldStart, QuestionRead,
+    };
+
+    let held = |paused| HeldStart {
+        id: HeldStart::id_of("1"),
+        name: "Fix the login".into(),
+        issue: Some("i".into()),
+        opener: None,
+        profile: "Claude".into(),
+        agent: Agent::Claude,
+        window: Window::Session,
+        left: 14,
+        resets_ms: None,
+        paused,
+        question: QuestionRead {
+            wait: 1,
+            questions: Vec::new(),
+        },
+    };
+    let told = |starts| Change::from(TreeChange::HeldStarts { starts });
+
+    let mut host = Host::default();
+    host.record([
+        Change::from(TreeChange::Listed {
+            listed: Box::new(listed().build()),
+        }),
+        told(vec![held(false)]),
+    ]);
+    let hello = |version| Request::Hello {
+        versions: vec![version],
+    };
+    for (window, version, read) in [
+        (WindowId(20), CI_FAILURES, 0),
+        (WindowId(21), HELD_STARTS, 1),
+        (WindowId(22), BOT_CROSS_PROJECT_READ, 1),
+    ] {
+        let first = to(window, host.handle(window, hello(version)));
+        let snapshot = first
+            .iter()
+            .find_map(|event| match event {
+                Event::Snapshot(work) => Some(work),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(snapshot.tree.held_starts.len(), read);
+        host.record([told(vec![held(true)])]);
+        let sent = to(window, host.record([told(vec![held(false)])]));
+        assert_eq!(!sent.is_empty(), read == 1, "{sent:?}");
+    }
+    host.record([told(Vec::new())]);
+
+    for (window, version) in [(A, HELD_STARTS), (B, CI_FAILURES)] {
+        host.handle(
+            window,
+            Request::HelloSessionStates {
+                versions: vec![version],
+            },
+        );
+    }
+    let sent = host.record([told(vec![held(false)])]);
+    let states = to(A, sent.clone());
+    let [
+        Event::SessionStates {
+            sessions: Some(asking),
+        },
+    ] = states.as_slice()
+    else {
+        panic!("{states:?}");
+    };
+    assert_eq!(asking[0].id, held(false).id);
+    assert_eq!(asking[0].state, State::Waiting(Wait::Input));
+    assert_eq!(asking[0].wait, Some(1));
+    assert!(to(B, sent).is_empty());
+    // One that waits for its reset asks nothing.
+    let sent = host.record([told(vec![held(true)])]);
+    assert_eq!(
+        to(A, sent),
+        [Event::SessionStates {
+            sessions: Some(Vec::new())
+        }]
+    );
+}

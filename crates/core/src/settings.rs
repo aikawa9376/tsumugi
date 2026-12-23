@@ -802,6 +802,7 @@ impl Settings {
             tier.model = tier.model.trim().to_string();
         }
         self.suggestions.normalise();
+        self.governor.usage_guard.normalise();
         let d = &mut self.details;
         d.log_commits = d.log_commits.clamp(1, 1000);
         d.diff_lines = d.diff_lines.clamp(1, 100_000);
@@ -924,12 +925,15 @@ mod leader;
 mod suggestions;
 pub use ai_actions::{AiActionsSettings, Recipe, RepositoryRecipe, Resolved};
 pub use finish::{Finish, FinishSettings, ProjectFinish, RepositoryFinish};
-pub use governor::{BuildCache, GateSettings, GovernorSettings, RepositoryGate};
+pub use governor::{
+    BuildCache, GateSettings, GovernorSettings, RepositoryGate, UsageGuardSettings,
+};
 pub use leader::{
     Act, Discretion, DiscretionSettings, LeaderSettings, Tier, WorkerTier, WorkerTiers, language,
     language_instructions, language_name,
 };
 pub use suggestions::{Suggester, SuggestionsSettings};
+pub use tsumugi_model::usage::GuardAction;
 
 #[cfg(test)]
 pub(crate) mod tests;

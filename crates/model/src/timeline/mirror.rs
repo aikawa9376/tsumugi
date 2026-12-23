@@ -13,6 +13,10 @@ pub const PREFIX: &str = "mirror:";
 /// The top of the mirror's tree.
 pub const TOP: &str = "mirror:plan";
 
+/// The entry that says a session was started from another profile than the
+/// one asked for. It is no plan of the agent's.
+pub const MOVED: &str = "mirror:moved";
+
 /// What the top of the mirror's tree is called.
 const TOP_TITLE: &str = "Plan";
 
@@ -27,6 +31,12 @@ pub fn explicit<'a>(entries: impl IntoIterator<Item = &'a Entry>) -> bool {
     entries
         .into_iter()
         .any(|entry| entry.ops.iter().any(|op| !reserved(op.id())))
+}
+
+/// Whether `timeline` holds a plan, written on purpose or followed from the
+/// agent's own tool.
+pub fn planned(timeline: &Timeline) -> bool {
+    timeline.tasks().iter().any(|task| task.id != MOVED)
 }
 
 /// One item of an agent's plan.
@@ -345,6 +355,29 @@ mod tests {
             title: title.into(),
             status: None,
         }
+    }
+
+    #[test]
+    fn being_moved_to_another_profile_is_no_plan() {
+        let mut timeline = Timeline::default();
+        let entry = |id: &str| Entry {
+            at_ms: 1,
+            ops: vec![Op::Add {
+                id: id.into(),
+                parent: None,
+                title: "t".into(),
+                weight: Some(0.0),
+                status: Some(Status::Completed),
+                progress: None,
+                description: None,
+                note: None,
+            }],
+        };
+        assert!(timeline.apply(&entry(MOVED)).is_empty());
+        assert!(!explicit([&entry(MOVED)]));
+        assert!(!planned(&timeline));
+        timeline.apply(&entry("own"));
+        assert!(planned(&timeline));
     }
 
     /// The mirror after each change in turn, each as a call at a later time.

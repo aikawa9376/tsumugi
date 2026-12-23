@@ -140,7 +140,8 @@ internal class CatchUpActions(
     val readReport: suspend (ReportAsk) -> ReportOutcome,
 )
 
-private fun CatchUpGroup.withLiveQuestions(sessions: Map<String, SessionEntry>): CatchUpGroup = copy(
+/** The questions that still stand, held starts aside: each has a card of its own that answers it in place. */
+internal fun CatchUpGroup.withLiveQuestions(sessions: Map<String, SessionEntry>): CatchUpGroup = copy(
     questions = questions.mapNotNull { question ->
         val session = sessions[question.session] ?: return@mapNotNull null
         val reason = when (val prompt = session.prompt) {
@@ -174,7 +175,8 @@ internal fun CatchUpScreen(
         if (source == null) group else group.withLiveQuestions(sessions)
     }.filter { it.questions.isNotEmpty() || it.reports.isNotEmpty() || it.events.isNotEmpty() }
     val events = groups.flatMap { it.events }.groupingBy { it.kind }.eachCount()
-    val questions = groups.sumOf { it.questions.size }
+    val held = if (source == null) emptyList() else screen.heldStarts.asking()
+    val questions = groups.sumOf { it.questions.size } + held.size
     val reports = groups.sumOf { it.reports.size }
     val feedback = LocalPullFeedbackLinks.current
     Column(modifier.fillMaxWidth()) {
@@ -210,7 +212,7 @@ internal fun CatchUpScreen(
                             else "Activity acknowledged."
                         ) to StatusTone.Done
                         is CatchUpStatus.Failed -> status.message to StatusTone.Error
-                        CatchUpStatus.Ready -> if (groups.isEmpty() && snapshot?.lostThrough == null) {
+                        CatchUpStatus.Ready -> if (groups.isEmpty() && held.isEmpty() && snapshot?.lostThrough == null) {
                             "No current questions or activity in this period." to StatusTone.Idle
                         } else null
                     }
@@ -253,6 +255,7 @@ internal fun CatchUpScreen(
                     }
                 }
             }
+            items(held, key = { "held/${it.id}" }) { HeldStartCard(it) }
             for (group in groups) {
                 item("project/${group.project}") {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {

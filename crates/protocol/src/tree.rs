@@ -69,6 +69,9 @@ pub struct TreeWork {
     /// judge, which leaves every such session to be taken as waiting.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub replies: Option<BTreeSet<String>>,
+    /// The starts the usage guard keeps waiting, the oldest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub held_starts: Vec<crate::HeldStart>,
     /// The sessions and terminals as last listed; none before the first
     /// list.
     pub listed: Option<Box<Listed>>,
@@ -177,6 +180,10 @@ pub enum TreeChange {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         replies: Option<BTreeSet<String>>,
     },
+    /// The starts the usage guard keeps waiting, the oldest first.
+    HeldStarts {
+        starts: Vec<crate::HeldStart>,
+    },
     /// How each worktree listed stands against its branch's base.
     Standings {
         standings: BTreeMap<PathBuf, Standing>,
@@ -233,6 +240,7 @@ impl TreeWork {
                 let waited = set(&mut self.waits, waits);
                 set(&mut self.replies, replies) | waited
             }
+            TreeChange::HeldStarts { starts } => set(&mut self.held_starts, starts),
             TreeChange::Standings { standings } => set(&mut self.standings, standings),
             TreeChange::Listed { listed } => set(&mut self.listed, Some(listed)),
             TreeChange::Failing { error } => set(&mut self.failing, error),
