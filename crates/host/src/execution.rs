@@ -622,14 +622,12 @@ fn launch_effort(
     let model = model.to_owned();
     let effort = context.options.effort_mut()?;
     let level = effort.trim();
-    let fits = if catalog.iter().any(|entry| {
+    // Before the catalog arrives, as when sessions are restored at startup, a
+    // level only the provider lists must not be dropped.
+    let refused = catalog.iter().any(|entry| {
         entry.profile == context.profile && entry.agent == agent && entry.home == context.home
-    }) {
-        tsumugi_model::effort_fits(catalog, &context.profile, &model, level)
-    } else {
-        tsumugi_model::agent_efforts(agent).contains(&level)
-    };
-    if level.is_empty() || !fits {
+    }) && tsumugi_model::effort_refused(catalog, &context.profile, &model, level);
+    if level.is_empty() || refused {
         effort.clear();
         return None;
     }
@@ -864,6 +862,15 @@ mod tests {
             launch_effort(&mut context, &custom).as_deref(),
             Some("ultra")
         );
+        for unanswered in [None, Some(Vec::new())] {
+            custom[0].models = unanswered;
+            assert_eq!(
+                launch_effort(&mut context, &custom).as_deref(),
+                Some("ultra"),
+                "a model not described yet keeps the level it was given"
+            );
+        }
+        assert_eq!(launch_effort(&mut context, &[]).as_deref(), Some("ultra"));
         let fixed = StartRequest {
             agent: Agent::Antigravity,
             model: Some("gemini-high".into()),

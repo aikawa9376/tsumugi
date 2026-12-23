@@ -122,6 +122,21 @@ pub fn effort_fits(
             .any(|e| e == effort)
 }
 
+/// Whether the provider listed `model` for `profile` without `effort`. A model
+/// it has not described yet refuses nothing.
+pub fn effort_refused(
+    models: &[ProfileModels],
+    profile: &ProfileId,
+    model: &str,
+    effort: &str,
+) -> bool {
+    models
+        .iter()
+        .find(|p| &p.profile == profile)
+        .and_then(|entry| find_model(entry.models.as_deref()?, model))
+        .is_some_and(|found| !found.efforts.iter().any(|e| e == effort.trim()))
+}
+
 /// One profile's entry in [`ModelCatalog::view`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ProfileModels {
