@@ -74,8 +74,8 @@ pub enum Item {
     Resource(EnvironmentId, String, String),
     /// A task of a project: a local issue of it, by the issue's id.
     Task(EnvironmentId, String),
-    /// A bot of a project, by the project's id and the bot's; its Home Chat
-    /// is listed under it.
+    /// A bot of a project, by the project's id and the bot's; its Home Chats,
+    /// when it has several, and its browser pages are listed under it.
     Bot(EnvironmentId, String, String),
     /// A row of what a task's work runs, listed again under the task, by
     /// the task's id.

@@ -102,7 +102,7 @@ mod links {
     fn in_the_app() -> Vec<Effect> {
         vec![Effect::OpenAddress {
             environment: here(),
-            worktree: Default::default(),
+            worktree: "/".into(),
             url: URL.into(),
             how: Opening::Existing,
         }]

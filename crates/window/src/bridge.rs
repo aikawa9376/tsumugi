@@ -1145,6 +1145,30 @@ impl AppCtx {
                     });
                 });
             }
+            Effect::LookForPageHome {
+                environment,
+                path,
+                after,
+            } => {
+                let app = *self;
+                spawn(async move {
+                    tokio::time::sleep(after).await;
+                    // Never another machine's word for an environment the
+                    // window shows no longer.
+                    let there = match app.exact_link(&environment) {
+                        Some(link) => {
+                            crate::browser::homes::there(&path, async |ask| link.ask(ask).await)
+                                .await
+                        }
+                        None => None,
+                    };
+                    app.dispatch(Msg::PageHomeLookedFor {
+                        environment: environment.clone(),
+                        path,
+                        there,
+                    });
+                });
+            }
             Effect::WorktreeMergeInspect { environment, path } => {
                 let asked = self.ask_in(&environment, Ask::MergeStanding { path: path.clone() });
                 let app = *self;
@@ -1223,7 +1247,11 @@ impl AppCtx {
                         Answer::Failed { text } => Err(text),
                         answer => Err(format!("the work host answered {answer:?}")),
                     };
-                    app.dispatch(Msg::WorktreeDeleted { path, result });
+                    app.dispatch(Msg::WorktreeDeleted {
+                        environment,
+                        path,
+                        result,
+                    });
                 });
             }
             Effect::Git {

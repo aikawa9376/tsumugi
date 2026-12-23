@@ -675,8 +675,11 @@ pub(crate) fn TreeRow(
             )
         }
         Item::Workspace(_, root) => {
+            // A workspace listed for its browser pages alone is in the rows'
+            // tree and not in what the host lists.
             let name = t
                 .workspace_of(root)
+                .or_else(|| view.narrowed(it.environment()).workspace_of(root))
                 .map(|w| w.name.clone())
                 .unwrap_or_else(|| short(root));
             // As the rows list it: a project lists a repository's other
@@ -740,7 +743,9 @@ pub(crate) fn TreeRow(
         }
         Item::Worktree(_, path) => {
             let node = t.worktrees().find(|w| &w.worktree.path == path);
+            let rows = view.narrowed(it.environment());
             let label = node
+                .or_else(|| rows.worktrees().find(|w| &w.worktree.path == path))
                 .and_then(|w| w.worktree.branch.clone())
                 .or_else(|| path.file_name().map(|f| f.to_string_lossy().into_owned()))
                 .unwrap_or_else(|| short(path));
@@ -950,7 +955,11 @@ pub(crate) fn TreeRow(
                 _ => Icon::World,
             },
         ),
-        Item::Workspace(_, root) if t.workspace_of(root).is_some_and(|w| w.scratch) => {
+        Item::Workspace(environment, root)
+            if t.workspace_of(root)
+                .or_else(|| view.narrowed(environment).workspace_of(root))
+                .is_some_and(|w| w.scratch) =>
+        {
             Some(Icon::Notes)
         }
         Item::Workspace(_, _) if !open => Some(Icon::Folder),

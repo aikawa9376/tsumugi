@@ -432,6 +432,7 @@ fn a_list_read_for_another_repository_is_ignored() {
 #[test]
 fn deleting_says_what_became_of_the_worktree_as_deleting_one_does() {
     let run = repository().send(Msg::WorktreeDeleted {
+        environment: crate::testing::here(),
         path: "/r/c".into(),
         result: Ok(WorktreeRemoved::default()),
     });

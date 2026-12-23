@@ -19,13 +19,13 @@ use std::path::{Path, PathBuf};
 
 use tsumugi_model::files::Entry;
 use tsumugi_model::github::{LinkedPull, Listing, Repository};
-use tsumugi_model::{EnvironmentId, InboxItem, State, TerminalSession, Tree, inbox};
+use tsumugi_model::{EnvironmentId, InboxItem, State, TerminalSession, Tree, WorkspaceNode, inbox};
 use tsumugi_protocol::{Request, Seq, TreeSight, TreeWork, WorkSnapshot};
 
 use crate::attention::Changes;
 use crate::chrome::status_line::{self, StatusLine};
 use crate::completion::{Completions, Viewed};
-use crate::content::{Showing, Tab};
+use crate::content::{BrowserId, Showing, Tab};
 use crate::effect::Effect;
 use crate::host::Hosts;
 use nav::{Folds, Heading, Item};
@@ -68,6 +68,8 @@ pub struct TreeView {
     /// The row gone into, whose first row is selected once it is listed,
     /// as a directory's are once the host has read it.
     into: Option<Item>,
+    /// The browser pages whose rows' way was unfolded once, as they opened.
+    pages_seen: BTreeSet<BrowserId>,
     /// The error the status line was last told the sessions cannot be
     /// listed for.
     failing: Option<String>,
@@ -106,13 +108,15 @@ struct Built {
 }
 
 /// What the rows are built from: each environment by the patch its work is
-/// at, the filter, the folds and whether hidden files are listed.
+/// at, the filter, the folds, whether hidden files are listed, and the
+/// browser pages with the worktrees listed for them alone.
 type BuiltFrom = (
     Vec<(EnvironmentId, Option<Seq>)>,
     String,
     Folds,
     bool,
     Vec<(EnvironmentId, nav::Page)>,
+    Vec<(EnvironmentId, WorkspaceNode)>,
     Vec<Item>,
     Organize,
 );
@@ -479,11 +483,28 @@ pub(crate) fn reveal_terminal(
     true
 }
 
-/// Unfold the way to `row`, under `heading` of the worktree at `path` of the
-/// workspace at `root`, and select it: under its task when `path` is in a
-/// task's folder, else under the project the cursor is in when that one
-/// lists the workspace, or else under the first that does.
+/// Unfold the way to `row` as [`unfold_way`] does, its worktree's own row
+/// too, and select it.
 fn reveal(
+    view: &mut TreeView,
+    environment: &EnvironmentId,
+    projects: &[tsumugi_model::project::Project],
+    workspace: (&Path, bool),
+    path: &Path,
+    heading: Heading,
+    row: Item,
+) {
+    let row = unfold_way(view, environment, projects, workspace, path, heading, row);
+    view.filter.clear();
+    view.selected = Some(row);
+}
+
+/// Unfold the way to `row`, under `heading` of the worktree at `path` of the
+/// workspace at `root`, and tell the row as it is listed there: under its
+/// task when `path` is in a task's folder, else under the project the cursor
+/// is in when that one lists the workspace, or else under the first that
+/// does.
+fn unfold_way(
     view: &mut TreeView,
     environment: &EnvironmentId,
     projects: &[tsumugi_model::project::Project],
@@ -491,7 +512,7 @@ fn reveal(
     path: &Path,
     heading: Heading,
     row: Item,
-) {
+) -> Item {
     let keeper = view.built.keeper.clone();
     let task = view
         .built
@@ -518,9 +539,7 @@ fn reveal(
             &Item::Heading(environment.clone(), heading_path, heading),
             true,
         );
-        view.filter.clear();
-        view.selected = Some(Item::InTask(task, Box::new(row)));
-        return;
+        return Item::InTask(task, Box::new(row));
     }
     let listing: Vec<&str> = projects
         .iter()
@@ -574,8 +593,111 @@ fn reveal(
     ] {
         view.folds.set(&wrap(container), true);
     }
-    view.filter.clear();
-    view.selected = Some(wrap(row));
+    wrap(row)
+}
+
+/// Unfold the way to the row of `page`, which hangs under a bot's home, a
+/// project's folder, or a worktree of what is listed or of `unlisted`, and
+/// tell that row.
+fn unfold_to_page(
+    view: &mut TreeView,
+    environment: &EnvironmentId,
+    hosts: &Hosts,
+    unlisted: &[(EnvironmentId, WorkspaceNode)],
+    page: &nav::Page,
+) -> Item {
+    let row = Item::Browser(environment.clone(), page.worktree.clone(), page.id);
+    let work = hosts.work(environment);
+    let held = page_holders(&view.built.keeper, work, environment, &page.worktree);
+    if !held.is_empty() {
+        let heading = Item::Heading(environment.clone(), page.worktree.clone(), Heading::Browser);
+        for container in held.iter().chain([&heading]) {
+            view.folds.set(container, true);
+        }
+        return row;
+    }
+    let workspace = listed(work).workspace_of(&page.worktree).or_else(|| {
+        unlisted
+            .iter()
+            .filter(|(e, _)| e == environment)
+            .map(|(_, ws)| ws)
+            .find(|ws| {
+                ws.worktrees
+                    .iter()
+                    .any(|w| w.worktree.path == page.worktree)
+            })
+    });
+    let (root, git) = workspace.map_or((page.worktree.clone(), false), |ws| {
+        (ws.root.clone(), ws.git)
+    });
+    let across = Item::Across(environment.clone(), root.clone(), Heading::Browser);
+    view.folds.set(&across, true);
+    let own = Item::Worktree(environment.clone(), page.worktree.clone());
+    let open = view.folds.is_open(&own);
+    let row = unfold_way(
+        view,
+        environment,
+        listed_projects(hosts.own().work.as_ref()),
+        (&root, git),
+        &page.worktree,
+        Heading::Browser,
+        row,
+    );
+    // The repository's own heading lists it already, so its worktree's row,
+    // which would list it again, is left as it was.
+    if !matches!(row, Item::InTask(..)) {
+        view.folds.set(&own, open);
+    }
+    row
+}
+
+/// The rows a bot's home or a project's own folder at `path` lists its pages
+/// under, the outermost first; none for any other directory.
+fn page_holders(
+    keeper: &EnvironmentId,
+    work: Option<&WorkSnapshot>,
+    environment: &EnvironmentId,
+    path: &Path,
+) -> Vec<Item> {
+    if environment != keeper {
+        return Vec::new();
+    }
+    let mut projects = listed_projects(work).iter().filter(|p| !p.archived);
+    projects
+        .find_map(|p| {
+            let project = Item::Project(keeper.clone(), p.id.clone());
+            if p.folder == path && !path.as_os_str().is_empty() {
+                return Some(vec![project]);
+            }
+            let bot = p.bots.iter().find(|bot| bot.is_home(path))?;
+            Some(vec![
+                project,
+                Item::ProjectPart(keeper.clone(), p.id.clone(), nav::ProjectPart::Bots),
+                Item::Bot(keeper.clone(), p.id.clone(), bot.id.clone()),
+            ])
+        })
+        .unwrap_or_default()
+}
+
+/// Unfold the way to each page of `pages` that opened since the rows were
+/// last built, so that it is seen where it hangs; whether there was one. The
+/// cursor stays, and a page's row folded away since stays folded.
+pub(crate) fn unfold_new_pages(
+    view: &mut TreeView,
+    hosts: &Hosts,
+    pages: &[(EnvironmentId, nav::Page)],
+    unlisted: &[(EnvironmentId, WorkspaceNode)],
+) -> bool {
+    let seen = std::mem::take(&mut view.pages_seen);
+    view.pages_seen = pages.iter().map(|(_, page)| page.id).collect();
+    let new: Vec<_> = pages
+        .iter()
+        .filter(|(_, page)| !seen.contains(&page.id))
+        .collect();
+    for (environment, page) in &new {
+        unfold_to_page(view, environment, hosts, unlisted, page);
+    }
+    !new.is_empty()
 }
 
 /// What the window arranged before it closed comes back.
@@ -622,7 +744,9 @@ pub(crate) fn move_cursor(state: &mut crate::state::ViewState, key: Key) -> Vec<
     let before = state.tree.selected.clone();
     let mut effects = press(&mut state.tree, key);
     if key == Key::Into {
-        build(&mut state.tree, &state.hosts, &[]);
+        let pages = state.content.pages();
+        let unlisted = state.content.homes_unlisted(&state.hosts);
+        build(&mut state.tree, &state.hosts, &pages, &unlisted);
         go_into(&mut state.tree);
     }
     if state.tree.selected != before
@@ -682,8 +806,14 @@ type Read<'a> = dyn Fn(&Path) -> Vec<Entry> + 'a;
 /// when one of them, the filter or the folds changed since they were last
 /// built: each environment's projects, then
 /// the sessions waiting on the user in all of them. A directory's entries
-/// come from what its environment's host listed of it.
-pub(crate) fn build(view: &mut TreeView, hosts: &Hosts, pages: &[(EnvironmentId, nav::Page)]) {
+/// come from what its environment's host listed of it. The worktrees of
+/// `unlisted`, which `pages` hang under and no host lists, are listed too.
+pub(crate) fn build(
+    view: &mut TreeView,
+    hosts: &Hosts,
+    pages: &[(EnvironmentId, nav::Page)],
+    unlisted: &[(EnvironmentId, WorkspaceNode)],
+) {
     let keeper = &hosts.environment;
     let own = facts(hosts.own().work.as_ref());
     let task_dirs: Vec<PathBuf> = nav::listed_tasks(&own.local_issues, &own.projects)
@@ -725,6 +855,7 @@ pub(crate) fn build(view: &mut TreeView, hosts: &Hosts, pages: &[(EnvironmentId,
         view.folds.clone(),
         view.hide_dotfiles,
         pages.to_vec(),
+        unlisted.to_vec(),
         view.making.iter().map(|p| p.row()).collect::<Vec<_>>(),
         view.organize.clone(),
     );
@@ -745,8 +876,12 @@ pub(crate) fn build(view: &mut TreeView, hosts: &Hosts, pages: &[(EnvironmentId,
     let mut hidden = BTreeMap::new();
     for (environment, host) in hosts.each() {
         let facts = facts(host.work.as_ref());
+        let mut whole = facts.tree().clone();
+        for (_, workspace) in unlisted.iter().filter(|(e, _)| e == environment) {
+            nav::list_beside(&mut whole, workspace);
+        }
         let mut narrowed = nav::narrowed_with_projects(
-            &apart(environment, facts.tree()),
+            &apart(environment, &whole),
             &view.filter,
             &facts.checkpoints,
             projects,
@@ -937,16 +1072,20 @@ pub(crate) fn keep_selection(view: &mut TreeView, showing: &Showing, work: Optio
         return;
     }
     view.kept_among = view.built.times;
-    let Some(place) = showing.place.clone() else {
+    let shown = showing.tab.as_ref();
+    let Some(place) = showing.place.clone().or_else(|| shown.and_then(page_place)) else {
         return;
     };
-    let row = nav::row_kept(
-        &view.built.rows,
-        listed(work),
-        view.selected.as_ref(),
-        showing.tab.as_ref(),
-        &place,
-    );
+    let rows = &view.built.rows;
+    let row =
+        nav::row_kept(rows, listed(work), view.selected.as_ref(), shown, &place).or_else(|| {
+            // A page's row gone from under its bot leaves the bot's.
+            let gone = view.selected.as_ref().filter(|row| !rows.contains(row))?;
+            matches!(gone.own(), Item::Browser(..))
+                .then(|| standing_row(view, work, shown?))
+                .flatten()
+                .filter(|row| rows.contains(row))
+        });
     if row.is_some() {
         view.selected = row;
     }
@@ -971,11 +1110,12 @@ pub(crate) fn follow_switch(view: &mut TreeView, showing: &Showing, work: Option
     };
     let tree = listed(work);
     // The worktree the window is in follows what it shows.
-    let place = place_of_tab(tree, terminals(work), &now).or_else(|| showing.place.clone());
+    let place = place_of_tab(tree, terminals(work), &now)
+        .or_else(|| page_place(&now))
+        .or_else(|| showing.place.clone());
     let Some(place) = place else {
         return;
     };
-    let keeper = &view.built.keeper;
     let row = nav::row_after_switch_with(
         &view.built.rows,
         tree,
@@ -984,9 +1124,9 @@ pub(crate) fn follow_switch(view: &mut TreeView, showing: &Showing, work: Option
             before.as_ref(),
             before
                 .as_ref()
-                .and_then(|tab| bot_row_of(keeper, work, tab)),
+                .and_then(|tab| standing_row(view, work, tab)),
         ),
-        (&now, bot_row_of(keeper, work, &now)),
+        (&now, standing_row(view, work, &now)),
         &place,
     );
     if let Some(row) = row.filter(|row| view.selected.as_ref() != Some(row)) {
@@ -1026,6 +1166,44 @@ pub(crate) fn bot_row_of(
     }
 }
 
+/// The row that stands for what `tab` shows while it has none of its own: as
+/// [`bot_row_of`] says, and for a page folded away under a bot or a project,
+/// the innermost row listed that it is under.
+fn standing_row(view: &TreeView, work: Option<&WorkSnapshot>, tab: &Tab) -> Option<Item> {
+    let Tab::Browser {
+        environment,
+        worktree,
+        id,
+    } = tab
+    else {
+        return bot_row_of(&view.built.keeper, work, tab);
+    };
+    let rows = &view.built.rows;
+    let page = Item::Browser(environment.clone(), worktree.clone(), *id);
+    let heading = Item::Heading(environment.clone(), worktree.clone(), Heading::Browser);
+    if rows.contains(&page) {
+        return Some(page);
+    }
+    page_holders(&view.built.keeper, work, environment, worktree)
+        .into_iter()
+        .chain([heading])
+        .rev()
+        .find(|row| rows.contains(row))
+}
+
+/// Where the page `tab` shows hangs. A page is of no worktree in the middle,
+/// but its row is under one.
+fn page_place(tab: &Tab) -> Option<Place> {
+    match tab {
+        Tab::Browser {
+            environment,
+            worktree,
+            ..
+        } => Some(Place::at(environment, worktree.clone())),
+        _ => None,
+    }
+}
+
 /// The keys have come into the tree: its cursor goes to the row of what the
 /// focused window shows, unfolding the way to it. Under a filter the row is
 /// selected only where the filter leaves it listed.
@@ -1054,15 +1232,31 @@ pub(crate) fn follow_shown(state: &mut crate::state::ViewState) {
             Tab::Terminal(_, id) => {
                 reveal_terminal(&mut state.tree, &environment, &tree, &projects, *id);
             }
+            Tab::Browser { worktree, id, .. } => {
+                let unlisted = state.content.homes_unlisted(&state.hosts);
+                let page = nav::Page {
+                    worktree: worktree.clone(),
+                    id: *id,
+                };
+                let row = unfold_to_page(
+                    &mut state.tree,
+                    &environment,
+                    &state.hosts,
+                    &unlisted,
+                    &page,
+                );
+                state.tree.selected = Some(row);
+            }
             _ => {}
         }
         return;
     }
-    let Some(place) = place_of_tab(listed(work), terminals(work), &tab) else {
+    let place = place_of_tab(listed(work), terminals(work), &tab).or_else(|| page_place(&tab));
+    let Some(place) = place else {
         return;
     };
     let view = &mut state.tree;
-    let standing = bot_row_of(&view.built.keeper, work, &tab);
+    let standing = standing_row(view, work, &tab);
     if let Some(row) = nav::row_of_with(
         &view.built.rows,
         listed(work),

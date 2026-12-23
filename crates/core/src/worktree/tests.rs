@@ -835,6 +835,7 @@ fn what_became_of_the_deletion_is_said_with_the_branch_git_left() {
     let said = |result| {
         deleting()
             .send(Msg::WorktreeDeleted {
+                environment: crate::testing::here(),
                 path: "/r/a".into(),
                 result,
             })

@@ -6,6 +6,7 @@ mod conversation;
 pub mod draft;
 mod editing;
 mod focus;
+mod homes;
 mod layout;
 mod listing;
 mod moving;
@@ -29,6 +30,7 @@ pub(crate) use conversation::show_conversation;
 pub use conversation::{conversation_read, conversation_read_joined};
 pub(crate) use editing::*;
 pub use focus::*;
+pub(crate) use homes::{browser_worktree, close_pages_in, follow_homes, home_looked_for};
 pub use layout::*;
 pub use listing::{exit_of, newly_waiting, rest_of, runs_nothing, waits_to_come_back};
 pub(crate) use listing::{listed, tell_live};
@@ -44,6 +46,8 @@ pub struct ContentView {
     pub windows: Content<Tab>,
     /// The layouts of the worktrees not selected.
     pub(crate) layouts: worktrees::Layouts,
+    /// What the browser pages open hang under.
+    homes: homes::Homes,
     /// The worktree, or the directory outside git, the middle is of.
     pub place: Option<Place>,
     /// The area that has the keys.
@@ -100,6 +104,7 @@ impl Default for ContentView {
         Self {
             windows: Content::default(),
             layouts: worktrees::Layouts::default(),
+            homes: homes::Homes::default(),
             place: None,
             focus: Area::Sidebar,
             came_from: None,
