@@ -361,9 +361,11 @@ the pages of that pair, and stays separate from every other pair's. On macOS
 before 14, website data is temporary.
 
 The page takes its own keys. Ctrl+Shift+Escape gives the keys back to the
-workspace. On Linux, a page that had the keys when the user left the window has
-them again when the user is back. Browsing runs on the computer displaying Tsumugi, including for
-a work machine: localhost reaches this computer, not its work host.
+workspace. When there is room, the toolbar shows this shortcut only while
+its page has keyboard focus. On Linux, a page that had the keys when the user
+left the window has them again when the user is back. Browsing runs on the
+computer displaying Tsumugi, including for a work machine:
+localhost reaches this computer, not its work host.
 A development server the work machine runs is listed in the details panel's
 ports ([details](details.md#components)). In a page of a work machine,
 an address on `localhost`, `127.0.0.1` or `[::1]` with a port reaches that
