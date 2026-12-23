@@ -47,7 +47,8 @@ use engine::{
 thread_local! {
     /// The address a page opened for one starts at, kept until its view is made.
     static START: RefCell<HashMap<BrowserId, String>> = RefCell::new(HashMap::new());
-    static FOCUSED: Cell<bool> = const { Cell::new(false) };
+    // Native key handlers need the signal even outside the render runtime.
+    static FOCUSED: Cell<Option<Signal<Option<BrowserId>>>> = const { Cell::new(None) };
 }
 
 pub(crate) use closed::{open_at, reopen};
@@ -62,7 +63,39 @@ pub(crate) fn start_at(id: BrowserId, url: String) {
 }
 
 pub(crate) fn has_focus() -> bool {
-    FOCUSED.get()
+    FOCUSED
+        .get()
+        .is_some_and(|focused| focused.peek().is_some())
+}
+
+fn use_page_focus() {
+    use_hook(|| FOCUSED.set(Some(Signal::new(None))));
+    use_drop(|| FOCUSED.set(None));
+}
+
+fn next_focus(current: Option<BrowserId>, id: BrowserId, on: bool) -> Option<BrowserId> {
+    if on {
+        Some(id)
+    } else {
+        // A blur can arrive after another page has taken the keys.
+        current.filter(|page| *page != id)
+    }
+}
+
+fn set_focus(id: BrowserId, on: bool) {
+    let Some(mut focused) = FOCUSED.get() else {
+        return;
+    };
+    let current = *focused.peek();
+    let next = next_focus(current, id, on);
+    if current != next {
+        focused.set(next);
+    }
+}
+
+fn hide_page(page: &Page, id: BrowserId) {
+    page.view.set_visible(false);
+    set_focus(id, false);
 }
 
 /// What each page is called, by where it is: the tree and the tab bar show
@@ -369,6 +402,7 @@ impl Pool {
             url: start,
             scripts: scripts(),
         };
+        let ending = runtime.clone();
         let events = PageEvents {
             navigation: Box::new(allowed),
             new_window: Box::new(move |url| {
@@ -393,12 +427,12 @@ impl Pool {
                 match (message.as_str(), shown) {
                     ("focus" | "workspace" | "address" | "find" | "reopen", None) => {}
                     ("focus", Some(window)) => {
-                        FOCUSED.set(true);
+                        set_focus(browser, true);
                         app.dispatch(Msg::WindowFocus(window));
                         app.dispatch(Msg::Focus(tsumugi_core::content::Area::Console));
                     }
                     ("find" | "reopen", Some(_)) => {
-                        FOCUSED.set(false);
+                        set_focus(browser, false);
                         let _ = return_to.webview.focus();
                         app.perform(
                             if message == "find" {
@@ -409,13 +443,13 @@ impl Pool {
                             None,
                         );
                     }
-                    ("blur", _) => FOCUSED.set(false),
+                    ("blur", _) => set_focus(browser, false),
                     ("workspace", Some(_)) => {
-                        FOCUSED.set(false);
+                        set_focus(browser, false);
                         let _ = return_to.webview.focus();
                     }
                     ("address", Some(window)) => {
-                        FOCUSED.set(false);
+                        set_focus(browser, false);
                         let _ = return_to.webview.focus();
                         let _ = return_to.webview.evaluate_script(&format!(
                             "document.querySelector('#browser-toolbar-{window} input')?.focus()"
@@ -433,7 +467,11 @@ impl Pool {
                     }
                 }
             }),
-            terminated: Box::new(move |reason| ended.set(Some(reason))),
+            terminated: Box::new(move |reason| {
+                let _guard = RuntimeGuard::new(ending.clone());
+                set_focus(browser, false);
+                ended.set(Some(reason));
+            }),
             download_started: Box::new(move |url, path| {
                 download_started
                     .borrow_mut()
@@ -469,6 +507,7 @@ impl Pool {
 pub(crate) use agent::enqueue;
 
 pub(crate) fn use_browsers(app: AppCtx) {
+    use_page_focus();
     let browsers = use_context_provider(Browsers::default);
     use_context_provider(|| Titles(Signal::new(HashMap::new())));
     let mut freed = use_context_provider(|| Freed(Signal::new(Default::default()))).0;
@@ -643,8 +682,7 @@ fn BrowserView(
             let _ = page
                 .view
                 .evaluate_script("window.tsumugiInspector?.set(false)");
-            page.view.set_visible(false);
-            FOCUSED.set(false);
+            hide_page(&page, id);
         }
     });
     let listed = environment.clone();
@@ -734,7 +772,7 @@ fn BrowserView(
                                 still,
                             })));
                         }
-                        FOCUSED.set(false);
+                        set_focus(id, false);
                         let _ = dioxus::desktop::window().webview.focus();
                     }
                     // An agent can choose the size of the page too.
@@ -802,8 +840,7 @@ fn BrowserView(
                         || drawing.peek().is_some()
                         || route.peek().is_away()
                     {
-                        page.view.set_visible(false);
-                        FOCUSED.set(false);
+                        hide_page(&page, id);
                         continue;
                     }
                     let mut query = document::eval(&format!(
@@ -812,7 +849,7 @@ fn BrowserView(
                     let rect = query.recv::<Option<[f64; 4]>>().await.ok().flatten();
                     if !app.held().is_empty() || draft.peek().is_some() || drawing.peek().is_some()
                     {
-                        page.view.set_visible(false);
+                        hide_page(&page, id);
                         continue;
                     }
                     if let Some(rect) =
@@ -828,7 +865,7 @@ fn BrowserView(
                         }
                         page.view.set_visible(true);
                     } else {
-                        page.view.set_visible(false);
+                        hide_page(&page, id);
                     }
                     if let Ok(url) = page.view.url()
                         && url != "about:blank"
@@ -1088,7 +1125,9 @@ fn BrowserView(
                         span { "Draw" }
                     }
                 }
-                span { class: "browser-hint", "Ctrl+Shift+Esc: workspace" }
+                if FOCUSED.get().is_some_and(|focused| focused() == Some(id)) {
+                    span { class: "browser-hint", "Ctrl+Shift+Esc: workspace" }
+                }
             }
             if picking && draft().is_none() {
                 div { class: "browser-banner",
@@ -1234,6 +1273,44 @@ fn BrowserView(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_page_that_took_the_keys_can_give_them_back() {
+        let (a, b) = (BrowserId::new(), BrowserId::new());
+        assert_eq!(next_focus(None, a, false), None);
+        let first = next_focus(None, a, true);
+        assert_eq!(first, Some(a));
+        let second = next_focus(first, b, true);
+        assert_eq!(second, Some(b));
+        assert_eq!(next_focus(second, a, false), Some(b));
+        assert_eq!(next_focus(second, b, false), None);
+    }
+
+    #[test]
+    fn the_toolbar_and_native_key_handler_follow_the_same_page() {
+        let seen = Rc::new(Cell::new(None::<BrowserId>));
+        let mut dom = VirtualDom::new(|| {
+            use_page_focus();
+            let seen = use_context::<Rc<Cell<Option<BrowserId>>>>();
+            seen.set(FOCUSED.get().unwrap()());
+            rsx! {}
+        })
+        .with_root_context(seen.clone());
+        dom.rebuild_in_place();
+        assert!(!has_focus());
+        let (a, b) = (BrowserId::new(), BrowserId::new());
+        for (id, on, expected) in [
+            (a, true, Some(a)),
+            (b, true, Some(b)),
+            (a, false, Some(b)),
+            (b, false, None),
+        ] {
+            dom.in_runtime(|| set_focus(id, on));
+            assert_eq!(has_focus(), expected.is_some());
+            dom.render_immediate(&mut dioxus::core::NoOpMutations);
+            assert_eq!(seen.get(), expected);
+        }
+    }
 
     #[test]
     fn a_page_whose_process_ended_says_why_and_how_to_open_it_again() {
