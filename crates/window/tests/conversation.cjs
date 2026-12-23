@@ -85,7 +85,7 @@ assert.equal(details[0].open, false, 'a new conversation does not inherit expand
 const raw = '**Original**\n\n```rust\nlet x = 1;\n```';
 fire('mousedown');
 assert.equal(sent.at(-1).tsumugiConversationFocus, 1, 'clicking the conversation directs reading keys away from the prompt');
-fire('click', { target: { closest: () => ({ getAttribute: () => raw }) } });
+fire('click', { target: { closest: selector => selector === '[data-conversation-copy]' ? { getAttribute: () => raw } : null } });
 assert.equal(sent.at(-1).text, raw, 'copy uses original Markdown');
 
 // The transcript may arrive after srcdoc is chosen but before its scripts load.
