@@ -40,7 +40,7 @@ fn issue_word_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '_'
 }
 
-fn url_prefix(word: &str) -> bool {
+pub(crate) fn url_prefix(word: &str) -> bool {
     let word = word.trim_start_matches(|c: char| !c.is_ascii_alphanumeric());
     ["www.", "mailto:"].iter().any(|prefix| {
         word.get(..prefix.len())

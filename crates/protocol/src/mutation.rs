@@ -34,6 +34,7 @@ impl Ask {
                 | Self::ReadObsidianVault
                 | Self::ReadCatchUp
                 | Self::ReadReport { .. }
+                | Self::ReadEndedSession { .. }
                 | Self::ReadMobileSettings
                 | Self::ReadMobileReadiness { .. }
                 | Self::PastPreview { .. }

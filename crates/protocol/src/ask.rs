@@ -83,6 +83,11 @@ pub enum Ask {
     ReadReport {
         id: u64,
     },
+    /// Read the summary of the ended session that keeps `code`. Only a host
+    /// that advertises `ENDED_SESSIONS` reads it.
+    ReadEndedSession {
+        code: tsumugi_model::SessionCode,
+    },
     /// Read curated work-machine settings and their revision fingerprint for Android.
     ReadMobileSettings,
     /// Apply a partial patch to work-machine settings if `expected_revision` still matches.
@@ -1256,6 +1261,7 @@ pub enum Answer {
     CatchUp(tsumugi_model::catch_up::Snapshot),
     CatchUpAcknowledged(tsumugi_model::catch_up::Acknowledged),
     Report(tsumugi_model::ReportRead),
+    EndedSession(Box<tsumugi_model::EndedSession>),
     MobileSettings(Box<crate::MobileSettingsSnapshot>),
     /// The merge readiness of a path.
     MobileReadiness(Box<crate::MobileReadiness>),
