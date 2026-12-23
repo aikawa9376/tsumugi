@@ -54,6 +54,10 @@ page itself wrote and asked for.
 The two engines keep website data apart, so sites are signed in to in each.
 Windows open at the same time share the data either way.
 
+Pages and the consoles that kitty or VTE draws
+([settings](settings.md)) share a window. Whichever is opened first, opening,
+showing or closing one leaves the other to be seen as before.
+
 When Chromium ends unexpectedly, Tsumugi and its sessions go on; each page
 says that it ended and is loaded again with Reload.
 
@@ -69,3 +73,9 @@ kitty draws consoles, and read the user's normal Neovim configuration. The edito
 window closes, including unsaved buffers. A remote editor or one whose GUI
 cannot yet attach keeps its terminal display and input available. The prompt
 and console reader retain their separate configurations.
+
+## Tests
+
+- a page has one layer, whoever asks for it first
+- a console and a page are seen in turn in one window
+- Chromium pages and a console are seen in turn in one window
