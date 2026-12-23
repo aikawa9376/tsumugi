@@ -143,6 +143,16 @@ fire('click', {
 });
 assert.equal(sent.at(-1).tsumugiLocalIssue, '19', 'an issue link asks the window to open the matching issue');
 
+fire('click', {
+  target: { closest: selector => selector === 'a[data-session-code]' ? { getAttribute: name => name === 'data-session-code' ? 'f9vu' : null } : null },
+  preventDefault() {},
+  stopImmediatePropagation() {},
+});
+assert.equal(sent.at(-1).tsumugiSessionCode, 'f9vu', 'a session code asks the window to show its session');
+const before = sent.length;
+fire('click', { target: { closest: () => null }, preventDefault() { assert.fail('a word that is no link keeps its click'); } });
+assert.equal(sent.length, before, 'a click on a word that is no link asks for nothing');
+
 // The rendered words of a paragraph can be split across Markdown styles.
 // Feed those nodes to the same walker the conversation frame uses.
 const paragraph = {};

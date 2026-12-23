@@ -242,6 +242,8 @@ pub enum Destination {
     Report(Box<tsumugi_model::Report>),
     Issue(String),
     Session(String),
+    /// An ended session, by the code it keeps.
+    Ended(tsumugi_model::SessionCode),
     Pull(LinkedPull),
 }
 
@@ -256,8 +258,15 @@ pub fn event_destination(
             .then(|| Destination::Issue(issue.id.clone()));
     }
     if let Some(session) = &event.session {
-        return tree::nav::find(tree::listed(work), &session.id)
-            .map(|_| Destination::Session(session.id.clone()));
+        if tree::nav::find(tree::listed(work), &session.id).is_some() {
+            return Some(Destination::Session(session.id.clone()));
+        }
+        // One that runs again does under the same code.
+        let code = session.code.as_ref()?;
+        return Some(
+            crate::ended::running(work, code)
+                .map_or_else(|| Destination::Ended(code.clone()), Destination::Session),
+        );
     }
     event.pull.as_ref().map(|pull| {
         Destination::Pull(LinkedPull {
@@ -460,6 +469,7 @@ pub(crate) fn open_destination(state: &mut ViewState, destination: Destination) 
             Vec::new()
         }
         Destination::Session(id) => content::show_session(state, environment, id),
+        Destination::Ended(code) => crate::ended::show(state, environment, code),
         Destination::Issue(id) => update::step(state, Msg::LocalIssueShow(environment, id)),
         Destination::Pull(pull) => match pull_tab {
             Some(thing) => {

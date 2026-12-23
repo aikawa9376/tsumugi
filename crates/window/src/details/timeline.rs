@@ -180,7 +180,11 @@ fn NodeRow(card: NodeCard, at: usize, selected: bool, now_ms: u64) -> Element {
         tag.push(format!("{} below", card.below));
     }
     let tag = tag.join(" · ");
-    let session = card.session.is_some();
+    let opens = match (&card.session, card.ended()) {
+        (Some(_), _) => Some("Show this session"),
+        (None, Some(_)) => Some("Show how this session ended"),
+        (None, None) => None,
+    };
     rsx! {
         ListRow {
             kind,
@@ -203,10 +207,10 @@ fn NodeRow(card: NodeCard, at: usize, selected: bool, now_ms: u64) -> Element {
                 } else {
                     span { class: "timeline-node-spacer" }
                 }
-                if session {
+                if let Some(opens) = opens {
                     span {
                         class: "list-row-name timeline-tree-title timeline-node-open",
-                        title: "Show this session",
+                        title: "{opens}",
                         onclick: move |e| {
                             e.stop_propagation();
                             jump.dispatch(Msg::DetailsJump(at));

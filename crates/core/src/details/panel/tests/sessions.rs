@@ -397,6 +397,22 @@ fn enter_on_a_node_opens_its_session_and_a_waiting_task_opens_nothing() {
 }
 
 #[test]
+fn a_card_whose_session_ended_opens_its_summary_by_its_title_and_by_its_key() {
+    let mut read_now = rolled();
+    let run = &mut read_now.rollup.as_mut().unwrap().nodes[0];
+    (run.session, run.code) = (None, Some("f9vu".parse().unwrap()));
+    let on_run = scenario().event(work(read("a", read_now))).send_all([
+        shown(Some("a"), None),
+        Msg::DetailsTab(TIMELINE),
+        Msg::DetailsKey(Key::Down),
+    ]);
+    let summary = [Effect::ShowEnded(here(), "f9vu".parse().unwrap())];
+    let by_key = on_run.send(Msg::DetailsKey(Key::Open));
+    assert_eq!(local(&by_key), summary);
+    assert_eq!(local(&by_key.send(Msg::DetailsJump(1))), summary);
+}
+
+#[test]
 fn a_node_with_no_session_folds_and_unfolds_from_its_key() {
     let on_wait = rollup_shown().send_all([
         Msg::DetailsKey(Key::Down),

@@ -23,6 +23,7 @@ pub mod cursor;
 pub mod details;
 pub mod diff_view;
 pub mod effect;
+pub mod ended;
 pub mod file_icons;
 pub mod floating;
 pub mod fonts;

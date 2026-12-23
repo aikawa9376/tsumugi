@@ -82,6 +82,19 @@ pub enum Msg {
     ReportClose,
     /// Go to the session or the issue the report shown came from.
     ReportFollow,
+    /// Show the session with this code, or its summary once it has ended.
+    EndedShow(EnvironmentId, tsumugi_model::SessionCode),
+    /// What the work host answered the ask numbered `asked`.
+    EndedRead {
+        asked: u64,
+        answer: Box<tsumugi_protocol::Answer>,
+    },
+    EndedRetry,
+    /// Go on with the conversation of the ended session shown.
+    EndedResume,
+    /// Go to the issue the ended session shown worked on.
+    EndedIssue,
+    EndedClose,
     /// Put the sheet of resources away.
     ResourcesClose,
     /// The window opened, with the home directory the paths it draws

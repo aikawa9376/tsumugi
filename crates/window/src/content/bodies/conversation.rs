@@ -67,6 +67,11 @@ pub(crate) fn ConversationScreen(
                 .collect::<BTreeSet<_>>()
         }
     });
+    // The sessions a code said in it leads to.
+    let known = use_memo({
+        let tab = tab.clone();
+        move || tsumugi_core::ended::known(&app.hosts.read(), &app.readings.read(), &tab)
+    });
     // The session is still at its turn: its last calls may run and its
     // time is not yet known.
     let working = use_memo({
@@ -98,7 +103,7 @@ pub(crate) fn ConversationScreen(
                 .as_ref()
                 .map(|r| r.messages.as_slice())
                 .unwrap_or_default();
-            let fragment = viewers::conversation_fragment(messages, working);
+            let fragment = viewers::conversation_fragment(messages, working, &known.read());
             let libraries = Libraries::for_fragment(&fragment);
             let issue_numbers = issue_numbers();
             if frame_doc.peek().is_none() {
@@ -137,7 +142,7 @@ pub(crate) fn ConversationScreen(
                     const f=document.getElementById({media_id:?});
                     if(!f || e.source!==f.contentWindow)return;
                     const m=e.data;
-                    if(m && (m.tsumugiConversationCopy===1 || m.tsumugiViewerOpen===1 || m.tsumugiConversationFocus===1 || typeof m.tsumugiLocalIssue==='string'))dioxus.send(m);
+                    if(m && (m.tsumugiConversationCopy===1 || m.tsumugiViewerOpen===1 || m.tsumugiConversationFocus===1 || typeof m.tsumugiLocalIssue==='string' || typeof m.tsumugiSessionCode==='string'))dioxus.send(m);
                 }}); await new Promise(() => {{}});"
             ));
                 while let Ok(m) = heard.recv::<serde_json::Value>().await {
@@ -152,6 +157,10 @@ pub(crate) fn ConversationScreen(
                         && let Ok(number) = number.parse()
                     {
                         crate::local_issues::show_reference(app, &environment, number);
+                    } else if let Some(code) = m["tsumugiSessionCode"].as_str()
+                        && let Ok(code) = code.parse()
+                    {
+                        app.dispatch(Msg::EndedShow(environment.clone(), code));
                     } else if let Some(url) = m["url"].as_str()
                         && (url.starts_with("https://") || url.starts_with("http://"))
                     {

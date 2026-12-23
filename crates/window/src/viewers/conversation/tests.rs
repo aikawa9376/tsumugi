@@ -12,7 +12,7 @@ fn a_turn_error_folds_escaped_text_and_copies_the_original() {
 
 /// The conversation of a session whose turn ended.
 fn drawn(messages: &[Message]) -> String {
-    conversation_fragment(messages, false)
+    conversation_fragment(messages, false, &KnownCodes::default())
 }
 
 fn said(role: Role, text: &str, thinking: bool) -> Message {
@@ -132,7 +132,7 @@ fn the_latest_run_says_what_it_is_doing_while_a_call_runs_and_an_old_one_does_no
         called("Read", "{\"file_path\":\"/a.rs\"}", Some("x"), false),
         called("Bash", "{\"command\":\"cargo test\"}", None, false),
     ];
-    let html = conversation_fragment(&running, true);
+    let html = conversation_fragment(&running, true, &KnownCodes::default());
     assert!(html.contains("conversation-run running"));
     assert!(
         !drawn(&running).contains("running"),
@@ -351,7 +351,7 @@ fn a_turn_that_ended_tells_how_long_it_worked() {
     assert!(html.contains("Worked for 2m 13s"));
     assert!(html.contains("Worked for 9s"));
     assert!(html.find("Worked for 2m 13s").unwrap() < html.find("Again").unwrap());
-    let html = conversation_fragment(&turns, true);
+    let html = conversation_fragment(&turns, true, &KnownCodes::default());
     assert!(html.contains("Worked for 2m 13s"));
     assert!(
         !html.contains("Worked for 9s"),
@@ -380,7 +380,11 @@ fn asked(output: Option<&str>, failed: bool) -> Message {
 
 #[test]
 fn a_question_is_a_card_of_numbered_options_that_waits_for_a_number() {
-    let html = conversation_fragment(&[said(Role::User, "Go", false), asked(None, false)], true);
+    let html = conversation_fragment(
+        &[said(Role::User, "Go", false), asked(None, false)],
+        true,
+        &KnownCodes::default(),
+    );
     assert!(html.contains("conversation-question waiting"));
     assert!(html.contains("Which way?"));
     assert!(html.contains("<span class=\"conversation-option-number\">2</span>"));
@@ -449,7 +453,7 @@ fn a_question_codex_and_antigravity_ask_is_the_same_card_with_the_option_picked(
             false,
         )
     };
-    let html = conversation_fragment(&[agy(None)], true);
+    let html = conversation_fragment(&[agy(None)], true, &KnownCodes::default());
     assert!(html.contains("conversation-question waiting"));
     let html = drawn(&[agy(Some("Duration: 3s\nA1: A, B"))]);
     assert_eq!(html.matches("<li class=\"picked\"").count(), 2);

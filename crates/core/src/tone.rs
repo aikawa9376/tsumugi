@@ -205,6 +205,16 @@ pub fn rollup(standing: Node) -> Tone {
     }
 }
 
+/// How an ended session ended.
+pub fn end(end: tsumugi_model::ended::End) -> Tone {
+    use tsumugi_model::ended::End;
+    match end {
+        End::Completed => Tone::Done,
+        End::Failed | End::Exited => Tone::Error,
+        End::Interrupted | End::Ended => Tone::Idle,
+    }
+}
+
 /// Whether a schedule is allowed, in a word with its tone.
 pub fn schedule(enabled: bool) -> (&'static str, Tone) {
     if enabled {

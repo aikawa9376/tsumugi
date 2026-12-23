@@ -1626,6 +1626,22 @@ impl AppCtx {
             }
             Effect::ShowReport(environment, id) => self.dispatch(Msg::ReportShow(environment, id)),
             Effect::ScrollReport(scroll) => crate::report_sheet::scroll(scroll),
+            Effect::ShowEnded(environment, code) => {
+                self.dispatch(Msg::EndedShow(environment, code))
+            }
+            Effect::AskEnded {
+                environment,
+                code,
+                asked,
+            } => {
+                let app = *self;
+                let read = app.ask_in(&environment, Ask::ReadEndedSession { code });
+                self.keep(async move {
+                    let answer = Box::new(read.await);
+                    app.dispatch(Msg::EndedRead { asked, answer });
+                });
+            }
+            Effect::ScrollEnded(scroll) => crate::ended_sheet::scroll(scroll),
             Effect::ShowSession(environment, id) => {
                 self.dispatch(Msg::ShowSession(environment, id))
             }
