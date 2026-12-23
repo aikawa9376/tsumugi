@@ -31,6 +31,7 @@ mod settings;
 mod skills;
 pub mod tone;
 pub mod usage;
+mod voice_input;
 
 pub use agent_login::*;
 pub use bots::*;
@@ -41,5 +42,6 @@ pub use mcp_servers::*;
 pub use readiness::*;
 pub use settings::*;
 pub use skills::*;
+pub use voice_input::*;
 
 uniffi::setup_scaffolding!();

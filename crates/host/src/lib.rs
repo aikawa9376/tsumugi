@@ -108,6 +108,7 @@ mod triggers;
 mod turn_snapshots;
 mod usage_guard;
 pub mod viewed_files;
+mod voice_input;
 mod waits;
 pub mod watch;
 pub mod work;

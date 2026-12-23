@@ -420,6 +420,8 @@ pub struct Settings {
     /// The prompts suggested to the Android app, and the agent asked for more
     /// than the agent's own.
     pub suggestions: SuggestionsSettings,
+    /// The agent that corrects what is dictated in the Android app.
+    pub voice_input: VoiceInputSettings,
 }
 
 impl Serialize for Settings {
@@ -571,6 +573,7 @@ impl Default for Settings {
             leader: LeaderSettings::default(),
             worker_tiers: WorkerTiers::default(),
             suggestions: SuggestionsSettings::default(),
+            voice_input: VoiceInputSettings::default(),
         }
     }
 }
@@ -802,6 +805,7 @@ impl Settings {
             tier.model = tier.model.trim().to_string();
         }
         self.suggestions.normalise();
+        self.voice_input.normalise();
         self.governor.usage_guard.normalise();
         let d = &mut self.details;
         d.log_commits = d.log_commits.clamp(1, 1000);
@@ -923,6 +927,7 @@ mod finish;
 mod governor;
 mod leader;
 mod suggestions;
+mod voice_input;
 pub use ai_actions::{AiActionsSettings, Recipe, RepositoryRecipe, Resolved};
 pub use finish::{Finish, FinishSettings, ProjectFinish, RepositoryFinish};
 pub use governor::{
@@ -934,6 +939,7 @@ pub use leader::{
 };
 pub use suggestions::{Suggester, SuggestionsSettings};
 pub use tsumugi_model::usage::GuardAction;
+pub use voice_input::{Refiner, VoiceInputSettings};
 
 #[cfg(test)]
 pub(crate) mod tests;

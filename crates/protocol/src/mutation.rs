@@ -72,6 +72,7 @@ impl Ask {
                 | Self::LoginStanding { .. }
                 | Self::UsageProfiles
                 | Self::PhoneLogin(_)
+                | Self::RefineVoiceInput { .. }
                 | Self::InterruptSession { .. }
                 | Self::ReadSessionScreen { .. }
                 | Self::SendSessionKeys { .. }
@@ -172,4 +173,19 @@ fn catch_up_wire_carries_the_read_boundary_and_acknowledgment_result() {
             answer
         );
     }
+}
+
+#[cfg(test)]
+#[test]
+fn correcting_dictation_is_no_mutation_and_leaves_an_empty_draft_out() {
+    let ask = |existing_text: &str| Ask::RefineVoiceInput {
+        session: "7".into(),
+        raw_text: "ワークツリーを\n作って".into(),
+        existing_text: existing_text.into(),
+    };
+    for ask in [ask(""), ask("まず")] {
+        assert!(!ask.mutates());
+        assert_eq!(crate::decode::<Ask>(&crate::encode(&ask)).unwrap(), ask);
+    }
+    assert!(!crate::encode(&ask("")).contains("existing_text"));
 }

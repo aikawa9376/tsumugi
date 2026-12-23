@@ -14,7 +14,7 @@ use tsumugi_protocol::{
     MobileLeaderSettings, MobileMachineSettings, MobileModelTarget, MobileProfileModels,
     MobileProgramsPatch, MobileProgramsSettings, MobileSettingsPatch, MobileSettingsSnapshot,
     MobileSuggestionsPatch, MobileSuggestionsSettings, MobileUsageGuardPatch,
-    MobileUsageGuardSettings,
+    MobileUsageGuardSettings, MobileVoiceInputPatch, MobileVoiceInputSettings,
 };
 
 use crate::bots::{EditorChoice, EditorProfile};
@@ -41,6 +41,23 @@ pub struct MachineSettings {
     pub programs: MachinePrograms,
     /// None from a work host that has no usage guard.
     pub usage_guard: Option<MachineUsageGuard>,
+    /// None from a work host that corrects no dictation.
+    pub voice_input: Option<MachineVoiceInput>,
+}
+
+/// The model that corrects dictated words.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct MachineVoiceInput {
+    /// None while the work host chooses by itself.
+    pub refiner: Option<MachineModelTarget>,
+}
+
+impl From<MobileVoiceInputSettings> for MachineVoiceInput {
+    fn from(settings: MobileVoiceInputSettings) -> Self {
+        Self {
+            refiner: settings.refiner.map(Into::into),
+        }
+    }
 }
 
 /// What becomes of a start whose account has too little usage left.
@@ -285,6 +302,7 @@ impl From<MobileMachineSettings> for MachineSettings {
             general: settings.general.into(),
             programs: settings.programs.into(),
             usage_guard: settings.usage_guard.map(Into::into),
+            voice_input: settings.voice_input.map(Into::into),
         }
     }
 }
@@ -583,6 +601,14 @@ pub(crate) fn diff_machine_settings(
         }
     }
 
+    if let (Some(was), Some(next)) = (&was.voice_input, &next.voice_input)
+        && was != next
+    {
+        patch.voice_input = Some(MobileVoiceInputPatch {
+            refiner: diff_target(&was.refiner, &next.refiner)?,
+        });
+    }
+
     if was.default_profile != next.default_profile {
         patch.default_profile = Some(parse_profile_id(&next.default_profile)?);
     }
@@ -849,6 +875,7 @@ mod tests {
                 action: MachineGuardAction::Ask,
                 fallback_profile: Some("codex".into()),
             }),
+            voice_input: Some(MachineVoiceInput { refiner: None }),
         }
     }
 
@@ -877,6 +904,27 @@ mod tests {
         next.usage_guard = None;
         let patch = diff_machine_settings(&was, &next, true).unwrap();
         assert_eq!(patch, MobileSettingsPatch::default());
+    }
+
+    #[test]
+    fn the_model_that_corrects_dictation_is_set_and_cleared_only_where_the_host_has_one() {
+        let was = sample();
+        let mut next = was.clone();
+        next.voice_input = Some(MachineVoiceInput {
+            refiner: Some(MachineModelTarget {
+                profile: None,
+                model: "haiku".into(),
+                effort: String::new(),
+            }),
+        });
+        let refiner = |patch: MobileSettingsPatch| patch.voice_input.unwrap().refiner;
+        let set = diff_machine_settings(&was, &next, true).unwrap();
+        assert!(matches!(refiner(set), Set::To(target) if target.model == "haiku"));
+        let cleared = diff_machine_settings(&next, &was, true).unwrap();
+        assert_eq!(refiner(cleared), Set::Clear);
+        next.voice_input = None;
+        let old = diff_machine_settings(&was, &next, true).unwrap();
+        assert_eq!(old, MobileSettingsPatch::default());
     }
 
     #[test]

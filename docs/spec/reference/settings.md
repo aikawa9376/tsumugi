@@ -636,6 +636,22 @@ Machine resources sampled for a window that does not say which it shows; the Set
 | `usage.memory` | boolean | `true` | Show the physical memory used, as a share of all of it. |
 | `usage.storage` | boolean | `true` | Show the capacity used on the startup volume. |
 
+## `[voice_input]`
+
+The agent that corrects what is dictated in the Android app.
+
+| Setting | Type | Default | Description |
+| --- | --- | --- | --- |
+
+### `[voice_input.refiner]`
+
+The agent run once to correct dictated text. Left out, the one chosen for suggestions is run, else the profile new sessions start from, with `haiku` when that is a Claude profile.
+
+| Setting | Type | Default | Description |
+| --- | --- | --- | --- |
+| `voice_input.refiner.model` | string | `""` | The model it runs, one its profile lists; the agent's own default when empty. Choose a small, quick one: you wait for it after dictating. |
+| `voice_input.refiner.profile` | string |  | The profile whose agent is run once, by id; the profile new sessions start from when left out. |
+
 ## `[worker_tiers]`
 
 The tiers a leader starts its workers by, each one a profile and a model.

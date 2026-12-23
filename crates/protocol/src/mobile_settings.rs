@@ -65,6 +65,18 @@ pub struct MobileMachineSettings {
     /// None from a host before [`crate::HELD_STARTS`], which has no guard.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage_guard: Option<MobileUsageGuardSettings>,
+    /// None from a host before [`crate::VOICE_INPUT`], which corrects no
+    /// dictation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice_input: Option<MobileVoiceInputSettings>,
+}
+
+/// The model that corrects what the phone heard.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MobileVoiceInputSettings {
+    /// None while the work host chooses by itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refiner: Option<MobileModelTarget>,
 }
 
 /// The guard that holds starts while their account has little usage left.
@@ -78,7 +90,8 @@ pub struct MobileUsageGuardSettings {
     pub fallback_profile: Option<ProfileId>,
 }
 
-/// A profile and model pair used for prompt suggestions, the leader, and worker tiers.
+/// A profile and model pair used for prompt suggestions, correcting dictation,
+/// the leader, and worker tiers.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MobileModelTarget {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -248,6 +261,14 @@ pub struct MobileSettingsPatch {
     pub programs: Option<MobileProgramsPatch>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage_guard: Option<MobileUsageGuardPatch>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice_input: Option<MobileVoiceInputPatch>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MobileVoiceInputPatch {
+    #[serde(default, skip_serializing_if = "is_keep")]
+    pub refiner: Set<MobileModelTarget>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -461,6 +482,7 @@ mod tests {
                     action: GuardAction::Fallback,
                     fallback_profile: Some("codex".parse().unwrap()),
                 }),
+                voice_input: None,
             },
             profile_models: vec![MobileProfileModels {
                 profile: "claude".parse().unwrap(),
@@ -509,6 +531,40 @@ mod tests {
             assert_eq!(
                 crate::decode::<Answer>(&crate::encode(&answer)).unwrap(),
                 answer
+            );
+        }
+    }
+
+    #[test]
+    fn the_refiner_crosses_the_wire_and_a_snapshot_without_it_reads_with_none() {
+        let mut snapshot = sample_snapshot();
+        let target = MobileModelTarget {
+            profile: None,
+            model: "haiku".into(),
+            effort: String::new(),
+        };
+        for refiner in [None, Some(target.clone())] {
+            snapshot.settings.voice_input = Some(MobileVoiceInputSettings { refiner });
+            let line = serde_json::to_string(&snapshot).unwrap();
+            let back: MobileSettingsSnapshot = serde_json::from_str(&line).unwrap();
+            assert_eq!(back, snapshot);
+        }
+        let mut old = serde_json::to_value(&snapshot).unwrap();
+        old["settings"]
+            .as_object_mut()
+            .unwrap()
+            .remove("voice_input");
+        let old: MobileSettingsSnapshot = serde_json::from_value(old).unwrap();
+        assert_eq!(old.settings.voice_input, None);
+        for refiner in [Set::Clear, Set::To(target)] {
+            let patch = MobileSettingsPatch {
+                voice_input: Some(MobileVoiceInputPatch { refiner }),
+                ..Default::default()
+            };
+            let line = serde_json::to_string(&patch).unwrap();
+            assert_eq!(
+                serde_json::from_str::<MobileSettingsPatch>(&line).unwrap(),
+                patch
             );
         }
     }
