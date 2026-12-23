@@ -82,6 +82,10 @@ pub enum Msg {
     ReportClose,
     /// Go to the session or the issue the report shown came from.
     ReportFollow,
+    /// The lesson candidate's sheet was put away.
+    LessonClose,
+    /// The lesson candidate `id` was approved or dismissed.
+    LessonSettled(EnvironmentId, u64),
     /// Show the session with this code, or its summary once it has ended.
     EndedShow(EnvironmentId, tsumugi_model::SessionCode),
     /// What the work host answered the ask numbered `asked`.

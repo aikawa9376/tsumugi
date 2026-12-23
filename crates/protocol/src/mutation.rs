@@ -158,6 +158,7 @@ fn catch_up_wire_carries_the_read_boundary_and_acknowledgment_result() {
                     kind: QuestionKind::Dialog { wait: Wait::Input },
                 }],
                 reports: vec![],
+                lessons: vec![],
                 events: vec![],
             }],
         }),

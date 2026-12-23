@@ -49,3 +49,4 @@
 .catch-up .dialog-actions { padding: 0 var(--space-4); }
 .catch-up-detail { display: block; color: var(--text-3); font-size: var(--ui-font-small); }
 .catch-up-report { color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.catch-up-lesson-actions { flex: none; display: flex; gap: var(--space-2); align-self: center; }

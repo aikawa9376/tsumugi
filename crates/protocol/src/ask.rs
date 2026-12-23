@@ -83,6 +83,20 @@ pub enum Ask {
     ReadReport {
         id: u64,
     },
+    /// Write the lesson candidate `id`, as `title` and `lesson`, to
+    /// `destination`, answered with `Kept` and the file written to. Only a
+    /// host that advertises `LESSONS` reads it.
+    ApplyLesson {
+        id: u64,
+        title: String,
+        lesson: String,
+        destination: tsumugi_model::LessonDestination,
+    },
+    /// Drop the lesson candidate `id` without writing it. Only a host that
+    /// advertises `LESSONS` reads it.
+    DismissLesson {
+        id: u64,
+    },
     /// Read the summary of the ended session that keeps `code`. Only a host
     /// that advertises `ENDED_SESSIONS` reads it.
     ReadEndedSession {

@@ -22,6 +22,10 @@ open to be read without leaving a mark.
 A task that [an event started](event-triggers.md) also shows that event, the
 pull request to open and, once the task ended, what the bot reported.
 
+Pending [lesson candidates](lessons.md) come with their project, like current
+questions: they are offered until they are approved or dismissed, whatever was
+acknowledged, and each can be settled from Catch Up.
+
 Reviewing a snapshot leaves the checkpoint in place. An explicit
 acknowledgment covers that snapshot's upper boundary and is shared by the
 windows and devices of the work host. Later activity remains available for
@@ -79,6 +83,9 @@ See [keyboard shortcuts](reference/keys.md) for the desktop controls.
 - `catch_up_names_a_failed_session_by_the_code_it_keeps_once_it_ended`
 - `catch_up_opens_the_summary_of_a_failed_session_that_ended`
 - `routesASessionThatEndedToItsSummary`
+- `catch_up_lists_a_lesson_and_opens_it_to_edit`
+- `an_approved_lesson_leaves_catch_up`
+- `lessonsSettleFromCatchUpAndLeaveTheList`
 
 Failed CI checks appear alongside activity as live pull request feedback.
 Open them to review and send a repair request. Acknowledging activity does

@@ -72,6 +72,7 @@ fn sample_snapshot(rev: &str) -> MobileSettingsSnapshot {
             },
             usage_guard: None,
             voice_input: None,
+            lessons: None,
         },
         profile_models: Vec::new(),
     }

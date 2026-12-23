@@ -14,11 +14,11 @@ use tsumugi_model::{ProfileModels, Set, agent_efforts, effort_fits};
 use tsumugi_protocol::{
     Answer, ConfigFile, FileText, MobileAgentOptions, MobileAgentProfile, MobileAgentProfilePatch,
     MobileDiscretionPatch, MobileDiscretionSettings, MobileGeneralPatch, MobileGeneralSettings,
-    MobileLeaderPatch, MobileLeaderSettings, MobileMachineSettings, MobileModelChoice,
-    MobileModelTarget, MobileProfileModels, MobileProgramsPatch, MobileProgramsSettings,
-    MobileSettingsPatch, MobileSettingsSnapshot, MobileSuggestionsPatch, MobileSuggestionsSettings,
-    MobileUsageGuardPatch, MobileUsageGuardSettings, MobileVoiceInputPatch,
-    MobileVoiceInputSettings, MobileWorkerTiers,
+    MobileLeaderPatch, MobileLeaderSettings, MobileLessonsPatch, MobileLessonsSettings,
+    MobileMachineSettings, MobileModelChoice, MobileModelTarget, MobileProfileModels,
+    MobileProgramsPatch, MobileProgramsSettings, MobileSettingsPatch, MobileSettingsSnapshot,
+    MobileSuggestionsPatch, MobileSuggestionsSettings, MobileUsageGuardPatch,
+    MobileUsageGuardSettings, MobileVoiceInputPatch, MobileVoiceInputSettings, MobileWorkerTiers,
 };
 
 use crate::settings;
@@ -221,6 +221,9 @@ fn curate(settings: &Settings) -> MobileMachineSettings {
                     effort: String::new(),
                 }),
         }),
+        lessons: Some(MobileLessonsSettings {
+            enabled: settings.lessons.enabled,
+        }),
     }
 }
 
@@ -291,6 +294,12 @@ fn apply_patch(
     }
     if let Some(voice_input) = patch.voice_input {
         apply_voice_input(settings, voice_input)?;
+    }
+    if let Some(MobileLessonsPatch {
+        enabled: Some(enabled),
+    }) = patch.lessons
+    {
+        settings.lessons.enabled = enabled;
     }
     Ok(())
 }
@@ -755,6 +764,23 @@ mod tests {
         assert_eq!(snap.settings.leader.max_workers, 2);
         assert!(!snap.settings.programs.shell_custom_command);
         assert_eq!(snap.settings.programs.shell_env_count, 0);
+    }
+
+    #[test]
+    fn looking_for_lessons_is_told_and_turned_off_and_on() {
+        let mut settings = Settings::default();
+        let told = |settings: &Settings| curate(settings).lessons.unwrap().enabled;
+        assert!(told(&settings));
+        let patch = |enabled| MobileSettingsPatch {
+            lessons: Some(MobileLessonsPatch { enabled }),
+            ..Default::default()
+        };
+        apply_patch(&mut settings, &[], patch(Some(false))).unwrap();
+        assert!(!told(&settings));
+        apply_patch(&mut settings, &[], patch(None)).unwrap();
+        assert!(!told(&settings));
+        apply_patch(&mut settings, &[], patch(Some(true))).unwrap();
+        assert!(told(&settings));
     }
 
     #[test]

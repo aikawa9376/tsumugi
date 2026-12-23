@@ -60,6 +60,7 @@ pub(super) fn CatchUp(list: Listing) -> Element {
     let groups = list.groups(work);
     let mut counts = [0; 7];
     let reports: usize = groups.iter().map(|group| group.reports.len()).sum();
+    let lessons: usize = groups.iter().map(|group| group.lessons.len()).sum();
     for group in &groups {
         counts[0] += group.questions.len();
         for event in &group.events {
@@ -144,7 +145,7 @@ pub(super) fn CatchUp(list: Listing) -> Element {
                         if let Some(lost) = snapshot.lost_through {
                             div { "Missing activity #{snapshot.checkpoint + 1}–#{lost.sequence} through " When { at: lost.at_ms } }
                         }
-                        div { "{questions} questions · {reports} reports · {issues} new issues · {tasks} new tasks · {completed} completed tasks · {failed} failed tasks · {sessions} failed sessions · {pulls} pulls ready" }
+                        div { "{questions} questions · {lessons} lessons · {reports} reports · {issues} new issues · {tasks} new tasks · {completed} completed tasks · {failed} failed tasks · {sessions} failed sessions · {pulls} pulls ready" }
                     }
                 }
                 div { class: "list-rows",
@@ -170,6 +171,13 @@ pub(super) fn CatchUp(list: Listing) -> Element {
                                                 span { class: "list-row-name", "{name}" }
                                                 span { class: "list-row-meta", "{reason}" }
                                             } }
+                                        }
+                                    }
+                                    for lesson in group.lessons {
+                                        {
+                                            let row = at;
+                                            at += 1;
+                                            rsx! { LessonRow { key: "lesson-{lesson.id}", lesson, environment: list.environment.clone(), selected: row == list.list.cursor } }
                                         }
                                     }
                                     for report in group.reports {
@@ -216,6 +224,63 @@ pub(super) fn CatchUp(list: Listing) -> Element {
                     }
                 }
                 super::PickerKeys {}
+            }
+        }
+    }
+}
+
+/// A lesson candidate: saved where it was recommended or dismissed from its
+/// row, and opened to be reworded.
+#[component]
+fn LessonRow(
+    lesson: tsumugi_model::Lesson,
+    environment: tsumugi_model::EnvironmentId,
+    selected: bool,
+) -> Element {
+    let app = use_context::<AppCtx>();
+    let mut busy = use_signal(|| false);
+    let place = crate::lesson_sheet::places(&lesson)
+        .into_iter()
+        .find(|(place, _)| *place == lesson.destination)
+        .map_or_else(|| lesson.destination.label().to_owned(), |(_, label)| label);
+    let settle = {
+        let (environment, lesson) = (environment.clone(), lesson.clone());
+        move |save: bool| {
+            let (environment, lesson) = (environment.clone(), lesson.clone());
+            busy.set(true);
+            spawn(async move {
+                let written = save.then(|| {
+                    (
+                        lesson.title.clone(),
+                        lesson.lesson.clone(),
+                        lesson.destination,
+                    )
+                });
+                if let Err(why) =
+                    crate::lesson_sheet::settle(app, environment, &lesson, written).await
+                {
+                    app.dispatch(Msg::Notice(why));
+                }
+                busy.set(false);
+            });
+        }
+    };
+    let (mut save, mut dismiss) = (settle.clone(), settle);
+    rsx! {
+        ListRow { selected,
+            onclick: {
+                let lesson = lesson.clone();
+                move |_| app.dispatch(Msg::CatchUpOpenDestination(Destination::Lesson(Box::new(lesson.clone()))))
+            },
+            span { class: "list-row-name",
+                "{lesson.title}"
+                span { class: "catch-up-detail", "Lesson · {lesson.source()} · to {place} · " When { at: lesson.at_ms } }
+                span { class: "catch-up-detail catch-up-report", "{lesson.lesson}" }
+            }
+            span { class: "catch-up-lesson-actions",
+                onclick: move |event| event.stop_propagation(),
+                Button { disabled: busy(), onclick: move |_| dismiss(false), "Dismiss" }
+                Button { kind: "primary", disabled: busy(), onclick: move |_| save(true), "Save" }
             }
         }
     }

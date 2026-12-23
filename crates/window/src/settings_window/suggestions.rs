@@ -1,6 +1,7 @@
 //! Prompt suggestions: whether the Android app is offered prompts to tap, and
 //! the model asked once after a turn ends for more than the agent's own; and
-//! the model that corrects what is dictated there.
+//! the model that corrects what is dictated there, which also looks for
+//! lessons.
 
 use dioxus::prelude::*;
 use tsumugi_core::settings::{Refiner, Suggester};
@@ -180,6 +181,18 @@ pub(super) fn SuggestionsPane(
             }
         }
         VoiceInputGroup { now: now.clone(), catalog: catalog.clone(), change }
+        SettingGroup { title: "Lessons",
+            SettingRow {
+                label: "Look for lessons",
+                hint: "When a task's worker or leader reports its end, or a commit passes the gate after a failure, run the voice input model once to look for a lesson for the next worker. One found waits in Catch Up and is written only where you approve it. Off, no model is run.",
+                Toggle {
+                    checked: now.lessons.enabled,
+                    onchange: move |on: bool| {
+                        change(Box::new(move |s: &mut Settings| s.lessons.enabled = on));
+                    },
+                }
+            }
+        }
     }
 }
 

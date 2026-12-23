@@ -9,6 +9,8 @@
 .dialog.sheet-dialog { width: 720px; }
 .dialog.sheet-dialog.narrow { width: 560px; }
 /* A report is read as a page of its own: its frame takes the height left. */
+.lesson-places { display: flex; flex-wrap: wrap; gap: var(--space-4); }
+.lesson-place { display: flex; align-items: center; gap: var(--space-2); }
 .dialog.report-sheet { width: 860px; height: calc(100vh - 96px); }
 .report-said { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); color: var(--text-3); font-size: var(--ui-font-small); }
 .report-body { border: 1px solid var(--line); border-radius: var(--radius-md); }

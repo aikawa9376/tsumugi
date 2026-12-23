@@ -702,6 +702,12 @@ leads to the session or the issue it came from. A report that cannot be read
 says why and offers to try again. A work machine that does not offer reports
 shows none.
 
+Catch Up lists the pending [lesson candidates](lessons.md) of a project above
+its reports. **Save** approves one as it stands, **Edit** opens it to reword it
+and choose where it goes, and **Dismiss** drops it; a candidate settled leaves
+the list, and one that cannot be settled says why and stays. A work machine
+that does not offer lessons shows none.
+
 Overview also leads on to the screens behind what it shows: a task running or
 waiting opens its issue; a project's heading or count chips open Issues on
 **Tasks**, and those of **Repository issues** on **Issues**; the heading or chips
@@ -1399,6 +1405,8 @@ calls out requests for your reply without pulsing.
 - a report leads to its listed session, and else to its issue
 - a project without reports has no reports section
 - a report in Catch Up opens its page by its id, and leaves once acknowledged
+- a lesson in Catch Up is saved, edited or dismissed, leaves once settled and stays through an acknowledgment
+- the phone settles a lesson only on a host that advertised version 82
 - a report page shows only the answer to the report it last asked for
 - a report read stays shown through a reconnection, and one that failed is read again
 - the phone reads a report only of a host that advertised version 77, and shows the words it refuses with
