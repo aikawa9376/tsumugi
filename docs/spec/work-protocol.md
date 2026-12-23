@@ -920,3 +920,31 @@ older peer skips both.
 - event triggers require explicit version 78 advertisement even when both peers speak 76
 - the ask reads back as sent, a project without triggers is sent without the field and a run reads back with and without its report
 - the phone offers and sends the ask only to a host that advertised version 78
+
+## Correcting dictation
+
+Work protocol 79 adds `Ask::RefineVoiceInput { session, raw_text,
+existing_text }`, which corrects what a phone
+[heard](android.md#dictation). `raw_text` holds one stretch of speech to a
+line, and `existing_text`, left out when empty, what the draft already held. The
+host answers `Answer::Told` with the corrected words alone, without the existing
+text, or `Answer::Failed`, after which the client keeps the words it heard. It
+answers within 45 seconds, waiting included.
+
+The ask is not a mutation: it changes nothing, is never journaled and is never
+sent again. A client asks it only of a host that advertises version 79 itself.
+
+Android's machine settings carry `voice_input` with the chosen `refiner`, none
+while the host chooses by itself, and their patch sets or clears it. A host
+before 79 sends no `voice_input`, and the phone then offers no such setting.
+
+### Tests
+
+- correcting dictation requires explicit version 79 advertisement
+- the ask reads back as sent, is not a mutation, and leaves out an empty draft
+- the prompt holds the project, bots, tasks, resources, files and last messages, within its bounds
+- the prompt gives speech and context as data and forbids answering
+- an empty answer, one far longer than what was said and a failed run are failures
+- speech that is empty or too long is refused before a model is run
+- without a choice the suggestions model is used, else the default profile
+- the refiner crosses the wire, is set and cleared by a patch, and a snapshot without it reads with none

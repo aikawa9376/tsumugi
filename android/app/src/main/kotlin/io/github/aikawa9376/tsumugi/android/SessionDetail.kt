@@ -270,7 +270,8 @@ internal fun SessionPane(
                 val hasWords by remember(selection, draftFields) {
                     derivedStateOf { draftFields[selection].text.isNotEmpty() }
                 }
-                if (pickerSource != null && (target != null || hasWords || draft.images.isNotEmpty() ||
+                val dictating = LocalVoiceDrafts.current?.dictating == selection
+                if (pickerSource != null && (target != null || hasWords || dictating || draft.images.isNotEmpty() ||
                     draft.files.isNotEmpty() || draft.preparingImage || draft.imageProblem != null || draft.sending || draft.delivery != null)
                 ) {
                     Composer(
@@ -581,15 +582,7 @@ private fun Composer(
                 val offered by remember(field, suggestions, draft) {
                     derivedStateOf { offeredSuggestions(suggestions, draft.copy(text = field.text.toString())) }
                 }
-                ComposerImages(draft.attachments, draft.sending, compactHeight, onRemoveImage, onReplaceImage)
-                SuggestionChips(offered) { suggestion ->
-                    draftFields.edit(pickerSource.session) { if (it.isBlank()) suggestion else it }
-                }
-                // Send always sits beside the field at the right, grey while there is nothing
-                // to send and green once typed. Empty, the plus sits inside the field at the
-                // left and dictation at the right; once typed, dictation folds into the plus
-                // menu and the plus floats over the field's top left corner, taking no room
-                // from the text.
+                // Before the dictation panel, whose closing would otherwise show the mark again.
                 var justSent by remember { mutableStateOf(false) }
                 LaunchedEffect(note) {
                     if (note == Delivery.Sent) {
@@ -598,9 +591,32 @@ private fun Composer(
                         justSent = false
                     }
                 }
-                val voice = rememberVoiceInput(enabled = !draft.sending) { results ->
-                    if (!draft.sending) draftFields.edit(pickerSource.session) { appendDictation(it, results) }
+                val voice = rememberVoiceInput(pickerSource.session, enabled = !draft.sending)
+                val voiceDrafts = LocalVoiceDrafts.current
+                val voiceNote by remember(voiceDrafts, pickerSource.session) {
+                    derivedStateOf { voiceDrafts?.note(pickerSource.session) }
                 }
+                ComposerImages(draft.attachments, draft.sending, compactHeight, onRemoveImage, onReplaceImage)
+                voice?.dictation?.let {
+                    DictationPanel(it, compactHeight)
+                    return@Column
+                }
+                SuggestionChips(offered) { suggestion ->
+                    draftFields.edit(pickerSource.session) { if (it.isBlank()) suggestion else it }
+                }
+                voiceNote?.let { note ->
+                    VoiceNoteRow(note, field.text.toString(), enabled = !draft.sending) {
+                        voiceDrafts?.swap(pickerSource.session)
+                    }
+                }
+                // Send always sits beside the field at the right, grey while there is nothing
+                // to send and green once typed. Empty, the plus sits inside the field at the
+                // left and dictation at the right; once typed, the plus floats over the field's
+                // top left corner, taking no room from the text. Dictation folds into the plus
+                // menu once typed and while the session can be paused.
+                val attached = draft.images.isNotEmpty() || draft.files.isNotEmpty() || draft.preparingImage
+                val button = composerButton(consoleSupported, live, canInterrupt, typing, attached, draft.sending)
+                val mic = micInField(typing, button)
                 val menu: @Composable () -> Unit = {
                     ComposerMenuButton(
                         floating = typing,
@@ -608,7 +624,7 @@ private fun Composer(
                         canAttach = canAttach,
                         canChoose = canChoose,
                         canReadCommands = pickerSource.generation != null,
-                        voice = if (typing) voice else null,
+                        voice = if (mic) null else voice,
                         onCommands = { showCommands = true },
                         onHistory = { showHistory = true },
                         onPickImage = onPickImage,
@@ -627,7 +643,7 @@ private fun Composer(
                             state = field,
                             placeholder = { Text(if (reply) "Reply · Waiting" else "Message…") },
                             leadingIcon = if (typing) null else menu,
-                            trailingIcon = if (typing || voice == null) null else ({ VoiceInputButton(voice) }),
+                            trailingIcon = if (!mic || voice == null) null else ({ VoiceInputButton(voice) }),
                             enabled = !draft.sending,
                             lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = if (compactHeight) 2 else 4),
                             // A pill while empty; typed, a rounded box that holds several lines.
@@ -647,8 +663,7 @@ private fun Composer(
                             Box(Modifier.align(Alignment.TopStart).offset(x = (-6).dp, y = (-12).dp)) { menu() }
                         }
                     }
-                    val attached = draft.images.isNotEmpty() || draft.files.isNotEmpty() || draft.preparingImage
-                    when (composerButton(consoleSupported, live, canInterrupt, typing, attached, draft.sending)) {
+                    when (button) {
                         // The work stops with one key, and the same place sends again once words are typed.
                         ComposerButton.Pause -> PauseButton(pause, onPause)
                         ComposerButton.Send -> SendButton(

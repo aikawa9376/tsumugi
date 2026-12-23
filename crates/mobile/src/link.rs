@@ -36,6 +36,7 @@ pub(crate) mod reports;
 pub(crate) mod review;
 pub(crate) mod settings;
 pub(crate) mod skills;
+pub(crate) mod voice_input;
 
 pub use issues::{create_issue, edit_issue, hide_issue, move_issue, order_issue, set_predecessors};
 
@@ -2054,6 +2055,7 @@ mod tests {
     mod settings_gateway;
     #[cfg(unix)]
     mod skills_gateway;
+    mod voice_input_gateway;
     use tsumugi_model::State;
     use tsumugi_model::testing::session;
     use tsumugi_protocol::testing::{listed, patch, snapshot};

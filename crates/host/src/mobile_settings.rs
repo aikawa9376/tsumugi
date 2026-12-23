@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use sha2::{Digest, Sha256};
-use tsumugi_core::settings::{Discretion, Settings, Suggester, WorkerTier};
+use tsumugi_core::settings::{Discretion, Refiner, Settings, Suggester, WorkerTier};
 use tsumugi_model::config::{
     AntigravityOptions, CodexOptions, CursorOptions, GenericOptions, OpenCodeOptions, OpenCodeRule,
     PiOptions, SessionOptions,
@@ -17,7 +17,8 @@ use tsumugi_protocol::{
     MobileLeaderPatch, MobileLeaderSettings, MobileMachineSettings, MobileModelChoice,
     MobileModelTarget, MobileProfileModels, MobileProgramsPatch, MobileProgramsSettings,
     MobileSettingsPatch, MobileSettingsSnapshot, MobileSuggestionsPatch, MobileSuggestionsSettings,
-    MobileUsageGuardPatch, MobileUsageGuardSettings, MobileWorkerTiers,
+    MobileUsageGuardPatch, MobileUsageGuardSettings, MobileVoiceInputPatch,
+    MobileVoiceInputSettings, MobileWorkerTiers,
 };
 
 use crate::settings;
@@ -209,6 +210,17 @@ fn curate(settings: &Settings) -> MobileMachineSettings {
                 fallback_profile: guard.fallback_profile.clone(),
             }
         }),
+        voice_input: Some(MobileVoiceInputSettings {
+            refiner: settings
+                .voice_input
+                .refiner
+                .as_ref()
+                .map(|r| MobileModelTarget {
+                    profile: r.profile.clone(),
+                    model: r.model.clone(),
+                    effort: String::new(),
+                }),
+        }),
     }
 }
 
@@ -277,6 +289,9 @@ fn apply_patch(
     if let Some(guard) = patch.usage_guard {
         apply_usage_guard(settings, guard)?;
     }
+    if let Some(voice_input) = patch.voice_input {
+        apply_voice_input(settings, voice_input)?;
+    }
     Ok(())
 }
 
@@ -330,6 +345,23 @@ fn apply_suggestions(settings: &mut Settings, patch: MobileSuggestionsPatch) -> 
                 ensure_profile_exists(settings, profile)?;
             }
             settings.suggestions.generator = Some(Suggester {
+                profile: target.profile,
+                model: target.model.trim().to_string(),
+            });
+        }
+    }
+    Ok(())
+}
+
+fn apply_voice_input(settings: &mut Settings, patch: MobileVoiceInputPatch) -> Result<(), String> {
+    match patch.refiner {
+        Set::Keep => {}
+        Set::Clear => settings.voice_input.refiner = None,
+        Set::To(target) => {
+            if let Some(profile) = &target.profile {
+                ensure_profile_exists(settings, profile)?;
+            }
+            settings.voice_input.refiner = Some(Refiner {
                 profile: target.profile,
                 model: target.model.trim().to_string(),
             });
@@ -723,6 +755,28 @@ mod tests {
         assert_eq!(snap.settings.leader.max_workers, 2);
         assert!(!snap.settings.programs.shell_custom_command);
         assert_eq!(snap.settings.programs.shell_env_count, 0);
+    }
+
+    #[test]
+    fn the_model_that_corrects_dictation_is_told_set_and_cleared() {
+        let mut settings = Settings::default();
+        let told = |settings: &Settings| curate(settings).voice_input.unwrap().refiner;
+        assert_eq!(told(&settings), None);
+        let patch = |refiner| MobileSettingsPatch {
+            voice_input: Some(MobileVoiceInputPatch { refiner }),
+            ..Default::default()
+        };
+        let target = |profile: &str| MobileModelTarget {
+            profile: Some(profile.parse().unwrap()),
+            model: "haiku".into(),
+            effort: String::new(),
+        };
+        apply_patch(&mut settings, &[], patch(Set::To(target("claude")))).unwrap();
+        assert_eq!(told(&settings), Some(target("claude")));
+        assert!(apply_patch(&mut settings, &[], patch(Set::To(target("gone")))).is_err());
+        assert_eq!(told(&settings), Some(target("claude")));
+        apply_patch(&mut settings, &[], patch(Set::Clear)).unwrap();
+        assert_eq!(told(&settings), None);
     }
 
     #[test]

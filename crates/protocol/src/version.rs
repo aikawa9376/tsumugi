@@ -215,6 +215,11 @@ pub const REPORTS: Version = Version(77);
 /// spoken without it.
 pub const EVENT_TRIGGERS: Version = Version(78);
 
+/// Correcting what a phone heard with a model on the work host. Used only
+/// with a host that advertised this version itself, since versions below it
+/// are spoken without it.
+pub const VOICE_INPUT: Version = Version(79);
+
 /// The versions this build speaks, oldest first.
 pub const SPOKEN: &[Version] = &[
     Version(20),
@@ -268,6 +273,7 @@ pub const SPOKEN: &[Version] = &[
     BOT_CROSS_PROJECT_READ,
     REPORTS,
     EVENT_TRIGGERS,
+    VOICE_INPUT,
 ];
 
 /// The version two peers work in: the newest both speak, or none.
@@ -345,6 +351,10 @@ impl Hello {
 
     pub fn supports_event_triggers(&self, negotiated: Version) -> bool {
         negotiated >= EVENT_TRIGGERS && self.speaks.contains(&EVENT_TRIGGERS)
+    }
+
+    pub fn supports_voice_input(&self, negotiated: Version) -> bool {
+        negotiated >= VOICE_INPUT && self.speaks.contains(&VOICE_INPUT)
     }
 
     pub fn supports_bot_connector_login(&self, negotiated: Version) -> bool {
@@ -1051,4 +1061,21 @@ fn event_triggers_require_an_exact_advertisement_even_if_both_peers_speak_76() {
     };
     assert!(new.supports_event_triggers(EVENT_TRIGGERS));
     assert!(!new.supports_event_triggers(BOT_CROSS_PROJECT_READ));
+}
+
+#[cfg(test)]
+#[test]
+fn correcting_dictation_requires_an_exact_advertisement() {
+    let hello = |speaks: &[Version]| Hello {
+        speaks: speaks.to_vec(),
+        build: "x".into(),
+        endpoint: None,
+        terminal: None,
+        mutation_epoch: None,
+    };
+    let later = Version(VOICE_INPUT.0 + 1);
+    assert_eq!(VOICE_INPUT, Version(79));
+    assert!(!hello(&[EVENT_TRIGGERS, later]).supports_voice_input(later));
+    assert!(hello(SPOKEN).supports_voice_input(VOICE_INPUT));
+    assert!(!hello(SPOKEN).supports_voice_input(EVENT_TRIGGERS));
 }

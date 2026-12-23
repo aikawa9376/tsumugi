@@ -1,21 +1,31 @@
 package io.github.aikawa9376.tsumugi.android
 
+import android.speech.SpeechRecognizer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VoiceInputTest {
     @Test
-    fun dictation_appends_the_first_usable_result_and_preserves_the_existing_draft() {
-        assertEquals("Run the tests", appendDictation("Run", listOf(" ", " the tests ", "a test")))
-        assertEquals("テストを実行", appendDictation("", listOf("テストを実行")))
+    fun silence_goes_on_a_language_not_offered_stops_and_anything_else_is_tried_again() {
+        assertEquals(SpeechFailure.Silence, speechFailure(SpeechRecognizer.ERROR_NO_MATCH))
+        assertEquals(SpeechFailure.Silence, speechFailure(SpeechRecognizer.ERROR_SPEECH_TIMEOUT))
+        for (code in listOf(
+            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS,
+            SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
+            SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE,
+        )) assertTrue("$code", speechFailure(code) is SpeechFailure.Lasting)
+        for (code in listOf(
+            SpeechRecognizer.ERROR_RECOGNIZER_BUSY, SpeechRecognizer.ERROR_CLIENT,
+            SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_SERVER_DISCONNECTED, 99,
+        )) assertEquals("$code", SpeechFailure.Passing, speechFailure(code))
     }
 
     @Test
-    fun dictation_respects_existing_whitespace_and_leaves_a_draft_alone_without_a_result() {
-        val draft = "Next steps:\n  "
-        assertEquals("${draft}Run the tests", appendDictation(draft, listOf("Run the tests")))
-        assertEquals(draft, appendDictation(draft, null))
-        assertEquals(draft, appendDictation(draft, emptyList()))
-        assertEquals(draft, appendDictation(draft, listOf(null, "", " \n")))
+    fun the_dictation_button_shows_only_on_an_empty_field_beside_no_pause_button() {
+        assertTrue(micInField(typed = false, button = ComposerButton.Send))
+        assertFalse(micInField(typed = true, button = ComposerButton.Send))
+        assertFalse(micInField(typed = false, button = ComposerButton.Pause))
     }
 }

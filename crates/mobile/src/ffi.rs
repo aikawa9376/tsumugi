@@ -504,6 +504,7 @@ pub trait PairListener: Send + Sync {
 mod console;
 mod pages;
 mod review_resume;
+mod voice_input;
 
 /// This phone: its key, the machines it paired with, and the work it
 /// runs.

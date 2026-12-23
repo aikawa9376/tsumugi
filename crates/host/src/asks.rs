@@ -646,6 +646,11 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
             args,
             template,
         } => crate::generate::generate(worktree, action, profile, args, template).await,
+        Ask::RefineVoiceInput {
+            session,
+            raw_text,
+            existing_text,
+        } => crate::voice_input::refine(watched, &session, &raw_text, &existing_text).await,
         Ask::ReadMobileReview {
             session,
             read,

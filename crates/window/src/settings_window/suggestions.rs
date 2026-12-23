@@ -1,8 +1,9 @@
 //! Prompt suggestions: whether the Android app is offered prompts to tap, and
-//! the model asked once after a turn ends for more than the agent's own.
+//! the model asked once after a turn ends for more than the agent's own; and
+//! the model that corrects what is dictated there.
 
 use dioxus::prelude::*;
-use tsumugi_core::settings::Suggester;
+use tsumugi_core::settings::{Refiner, Suggester};
 use tsumugi_model::profile::AgentProfile;
 use tsumugi_model::{Agent, ProfileModels};
 
@@ -21,6 +22,83 @@ fn cheap(profiles: &[AgentProfile]) -> Suggester {
             model: "haiku".into(),
         },
         None => Suggester::default(),
+    }
+}
+
+/// What choosing the model that corrects dictation starts from: the same
+/// small model.
+fn quick(profiles: &[AgentProfile]) -> Refiner {
+    let Suggester { profile, model } = cheap(profiles);
+    Refiner { profile, model }
+}
+
+#[component]
+fn VoiceInputGroup(
+    now: Settings,
+    catalog: Vec<ProfileModels>,
+    change: Callback<Change>,
+) -> Element {
+    let profiles = tsumugi_core::profiles::startable(&now);
+    let refiner = now.voice_input.refiner.clone();
+    let held = refiner.clone().unwrap_or_default();
+    let profile_value = held
+        .profile
+        .as_ref()
+        .map(ToString::to_string)
+        .unwrap_or_default();
+    let default = now.profile_of(now.default_agent()).id.clone();
+    let effective = held.profile.as_ref().unwrap_or(&default).clone();
+    let models = catalog_models(&catalog, &profiles, &effective);
+    let starts_from = quick(&profiles);
+    rsx! {
+        SettingGroup { title: "Voice input",
+            SettingRow {
+                label: "Choose the model",
+                hint: "The model that corrects what you dictate in the Android app, once each time you finish. Off, it is the one chosen for suggestions, else the default profile's, on Haiku for Claude.",
+                Toggle {
+                    checked: refiner.is_some(),
+                    onchange: move |on: bool| {
+                        let starts_from = starts_from.clone();
+                        change(Box::new(move |s: &mut Settings| {
+                            s.voice_input.refiner = on.then_some(starts_from);
+                        }));
+                    },
+                }
+            }
+            if refiner.is_some() {
+                SettingRow { label: "Profile", hint: "The profile whose agent is run, in its own login; empty for the profile new sessions start from.",
+                    Select {
+                        label: "Voice input profile",
+                        value: profile_value,
+                        choices: profile_choices(&profiles),
+                        onchange: move |value: String| {
+                            let profile = value.parse().ok();
+                            change(Box::new(move |s: &mut Settings| {
+                                if let Some(r) = &mut s.voice_input.refiner {
+                                    r.profile = profile;
+                                    r.model.clear();
+                                }
+                            }));
+                        }
+                    }
+                }
+                SettingRow { label: "Model", hint: "A small, quick model: you wait for it after dictating.",
+                    ModelPicker {
+                        class: "settings-command",
+                        aria_label: "Voice input model",
+                        value: held.model.clone(),
+                        models: models.to_vec(),
+                        onchange: move |model: String| {
+                            change(Box::new(move |s: &mut Settings| {
+                                if let Some(r) = &mut s.voice_input.refiner {
+                                    r.model = model;
+                                }
+                            }));
+                        },
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -101,6 +179,7 @@ pub(super) fn SuggestionsPane(
                 }
             }
         }
+        VoiceInputGroup { now: now.clone(), catalog: catalog.clone(), change }
     }
 }
 

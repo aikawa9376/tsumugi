@@ -16,6 +16,7 @@ import io.github.aikawa9376.tsumugi.core.MachineSettingsSnapshot
 import io.github.aikawa9376.tsumugi.core.MachineSuggestions
 import io.github.aikawa9376.tsumugi.core.MachineUsageGuard
 import io.github.aikawa9376.tsumugi.core.MachineUsageLimits
+import io.github.aikawa9376.tsumugi.core.MachineVoiceInput
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -110,7 +111,19 @@ class SettingsModelTest {
             enabled = true, sessionMinLeftPct = 20u, weekMinLeftPct = 10u,
             action = MachineGuardAction.ASK, fallbackProfile = null,
         ),
+        voiceInput = MachineVoiceInput(refiner = null),
     )
+
+    @Test
+    fun the_voice_input_model_is_edited_where_the_host_has_one_and_left_alone_where_it_has_none() {
+        val settings = sampleSettings()
+        val target = MachineModelTarget("claude", "haiku", "")
+        val chosen = settings.refining(target)
+        assertEquals(target, chosen.voiceInput?.refiner)
+        assertNull(chosen.refining(null).voiceInput?.refiner)
+        val old = settings.copy(voiceInput = null)
+        assertEquals(old, old.refining(target))
+    }
 
     @Test
     fun the_usage_guard_is_edited_where_the_host_has_one_and_left_alone_where_it_has_none() {

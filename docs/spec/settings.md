@@ -257,6 +257,17 @@ a session the phone shows or one that waits on you, and the agent is run at
 most once for a turn that ended, and again only for the next one. What the run
 cannot start or does not answer shows no suggestion and nothing else.
 
+## Voice input
+
+What you [dictate on the phone](android.md#dictation) is corrected on the work
+machine by a model run once through a profile's agent, in its non-interactive
+mode and login. No other program and no API key is needed. Under Prompt
+suggestions in the Settings window, and `[voice_input]` in `settings.toml`
+([reference](reference/settings.md#voice_input)), **Choose the model** names the
+profile and its model. Left off, the work machine takes the model chosen for
+suggestions, else the profile new sessions start from, with `haiku` when that
+is a Claude profile and the agent's own default otherwise.
+
 ## Skills
 
 Under Skills in the Settings window you see and manage the skills on the work

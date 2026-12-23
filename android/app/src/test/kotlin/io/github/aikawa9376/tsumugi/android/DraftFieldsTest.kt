@@ -96,7 +96,7 @@ class DraftFieldsTest {
         val fields = DraftFields(this, MutableStateFlow(Screen())) { composing.value }
         val field = fields[key]
         field.edit { append("は") }
-        fields.edit(key) { appendDictation(it, listOf("voice")) }
+        fields.edit(key) { joinSpoken(it, "voice") }
         fields.edit(key) { "$it\n\npull" }
         yield()
         assertEquals("は", field.text.toString())
@@ -105,7 +105,7 @@ class DraftFieldsTest {
         composing.value = false
         Snapshot.sendApplyNotifications()
         yield()
-        assertEquals("ば voice\n\npull", fields[key].text.toString())
+        assertEquals("ばvoice\n\npull", fields[key].text.toString())
     }
 
     @Test

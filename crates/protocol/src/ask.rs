@@ -1016,6 +1016,18 @@ pub enum Ask {
         args: Vec<String>,
         template: String,
     },
+    /// Correct `raw_text`, what a phone heard its user say to `session`, a
+    /// stretch of speech to a line, with a model run once that knows the
+    /// session's project and conversation. `existing_text` is what the draft
+    /// held before. Answered with [`Answer::Told`], the corrected words
+    /// alone. Not a mutation: it changes nothing and is never sent again. A
+    /// host that advertises [`crate::VOICE_INPUT`] is asked.
+    RefineVoiceInput {
+        session: String,
+        raw_text: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        existing_text: String,
+    },
     /// Run the command `tsumugi <args>` as run in `cwd`, with `input` on its
     /// standard input.
     Run {
