@@ -23,6 +23,7 @@
 .ended-turn { display: flex; flex-direction: column; }
 .ended-who { color: var(--text-3); font-size: var(--ui-font-small); }
 .ended-actions { align-items: center; }
+.ended-ai { padding: var(--space-4) var(--space-5); border: 1px solid var(--line); border-radius: var(--radius-md); }
 .ended-refused { flex: 1; color: var(--text-3); font-size: var(--ui-font-small); overflow-wrap: anywhere; }
 /* The scrollbar runs in the dialog's own inset, so the fields keep the title's sides. */
 .sheet-body { display: flex; flex-direction: column; gap: var(--space-6); max-height: calc(100vh - 128px); overflow-y: auto; margin-right: calc(-1 * var(--space-6)); padding-right: var(--space-6); }

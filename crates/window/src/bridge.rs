@@ -1669,6 +1669,18 @@ impl AppCtx {
                     app.dispatch(Msg::EndedRead { asked, answer });
                 });
             }
+            Effect::AskEndedSummary {
+                environment,
+                code,
+                asked,
+            } => {
+                let app = *self;
+                let written = app.ask_in(&environment, Ask::SummarizeEndedSession { code });
+                self.keep(async move {
+                    let answer = Box::new(written.await);
+                    app.dispatch(Msg::EndedSummarized { asked, answer });
+                });
+            }
             Effect::ScrollEnded(scroll) => crate::ended_sheet::scroll(scroll),
             Effect::ShowSession(environment, id) => {
                 self.dispatch(Msg::ShowSession(environment, id))

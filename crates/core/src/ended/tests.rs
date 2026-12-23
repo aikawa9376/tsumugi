@@ -3,7 +3,7 @@ use crate::overlay::{Holder, holder};
 use crate::scenario::Scenario;
 use crate::testing::{here, listing, session};
 use tsumugi_model::{Key, Past};
-use tsumugi_protocol::{Change, DetailsChange, VOICE_INPUT, Version};
+use tsumugi_protocol::{Change, DetailsChange, ENDED_SUMMARIES, VOICE_INPUT, Version};
 
 fn code(code: &str) -> SessionCode {
     code.parse().unwrap()
@@ -153,4 +153,94 @@ fn a_conversation_links_the_listed_sessions_and_the_ended_ones_it_was_told_of() 
     let known = known(&state.hosts, &state.hosts.readings(), &tab);
     assert_eq!(known.running, [code("f9vu")].into());
     assert_eq!(known.ended, [code("j2sd")].into());
+}
+
+fn summarized(asked: u64, answer: Answer) -> Msg {
+    Msg::EndedSummarized {
+        asked,
+        answer: Box::new(answer),
+    }
+}
+
+fn ai(run: &Scenario) -> AiSummary {
+    run.state().overlays.ended.as_ref().unwrap().ai.clone()
+}
+
+fn read_on(version: Version) -> Scenario {
+    window(version)
+        .send(Msg::EndedShow(here(), code("j2sd")))
+        .send(answer(1, Answer::EndedSession(Box::new(told(true)))))
+}
+
+#[test]
+fn a_summary_is_written_only_when_asked_for_and_only_by_a_host_that_can() {
+    let run = read_on(ENDED_SUMMARIES);
+    assert!(run.state().overlays.ended.as_ref().unwrap().can_summarize());
+    assert_eq!(ai(&run), AiSummary::None);
+
+    let old = read_on(ENDED_SESSIONS);
+    assert!(!old.state().overlays.ended.as_ref().unwrap().can_summarize());
+    let old = old.send(Msg::EndedSummarize);
+    assert_eq!((ai(&old), old.last_effects()), (AiSummary::None, &[][..]));
+
+    let unread = window(ENDED_SUMMARIES)
+        .send(Msg::EndedShow(here(), code("j2sd")))
+        .send(Msg::EndedSummarize);
+    assert_eq!(unread.last_effects(), []);
+}
+
+#[test]
+fn a_summary_shows_while_it_is_written_and_a_failure_can_be_tried_again() {
+    let run = read_on(ENDED_SUMMARIES).send(Msg::EndedSummarize);
+    assert_eq!(
+        run.last_effects(),
+        [Effect::AskEndedSummary {
+            environment: here(),
+            code: code("j2sd"),
+            asked: 1
+        }]
+    );
+    assert_eq!(ai(&run), AiSummary::Writing);
+    let run = run.send(Msg::EndedSummarize);
+    assert_eq!(run.last_effects(), [], "it is not asked for twice at once");
+
+    let failed = run.send(summarized(
+        1,
+        Answer::Failed {
+            text: "slow".into(),
+        },
+    ));
+    assert_eq!(ai(&failed), AiSummary::Failed("slow".into()));
+    assert!(
+        failed
+            .state()
+            .overlays
+            .ended
+            .as_ref()
+            .unwrap()
+            .told()
+            .is_some()
+    );
+    let again = failed.send(Msg::EndedSummarize);
+    assert_eq!(ai(&again), AiSummary::Writing);
+
+    let written = again.send(summarized(
+        1,
+        Answer::Told {
+            text: "要約".into(),
+        },
+    ));
+    assert_eq!(ai(&written), AiSummary::Written("要約".into()));
+    let written = written.send(Msg::EndedSummarize);
+    assert_eq!(written.last_effects(), []);
+}
+
+#[test]
+fn a_summary_of_a_sheet_shown_before_is_dropped() {
+    let run = read_on(ENDED_SUMMARIES)
+        .send(Msg::EndedSummarize)
+        .send(Msg::EndedShow(here(), code("k7f3")))
+        .send(answer(2, Answer::EndedSession(Box::new(told(true)))))
+        .send(summarized(1, Answer::Told { text: "old".into() }));
+    assert_eq!(ai(&run), AiSummary::None);
 }

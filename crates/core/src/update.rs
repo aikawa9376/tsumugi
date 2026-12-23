@@ -153,6 +153,11 @@ pub fn update(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
             Vec::new()
         }
         Msg::EndedRetry => crate::ended::retry(state),
+        Msg::EndedSummarize => crate::ended::summarize(state),
+        Msg::EndedSummarized { asked, answer } => {
+            crate::ended::summarized(state, asked, *answer);
+            Vec::new()
+        }
         Msg::EndedResume => crate::ended::resume(state),
         Msg::EndedIssue => crate::ended::show_issue(state),
         Msg::EndedClose => {
