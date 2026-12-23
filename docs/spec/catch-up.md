@@ -6,7 +6,9 @@ since the host's last acknowledged snapshot. Both are grouped by project where
 the host can establish one.
 
 Current questions go to the live session and are offered even after
-acknowledgment. The activity includes new local issues, including project
+acknowledgment. A start the [usage guard](resource-limits.md#usage-left) holds
+until you choose is one of them, and leads to the issue or the session it
+belongs to. The activity includes new local issues, including project
 tasks, project tasks that completed or failed, standalone session failures
 and linked pull requests the host observed entering review readiness. Each
 event says when it happened or was observed. The snapshot also says how the

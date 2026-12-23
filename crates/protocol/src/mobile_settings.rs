@@ -8,7 +8,7 @@ use tsumugi_model::config::{
     SessionOptions,
 };
 use tsumugi_model::profile::{AgentOptions, ProfileId};
-use tsumugi_model::usage::ShownLimits;
+use tsumugi_model::usage::{GuardAction, ShownLimits};
 use tsumugi_model::{Agent, Set};
 
 /// Snapshot of the work-machine settings safe to share with Android, paired
@@ -62,6 +62,20 @@ pub struct MobileMachineSettings {
     pub leader: MobileLeaderSettings,
     pub general: MobileGeneralSettings,
     pub programs: MobileProgramsSettings,
+    /// None from a host before [`crate::HELD_STARTS`], which has no guard.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage_guard: Option<MobileUsageGuardSettings>,
+}
+
+/// The guard that holds starts while their account has little usage left.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MobileUsageGuardSettings {
+    pub enabled: bool,
+    pub session_min_left_pct: u8,
+    pub week_min_left_pct: u8,
+    pub action: GuardAction,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback_profile: Option<ProfileId>,
 }
 
 /// A profile and model pair used for prompt suggestions, the leader, and worker tiers.
@@ -232,6 +246,22 @@ pub struct MobileSettingsPatch {
     pub general: Option<MobileGeneralPatch>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub programs: Option<MobileProgramsPatch>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage_guard: Option<MobileUsageGuardPatch>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MobileUsageGuardPatch {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_min_left_pct: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub week_min_left_pct: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action: Option<GuardAction>,
+    #[serde(default, skip_serializing_if = "is_keep")]
+    pub fallback_profile: Set<ProfileId>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -424,6 +454,13 @@ mod tests {
                     neovim_via_shell: true,
                     neovim_env_count: 0,
                 },
+                usage_guard: Some(MobileUsageGuardSettings {
+                    enabled: true,
+                    session_min_left_pct: 20,
+                    week_min_left_pct: 10,
+                    action: GuardAction::Fallback,
+                    fallback_profile: Some("codex".parse().unwrap()),
+                }),
             },
             profile_models: vec![MobileProfileModels {
                 profile: "claude".parse().unwrap(),
@@ -473,6 +510,41 @@ mod tests {
                 crate::decode::<Answer>(&crate::encode(&answer)).unwrap(),
                 answer
             );
+        }
+    }
+
+    #[test]
+    fn the_usage_guard_crosses_the_wire_and_a_snapshot_without_it_reads_with_none() {
+        let snapshot = sample_snapshot();
+        let mut written = serde_json::to_value(&snapshot).unwrap();
+        assert_eq!(
+            serde_json::from_value::<MobileSettingsSnapshot>(written.clone()).unwrap(),
+            snapshot
+        );
+        written["settings"]
+            .as_object_mut()
+            .unwrap()
+            .remove("usage_guard");
+        let old: MobileSettingsSnapshot = serde_json::from_value(written).unwrap();
+        assert_eq!(old.settings.usage_guard, None);
+        for fallback_profile in [
+            Set::Keep,
+            Set::Clear,
+            Set::To("codex".parse::<ProfileId>().unwrap()),
+        ] {
+            let patch = MobileSettingsPatch {
+                usage_guard: Some(MobileUsageGuardPatch {
+                    enabled: Some(false),
+                    session_min_left_pct: Some(0),
+                    week_min_left_pct: None,
+                    action: Some(GuardAction::Pause),
+                    fallback_profile,
+                }),
+                ..MobileSettingsPatch::default()
+            };
+            let line = serde_json::to_string(&patch).unwrap();
+            let back: MobileSettingsPatch = serde_json::from_str(&line).unwrap();
+            assert_eq!(back, patch, "{line}");
         }
     }
 

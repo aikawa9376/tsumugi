@@ -2,10 +2,12 @@ package io.github.aikawa9376.tsumugi.android
 
 import io.github.aikawa9376.tsumugi.core.MachineAgentProfile
 import io.github.aikawa9376.tsumugi.core.MachineDiscretion
+import io.github.aikawa9376.tsumugi.core.MachineGuardAction
 import io.github.aikawa9376.tsumugi.core.MachineModelTarget
 import io.github.aikawa9376.tsumugi.core.MachineSettings
 import io.github.aikawa9376.tsumugi.core.MachineSettingsOutcome
 import io.github.aikawa9376.tsumugi.core.MachineSettingsSnapshot
+import io.github.aikawa9376.tsumugi.core.MachineUsageGuard
 import io.github.aikawa9376.tsumugi.core.Standing
 
 internal sealed interface SettingsRoute {
@@ -111,6 +113,16 @@ internal fun isManagePage(route: SettingsRoute): Boolean = when (route) {
 /** The routes that hold a draft of an MCP server: leaving them all drops it. */
 internal fun holdsMcpDraft(route: SettingsRoute): Boolean =
     route is SettingsRoute.McpForm || route is SettingsRoute.McpReview
+
+internal fun MachineGuardAction.words(): String = when (this) {
+    MachineGuardAction.ASK -> "Ask me"
+    MachineGuardAction.FALLBACK -> "Use the fallback profile"
+    MachineGuardAction.PAUSE -> "Wait for the reset"
+}
+
+/** The settings with their usage guard changed; as they were where the work host has none. */
+internal fun MachineSettings.guarded(change: MachineUsageGuard.() -> MachineUsageGuard): MachineSettings =
+    copy(usageGuard = usageGuard?.change())
 
 internal fun settingsTitle(route: SettingsRoute, profiles: List<MachineAgentProfile>): String = when (route) {
     SettingsRoute.Home -> "Settings"

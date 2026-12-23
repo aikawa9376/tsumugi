@@ -1,7 +1,7 @@
 //! How much of the account's usage limits is left, for the foot of the
 //! details panel and the agents an environment's details list: asked of
-//! each account shown while the panel is open, again once the answer has
-//! aged.
+//! each account shown while the panel is open, and each a start waits to be
+//! judged by, again once the answer has aged.
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -17,12 +17,19 @@ pub(super) async fn watch(mut watched: Watched) {
     // By the login, which is the account the limits are of, so a login both
     // a session and the environment's agents show is asked once.
     let mut fresh = HashMap::<Account, Fresh>::new();
+    let readings = watched.usage_readings();
+    readings.begin();
     loop {
-        let shown = wanted(
+        let mut shown = wanted(
             &watched.sights(),
             &crate::settings::current().profiles,
             |agent| tsumugi_agents::adapter(agent).capabilities().usage_limits,
         );
+        for account in readings.wanted(Instant::now()) {
+            if !shown.contains(&account) {
+                shown.push(account);
+            }
+        }
         // Each login is read at once beside the others, and told as soon as
         // it is read, so a slow agent holds back only its own numbers.
         let mut probes = tokio::task::JoinSet::new();
@@ -41,6 +48,7 @@ pub(super) async fn watch(mut watched: Watched) {
                 }
                 None => {
                     held.settle(Instant::now(), None);
+                    judge(&watched, &readings, &account, None);
                     ready.push(account);
                 }
             }
@@ -49,18 +57,33 @@ pub(super) async fn watch(mut watched: Watched) {
             tell(&mut watched, &fresh, account);
         }
         while let Some(Ok((account, got))) = probes.join_next().await {
+            judge(&watched, &readings, &account, got.clone());
             if let Some(held) = fresh.get_mut(&account) {
                 held.settle(Instant::now(), got);
             }
             tell(&mut watched, &fresh, account);
         }
-        watched
-            .wait(Duration::from_secs(30), |seen| {
+        tokio::select! {
+            () = watched.wait(Duration::from_secs(30), |seen| {
                 seen.iter()
                     .map(|s| (s.sight.details, s.sight.agents, s.sight.usage.clone()))
                     .collect::<Vec<_>>()
-            })
-            .await;
+            }) => {}
+            () = readings.asked() => {}
+        }
+    }
+}
+
+/// Keep what was read of `account` for the starts judged by it, and have the
+/// queue looked at again when one waited for it.
+fn judge(
+    watched: &Watched,
+    readings: &crate::usage_guard::Readings,
+    account: &Account,
+    limits: Option<Vec<tsumugi_model::usage::Limit>>,
+) {
+    if readings.settle(account, Instant::now(), limits) {
+        watched.relist();
     }
 }
 
@@ -110,7 +133,7 @@ fn wanted(
 
 /// Whether `account` may be asked: some profile of its login polls, or none
 /// is of it.
-fn polled(profiles: &[AgentProfile], account: &Account) -> bool {
+pub(crate) fn polled(profiles: &[AgentProfile], account: &Account) -> bool {
     let mut of = profiles
         .iter()
         .filter(|p| p.agent() == account.agent && p.home == account.home)

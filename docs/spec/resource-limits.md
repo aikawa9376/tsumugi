@@ -3,8 +3,8 @@
 Sessions that open sessions, each building in a worktree of its own, can load
 a work machine past what it carries. The `[governor]` table of the
 [settings](settings.md) ([reference](reference/settings.md)) holds the limits
-you may set. All are off until you set them: nothing changes for settings
-that say nothing.
+you may set. All but the [usage guard](#usage-left) are off until you set
+them.
 
 ## Sessions
 
@@ -15,6 +15,50 @@ leaves nothing behind. Sessions you open yourself are never held, though they
 count among those that run.
 
 Supervised workers and task leaders can also have per-session [usage limits](opening-sessions.md#usage-limits).
+
+## Usage left
+
+The usage guard holds what would start on an account with little of its usage
+limit left, so that a queue run while you are away neither fails at the limit
+nor spends what you meant to keep. `[governor.usage_guard]` holds its settings,
+which Settings on the desktop and on Android both edit. It is on unless you
+switch it off, and compares what is left of the account's Session and Week
+limits with a threshold for each; a threshold of 0 leaves that limit out.
+Limits of a single model are not compared.
+
+It holds the tasks and issues the queue starts and the new sessions a session
+opens, attempts among them. It never holds what you start by hand, a bot's
+Home Chat, or a past conversation brought back. An agent that reports no
+limits, a profile whose usage is not polled and an account whose usage cannot
+be read are never held. While a start waits to be judged, the account's usage
+is read as it is for a window that shows it, and no more often. A session that
+opens another waits up to 10 seconds for that reading and a queued start up to
+30; either then goes on as one whose usage cannot be read.
+
+`action` says what becomes of a start that is held:
+
+- `ask` keeps it waiting and asks you. The question names what waits, the
+  profile and how much is left, and offers to start it from the fallback
+  profile, to start it as it is this once, or to wait until the limit resets.
+- `fallback` starts it from `fallback_profile` at once, with that profile's
+  own model. The windows open are told, and the timeline of the session
+  started says which profile it was moved from and why.
+- `pause` keeps it waiting until the limit resets.
+
+The fallback profile is offered and used only when it is another account with
+enough left itself. With none that is, `fallback` asks instead.
+
+A start that waits goes on by itself once its account has enough left again. A
+queued issue keeps its place while it waits, and cancelling it withdraws the
+question. A session that opens another is told that the start is held and why,
+and gets a message once it has started or could not; when that session ends
+first, the start is dropped. Held starts outlive a restart of the work host.
+
+The question is shown with the issue it holds, or over the prompt of the
+session that opened the worker, and in [Catch Up](catch-up.md), on the desktop
+and on Android. Both notify you of it as of a session that waits for you. A
+start that waits for a reset shows when that is, and can still be let go on
+from the same place.
 
 ## Builds
 
@@ -54,3 +98,28 @@ over or deleted and every worktree in it done with.
 Deleting a worktree that has something to lose stays your decision, made from
 the tree where the loss is told
 ([worktrees](tree.md#making-and-deleting-worktrees)).
+
+## Tests
+
+- `the_guard_is_on_and_asks_until_the_user_says_otherwise`
+- `the_guards_settings_are_read_and_written_back`
+- `a_start_goes_on_while_its_account_has_the_threshold_left_or_more`
+- `the_limit_with_the_later_reset_is_named_when_both_are_short`
+- `a_limit_past_its_reset_or_with_a_threshold_of_zero_holds_nothing`
+- `a_limit_of_one_model_is_not_compared`
+- `a_start_on_an_account_whose_usage_is_not_known_is_not_held`
+- `a_request_goes_on_when_its_account_is_not_read_in_time`
+- `each_action_holds_or_moves_a_short_start_as_it_says`
+- `a_fallback_that_is_short_itself_asks_instead_of_going_round`
+- `a_fallback_of_the_same_account_is_not_offered`
+- `each_answer_lets_the_start_go_or_waits`
+- `a_held_start_outlives_the_store_being_opened_again`
+- `a_held_issue_keeps_its_place_in_the_queue_and_cancelling_it_withdraws_the_question`
+- `the_queue_clears_a_short_issue_only_as_the_settings_or_the_user_say`
+- `a_queued_issue_says_that_its_start_is_held_and_calls_while_it_asks`
+- `a_worker_is_held_and_its_opener_told_once_it_started`
+- `a_worker_of_an_opener_that_ended_is_dropped`
+- `a_held_start_is_told_only_to_clients_that_can_read_it`
+- `a_start_that_begins_to_ask_is_told_once`
+- `a_fallback_profile_is_found_by_its_name_or_its_agent`
+- `heldStartsStayInCatchUpAndAreAnsweredInPlace`

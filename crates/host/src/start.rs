@@ -170,10 +170,18 @@ async fn start_as(
             attempts: Vec::new(),
             bot: None,
         });
-    let started: crate::delegation::protocol::Started =
+    let answered: serde_json::Value =
         crate::delegation::protocol::ask_for(root, credential, command, None)
             .await
             .map_err(|error| error.to_string())?;
+    if let Ok(held) =
+        serde_json::from_value::<crate::delegation::protocol::StartHeld>(answered.clone())
+    {
+        eprintln!("{}", held.note);
+        return Ok(held.name);
+    }
+    let started: crate::delegation::protocol::Started =
+        serde_json::from_value(answered).map_err(|error| error.to_string())?;
     if let Some(note) = started.usage_note {
         eprintln!("{note}");
     }

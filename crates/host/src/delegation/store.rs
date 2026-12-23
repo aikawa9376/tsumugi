@@ -39,6 +39,7 @@ mod bots;
 mod budget;
 mod catch_up;
 mod checkpoints;
+mod held_starts;
 mod issues;
 mod order;
 mod pool;
@@ -1474,7 +1475,7 @@ fn migrate(connection: &mut Connection) -> Result<()> {
         } else if version == 42 {
             transaction.execute_batch(LOOKUP_INDEXES)?;
         } else if version == 43 {
-            // 44 is the number of a step another change makes.
+            transaction.execute_batch(held_starts::SCHEMA)?;
         } else if version == 44 {
             migrate_cross_project_read(&transaction)?;
         } else if version == 32 {
@@ -2512,6 +2513,28 @@ mod tests {
         ] {
             assert!(plan(&db, sql).contains(index), "{sql}");
         }
+    }
+
+    #[test]
+    fn a_database_from_before_held_starts_gains_them() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("state.sqlite3");
+        drop(Store::open(&path).unwrap());
+        let db = Connection::open(&path).unwrap();
+        db.execute_batch("DROP TABLE held_starts; PRAGMA user_version = 43;")
+            .unwrap();
+        drop(db);
+        for _ in 0..2 {
+            assert!(
+                Store::open(&path)
+                    .unwrap()
+                    .held_starts()
+                    .unwrap()
+                    .is_empty()
+            );
+        }
+        let db = Connection::open(&path).unwrap();
+        assert_eq!(schema(&db).unwrap(), SCHEMA_VERSION);
     }
 
     #[test]

@@ -3,7 +3,7 @@
 use tsumugi_model::catch_up::{Group, QuestionKind, Snapshot};
 use tsumugi_model::github::LinkedPull;
 use tsumugi_model::{EnvironmentId, State};
-use tsumugi_protocol::{Answer, Ask, WorkSnapshot};
+use tsumugi_protocol::{Answer, Ask, HeldStart, WorkSnapshot};
 
 use crate::content::{self, Area, Opening, Tab};
 use crate::effect::Effect;
@@ -191,6 +191,14 @@ impl Listing {
         {
             for group in &mut groups {
                 group.questions.retain_mut(|question| {
+                    // A held start is no session: it asks while it is held.
+                    if HeldStart::is_id(&question.session) {
+                        return work
+                            .tree
+                            .held_starts
+                            .iter()
+                            .any(|held| held.id == question.session && !held.paused);
+                    }
                     let Some((_, session)) =
                         tree::nav::find(tree::listed(Some(work)), &question.session)
                     else {
@@ -389,6 +397,23 @@ pub(crate) fn open_destination(state: &mut ViewState, destination: Destination) 
     let pull_tab = match &destination {
         Destination::Pull(pull) => tree::linked_pull_tab(work, &environment, pull),
         _ => None,
+    };
+    let destination = match destination {
+        Destination::Question(id) if HeldStart::is_id(&id) => {
+            let held = work.and_then(|work| {
+                work.tree
+                    .held_starts
+                    .iter()
+                    .find(|held| held.id == id)
+                    .map(|held| (held.issue.clone(), held.opener.clone()))
+            });
+            match held {
+                Some((Some(issue), _)) => Destination::Issue(issue),
+                Some((None, Some(opener))) => Destination::Session(opener),
+                _ => return Vec::new(),
+            }
+        }
+        other => other,
     };
     picker::close(&mut state.picker);
     match destination {

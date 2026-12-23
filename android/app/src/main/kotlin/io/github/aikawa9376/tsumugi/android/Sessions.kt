@@ -217,7 +217,11 @@ internal fun WorkScreen(
     LaunchedEffect(screen.notificationOpen) {
         if (screen.notificationOpen != null && screen.notificationOpen != handledNotification) {
             handledNotification = screen.notificationOpen
-            view = if (screen.pullComments == null) WorkView.Sessions else WorkView.Overview
+            view = when {
+                screen.pullComments != null -> WorkView.Overview
+                screen.heldOpen -> WorkView.CatchUp
+                else -> WorkView.Sessions
+            }
             overviewTarget = null
             settingsRoute = SettingsRoute.Home
             choosingBot = false

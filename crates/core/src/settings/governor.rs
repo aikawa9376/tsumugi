@@ -4,6 +4,8 @@
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
+use tsumugi_model::profile::ProfileId;
+use tsumugi_model::usage::GuardAction;
 
 /// How the builds of a repository's worktrees share what they build.
 #[derive(
@@ -22,6 +24,48 @@ pub enum BuildCache {
     /// compiler wrapper (`RUSTC_WRAPPER`), so what one built is not built
     /// again.
     Sccache,
+}
+
+/// The guard that holds what the queue starts, and what a session opens,
+/// while the account it would run on has little of its usage limit left.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct UsageGuardSettings {
+    /// Whether starts are held at all. An account whose usage is not known is
+    /// never held.
+    pub enabled: bool,
+    /// The percentage of the Session limit to keep: a start is held while less
+    /// is left. `0` leaves the Session limit out.
+    pub session_min_left_pct: u8,
+    /// The percentage of the Week limit to keep: a start is held while less is
+    /// left. `0` leaves the Week limit out.
+    pub week_min_left_pct: u8,
+    /// What becomes of a start that is held: `ask` you, start it from the
+    /// `fallback` profile, or `pause` it until the limit resets.
+    pub action: GuardAction,
+    /// The profile offered in place of one whose account runs low, by id. It is
+    /// used only when it is another account with enough left itself.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fallback_profile: Option<ProfileId>,
+}
+
+impl Default for UsageGuardSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            session_min_left_pct: 20,
+            week_min_left_pct: 10,
+            action: GuardAction::default(),
+            fallback_profile: None,
+        }
+    }
+}
+
+impl UsageGuardSettings {
+    pub(crate) fn normalise(&mut self) {
+        self.session_min_left_pct = self.session_min_left_pct.min(100);
+        self.week_min_left_pct = self.week_min_left_pct.min(100);
+    }
 }
 
 /// What sessions may use of the work machine. Every limit is off at `0`, so
@@ -46,6 +90,8 @@ pub struct GovernorSettings {
     /// Whether cleaning up a worktree also deletes its branch, which it does
     /// only for a branch the base already holds.
     pub cleanup_branches: bool,
+    /// The usage each account keeps from what Tsumugi starts for you.
+    pub usage_guard: UsageGuardSettings,
 }
 
 impl Default for GovernorSettings {
@@ -57,6 +103,7 @@ impl Default for GovernorSettings {
             build_cache: BuildCache::default(),
             worktree_warn_gib: 0,
             cleanup_branches: false,
+            usage_guard: UsageGuardSettings::default(),
         }
     }
 }
@@ -126,6 +173,50 @@ mod tests {
             Settings::parse(&toml::to_string_pretty(&settings).unwrap()).unwrap(),
             settings
         );
+    }
+
+    #[test]
+    fn the_guard_is_on_and_asks_until_the_user_says_otherwise() {
+        let guard = Settings::parse("[governor]\nmax_sessions = 1\n")
+            .unwrap()
+            .governor
+            .usage_guard;
+        assert!(guard.enabled);
+        assert_eq!(guard.session_min_left_pct, 20);
+        assert_eq!(guard.week_min_left_pct, 10);
+        assert_eq!(guard.action, GuardAction::Ask);
+        assert_eq!(guard.fallback_profile, None);
+    }
+
+    #[test]
+    fn the_guards_settings_are_read_and_written_back() {
+        for action in GuardAction::ALL {
+            let text = format!(
+                "[governor.usage_guard]\nenabled = false\nsession_min_left_pct = 35\n\
+                 week_min_left_pct = 0\naction = '{}'\nfallback_profile = 'codex'\n",
+                action.word()
+            );
+            let settings = Settings::parse(&text).unwrap();
+            assert_eq!(
+                settings.governor.usage_guard,
+                UsageGuardSettings {
+                    enabled: false,
+                    session_min_left_pct: 35,
+                    week_min_left_pct: 0,
+                    action,
+                    fallback_profile: Some("codex".parse().unwrap()),
+                }
+            );
+            assert_eq!(
+                Settings::parse(&toml::to_string_pretty(&settings).unwrap()).unwrap(),
+                settings
+            );
+            assert_eq!(GuardAction::parse(action.word()), Some(action));
+        }
+        let over = Settings::parse("[governor.usage_guard]\nsession_min_left_pct = 200\n").unwrap();
+        assert_eq!(over.governor.usage_guard.session_min_left_pct, 100);
+        assert!(Settings::parse("[governor.usage_guard]\naction = 'guess'\n").is_err());
+        assert!(Settings::parse("[governor.usage_guard]\nweek_min_left_pct = -1\n").is_err());
     }
 
     #[test]

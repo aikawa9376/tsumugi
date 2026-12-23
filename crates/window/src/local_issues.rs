@@ -478,6 +478,8 @@ fn IssueRow(
         .and_then(|work| work.details.task_usage.get(&issue.id))
         .map(tsumugi_core::details::task_usage_facts)
         .unwrap_or_default();
+    let held =
+        tsumugi_core::held::of_issue(app.hosts.read().work(&environment), &issue.id).cloned();
     let priority_id = issue.id.clone();
     let cancel_id = issue.id.clone();
     let close_id = issue.id.clone();
@@ -551,6 +553,9 @@ fn IssueRow(
                         dd { "{value}" }
                     }
                 }
+            }
+            if detailed && !editing && let Some(held) = held {
+                crate::content::bodies::HeldCard { key: "{held.id}", environment: environment.clone(), held }
             }
             if !waiting.is_empty() {
                 div { class: "local-issue-directory", "Waits for: {waiting.join(\", \")}" }

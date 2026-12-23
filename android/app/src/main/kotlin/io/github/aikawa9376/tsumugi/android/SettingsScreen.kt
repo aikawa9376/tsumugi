@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
@@ -52,6 +53,7 @@ import io.github.aikawa9376.tsumugi.core.EditorProfile
 import io.github.aikawa9376.tsumugi.core.MachineAgentOptions
 import io.github.aikawa9376.tsumugi.core.MachineAgentProfile
 import io.github.aikawa9376.tsumugi.core.MachineEntry
+import io.github.aikawa9376.tsumugi.core.MachineGuardAction
 import io.github.aikawa9376.tsumugi.core.MachineModelTarget
 import io.github.aikawa9376.tsumugi.core.MachineSettings
 import io.github.aikawa9376.tsumugi.core.Standing
@@ -151,6 +153,7 @@ internal fun SettingsScreen(
             SettingsRoute.General -> GeneralSettingsPage(
                 machineKey = machine.key,
                 draft = draft,
+                catalog = catalog,
                 externalRevision = state.externalRevision,
                 editable = editable,
                 onEdit = { settingsActions.edit(machine.key, it) },
@@ -1535,6 +1538,7 @@ private fun WorkerTierEditor(
 private fun GeneralSettingsPage(
     machineKey: String,
     draft: MachineSettings?,
+    catalog: List<EditorProfile>,
     externalRevision: Long,
     editable: Boolean,
     onEdit: ((MachineSettings) -> MachineSettings) -> Unit,
@@ -1622,6 +1626,7 @@ private fun GeneralSettingsPage(
                 modifier = Modifier.fillMaxWidth(),
             )
         }
+        usageGuardSettings(machineKey, current, catalog, externalRevision, editable, onEdit)
         item { HorizontalDivider() }
         item { SectionHeading("Details panel (desktop)") }
         item {
@@ -1683,6 +1688,83 @@ private fun GeneralSettingsPage(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+    }
+}
+
+/** What the usage guard keeps of each account; nothing from a work host that has no guard. */
+private fun LazyListScope.usageGuardSettings(
+    machineKey: String,
+    current: MachineSettings,
+    catalog: List<EditorProfile>,
+    externalRevision: Long,
+    editable: Boolean,
+    onEdit: ((MachineSettings) -> MachineSettings) -> Unit,
+) {
+    val guard = current.usageGuard ?: return
+    item { HorizontalDivider() }
+    item { SectionHeading("Usage guard") }
+    item {
+        SettingsToggleRow(
+            title = "Hold starts when usage is low",
+            detail = "Hold what the queue starts, and what a session opens, while its account has less left than below. " +
+                "Sessions you start yourself are never held.",
+            checked = guard.enabled,
+            enabled = editable,
+            onCheckedChange = { on -> onEdit { it.guarded { copy(enabled = on) } } },
+        )
+    }
+    if (!guard.enabled) return
+    item {
+        RangeNumberField(
+            fieldKey = "$machineKey/usageGuard/session",
+            label = "Keep of the Session limit (%)",
+            hint = "A start is held while less is left; 0 leaves this limit out.",
+            value = guard.sessionMinLeftPct.toUInt(),
+            externalRevision = externalRevision,
+            min = 0,
+            max = 100,
+            enabled = editable,
+            onValid = { n -> onEdit { it.guarded { copy(sessionMinLeftPct = n.toUByte()) } } },
+        )
+    }
+    item {
+        RangeNumberField(
+            fieldKey = "$machineKey/usageGuard/week",
+            label = "Keep of the Week limit (%)",
+            hint = "A start is held while less is left; 0 leaves this limit out.",
+            value = guard.weekMinLeftPct.toUInt(),
+            externalRevision = externalRevision,
+            min = 0,
+            max = 100,
+            enabled = editable,
+            onValid = { n -> onEdit { it.guarded { copy(weekMinLeftPct = n.toUByte()) } } },
+        )
+    }
+    item {
+        EditorDropdown(
+            label = "When less is left",
+            default = MachineGuardAction.ASK.words(),
+            value = guard.action.takeIf { it != MachineGuardAction.ASK }?.name,
+            choices = MachineGuardAction.entries.filter { it != MachineGuardAction.ASK }
+                .map { editorChoice(it.name, it.words()) },
+            enabled = editable,
+            onChoice = { name ->
+                val action = name?.let(MachineGuardAction::valueOf) ?: MachineGuardAction.ASK
+                onEdit { it.guarded { copy(action = action) } }
+            },
+        )
+    }
+    item {
+        ModelPicker(
+            label = "Fallback profile",
+            default = "None",
+            value = guard.fallbackProfile,
+            choices = catalog.map { editorChoice(it.id, it.label) },
+            enabled = editable,
+            onChoice = { profile -> onEdit { it.guarded { copy(fallbackProfile = profile) } } },
+            listedOnly = true,
+            search = "Search profiles",
+        )
     }
 }
 

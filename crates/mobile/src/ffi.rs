@@ -11,13 +11,14 @@ use tokio::time::Instant;
 use tsumugi_model::Agent;
 use tsumugi_model::github::PullKey;
 use tsumugi_net::{AndroidUpdate, Fingerprint, Identity, Remote};
-use tsumugi_protocol::{Answer, Ask, CommandsSight, PhoneLoginAsk, RemoteInfo};
+use tsumugi_protocol::{Answer, Ask, CommandsSight, HeldStart, PhoneLoginAsk, RemoteInfo};
 
 use crate::bots::{
     self, BotAction, BotAddress, BotChoices, BotConnectorState, BotEditOutcome, BotTidyState,
 };
 use crate::catch_up::{CatchUpAcknowledgment, CatchUpSnapshot};
 use crate::connector_login::{self, ConnectorLoginOutcome, ConnectorLoginStart};
+use crate::held::{self, HeldStartEntry};
 use crate::issues::{self, Board, IssueChange, NewIssue, PullRequest};
 use crate::link::{self, DisplayPhase, LinkError};
 use crate::machines::{self, Machine, Machines};
@@ -201,6 +202,7 @@ struct LiveWork {
     route: Arc<SelectedRoute>,
     sessions: Vec<SessionEntry>,
     projects: Vec<BotProject>,
+    held_starts: Vec<HeldStartEntry>,
     bot_edit_supported: bool,
     connector_login_supported: bool,
     cross_project_read_supported: bool,
@@ -239,6 +241,22 @@ impl NotificationWork {
     ) -> Option<(Arc<SelectedRoute>, Vec<PendingQuestion>)> {
         choice_route(&self.route, &self.sessions, choice)
     }
+}
+
+/// The route `choice` of a held start is answered by, with its questions,
+/// while they are the ones chosen from.
+fn held_route(
+    route: &Arc<SelectedRoute>,
+    held_starts: &[HeldStartEntry],
+    choice: &OutgoingChoice,
+) -> Option<(Arc<SelectedRoute>, Vec<PendingQuestion>)> {
+    if route.generation != choice.generation {
+        return None;
+    }
+    let held = held_starts
+        .iter()
+        .find(|held| held.id == choice.session && held.wait == choice.wait)?;
+    Some((route.clone(), held.questions.clone()))
 }
 
 #[derive(Default)]
@@ -451,6 +469,9 @@ pub struct WorkView {
     pub machine_ports: Vec<sessions::MachinePort>,
     /// The limits the work host last told of each login.
     pub usage: Vec<AccountUsage>,
+    /// The starts the usage guard keeps waiting, the oldest first; none in
+    /// what a notification watch tells, whose sessions hold those that ask.
+    pub held_starts: Vec<HeldStartEntry>,
     /// The account the open session runs in; none with no session open, or
     /// when its agent has no usage limits.
     pub session_account: Option<SessionAccount>,
@@ -796,6 +817,11 @@ impl WorkWatch {
         let state = self.state.lock().unwrap();
         if notification {
             return state.notifications.as_ref()?.route_for_choice(choice);
+        }
+        // A held start is answered where it is listed, with no session open.
+        if HeldStart::is_id(&choice.session) {
+            let live = state.live.as_ref()?;
+            return held_route(&live.route, &live.held_starts, choice);
         }
         if self.selection.borrow().as_deref() != Some(&choice.session) {
             return None;
@@ -1253,6 +1279,7 @@ impl Phone {
                                                 board: None,
                                                 machine_ports: Vec::new(),
                                                 usage: Vec::new(),
+                                                held_starts: Vec::new(),
                                                 session_account: None,
                                                 review_supported: false,
                                                 console_supported: false,
@@ -1276,6 +1303,7 @@ impl Phone {
                                     });
                                     let sessions = shown.entries();
                                     let projects = sessions::bot_projects(shown.work());
+                                    let held_starts = held::entries(shown.work());
                                     let board = issues::board(
                                         shown.work(),
                                         shown.reads_linked_pulls,
@@ -1334,6 +1362,7 @@ impl Phone {
                                             route: view_route.clone(),
                                             sessions: sessions.clone(),
                                             projects: projects.clone(),
+                                            held_starts: held_starts.clone(),
                                             bot_edit_supported: shown.bot_edit_supported,
                                             connector_login_supported: shown
                                                 .connector_login_supported,
@@ -1362,6 +1391,7 @@ impl Phone {
                                         board: Some(board),
                                         machine_ports,
                                         usage: usage::accounts(shown.work()),
+                                        held_starts,
                                         session_account: shown
                                             .session_account()
                                             .map(SessionAccount::from),
@@ -3019,6 +3049,17 @@ mod tests {
         assert!(work.route_for_choice(&choice).is_none());
         choice.wait = 9;
         assert!(work.route_for_choice(&choice).is_some());
+        let held = [HeldStartEntry::from(&held::tests::held())];
+        let mut one = OutgoingChoice {
+            session: held[0].id.clone(),
+            wait: held[0].wait,
+            choices: Vec::new(),
+            generation: choice.generation.clone(),
+            agent: choice.agent.clone(),
+        };
+        assert!(held_route(&work.route, &held, &one).is_some());
+        one.wait += 1;
+        assert!(held_route(&work.route, &held, &one).is_none());
         state.question = None;
         work.sessions = sessions::notification_sessions(&[state]);
         assert!(work.route_for_choice(&choice).is_none());

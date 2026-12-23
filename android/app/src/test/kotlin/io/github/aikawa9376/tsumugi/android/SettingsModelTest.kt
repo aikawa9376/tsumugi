@@ -6,6 +6,7 @@ import io.github.aikawa9376.tsumugi.core.MachineAgentOptions
 import io.github.aikawa9376.tsumugi.core.MachineAgentProfile
 import io.github.aikawa9376.tsumugi.core.MachineDiscretion
 import io.github.aikawa9376.tsumugi.core.MachineGeneral
+import io.github.aikawa9376.tsumugi.core.MachineGuardAction
 import io.github.aikawa9376.tsumugi.core.MachineLeader
 import io.github.aikawa9376.tsumugi.core.MachineModelTarget
 import io.github.aikawa9376.tsumugi.core.MachinePrograms
@@ -13,6 +14,7 @@ import io.github.aikawa9376.tsumugi.core.MachineSettings
 import io.github.aikawa9376.tsumugi.core.MachineSettingsOutcome
 import io.github.aikawa9376.tsumugi.core.MachineSettingsSnapshot
 import io.github.aikawa9376.tsumugi.core.MachineSuggestions
+import io.github.aikawa9376.tsumugi.core.MachineUsageGuard
 import io.github.aikawa9376.tsumugi.core.MachineUsageLimits
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -104,7 +106,22 @@ class SettingsModelTest {
             neovimViaShell = false,
             neovimEnvCount = 0u,
         ),
+        usageGuard = MachineUsageGuard(
+            enabled = true, sessionMinLeftPct = 20u, weekMinLeftPct = 10u,
+            action = MachineGuardAction.ASK, fallbackProfile = null,
+        ),
     )
+
+    @Test
+    fun the_usage_guard_is_edited_where_the_host_has_one_and_left_alone_where_it_has_none() {
+        val settings = sampleSettings()
+        val changed = settings.guarded { copy(action = MachineGuardAction.FALLBACK, fallbackProfile = "codex") }
+        assertEquals("codex", changed.usageGuard?.fallbackProfile)
+        assertEquals(20u.toUByte(), changed.usageGuard?.sessionMinLeftPct)
+        val old = settings.copy(usageGuard = null)
+        assertEquals(old, old.guarded { copy(enabled = false) })
+        assertEquals(3, MachineGuardAction.entries.map { it.words() }.toSet().size)
+    }
 
     private fun sampleSnapshot(rev: String = "sha256:1", maxWorkers: UInt = 2u, error: String? = null) =
         MachineSettingsSnapshot(

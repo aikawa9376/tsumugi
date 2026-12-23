@@ -249,6 +249,7 @@ internal fun SessionPane(
                     )
                 }
             } else if (conversation) {
+                LocalHeldStarts.current.starts.askedBy(selection.session)?.let { HeldStartCard(it, folded = true) }
                 val queued = detail?.queued.orEmpty()
                 if (queued.isNotEmpty()) {
                     HorizontalDivider()

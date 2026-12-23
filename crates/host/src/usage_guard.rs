@@ -1,0 +1,717 @@
+//! The guard that holds what the queue starts, and what a session opens,
+//! while the account it would run on has little of its usage limit left.
+//!
+//! [`judge`] decides over what [`Readings`] knows of each account; a start it
+//! holds is kept in the store, asked about as a question of its own, and goes
+//! on once the user lets it or its account has enough left again.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::Path;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+use tsumugi_core::settings::{GuardAction, Settings, UsageGuardSettings};
+use tsumugi_model::profile::{AgentProfile, ProfileId};
+use tsumugi_model::usage::{Limit, Window};
+use tsumugi_model::{Agent, LocalIssue, TryAs};
+use tsumugi_protocol::{
+    Account, ChoiceOption, ChoiceQuestion, HeldStart, QuestionRead, QuestionReply, TreeChange,
+    window_name,
+};
+
+use crate::delegation::store::Store;
+use crate::delegation::{Code, Error, Result};
+use crate::watch::Watched;
+
+/// How long a start waits for its account's usage to be read before it goes
+/// on as one whose usage is not known.
+const PATIENCE: Duration = Duration::from_secs(30);
+
+/// How long a session's request to start others waits for the readings. It is
+/// shorter than what the queue waits, as the session can do nothing else
+/// until it is answered.
+pub(crate) const REQUEST_PATIENCE: Duration = Duration::from_secs(10);
+
+/// How long a reading is judged by: until the watcher has read it again.
+const CURRENT: Duration =
+    Duration::from_secs(tsumugi_agents::usage::USAGE_TTL.as_secs() + PATIENCE.as_secs() * 2);
+
+/// What is known of an account's limits.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Reading {
+    Known(Vec<Limit>),
+    /// They are being read.
+    Unread,
+    /// They cannot be read, or the account has none.
+    Unknown,
+}
+
+#[derive(Debug, Default)]
+struct Entry {
+    /// When a start last asked for it.
+    wanted: Option<Instant>,
+    /// Since when a start waits for it to be read.
+    since: Option<Instant>,
+    read: Option<(Instant, Option<Vec<Limit>>)>,
+}
+
+/// The limits of each account as the usage watcher last read them, and the
+/// accounts starts wait to be judged by.
+#[derive(Debug, Default)]
+pub(crate) struct Readings {
+    /// None until the usage watcher runs: without one nothing is read, and
+    /// nothing is worth waiting for.
+    accounts: Mutex<Option<BTreeMap<Account, Entry>>>,
+    asked: tokio::sync::Notify,
+}
+
+impl Readings {
+    fn with<T>(&self, f: impl FnOnce(&mut Option<BTreeMap<Account, Entry>>) -> T) -> T {
+        f(&mut self.accounts.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+
+    /// The usage watcher runs, and reads what is asked for.
+    pub(crate) fn begin(&self) {
+        self.with(|accounts| {
+            accounts.get_or_insert_default();
+        });
+    }
+
+    /// What is known of `account` at `now`, asking for it to be read when it
+    /// is not known or no longer current.
+    fn of(&self, account: &Account, now: Instant) -> Reading {
+        let reading = self.with(|accounts| {
+            let Some(accounts) = accounts else {
+                return Reading::Unknown;
+            };
+            let entry = accounts.entry(account.clone()).or_default();
+            entry.wanted = Some(now);
+            match &entry.read {
+                Some((at, limits)) if now.saturating_duration_since(*at) < CURRENT => {
+                    entry.since = None;
+                    limits.clone().map_or(Reading::Unknown, Reading::Known)
+                }
+                _ => {
+                    let since = *entry.since.get_or_insert(now);
+                    if now.saturating_duration_since(since) < PATIENCE {
+                        Reading::Unread
+                    } else {
+                        Reading::Unknown
+                    }
+                }
+            }
+        });
+        if reading == Reading::Unread {
+            self.asked.notify_one();
+        }
+        reading
+    }
+
+    /// The accounts starts wait on, or did a moment ago, at `now`.
+    pub(crate) fn wanted(&self, now: Instant) -> Vec<Account> {
+        self.with(|accounts| {
+            accounts
+                .iter()
+                .flatten()
+                .filter(|(_, entry)| {
+                    entry
+                        .wanted
+                        .is_some_and(|at| now.saturating_duration_since(at) < PATIENCE * 2)
+                })
+                .map(|(account, _)| account.clone())
+                .collect()
+        })
+    }
+
+    /// `account` was read at `now`; whether a start waited for it.
+    pub(crate) fn settle(
+        &self,
+        account: &Account,
+        now: Instant,
+        limits: Option<Vec<Limit>>,
+    ) -> bool {
+        self.with(|accounts| {
+            let entry = accounts
+                .get_or_insert_default()
+                .entry(account.clone())
+                .or_default();
+            entry.read = Some((now, limits));
+            entry.since = None;
+            entry.wanted.is_some()
+        })
+    }
+
+    /// Until a start asks for an account that is not known.
+    pub(crate) async fn asked(&self) {
+        self.asked.notified().await;
+    }
+}
+
+/// The limit a start is held for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Shortage {
+    pub profile: ProfileId,
+    pub label: String,
+    pub agent: Agent,
+    pub window: Window,
+    /// The whole percentage left, and the one to keep.
+    pub left: u8,
+    pub keep: u8,
+    pub resets_ms: Option<u64>,
+}
+
+impl Shortage {
+    /// As `Claude Work has 14% of its Session limit left, below the 20% to keep`.
+    pub(crate) fn says(&self) -> String {
+        format!(
+            "{} has {}% of its {} limit left, below the {}% to keep",
+            self.label,
+            self.left,
+            window_name(&self.window),
+            self.keep
+        )
+    }
+}
+
+/// A profile a start goes on from in place of its own.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Alternative {
+    pub profile: ProfileId,
+    pub label: String,
+}
+
+/// A start moved to another profile, and why.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Moved {
+    pub to: Alternative,
+    pub from: Shortage,
+}
+
+impl Moved {
+    /// The launch of `launch` from the other profile: a model and an effort
+    /// belong to the profile they were chosen for.
+    pub(crate) fn launch(&self) -> TryAs {
+        TryAs {
+            profile: Some(self.to.profile.to_string()),
+            model: None,
+            effort: None,
+        }
+    }
+
+    pub(crate) fn says(&self) -> String {
+        format!(
+            "Started from {} instead: {}",
+            self.to.label,
+            self.from.says()
+        )
+    }
+}
+
+/// How a held start stands.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "stands", rename_all = "snake_case")]
+pub(crate) enum Standing {
+    /// It waits for the user's choice.
+    Asking,
+    /// It waits for the limit to reset.
+    Paused,
+    /// The user let it go, from another profile when `moved` says so.
+    Cleared { moved: bool },
+}
+
+/// A start as the store keeps it while it is held.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Held {
+    pub name: String,
+    pub short: Shortage,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alternative: Option<Alternative>,
+    pub standing: Standing,
+    /// What the session asked for, to be started once let go; none for an
+    /// issue, which the queue holds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<Box<crate::delegation::protocol::Start>>,
+}
+
+/// One thing the user may choose for a held start.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Choice {
+    Move,
+    Go,
+    Wait,
+}
+
+impl Held {
+    fn choices(&self) -> Vec<Choice> {
+        let mut choices = Vec::new();
+        if self.alternative.is_some() {
+            choices.push(Choice::Move);
+        }
+        choices.push(Choice::Go);
+        if self.standing != Standing::Paused {
+            choices.push(Choice::Wait);
+        }
+        choices
+    }
+
+    /// The start with the choice numbered `number`, from 1, made.
+    fn chosen(&self, number: u8) -> Option<Standing> {
+        let at = usize::from(number).checked_sub(1)?;
+        Some(match self.choices().get(at)? {
+            Choice::Move => Standing::Cleared { moved: true },
+            Choice::Go => Standing::Cleared { moved: false },
+            Choice::Wait => Standing::Paused,
+        })
+    }
+
+    /// Where a start let go goes on; none while it is still held.
+    pub(crate) fn cleared(&self) -> Option<Option<Moved>> {
+        let Standing::Cleared { moved } = self.standing else {
+            return None;
+        };
+        Some(self.alternative.clone().filter(|_| moved).map(|to| Moved {
+            to,
+            from: self.short.clone(),
+        }))
+    }
+
+    fn question(&self) -> ChoiceQuestion {
+        let option = |label: String, about: &str| ChoiceOption {
+            label,
+            about: about.into(),
+        };
+        ChoiceQuestion {
+            header: "Usage".into(),
+            text: format!("“{}” is held: {}.", self.name, self.short.says()),
+            options: self
+                .choices()
+                .into_iter()
+                .map(|choice| match choice {
+                    Choice::Move => option(
+                        format!(
+                            "Start it from {}",
+                            self.alternative.as_ref().map_or("", |a| a.label.as_str())
+                        ),
+                        "With that profile's own model.",
+                    ),
+                    Choice::Go => option(
+                        "Start it as it is".into(),
+                        "This once; the next start is judged again.",
+                    ),
+                    Choice::Wait => option(
+                        "Wait until the limit resets".into(),
+                        "It then starts by itself.",
+                    ),
+                })
+                .collect(),
+            multiple: false,
+            allows_own: false,
+        }
+    }
+}
+
+/// What becomes of a start.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Verdict {
+    Go,
+    /// Its account is being read; judge it again.
+    Unread,
+    Move(Moved),
+    Hold {
+        short: Shortage,
+        alternative: Option<Alternative>,
+        standing: Standing,
+    },
+}
+
+/// Of the limits `guard` keeps some of, the one that is short at `now_ms`;
+/// with both short, the one that resets later, as the start waits for it.
+fn shortage(
+    guard: &UsageGuardSettings,
+    profile: &AgentProfile,
+    limits: &[Limit],
+    now_ms: u64,
+) -> Option<Shortage> {
+    limits
+        .iter()
+        .filter(|limit| limit.resets_ms.is_none_or(|at| at > now_ms))
+        .filter_map(|limit| {
+            let keep = match limit.window {
+                Window::Session => guard.session_min_left_pct,
+                Window::Week => guard.week_min_left_pct,
+                Window::WeekOf(_) | Window::Other(_) => 0,
+            };
+            let left = (100.0 - limit.percent).clamp(0.0, 100.0);
+            (keep > 0 && left < f64::from(keep)).then(|| Shortage {
+                profile: profile.id.clone(),
+                label: profile.label().to_owned(),
+                agent: profile.agent(),
+                window: limit.window.clone(),
+                // Rounded down, so what is below the threshold reads so.
+                left: left as u8,
+                keep,
+                resets_ms: limit.resets_ms,
+            })
+        })
+        .max_by_key(|short| short.resets_ms.unwrap_or(u64::MAX))
+}
+
+fn account(profile: &AgentProfile) -> Account {
+    Account {
+        agent: profile.agent(),
+        home: profile.home.clone(),
+    }
+}
+
+/// What becomes of a start from the profile `id`, by what `read` knows of
+/// each profile's account. The fallback has to be of another account, one
+/// `runs` takes and one that is not short itself.
+fn judge(
+    settings: &Settings,
+    id: &ProfileId,
+    runs: impl Fn(Agent) -> bool,
+    read: impl Fn(&AgentProfile) -> Reading,
+    now_ms: u64,
+) -> Verdict {
+    let guard = &settings.governor.usage_guard;
+    let Some(profile) = settings.find_profile(id).filter(|_| guard.enabled) else {
+        return Verdict::Go;
+    };
+    let profile = profile.as_ref();
+    let limits = match read(profile) {
+        Reading::Known(limits) => limits,
+        Reading::Unread => return Verdict::Unread,
+        Reading::Unknown => return Verdict::Go,
+    };
+    let Some(short) = shortage(guard, profile, &limits, now_ms) else {
+        return Verdict::Go;
+    };
+    let mut alternative = None;
+    if let Some(other) = guard
+        .fallback_profile
+        .as_ref()
+        .and_then(|id| settings.find_profile(id))
+        .filter(|other| account(other.as_ref()) != account(profile) && runs(other.agent()))
+    {
+        let other = other.as_ref();
+        let enough = match read(other) {
+            Reading::Known(limits) => shortage(guard, other, &limits, now_ms).is_none(),
+            Reading::Unread => return Verdict::Unread,
+            Reading::Unknown => true,
+        };
+        alternative = enough.then(|| Alternative {
+            profile: other.id.clone(),
+            label: other.label().to_owned(),
+        });
+    }
+    let standing = match (guard.action, &alternative) {
+        (GuardAction::Fallback, Some(to)) => {
+            return Verdict::Move(Moved {
+                to: to.clone(),
+                from: short,
+            });
+        }
+        (GuardAction::Pause, _) => Standing::Paused,
+        (GuardAction::Ask | GuardAction::Fallback, _) => Standing::Asking,
+    };
+    Verdict::Hold {
+        short,
+        alternative,
+        standing,
+    }
+}
+
+/// [`judge`] over what `watched` has read.
+pub(crate) fn verdict(
+    watched: &Watched,
+    settings: &Settings,
+    id: &ProfileId,
+    runs: impl Fn(Agent) -> bool,
+) -> Verdict {
+    let readings = watched.usage_readings();
+    let now = Instant::now();
+    let read = |profile: &AgentProfile| {
+        let account = account(profile);
+        if tsumugi_agents::adapter(profile.agent())
+            .capabilities()
+            .usage_limits
+            && crate::watch::polled(&settings.profiles, &account)
+        {
+            readings.of(&account, now)
+        } else {
+            Reading::Unknown
+        }
+    };
+    judge(settings, id, runs, read, tsumugi_model::time::now_ms())
+}
+
+/// [`verdict`], once the accounts it is by have been read, or
+/// [`Verdict::Unread`] when they have not been by `until`.
+pub(crate) async fn settled(
+    watched: &Watched,
+    settings: &Settings,
+    id: &ProfileId,
+    runs: impl Fn(Agent) -> bool,
+    until: Instant,
+) -> Verdict {
+    loop {
+        match verdict(watched, settings, id, &runs) {
+            Verdict::Unread if Instant::now() < until => {
+                tokio::time::sleep(Duration::from_millis(200)).await
+            }
+            settled => return settled,
+        }
+    }
+}
+
+/// What to do with a held start judged again: `None` keeps it as it is.
+pub(crate) fn again(held: &Held, verdict: &Verdict, now_ms: u64) -> Option<Verdict> {
+    let waits_out = held.standing == Standing::Paused
+        && held.short.resets_ms.is_none_or(|resets| resets > now_ms);
+    match verdict {
+        Verdict::Unread => None,
+        Verdict::Go => Some(Verdict::Go),
+        // One the user chose to wait with waits for the reset it was held for.
+        Verdict::Move(_) | Verdict::Hold { .. } if waits_out => None,
+        Verdict::Move(moved) => Some(Verdict::Move(moved.clone())),
+        Verdict::Hold {
+            standing,
+            alternative,
+            ..
+        } => (held.standing == Standing::Paused
+            || *standing != held.standing
+            || *alternative != held.alternative)
+            .then(|| verdict.clone()),
+    }
+}
+
+/// Judge the issues the queue would start now: those that may, each from
+/// another profile when it is moved. The others are kept held in the store.
+pub(crate) async fn clear_queue(
+    watched: &Watched,
+    root: &Path,
+    settings: &Settings,
+) -> Result<HashMap<String, Option<Moved>>> {
+    let (due, kept) = crate::delegation::app::with_store(root, |store| {
+        store.forget_idle_held_issues()?;
+        let due = store.due_local_issues()?;
+        let mut launches = Vec::with_capacity(due.len());
+        for issue in due {
+            let bot = issue.bot.as_deref().map(|id| store.bot(id)).transpose();
+            let launch = store.local_issue_launch(&issue.id)?;
+            launches.push((issue, launch, bot));
+        }
+        Ok((launches, store.held_starts()?))
+    })
+    .await?;
+    let mut cleared = HashMap::new();
+    let mut changes = Vec::new();
+    let now_ms = tsumugi_model::time::now_ms();
+    for (issue, launch, bot) in due {
+        let held = kept
+            .iter()
+            .find(|row| row.issue.as_deref() == Some(&issue.id));
+        if let Some(moved) = held.and_then(|row| row.held.cleared()) {
+            cleared.insert(issue.id, moved);
+            continue;
+        }
+        // One whose launch does not hold together goes on, to fail saying why.
+        let profile = bot.ok().and_then(|bot| {
+            let launch = crate::local_issues::led_as(launch, bot.as_ref());
+            let named = crate::local_issues::profile_id(&launch).ok()?;
+            crate::programs::starting(settings, None, named.as_ref())
+                .ok()
+                .map(|context| context.profile)
+        });
+        let read_only = issue.project.is_some();
+        let verdict = profile.map_or(Verdict::Go, |profile| {
+            verdict(watched, settings, &profile, |agent| {
+                !(read_only && agent == Agent::Generic)
+            })
+        });
+        let verdict = match held {
+            Some(row) => match again(&row.held, &verdict, now_ms) {
+                Some(verdict) => verdict,
+                None => continue,
+            },
+            None => verdict,
+        };
+        match verdict {
+            Verdict::Go => {
+                cleared.insert(issue.id, None);
+            }
+            Verdict::Move(moved) => {
+                cleared.insert(issue.id, Some(moved));
+            }
+            Verdict::Unread => {}
+            Verdict::Hold {
+                short,
+                alternative,
+                standing,
+            } => changes.push((issue, short, alternative, standing)),
+        }
+    }
+    if !changes.is_empty() {
+        crate::delegation::app::with_store(root, move |store| {
+            for (issue, short, alternative, standing) in changes {
+                store.hold_issue(
+                    &issue.id,
+                    &Held {
+                        name: name_of(&issue),
+                        short,
+                        alternative,
+                        standing,
+                        start: None,
+                    },
+                )?;
+            }
+            Ok(())
+        })
+        .await?;
+    }
+    Ok(cleared)
+}
+
+fn name_of(issue: &LocalIssue) -> String {
+    match issue.tag() {
+        Some(tag) => format!("{tag} {}", issue.title),
+        None => issue.title.clone(),
+    }
+}
+
+/// Tell the windows of the starts held now.
+pub(crate) async fn publish(watched: &Watched, root: &Path) -> Result<()> {
+    let starts =
+        crate::delegation::app::with_store(root, |store: &mut Store| store.shown_held_starts())
+            .await?;
+    watched.record([TreeChange::HeldStarts { starts }]);
+    Ok(())
+}
+
+/// A row of the store as clients are told of it; none once it was let go.
+pub(crate) fn shown(
+    key: u64,
+    issue: Option<String>,
+    opener: Option<String>,
+    held: &Held,
+) -> Option<HeldStart> {
+    if held.cleared().is_some() {
+        return None;
+    }
+    Some(HeldStart {
+        id: HeldStart::id_of(&key.to_string()),
+        name: held.name.clone(),
+        issue,
+        opener,
+        profile: held.short.label.clone(),
+        agent: held.short.agent,
+        window: held.short.window.clone(),
+        left: held.short.left,
+        resets_ms: held.short.resets_ms,
+        paused: held.standing == Standing::Paused,
+        question: QuestionRead {
+            wait: key,
+            questions: vec![held.question()],
+        },
+    })
+}
+
+/// The user answered the held start `id` with `replies`.
+pub(crate) async fn answer(
+    watched: &Watched,
+    root: &Path,
+    id: &str,
+    wait: u64,
+    replies: &[QuestionReply],
+) -> Result<()> {
+    let gone = || {
+        Error::new(
+            Code::NotFound,
+            "this start no longer waits for an answer; it was answered, went on or was withdrawn",
+        )
+    };
+    if HeldStart::id_of(&wait.to_string()) != id {
+        return Err(gone());
+    }
+    let [
+        QuestionReply {
+            picked, own: None, ..
+        },
+    ] = replies
+    else {
+        return Err(Error::new(Code::Invalid, "choose one option"));
+    };
+    let &[number] = picked.as_slice() else {
+        return Err(Error::new(Code::Invalid, "choose one option"));
+    };
+    crate::delegation::app::with_store(root, move |store| {
+        let mut row = store
+            .held_starts()?
+            .into_iter()
+            .find(|row| row.key == wait && row.held.cleared().is_none())
+            .ok_or_else(gone)?;
+        row.held.standing = row
+            .held
+            .chosen(number)
+            .ok_or_else(|| Error::new(Code::Invalid, "the question has no such option"))?;
+        // Waiting is asked about under a new key, so an answer to the question
+        // as it was does not reach the one that takes its place.
+        store.replace_held_start(wait, &row.held)
+    })
+    .await?;
+    publish(watched, root).await?;
+    watched.relist();
+    Ok(())
+}
+
+/// Record on the timeline of the session `code` that it was moved, and tell
+/// the windows.
+pub(crate) async fn record_move(
+    watched: &Watched,
+    root: &Path,
+    name: &str,
+    code: tsumugi_model::SessionCode,
+    moved: &Moved,
+) {
+    use tsumugi_model::timeline::{Entry, Op, Status};
+    let text = moved.says();
+    let entry = Entry {
+        at_ms: tsumugi_model::time::now_ms(),
+        ops: vec![Op::Add {
+            id: tsumugi_model::timeline::mirror::MOVED.into(),
+            parent: None,
+            title: text.clone(),
+            weight: Some(0.0),
+            status: Some(Status::Completed),
+            progress: None,
+            description: None,
+            note: None,
+        }],
+    };
+    if let Err(error) =
+        crate::delegation::app::with_store(root, move |store| store.record_timeline(&code, &entry))
+            .await
+    {
+        tracing::warn!(%error, "cannot record why a session was started from another profile");
+    }
+    tell(watched, format!("{name}: {text}"));
+}
+
+fn tell(watched: &Watched, text: String) {
+    let windows = watched.host().windows();
+    for window in windows {
+        watched.tell(
+            window,
+            tsumugi_protocol::Event::Told(tsumugi_protocol::Told::Notice { text: text.clone() }),
+        );
+    }
+}
+
+/// The issues among `cleared` that may be claimed.
+pub(crate) fn claimable(cleared: &HashMap<String, Option<Moved>>) -> BTreeSet<String> {
+    cleared.keys().cloned().collect()
+}
+
+#[cfg(test)]
+mod tests;

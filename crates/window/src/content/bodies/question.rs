@@ -7,7 +7,7 @@ use tsumugi_core::content::{Area, Tab};
 use tsumugi_core::question::{Draft, pending};
 use tsumugi_core::tree as tree_view;
 use tsumugi_model::{Agent, EnvironmentId};
-use tsumugi_protocol::{Answer, Ask, QuestionRead};
+use tsumugi_protocol::{Answer, Ask, HeldStart, QuestionRead};
 
 use crate::bridge::AppCtx;
 use crate::components::{Button, InlineField, Keys};
@@ -24,6 +24,15 @@ fn digit(key: &Key) -> Option<u8> {
     }
 }
 
+/// What a card says around its questions.
+struct Words {
+    bar: String,
+    head: String,
+    open: &'static str,
+    sent: &'static str,
+    leave: &'static str,
+}
+
 /// The card for the question the session `tab` shows waits on, while the work
 /// host tells one; nothing for any other tab. It follows what the host reads
 /// apart from the window around it, which is drawn again at each reading.
@@ -37,13 +46,28 @@ pub(crate) fn QuestionSlot(tab: Tab) -> Element {
         let hosts = app.hosts.read();
         let readings = app.readings.read();
         let work = hosts.joined(environment, &readings);
-        let read = pending(work, id)?.clone();
-        let (_, session) =
-            tsumugi_core::tree::nav::find(tree_view::listed(hosts.work(environment)), id)?;
-        Some((environment.clone(), id.clone(), session.agent, read))
+        if let Some(read) = pending(work, id) {
+            let read = read.clone();
+            let (_, session) =
+                tsumugi_core::tree::nav::find(tree_view::listed(hosts.work(environment)), id)?;
+            return Some((
+                environment.clone(),
+                Asked::Session(id.clone(), session.agent, read),
+            ));
+        }
+        // A start it asked for, the ones that ask before those that wait.
+        let held = tsumugi_core::held::asked_by(hosts.work(environment), id)
+            .min_by_key(|held| held.paused)?;
+        Some((environment.clone(), Asked::Held(Box::new(held.clone()))))
     });
-    let Some((environment, session, agent, read)) = asked() else {
-        return rsx! {};
+    let (environment, session, agent, read) = match asked() {
+        None => return rsx! {},
+        Some((environment, Asked::Held(held))) => {
+            return rsx! { HeldCard { key: "{held.id}", environment, held: *held } };
+        }
+        Some((environment, Asked::Session(session, agent, read))) => {
+            (environment, session, agent, read)
+        }
     };
     // Digits typed into the prompt are its own: a card that appears while the
     // prompt has the keys waits to be clicked.
@@ -56,6 +80,32 @@ pub(crate) fn QuestionSlot(tab: Tab) -> Element {
             agent,
             read,
             focus,
+        }
+    }
+}
+
+/// What the slot above a session's prompt asks.
+#[derive(Clone, PartialEq)]
+enum Asked {
+    Session(String, Agent, QuestionRead),
+    Held(Box<HeldStart>),
+}
+
+/// The card that lets the start `held` of `environment` go on. One that waits
+/// for its reset stands folded, as it asks nothing.
+#[component]
+pub(crate) fn HeldCard(environment: EnvironmentId, held: HeldStart) -> Element {
+    let app = use_context::<AppCtx>();
+    let about = tsumugi_core::held::about(&held, *app.clock.read());
+    rsx! {
+        QuestionCard {
+            key: "{held.id}",
+            environment,
+            session: held.id,
+            agent: held.agent,
+            read: held.question,
+            focus: false,
+            held: Some((about, held.paused)),
         }
     }
 }
@@ -74,13 +124,42 @@ pub(crate) fn QuestionCard(
     read: QuestionRead,
     /// Whether the card takes the keys as it appears.
     focus: bool,
+    /// For a start the usage guard holds, in place of a session: what it is
+    /// held for, and whether it waits for the reset.
+    #[props(default)]
+    held: Option<(String, bool)>,
 ) -> Element {
     let app = use_context::<AppCtx>();
+    let words = match &held {
+        None => Words {
+            bar: "The session asks a question".into(),
+            head: "The session asks".into(),
+            open: "Answer here",
+            sent: "Sent. Waiting for the session…",
+            leave: "Leave it to the session's own screen",
+        },
+        Some((about, paused)) => Words {
+            bar: if *paused {
+                format!("A start waits for usage: {about}")
+            } else {
+                format!("A start waits for your choice: {about}")
+            },
+            head: about.clone(),
+            open: if *paused {
+                "Start it now"
+            } else {
+                "Choose here"
+            },
+            sent: "Sent.",
+            leave: "Leave it held",
+        },
+    };
+    let waits = held.is_some_and(|(_, paused)| paused);
     let mut draft = use_signal({
         let read = read.clone();
         move || Draft::new(&read)
     });
-    let mut folded = use_signal(|| false);
+    let mut folded = use_signal(|| waits);
     let mut sending = use_signal(|| false);
     let mut sent = use_signal(|| false);
     let mut refusal = use_signal(|| Option::<String>::None);
@@ -124,8 +203,8 @@ pub(crate) fn QuestionCard(
         return rsx! {
             div { class: "question-bar", role: "status",
                 IconView { icon: Icon::MessageQuestion, size: 14 }
-                span { class: "question-bar-text", "The session asks a question" }
-                Button { kind: "primary", onclick: move |_| folded.set(false), "Answer here" }
+                span { class: "question-bar-text", "{words.bar}" }
+                Button { kind: "primary", onclick: move |_| folded.set(false), "{words.open}" }
             }
         };
     }
@@ -169,7 +248,7 @@ pub(crate) fn QuestionCard(
         div {
             class: "question-card",
             role: "dialog",
-            aria_label: "Question from the session",
+            aria_label: "{words.head}",
             tabindex: "-1",
             onmounted: move |e: MountedEvent| async move {
                 if focus {
@@ -180,7 +259,7 @@ pub(crate) fn QuestionCard(
             onmousedown: move |e| e.stop_propagation(),
             div { class: "question-head",
                 IconView { icon: Icon::MessageQuestion, size: 14 }
-                span { class: "question-head-text", "The session asks" }
+                span { class: "question-head-text", "{words.head}" }
                 span { class: "question-keys",
                     Keys { keys: "1-9" }
                     " pick, "
@@ -254,11 +333,11 @@ pub(crate) fn QuestionCard(
                 p { class: "question-refusal", role: "alert", "{why}" }
             }
             if sent() {
-                p { class: "question-sent", role: "status", "Sent. Waiting for the session…" }
+                p { class: "question-sent", role: "status", "{words.sent}" }
             }
             div { class: "question-actions",
                 Button { kind: "primary", disabled: busy || !ready, onclick: move |_| answer(), if sending() { "Answering…" } else { "Answer" } }
-                Button { disabled: busy, title: "Leave it to the session's own screen".to_string(), onclick: move |_| folded.set(true), "Leave it" }
+                Button { disabled: busy, title: words.leave.to_string(), onclick: move |_| folded.set(true), "Leave it" }
             }
         }
     }

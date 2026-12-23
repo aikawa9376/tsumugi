@@ -459,3 +459,37 @@ fn catch_up_migrates_an_existing_checkpoint_without_inventing_its_confirmation_t
     assert_eq!(restored.checkpoint, 1);
     assert_eq!(restored.acknowledged_at_ms, None);
 }
+
+#[test]
+fn a_held_start_that_asks_is_a_question_of_its_issues_project() {
+    let (_dir, mut store) = store();
+    add(&mut store, "First", None, false);
+    let held = |id: &str, paused| tsumugi_protocol::HeldStart {
+        id: tsumugi_protocol::HeldStart::id_of(id),
+        name: "First".into(),
+        issue: Some("First".into()),
+        opener: None,
+        profile: "Claude".into(),
+        agent: tsumugi_model::Agent::Claude,
+        window: tsumugi_model::usage::Window::Session,
+        left: 14,
+        resets_ms: None,
+        paused,
+        question: tsumugi_protocol::QuestionRead {
+            wait: 1,
+            questions: Vec::new(),
+        },
+    };
+    let work = TreeWork {
+        held_starts: vec![held("1", false), held("2", true)],
+        ..work()
+    };
+    let read = store.read_catch_up(&work).unwrap();
+    let asked: Vec<_> = read
+        .projects
+        .iter()
+        .flat_map(|group| &group.questions)
+        .map(|question| question.session.as_str())
+        .collect();
+    assert_eq!(asked, ["held-1"]);
+}

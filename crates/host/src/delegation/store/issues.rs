@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use rusqlite::{OptionalExtension, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use tsumugi_model::{
     LocalIssue, LocalIssueAction, LocalIssueState, NewLocalIssue, Session, SessionId, Set, State,
     TryAs,
@@ -448,41 +448,30 @@ impl Store {
     /// issue tried as attempts works in worktrees of its own and holds no
     /// directory.
     pub fn claim_local_issues(&mut self) -> Result<Vec<LocalIssue>> {
+        self.claim_issues(|_| true)
+    }
+
+    /// As [`Store::claim_local_issues`], of the issues in `cleared` alone. One
+    /// that came due since they were judged waits for the next look.
+    pub(crate) fn claim_cleared_issues(
+        &mut self,
+        cleared: &std::collections::BTreeSet<String>,
+    ) -> Result<Vec<LocalIssue>> {
+        self.claim_issues(|id| cleared.contains(id))
+    }
+
+    fn claim_issues(&mut self, takes: impl Fn(&str) -> bool) -> Result<Vec<LocalIssue>> {
         let transaction = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let ids: Vec<String> = {
-            // An issue is held back while one it follows is not finished,
-            // and one held back does not hold up those behind it.
-            let held = |issue: &str| {
-                format!(
-                    "EXISTS (SELECT 1 FROM issue_after a JOIN local_issues followed ON followed.id = a.after
-                         WHERE a.issue = {issue}.id AND followed.state NOT IN ('done', 'closed'))"
-                )
-            };
-            let mut query = transaction.prepare(&format!(
-                "SELECT i.id FROM local_issues i WHERE i.state = 'queued'
-                 AND NOT EXISTS (SELECT 1 FROM local_issues active WHERE active.dir = i.dir
-                     AND active.state IN ('starting', 'running', 'waiting')
-                     AND NOT EXISTS (SELECT 1 FROM issue_attempts a WHERE a.issue = active.id))
-                 AND NOT EXISTS (SELECT 1 FROM local_issues earlier WHERE earlier.dir = i.dir
-                     AND earlier.state = 'queued'
-                     AND (earlier.priority, earlier.seq) < (i.priority, i.seq)
-                     AND NOT {earlier_held})
-                 AND NOT {held}
-                 ORDER BY i.priority, i.seq",
-                held = held("i"),
-                earlier_held = held("earlier"),
-            ))?;
-            query
-                .query_map([], |r| r.get(0))?
-                .collect::<std::result::Result<_, _>>()?
-        };
+        let mut ids = due(&transaction)?;
+        ids.retain(|id| takes(id));
         for id in &ids {
             transaction.execute(
                 "UPDATE local_issues SET state = 'starting' WHERE id = ?1",
                 [id],
             )?;
+            transaction.execute("DELETE FROM held_starts WHERE issue = ?1", [id])?;
         }
         transaction.commit()?;
         if ids.is_empty() {
@@ -1003,6 +992,36 @@ pub(super) enum Left {
 /// it as waiting only while it waits on the user: for a dialog, or for a reply
 /// as `replies` judge it. A session the listing no longer shows is judged by how it `left`;
 /// one whose end is not recorded yet leaves the work standing as `current`.
+/// The ids of the queued issues that may be started now, the first to start
+/// first: the first of each directory where none is at work.
+pub(super) fn due(connection: &Connection) -> Result<Vec<String>> {
+    // An issue is held back while one it follows is not finished, and one held
+    // back does not hold up those behind it.
+    let held = |issue: &str| {
+        format!(
+            "EXISTS (SELECT 1 FROM issue_after a JOIN local_issues followed ON followed.id = a.after
+                 WHERE a.issue = {issue}.id AND followed.state NOT IN ('done', 'closed'))"
+        )
+    };
+    let mut query = connection.prepare(&format!(
+        "SELECT i.id FROM local_issues i WHERE i.state = 'queued'
+         AND NOT EXISTS (SELECT 1 FROM local_issues active WHERE active.dir = i.dir
+             AND active.state IN ('starting', 'running', 'waiting')
+             AND NOT EXISTS (SELECT 1 FROM issue_attempts a WHERE a.issue = active.id))
+         AND NOT EXISTS (SELECT 1 FROM local_issues earlier WHERE earlier.dir = i.dir
+             AND earlier.state = 'queued'
+             AND (earlier.priority, earlier.seq) < (i.priority, i.seq)
+             AND NOT {earlier_held})
+         AND NOT {held}
+         ORDER BY i.priority, i.seq",
+        held = held("i"),
+        earlier_held = held("earlier"),
+    ))?;
+    Ok(query
+        .query_map([], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?)
+}
+
 pub(super) fn followed(
     record: Option<SessionId>,
     sessions: &[Session],

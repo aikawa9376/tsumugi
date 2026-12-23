@@ -328,6 +328,35 @@ impl Store {
                     });
             }
         }
+        for held in work.held_starts.iter().filter(|held| !held.paused) {
+            let project = held.issue.as_deref().map_or_else(
+                || {
+                    let opener = held.opener.as_deref()?;
+                    let (root, session) = work.tree().workspaces.iter().find_map(|ws| {
+                        let session = ws.sessions().find(|session| session.id == opener)?;
+                        Some((&ws.root, session))
+                    })?;
+                    Some(projects.session(session, root)?.to_owned())
+                },
+                |issue| {
+                    tx.query_row(
+                        "SELECT project FROM task_projects WHERE issue = ?1",
+                        [issue],
+                        |row| row.get(0),
+                    )
+                    .ok()
+                },
+            );
+            group(&mut groups, projects.label(project.as_deref(), None))
+                .questions
+                .push(Question {
+                    session: held.id.clone(),
+                    name: held.name.clone(),
+                    kind: QuestionKind::Dialog {
+                        wait: tsumugi_model::Wait::Input,
+                    },
+                });
+        }
         let mut query = tx.prepare(
             "SELECT e.seq, e.at_ms, e.kind, e.subject, e.title, e.project, e.project_name, e.dir,
                     e.number, e.state, e.url, i.state, cp.stage, cp.observed_ms, cp.failed_ms

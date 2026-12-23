@@ -17,7 +17,7 @@ use tsumugi_protocol::{
     MobileLeaderPatch, MobileLeaderSettings, MobileMachineSettings, MobileModelChoice,
     MobileModelTarget, MobileProfileModels, MobileProgramsPatch, MobileProgramsSettings,
     MobileSettingsPatch, MobileSettingsSnapshot, MobileSuggestionsPatch, MobileSuggestionsSettings,
-    MobileWorkerTiers,
+    MobileUsageGuardPatch, MobileUsageGuardSettings, MobileWorkerTiers,
 };
 
 use crate::settings;
@@ -199,6 +199,16 @@ fn curate(settings: &Settings) -> MobileMachineSettings {
             neovim_via_shell: settings.neovim.via_shell,
             neovim_env_count: settings.neovim.env.len() as u32,
         },
+        usage_guard: Some({
+            let guard = &settings.governor.usage_guard;
+            MobileUsageGuardSettings {
+                enabled: guard.enabled,
+                session_min_left_pct: guard.session_min_left_pct,
+                week_min_left_pct: guard.week_min_left_pct,
+                action: guard.action,
+                fallback_profile: guard.fallback_profile.clone(),
+            }
+        }),
     }
 }
 
@@ -263,6 +273,36 @@ fn apply_patch(
     }
     if let Some(programs) = patch.programs {
         apply_programs(settings, programs);
+    }
+    if let Some(guard) = patch.usage_guard {
+        apply_usage_guard(settings, guard)?;
+    }
+    Ok(())
+}
+
+fn apply_usage_guard(settings: &mut Settings, patch: MobileUsageGuardPatch) -> Result<(), String> {
+    for percentage in [patch.session_min_left_pct, patch.week_min_left_pct]
+        .into_iter()
+        .flatten()
+    {
+        if percentage > 100 {
+            return Err(format!("{percentage}% is more than all of a limit"));
+        }
+    }
+    if let Set::To(profile) = &patch.fallback_profile {
+        ensure_profile_exists(settings, profile)?;
+    }
+    let guard = &mut settings.governor.usage_guard;
+    guard.enabled = patch.enabled.unwrap_or(guard.enabled);
+    guard.session_min_left_pct = patch
+        .session_min_left_pct
+        .unwrap_or(guard.session_min_left_pct);
+    guard.week_min_left_pct = patch.week_min_left_pct.unwrap_or(guard.week_min_left_pct);
+    guard.action = patch.action.unwrap_or(guard.action);
+    match patch.fallback_profile {
+        Set::Keep => {}
+        Set::Clear => guard.fallback_profile = None,
+        Set::To(profile) => guard.fallback_profile = Some(profile),
     }
     Ok(())
 }
@@ -744,6 +784,48 @@ mod tests {
         assert!(snap.settings.programs.neovim_via_shell);
         assert_eq!(snap.settings.programs.neovim_env_count, 1);
         assert_eq!(snap.profile_models[0].models[0].id, "haiku");
+    }
+
+    #[test]
+    fn the_usage_guard_is_read_and_patched_by_what_changed() {
+        let mut settings = Settings::default();
+        let guard = |settings: &Settings| curate(settings).usage_guard.unwrap();
+        assert!(guard(&settings).enabled);
+        let patch = |usage_guard| MobileSettingsPatch {
+            usage_guard: Some(usage_guard),
+            ..Default::default()
+        };
+        apply_patch(
+            &mut settings,
+            &[],
+            patch(MobileUsageGuardPatch {
+                session_min_left_pct: Some(35),
+                action: Some(tsumugi_model::usage::GuardAction::Fallback),
+                fallback_profile: Set::To("codex".parse().unwrap()),
+                ..Default::default()
+            }),
+        )
+        .unwrap();
+        let read = guard(&settings);
+        assert_eq!(
+            (read.session_min_left_pct, read.week_min_left_pct),
+            (35, 10)
+        );
+        assert_eq!(read.action, tsumugi_model::usage::GuardAction::Fallback);
+        assert_eq!(read.fallback_profile, Some("codex".parse().unwrap()));
+        for wrong in [
+            MobileUsageGuardPatch {
+                week_min_left_pct: Some(101),
+                ..Default::default()
+            },
+            MobileUsageGuardPatch {
+                fallback_profile: Set::To("gone".parse().unwrap()),
+                ..Default::default()
+            },
+        ] {
+            assert!(apply_patch(&mut settings, &[], patch(wrong)).is_err());
+        }
+        assert_eq!(guard(&settings), read);
     }
 
     #[test]

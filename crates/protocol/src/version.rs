@@ -195,9 +195,14 @@ pub const REVIEW_SCOPE: Version = Version(70);
 pub const MCP_OAUTH: Version = Version(71);
 pub const CI_FAILURES: Version = Version(72);
 
+/// The first work protocol that tells of the starts the usage guard holds and
+/// takes their answers. 73 and 74 are held for other changes. A host leaves
+/// held starts out of the work it sends an older peer.
+pub const HELD_STARTS: Version = Version(75);
+
 /// Letting a bot read how every project stands. Used only with a host that
-/// advertised this version itself, since versions 73 to 75 are held for other
-/// changes and 72 and below are spoken without it.
+/// advertised this version itself, since versions below it are
+/// spoken without it.
 pub const BOT_CROSS_PROJECT_READ: Version = Version(76);
 
 /// The versions this build speaks, oldest first.
@@ -249,6 +254,7 @@ pub const SPOKEN: &[Version] = &[
     REVIEW_SCOPE,
     MCP_OAUTH,
     CI_FAILURES,
+    HELD_STARTS,
     BOT_CROSS_PROJECT_READ,
 ];
 
@@ -960,4 +966,30 @@ fn reading_every_project_as_a_bot_requires_an_exact_advertisement_even_if_both_p
     };
     assert!(new.supports_bot_cross_project_read(BOT_CROSS_PROJECT_READ));
     assert!(!new.supports_bot_cross_project_read(CI_FAILURES));
+}
+
+#[cfg(test)]
+#[test]
+fn a_host_that_speaks_76_still_speaks_75_with_a_peer_that_stops_there() {
+    assert_eq!(HELD_STARTS, Version(75));
+    let host = Hello {
+        speaks: SPOKEN.to_vec(),
+        build: "new".into(),
+        endpoint: None,
+        terminal: None,
+        mutation_epoch: None,
+    };
+    let until = |last| {
+        let spoken = SPOKEN.iter().copied();
+        spoken
+            .filter(|version| *version <= last)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(agree(&until(HELD_STARTS), &host.speaks), Some(HELD_STARTS));
+    assert!(!host.supports_bot_cross_project_read(HELD_STARTS));
+    assert_eq!(agree(&until(CI_FAILURES), &host.speaks), Some(CI_FAILURES));
+    assert_eq!(
+        agree(&until(BOT_CROSS_PROJECT_READ), &host.speaks),
+        Some(BOT_CROSS_PROJECT_READ)
+    );
 }

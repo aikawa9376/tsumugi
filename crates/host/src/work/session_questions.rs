@@ -2,7 +2,9 @@
 
 use tokio::sync::watch;
 use tsumugi_model::{Session, State, Wait};
-use tsumugi_protocol::{Event, QUESTION_STATES, QuestionRead, SessionState, Version};
+use tsumugi_protocol::{
+    Event, HELD_STARTS, HeldStart, QUESTION_STATES, QuestionRead, SessionState, Version,
+};
 
 use super::{Host, Sent};
 
@@ -154,53 +156,74 @@ impl Host {
         let Some(question) = observe() else {
             return Vec::new();
         };
-        let before = self.session_states(QUESTION_STATES);
+        let before = self.session_states(HELD_STARTS);
         self.reuse_session_question(&target.session.id, question.as_ref());
         self.session_state_updates(before)
     }
 
+    /// The sessions as a subscriber that speaks `version` is told of them.
     pub(super) fn session_states(&self, version: Version) -> Option<Vec<SessionState>> {
         let mut states = self.work.session_states()?;
-        if version >= QUESTION_STATES {
-            for state in &mut states {
-                if let Some(entry) = self.session_questions.get(&state.id)
-                    && let Some(question) = &entry.question
-                {
-                    state.question = Some(question.clone());
-                    state.question_agent = Some(entry.target.session.agent);
-                }
+        for state in &mut states {
+            if let Some(entry) = self.session_questions.get(&state.id)
+                && let Some(question) = &entry.question
+            {
+                state.question = Some(question.clone());
+                state.question_agent = Some(entry.target.session.agent);
             }
         }
-        Some(states)
+        // A start that waits for the user's choice asks as a session does.
+        states.extend(
+            self.work
+                .tree()
+                .held_starts
+                .iter()
+                .filter(|held| !held.paused)
+                .map(|held| SessionState {
+                    id: held.id.clone(),
+                    name: held.name.clone(),
+                    state: State::Waiting(Wait::Input),
+                    rest: None,
+                    wait: Some(held.question.wait),
+                    reply: None,
+                    parent: None,
+                    requester: None,
+                    question: Some(held.question.clone()),
+                    question_agent: Some(held.agent),
+                }),
+        );
+        states.sort_by(|a, b| a.id.cmp(&b.id));
+        Some(readable(states, version))
     }
 
+    /// What each subscriber is told once the states are no longer `before`,
+    /// as one that reads everything is told of them.
     pub(super) fn session_state_updates(&self, before: Option<Vec<SessionState>>) -> Vec<Sent> {
-        let after = self.session_states(QUESTION_STATES);
+        let after = self.session_states(HELD_STARTS);
         if before == after {
             return Vec::new();
         }
-        let legacy = if self.session_watchers.values().any(|v| *v < QUESTION_STATES) {
-            let mut before = before;
-            for state in before.iter_mut().flatten() {
-                state.question = None;
-                state.question_agent = None;
-            }
-            let after = self.work.session_states();
-            (before != after).then_some(Event::SessionStates { sessions: after })
-        } else {
-            None
-        };
-        let current = Event::SessionStates { sessions: after };
         self.session_watchers
             .iter()
             .filter_map(|(&id, &version)| {
-                let event = if version >= QUESTION_STATES {
-                    &current
-                } else {
-                    legacy.as_ref()?
-                };
-                Some((id, event.clone()))
+                let was = before.clone().map(|states| readable(states, version));
+                let sessions = after.clone().map(|states| readable(states, version));
+                (was != sessions).then_some((id, Event::SessionStates { sessions }))
             })
             .collect()
     }
+}
+
+/// Of `states`, what a subscriber that speaks `version` can read.
+fn readable(mut states: Vec<SessionState>, version: Version) -> Vec<SessionState> {
+    if version < HELD_STARTS {
+        states.retain(|state| !HeldStart::is_id(&state.id));
+    }
+    if version < QUESTION_STATES {
+        for state in &mut states {
+            state.question = None;
+            state.question_agent = None;
+        }
+    }
+    states
 }

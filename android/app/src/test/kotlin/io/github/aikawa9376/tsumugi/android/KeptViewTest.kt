@@ -32,7 +32,7 @@ class KeptViewTest {
         revision = 0uL, generation = "g", workGeneration = "w",
         sessions = names.map { testSession(it.lowercase(), name = it) },
         projects = emptyList(), detail = detail, systemResources = null, configRevision = 0uL, board = null,
-        machinePorts = emptyList(), usage = emptyList(), sessionAccount = null,
+        machinePorts = emptyList(), usage = emptyList(), heldStarts = emptyList(), sessionAccount = null,
         reviewSupported = false, consoleSupported = false,
     )
 
