@@ -319,17 +319,15 @@ answered it or the session moved on. Messages can also be sent when a session
 accepts its normal prompt outside a numbered wait.
 
 When a session can take a reply, the conversation's input field indicates
-that it is waiting. On a device with a speech recognizer, you can dictate in
-the device's language to add text to the draft and review it before sending.
-The app asks the recognizer to work offline. The recognizer may use its
-network service, depending on the provider.
+that it is waiting. You can also [dictate](#dictation) the message.
 
-The input field holds the **+** menu at its left and the dictation button
-at its right while it is empty. The send button always sits beside the field at
-the right, grey while there is nothing to send and green once you type. Once
-you type, the **+** becomes a small button floating over the field's top left
-corner, taking no room from the text, and dictation folds into its menu as
-**Voice input**; send stays out of reach of a stray tap.
+The input field holds the **+** menu at its left while it is empty, and the
+dictation button at its right while the session is not working either. The send
+button always sits beside the field at the right, grey while there is nothing
+to send and green once you type. Once you type, the **+** becomes a small
+button floating over the field's top left corner, taking no room from the text.
+Whenever the dictation button is not shown, the menu holds **Voice input** in
+its place; send stays out of reach of a stray tap.
 
 Above the field, one row of suggested prompts scrolls sideways while the
 session can take a message ([suggested prompts](settings.md#prompt-suggestions)).
@@ -431,6 +429,37 @@ the upload limit. Reopening it shows the original with the saved marks ready
 to edit. Cancel discards the changes from that opening. The original and
 editable marks stay in memory with the draft.
 ([Editing image annotations in the draft](../adr/20261210-edit-image-annotations-in-the-draft.md))
+
+## Dictation
+
+On a device with a speech recognizer, you can speak a message in the device's
+language for as long as you like. The app asks for the microphone the first
+time. While you dictate, a panel takes the input field's place and shows the
+words heard so far, the time passed, **Cancel** and **Done**. A pause to think
+does not end it: the app listens again whenever the recognizer stops by itself,
+and keeps every word heard until you tap one of the two. It asks the recognizer
+to work offline; the recognizer may use its network service, depending on the
+provider.
+
+Listening stops, with the words kept and **Resume** offered, when nothing was
+said for two minutes, when the recognizer cannot go on, and when the app goes to
+the background. Leaving the session puts the words heard in its draft as they
+are. The app never listens in the background and does not keep the screen or
+the phone awake.
+
+**Done** puts the words in the draft as they were heard, after what it already
+holds, and asks the work machine to correct them. The work machine runs a small
+model once ([which one](settings.md#voice-input)), with the names of the
+project, its bots, tasks, resources and files and the last few messages of the
+conversation, to fix misheard terms and drop filler words without answering or
+adding to what you said. The corrected words then take the place of those
+heard. Nothing is sent until you send it.
+
+**Show original** above the field puts back the words as heard, and
+**Show corrected** the corrected ones, until you edit or send the draft. A draft
+you edited or sent while the words were being corrected is left as it is.
+Offline, when the model fails or takes too long, and with a work machine too old
+to correct them, the draft keeps the words as heard and says why.
 
 ## Bots
 
@@ -851,7 +880,8 @@ Under **Work machine**, Settings covers the work host's categories:
 
 - **Prompt suggestions** switches suggestions on or off and toggles AI-generated
   follow-ups with their profile and model, noting that AI generation incurs
-  extra model usage.
+  extra model usage. The same page chooses the profile and model that correct
+  [dictation](#dictation), or leaves the choice to the work machine.
 - **Agents** lists the machine's profiles, switches the default profile for new
   sessions, edits per-agent options and usage polling, and leads to
   [Agent sign-in](#agent-sign-in). Changes apply only to new sessions; running
@@ -880,11 +910,11 @@ and never reports a false save.
 
 ### Choosing a model and its effort
 
-Every model field of the Settings (each agent's, the suggestions model, the
-leader's and the worker tiers') and the bot editor's Model choose by search:
-the field opens a list with a search box that narrows it by what the model is
-called and what the work machine's provider says of it. **Default** comes
-first. A model the list does not have, or a list that has not arrived yet, is
+Every model field of the Settings (each agent's, the suggestions and dictation
+models, the leader's and the worker tiers') and the bot editor's Model choose
+by search: the field opens a list with a search box that narrows it by what the
+model is called and what the work machine's provider says of it. **Default**
+comes first. A model the list does not have, or a list that has not arrived yet, is
 chosen by typing its id; a value already held stays shown and selectable when
 the list lacks it.
 
@@ -1153,7 +1183,7 @@ calls out requests for your reply without pulsing.
 - the same attempt can be checked after the app returns from the browser
 - the Android core signs in to a profile's own login across paired connections
 
-- an empty input field shows the plus menu and dictation button; a typed one floats a small plus over its top left corner with Voice input in its menu, and send stays beside the field
+- an empty input field shows the plus menu; a typed one floats a small plus over its top left corner, and send stays beside the field
 - a session's command catalogue follows its agent, login and working directory
 - recently used commands have their own section when the search is empty, and each command appears once
 - a history read is tied to the selected session and live work connection
@@ -1289,8 +1319,22 @@ calls out requests for your reply without pulsing.
 - the changes since are listed as added, changed and removed, mark the files the guide does not mention and those whose history expired, and say when nothing was confirmed or nothing changed
 - a refused confirmation shows the list as it stands, and the next confirmation sends that list's token
 - the comment history lists the comments worth showing, or all of them when asked, and shows the lines as they were and as they read now without moving a comment
-- dictation appends the first usable result and preserves the existing draft
-- dictation respects existing whitespace and leaves a draft alone without a result
+- segments join without a space in Japanese and with one between words of other scripts
+- silence and an unrecognized stretch start the recognizer again and keep what was heard
+- the words of a stretch that ended in an error are kept
+- a second end of the same stretch starts the recognizer only once
+- a busy recognizer is started again after a wait that grows, and given up after several failures in a row
+- an error that cannot pass stops listening at once and keeps the words
+- two quiet minutes stop listening, and resuming goes on with the same words and time
+- Done waits for the last words, but not for long
+- Cancel drops the words and what the recognizer still tells
+- leaving hands over the words heard and stops the recognizer
+- corrected words replace the ones heard only while the draft still holds them
+- the original and the corrected words can be swapped until the draft is edited or sent
+- a failed correction leaves the words heard and says why
+- an answer to an earlier dictation does not touch a later one
+- the dictation button shows only on an empty field of a session that is not working, and the menu holds it otherwise
+- a work host without version 79 is not asked to correct dictation
 - updates are served only to paired clients without consulting the work host
 - an update channel opened after revocation is refused
 - publication is monotonic and an open download keeps its original bytes
