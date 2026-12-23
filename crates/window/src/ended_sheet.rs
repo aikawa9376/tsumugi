@@ -1,6 +1,6 @@
 //! What an ended session was, did and said, read over the window.
 use dioxus::prelude::*;
-use tsumugi_core::ended::{EndedSheet as Shown, Read, issue};
+use tsumugi_core::ended::{AiSummary, EndedSheet as Shown, Read, issue};
 use tsumugi_core::msg::Msg;
 use tsumugi_core::overlay::hints;
 use tsumugi_core::tone;
@@ -61,7 +61,10 @@ fn Sheet(shown: Shown) -> Element {
                             Button { onclick: move |_| app.dispatch(Msg::EndedRetry), "Try again" }
                         }
                     },
-                    Read::Told(session) => rsx! { Told { session: *session } },
+                    Read::Told(session) => rsx! {
+                        Written { ai: shown.ai.clone() }
+                        Told { session: *session }
+                    },
                 }
             }
             if let Some(session) = shown.told() {
@@ -71,6 +74,13 @@ fn Sheet(shown: Shown) -> Element {
                     }
                     if let Some((number, title)) = leads {
                         Button { title: "{title}", onclick: move |_| app.dispatch(Msg::EndedIssue), "Open issue #{number}" }
+                    }
+                    if shown.can_summarize() && !matches!(shown.ai, AiSummary::Written(_)) {
+                        Button {
+                            disabled: shown.ai == AiSummary::Writing,
+                            onclick: move |_| app.dispatch(Msg::EndedSummarize),
+                            if shown.ai == AiSummary::Writing { "Summarizing…" } else { "Summarize with AI" }
+                        }
                     }
                     if shown.can_resume() {
                         Button { kind: "primary", onclick: move |_| app.dispatch(Msg::EndedResume), "Resume" }
@@ -82,6 +92,34 @@ fn Sheet(shown: Shown) -> Element {
                     KeyHint { key: "{hint.keys}", keys: hint.keys.clone(), does: hint.does }
                 }
             }
+        }
+    }
+}
+
+/// What a model wrote of the session, above its record.
+#[component]
+fn Written(ai: AiSummary) -> Element {
+    rsx! {
+        match ai {
+            AiSummary::None => rsx! {},
+            AiSummary::Writing => rsx! {
+                div { class: "ended-part ended-ai",
+                    span { class: "details-label", "AI summary" }
+                    div { class: "viewer-empty", "Summarizing what it did…" }
+                }
+            },
+            AiSummary::Written(text) => rsx! {
+                div { class: "ended-part ended-ai",
+                    span { class: "details-label", "AI summary" }
+                    div { class: "ended-words", "{text}" }
+                }
+            },
+            AiSummary::Failed(why) => rsx! {
+                div { class: "ended-part ended-ai", role: "alert",
+                    span { class: "details-label", "AI summary" }
+                    div { class: "ended-refused", "Could not summarize it. {why}" }
+                }
+            },
         }
     }
 }

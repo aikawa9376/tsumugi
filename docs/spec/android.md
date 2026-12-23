@@ -1158,6 +1158,7 @@ calls out requests for your reply without pulsing.
 - a card and a Catch Up event of an ended session open its summary, and one that runs again under its code opens the session
 - a summary shows only the answer to what it last asked for, and stays through a lost connection
 - a summary that cannot be resumed says why and offers no button
+- a summary written by AI is offered only by a host that can write it, shows while it is asked for, and a failure leaves the record and can be tried again
 - the first listing for a work host sets the baseline for notifications
 - notifications follow permission, question, reply and done transitions
 - a turn waiting for a reply notifies as a question, and one that reported as a turn ending

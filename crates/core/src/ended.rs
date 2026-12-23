@@ -3,7 +3,7 @@
 
 use tsumugi_model::ended::{EndedSession, Resumable};
 use tsumugi_model::{EnvironmentId, KnownCodes, SessionCode};
-use tsumugi_protocol::{Answer, ENDED_SESSIONS, WorkSnapshot};
+use tsumugi_protocol::{Answer, ENDED_SESSIONS, ENDED_SUMMARIES, WorkSnapshot};
 
 use crate::actions::Action;
 use crate::content::{self, Tab};
@@ -19,8 +19,21 @@ pub struct EndedSheet {
     pub environment: EnvironmentId,
     pub code: SessionCode,
     pub read: Read,
+    /// What a model wrote of the session, once asked for.
+    pub ai: AiSummary,
+    /// Whether its work host can write a summary of it.
+    summarizes: bool,
     /// Which ask the sheet waits for, so an answer to one before is dropped.
     asked: u64,
+}
+
+/// A summary a model writes of the session, asked for only by the user.
+#[derive(Debug, Clone, PartialEq)]
+pub enum AiSummary {
+    None,
+    Writing,
+    Written(String),
+    Failed(String),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -36,6 +49,11 @@ impl EndedSheet {
             Read::Told(session) => Some(session),
             Read::Asked | Read::Failed(_) => None,
         }
+    }
+
+    /// Whether the sheet offers to have a model write a summary.
+    pub fn can_summarize(&self) -> bool {
+        self.summarizes && self.told().is_some()
     }
 
     pub fn can_resume(&self) -> bool {
@@ -81,11 +99,11 @@ pub(crate) fn show(
         state.overlays.ended = None;
         return content::show_session(state, environment, id);
     }
-    let supported = matches!(
-        state.hosts.get(&environment).map(|host| &host.link),
-        Some(Link::Ready { version }) if *version >= ENDED_SESSIONS
-    );
-    if !supported {
+    let version = match state.hosts.get(&environment).map(|host| &host.link) {
+        Some(Link::Ready { version }) => Some(*version),
+        _ => None,
+    };
+    if version < Some(ENDED_SESSIONS) {
         return vec![Effect::Notice(
             "This work machine does not tell of ended sessions; update Tsumugi there".into(),
         )];
@@ -97,6 +115,8 @@ pub(crate) fn show(
         environment: environment.clone(),
         code: code.clone(),
         read: Read::Asked,
+        ai: AiSummary::None,
+        summarizes: version >= Some(ENDED_SUMMARIES),
         asked,
     });
     vec![Effect::AskEnded {
@@ -114,6 +134,37 @@ pub(crate) fn answered(state: &mut ViewState, asked: u64, answer: Answer) {
         Answer::EndedSession(session) => Read::Told(session),
         Answer::Failed { text } | Answer::Unconfirmed { text } => Read::Failed(text),
         _ => Read::Failed("The work host returned an unexpected reply".into()),
+    };
+}
+
+/// Have a model write a summary of the session shown, unless one is being
+/// written or was.
+pub(crate) fn summarize(state: &mut ViewState) -> Vec<Effect> {
+    let Some(sheet) = state.overlays.ended.as_mut() else {
+        return Vec::new();
+    };
+    if !sheet.can_summarize() || matches!(sheet.ai, AiSummary::Writing | AiSummary::Written(_)) {
+        return Vec::new();
+    }
+    sheet.ai = AiSummary::Writing;
+    vec![Effect::AskEndedSummary {
+        environment: sheet.environment.clone(),
+        code: sheet.code.clone(),
+        asked: sheet.asked,
+    }]
+}
+
+pub(crate) fn summarized(state: &mut ViewState, asked: u64, answer: Answer) {
+    let Some(sheet) = state.overlays.ended.as_mut().filter(|s| s.asked == asked) else {
+        return;
+    };
+    if sheet.ai != AiSummary::Writing {
+        return;
+    }
+    sheet.ai = match answer {
+        Answer::Told { text } => AiSummary::Written(text),
+        Answer::Failed { text } | Answer::Unconfirmed { text } => AiSummary::Failed(text),
+        _ => AiSummary::Failed("The work host returned an unexpected reply".into()),
     };
 }
 

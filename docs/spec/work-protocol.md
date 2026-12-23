@@ -984,6 +984,33 @@ it is not known. An older peer skips it.
 - the ended codes hold only quoted codes of related or recent sessions that ended
 - the ended codes are sent only to a window that can read them, and only for a conversation in its sight
 
+## Summarizing an ended session
+
+Work protocol 81 adds `Ask::SummarizeEndedSession { code }`, which asks the
+host for the [summary](sessions.md#an-ended-session) a model writes of an ended
+session, from what `ReadEndedSession` reads of it. The host answers
+`Answer::Told` with the summary in the language set for the user, or
+`Answer::Failed` with the reason, as for a session that runs, a code no session
+had, a model that could not be run or did not answer within 60 seconds,
+waiting included. A summary written before for the same record in the same
+language is answered at once without running a model, and a failure is not
+kept.
+
+The ask is not a mutation: it changes nothing, is never journaled and is never
+sent again. A client asks it only of a host that advertised version 81 itself,
+since versions below it are spoken without it, and the host refuses it from a
+peer that did not, also inside a stamped request.
+
+### Tests
+
+- summarizing an ended session requires explicit version 81 advertisement
+- the ask is refused for a peer without the advertisement, also inside a stamped request
+- the ask reads back as sent and is not a mutation
+- the prompt holds the report, timeline, end, exit and conversation as data, within its bounds, and asks for the language given
+- the language is the one set, else the locale's
+- a summary is written once for the same record and language, again for another, and a failure is not kept
+- an empty answer and a failed run are failures
+
 ## Lesson candidates
 
 A group of the Catch Up snapshot carries `lessons`, the pending

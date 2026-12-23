@@ -1,5 +1,6 @@
 //! The summary of an ended session, put together when it is asked for from
-//! what the store and its agent keep of it.
+//! what the store and its agent keep of it, and the few lines a model writes
+//! of it when the user asks for them.
 
 use std::path::Path;
 
@@ -12,7 +13,14 @@ use crate::delegation::app::{root, with_store};
 use crate::delegation::store::Kept;
 use crate::watch::PastKept;
 
+mod written;
+
 pub(crate) async fn read(code: SessionCode) -> Result<Answer, String> {
+    Ok(Answer::EndedSession(Box::new(ended(code).await?)))
+}
+
+/// What is kept of the ended session `code`.
+async fn ended(code: SessionCode) -> Result<EndedSession, String> {
     let kept = with_store(&root(), move |store| store.ended_session(&code))
         .await
         .map_err(|e| e.to_string())?;
@@ -20,12 +28,30 @@ pub(crate) async fn read(code: SessionCode) -> Result<Answer, String> {
         Some(past) => crate::watch::past_kept(past).await,
         None => PastKept::Gone,
     };
-    let summary = crate::environment::spawn_blocking(move || {
+    crate::environment::spawn_blocking(move || {
         summary(kept, conversation, &crate::settings::current())
     })
     .await
-    .map_err(|e| e.to_string())?;
-    Ok(Answer::EndedSession(Box::new(summary)))
+    .map_err(|e| e.to_string())
+}
+
+/// A few lines a model writes of the ended session `code`, in the language
+/// set for the user.
+pub(crate) async fn summarize(code: SessionCode) -> Result<Answer, String> {
+    let settings = crate::settings::current();
+    let language = written::language(&settings, |name| std::env::var(name).ok());
+    let text = written::within(async {
+        let session = ended(code.clone()).await?;
+        let prompt = written::request(&session, &language);
+        written::SUMMARIES
+            .write(&code, &language, prompt, |prompt| async move {
+                let _run = written::RUNS.acquire().await;
+                crate::generate::lightly(&prompt, written::WITHIN).await
+            })
+            .await
+    })
+    .await?;
+    Ok(Answer::Told { text })
 }
 
 /// The conversation of a session as its record tells of it.

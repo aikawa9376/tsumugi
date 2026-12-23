@@ -175,6 +175,13 @@ pub enum Effect {
         code: tsumugi_model::SessionCode,
         asked: u64,
     },
+    /// Have the work host write a summary of an ended session, answered under
+    /// `asked`.
+    AskEndedSummary {
+        environment: EnvironmentId,
+        code: tsumugi_model::SessionCode,
+        asked: u64,
+    },
     ScrollEnded(crate::viewers::Scroll),
     /// Show `thing` in the content as `how` says, the keys staying where
     /// they are.

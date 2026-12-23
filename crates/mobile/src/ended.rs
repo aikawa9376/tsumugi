@@ -28,6 +28,8 @@ pub struct EndedSummary {
     pub issue: Option<EndedIssue>,
     /// Why it cannot be resumed; none when it can.
     pub refused: Option<String>,
+    /// Whether its work machine can have a model write a summary of it.
+    pub summarizes: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -121,6 +123,7 @@ impl From<EndedSession> for EndedSummary {
                 Resumable::Ready { .. } => None,
                 Resumable::Refused { why } => Some(why),
             },
+            summarizes: false,
         }
     }
 }
@@ -137,6 +140,19 @@ pub enum EndedOutcome {
     },
     Read {
         summary: EndedSummary,
+    },
+}
+
+/// What asking for a summary written by a model came to.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum AiSummaryOutcome {
+    /// The work machine cannot write one.
+    Unsupported,
+    Failed {
+        why: String,
+    },
+    Written {
+        text: String,
     },
 }
 

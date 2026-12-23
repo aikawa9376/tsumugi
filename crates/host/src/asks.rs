@@ -87,6 +87,7 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
         } => crate::lessons::apply(watched, id, title, lesson, destination).await,
         Ask::DismissLesson { id } => crate::lessons::dismiss(id).await,
         Ask::ReadEndedSession { code } => crate::ended::read(code).await,
+        Ask::SummarizeEndedSession { code } => crate::ended::summarize(code).await,
         Ask::ReadMobileSettings => crate::mobile_settings::read(watched),
         Ask::ReadMobileReadiness { path } => mobile_readiness::read(watched, path).await,
         Ask::PatchMobileSettings {

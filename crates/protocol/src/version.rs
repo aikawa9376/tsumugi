@@ -225,9 +225,14 @@ pub const VOICE_INPUT: Version = Version(79);
 /// version itself, since versions below it are spoken without it.
 pub const ENDED_SESSIONS: Version = Version(80);
 
+/// Asking the work host for a summary a model writes of an ended session.
+/// Asked only of a host that advertised this version itself, since versions
+/// below it are spoken without it.
+pub const ENDED_SUMMARIES: Version = Version(81);
+
 /// Settling the lesson candidates Catch Up offers. Used only with a host
-/// that advertised this version itself, since 81 is held for another change
-/// and versions below it are spoken without it.
+/// that advertised this version itself, since versions below it are spoken
+/// without it.
 pub const LESSONS: Version = Version(82);
 
 /// The versions this build speaks, oldest first.
@@ -285,6 +290,7 @@ pub const SPOKEN: &[Version] = &[
     EVENT_TRIGGERS,
     VOICE_INPUT,
     ENDED_SESSIONS,
+    ENDED_SUMMARIES,
     LESSONS,
 ];
 
@@ -367,6 +373,10 @@ impl Hello {
 
     pub fn supports_ended_sessions(&self, negotiated: Version) -> bool {
         negotiated >= ENDED_SESSIONS && self.speaks.contains(&ENDED_SESSIONS)
+    }
+
+    pub fn supports_ended_summaries(&self, negotiated: Version) -> bool {
+        negotiated >= ENDED_SUMMARIES && self.speaks.contains(&ENDED_SUMMARIES)
     }
 
     pub fn supports_lessons(&self, negotiated: Version) -> bool {
@@ -1119,6 +1129,23 @@ fn reading_an_ended_session_requires_an_exact_advertisement() {
 
 #[cfg(test)]
 #[test]
+fn summarizing_an_ended_session_requires_an_exact_advertisement() {
+    let hello = |speaks: &[Version]| Hello {
+        speaks: speaks.to_vec(),
+        build: "x".into(),
+        endpoint: None,
+        terminal: None,
+        mutation_epoch: None,
+    };
+    let later = Version(ENDED_SUMMARIES.0 + 1);
+    assert_eq!(ENDED_SUMMARIES, Version(81));
+    assert!(!hello(&[ENDED_SESSIONS, later]).supports_ended_summaries(later));
+    assert!(hello(SPOKEN).supports_ended_summaries(ENDED_SUMMARIES));
+    assert!(!hello(SPOKEN).supports_ended_summaries(ENDED_SESSIONS));
+}
+
+#[cfg(test)]
+#[test]
 fn version_82_requires_an_explicit_advertisement_even_when_both_peers_speak_81() {
     let hello = |speaks: &[Version]| Hello {
         speaks: speaks.to_vec(),
@@ -1127,11 +1154,10 @@ fn version_82_requires_an_explicit_advertisement_even_when_both_peers_speak_81()
         terminal: None,
         mutation_epoch: None,
     };
-    let held = Version(81);
     let later = Version(LESSONS.0 + 1);
     assert_eq!(LESSONS, Version(82));
-    assert!(!hello(&[ENDED_SESSIONS, held, later]).supports_lessons(later));
+    assert!(!hello(&[ENDED_SESSIONS, ENDED_SUMMARIES, later]).supports_lessons(later));
     assert!(hello(SPOKEN).supports_lessons(LESSONS));
-    assert!(!hello(SPOKEN).supports_lessons(held));
+    assert!(!hello(SPOKEN).supports_lessons(ENDED_SUMMARIES));
     assert!(!hello(SPOKEN).supports_lessons(ENDED_SESSIONS));
 }

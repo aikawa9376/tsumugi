@@ -201,6 +201,7 @@ impl Served {
         let mut review_scope = false;
         let mut reports = false;
         let mut ended_sessions = false;
+        let mut ended_summaries = false;
         let mut lessons = false;
         let _ = out.send(encode(&hello));
         let mut writer = crate::environment::spawn(async move {
@@ -344,6 +345,16 @@ impl Served {
                             asked,
                             answer: Answer::Failed {
                                 text: "The negotiated work protocol does not support reports"
+                                    .into(),
+                            },
+                        }));
+                        continue;
+                    }
+                    if ended_summaries_refused(&ask, negotiated, ended_summaries) {
+                        let _ = out.send(encode(&Event::Answer {
+                            asked,
+                            answer: Answer::Failed {
+                                text: "The negotiated work protocol does not support summaries of ended sessions"
                                     .into(),
                             },
                         }));
@@ -575,6 +586,7 @@ impl Served {
                         advertised_review_scope,
                         advertised_reports,
                         advertised_ended_sessions,
+                        advertised_ended_summaries,
                         advertised_lessons,
                     ) = match &request {
                         Request::Hello { versions } | Request::HelloSessionStates { versions } => (
@@ -589,11 +601,12 @@ impl Served {
                             versions.contains(&tsumugi_protocol::REVIEW_SCOPE),
                             versions.contains(&tsumugi_protocol::REPORTS),
                             versions.contains(&tsumugi_protocol::ENDED_SESSIONS),
+                            versions.contains(&tsumugi_protocol::ENDED_SUMMARIES),
                             versions.contains(&tsumugi_protocol::LESSONS),
                         ),
                         _ => (
                             false, false, false, false, false, false, false, false, false, false,
-                            false, false,
+                            false, false, false,
                         ),
                     };
                     let sent = host.handle(window, request);
@@ -627,6 +640,8 @@ impl Served {
                         reports = advertised_reports && hello.supports_reports(version);
                         ended_sessions =
                             advertised_ended_sessions && hello.supports_ended_sessions(version);
+                        ended_summaries =
+                            advertised_ended_summaries && hello.supports_ended_summaries(version);
                         lessons = advertised_lessons && hello.supports_lessons(version);
                         negotiated = Some(version);
                         windows.insert(window, out.clone());
@@ -792,6 +807,24 @@ fn ended_sessions_refused(
         Ask::ReadEndedSession { .. } => true,
         Ask::Apply { request, .. } => match &**request {
             Request::Ask { ask, .. } => ended_sessions_refused(ask, negotiated, advertised),
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+fn ended_summaries_refused(
+    ask: &Ask,
+    negotiated: Option<tsumugi_protocol::Version>,
+    advertised: bool,
+) -> bool {
+    if advertised && negotiated >= Some(tsumugi_protocol::ENDED_SUMMARIES) {
+        return false;
+    }
+    match ask {
+        Ask::SummarizeEndedSession { .. } => true,
+        Ask::Apply { request, .. } => match &**request {
+            Request::Ask { ask, .. } => ended_summaries_refused(ask, negotiated, advertised),
             _ => false,
         },
         _ => false,
@@ -1654,6 +1687,40 @@ fn an_ended_session_is_refused_without_the_advertisement_also_inside_a_stamped_r
         assert!(!ended_sessions_refused(&ask, Some(ENDED_SESSIONS), true));
     }
     assert!(!ended_sessions_refused(&Ask::ReadCatchUp, None, false));
+}
+
+#[cfg(test)]
+#[test]
+fn a_summary_of_an_ended_session_is_refused_without_the_advertisement_also_inside_a_stamped_request()
+ {
+    use tsumugi_protocol::{ENDED_SESSIONS, ENDED_SUMMARIES, MutationStamp};
+
+    let summarize = Ask::SummarizeEndedSession {
+        code: "f9vu".parse().unwrap(),
+    };
+    let stamped = Ask::Apply {
+        stamp: MutationStamp {
+            instance: "test".into(),
+            work: "test".into(),
+            terminal: "test".into(),
+            epoch: 0,
+            id: "test".into(),
+        },
+        request: Box::new(Request::Ask {
+            asked: 1,
+            ask: Box::new(summarize.clone()),
+        }),
+    };
+    for ask in [summarize, stamped] {
+        assert!(ended_summaries_refused(&ask, None, false));
+        assert!(ended_summaries_refused(&ask, Some(ENDED_SESSIONS), true));
+        assert!(ended_summaries_refused(&ask, Some(ENDED_SUMMARIES), false));
+        assert!(!ended_summaries_refused(&ask, Some(ENDED_SUMMARIES), true));
+    }
+    let read = Ask::ReadEndedSession {
+        code: "f9vu".parse().unwrap(),
+    };
+    assert!(!ended_summaries_refused(&read, Some(ENDED_SESSIONS), false));
 }
 
 #[cfg(test)]

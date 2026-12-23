@@ -35,6 +35,7 @@ impl Ask {
                 | Self::ReadCatchUp
                 | Self::ReadReport { .. }
                 | Self::ReadEndedSession { .. }
+                | Self::SummarizeEndedSession { .. }
                 | Self::ReadMobileSettings
                 | Self::ReadMobileReadiness { .. }
                 | Self::PastPreview { .. }

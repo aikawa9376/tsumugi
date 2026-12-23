@@ -840,6 +840,20 @@ mod tests {
     }
 
     #[test]
+    fn a_summary_of_an_ended_session_is_asked_for_as_sent_and_mutates_nothing() {
+        use crate::Ask;
+        let ask = Ask::SummarizeEndedSession {
+            code: "f9vu".parse().unwrap(),
+        };
+        assert!(!ask.mutates());
+        assert_eq!(
+            serde_json::to_value(&ask).unwrap(),
+            serde_json::json!({"type": "summarize_ended_session", "code": "f9vu"})
+        );
+        round_trips(ask);
+    }
+
+    #[test]
     fn a_report_and_what_carries_it_round_trip_and_read_as_none_when_left_out() {
         use crate::{Answer, Ask};
         use tsumugi_model::{Report, ReportRead, catch_up};
