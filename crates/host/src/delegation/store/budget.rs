@@ -173,7 +173,7 @@ fn notify(db: &Connection, id: SessionId, reason: &str, owners: &mut Owners) -> 
         return Ok(true);
     };
     let Some(opener) = owners.holder(db, &original, bot.as_deref())? else {
-        return Ok(false);
+        return Ok(!owners.may_pass_on(db, &original, bot.as_deref())?);
     };
     insert_kind(
         db,

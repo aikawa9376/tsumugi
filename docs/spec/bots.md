@@ -665,6 +665,7 @@ claiming a review or lost confirmation, check its Home Chat and the
 
 - the new Home Chat receives worker questions, reports and pending stops and sees inherited work
 - only an ended Home Chat passes ownership to its successor
+- a stop is kept for the next Home Chat only while its bot is still there, and settled at once for an opener that was no bot's
 - pending warnings reach the next chat once, and the successor receives usage warnings and renews both worker and task budgets
 
 - a checked edit keeps the bot intact when its project was archived, the bot was removed or its basics changed while the editor was open

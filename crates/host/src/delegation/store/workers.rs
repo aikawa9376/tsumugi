@@ -330,10 +330,12 @@ impl Store {
                     body.push_str(lacking.told());
                 }
                 let opener = opener_of(&transaction, worker, &mut owners)?;
-                if opener.ended {
+                if !opener.ended {
+                    insert_kind(&transaction, worker, opener.id, "worker", &body)?;
+                } else if owners.may_pass_on(&transaction, &opener, None)? {
+                    // Told once its bot has a Home Chat again.
                     continue;
                 }
-                insert_kind(&transaction, worker, opener.id, "worker", &body)?;
             }
             transaction.execute(
                 "UPDATE workers SET event = ?2 WHERE session = ?1",

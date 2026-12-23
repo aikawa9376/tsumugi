@@ -2,7 +2,7 @@
 //! ended, and what was told already.
 
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use rusqlite::{OptionalExtension, params};
@@ -80,6 +80,38 @@ impl<'a> Owners<'a> {
         if !original.ended {
             return Ok(Some(original.id));
         }
+        let Some(home) = self.bot_home(db, original, requester_bot)? else {
+            return Ok(None);
+        };
+        let dirs = match &mut self.dirs {
+            Some(dirs) => dirs,
+            slot @ None => slot.insert(match self.store {
+                Some(store) => store.running_session_dirs()?,
+                None => RunningSessionDirs::read(db)?,
+            }),
+        };
+        Ok(dirs.first_at(&home))
+    }
+
+    /// Whether a later Home Chat can still take over from `original`: it was
+    /// one of a bot that is still there. What nobody will ever hear need not
+    /// be kept for them.
+    pub(super) fn may_pass_on(
+        &self,
+        db: &rusqlite::Connection,
+        original: &Session,
+        requester_bot: Option<&str>,
+    ) -> Result<bool> {
+        Ok(self.bot_home(db, original, requester_bot)?.is_some())
+    }
+
+    /// The home of the bot whose Home Chat `original` was.
+    fn bot_home(
+        &self,
+        db: &rusqlite::Connection,
+        original: &Session,
+        requester_bot: Option<&str>,
+    ) -> Result<Option<PathBuf>> {
         if original.started_as.is_some() {
             return Ok(None);
         }
@@ -102,14 +134,7 @@ impl<'a> Owners<'a> {
                 &row.get::<_, String>(0)?,
             );
             if tagged.is_some() || home == original.started_dir() {
-                let dirs = match &mut self.dirs {
-                    Some(dirs) => dirs,
-                    slot @ None => slot.insert(match self.store {
-                        Some(store) => store.running_session_dirs()?,
-                        None => RunningSessionDirs::read(db)?,
-                    }),
-                };
-                return Ok(dirs.first_at(&home));
+                return Ok(Some(home));
             }
         }
         Ok(None)
@@ -653,6 +678,26 @@ pub(super) mod tests {
         assert!(messages[0].contains("Ready?"));
         assert!(messages[1].contains("worker_done"));
         assert!(!store.has_working_workers(current).unwrap());
+    }
+
+    #[test]
+    fn a_stop_nobody_can_take_over_is_settled_and_not_tried_for_ever() {
+        let (_dir, mut store) = store();
+        for (opener, kept) in [
+            (plain(&mut store, "no bot's"), false),
+            (home_chat(&mut store, "a bot's"), true),
+        ] {
+            let child = store
+                .register(crate::delegation::store::tests::new(Some(opener), "child"))
+                .unwrap()
+                .0;
+            store.supervise(child).unwrap();
+            store.end(opener).unwrap();
+            store.end(child).unwrap();
+            store.follow_workers(&[], &Default::default()).unwrap();
+            let event = crate::delegation::store::workers::event_of(&store.connection, child);
+            assert_eq!(event.unwrap().as_deref() != Some("ended"), kept);
+        }
     }
 
     #[test]
