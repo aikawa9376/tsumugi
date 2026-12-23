@@ -78,6 +78,10 @@ pub struct CatchUpGroup {
     /// The unread reports of scheduled runs, the newest first.
     pub reports: Vec<crate::reports::ReportEntry>,
     pub events: Vec<CatchUpEvent>,
+    /// The pending lesson candidates, the oldest first, offered until they
+    /// are settled.
+    #[uniffi(default = [])]
+    pub lessons: Vec<crate::lessons::LessonEntry>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -128,6 +132,7 @@ impl From<catch_up::Snapshot> for CatchUpSnapshot {
                             },
                         })
                         .collect(),
+                    lessons: group.lessons.into_iter().map(Into::into).collect(),
                     reports: group.reports.into_iter().map(Into::into).collect(),
                     events: group.events.into_iter().map(CatchUpEvent::from).collect(),
                 })

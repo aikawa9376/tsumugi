@@ -681,6 +681,19 @@ private fun SuggestionsSettingsPage(
                 }
             }
         }
+        current.lessons?.let { lessons ->
+            item { HorizontalDivider() }
+            item {
+                SettingsToggleRow(
+                    title = "Look for lessons",
+                    detail = "When a task reports its end or a commit passes the gate after a failure, the model " +
+                        "that corrects dictation looks once for a lesson. It waits in Catch Up and is written only where you save it.",
+                    checked = lessons.enabled,
+                    enabled = editable,
+                    onCheckedChange = { on -> onEdit { it.copy(lessons = it.lessons?.copy(enabled = on)) } },
+                )
+            }
+        }
     }
 }
 

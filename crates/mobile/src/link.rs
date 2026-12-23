@@ -30,6 +30,7 @@ pub(crate) mod connector_login;
 pub(crate) mod console;
 pub(crate) mod ended;
 mod issues;
+pub(crate) mod lessons;
 pub(crate) mod manage;
 pub(crate) mod mcp_servers;
 pub(crate) mod readiness;
@@ -2048,6 +2049,7 @@ mod tests {
     #[cfg(unix)]
     mod images;
     mod issues;
+    mod lessons_gateway;
     #[cfg(unix)]
     mod mcp_servers_gateway;
     mod readiness_gateway;

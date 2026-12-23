@@ -14,6 +14,7 @@ mod ffi;
 mod held;
 pub mod highlight;
 pub mod issues;
+pub mod lessons;
 pub mod link;
 pub mod machines;
 mod manage;

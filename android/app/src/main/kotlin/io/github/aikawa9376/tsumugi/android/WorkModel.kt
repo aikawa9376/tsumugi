@@ -78,6 +78,7 @@ import io.github.aikawa9376.tsumugi.core.ReadinessOutcome
 import io.github.aikawa9376.tsumugi.core.ReviewAction
 import io.github.aikawa9376.tsumugi.core.ReviewTarget
 import io.github.aikawa9376.tsumugi.core.ReplyOutcome
+import io.github.aikawa9376.tsumugi.core.LessonOutcome
 import io.github.aikawa9376.tsumugi.core.ReportOutcome
 import io.github.aikawa9376.tsumugi.core.ResumeOutcome
 import io.github.aikawa9376.tsumugi.core.SessionDetail
@@ -564,7 +565,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         if (before.machine != target.machine) restartWatch()
     }
 
-    internal val catchUpActions = CatchUpActions(::refreshCatchUp, ::acknowledgeCatchUp, ::readReport)
+    internal val catchUpActions = CatchUpActions(::refreshCatchUp, ::acknowledgeCatchUp, ::readReport, ::settleLesson)
 
     internal val endedActions = EndedActions(::readEnded, ::resumeEnded)
 
@@ -789,6 +790,21 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     private suspend fun readReport(ask: ReportAsk): ReportOutcome {
         val watch = watching ?: return ReportOutcome.Failed("The work machine is disconnected")
         return withContext(Dispatchers.IO) { phone.readReport(watch, ask.generation, ask.id) }
+    }
+
+    private suspend fun settleLesson(ask: LessonAsk): LessonOutcome {
+        val watch = watching ?: return LessonOutcome.Failed("The work machine is disconnected")
+        val outcome = withContext(Dispatchers.IO) {
+            runCatching { phone.settleLesson(watch, ask.source.generation, ask.id, ask.edit) }
+                .getOrElse { LessonOutcome.Failed(it.message ?: "The work machine did not say whether the lesson was settled") }
+        }
+        if (outcome == LessonOutcome.Settled) {
+            state.update { screen ->
+                val review = screen.catchUp[ask.machine] ?: return@update screen
+                screen.copy(catchUp = screen.catchUp + (ask.machine to review.lessonSettled(ask.id)))
+            }
+        }
+        return outcome
     }
 
     private suspend fun readEnded(ask: EndedAsk): EndedOutcome {

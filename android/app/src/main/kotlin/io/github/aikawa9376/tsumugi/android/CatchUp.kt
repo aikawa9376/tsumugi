@@ -31,6 +31,9 @@ import io.github.aikawa9376.tsumugi.core.CatchUpPullFreshness
 import io.github.aikawa9376.tsumugi.core.CatchUpQuestion
 import io.github.aikawa9376.tsumugi.core.CatchUpSnapshot
 import io.github.aikawa9376.tsumugi.core.CatchUpTrigger
+import io.github.aikawa9376.tsumugi.core.LessonEdit
+import io.github.aikawa9376.tsumugi.core.LessonEntry
+import io.github.aikawa9376.tsumugi.core.LessonOutcome
 import io.github.aikawa9376.tsumugi.core.MachineEntry
 import io.github.aikawa9376.tsumugi.core.Prompt
 import io.github.aikawa9376.tsumugi.core.ReportEntry
@@ -110,7 +113,29 @@ data class CatchUpState(
     }
 
     fun failed(why: String): CatchUpState = copy(status = CatchUpStatus.Failed(why))
+
+    /** The review once the lesson [id] was saved or dismissed: it leaves the list, all else as it was. */
+    fun lessonSettled(id: ULong): CatchUpState {
+        val shown = snapshot ?: return this
+        return copy(
+            snapshot = shown.copy(groups = shown.groups.map { group -> group.copy(lessons = group.lessons.filter { it.id != id }) }),
+        )
+    }
 }
+
+/** A lesson to settle: saved as [edit] says, or dismissed without one. */
+internal data class LessonAsk(val machine: String, val source: CatchUpSource, val id: ULong, val edit: LessonEdit?)
+
+/** What the user reads of a lesson that was not settled; none once it was. */
+internal fun LessonOutcome.problem(): String? = when (this) {
+    LessonOutcome.Settled -> null
+    LessonOutcome.Unsupported -> "Update Tsumugi on the work machine to save lessons."
+    is LessonOutcome.Refused -> why
+    is LessonOutcome.Failed -> why
+}
+
+/** The lesson saved as the work host recommended. */
+internal fun LessonEntry.asRecommended() = LessonEdit(title, lesson, place)
 
 internal fun Screen.catchUpSource(machine: String): CatchUpSource? =
     generation?.takeIf { this.machine == machine && standing == Standing.Live }?.let {
@@ -148,6 +173,8 @@ internal class CatchUpActions(
     val refresh: (String) -> Unit,
     val acknowledge: (CatchUpSource, ULong) -> Unit,
     val readReport: suspend (ReportAsk) -> ReportOutcome,
+    /** Settles a lesson; on success the review has already let it go. */
+    val settleLesson: suspend (LessonAsk) -> LessonOutcome,
 )
 
 /** The questions that still stand, held starts aside: each has a card of its own that answers it in place. */
@@ -183,11 +210,12 @@ internal fun CatchUpScreen(
     val sessions = screen.sessions.associateBy { it.session }
     val groups = snapshot?.groups.orEmpty().map { group ->
         if (source == null) group else group.withLiveQuestions(sessions)
-    }.filter { it.questions.isNotEmpty() || it.reports.isNotEmpty() || it.events.isNotEmpty() }
+    }.filter { it.questions.isNotEmpty() || it.lessons.isNotEmpty() || it.reports.isNotEmpty() || it.events.isNotEmpty() }
     val events = groups.flatMap { it.events }.groupingBy { it.kind }.eachCount()
     val held = if (source == null) emptyList() else screen.heldStarts.asking()
     val questions = groups.sumOf { it.questions.size } + held.size
     val reports = groups.sumOf { it.reports.size }
+    val lessons = groups.sumOf { it.lessons.size }
     val feedback = LocalPullFeedbackLinks.current
     Column(modifier.fillMaxWidth()) {
         PageHeading("Catch Up")
@@ -241,7 +269,7 @@ internal fun CatchUpScreen(
                             Quiet("Missing activity #${snapshot.checkpoint + 1uL}–#$lost$date")
                         }
                         Text(
-                            "$questions questions · $reports reports · ${events[CatchUpEventKind.ISSUE_CREATED] ?: 0} new issues · " +
+                            "$questions questions · $lessons lessons · $reports reports · ${events[CatchUpEventKind.ISSUE_CREATED] ?: 0} new issues · " +
                                 "${events[CatchUpEventKind.TASK_CREATED] ?: 0} new tasks · " +
                                 "${events[CatchUpEventKind.TASK_COMPLETED] ?: 0} completed tasks · " +
                                 "${events[CatchUpEventKind.TASK_FAILED] ?: 0} failed tasks · " +
@@ -283,6 +311,9 @@ internal fun CatchUpScreen(
                         modifier = modifier,
                         supportingContent = { Text(question.reason) },
                     ) { Text(question.name) }
+                }
+                items(group.lessons, key = { "lesson/${it.id}" }) { lesson ->
+                    LessonCard(lesson, source?.let { s -> { edit: LessonEdit? -> actions.settleLesson(LessonAsk(machine.key, s, lesson.id, edit)) } })
                 }
                 items(group.reports, key = { "report/${it.id}" }) { report ->
                     ListItem(

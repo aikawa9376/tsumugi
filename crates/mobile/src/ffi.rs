@@ -1680,6 +1680,33 @@ impl Phone {
         ))
     }
 
+    /// Approve the lesson candidate `id` as `edit` says, or dismiss it
+    /// without one, through the view the user acted on. Called off the main
+    /// thread.
+    pub fn settle_lesson(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+        id: u64,
+        edit: Option<crate::lessons::LessonEdit>,
+    ) -> crate::lessons::LessonOutcome {
+        let Some(route) = watch.live_route(&generation) else {
+            return crate::lessons::LessonOutcome::Failed {
+                why: crate::readiness::DISCONNECTED.into(),
+            };
+        };
+        self.runtime.block_on(link::lessons::settle(
+            &route.remote,
+            &route.identity,
+            crate::lessons::settle_ask(id, edit),
+            || {
+                watch
+                    .live_route(&generation)
+                    .is_some_and(|live| Arc::ptr_eq(&live, &route))
+            },
+        ))
+    }
+
     pub fn read_catch_up(
         &self,
         watch: Arc<WorkWatch>,

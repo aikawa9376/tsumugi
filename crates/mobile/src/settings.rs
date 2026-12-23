@@ -11,10 +11,11 @@ use tsumugi_model::usage::{GuardAction, ShownLimits};
 use tsumugi_protocol::{
     MobileAgentOptions, MobileAgentProfile, MobileAgentProfilePatch, MobileDiscretionPatch,
     MobileDiscretionSettings, MobileGeneralPatch, MobileGeneralSettings, MobileLeaderPatch,
-    MobileLeaderSettings, MobileMachineSettings, MobileModelTarget, MobileProfileModels,
-    MobileProgramsPatch, MobileProgramsSettings, MobileSettingsPatch, MobileSettingsSnapshot,
-    MobileSuggestionsPatch, MobileSuggestionsSettings, MobileUsageGuardPatch,
-    MobileUsageGuardSettings, MobileVoiceInputPatch, MobileVoiceInputSettings,
+    MobileLeaderSettings, MobileLessonsPatch, MobileMachineSettings, MobileModelTarget,
+    MobileProfileModels, MobileProgramsPatch, MobileProgramsSettings, MobileSettingsPatch,
+    MobileSettingsSnapshot, MobileSuggestionsPatch, MobileSuggestionsSettings,
+    MobileUsageGuardPatch, MobileUsageGuardSettings, MobileVoiceInputPatch,
+    MobileVoiceInputSettings,
 };
 
 use crate::bots::{EditorChoice, EditorProfile};
@@ -43,6 +44,15 @@ pub struct MachineSettings {
     pub usage_guard: Option<MachineUsageGuard>,
     /// None from a work host that corrects no dictation.
     pub voice_input: Option<MachineVoiceInput>,
+    /// None from a work host that looks for no lessons.
+    #[uniffi(default = None)]
+    pub lessons: Option<MachineLessons>,
+}
+
+/// Whether the work host looks for lesson candidates at a task's end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct MachineLessons {
+    pub enabled: bool,
 }
 
 /// The model that corrects dictated words.
@@ -303,6 +313,9 @@ impl From<MobileMachineSettings> for MachineSettings {
             programs: settings.programs.into(),
             usage_guard: settings.usage_guard.map(Into::into),
             voice_input: settings.voice_input.map(Into::into),
+            lessons: settings.lessons.map(|lessons| MachineLessons {
+                enabled: lessons.enabled,
+            }),
         }
     }
 }
@@ -609,6 +622,14 @@ pub(crate) fn diff_machine_settings(
         });
     }
 
+    if let (Some(was), Some(next)) = (&was.lessons, &next.lessons)
+        && was != next
+    {
+        patch.lessons = Some(MobileLessonsPatch {
+            enabled: Some(next.enabled),
+        });
+    }
+
     if was.default_profile != next.default_profile {
         patch.default_profile = Some(parse_profile_id(&next.default_profile)?);
     }
@@ -876,7 +897,28 @@ mod tests {
                 fallback_profile: Some("codex".into()),
             }),
             voice_input: Some(MachineVoiceInput { refiner: None }),
+            lessons: Some(MachineLessons { enabled: true }),
         }
+    }
+
+    #[test]
+    fn looking_for_lessons_is_turned_off_only_where_the_host_looks_for_them() {
+        let was = sample();
+        let mut next = was.clone();
+        next.lessons = Some(MachineLessons { enabled: false });
+        let patch = diff_machine_settings(&was, &next, true).unwrap();
+        assert_eq!(
+            patch,
+            MobileSettingsPatch {
+                lessons: Some(MobileLessonsPatch {
+                    enabled: Some(false),
+                }),
+                ..Default::default()
+            }
+        );
+        next.lessons = None;
+        let old = diff_machine_settings(&was, &next, true).unwrap();
+        assert_eq!(old, MobileSettingsPatch::default());
     }
 
     #[test]

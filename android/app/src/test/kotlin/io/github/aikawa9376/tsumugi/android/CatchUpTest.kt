@@ -6,6 +6,11 @@ import io.github.aikawa9376.tsumugi.core.CatchUpGroup
 import io.github.aikawa9376.tsumugi.core.CatchUpQuestion
 import io.github.aikawa9376.tsumugi.core.CatchUpSnapshot
 import io.github.aikawa9376.tsumugi.core.CatchUpTrigger
+import io.github.aikawa9376.tsumugi.core.LessonEdit
+import io.github.aikawa9376.tsumugi.core.LessonEntry
+import io.github.aikawa9376.tsumugi.core.LessonOutcome
+import io.github.aikawa9376.tsumugi.core.LessonPlace
+import io.github.aikawa9376.tsumugi.core.LessonPlaceChoice
 import io.github.aikawa9376.tsumugi.core.MobileStatusTone
 import io.github.aikawa9376.tsumugi.core.ReportEntry
 import org.junit.Assert.assertEquals
@@ -35,6 +40,31 @@ class CatchUpTest {
         assertEquals(emptyList<CatchUpEvent>(), group.events)
         assertEquals(emptyList<ReportEntry>(), group.reports)
         assertEquals(listOf(question), group.questions)
+    }
+
+    private fun lesson(id: ULong) = LessonEntry(
+        id, "Run tests through xtask", "Bare cargo test reaches the live socket.", LessonPlace.OBSIDIAN,
+        "#318 Lessons · Task report", 30uL,
+        listOf(LessonPlaceChoice(LessonPlace.OBSIDIAN, "Obsidian"), LessonPlaceChoice(LessonPlace.PROJECT_RESOURCE, "Project memo")),
+    )
+
+    @Test fun lessonsSettleFromCatchUpAndLeaveTheList() {
+        val taught = snapshot.copy(groups = snapshot.groups.map { it.copy(lessons = listOf(lesson(1uL), lesson(2uL))) })
+        val shown = CatchUpState().beginRead(source).read(taught, 100)
+        // Saving as recommended asks with the words and place the work host chose.
+        assertEquals(
+            LessonEdit("Run tests through xtask", "Bare cargo test reaches the live socket.", LessonPlace.OBSIDIAN),
+            lesson(1uL).asRecommended(),
+        )
+        val settled = shown.lessonSettled(1uL)
+        assertEquals(listOf(2uL), requireNotNull(settled.snapshot).groups.single().lessons.map { it.id })
+        assertEquals(CatchUpStatus.Ready, settled.status)
+        // An acknowledgment lets reports and events go, and the pending lessons stay.
+        val acknowledged = settled.beginAck(source, 7uL).acknowledged(7uL, 7uL)
+        assertEquals(listOf(2uL), requireNotNull(acknowledged.snapshot).groups.single().lessons.map { it.id })
+        assertNull(LessonOutcome.Settled.problem())
+        assertEquals("No vault", LessonOutcome.Refused("No vault").problem())
+        assertEquals("Update Tsumugi on the work machine to save lessons.", LessonOutcome.Unsupported.problem())
     }
 
     @Test fun disconnectionRetainsTheSnapshotAndRequiresRefreshBeforeAnotherAcknowledgment() {
