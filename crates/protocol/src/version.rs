@@ -225,6 +225,11 @@ pub const VOICE_INPUT: Version = Version(79);
 /// version itself, since versions below it are spoken without it.
 pub const ENDED_SESSIONS: Version = Version(80);
 
+/// Settling the lesson candidates Catch Up offers. Used only with a host
+/// that advertised this version itself, since 81 is held for another change
+/// and versions below it are spoken without it.
+pub const LESSONS: Version = Version(82);
+
 /// The versions this build speaks, oldest first.
 pub const SPOKEN: &[Version] = &[
     Version(20),
@@ -280,6 +285,7 @@ pub const SPOKEN: &[Version] = &[
     EVENT_TRIGGERS,
     VOICE_INPUT,
     ENDED_SESSIONS,
+    LESSONS,
 ];
 
 /// The version two peers work in: the newest both speak, or none.
@@ -361,6 +367,10 @@ impl Hello {
 
     pub fn supports_ended_sessions(&self, negotiated: Version) -> bool {
         negotiated >= ENDED_SESSIONS && self.speaks.contains(&ENDED_SESSIONS)
+    }
+
+    pub fn supports_lessons(&self, negotiated: Version) -> bool {
+        negotiated >= LESSONS && self.speaks.contains(&LESSONS)
     }
 
     pub fn supports_voice_input(&self, negotiated: Version) -> bool {
@@ -1105,4 +1115,23 @@ fn reading_an_ended_session_requires_an_exact_advertisement() {
     assert!(!hello(&[VOICE_INPUT, later]).supports_ended_sessions(later));
     assert!(hello(SPOKEN).supports_ended_sessions(ENDED_SESSIONS));
     assert!(!hello(SPOKEN).supports_ended_sessions(VOICE_INPUT));
+}
+
+#[cfg(test)]
+#[test]
+fn version_82_requires_an_explicit_advertisement_even_when_both_peers_speak_81() {
+    let hello = |speaks: &[Version]| Hello {
+        speaks: speaks.to_vec(),
+        build: "x".into(),
+        endpoint: None,
+        terminal: None,
+        mutation_epoch: None,
+    };
+    let held = Version(81);
+    let later = Version(LESSONS.0 + 1);
+    assert_eq!(LESSONS, Version(82));
+    assert!(!hello(&[ENDED_SESSIONS, held, later]).supports_lessons(later));
+    assert!(hello(SPOKEN).supports_lessons(LESSONS));
+    assert!(!hello(SPOKEN).supports_lessons(held));
+    assert!(!hello(SPOKEN).supports_lessons(ENDED_SESSIONS));
 }

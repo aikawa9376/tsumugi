@@ -1050,7 +1050,8 @@ pub(super) async fn report_done(
     asked: protocol::ReportDone,
 ) -> Result<Value> {
     let (id, code) = (caller.id, caller.code.clone());
-    let reported = context
+    let looking = context.settings()?.lessons.enabled;
+    let (reported, lesson) = context
         .call(move |store| {
             let outcome = asked.outcome.word();
             // The leader of a run an event started reports to the user, and to
@@ -1070,9 +1071,28 @@ pub(super) async fn report_done(
             if let Err(error) = super::settling::settle(store, &code, outcome, &asked.summary) {
                 tracing::warn!(%error, "cannot settle the timeline of a session that reported");
             }
-            Ok(reported)
+            // A lesson is looked for only once the report stands.
+            let lesson = match looking {
+                true => crate::lessons::report_trigger(
+                    store,
+                    id,
+                    &code,
+                    outcome,
+                    &asked.summary,
+                    &asked.files,
+                )
+                .unwrap_or_else(|error| {
+                    tracing::debug!(%error, "cannot tell whether a report holds a lesson");
+                    None
+                }),
+                false => None,
+            };
+            Ok((reported, lesson))
         })
         .await?;
+    if let Some(lesson) = lesson {
+        crate::lessons::look(&context.watched, context.settings()?, lesson);
+    }
     match reported {
         Some(reported) => answer(protocol::Reported { reported }),
         None => Ok(Value::String(
@@ -2299,13 +2319,11 @@ pub(super) async fn request_gate(
     asked: protocol::RequestGate,
 ) -> Result<Value> {
     let dir = directory(caller, asked.dir)?;
-    crate::gate::ask(
-        &context.daemon,
-        context.settings()?,
-        &dir,
-        asked.wait_seconds,
-    )
-    .await
+    let settings = context.settings()?;
+    let (told, progress) =
+        crate::gate::asked(&context.daemon, settings.clone(), &dir, asked.wait_seconds).await?;
+    crate::lessons::gate_answered(&context.watched, settings, caller.id, &dir, &progress);
+    Ok(told)
 }
 
 /// List the worktrees of the caller's repository that are done with, and

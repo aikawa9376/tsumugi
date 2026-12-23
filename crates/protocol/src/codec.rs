@@ -870,6 +870,7 @@ mod tests {
             project: None,
             questions: Vec::new(),
             reports: vec![report],
+            lessons: Vec::new(),
             events: Vec::new(),
         });
         let change: TreeChange =
@@ -884,6 +885,59 @@ mod tests {
         let group: catch_up::Group =
             serde_json::from_str(r#"{"project":null,"questions":[],"events":[]}"#).unwrap();
         assert!(group.reports.is_empty());
+    }
+
+    #[test]
+    fn a_lesson_and_the_asks_that_settle_it_round_trip_and_a_group_without_lessons_has_none() {
+        use crate::{Answer, Ask};
+        use tsumugi_model::{Lesson, LessonDestination, LessonOrigin, catch_up};
+
+        let lesson = Lesson {
+            id: 3,
+            title: "Run tests through xtask".into(),
+            lesson: "Bare cargo test inherits TSUMUGI_* and reaches the live socket.".into(),
+            destination: LessonDestination::BotMemory,
+            origin: LessonOrigin::GateRecovery,
+            at_ms: 9,
+            project: Some("p".into()),
+            issue: Some("i".into()),
+            number: Some(318),
+            task: Some("知見".into()),
+            bot: Some("b".into()),
+            bot_name: Some("Planner".into()),
+        };
+        let apply = Ask::ApplyLesson {
+            id: 3,
+            title: "Run tests through xtask".into(),
+            lesson: "Use cargo xtask test.".into(),
+            destination: LessonDestination::Obsidian,
+        };
+        let dismiss = Ask::DismissLesson { id: 3 };
+        assert!(apply.mutates() && dismiss.mutates());
+        round_trips(apply);
+        round_trips(dismiss);
+        round_trips(Answer::Kept {
+            path: "/data/memos/x.memo.md".into(),
+        });
+        round_trips(catch_up::Group {
+            project: None,
+            questions: Vec::new(),
+            reports: Vec::new(),
+            lessons: vec![lesson.clone()],
+            events: Vec::new(),
+        });
+        let json = serde_json::to_value(&lesson).unwrap();
+        assert_eq!(json["destination"], "bot_memory");
+        assert_eq!(json["origin"], "gate_recovery");
+        let bare: Lesson = serde_json::from_str(
+            r#"{"id":1,"title":"t","lesson":"l","destination":"obsidian","origin":"task_report","at_ms":0}"#,
+        )
+        .unwrap();
+        assert_eq!(bare.project, None);
+        assert_eq!(bare.bot, None);
+        let group: catch_up::Group =
+            serde_json::from_str(r#"{"project":null,"questions":[],"events":[]}"#).unwrap();
+        assert!(group.lessons.is_empty());
     }
 
     #[test]

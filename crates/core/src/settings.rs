@@ -422,6 +422,8 @@ pub struct Settings {
     pub suggestions: SuggestionsSettings,
     /// The agent that corrects what is dictated in the Android app.
     pub voice_input: VoiceInputSettings,
+    /// The lessons the work host offers from the work's end.
+    pub lessons: LessonsSettings,
 }
 
 impl Serialize for Settings {
@@ -574,6 +576,7 @@ impl Default for Settings {
             worker_tiers: WorkerTiers::default(),
             suggestions: SuggestionsSettings::default(),
             voice_input: VoiceInputSettings::default(),
+            lessons: LessonsSettings::default(),
         }
     }
 }
@@ -926,6 +929,7 @@ mod earlier;
 mod finish;
 mod governor;
 mod leader;
+mod lessons;
 mod suggestions;
 mod voice_input;
 pub use ai_actions::{AiActionsSettings, Recipe, RepositoryRecipe, Resolved};
@@ -937,6 +941,7 @@ pub use leader::{
     Act, Discretion, DiscretionSettings, LeaderSettings, Tier, WorkerTier, WorkerTiers, language,
     language_instructions, language_name,
 };
+pub use lessons::LessonsSettings;
 pub use suggestions::{Suggester, SuggestionsSettings};
 pub use tsumugi_model::usage::GuardAction;
 pub use voice_input::{Refiner, VoiceInputSettings};

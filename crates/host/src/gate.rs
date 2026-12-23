@@ -461,6 +461,18 @@ pub async fn ask(
     dir: &Path,
     wait: Option<u64>,
 ) -> crate::delegation::Result<serde_json::Value> {
+    asked(daemon, settings, dir, wait)
+        .await
+        .map(|(told, _)| told)
+}
+
+/// [`ask`], with how far the run had got when it answered.
+pub async fn asked(
+    daemon: &Daemon,
+    settings: Settings,
+    dir: &Path,
+    wait: Option<u64>,
+) -> crate::delegation::Result<(serde_json::Value, Progress)> {
     use crate::delegation::{Code, Error};
     let primary = tsumugi_vcs::worktree::primary(dir)
         .await
@@ -515,7 +527,7 @@ pub async fn ask(
             format!("{uncommitted} uncommitted changes are not in the commit that was checked")
                 .into();
     }
-    Ok(told)
+    Ok((told, answer.progress))
 }
 
 /// What a session that asks is told, as the answer the tool gives.

@@ -69,6 +69,16 @@ pub struct MobileMachineSettings {
     /// dictation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub voice_input: Option<MobileVoiceInputSettings>,
+    /// None from a host before [`crate::LESSONS`], which looks for no
+    /// lessons.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lessons: Option<MobileLessonsSettings>,
+}
+
+/// Whether the work host looks for lesson candidates.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MobileLessonsSettings {
+    pub enabled: bool,
 }
 
 /// The model that corrects what the phone heard.
@@ -263,6 +273,14 @@ pub struct MobileSettingsPatch {
     pub usage_guard: Option<MobileUsageGuardPatch>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub voice_input: Option<MobileVoiceInputPatch>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lessons: Option<MobileLessonsPatch>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MobileLessonsPatch {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -483,6 +501,7 @@ mod tests {
                     fallback_profile: Some("codex".parse().unwrap()),
                 }),
                 voice_input: None,
+                lessons: Some(MobileLessonsSettings { enabled: true }),
             },
             profile_models: vec![MobileProfileModels {
                 profile: "claude".parse().unwrap(),
@@ -659,5 +678,30 @@ mod tests {
         assert_eq!(back.effort.as_deref(), Some(""), "{line}");
         let old: MobileAgentProfilePatch = serde_json::from_str(r#"{"id":"claude"}"#).unwrap();
         assert_eq!(old.effort, None);
+    }
+
+    #[test]
+    fn the_lessons_switch_crosses_the_wire_and_a_snapshot_without_it_reads_with_none() {
+        let snapshot = sample_snapshot();
+        let line = serde_json::to_string(&snapshot).unwrap();
+        assert_eq!(
+            serde_json::from_str::<MobileSettingsSnapshot>(&line).unwrap(),
+            snapshot
+        );
+        let mut old = serde_json::to_value(&snapshot).unwrap();
+        old["settings"].as_object_mut().unwrap().remove("lessons");
+        let old: MobileSettingsSnapshot = serde_json::from_value(old).unwrap();
+        assert_eq!(old.settings.lessons, None);
+        let patch = MobileSettingsPatch {
+            lessons: Some(MobileLessonsPatch {
+                enabled: Some(false),
+            }),
+            ..Default::default()
+        };
+        let line = serde_json::to_string(&patch).unwrap();
+        assert_eq!(
+            serde_json::from_str::<MobileSettingsPatch>(&line).unwrap(),
+            patch
+        );
     }
 }

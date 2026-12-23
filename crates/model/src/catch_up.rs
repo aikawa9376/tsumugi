@@ -48,6 +48,10 @@ pub struct Group {
     /// first. An older client skips them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub reports: Vec<crate::Report>,
+    /// The pending lesson candidates, the oldest first, offered whatever was
+    /// acknowledged. An older client skips them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lessons: Vec<crate::Lesson>,
     pub events: Vec<Event>,
 }
 

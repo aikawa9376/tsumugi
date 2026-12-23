@@ -253,6 +253,14 @@ What the leader decides itself and what it asks the user first.
 | `leader.discretion.remove_worktrees` |  | `"decide"` | Deleting the worktree of a finished branch. |
 | `leader.discretion.research_issues` |  | `"ask"` | Starting an issue that is only to be researched. |
 
+## `[lessons]`
+
+The lessons the work host offers from the work's end.
+
+| Setting | Type | Default | Description |
+| --- | --- | --- | --- |
+| `lessons.enabled` | boolean | `true` | Look for a lesson when a task's worker or leader reports its end and when a commit passes the gate after a failure, by one run of the model that corrects dictation. A lesson found waits in Catch Up and is written only where you approve it. |
+
 ## `[neovim]`
 
 How a Neovim tab's Neovim starts, as an agent does; an empty command runs `nvim`.

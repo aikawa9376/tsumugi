@@ -45,6 +45,16 @@ trait Probe {
     fn access(&self, path: &Path, intent: Intent) -> Result<(), Status>;
 }
 
+impl Resolution {
+    /// The vault's folder, or why it cannot be used as it was asked for.
+    pub(crate) fn usable(self) -> Result<PathBuf, String> {
+        self.path.ok_or_else(|| match self.status {
+            Status::Unset => "No default Obsidian vault is set on this work machine".into(),
+            status => format!("The default Obsidian vault cannot be written: {status:?}"),
+        })
+    }
+}
+
 pub(crate) async fn read() -> Result<ObsidianVault, String> {
     let kept = crate::environment::spawn_blocking(|| load(&config_file()))
         .await

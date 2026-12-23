@@ -333,6 +333,11 @@ impl Store {
                 .reports
                 .push(report);
         }
+        for lesson in super::lessons::pending(&tx)? {
+            group(&mut groups, projects.label(lesson.project.as_deref(), None))
+                .lessons
+                .push(lesson);
+        }
         for held in work.held_starts.iter().filter(|held| !held.paused) {
             let project = held.issue.as_deref().map_or_else(
                 || {
@@ -453,6 +458,7 @@ fn group(groups: &mut BTreeMap<Option<String>, Group>, project: Option<Project>)
             project,
             questions: Vec::new(),
             reports: Vec::new(),
+            lessons: Vec::new(),
             events: Vec::new(),
         })
 }

@@ -20,6 +20,7 @@ fn snapshot() -> Snapshot {
                 kind: QuestionKind::Reply,
             }],
             reports: Vec::new(),
+            lessons: Vec::new(),
             events: vec![Event {
                 sequence: 7,
                 at_ms: 3,
