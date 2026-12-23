@@ -33,6 +33,7 @@ impl Ask {
                 | Self::PathEntries { .. }
                 | Self::ReadObsidianVault
                 | Self::ReadCatchUp
+                | Self::ReadReport { .. }
                 | Self::ReadMobileSettings
                 | Self::ReadMobileReadiness { .. }
                 | Self::PastPreview { .. }
@@ -153,6 +154,7 @@ fn catch_up_wire_carries_the_read_boundary_and_acknowledgment_result() {
                     name: "Waiting session".into(),
                     kind: QuestionKind::Dialog { wait: Wait::Input },
                 }],
+                reports: vec![],
                 events: vec![],
             }],
         }),

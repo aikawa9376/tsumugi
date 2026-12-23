@@ -16,6 +16,7 @@ class ProjectDetailTest {
         status = "",
         sessions = empty,
         tasks = empty,
+        reports = emptyList(),
         repositories = repositories,
         bots = empty,
         resources = empty,

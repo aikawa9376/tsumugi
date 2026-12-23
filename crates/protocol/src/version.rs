@@ -205,6 +205,11 @@ pub const HELD_STARTS: Version = Version(75);
 /// spoken without it.
 pub const BOT_CROSS_PROJECT_READ: Version = Version(76);
 
+/// Reading the words of a scheduled run's report. Used only with a host that
+/// advertised this version itself, since versions below it are
+/// spoken without it.
+pub const REPORTS: Version = Version(77);
+
 /// The versions this build speaks, oldest first.
 pub const SPOKEN: &[Version] = &[
     Version(20),
@@ -256,6 +261,7 @@ pub const SPOKEN: &[Version] = &[
     CI_FAILURES,
     HELD_STARTS,
     BOT_CROSS_PROJECT_READ,
+    REPORTS,
 ];
 
 /// The version two peers work in: the newest both speak, or none.
@@ -325,6 +331,10 @@ impl Hello {
 
     pub fn supports_bot_cross_project_read(&self, negotiated: Version) -> bool {
         negotiated >= BOT_CROSS_PROJECT_READ && self.speaks.contains(&BOT_CROSS_PROJECT_READ)
+    }
+
+    pub fn supports_reports(&self, negotiated: Version) -> bool {
+        negotiated >= REPORTS && self.speaks.contains(&REPORTS)
     }
 
     pub fn supports_bot_connector_login(&self, negotiated: Version) -> bool {
@@ -992,4 +1002,21 @@ fn a_host_that_speaks_76_still_speaks_75_with_a_peer_that_stops_there() {
         agree(&until(BOT_CROSS_PROJECT_READ), &host.speaks),
         Some(BOT_CROSS_PROJECT_READ)
     );
+}
+
+#[cfg(test)]
+#[test]
+fn reports_require_an_exact_advertisement_even_if_both_peers_speak_72() {
+    let hello = |speaks: &[Version]| Hello {
+        speaks: speaks.to_vec(),
+        build: "x".into(),
+        endpoint: None,
+        terminal: None,
+        mutation_epoch: None,
+    };
+    let later = Version(REPORTS.0 + 1);
+    assert_eq!(REPORTS, Version(77));
+    assert!(!hello(&[CI_FAILURES, later]).supports_reports(later));
+    assert!(hello(&[CI_FAILURES, REPORTS]).supports_reports(REPORTS));
+    assert!(!hello(&[CI_FAILURES, REPORTS]).supports_reports(CI_FAILURES));
 }

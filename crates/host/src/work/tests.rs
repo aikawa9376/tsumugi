@@ -1750,7 +1750,7 @@ fn schedules(of: &Event) -> Vec<String> {
             .changes
             .iter()
             .flat_map(|change| match change {
-                Change::Tree(TreeChange::Schedules { schedules }) => {
+                Change::Tree(TreeChange::Schedules { schedules, .. }) => {
                     schedules.iter().map(|s| s.id.clone()).collect()
                 }
                 _ => Vec::new(),
@@ -1769,6 +1769,7 @@ fn a_window_that_speaks_an_older_version_is_not_sent_a_memory_tidy_among_the_sch
     );
     let queue = keeps("queue", tsumugi_model::ScheduleTarget::Queue);
     let both = TreeChange::Schedules {
+        reports: Vec::new(),
         schedules: vec![queue.clone(), tidy.clone()],
     };
     let mut host = Host::default();
@@ -1789,6 +1790,7 @@ fn a_window_that_speaks_an_older_version_is_not_sent_a_memory_tidy_among_the_sch
     // A later change reaches each window in the shape it can read.
     let more = keeps("more", tsumugi_model::ScheduleTarget::Queue);
     let later = TreeChange::Schedules {
+        reports: Vec::new(),
         schedules: vec![tidy.clone(), queue.clone(), more],
     };
     let sent = host.record([later]);
@@ -1797,12 +1799,14 @@ fn a_window_that_speaks_an_older_version_is_not_sent_a_memory_tidy_among_the_sch
 
     // A change only a newer window can read is not sent to an older one.
     let only = TreeChange::Schedules {
+        reports: Vec::new(),
         schedules: vec![queue.clone(), tidy],
     };
     let sent = host.record([only]);
     assert_eq!(schedules(&to(A, sent.clone())[0]), ["queue"]);
     assert_eq!(schedules(&to(B, sent)[0]), ["queue", "tidy"]);
     let sent = host.record([TreeChange::Schedules {
+        reports: Vec::new(),
         schedules: vec![
             queue,
             keeps(
@@ -1829,6 +1833,7 @@ fn a_bot_schedule_is_sent_only_to_a_peer_that_reads_its_target() {
     let queue = keeps("queue", ScheduleTarget::Queue);
     let mut host = Host::default();
     host.record([TreeChange::Schedules {
+        reports: Vec::new(),
         schedules: vec![queue.clone(), bot.clone()],
     }]);
     let old = host.handle(A, hello(&[REVIEW_MOBILE.0]));
@@ -1839,6 +1844,7 @@ fn a_bot_schedule_is_sent_only_to_a_peer_that_reads_its_target() {
     assert_eq!(schedules(&at_introduction[1].1), ["queue", "bot"]);
     assert_eq!(schedules(&latest[1].1), ["queue", "bot"]);
     let sent = host.record([TreeChange::Schedules {
+        reports: Vec::new(),
         schedules: vec![queue],
     }]);
     assert!(to(A, sent.clone()).is_empty());
@@ -1854,6 +1860,7 @@ fn a_window_that_speaks_the_current_version_is_sent_every_schedule() {
     );
     let mut host = Host::default();
     host.record([TreeChange::Schedules {
+        reports: Vec::new(),
         schedules: vec![tidy],
     }]);
     let current = SPOKEN.last().unwrap().0;

@@ -66,6 +66,7 @@ internal fun OverviewScreen(
     usage: UsageActions,
     onOpenSession: (String) -> Unit,
     onProjectBot: (String, String) -> Unit,
+    onReport: (ULong) -> Unit,
     onCatchUp: () -> Unit,
     onBots: () -> Unit,
     onOpenSessions: () -> Unit,
@@ -80,6 +81,7 @@ internal fun OverviewScreen(
         ProjectDetailScreen(
             project, onOpenSession, onOpenIssue,
             onBot = { onProjectBot(project.id, it) },
+            onReport = onReport,
             canOpenBot = screen.standing == Standing.Live && !screen.openingBot,
             onClose = { selectedProject = null },
         )

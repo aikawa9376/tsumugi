@@ -197,6 +197,10 @@ tsumugi schedule remove <番号>
 
 スケジュールの一覧と状態は、Local Issues のシートでも見られます。ホストが止まっていた間に過ぎた時刻は、猶予内なら最新の 1 回だけ実行され、それより古いものは skipped として記録されます。
 
+### 結果を読む
+
+スケジュール実行の最後の回答は **レポート** として残ります（プロジェクトごとに最新 20 件）。PC ではプロジェクトの Details の **Reports** か **Catch Up** から、Android では Overview のプロジェクトの詳細か **Catch Up** から開くと、Markdown として読めます。そこから、書いたセッションまたは元の issue に移れます。Catch Up で既読にするまでは未読と表示されます。
+
 仕様は [Schedules](../spec/schedules.md) を参照してください。
 
 ## リソース

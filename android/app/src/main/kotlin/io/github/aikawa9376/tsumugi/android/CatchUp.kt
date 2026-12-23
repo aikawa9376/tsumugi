@@ -32,6 +32,8 @@ import io.github.aikawa9376.tsumugi.core.CatchUpQuestion
 import io.github.aikawa9376.tsumugi.core.CatchUpSnapshot
 import io.github.aikawa9376.tsumugi.core.MachineEntry
 import io.github.aikawa9376.tsumugi.core.Prompt
+import io.github.aikawa9376.tsumugi.core.ReportEntry
+import io.github.aikawa9376.tsumugi.core.ReportOutcome
 import io.github.aikawa9376.tsumugi.core.SessionEntry
 import io.github.aikawa9376.tsumugi.core.Standing
 import java.text.DateFormat
@@ -95,7 +97,12 @@ data class CatchUpState(
         return copy(
             snapshot = shown.copy(
                 lostThrough = null, lostAtMs = null,
-                groups = shown.groups.map { group -> group.copy(events = group.events.filter { it.sequence > checkpoint }) },
+                groups = shown.groups.map { group ->
+                    group.copy(
+                        reports = group.reports.filter { it.sequence > checkpoint },
+                        events = group.events.filter { it.sequence > checkpoint },
+                    )
+                },
             ),
             status = CatchUpStatus.Confirmed(more = through > checkpoint),
         )
@@ -114,17 +121,24 @@ internal sealed interface CatchUpDestination {
     data class Session(val id: String) : CatchUpDestination
     data class Issue(val id: String) : CatchUpDestination
     data class Pull(val url: String) : CatchUpDestination
+    data class Report(val id: ULong) : CatchUpDestination
 }
 
 internal fun CatchUpQuestion.destination(machine: String) =
     CatchUpDestination.Question(SessionKey(machine, session))
+
+internal fun ReportEntry.destination() = CatchUpDestination.Report(id)
 
 internal fun CatchUpEvent.destination(sessions: List<SessionEntry>): CatchUpDestination? =
     issue?.let { CatchUpDestination.Issue(it) }
         ?: session?.takeIf { id -> sessions.any { it.session == id } }?.let { CatchUpDestination.Session(it) }
         ?: url?.let { CatchUpDestination.Pull(it) }
 
-internal class CatchUpActions(val refresh: (String) -> Unit, val acknowledge: (CatchUpSource, ULong) -> Unit)
+internal class CatchUpActions(
+    val refresh: (String) -> Unit,
+    val acknowledge: (CatchUpSource, ULong) -> Unit,
+    val readReport: suspend (ReportAsk) -> ReportOutcome,
+)
 
 /** The questions that still stand, held starts aside: each has a card of its own that answers it in place. */
 internal fun CatchUpGroup.withLiveQuestions(sessions: Map<String, SessionEntry>): CatchUpGroup = copy(
@@ -159,10 +173,11 @@ internal fun CatchUpScreen(
     val sessions = screen.sessions.associateBy { it.session }
     val groups = snapshot?.groups.orEmpty().map { group ->
         if (source == null) group else group.withLiveQuestions(sessions)
-    }.filter { it.questions.isNotEmpty() || it.events.isNotEmpty() }
+    }.filter { it.questions.isNotEmpty() || it.reports.isNotEmpty() || it.events.isNotEmpty() }
     val events = groups.flatMap { it.events }.groupingBy { it.kind }.eachCount()
     val held = if (source == null) emptyList() else screen.heldStarts.asking()
     val questions = groups.sumOf { it.questions.size } + held.size
+    val reports = groups.sumOf { it.reports.size }
     val feedback = LocalPullFeedbackLinks.current
     Column(modifier.fillMaxWidth()) {
         PageHeading("Catch Up")
@@ -216,7 +231,7 @@ internal fun CatchUpScreen(
                             Quiet("Missing activity #${snapshot.checkpoint + 1uL}–#$lost$date")
                         }
                         Text(
-                            "$questions questions · ${events[CatchUpEventKind.ISSUE_CREATED] ?: 0} new issues · " +
+                            "$questions questions · $reports reports · ${events[CatchUpEventKind.ISSUE_CREATED] ?: 0} new issues · " +
                                 "${events[CatchUpEventKind.TASK_CREATED] ?: 0} new tasks · " +
                                 "${events[CatchUpEventKind.TASK_COMPLETED] ?: 0} completed tasks · " +
                                 "${events[CatchUpEventKind.TASK_FAILED] ?: 0} failed tasks · " +
@@ -259,6 +274,14 @@ internal fun CatchUpScreen(
                         supportingContent = { Text(question.reason) },
                     ) { Text(question.name) }
                 }
+                items(group.reports, key = { "report/${it.id}" }) { report ->
+                    ListItem(
+                        modifier = Modifier.clickable { onOpen(report.destination()) },
+                        supportingContent = {
+                            Text(listOfNotNull("Report", report.bot, catchUpTime(report.atMs.toLong())).joinToString(" · "))
+                        },
+                    ) { Text(report.title, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                }
                 items(group.events, key = { "event/${it.sequence}" }) { event ->
                     val target = event.destination(screen.sessions)
                     val modifier = if (target != null) Modifier.clickable { onOpen(target) } else Modifier
@@ -292,7 +315,7 @@ internal fun CatchUpScreen(
 /** What the core says of a session that is no longer listed when Catch Up was fetched. */
 private const val ENDED = "Ended"
 
-private fun catchUpTime(at: Long): String = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(at))
+internal fun catchUpTime(at: Long): String = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(at))
 
 private fun CatchUpEventKind.label(): String = when (this) {
     CatchUpEventKind.ISSUE_CREATED -> "Issue created"

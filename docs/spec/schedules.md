@@ -99,6 +99,36 @@ Bot schedules get their location from the bot. If the bot is missing, the
 schedule pauses itself and says why. Deleting a bot removes its schedules.
 The Local Issues sheet and schedule listing show the bot and mode.
 
+## Reports
+
+What a scheduled run says at its end is kept as a report: its title, which is
+the schedule's name, when it was written, the bot that wrote it, the project,
+and its words as Markdown. It is read on its own, apart from the conversation
+it was written in.
+
+- A run in a bot's Home Chat gives the last words of the turn its tick began.
+  The tick tells the bot so.
+- A run that queued an issue or a task gives the words its session ended a turn
+  with, once the issue is done or its leader waits for the user's reply. When
+  several turns ended, the fullest of those words is kept, so that neither a
+  question whether to close nor a word of thanks takes the report's place. A
+  fuller one written while the task goes on replaces the one kept for the run
+  and is unread again.
+- A run that failed, was cancelled or closed, or ended without words leaves no
+  report. A schedule that wakes a session or tidies a memory leaves none.
+- A report belongs to the project of its bot or task, or to the one project
+  that holds the schedule's directory; otherwise it belongs to no project.
+- A report holds at most 64 KiB; a longer one is cut and says so. Each project
+  keeps its latest twenty, as does each directory outside the projects.
+- Reports outlive their schedule, bot, issue and session. Changing or deleting
+  any of these leaves them as they were.
+- A report is unread until [Catch Up](catch-up.md) is acknowledged past it.
+  Opening one does not mark it read.
+
+Reports are read in the [project's details](details.md#project-overview) and
+in Catch Up, on the desktop and on Android. A report leads to the session that
+wrote it while that session is listed, and else to its issue while it exists.
+
 ## From the command line
 
 `tsumugi schedule` works as `tsumugi issue` does, with `--json` and
@@ -141,3 +171,14 @@ A failed command exits 1 and a command not understood exits 2.
 - a bot target defaults to chat when no mode is stored
 - a bot schedule takes a bot and project and refuses conflicting flags
 - a bot schedule is sent only to a peer that reads its target
+- a home chat run gives the last words of its own turn and not of the turns around it
+- an issue run gives the fullest words a turn ended with
+- a failed turn and a turn without words give no report
+- a long report is cut on a character and says so
+- a report is kept once for a run, and a fuller one replaces it and is unread again
+- only the latest twenty reports of a project are kept
+- a report outlives its schedule, bot and issue
+- a run waits for its turn to end and to be written down, and stops waiting for one without words
+- a run that failed waits for its retry and one that was cancelled or closed leaves no report
+- a run of a schedule that wakes a session or tidies a memory awaits no report
+- a database from before reports gains them without turning finished issues into reports

@@ -989,7 +989,7 @@ impl Host {
                         tokens.cache_write = None;
                     }
                 }
-                if let Change::Tree(TreeChange::Schedules { schedules }) = &mut change {
+                if let Change::Tree(TreeChange::Schedules { schedules, .. }) = &mut change {
                     readable_schedules(schedules, reads_tidy, reads_bot_schedules);
                 }
                 if let (false, Change::Tree(TreeChange::LocalIssues { issues })) =

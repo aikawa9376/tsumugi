@@ -32,6 +32,7 @@ mod issues;
 pub(crate) mod manage;
 pub(crate) mod mcp_servers;
 pub(crate) mod readiness;
+pub(crate) mod reports;
 pub(crate) mod review;
 pub(crate) mod settings;
 pub(crate) mod skills;
@@ -2036,6 +2037,7 @@ mod tests {
     #[cfg(unix)]
     mod mcp_servers_gateway;
     mod readiness_gateway;
+    mod reports_gateway;
     #[cfg(unix)]
     mod review_gateway;
     mod review_resume_gateway;

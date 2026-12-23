@@ -1624,6 +1624,8 @@ impl AppCtx {
                     }
                 });
             }
+            Effect::ShowReport(environment, id) => self.dispatch(Msg::ReportShow(environment, id)),
+            Effect::ScrollReport(scroll) => crate::report_sheet::scroll(scroll),
             Effect::ShowSession(environment, id) => {
                 self.dispatch(Msg::ShowSession(environment, id))
             }

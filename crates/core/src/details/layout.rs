@@ -32,6 +32,7 @@ pub enum Component {
     ProjectTasks,
     ProjectRepositories,
     ProjectBots,
+    ProjectReports,
     /// A heading of the user's own over what follows it.
     Section,
     /// The session's name, state, latest model, when it started and last
@@ -193,6 +194,7 @@ impl Component {
         Component::ProjectTasks,
         Component::ProjectRepositories,
         Component::ProjectBots,
+        Component::ProjectReports,
         Component::Bot,
         Component::BotSetup,
         Component::BotFiles,
@@ -251,6 +253,7 @@ impl Component {
             Component::ProjectTasks => "project-tasks",
             Component::ProjectRepositories => "project-repositories",
             Component::ProjectBots => "project-bots",
+            Component::ProjectReports => "project-reports",
             Component::Bot => "bot",
             Component::BotSetup => "bot-setup",
             Component::BotFiles => "bot-files",
@@ -310,6 +313,7 @@ impl Component {
             Component::ProjectTasks => "Tasks",
             Component::ProjectRepositories => "Repositories",
             Component::ProjectBots => "Bots",
+            Component::ProjectReports => "Reports",
             Component::Bot => "Bot",
             Component::BotSetup => "Setup",
             Component::BotFiles => "Files",
@@ -376,6 +380,7 @@ impl Component {
             Component::ProjectTasks => "Tasks by progress, with their leaders.",
             Component::ProjectRepositories => "Branches, changes and project syncs.",
             Component::ProjectBots => "Home Chats and schedules.",
+            Component::ProjectReports => "What scheduled runs reported, each to read.",
             Component::Bot => "Start Home Chat or edit the selected bot.",
             Component::BotSetup => "Profile, model, reasoning and home folder.",
             Component::BotFiles => "Bot instructions, memory and individual skills.",
@@ -451,6 +456,7 @@ impl Component {
             Component::ProjectTasks => Icon::FilePencil,
             Component::ProjectRepositories => Icon::FolderOpen,
             Component::ProjectBots => Icon::DeviceDesktop,
+            Component::ProjectReports => Icon::Highlight,
             Component::Bot => Icon::Book,
             Component::BotSetup => Icon::Keyboard,
             Component::BotFiles => Icon::FileText,
@@ -503,7 +509,8 @@ impl Component {
             | Component::ProjectSessions
             | Component::ProjectTasks
             | Component::ProjectRepositories
-            | Component::ProjectBots => Kind::Session,
+            | Component::ProjectBots
+            | Component::ProjectReports => Kind::Session,
             Component::Bot
             | Component::BotSetup
             | Component::BotFiles
@@ -594,7 +601,8 @@ impl Component {
             | Component::ProjectSessions
             | Component::ProjectTasks
             | Component::ProjectRepositories
-            | Component::ProjectBots => subject == Subject::Project,
+            | Component::ProjectBots
+            | Component::ProjectReports => subject == Subject::Project,
             Component::Ports | Component::Pinned if subject == Subject::Project => true,
             Component::Bot
             | Component::BotSetup
@@ -709,6 +717,7 @@ impl Component {
                 | Component::ProjectTasks
                 | Component::ProjectRepositories
                 | Component::ProjectBots
+                | Component::ProjectReports
                 | Component::BotSetup
                 | Component::BotFiles
                 | Component::BotConnectors
@@ -1014,6 +1023,7 @@ impl Surface {
                     p(C::Project),
                     p(C::ProjectSessions),
                     p(C::ProjectTasks).shown(5),
+                    p(C::ProjectReports).folded().shown(5),
                     p(C::ProjectRepositories).folded(),
                     p(C::ProjectBots).folded(),
                     p(C::Ports).folded(),

@@ -194,7 +194,8 @@ fn rows_of(details: &Details, work: Option<Work<'_>>, placed: &Placed, alone: bo
         Component::ProjectSessions
         | Component::ProjectTasks
         | Component::ProjectRepositories
-        | Component::ProjectBots => {
+        | Component::ProjectBots
+        | Component::ProjectReports => {
             let Some(w) = work else { return vec![] };
             let Some(project) = details.shown.project(w.work()) else {
                 return vec![];

@@ -78,6 +78,11 @@ pub enum Ask {
     AcknowledgeCatchUp {
         through: u64,
     },
+    /// Read the words of a scheduled run's report. Only a host that advertises
+    /// `REPORTS` reads it.
+    ReadReport {
+        id: u64,
+    },
     /// Read curated work-machine settings and their revision fingerprint for Android.
     ReadMobileSettings,
     /// Apply a partial patch to work-machine settings if `expected_revision` still matches.
@@ -1232,6 +1237,7 @@ fn is_yes(on: &bool) -> bool {
 pub enum Answer {
     CatchUp(tsumugi_model::catch_up::Snapshot),
     CatchUpAcknowledged(tsumugi_model::catch_up::Acknowledged),
+    Report(tsumugi_model::ReportRead),
     MobileSettings(Box<crate::MobileSettingsSnapshot>),
     /// The merge readiness of a path.
     MobileReadiness(Box<crate::MobileReadiness>),

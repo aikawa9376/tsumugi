@@ -136,18 +136,24 @@ fn task_sessions(
                 .filter(|id| !id.is_empty())
                 .is_none_or(|id| conversations.insert((r.agent, r.home.as_deref(), id)))
         })
-        .map(|r| Session {
-            delegation: Some(r.id),
-            agent: r.agent,
-            profile: r.profile.clone(),
-            home: r.home.clone(),
-            name: r.name.clone(),
-            cwd: r.cwd.clone(),
-            started_in: r.started_in.clone(),
-            session_id: r.conversation.clone().unwrap_or_default(),
-            ..Session::default()
-        })
+        .map(recorded)
         .collect()
+}
+
+/// A session as its record tells of it, enough to find its conversation once
+/// it is no longer listed.
+pub(crate) fn recorded(record: &delegation::Session) -> Session {
+    Session {
+        delegation: Some(record.id),
+        agent: record.agent,
+        profile: record.profile.clone(),
+        home: record.home.clone(),
+        name: record.name.clone(),
+        cwd: record.cwd.clone(),
+        started_in: record.started_in.clone(),
+        session_id: record.conversation.clone().unwrap_or_default(),
+        ..Session::default()
+    }
 }
 
 #[cfg(test)]

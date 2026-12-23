@@ -68,6 +68,8 @@ pub struct Overlays {
     pub project_sheet: Option<ProjectSheet>,
     /// A bot being made, or the one being changed.
     pub bot_sheet: Option<BotSheet>,
+    /// A scheduled run's report being read.
+    pub report: Option<crate::report::ReportSheet>,
     /// The sheet that takes a resource to keep, or one to describe anew.
     pub resources: Option<ResourceSheet>,
     /// A session's images looked at one at a time.
@@ -227,6 +229,7 @@ pub enum Holder {
     NewTask,
     ProjectSheet,
     BotSheet,
+    Report,
     Resources,
     Menu,
     KeysHelp,
@@ -267,6 +270,7 @@ pub fn holding(overlays: &Overlays, picker: &PickerView, chrome: &Chrome) -> Vec
         (overlays.new_task.is_some(), Holder::NewTask),
         (overlays.project_sheet.is_some(), Holder::ProjectSheet),
         (overlays.bot_sheet.is_some(), Holder::BotSheet),
+        (overlays.report.is_some(), Holder::Report),
         (overlays.resources.is_some(), Holder::Resources),
         (overlays.confirm.is_some(), Holder::Confirm),
         (overlays.lightbox.is_some(), Holder::Lightbox),
@@ -309,6 +313,7 @@ pub fn holds_menu_bar(held: &[Holder]) -> bool {
                 | Holder::NewTask
                 | Holder::ProjectSheet
                 | Holder::BotSheet
+                | Holder::Report
                 | Holder::Resources
                 | Holder::Confirm
                 | Holder::Lightbox
@@ -338,6 +343,7 @@ pub fn contexts_of(holder: Holder) -> &'static [Context] {
         | Holder::NewTask
         | Holder::ProjectSheet
         | Holder::BotSheet
+        | Holder::Report
         | Holder::Resources
         | Holder::Capture => &[Context::Overlay],
     }
@@ -428,6 +434,7 @@ pub(crate) fn press(state: &mut ViewState, key: Key) -> Vec<Effect> {
             }
             _ => Vec::new(),
         },
+        Holder::Report => crate::report::act(state, action),
         Holder::Capture => crate::capture::act(state, action),
         Holder::Resources => match action {
             Some(Action::OverlayClose) => {

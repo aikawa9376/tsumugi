@@ -98,6 +98,7 @@ fn App() -> Element {
             ContextMenu {}
             crate::project_sheet::ProjectSheet {}
             crate::bot_sheet::BotSheet {}
+            crate::report_sheet::ReportSheet {}
             super::composer::ComposerDialog {}
             super::cleanup::CleanupDialog {}
             crate::resources::ResourceSheet {}

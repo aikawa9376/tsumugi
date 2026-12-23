@@ -42,7 +42,7 @@ pub(crate) mod stuck;
 mod suggestions;
 mod system;
 mod task_overlaps;
-mod task_usage;
+pub(crate) mod task_usage;
 mod timeline;
 mod turn_snapshots;
 mod usage;

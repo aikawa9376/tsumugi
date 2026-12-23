@@ -783,7 +783,55 @@ mod tests {
                 }),
                 held_ms: Some(2),
             }],
+            reports: Vec::new(),
         });
+    }
+
+    #[test]
+    fn a_report_and_what_carries_it_round_trip_and_read_as_none_when_left_out() {
+        use crate::{Answer, Ask};
+        use tsumugi_model::{Report, ReportRead, catch_up};
+
+        let report = Report {
+            id: 4,
+            title: "朝のブリーフィング".into(),
+            at_ms: 9,
+            project: Some("p".into()),
+            bot: Some("Planner".into()),
+            issue: Some("i".into()),
+            session: Some("abcd".into()),
+            sequence: 12,
+            unread: true,
+        };
+        let ask = Ask::ReadReport { id: 4 };
+        assert!(!ask.mutates());
+        round_trips(ask);
+        round_trips(Answer::Report(ReportRead {
+            report: report.clone(),
+            body: "# 今日\n".into(),
+        }));
+        round_trips(TreeChange::Schedules {
+            schedules: Vec::new(),
+            reports: vec![report.clone()],
+        });
+        round_trips(catch_up::Group {
+            project: None,
+            questions: Vec::new(),
+            reports: vec![report],
+            events: Vec::new(),
+        });
+        let change: TreeChange =
+            serde_json::from_str(r#"{"type":"schedules","schedules":[]}"#).unwrap();
+        assert_eq!(
+            change,
+            TreeChange::Schedules {
+                schedules: Vec::new(),
+                reports: Vec::new(),
+            }
+        );
+        let group: catch_up::Group =
+            serde_json::from_str(r#"{"project":null,"questions":[],"events":[]}"#).unwrap();
+        assert!(group.reports.is_empty());
     }
 
     #[test]

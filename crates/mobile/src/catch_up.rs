@@ -57,6 +57,8 @@ pub struct CatchUpGroup {
     pub project: Option<String>,
     pub name: String,
     pub questions: Vec<CatchUpQuestion>,
+    /// The unread reports of scheduled runs, the newest first.
+    pub reports: Vec<crate::reports::ReportEntry>,
     pub events: Vec<CatchUpEvent>,
 }
 
@@ -108,6 +110,7 @@ impl From<catch_up::Snapshot> for CatchUpSnapshot {
                             },
                         })
                         .collect(),
+                    reports: group.reports.into_iter().map(Into::into).collect(),
                     events: group.events.into_iter().map(CatchUpEvent::from).collect(),
                 })
                 .collect(),

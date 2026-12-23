@@ -141,6 +141,12 @@ pub fn update(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
             state.overlays.bot_sheet = None;
             Vec::new()
         }
+        Msg::ReportShow(environment, id) => crate::report::show(state, environment, id),
+        Msg::ReportClose => {
+            state.overlays.report = None;
+            Vec::new()
+        }
+        Msg::ReportFollow => crate::report::follow(state),
         Msg::ProjectSheetClose => {
             state.overlays.project_sheet = None;
             Vec::new()

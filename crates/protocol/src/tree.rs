@@ -53,6 +53,9 @@ pub struct TreeWork {
     /// The schedules the host runs, with when each is next due.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub schedules: Vec<tsumugi_model::Schedule>,
+    /// What the runs of the schedules reported, the newest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reports: Vec<tsumugi_model::Report>,
     /// What needed the user, as the host keeps it, the oldest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notices: Vec<tsumugi_model::Notice>,
@@ -161,6 +164,9 @@ pub enum TreeChange {
     },
     Schedules {
         schedules: Vec<tsumugi_model::Schedule>,
+        /// What their runs reported. An older window skips it.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        reports: Vec<tsumugi_model::Report>,
     },
     /// What needed the user, as the host keeps it, the oldest first.
     Notices {
@@ -225,7 +231,10 @@ impl TreeWork {
             TreeChange::Resources { resources } => set(&mut self.resources, resources),
             TreeChange::SavedCommands { commands } => set(&mut self.saved_commands, commands),
             TreeChange::Checkpoints { checkpoints } => set(&mut self.checkpoints, checkpoints),
-            TreeChange::Schedules { schedules } => set(&mut self.schedules, schedules),
+            TreeChange::Schedules { schedules, reports } => {
+                let scheduled = set(&mut self.schedules, schedules);
+                set(&mut self.reports, reports) | scheduled
+            }
             TreeChange::Notices { notices } => set(&mut self.notices, notices),
             TreeChange::Waits { waits, replies } => {
                 let waited = set(&mut self.waits, waits);

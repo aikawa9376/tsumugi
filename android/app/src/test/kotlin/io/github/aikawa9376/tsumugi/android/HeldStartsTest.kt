@@ -33,7 +33,7 @@ class HeldStartsTest {
         val session = CatchUpQuestion("a", "A", "waiting for input")
         val group = CatchUpGroup(
             null, "Other work", listOf(CatchUpQuestion("held-1", "Fix the login", "waiting for input"), session),
-            emptyList(),
+            emptyList(), emptyList(),
         )
         // The card that answers it takes the place of a row that would open a session.
         val live = group.withLiveQuestions(mapOf("a" to testSession("a")))

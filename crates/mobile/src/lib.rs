@@ -22,6 +22,7 @@ pub mod pairing;
 mod pull_comments;
 pub mod readiness;
 pub mod reply;
+pub mod reports;
 mod review;
 mod review_resume;
 pub mod rollup;

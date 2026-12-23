@@ -77,6 +77,7 @@ import io.github.aikawa9376.tsumugi.core.ReadinessOutcome
 import io.github.aikawa9376.tsumugi.core.ReviewAction
 import io.github.aikawa9376.tsumugi.core.ReviewTarget
 import io.github.aikawa9376.tsumugi.core.ReplyOutcome
+import io.github.aikawa9376.tsumugi.core.ReportOutcome
 import io.github.aikawa9376.tsumugi.core.SessionDetail
 import io.github.aikawa9376.tsumugi.core.SessionAccount
 import io.github.aikawa9376.tsumugi.core.SessionEntry
@@ -557,7 +558,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         if (before.machine != target.machine) restartWatch()
     }
 
-    internal val catchUpActions = CatchUpActions(::refreshCatchUp, ::acknowledgeCatchUp)
+    internal val catchUpActions = CatchUpActions(::refreshCatchUp, ::acknowledgeCatchUp, ::readReport)
 
     internal val machineSettingsActions = MachineSettingsActions(
         refresh = ::refreshMachineSettings,
@@ -775,6 +776,11 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     private fun refreshCatchUp(machine: String) {
         val source = state.value.catchUpSource(machine) ?: return
         requestCatchUp(source, displayedThrough = null)
+    }
+
+    private suspend fun readReport(ask: ReportAsk): ReportOutcome {
+        val watch = watching ?: return ReportOutcome.Failed("The work machine is disconnected")
+        return withContext(Dispatchers.IO) { phone.readReport(watch, ask.generation, ask.id) }
     }
 
     private fun acknowledgeCatchUp(source: CatchUpSource, through: ULong) = requestCatchUp(source, through)

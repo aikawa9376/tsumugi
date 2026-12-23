@@ -199,6 +199,7 @@ impl Served {
         let mut oauth = false;
         let mut review_resume = false;
         let mut review_scope = false;
+        let mut reports = false;
         let _ = out.send(encode(&hello));
         let mut writer = crate::environment::spawn(async move {
             while let Some((line, _room)) = outgoing.recv().await {
@@ -331,6 +332,16 @@ impl Served {
                             asked,
                             answer: Answer::Failed {
                                 text: "The negotiated work protocol does not support Catch Up"
+                                    .into(),
+                            },
+                        }));
+                        continue;
+                    }
+                    if reports_refused(&ask, negotiated, reports) {
+                        let _ = out.send(encode(&Event::Answer {
+                            asked,
+                            answer: Answer::Failed {
+                                text: "The negotiated work protocol does not support reports"
                                     .into(),
                             },
                         }));
@@ -539,6 +550,7 @@ impl Served {
                         advertised_oauth,
                         advertised_review_resume,
                         advertised_review_scope,
+                        advertised_reports,
                     ) = match &request {
                         Request::Hello { versions } | Request::HelloSessionStates { versions } => (
                             versions.contains(&tsumugi_protocol::CATCH_UP),
@@ -550,9 +562,10 @@ impl Served {
                             versions.contains(&tsumugi_protocol::MCP_OAUTH),
                             versions.contains(&tsumugi_protocol::REVIEW_RESUME),
                             versions.contains(&tsumugi_protocol::REVIEW_SCOPE),
+                            versions.contains(&tsumugi_protocol::REPORTS),
                         ),
                         _ => (
-                            false, false, false, false, false, false, false, false, false,
+                            false, false, false, false, false, false, false, false, false, false,
                         ),
                     };
                     let sent = host.handle(window, request);
@@ -583,6 +596,7 @@ impl Served {
                             advertised_review_resume && hello.supports_review_resume(version);
                         review_scope =
                             advertised_review_scope && hello.supports_review_scope(version);
+                        reports = advertised_reports && hello.supports_reports(version);
                         negotiated = Some(version);
                         windows.insert(window, out.clone());
                     }
@@ -693,6 +707,24 @@ fn catch_up_refused(
         Ask::ReadCatchUp | Ask::AcknowledgeCatchUp { .. } => true,
         Ask::Apply { request, .. } => match &**request {
             Request::Ask { ask, .. } => catch_up_refused(ask, negotiated, advertised),
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+fn reports_refused(
+    ask: &Ask,
+    negotiated: Option<tsumugi_protocol::Version>,
+    advertised: bool,
+) -> bool {
+    if advertised && negotiated >= Some(tsumugi_protocol::REPORTS) {
+        return false;
+    }
+    match ask {
+        Ask::ReadReport { .. } => true,
+        Ask::Apply { request, .. } => match &**request {
+            Request::Ask { ask, .. } => reports_refused(ask, negotiated, advertised),
             _ => false,
         },
         _ => false,
@@ -1497,4 +1529,32 @@ fn an_uncommitted_review_is_refused_without_the_advertisement_also_inside_a_stam
         assert!(!review_scope_refused(&ask, None, false));
         assert!(!review_scope_refused(&wrap(ask), None, false));
     }
+}
+
+#[cfg(test)]
+#[test]
+fn a_report_is_refused_without_the_advertisement_also_inside_a_stamped_request() {
+    use tsumugi_protocol::{CI_FAILURES, MutationStamp, REPORTS};
+
+    let read = Ask::ReadReport { id: 1 };
+    let stamped = Ask::Apply {
+        stamp: MutationStamp {
+            instance: "test".into(),
+            work: "test".into(),
+            terminal: "test".into(),
+            epoch: 0,
+            id: "test".into(),
+        },
+        request: Box::new(Request::Ask {
+            asked: 1,
+            ask: Box::new(read.clone()),
+        }),
+    };
+    for ask in [read, stamped] {
+        assert!(reports_refused(&ask, None, false));
+        assert!(reports_refused(&ask, Some(CI_FAILURES), true));
+        assert!(reports_refused(&ask, Some(REPORTS), false));
+        assert!(!reports_refused(&ask, Some(REPORTS), true));
+    }
+    assert!(!reports_refused(&Ask::ReadCatchUp, None, false));
 }

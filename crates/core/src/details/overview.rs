@@ -1,6 +1,7 @@
 use super::facts::plural;
 use super::{Entry, Group};
 use crate::{content::Tab, icons::Icon};
+use tsumugi_model::time::{ago, now_ms};
 use tsumugi_model::{
     EnvironmentId, Session, TerminalSession,
     project::Project,
@@ -18,6 +19,8 @@ pub struct OverviewRow {
     pub group: Group,
     pub target: Option<Tab>,
     pub task: Option<String>,
+    /// The report of a scheduled run it opens.
+    pub report: Option<u64>,
     counts: Vec<(&'static str, usize)>,
 }
 
@@ -85,6 +88,7 @@ pub(super) fn project_rows(
             tone,
             target,
             task,
+            report: None,
             counts,
         })));
     };
@@ -224,9 +228,59 @@ pub(super) fn project_rows(
                 );
             }
         }
+        Group::ProjectReports => {
+            let now = now_ms();
+            rows.extend(
+                w.reports
+                    .iter()
+                    .filter(|r| r.project.as_ref() == Some(&p.id))
+                    .map(|report| {
+                        let mut tags = vec![];
+                        if report.unread {
+                            tags.push("unread".to_owned());
+                        }
+                        tags.extend(report.bot.clone());
+                        tags.push(ago(now.saturating_sub(report.at_ms)));
+                        Entry::Overview(Box::new(OverviewRow {
+                            key: format!("report {}", report.id),
+                            label: report.title.clone(),
+                            tag: tags.join(" · "),
+                            tone: "",
+                            icon: Icon::FileText,
+                            group,
+                            target: None,
+                            task: None,
+                            report: Some(report.id),
+                            counts: vec![("unread", usize::from(report.unread))],
+                        }))
+                    }),
+            );
+        }
         _ => {}
     }
     rows
+}
+
+/// How many reports there are, how many unread, and the newest by name.
+pub(super) fn reports_summary(rows: &[Entry]) -> String {
+    let rows: Vec<_> = rows
+        .iter()
+        .filter_map(|row| match row {
+            Entry::Overview(row) => Some(row),
+            _ => None,
+        })
+        .collect();
+    let Some(newest) = rows.first() else {
+        return String::new();
+    };
+    let mut parts = vec![plural(rows.len() as u64, "report", "reports")];
+    let unread: usize = rows.iter().flat_map(|r| &r.counts).map(|(_, n)| n).sum();
+    if unread > 0 {
+        parts.push(format!("{unread} unread"));
+    }
+    let when = newest.tag.rsplit(" · ").next().unwrap_or_default();
+    parts.push(format!("{} ({when})", newest.label));
+    parts.join(" · ")
 }
 
 pub(super) fn summary(group: Group, rows: &[Entry]) -> String {
@@ -279,6 +333,7 @@ pub(super) fn bot_rows(
             tone: "",
             target: path.map(|p| Tab::Viewer(e.clone(), p)),
             task: None,
+            report: None,
             counts: vec![],
         })));
     };
@@ -449,6 +504,7 @@ fn a_summary_counts_one_of_a_kind_in_the_singular() {
             group,
             target: None,
             task: None,
+            report: None,
             counts,
         }))
     };
@@ -493,6 +549,7 @@ fn a_bot_summary_counts_one_of_a_kind_in_the_singular() {
             group,
             target: None,
             task: None,
+            report: None,
             counts: vec![],
         }))
     };
@@ -514,5 +571,67 @@ fn a_bot_summary_counts_one_of_a_kind_in_the_singular() {
     assert_eq!(
         bot_summary(Group::BotSchedules, &schedule),
         "1 schedule · enabled"
+    );
+}
+
+#[cfg(test)]
+fn report(id: u64, project: &str, unread: bool) -> tsumugi_model::Report {
+    tsumugi_model::Report {
+        id,
+        title: format!("Brief {id}"),
+        at_ms: now_ms() - 2 * 60 * 60 * 1000,
+        project: Some(project.into()),
+        bot: Some("Planner".into()),
+        issue: None,
+        session: None,
+        sequence: id,
+        unread,
+    }
+}
+
+#[test]
+fn a_project_lists_its_own_reports_newest_first_and_none_when_it_has_none() {
+    let project = tsumugi_model::testing::project("p", "Shop").build();
+    let mut work = TreeWork {
+        reports: vec![
+            report(3, "p", true),
+            report(2, "other", true),
+            report(1, "p", false),
+        ],
+        ..TreeWork::default()
+    };
+    let here = crate::testing::here();
+    let rows = project_rows(&project, &work, Group::ProjectReports, &here);
+    let shown: Vec<_> = rows
+        .iter()
+        .map(|row| match row {
+            Entry::Overview(row) => (row.report, row.tag.starts_with("unread · Planner · ")),
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(shown, [(Some(3), true), (Some(1), false)]);
+    work.reports.clear();
+    assert!(project_rows(&project, &work, Group::ProjectReports, &here).is_empty());
+}
+
+#[test]
+fn folded_reports_name_the_newest_and_say_how_many_are_unread() {
+    let project = tsumugi_model::testing::project("p", "Shop").build();
+    let mut work = TreeWork {
+        reports: vec![report(2, "p", true), report(1, "p", false)],
+        ..TreeWork::default()
+    };
+    let here = crate::testing::here();
+    let when = ago(2 * 60 * 60 * 1000);
+    let rows = project_rows(&project, &work, Group::ProjectReports, &here);
+    assert_eq!(
+        reports_summary(&rows),
+        format!("2 reports · 1 unread · Brief 2 ({when})")
+    );
+    work.reports[0].unread = false;
+    let rows = project_rows(&project, &work, Group::ProjectReports, &here);
+    assert_eq!(
+        reports_summary(&rows[..1]),
+        format!("1 report · Brief 2 ({when})")
     );
 }

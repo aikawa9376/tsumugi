@@ -13,6 +13,7 @@ use tsumugi_model::{
     ScheduleTarget, SessionId, TryAs,
 };
 
+use super::reports::await_report;
 use super::{Code, Error, MESSAGE_COLUMNS, Message, Result, Store, insert_tick, read_message};
 
 /// How many times a schedule was due that it remembers.
@@ -370,6 +371,9 @@ impl Store {
             note,
         };
         record(&transaction, &schedule.id, &run)?;
+        if run.issue.is_some() {
+            await_report(&transaction, &schedule, &run, None)?;
+        }
         transaction.execute(
             "UPDATE schedules SET cursor_ms = ?2 WHERE id = ?1",
             params![schedule.id, due_ms as i64],
@@ -430,6 +434,7 @@ impl Store {
             note: Some("Run by the user".into()),
         };
         record(&transaction, &schedule.id, &run)?;
+        await_report(&transaction, &schedule, &run, None)?;
         transaction.commit()?;
         Ok(run)
     }
@@ -604,16 +609,23 @@ impl Store {
             (due_ms, now_ms),
             recipient.is_some(),
             |t| {
-                let recipient = recipient.expect("only a ready Home Chat receives a tick");
+                let recipient = recipient
+                    .as_ref()
+                    .expect("only a ready Home Chat receives a tick");
                 insert_tick(
                     t,
                     recipient.id,
                     &bot_tick_body(&schedule),
-                    crate::bots::scheduled_prompt_uses_terminal(&recipient),
+                    crate::bots::scheduled_prompt_uses_terminal(recipient),
                 )
                 .map(|_| ())
             },
         )?;
+        if let (Some(run), Some(recipient)) = (&settled.0, &recipient)
+            && run.outcome == RunOutcome::Delivered
+        {
+            await_report(&transaction, &schedule, run, Some(recipient.id))?;
+        }
         transaction.commit()?;
         Ok(settled)
     }
@@ -942,7 +954,7 @@ fn bot_gone(schedule: &Schedule) -> String {
 
 fn bot_tick_body(schedule: &Schedule) -> String {
     format!(
-        "schedule_tick\nschedule: #{} {}\n\nThis is a scheduled run. Keep only durable lessons under your normal memory rules. If the run finds something worth keeping, put a note in memory/journal/schedule-{}.md in your bot home.\n\n{}",
+        "schedule_tick\nschedule: #{} {}\n\nThis is a scheduled run. Keep only durable lessons under your normal memory rules. If the run finds something worth keeping, put a note in memory/journal/schedule-{}.md in your bot home. Then end your turn with the report itself, whole and in Markdown: the user reads those last words on their own, apart from this conversation.\n\n{}",
         schedule.number, schedule.name, schedule.number, schedule.prompt
     )
 }
@@ -1097,14 +1109,14 @@ fn record(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::super::*;
     use tsumugi_model::{
         Cadence, DEFAULT_GRACE_MINUTES, LocalIssueState as State, NewSchedule, RunOutcome,
         ScheduleEdit, ScheduleTarget,
     };
 
-    fn store() -> (tempfile::TempDir, Store) {
+    pub(in super::super) fn store() -> (tempfile::TempDir, Store) {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open(&dir.path().join("delegation/state.sqlite3")).unwrap();
         (dir, store)
@@ -1127,7 +1139,7 @@ mod tests {
         }
     }
 
-    fn enabled(store: &mut Store, name: &str, now: u64) -> String {
+    pub(in super::super) fn enabled(store: &mut Store, name: &str, now: u64) -> String {
         let schedule = new(name);
         let id = schedule.id.clone();
         store.add_schedule(schedule).unwrap();
@@ -1135,7 +1147,7 @@ mod tests {
         id
     }
 
-    fn ready() -> std::result::Result<(), String> {
+    pub(in super::super) fn ready() -> std::result::Result<(), String> {
         Ok(())
     }
 
@@ -1354,7 +1366,7 @@ mod tests {
     }
 
     /// A session, and a schedule enabled at `now` that ticks it every 30 minutes.
-    fn ticking(store: &mut Store, now: u64) -> (String, SessionId) {
+    pub(in super::super) fn ticking(store: &mut Store, now: u64) -> (String, SessionId) {
         let session = store
             .register(crate::delegation::store::NewSession {
                 parent: None,
@@ -1534,7 +1546,10 @@ mod tests {
         assert_eq!(held.held_ms, Some(MINUTE), "run now holds a tidy");
     }
 
-    fn bot_schedule(store: &mut Store, mode: tsumugi_model::BotScheduleMode) -> String {
+    pub(in super::super) fn bot_schedule(
+        store: &mut Store,
+        mode: tsumugi_model::BotScheduleMode,
+    ) -> String {
         let mut schedule = new("Look around the project's repositories");
         schedule.target = ScheduleTarget::Bot {
             bot: "b1".into(),
@@ -1552,7 +1567,7 @@ mod tests {
         id
     }
 
-    fn make_bot(store: &mut Store) {
+    pub(in super::super) fn make_bot(store: &mut Store) {
         store.create_project("p1", "Project", "").unwrap();
         store
             .create_bot("b1", "p1", "Reviewer", "", None, None)
@@ -1583,6 +1598,7 @@ mod tests {
         assert!(messages[0].contains(&format!("#{number} Look around")));
         assert!(messages[0].contains(&format!("memory/journal/schedule-{number}.md")));
         assert!(messages[0].contains("Triage new issues"));
+        assert!(messages[0].contains("end your turn with the report itself"));
         assert!(store.local_issues().unwrap().is_empty());
     }
 

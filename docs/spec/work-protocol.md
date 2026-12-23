@@ -879,3 +879,23 @@ only of a work host that advertises version 76 itself.
 
 - the switch for other projects requires explicit version 76 advertisement even when both peers speak 72
 - the ask reads back as sent and a bot is sent without the setting while it is off
+
+## Reading the reports of scheduled runs
+
+Work protocol 77 reads the words of a [report](schedules.md#reports) with
+`ReadReport`, by the report's `id`, answered with `Report`: the report and its
+`body`. A client asks only a host that advertised version 77 in `Hello.speaks`
+and negotiated it or newer, because versions below it are spoken without it.
+The host refuses the ask from a peer that did not, also inside a
+stamped request, and says that a report is gone when it is.
+
+What tells one report from another needs no version. `TreeChange::Schedules`
+carries `reports`, every report kept without its body, the newest first, and a
+group of the Catch Up snapshot carries `reports`, those since the checkpoint.
+Both are left out when empty, and a peer that does not know them skips them.
+
+### Tests
+
+- version 77 requires an explicit advertisement even when both peers speak 72
+- a report and the asks for it round trip, and a schedules change and a Catch Up group without reports read as having none
+- a report is refused for a peer without the advertisement, also inside a stamped request

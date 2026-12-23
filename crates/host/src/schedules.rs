@@ -30,10 +30,12 @@ pub(crate) fn listed(store: &Store, now_ms: u64) -> crate::delegation::Result<Ve
 
 pub(crate) async fn publish(watched: &Watched) -> Result<(), String> {
     let now = tsumugi_model::time::now_ms();
-    let schedules = with_store(&root(), move |store| listed(store, now))
-        .await
-        .map_err(|e| e.to_string())?;
-    watched.record([TreeChange::Schedules { schedules }]);
+    let (schedules, reports) = with_store(&root(), move |store| {
+        Ok((listed(store, now)?, store.reports()?))
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    watched.record([TreeChange::Schedules { schedules, reports }]);
     Ok(())
 }
 

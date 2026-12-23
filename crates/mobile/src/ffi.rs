@@ -26,6 +26,7 @@ use crate::pairing::{self, Step};
 use crate::pull_comments::{PullFeedback, PullFeedbackDelivery, PullFeedbackSelection};
 use crate::readiness::ReadinessOutcome;
 use crate::reply::{Outcome, Replies, ReplyKey};
+use crate::reports::ReportOutcome;
 use crate::review::{ReviewAction, ReviewPatch, ReviewSnapshot, ReviewTarget, range_of};
 use crate::sessions::{
     self, BotProject, PendingQuestion, QuestionChoice, SessionDetail, SessionEntry,
@@ -1597,6 +1598,27 @@ impl Phone {
         {
             return ReadinessOutcome::Failed {
                 why: "The connection changed while reading merge readiness".into(),
+            };
+        }
+        outcome
+    }
+
+    /// The words of the report `id`, in Markdown.
+    pub fn read_report(&self, watch: Arc<WorkWatch>, generation: String, id: u64) -> ReportOutcome {
+        let Some(route) = watch.live_route(&generation) else {
+            return ReportOutcome::Failed {
+                why: crate::readiness::DISCONNECTED.into(),
+            };
+        };
+        let outcome =
+            self.runtime
+                .block_on(link::reports::read(&route.remote, &route.identity, id));
+        if !watch
+            .live_route(&generation)
+            .is_some_and(|live| Arc::ptr_eq(&live, &route))
+        {
+            return ReportOutcome::Failed {
+                why: "The connection changed while reading the report".into(),
             };
         }
         outcome

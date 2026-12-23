@@ -67,7 +67,9 @@ pub enum Effect {
     /// by, keeping a still of each, and tell what was taken with
     /// [`crate::msg::Msg::CaptureTaken`], or why nothing was with
     /// [`crate::msg::Msg::CaptureFailed`].
-    CaptureScreen { delay: std::time::Duration },
+    CaptureScreen {
+        delay: std::time::Duration,
+    },
     /// Keep `part` of the still of screen `screen`, its left, top, width and
     /// height in pixels, as `keeping` says, and let the stills go.
     KeepCapture {
@@ -152,16 +154,25 @@ pub enum Effect {
         path: String,
     },
     /// Put `text` on the clipboard and say `done`.
-    Copy { text: String, done: String },
+    Copy {
+        text: String,
+        done: String,
+    },
     /// Scroll the details panel's sheet.
     ScrollDetails(Scroll),
     /// Give the turn snapshot list the keys from its heading in Details.
     FocusTurnSnapshots,
     /// Show the session by this id of this environment in the middle.
     ShowSession(EnvironmentId, String),
+    /// Open the report of a scheduled run in its sheet.
+    ShowReport(EnvironmentId, u64),
+    ScrollReport(crate::viewers::Scroll),
     /// Show `thing` in the content as `how` says, the keys staying where
     /// they are.
-    Show { thing: Tab, how: Opening },
+    Show {
+        thing: Tab,
+        how: Opening,
+    },
     /// Look at the image `thing` in the lightbox over the window.
     Lightbox(Tab),
     /// Run a bound action in the draft image editor.
@@ -478,7 +489,10 @@ pub enum Effect {
     /// program, and draw it again.
     PaneScrollKey(Key),
     /// Type or paste this into the focused window's program.
-    PaneText { text: String, pasted: bool },
+    PaneText {
+        text: String,
+        pasted: bool,
+    },
     /// Turn the wheel over the focused window's program this many lines,
     /// back when positive, and draw it again.
     PaneWheel(i32),
@@ -493,10 +507,16 @@ pub enum Effect {
     /// Give this key to the prompt's Neovim.
     PromptKey(Key),
     /// Type or paste this into the prompt.
-    PromptText { text: String, pasted: bool },
+    PromptText {
+        text: String,
+        pasted: bool,
+    },
     /// Keep an image pasted, of the type `mime`, its bytes in base64, for the
     /// prompt.
-    KeepImage { mime: String, data: String },
+    KeepImage {
+        mime: String,
+        data: String,
+    },
     /// Keep a copy of each of these image files, in this order, for the
     /// prompt.
     KeepImageFiles(Vec<PathBuf>),
@@ -508,10 +528,16 @@ pub enum Effect {
     AskInputAfter(Duration),
     /// Tell the window with [`crate::msg::Msg::PullLapsed`] after this long
     /// that the request numbered `pull` lapsed.
-    LapsePull { pull: u64, after: Duration },
+    LapsePull {
+        pull: u64,
+        after: Duration,
+    },
     /// Tell the window with [`crate::msg::Msg::ComposeLapsed`] after this long
     /// that the host was asked to compose the prompt numbered `asked`.
-    LapseCompose { asked: u64, after: Duration },
+    LapseCompose {
+        asked: u64,
+        after: Duration,
+    },
 
     // The prompt.
     /// Put the prompt sent one before, or one after when not `back`, among
@@ -581,14 +607,22 @@ pub enum Effect {
     },
     /// Type this into the program of the session `tab` shows, attaching to
     /// it if need be.
-    TypeInto { tab: Tab, typing: Vec<Typing> },
+    TypeInto {
+        tab: Tab,
+        typing: Vec<Typing>,
+    },
     /// Ask the work host of `environment` for a floating shell, and tell the
     /// window by `Msg::FloatingStarted` or `Msg::FloatingFailed`.
-    StartFloating { environment: EnvironmentId },
+    StartFloating {
+        environment: EnvironmentId,
+    },
     /// Send this key to the shell the floating terminal shows.
     FloatingKey(Key),
     /// Type or paste this into the shell the floating terminal shows.
-    FloatingText { text: String, pasted: bool },
+    FloatingText {
+        text: String,
+        pasted: bool,
+    },
     /// End the shell by this id of `environment` and close its windows.
     EndShell {
         environment: EnvironmentId,

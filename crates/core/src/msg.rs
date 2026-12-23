@@ -77,6 +77,11 @@ pub enum Msg {
     ProjectSheetClose,
     /// The bot's sheet was put away.
     BotSheetClose,
+    /// Read the report of a scheduled run, by its id.
+    ReportShow(EnvironmentId, u64),
+    ReportClose,
+    /// Go to the session or the issue the report shown came from.
+    ReportFollow,
     /// Put the sheet of resources away.
     ResourcesClose,
     /// The window opened, with the home directory the paths it draws

@@ -232,6 +232,22 @@ pub fn keys_help(keymap: &Keymap) -> Vec<Hint> {
     .collect()
 }
 
+/// What the sheet of a report names along its foot; `leads` when it has
+/// somewhere to go.
+pub fn report(keymap: &Keymap, leads: bool) -> Vec<Hint> {
+    let over = [Context::Overlay];
+    [
+        moving(keymap, "scroll"),
+        leads
+            .then(|| bound(keymap, &over, &Action::OverlayChoose, "go to its source"))
+            .flatten(),
+        bound(keymap, &over, &Action::OverlayClose, "close"),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
 /// The keys a question's buttons show: those that answer no, and yes.
 pub fn answers(keymap: &Keymap) -> (Option<String>, Option<String>) {
     let question = [Context::Confirm, Context::Overlay];

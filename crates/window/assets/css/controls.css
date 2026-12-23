@@ -8,6 +8,10 @@
 /* A sheet: a dialog whose body scrolls between its title and the window's foot. */
 .dialog.sheet-dialog { width: 720px; }
 .dialog.sheet-dialog.narrow { width: 560px; }
+/* A report is read as a page of its own: its frame takes the height left. */
+.dialog.report-sheet { width: 860px; height: calc(100vh - 96px); }
+.report-said { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); color: var(--text-3); font-size: var(--ui-font-small); }
+.report-body { border: 1px solid var(--line); border-radius: var(--radius-md); }
 /* The scrollbar runs in the dialog's own inset, so the fields keep the title's sides. */
 .sheet-body { display: flex; flex-direction: column; gap: var(--space-6); max-height: calc(100vh - 128px); overflow-y: auto; margin-right: calc(-1 * var(--space-6)); padding-right: var(--space-6); }
 .sheet-body > * { flex: none; }

@@ -137,6 +137,9 @@ pub(super) async fn watch(mut watched: Watched) {
                 if let Err(error) = crate::checkpoints::publish(&watched).await {
                     tracing::warn!(%error, "cannot read what worktrees say of their work");
                 }
+                if let Err(error) = crate::reports::follow(&sessions).await {
+                    tracing::warn!(%error, "cannot keep what scheduled runs reported");
+                }
                 if let Err(error) = crate::schedules::publish(&watched).await {
                     tracing::warn!(%error, "cannot read the schedules");
                 }

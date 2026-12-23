@@ -44,6 +44,10 @@ pub struct Group {
     /// None for work that could not be assigned to a single project.
     pub project: Option<Project>,
     pub questions: Vec<Question>,
+    /// The reports of scheduled runs written since the checkpoint, the newest
+    /// first. An older client skips them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reports: Vec<crate::Report>,
     pub events: Vec<Event>,
 }
 
