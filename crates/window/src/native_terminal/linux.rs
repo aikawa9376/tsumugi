@@ -121,10 +121,10 @@ pub(crate) fn available() -> Result<(), String> {
 struct Native {
     widget: gtk::Widget,
     api: Rc<Api>,
-    layer: Rc<Layer>,
+    layer: Layer,
 }
 impl Native {
-    fn new(api: Rc<Api>, layer: Rc<Layer>) -> Self {
+    fn new(api: Rc<Api>, layer: Layer) -> Self {
         // SAFETY: VTE returns a floating GtkWidget; the wrapper sinks its
         // reference. GTK is initialized by Dioxus on this thread.
         let widget = unsafe { gtk::Widget::from_glib_none((api.new)()) };
@@ -440,7 +440,6 @@ async fn follow(
     changed: Rc<tokio::sync::Notify>,
 ) {
     let desktop = dioxus::desktop::window();
-    let mut layer = None;
     let mut native: Option<Display> = None;
     let mut last_frame = None;
     let mut shown = Shown::default();
@@ -579,16 +578,13 @@ async fn follow(
             continue;
         }
         if native.is_none() {
-            if layer.is_none() {
-                match Layer::install(&desktop) {
-                    Ok(installed) => layer = Some(Rc::new(installed)),
-                    Err(error) => {
-                        tracing::warn!(%error);
-                        continue;
-                    }
+            let layer = match Layer::of(&desktop) {
+                Ok(layer) => layer,
+                Err(error) => {
+                    tracing::warn!(%error);
+                    continue;
                 }
-            }
-            let layer = layer.as_ref().expect("installed").clone();
+            };
             let started = match renderer {
                 TerminalRenderer::Vte => api().map(|api| Display::Vte(Native::new(api, layer))),
                 TerminalRenderer::Kitty => super::kitty::Kitty::new(layer, &font.0, font.1)
@@ -781,7 +777,7 @@ mod tests {
         let page = gtk::DrawingArea::new();
         parent.pack_start(&page, true, true, 0);
         window.add(&parent);
-        let layer = Rc::new(Layer::wrap(&page).unwrap());
+        let layer = Layer::over(&page).unwrap();
         assert!(layer.passes_input());
         let api = api().unwrap();
         crate::bundled_font::native_map().unwrap();

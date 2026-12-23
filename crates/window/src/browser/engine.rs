@@ -199,12 +199,9 @@ pub(crate) fn chromium_installed() -> Result<(), String> {
     cef::Chromium::installed().map(drop)
 }
 
-/// Makes the contexts of a window, and holds what the pages of all of them
-/// are placed on.
+/// Makes the contexts of a window.
 #[derive(Default)]
 pub(super) struct Engine {
-    #[cfg(target_os = "linux")]
-    stage: Rc<Stage>,
     /// Chromium once it was wanted, or why this window does without it.
     #[cfg(target_os = "linux")]
     chromium: std::cell::RefCell<Option<Result<Rc<cef::Chromium>, String>>>,
@@ -245,43 +242,16 @@ impl Engine {
     /// A context of the engine `kind` keeping its website data in `profile`.
     pub fn context(&self, kind: Kind, profile: Profile) -> Rc<dyn BrowserContext> {
         match kind {
-            Kind::Platform => Rc::new(wry::Context::new(
-                profile,
-                #[cfg(target_os = "linux")]
-                self.stage.clone(),
-            )),
+            Kind::Platform => Rc::new(wry::Context::new(profile)),
             #[cfg(target_os = "linux")]
             Kind::Chromium => {
                 let chromium = self.chromium.borrow();
                 let Some(Ok(chromium)) = &*chromium else {
                     unreachable!("`kind` started Chromium")
                 };
-                Rc::new(cef::Context::new(
-                    chromium.clone(),
-                    &profile,
-                    self.stage.clone(),
-                ))
+                Rc::new(cef::Context::new(chromium.clone(), &profile))
             }
         }
-    }
-}
-
-/// The layer over the window that pages are placed on, put there with the
-/// first page.
-#[cfg(target_os = "linux")]
-#[derive(Default)]
-struct Stage(std::cell::RefCell<Option<Rc<crate::native_layer::Layer>>>);
-
-#[cfg(target_os = "linux")]
-impl Stage {
-    fn layer(&self, desktop: &DesktopContext) -> Result<Rc<crate::native_layer::Layer>, String> {
-        let mut layer = self.0.borrow_mut();
-        if let Some(layer) = &*layer {
-            return Ok(layer.clone());
-        }
-        let installed = Rc::new(crate::native_layer::Layer::install(desktop)?);
-        *layer = Some(installed.clone());
-        Ok(installed)
     }
 }
 
@@ -327,10 +297,7 @@ pub(super) mod testing {
 
     impl TestContext {
         pub fn new(directory: PathBuf) -> Self {
-            Self(Kind::WebKit(wry::Context::new(
-                profile(directory),
-                Rc::default(),
-            )))
+            Self(Kind::WebKit(wry::Context::new(profile(directory))))
         }
 
         /// Contexts of one Chromium, which the test needs `CEF_PATH` for.
@@ -341,7 +308,6 @@ pub(super) mod testing {
                 Self(Kind::Chromium(cef::Context::new(
                     chromium.clone(),
                     &profile,
-                    Rc::default(),
                 )))
             })
         }

@@ -16,7 +16,7 @@ use tsumugi_cef::{Ask, PageId, Tell};
 
 use super::{
     BrowserContext, DownloadStarted, Later, Load, Log, PageEvents, PageStart, PageView, Profile,
-    Region, Stage, Termination,
+    Region, Termination,
 };
 use crate::native_layer::{Child, Layer};
 use host::Host;
@@ -29,15 +29,13 @@ const UNPLACED: [i32; 2] = [1280, 800];
 pub(super) struct Context {
     chromium: Rc<Chromium>,
     profile: PathBuf,
-    stage: Rc<Stage>,
 }
 
 impl Context {
-    pub fn new(chromium: Rc<Chromium>, profile: &Profile, stage: Rc<Stage>) -> Self {
+    pub fn new(chromium: Rc<Chromium>, profile: &Profile) -> Self {
         Self {
             profile: chromium.profile(profile),
             chromium,
-            stage,
         }
     }
 
@@ -78,8 +76,11 @@ impl BrowserContext for Context {
         start: PageStart,
         events: PageEvents,
     ) -> Result<Box<dyn PageView>, String> {
-        let layer = self.stage.layer(desktop)?;
-        Ok(Box::new(self.page_on(&layer, start, events)?))
+        Ok(Box::new(self.page_on(
+            &Layer::of(desktop)?,
+            start,
+            events,
+        )?))
     }
 }
 

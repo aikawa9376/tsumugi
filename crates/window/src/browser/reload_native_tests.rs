@@ -61,7 +61,7 @@ fn a_hard_reload_asks_the_network_for_what_the_cache_holds() {
     let page = gtk::DrawingArea::new();
     parent.pack_start(&page, true, true, 0);
     window.add(&parent);
-    let layer = crate::native_layer::Layer::wrap(&page).unwrap();
+    let layer = crate::native_layer::Layer::over(&page).unwrap();
     let data = tempfile::tempdir().unwrap();
     let context = TestContext::new(data.path().to_path_buf());
     let view = context.page(

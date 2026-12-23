@@ -2,7 +2,9 @@
 //! builds it, `CEF_PATH` names it and the display is an X11 one.
 
 use super::engine::testing::TestContext;
-use super::native_tests::{block, pump, reads_and_acts, waits_reads_logs_and_photographs};
+use super::native_tests::{
+    block, pump, reads_and_acts, takes_turns_with_a_console, waits_reads_logs_and_photographs,
+};
 use super::*;
 use gtk::prelude::*;
 use std::io::{BufRead, BufReader, Write};
@@ -248,7 +250,7 @@ fn chromium_draws_the_pages_and_comes_back_after_it_ends() {
     let entry = gtk::Entry::new();
     parent.pack_start(&entry, false, false, 0);
     window.add(&parent);
-    let layer = crate::native_layer::Layer::wrap(&page).unwrap();
+    let layer = crate::native_layer::Layer::over(&page).unwrap();
     window.show_all();
     let environment = EnvironmentId::new("a");
     let [here, admin] = TestContext::chromium([
@@ -423,7 +425,7 @@ fn desk() -> (gtk::Window, crate::native_layer::Layer) {
     let page = gtk::DrawingArea::new();
     parent.pack_start(&page, true, true, 0);
     window.add(&parent);
-    let layer = crate::native_layer::Layer::wrap(&page).unwrap();
+    let layer = crate::native_layer::Layer::over(&page).unwrap();
     window.show_all();
     (window, layer)
 }
@@ -443,6 +445,12 @@ fn chromium_pages_are_read_and_acted_on_by_an_agent() {
 #[ignore = "requires an X11 display and the CEF program CEF_PATH names"]
 fn chromium_pages_are_photographed_and_printed_though_they_are_not_shown() {
     waits_reads_logs_and_photographs(chromium);
+}
+
+#[test]
+#[ignore = "requires an X11 display and the CEF program CEF_PATH names"]
+fn chromium_pages_and_a_console_are_seen_in_turn_in_one_window() {
+    takes_turns_with_a_console(chromium);
 }
 
 #[test]
