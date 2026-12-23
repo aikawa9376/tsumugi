@@ -278,9 +278,11 @@ kept content's place.
 ## Browsing
 
 Open Browser in the application menu or a row's start menu opens a new page
-of that machine's browser, listed under the Browser heading of the
-worktree it was opened in, beside that worktree's sessions and terminals
-([the tree](tree.md)). A page is shown, closed and told apart from the others
+of that machine's browser, listed under the Browser heading of what it was
+opened from: a worktree or a task's folder, beside the sessions and terminals
+there, a bot, for its Home Chat or its row, or a project, for its row and
+headings ([the tree](tree.md)). A page opened from none of these hangs under
+the scratch folder, never under a worktree it has nothing to do with. A page is shown, closed and told apart from the others
 as any row there is, and is named after the site it shows. Its address field
 opens web pages and local development servers; the toolbar goes back, forward
 and reloads, and a Shift-click or right-click on reload does it past the cache,
@@ -338,10 +340,18 @@ stays listed, marked as freed, and loads again at its address and scroll
 position when it is shown, with the address that was being typed into its bar
 as it was. A page an agent is using, or one with unsent input or notes, is not
 freed, and freeing one page never frees another worktree's. Closing a page
-ends it; pages are not restored across application runs. Website data belongs to
-the machine and to the profile a page is in, shared by the pages of that
-pair, and stays separate from every other pair's. On macOS before 14, website
-data is temporary.
+ends it; pages are not restored across application runs.
+
+When a worktree is deleted, or a task's folder goes once the task is over, the
+pages opened there close, shown or not, and the status line says so. They close
+only once the work host confirms that the directory is gone: a worktree where
+nothing runs any longer keeps its pages, and so does one whose machine is
+disconnected, reconnecting or cannot list its sessions. A bot's pages stay when
+its Home Chat is switched for a new one, and go only with the bot.
+
+Website data belongs to the machine and to the profile a page is in, shared by
+the pages of that pair, and stays separate from every other pair's. On macOS
+before 14, website data is temporary.
 
 The page takes its own keys. Ctrl+Shift+Escape gives the keys back to the
 workspace. On Linux, a page that had the keys when the user left the window has
@@ -687,3 +697,12 @@ by its key, its close button or a click outside it.
 - live tabs move between splits and tabs and references may repeat
 - replacing and restoring live tabs removes duplicates across groups
 - window splits start a new draft in either direction
+- a page opened from a bot, its Home Chat or its start screen hangs under the bot
+- a page opened from a project's row hangs under the project, not under another worktree
+- a page opened from nothing listed hangs under the scratch folder
+- the pages of a deleted worktree close in the layout shown and in those put away
+- a page whose worktree leaves the listing stays until the host says the directory is gone
+- a page stays while its host is silent, fails to list or has listed nothing yet
+- a page of a directory never seen is not closed for its absence
+- a bot's page stays when its Home Chat is switched
+- a directory is taken as gone only when the host reads the folder that held it

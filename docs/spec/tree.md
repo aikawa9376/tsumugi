@@ -124,7 +124,11 @@ Where a workspace has no worktree row, the headings are its checkout's.
 
 The browser pages opened in a worktree are listed under its Browser heading
 ([browsing](content.md#browsing)), each by the site it shows. They are not
-counted among what runs.
+counted among what runs. A worktree or directory with a page open stays listed
+while nothing runs in it, so its pages can always be found. The pages of a
+bot's home are listed under the bot's row, and those of a project's own folder
+straight under the project, each below a Browser heading there. Opening a page
+unfolds the way to its row, without moving the cursor.
 
 A workspace no project names that has worktree rows lists, above them, its own Sessions,
 Terminals and Neovim: every session and terminal of all its worktrees, so
@@ -903,3 +907,9 @@ call out requests for your reply without pulsing.
   and what is kept for a worktree still on disk stays
 - what is kept is never forgotten for an empty or relative path, or for a path
   whose parent folder is missing
+- a bot's pages are listed under its row, with one Home Chat, several or none
+- a project folder's pages are listed straight under the project
+- a worktree with a page open stays listed where it was while nothing runs in it
+- opening a page unfolds the way to it and leaves the cursor
+- the cursor follows a page shown to its row under a bot, a task, a worktree or a project
+- the cursor goes to the bot's or the project's row while the page's own is folded away
