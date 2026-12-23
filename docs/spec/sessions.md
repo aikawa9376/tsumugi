@@ -621,7 +621,7 @@ another link, a web address or a file's path is left as it is.
 
 ### An ended session
 
-The summary of an ended session opens over the window, and as a page on
+The summary of an ended session opens over the window, and as a sheet on
 Android, from its code in a conversation, from its card in the
 [rollup](details.md#below-the-session) and from its event in
 [Catch Up](catch-up.md). The work host puts it together from what it already
