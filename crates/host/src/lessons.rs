@@ -11,14 +11,14 @@ use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::generate::{head, tail};
 use serde::Deserialize;
 use tokio::sync::Semaphore;
 use tsumugi_core::settings::Settings;
 use tsumugi_model::lesson::{MAX_LINES, checked_edit};
-use tsumugi_model::profile::ProfileId;
 use tsumugi_model::{
-    Agent, Lesson, LessonDestination, LessonOrigin, LocalIssue, NewResource, SessionCode,
-    SessionId, answer_text,
+    Lesson, LessonDestination, LessonOrigin, LocalIssue, NewResource, SessionCode, SessionId,
+    answer_text,
 };
 use tsumugi_protocol::Answer;
 
@@ -64,22 +64,6 @@ pub(crate) struct Trigger {
     pub task: Option<String>,
     pub bot: Option<String>,
     pub bot_name: Option<String>,
-}
-
-/// `text` cut to its first `most` characters.
-fn head(text: &str, most: usize) -> &str {
-    let end = text.char_indices().nth(most).map_or(text.len(), |(i, _)| i);
-    &text[..end]
-}
-
-/// `text` cut to its last `most` characters.
-fn tail(text: &str, most: usize) -> &str {
-    let skipped = text.chars().count().saturating_sub(most);
-    let from = text
-        .char_indices()
-        .nth(skipped)
-        .map_or(text.len(), |(i, _)| i);
-    &text[from..]
 }
 
 fn task_lines(out: &mut String, number: u64, issue: &LocalIssue) {
@@ -246,26 +230,6 @@ fn parse(text: &str, bot: bool) -> Result<Option<Draft>, String> {
         lesson,
         destination,
     }))
-}
-
-/// The profile and model a lesson is looked for with: those that correct
-/// dictation, else those of suggestions, else the profile new sessions start
-/// from on a small model where one is known.
-fn chosen(settings: &Settings) -> (ProfileId, String) {
-    let default = &settings.profile;
-    if let Some(refiner) = &settings.voice_input.refiner {
-        let profile = refiner.profile.as_ref().unwrap_or(default);
-        return (profile.clone(), refiner.model.clone());
-    }
-    if let Some(suggester) = &settings.suggestions.generator {
-        let profile = suggester.profile.as_ref().unwrap_or(default);
-        return (profile.clone(), suggester.model.clone());
-    }
-    let claude = tsumugi_core::profiles::startable(settings)
-        .iter()
-        .any(|p| p.id == *default && p.agent() == Agent::Claude);
-    let model = if claude { "haiku" } else { "" };
-    (default.clone(), model.into())
 }
 
 /// The bot that leads `issue`, by id and name.
@@ -446,20 +410,14 @@ async fn look_now(watched: Watched, settings: Settings, trigger: Trigger) {
     if !settings.lessons.enabled {
         return;
     }
-    let (profile, model) = chosen(&settings);
+    let (profile, _) = crate::generate::light(&settings);
     let until = Instant::now() + crate::usage_guard::REQUEST_PATIENCE;
     let verdict = crate::usage_guard::settled(&watched, &settings, &profile, |_| true, until).await;
     if !may_look(&settings, &verdict) {
         tracing::debug!(origin = %trigger.origin, "no lesson is looked for while the account has little usage left");
         return;
     }
-    let run = |prompt: String| async move {
-        let agent = crate::programs::for_profile(&settings, &profile)?;
-        let dir = crate::paths::scratch_dir();
-        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        let model = tsumugi_agents::oneshot::model_args(agent.agent(), &model);
-        tsumugi_agents::oneshot::generate_within(&agent, &dir, &model, &prompt, WITHIN).await
-    };
+    let run = |prompt: String| async move { crate::generate::lightly(&prompt, WITHIN).await };
     let origin = trigger.origin.clone();
     match draw(&root(), trigger, run).await {
         Ok(Some(lesson)) => tracing::info!(id = lesson.id, %origin, "kept a lesson candidate"),

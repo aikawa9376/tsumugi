@@ -1,7 +1,8 @@
 use super::*;
 use crate::delegation::store::NewSession;
 use crate::usage_guard::{Shortage, Standing, Verdict};
-use tsumugi_core::settings::{Refiner, Suggester};
+use tsumugi_model::Agent;
+use tsumugi_model::profile::ProfileId;
 use tsumugi_model::{AgentPermissions, NewLocalIssue};
 
 struct Kept {
@@ -365,29 +366,6 @@ fn what_the_model_is_given_is_bounded_and_given_as_data() {
     assert!(asked.contains("bot_memory"));
     assert!(asked.trim_end().ends_with("</work>"));
     assert!(!request("w", &[], false).contains("bot_memory"));
-}
-
-#[test]
-fn the_model_is_the_dictation_one_else_the_suggestions_one_else_the_default_profiles_small_one() {
-    let mut settings = Settings::default();
-    let of = |settings: &Settings| {
-        let (profile, model) = chosen(settings);
-        (profile.to_string(), model)
-    };
-    settings.profile = "claude".parse().unwrap();
-    assert_eq!(of(&settings), ("claude".into(), "haiku".into()));
-    settings.profile = "codex".parse().unwrap();
-    assert_eq!(of(&settings), ("codex".into(), String::new()));
-    settings.suggestions.generator = Some(Suggester {
-        profile: None,
-        model: "mini".into(),
-    });
-    assert_eq!(of(&settings), ("codex".into(), "mini".into()));
-    settings.voice_input.refiner = Some(Refiner {
-        profile: Some("claude".parse().unwrap()),
-        model: "sonnet".into(),
-    });
-    assert_eq!(of(&settings), ("claude".into(), "sonnet".into()));
 }
 
 fn places(kept: &Kept) -> Places {
