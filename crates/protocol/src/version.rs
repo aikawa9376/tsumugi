@@ -235,6 +235,8 @@ pub const ENDED_SUMMARIES: Version = Version(81);
 /// without it.
 pub const LESSONS: Version = Version(82);
 pub const USAGE_ESTIMATES: Version = Version(85);
+/// Shell activity and requests to end a shell only if it is still idle.
+pub const SHELL_ACTIVITY: Version = Version(86);
 
 /// An older host ignores the request to end and may reopen the chat.
 pub const TIDY_AND_END: Version = Version(84);
@@ -298,6 +300,7 @@ pub const SPOKEN: &[Version] = &[
     LESSONS,
     TIDY_AND_END,
     USAGE_ESTIMATES,
+    SHELL_ACTIVITY,
 ];
 
 /// The version two peers work in: the newest both speak, or none.
@@ -1192,4 +1195,14 @@ fn tidy_and_end_needs_protocol_84_advertised_and_negotiated() {
     assert!(!host.supports_tidy_and_end(LESSONS));
     host.speaks.retain(|v| *v != TIDY_AND_END);
     assert!(!host.supports_tidy_and_end(Version(85)));
+}
+
+#[test]
+fn shell_activity_is_agreed_only_with_a_capable_peer() {
+    assert_eq!(SHELL_ACTIVITY, Version(86));
+    assert_eq!(
+        agree(SPOKEN, &[USAGE_ESTIMATES, SHELL_ACTIVITY]),
+        Some(SHELL_ACTIVITY)
+    );
+    assert_eq!(agree(SPOKEN, &[USAGE_ESTIMATES]), Some(USAGE_ESTIMATES));
 }

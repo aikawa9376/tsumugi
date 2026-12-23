@@ -31,6 +31,9 @@ pub struct TreeSight {
 /// What the host read for the tree.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct TreeWork {
+    /// Whether a shell has work, by daemon id. Missing means unknown.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub shell_busy: BTreeMap<String, bool>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub local_issues: Vec<tsumugi_model::LocalIssue>,
     /// Pull requests linked to tasks or local issues, by the local issue id.
@@ -141,6 +144,9 @@ impl From<WireListed> for Listed {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum TreeChange {
+    ShellActivity {
+        busy: BTreeMap<String, bool>,
+    },
     Projects {
         projects: Vec<tsumugi_model::project::Project>,
     },
@@ -225,6 +231,7 @@ impl TreeWork {
     /// The tree's facts with `change` made; whether that changed them.
     pub fn apply(&mut self, change: TreeChange) -> bool {
         match change {
+            TreeChange::ShellActivity { busy } => set(&mut self.shell_busy, busy),
             TreeChange::LocalIssues { issues } => set(&mut self.local_issues, issues),
             TreeChange::LinkedPulls { issues } => set(&mut self.linked_pulls, issues),
             TreeChange::Projects { projects } => set(&mut self.projects, projects),

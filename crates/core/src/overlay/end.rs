@@ -13,8 +13,12 @@ use crate::{
 };
 use tsumugi_model::{EnvironmentId, TerminalProgram, TerminalSession};
 
-fn may_end_without_asking(terminal: &TerminalSession) -> bool {
-    terminal.program == TerminalProgram::Command && !terminal.running()
+fn may_end_without_asking(terminal: &TerminalSession, busy: Option<bool>) -> bool {
+    match terminal.program {
+        TerminalProgram::Shell => busy == Some(false),
+        TerminalProgram::Command => !terminal.running(),
+        TerminalProgram::Neovim => false,
+    }
 }
 
 pub(super) fn end_terminal(
@@ -70,10 +74,20 @@ pub(crate) fn ask_stop(state: &mut ViewState, selection: bool) -> Vec<Effect> {
             ask(state, Ask::Stop(environment, session.clone()))
         }
         Tab::Terminal(environment, id) => {
-            let terminal = tree::terminals(state.hosts.work(&environment))
-                .iter()
-                .find(|t| t.id == id);
-            if terminal.is_some_and(may_end_without_asking) {
+            let work = state.hosts.work(&environment);
+            let terminal = tree::terminals(work).iter().find(|t| t.id == id);
+            let busy = work
+                .and_then(|w| w.tree.shell_busy.get(&tsumugi_model::daemon::hex(id)))
+                .copied();
+            if let Some(t) = terminal
+                && may_end_without_asking(t, busy)
+            {
+                if t.program == TerminalProgram::Shell {
+                    return vec![Effect::Host {
+                        environment,
+                        request: tsumugi_protocol::Request::EndIdleShell { id },
+                    }];
+                }
                 return end_terminal(state, environment, id);
             }
             let question = match terminal {

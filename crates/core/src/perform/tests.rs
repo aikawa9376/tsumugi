@@ -1388,7 +1388,11 @@ fn each_process_heading_ends_only_its_kind_and_keeps_later_arrivals() {
                 .terminal(shell(9, "/r"))
                 .session(session("later").cwd("/r"));
         }
-        snapshot().listed(work)
+        snapshot().listed(work).with(|work| {
+            work.tree
+                .shell_busy
+                .insert(tsumugi_model::daemon::hex(7), false);
+        })
     };
     for heading in [Sessions, Terminals, Neovim] {
         for across in [false, true] {
@@ -1518,4 +1522,31 @@ fn ending_a_diff_in_the_console_closes_only_the_review() {
         .send(perform(Action::SessionStop, None, Probe::default()));
     assert!(!run.state().content.windows.shows_anywhere(&diff));
     assert!(run.state().overlays.confirm.is_none());
+}
+
+#[test]
+fn only_a_known_idle_shell_can_request_an_immediate_guarded_end() {
+    for busy in [None, Some(true), Some(false)] {
+        let run = Scenario::new()
+            .event(listing().with(|work| {
+                if let Some(value) = busy {
+                    work.tree
+                        .shell_busy
+                        .insert(tsumugi_model::daemon::hex(7), value);
+                }
+            }))
+            .send(Msg::TreeSelect(Some(Item::Terminal(here(), 7))))
+            .send(Msg::Focus(Area::Sidebar))
+            .send(perform(Action::SessionStop, None, Probe::default()));
+        assert_eq!(run.state().overlays.confirm.is_none(), busy == Some(false));
+        if busy == Some(false) {
+            assert!(matches!(
+                run.last_effects().last(),
+                Some(Effect::Host {
+                    request: Request::EndIdleShell { id: 7 },
+                    ..
+                })
+            ));
+        }
+    }
 }

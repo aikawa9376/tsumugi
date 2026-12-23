@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use tokio::time::Instant;
 use tsumugi_model::Port;
-use tsumugi_protocol::DetailsChange;
+use tsumugi_protocol::{DetailsChange, TreeChange};
 
 use super::Watched;
 use crate::ports::web::Verdicts;
@@ -59,6 +59,7 @@ struct Sample {
 #[derive(Debug, Default, PartialEq)]
 struct Wanted {
     read: Vec<Target>,
+    shells: Vec<Target>,
     /// The sessions a window shows one of, which lists only its web servers.
     web: Vec<String>,
 }
@@ -83,6 +84,7 @@ fn wanted(seen: &[Seen]) -> Wanted {
     };
     Wanted {
         read,
+        shells: seen.first().map(|w| w.shells.clone()).unwrap_or_default(),
         web: shown()
             .filter(|(sight, _)| !every_port(sight))
             .map(|(_, s)| s.id.clone())
@@ -110,7 +112,12 @@ pub(super) async fn watch(mut watched: Watched) {
         shown = current;
         request = read_request;
 
-        if shown.read.is_empty() {
+        if shown.read.is_empty() && shown.shells.is_empty() {
+            if sample.is_some() {
+                watched.record([TreeChange::ShellActivity {
+                    busy: Default::default(),
+                }]);
+            }
             sample = None;
             tokio::select! {
                 _ = Watched::sight_changes(&mut watched.seen, Some(wanted(&seen)), &wanted) => {}
@@ -120,40 +127,47 @@ pub(super) async fn watch(mut watched: Watched) {
         }
 
         let (read_processes, read_ports) = deadlines.due(Instant::now(), refresh);
-        if read_processes || read_ports {
+        if read_processes || read_ports && !shown.read.is_empty() {
             let targets = shown.read.clone();
+            let shells = shown.shells.clone();
             let process_ids: Vec<_> = seen
                 .iter()
                 .filter(|w| w.sight.details && w.sight.overview)
                 .filter_map(|w| w.sight.session.clone())
                 .collect();
             let mut next: Sample = sample.take().unwrap_or_default();
-            if let Ok((next, changes, ports)) = crate::environment::spawn_blocking(move || {
-                if read_processes {
-                    next.rows = next.sampler.sample_all(&targets);
-                }
-                let mut changes = Vec::new();
-                if read_processes {
-                    changes.extend(
-                        targets
-                            .iter()
-                            .zip(&next.rows)
-                            .filter(|(t, _)| process_ids.contains(&t.id))
-                            .map(|(target, rows)| DetailsChange::Processes {
-                                session: target.id.clone(),
-                                processes: rows.clone(),
-                            }),
-                    );
-                }
-                let ports: Option<Vec<_>> = read_ports.then(|| {
-                    let groups = crate::ports::for_groups(&next.rows);
-                    targets.into_iter().map(|t| t.id).zip(groups).collect()
-                });
-                (next, changes, ports)
-            })
-            .await
+            if let Ok((next, changes, ports, busy)) =
+                crate::environment::spawn_blocking(move || {
+                    let busy = read_processes.then(|| {
+                        let (rows, busy) = next.sampler.sample_with_shells(&targets, &shells);
+                        next.rows = rows;
+                        busy
+                    });
+                    let mut changes = Vec::new();
+                    if read_processes {
+                        changes.extend(
+                            targets
+                                .iter()
+                                .zip(&next.rows)
+                                .filter(|(t, _)| process_ids.contains(&t.id))
+                                .map(|(target, rows)| DetailsChange::Processes {
+                                    session: target.id.clone(),
+                                    processes: rows.clone(),
+                                }),
+                        );
+                    }
+                    let ports: Option<Vec<_>> = (read_ports && !targets.is_empty()).then(|| {
+                        let groups = crate::ports::for_groups(&next.rows);
+                        targets.into_iter().map(|t| t.id).zip(groups).collect()
+                    });
+                    (next, changes, ports, busy)
+                })
+                .await
             {
                 sample = Some(next);
+                if let Some(busy) = busy {
+                    watched.record([TreeChange::ShellActivity { busy }]);
+                }
                 watched.record(changes);
                 if let Some(mut ports) = ports {
                     watched.record_to(listings(ports.clone()), every_port);
@@ -162,8 +176,8 @@ pub(super) async fn watch(mut watched: Watched) {
                     watched.record_to(listings(web), |sight| !every_port(sight));
                 }
             }
-            deadlines.read(Instant::now(), (read_processes, read_ports));
         }
+        deadlines.read(Instant::now(), (read_processes, read_ports));
 
         watched
             .wait_since(
@@ -204,6 +218,25 @@ mod tests {
         assert_eq!(wanted(&[shows.clone(), shows.clone()]).read.len(), 1);
         assert_eq!(ids(one(&lists)), ("a b".into(), String::new()));
         assert_eq!(ids(&[lists, shows]), ("a b".into(), "a".into()));
+    }
+
+    #[test]
+    fn shells_alone_need_no_port_list_and_share_a_sample_with_shown_targets() {
+        let target = Target::from(&tsumugi_model::testing::shell(7, "/r"));
+        let mut seen = Seen {
+            shells: vec![target.clone()],
+            ..Default::default()
+        };
+        let only = wanted(std::slice::from_ref(&seen));
+        assert!(only.read.is_empty());
+        assert_eq!(only.shells, std::slice::from_ref(&target));
+        seen.sight.details = true;
+        seen.sight.ports = true;
+        seen.sight.all_ports = true;
+        seen.port_targets.push(target);
+        let both = wanted(&[seen]);
+        assert_eq!(both.read, both.shells);
+        assert_eq!(wanted(&[]), Wanted::default());
     }
 
     #[test]

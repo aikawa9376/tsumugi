@@ -95,6 +95,7 @@ impl Request {
             | Self::Rename { .. }
             | Self::HandBackName { .. }
             | Self::Release { .. }
+            | Self::EndIdleShell { .. }
             | Self::EndTerminal { .. }
             | Self::KeepWorkspace { .. }
             | Self::DropWorkspace { .. } => true,
