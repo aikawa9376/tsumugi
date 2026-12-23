@@ -277,6 +277,7 @@ impl Store {
                 .collect::<rusqlite::Result<_>>()?
         };
         let mut owners = Owners::default();
+        super::budget::retry_notices(&transaction, &mut owners)?;
         for (worker, was) in workers {
             let worker: SessionId = worker.parse().map_err(Error::storage)?;
             let Some(record) = session(&transaction, worker)? else {

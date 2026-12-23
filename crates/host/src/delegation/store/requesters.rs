@@ -582,6 +582,42 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn home_handoff_follows_the_ended_flag_for_tagged_chats_at_rest() {
+        for sleeping in [true, false] {
+            let (_dir, mut store) = store();
+            let old = plain(&mut store, "tagged");
+            store
+                .connection
+                .execute(
+                    "UPDATE sessions SET home_chat='b1' WHERE id=?1",
+                    [old.to_string()],
+                )
+                .unwrap();
+            let child = store
+                .register(crate::delegation::store::tests::new(Some(old), "child"))
+                .unwrap()
+                .0;
+            store.supervise(child).unwrap();
+            if sleeping {
+                store.hibernate(old).unwrap();
+            } else {
+                store.exit(old, None).unwrap();
+            }
+            let worker = home_chat(&mut store, "worker at home");
+            store
+                .connection
+                .execute(
+                    "UPDATE sessions SET started_as='b1' WHERE id=?1",
+                    [worker.to_string()],
+                )
+                .unwrap();
+            assert!(store.question_recipient(child).is_err());
+            let current = home_chat(&mut store, "current");
+            assert_eq!(store.question_recipient(child).unwrap().id, current);
+        }
+    }
+
+    #[test]
     fn home_handoff_retries_a_stop_then_routes_questions_and_reports() {
         use tsumugi_model::State;
         let (_dir, mut store) = store();

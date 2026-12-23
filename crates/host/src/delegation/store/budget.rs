@@ -1,6 +1,7 @@
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use tsumugi_model::{Agent, ConversationStats, SessionId};
 
+use super::requesters::Owners;
 use super::{Error, MessageId, Result, Session, Store, insert_kind, session};
 use crate::delegation::budget::{Budget, Statuses};
 
@@ -97,7 +98,9 @@ impl Store {
         else {
             return Ok(());
         };
-        if supervisor(connection, recipient)? == Some(sender) {
+        if let Some((original, bot)) = supervisor(connection, recipient.id)?
+            && Owners::default().holder(connection, &original, bot.as_deref())? == Some(sender)
+        {
             budget.renew();
             budget.continuation = Some(message);
             save(connection, recipient.id, &budget)?;
@@ -120,50 +123,79 @@ impl Store {
         let Some(mut budget) = load(&tx, id)? else {
             return Ok(None);
         };
-        let Some(record) = session(&tx, id)?.filter(|record| !record.ended) else {
+        if session(&tx, id)?.is_none_or(|record| record.ended) {
             return Ok(None);
         };
         let before = budget.clone();
         let reached = budget
             .observe(conversation, stats, boundary)
             .map(str::to_owned);
-        if budget != before {
-            save(&tx, id, &budget)?;
-        }
-        if reached.is_some() {
+        if let Some(reason) = &reached {
             tx.execute(
                 "UPDATE workers SET event = 'turn_ended' WHERE session = ?1 AND event NOT IN ('reported', 'ended')",
                 [id.to_string()],
             )?;
+            budget.pending_notice = !notify(&tx, id, reason, &mut Owners::default())?;
         }
-        if let Some(reason) = &reached
-            && let Some(opener) = supervisor(&tx, &record)?
-        {
-            insert_kind(
-                &tx,
-                id,
-                opener,
-                "notice",
-                &format!(
-                    "worker_stopped\nevent: usage_limit\n{reason} Read the session's console, or send it a message to grant another allowance."
-                ),
-            )?;
+        if budget != before {
+            save(&tx, id, &budget)?;
         }
         tx.commit()?;
         Ok(reached)
     }
 }
 
-fn supervisor(connection: &Connection, record: &Session) -> Result<Option<SessionId>> {
-    let id = record.id.to_string();
-    let owner: Option<(String,Option<String>)> = connection.query_row(
+/// A limit can be reached between Home Chats. Retry without interrupting
+/// the program again or announcing the limit to the window twice.
+pub(super) fn retry_notices(db: &Connection, owners: &mut Owners) -> Result<()> {
+    let mut query = db.prepare_cached(
+        "SELECT b.session FROM usage_budgets b JOIN sessions s ON s.id=b.session
+         WHERE json_extract(b.budget,'$.pending_notice') AND s.ended=0",
+    )?;
+    let pending = query
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for id in pending {
+        let id = id.parse().map_err(Error::storage)?;
+        if let Some(mut budget) = load(db, id)?
+            && let Some(reason) = &budget.stopped
+            && notify(db, id, reason, owners)?
+        {
+            budget.pending_notice = false;
+            save(db, id, &budget)?;
+        }
+    }
+    Ok(())
+}
+
+fn notify(db: &Connection, id: SessionId, reason: &str, owners: &mut Owners) -> Result<bool> {
+    let Some((original, bot)) = supervisor(db, id)? else {
+        return Ok(true);
+    };
+    let Some(opener) = owners.holder(db, &original, bot.as_deref())? else {
+        return Ok(false);
+    };
+    insert_kind(
+        db,
+        id,
+        opener,
+        "notice",
+        &format!(
+            "worker_stopped\nevent: usage_limit\n{reason} Read the session's console, or send it a message to grant another allowance."
+        ),
+    )?;
+    Ok(true)
+}
+
+fn supervisor(connection: &Connection, id: SessionId) -> Result<Option<(Session, Option<String>)>> {
+    let owner: Option<(String, Option<String>)> = connection.query_row(
         "SELECT s.parent, NULL FROM sessions s JOIN workers w ON w.session=s.id WHERE s.id=?1
          UNION ALL SELECT r.session,r.bot FROM task_requesters r JOIN local_issues i ON i.id=r.issue WHERE i.session=?1",
-        [id], |row| Ok((row.get(0)?,row.get(1)?)),
+        [id.to_string()], |row| Ok((row.get(0)?,row.get(1)?)),
     ).optional()?;
     let Some((id, bot)) = owner else {
         return Ok(None);
     };
     let original = super::known(connection, id.parse().map_err(Error::storage)?)?;
-    super::requesters::Owners::default().holder(connection, &original, bot.as_deref())
+    Ok(Some((original, bot)))
 }
