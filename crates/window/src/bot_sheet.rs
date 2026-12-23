@@ -125,6 +125,9 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
         .collect();
     let now = tsumugi_model::time::now_ms();
     let made = kept.is_some();
+    let running_chat = kept
+        .as_ref()
+        .is_some_and(|bot| tsumugi_core::tree::running_home_chat(work, bot));
     let mut refresh = use_signal(|| 0u32);
     let mut show_diff = use_signal(|| false);
     let tidy = use_resource({
@@ -144,6 +147,18 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
                     _ => None,
                 }
             }
+        }
+    });
+    use_effect(move || {
+        if tidy
+            .read()
+            .as_ref()
+            .is_some_and(|state| state.as_ref().is_some_and(|t| t.running))
+        {
+            spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+                refresh += 1;
+            });
         }
     });
     let tidy = tidy.read().clone().flatten();
@@ -372,11 +387,11 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
             );
         }
     };
-    let tidy_now = {
+    let tidy_now = |end_chat| {
         let mut ask = ask.clone();
         move |_| {
             ask(
-                Ask::TidyBot { id: id() },
+                Ask::TidyBot { id: id(), end_chat },
                 Some(Box::new(move || refresh += 1)),
             );
         }
@@ -599,8 +614,13 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
                             "Move to a new Home Chat after a tidy"
                         }
                         div { class: "form-actions",
-                            Button { onclick: tidy_now, disabled: busy() || tidy.as_ref().is_some_and(|t| t.running),
+                            Button { onclick: tidy_now(false), disabled: busy() || tidy.as_ref().is_some_and(|t| t.running),
                                 if tidy.as_ref().is_some_and(|t| t.running) { "Tidying…" } else { "Tidy now" }
+                            }
+                            if running_chat {
+                                Button { onclick: tidy_now(true), disabled: busy() || tidy.as_ref().is_some_and(|t| t.running),
+                                    "Tidy & end"
+                                }
                             }
                             if tidy.as_ref().is_some_and(|t| t.last.is_some()) {
                                 Button { onclick: move |_| show_diff.set(!show_diff()),
@@ -737,10 +757,14 @@ fn tidied(last: &tsumugi_protocol::BotTidyLast) -> String {
     if last.soul_restored {
         text.push_str(" It changed SOUL.md, which was put back.");
     }
-    if last.chat_switched_ms.is_some() {
+    if last.chat_ended {
+        text.push_str(" The Home Chat ended.");
+    } else if last.chat_switched_ms.is_some() {
         text.push_str(" The Home Chat was switched to a new one after it.");
     } else if last.chat_left {
-        text.push_str(" The Home Chat worked or waited, so it was left as it was.");
+        text.push_str(
+            " The Home Chat was busy, waiting or received input, so it was left as it was.",
+        );
     }
     text
 }
@@ -941,6 +965,7 @@ mod tests {
             changed,
             soul_restored,
             chat_switched_ms: None,
+            chat_ended: false,
             chat_left: false,
         };
         assert_eq!(
@@ -952,6 +977,11 @@ mod tests {
             "The last tidy changed nothing."
         );
         assert!(tidied(&last(false, true)).ends_with("SOUL.md, which was put back."));
+        let ended = tsumugi_protocol::BotTidyLast {
+            chat_ended: true,
+            ..last(false, false)
+        };
+        assert!(tidied(&ended).contains("Home Chat ended"));
         let switched = tsumugi_protocol::BotTidyLast {
             chat_switched_ms: Some(3),
             ..last(true, false)

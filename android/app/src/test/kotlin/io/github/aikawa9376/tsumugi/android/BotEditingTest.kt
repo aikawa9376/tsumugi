@@ -16,6 +16,17 @@ import org.junit.Test
 
 class BotEditingTest {
     @Test
+    fun tidyAndEndNeedsARunningHomeChatOfThisBot() {
+        val address = BotAddress("home", "a")
+        val chat = testSession("chat", state = "idle").copy(homeChat = address)
+        assertTrue(hasRunningChat(listOf(chat), address))
+        assertFalse(hasRunningChat(listOf(chat), BotAddress("home", "b")))
+        assertFalse(hasRunningChat(listOf(chat.copy(state = "sleeping")), address))
+        assertFalse(hasRunningChat(listOf(chat.copy(state = "exited")), address))
+        assertFalse(hasRunningChat(listOf(testSession("task", bot = "a")), address))
+    }
+
+    @Test
     fun modelChoicesFollowTheProfileAndKeepAnUnlistedModel() {
         val claude = EditorChoice("sonnet", "Sonnet", "", emptyList())
         val codex = EditorChoice("codex-model", "Codex Model", "", emptyList())

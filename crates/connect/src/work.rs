@@ -169,6 +169,11 @@ impl Work {
         {
             return Err("The work host does not support Catch Up".into());
         }
+        if matches!(&request, Request::Ask { ask, .. } if matches!(ask.as_ref(), Ask::TidyBot { end_chat: true, .. }))
+            && !link.hello.supports_tidy_and_end(version)
+        {
+            return Err("Update the work host to use Tidy & end".into());
+        }
         if matches!(&request, Request::Ask { ask, .. } if is_review_resume(ask))
             && !link.hello.supports_review_resume(version)
         {
@@ -358,6 +363,26 @@ mod tests {
 
     #[tokio::test]
     async fn catch_up_checks_the_ask_connections_exact_capability_before_journaling() {
+        refuses_before_journaling(
+            Ask::AcknowledgeCatchUp { through: 4 },
+            "The work host does not support Catch Up",
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn tidy_and_end_is_never_sent_as_an_ordinary_tidy_to_an_old_host() {
+        refuses_before_journaling(
+            Ask::TidyBot {
+                id: "b".into(),
+                end_chat: true,
+            },
+            "Update the work host to use Tidy & end",
+        )
+        .await;
+    }
+
+    async fn refuses_before_journaling(ask: Ask, why: &str) {
         let dir = tempfile::Builder::new()
             .prefix("tsumugi-w-")
             .tempdir_in(tsumugi_sys::local::temp_dir())
@@ -411,13 +436,10 @@ mod tests {
         let result = client
             .mutate(Request::Ask {
                 asked: 1,
-                ask: Box::new(Ask::AcknowledgeCatchUp { through: 4 }),
+                ask: Box::new(ask),
             })
             .await;
-        assert_eq!(
-            result.err().as_deref(),
-            Some("The work host does not support Catch Up")
-        );
+        assert_eq!(result.err().as_deref(), Some(why));
         assert!(journal.records().unwrap().is_empty());
         server.await.unwrap();
     }

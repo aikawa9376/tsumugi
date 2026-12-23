@@ -933,13 +933,23 @@ pub(crate) fn perform(
             }
             None => Vec::new(),
         },
-        Action::BotTidy => match bot_here(state, cur.filter(|_| on_list)) {
-            Some((environment, _, id)) => vec![Effect::ChangeProject {
+        Action::BotTidy | Action::BotTidyEnd => {
+            let Some((environment, project, id)) = bot_here(state, cur.filter(|_| on_list)) else {
+                return Vec::new();
+            };
+            let end_chat = action == Action::BotTidyEnd;
+            let work = state.hosts.work(&environment);
+            if end_chat
+                && !tree::listed_bot(work, &project, &id)
+                    .is_some_and(|bot| tree::running_home_chat(work, bot))
+            {
+                return Vec::new();
+            }
+            vec![Effect::ChangeProject {
                 environment,
-                ask: tsumugi_protocol::Ask::TidyBot { id },
-            }],
-            None => Vec::new(),
-        },
+                ask: tsumugi_protocol::Ask::TidyBot { id, end_chat },
+            }]
+        }
         Action::BotDelete => match bot_here(state, cur.filter(|_| on_list)) {
             Some((environment, project, id)) => {
                 let name = crate::tree::listed_bot(state.hosts.work(&environment), &project, &id)

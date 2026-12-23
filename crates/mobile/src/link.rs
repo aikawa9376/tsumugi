@@ -1510,6 +1510,13 @@ pub(crate) async fn change_bot(
                 "Update Tsumugi on the work machine to let a bot read all projects",
             ));
         }
+        if matches!(ask, Ask::TidyBot { end_chat: true, .. })
+            && !hello.supports_tidy_and_end(work.version)
+        {
+            return Err(not_sent(
+                "Update Tsumugi on the work machine to use Tidy & end",
+            ));
+        }
         if matches!(ask, Ask::SetTrigger { .. }) && !hello.supports_event_triggers(work.version) {
             return Err(not_sent(
                 "Update Tsumugi on the work machine to start a bot on an event",

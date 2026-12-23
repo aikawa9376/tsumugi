@@ -434,7 +434,7 @@ async fn carry_out(
             let found = bots::named(project, bot).await?;
             match mode {
                 Tidying::Now => {
-                    let chat = bots::tidy::start(watched, found.id.clone(), None).await?;
+                    let chat = bots::tidy::start(watched, found.id.clone(), None, false).await?;
                     Shown::Tidy(found, chat.code)
                 }
                 Tidying::Last => {
@@ -509,6 +509,7 @@ fn render(shown: &Shown, json: bool) -> String {
                     "soul_restored": last.soul_restored,
                     "chat_switched_ms": last.chat_switched_ms,
                     "chat_left": last.chat_left,
+                    "chat_ended": last.chat_ended,
                     "diff": diff,
                 })),
             }),
@@ -567,10 +568,12 @@ fn render(shown: &Shown, json: bool) -> String {
             if last.soul_restored {
                 text.push_str("\nIt changed SOUL.md, which was put back.");
             }
-            if last.chat_switched_ms.is_some() {
+            if last.chat_ended {
+                text.push_str("\nThe Home Chat ended.");
+            } else if last.chat_switched_ms.is_some() {
                 text.push_str("\nThe Home Chat was switched to a new one after it.");
             } else if last.chat_left {
-                text.push_str("\nThe Home Chat worked or waited, so it was left as it was.");
+                text.push_str("\nThe Home Chat was busy, waiting or received input, so it was left as it was.");
             }
             if !diff.is_empty() {
                 text.push('\n');
@@ -1023,6 +1026,7 @@ mod tests {
             changed: true,
             soul_restored: true,
             chat_switched_ms: Some(3),
+            chat_ended: false,
             chat_left: false,
         };
         let shown = render(

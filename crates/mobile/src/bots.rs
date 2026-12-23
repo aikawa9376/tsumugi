@@ -226,6 +226,7 @@ pub enum BotAction {
         connector: String,
         on: bool,
     },
+    TidyAndEnd,
     Nightly {
         on: bool,
     },
@@ -263,6 +264,7 @@ impl BotAction {
                 was: Some((*was).into()),
             },
             Self::Connector { connector, on } => Ask::SetBotConnector { id, connector, on },
+            Self::TidyAndEnd => Ask::TidyBot { id, end_chat: true },
             Self::Nightly { on } => Ask::SetBotTidy { id, on },
             Self::SwitchAfterTidy { on } => Ask::SetBotNewChat { id, on },
             Self::CrossProjectRead { on } => Ask::SetBotCrossProjectRead { id, on },
@@ -325,6 +327,7 @@ pub struct BotConnectorState {
 
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct BotTidyState {
+    pub running: bool,
     pub nightly: bool,
     pub new_chat: bool,
 }
@@ -348,6 +351,7 @@ pub(crate) fn connectors(answer: Answer) -> Result<Vec<BotConnectorState>, Strin
 pub(crate) fn tidy(answer: Answer) -> Result<BotTidyState, String> {
     match answer {
         Answer::BotTidy { tidy } => Ok(BotTidyState {
+            running: tidy.running,
             nightly: tidy.nightly,
             new_chat: tidy.new_chat,
         }),
@@ -448,6 +452,17 @@ mod tests {
             Ok(Ask::SetTrigger { trigger: kept })
         );
         assert!(action(&shown[1], "soon").ask(&address("a")).is_err());
+    }
+
+    #[test]
+    fn tidy_and_end_explicitly_ends_the_target_bots_chat() {
+        assert_eq!(
+            BotAction::TidyAndEnd.ask(&address("b")),
+            Ok(Ask::TidyBot {
+                id: "b".into(),
+                end_chat: true
+            })
+        );
     }
 
     #[test]
