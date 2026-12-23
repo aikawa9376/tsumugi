@@ -282,16 +282,16 @@ impl TreeWork {
         self.listed.as_ref().map_or(&[], |l| &l.terminals)
     }
 
-    /// The project `session` works for: the one of the bot whose Home Chat it
-    /// is, the one of the task it leads, else the only one its repository is
-    /// in. A session another opened belongs where that one does.
+    /// The session's bot or task names its project. Older sessions can also
+    /// be placed by their starting folder. Otherwise follow the opener or
+    /// use the only project that lists the repository.
     pub fn project_of<'a>(&'a self, mut session: &'a Session) -> Option<&'a Project> {
         let tree = &self.listed.as_ref()?.tree;
         let projects = &self.projects;
         let mut seen = BTreeSet::new();
         let mut fallback = None;
         while seen.insert(&session.id) {
-            if let Some(bot) = &session.home_chat
+            if let Some(bot) = session.home_chat.as_ref().or(session.started_as.as_ref())
                 && let Some(project) = projects
                     .iter()
                     .find(|p| p.bots.iter().any(|b| b.id == *bot))
@@ -305,6 +305,15 @@ impl TreeWork {
                 .and_then(|issue| issue.project.as_ref())
                 && let Some(project) = projects.iter().find(|p| p.id == *id)
             {
+                return Some(project);
+            }
+            // A directory can locate old records without granting them a bot's identity.
+            let dir = session.started_dir();
+            if let Some(project) = projects.iter().find(|p| {
+                !p.archived
+                    && (p.bots.iter().any(|bot| bot.is_home(dir))
+                        || (!p.folder.as_os_str().is_empty() && dir.starts_with(&p.folder)))
+            }) {
                 return Some(project);
             }
             // An ancestor's unambiguous repository outranks the child's repository.
@@ -393,6 +402,38 @@ mod tests {
                     dir: false,
                 })
                 .collect(),
+        }
+    }
+
+    #[test]
+    fn bot_launches_and_older_sessions_in_project_folders_belong_to_the_project() {
+        let mut work = TreeWork::default();
+        work.apply(listing(&["chat"]));
+        work.projects = vec![
+            tsumugi_model::testing::project("p", "ADE")
+                .folder("/projects/p")
+                .bot("planner", "Planner", "/homes/plan")
+                .build(),
+            tsumugi_model::testing::project("q", "Other")
+                .folder("/projects/q")
+                .build(),
+        ];
+        for (home, worker, dir, expected) in [
+            (Some("planner"), None, "/projects/q", Some("p")),
+            (None, Some("planner"), "/projects/q", Some("p")),
+            (None, None, "/homes/plan", Some("p")),
+            (None, None, "/projects/p/bots/old", Some("p")),
+            (None, None, "/projects/plus", None),
+        ] {
+            let mut chat = session("chat").build();
+            chat.home_chat = home.map(String::from);
+            chat.started_as = worker.map(String::from);
+            chat.started_in = Some(dir.into());
+            assert_eq!(
+                work.project_of(&chat).map(|p| p.id.as_str()),
+                expected,
+                "{dir}"
+            );
         }
     }
 

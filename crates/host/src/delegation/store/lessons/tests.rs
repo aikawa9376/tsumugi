@@ -227,7 +227,10 @@ fn a_database_from_before_lessons_gains_them() {
         .unwrap();
     drop(store);
     let mut store = Store::open(&directory.path().join("delegation/state.sqlite3")).unwrap();
-    assert_eq!(super::super::schema(&store.connection).unwrap(), 48);
+    assert_eq!(
+        super::super::schema(&store.connection).unwrap(),
+        super::super::SCHEMA_VERSION
+    );
     assert!(
         store
             .propose_lesson(&drawn("a", "One", "Words."))

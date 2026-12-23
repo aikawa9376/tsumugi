@@ -58,6 +58,8 @@ pub fn record(name: &str) -> RecordBuilder {
         agent: Agent::Claude,
         profile: ProfileId::builtin(Agent::Claude),
         home: None,
+        home_chat: None,
+        started_as: None,
         name: name.into(),
         cwd: "/repo".into(),
         terminal: None,
