@@ -88,6 +88,14 @@ pub enum Ask {
     ReadEndedSession {
         code: tsumugi_model::SessionCode,
     },
+    /// Ask for a few lines a model writes of the ended session that keeps
+    /// `code`, from what [`Ask::ReadEndedSession`] reads of it, in the language
+    /// set for the user. Answered with [`Answer::Told`], the summary alone. Not
+    /// a mutation: it changes nothing and is never sent again. Only a host that
+    /// advertises [`crate::ENDED_SUMMARIES`] is asked.
+    SummarizeEndedSession {
+        code: tsumugi_model::SessionCode,
+    },
     /// Read curated work-machine settings and their revision fingerprint for Android.
     ReadMobileSettings,
     /// Apply a partial patch to work-machine settings if `expected_revision` still matches.
