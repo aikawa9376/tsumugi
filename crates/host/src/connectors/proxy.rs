@@ -53,6 +53,8 @@ pub(crate) struct Proxy<'a> {
     pub seconds: u32,
     /// The most a reply may hold; none is no limit.
     pub reply_limit: Option<usize>,
+    /// Antigravity shares one directory of tool schemas across all sessions.
+    pub antigravity: bool,
 }
 
 impl<'a> Proxy<'a> {
@@ -74,6 +76,7 @@ impl<'a> Proxy<'a> {
             refused,
             seconds: MAX_SECONDS,
             reply_limit: None,
+            antigravity: false,
         }
     }
 }
@@ -229,6 +232,20 @@ fn relay(proxy: &Proxy, link: &Mutex<Link>, line: &str, withdrawn: &Cancel) -> V
         Ok(found) => found,
         Err(why) => return fail(why),
     };
+    // A discovery error preserves agy's shared schemas. A successful
+    // empty catalog would erase them, even for a transient outage.
+    if proxy.antigravity
+        && message["method"] == "tools/list"
+        && message["params"]["cursor"].is_null()
+        && messages.iter().any(|reply| {
+            reply["result"]["tools"]
+                .as_array()
+                .is_some_and(Vec::is_empty)
+                && reply["result"]["nextCursor"].is_null()
+        })
+    {
+        return fail(Failed::Other("The connector returned no tools".into()));
+    }
     if initialize
         && let Some(version) = messages
             .iter()
@@ -398,51 +415,6 @@ fn approved(
         }
     }
     messages
-}
-
-/// A server that has no tools, for a session that a proxy declared for every
-/// session of its agent is not to serve: it answers what an agent asks of a
-/// server while it starts, and lists nothing.
-pub(crate) fn inert(input: impl BufRead, mut output: impl Write) {
-    for line in input.lines().map_while(Result::ok) {
-        let Ok(message) = serde_json::from_str::<Value>(&line) else {
-            continue;
-        };
-        let Some(id) = message.get("id").filter(|id| !id.is_null()) else {
-            continue;
-        };
-        let result = match message["method"].as_str() {
-            Some("initialize") => json!({
-                "protocolVersion": message["params"]["protocolVersion"]
-                    .as_str()
-                    .unwrap_or("2025-06-18"),
-                "capabilities": {"tools": {}},
-                "serverInfo": {"name": "tsumugi-connector", "version": env!("CARGO_PKG_VERSION")},
-            }),
-            Some("tools/list") => json!({"tools": []}),
-            Some("resources/list") => json!({"resources": []}),
-            Some("prompts/list") => json!({"prompts": []}),
-            Some("ping") => json!({}),
-            _ => {
-                let reply = json!({"jsonrpc": "2.0", "id": id,
-                    "error": {"code": -32601, "message": "Method not found"}});
-                if writeln!(output, "{reply}")
-                    .and_then(|()| output.flush())
-                    .is_err()
-                {
-                    return;
-                }
-                continue;
-            }
-        };
-        let reply = json!({"jsonrpc": "2.0", "id": id, "result": result});
-        if writeln!(output, "{reply}")
-            .and_then(|()| output.flush())
-            .is_err()
-        {
-            return;
-        }
-    }
 }
 
 fn error_reply(id: &Value, why: &str) -> String {
@@ -1478,26 +1450,31 @@ mod tests {
     }
 
     #[test]
-    fn a_server_without_a_connector_for_the_session_lists_no_tools() {
-        let input = [
-            r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}"#,
-            r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
-            r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#,
-            r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"x"}}"#,
-        ]
-        .join("\n");
-        let mut out = Vec::new();
-        inert(input.as_bytes(), &mut out);
-        let said: Vec<Value> = String::from_utf8(out)
-            .unwrap()
-            .lines()
-            .map(|line| serde_json::from_str(line).unwrap())
-            .collect();
-        assert_eq!(said.len(), 3, "the notification gets no reply");
-        assert_eq!(said[0]["result"]["protocolVersion"], "2025-06-18");
-        assert_eq!(said[0]["result"]["capabilities"], json!({"tools": {}}));
-        assert_eq!(said[1]["result"], json!({"tools": []}));
-        assert_eq!(said[2]["id"], 3);
-        assert_eq!(said[2]["error"]["code"], -32601);
+    fn an_empty_connector_catalog_is_an_error_only_for_antigravity() {
+        let request = r#"{"jsonrpc":"2.0","id":3,"method":"tools/list"}"#;
+        let reply = r#"{"jsonrpc":"2.0","id":3,"result":{"tools":[]}}"#;
+        for antigravity in [false, true] {
+            let (url, _) = server(vec![http(
+                "200 OK",
+                "Content-Type: application/json\r\n",
+                reply,
+            )]);
+            let mut proxy = proxy(&url, &|| Ok("token".into()), &Nobody);
+            proxy.antigravity = antigravity;
+            let out = relay(
+                &proxy,
+                &Mutex::new(Link::default()),
+                request,
+                &Cancel::default(),
+            );
+            let answer: Value = serde_json::from_str(&out[0]).unwrap();
+            assert_eq!(answer["id"], 3);
+            if antigravity {
+                assert!(answer["error"].is_object());
+                assert!(answer.get("result").is_none());
+            } else {
+                assert_eq!(answer["result"], json!({"tools": []}));
+            }
+        }
     }
 }

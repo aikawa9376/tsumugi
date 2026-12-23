@@ -1444,7 +1444,7 @@ fn hook_cli() -> i32 {
     0
 }
 
-const USAGE: &str = "usage: tsumugi mcp [--channel | hook | writing | plan | antigravity | --client [--read-only | --allow-start] [--instance <name>]]";
+const USAGE: &str = "usage: tsumugi mcp [--channel | --antigravity | hook | writing | plan | antigravity | --client [--read-only | --allow-start] [--instance <name>]]";
 
 /// What `tsumugi mcp --client` is given to do by its options, or none when
 /// they are not understood: reading with `--read-only`, starting tasks too
@@ -1499,11 +1499,12 @@ fn client_cli(options: &[String]) -> i32 {
     }
 }
 
-/// `tsumugi mcp [--channel | hook | writing | plan | antigravity | --client …]`. Returns the process exit code.
+/// `tsumugi mcp [--channel | --antigravity | hook | writing | plan | antigravity | --client …]`. Returns the process exit code.
 pub fn cli(args: &[String]) -> i32 {
-    let channel = match args {
-        [] => false,
-        [flag] if flag == "--channel" => true,
+    let (channel, antigravity) = match args {
+        [] => (false, false),
+        [flag] if flag == "--channel" => (true, false),
+        [flag] if flag == "--antigravity" => (false, true),
         [verb] if verb == "hook" => return hook_cli(),
         [verb] if verb == "writing" => return writing_cli(),
         [verb] if verb == "plan" => return plan_cli(),
@@ -1515,6 +1516,11 @@ pub fn cli(args: &[String]) -> i32 {
         }
     };
     let (Ok(credential), Ok(root)) = (std::env::var(TOKEN_ENV), std::env::var(ROOT_ENV)) else {
+        // An empty list replaces the schemas of every running agy session.
+        // A server that never initializes leaves those files alone.
+        if antigravity {
+            return 0;
+        }
         eprintln!("tsumugi: outside a session Tsumugi started, the MCP server offers no tools");
         let served = crate::cli::serving_runtime()
             .map_err(Error::storage)

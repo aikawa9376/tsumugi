@@ -254,7 +254,9 @@ fn options(context: &AgentContext) -> Vec<String> {
     } else {
         options.effort.as_str()
     };
-    let mut args = Vec::new();
+    // The language server starts the plugin with its own environment. A
+    // shared one could give this session another session’s credentials.
+    let mut args = vec!["--no-server".into()];
     for (flag, value) in [
         ("--model", options.model.as_str()),
         ("--effort", effort),
@@ -296,9 +298,12 @@ mod tests {
         let context = AgentContext::builtin(Agent::Antigravity);
         assert_eq!(
             Antigravity.start_args(&context, "fix", "", "read"),
-            ["--prompt-interactive", "read"]
+            ["--no-server", "--prompt-interactive", "read"]
         );
-        assert!(Antigravity.start_args(&context, "fix", "", "").is_empty());
+        assert_eq!(
+            Antigravity.start_args(&context, "fix", "", ""),
+            ["--no-server"]
+        );
         assert!(Antigravity.conversation().is_empty());
         assert_eq!(Antigravity.program(), "agy");
     }
@@ -314,6 +319,7 @@ mod tests {
         assert_eq!(
             Antigravity.start_args(&context, "", "", "--help"),
             [
+                "--no-server",
                 "--model",
                 "gemini-4-neon",
                 "--effort",
@@ -336,7 +342,7 @@ mod tests {
         });
         assert_eq!(
             Antigravity.start_args(&context, "", "", ""),
-            ["--model", "gemini-4-neon-high"]
+            ["--no-server", "--model", "gemini-4-neon-high"]
         );
     }
 
@@ -348,7 +354,13 @@ mod tests {
         });
         assert_eq!(
             Antigravity.resume_args(&context, "c0ffee").unwrap(),
-            ["--model", "gemini-4-neon-high", "--resume", "c0ffee"]
+            [
+                "--no-server",
+                "--model",
+                "gemini-4-neon-high",
+                "--resume",
+                "c0ffee"
+            ]
         );
     }
 
@@ -362,7 +374,7 @@ mod tests {
         read_only(&mut context);
         assert_eq!(
             Antigravity.start_args(&context, "", "", ""),
-            ["--mode", "plan", "--sandbox"]
+            ["--no-server", "--mode", "plan", "--sandbox"]
         );
     }
 
