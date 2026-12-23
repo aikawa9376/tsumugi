@@ -277,7 +277,7 @@ impl Tool {
                 })
                 .collect()
         } else {
-            let quoted = quoted_answers(output);
+            let quoted = quoted_answers(output, &questions);
             questions
                 .iter()
                 .map(|q| {
@@ -348,24 +348,36 @@ fn numbered_answers(output: &str) -> Option<Vec<(usize, String)>> {
 }
 
 /// The answers Claude Code and OpenCode record, each as `"question"="answer"`
-/// among other words.
-fn quoted_answers(output: &str) -> Vec<(String, String)> {
-    let mut out = Vec::new();
-    let mut rest = output;
-    while let Some(start) = rest.find('"') {
-        let after = &rest[start + 1..];
-        let Some(end) = after.find("\"=\"") else {
-            break;
-        };
-        let question = &after[..end];
-        let tail = &after[end + 3..];
-        let Some(close) = tail.find('"') else {
-            break;
-        };
-        out.push((question.to_string(), tail[..close].to_string()));
-        rest = &tail[close + 1..];
-    }
-    out
+/// among other words, by the text of each question in `asked` it answers.
+/// Neither escapes a quotation mark in the question or the answer, so an
+/// answer is not ended at the first one: it runs up to the next question
+/// asked that is answered, and ends at the last quotation mark before it, or
+/// before the preview or notes Claude Code puts beside an answer.
+fn quoted_answers<'a>(output: &str, asked: &'a [Question]) -> Vec<(&'a str, String)> {
+    let mut found: Vec<(usize, usize, &str)> = asked
+        .iter()
+        .filter_map(|q| {
+            let opening = format!("\"{}\"=\"", q.text);
+            let at = output.find(&opening)?;
+            Some((at, at + opening.len(), q.text.as_str()))
+        })
+        .collect();
+    found.sort_unstable();
+    found.dedup_by_key(|(at, _, _)| *at);
+    found
+        .iter()
+        .enumerate()
+        .filter_map(|(n, &(_, from, text))| {
+            let to = found.get(n + 1).map_or(output.len(), |&(at, _, _)| at);
+            let given = &output[from..to.max(from)];
+            let close = ["\" selected preview:", "\" user notes:"]
+                .iter()
+                .filter_map(|beside| given.find(beside))
+                .min()
+                .or_else(|| given.rfind('"'))?;
+            Some((text, given[..close].to_string()))
+        })
+        .collect()
 }
 
 /// The question still asked among the calls a conversation ends with: an
@@ -563,6 +575,142 @@ mod tests {
         );
         assert_eq!(tool.answered(), [Some("x".into()), None]);
         assert!(!tool.dismissed());
+    }
+
+    /// A call of Claude Code's question tool asking `questions`, which
+    /// returned `answered` set between the words Claude Code puts around it.
+    fn claude_asked(questions: &[(&str, &[&str], bool)], answered: &str) -> Tool {
+        let questions: Vec<Value> = questions
+            .iter()
+            .map(|(text, options, multiple)| {
+                serde_json::json!({
+                    "question": text,
+                    "header": "H",
+                    "multiSelect": multiple,
+                    "options": options
+                        .iter()
+                        .map(|label| serde_json::json!({ "label": label }))
+                        .collect::<Vec<_>>(),
+                })
+            })
+            .collect();
+        named(
+            "AskUserQuestion",
+            &serde_json::json!({ "questions": questions }).to_string(),
+            Some(&format!(
+                "Your questions have been answered: {answered}. \
+                 You can now continue with these answers in mind."
+            )),
+        )
+    }
+
+    #[test]
+    fn an_answer_holding_quotation_marks_is_read_back_whole() {
+        for answer in [
+            r#"call it "teal""#,
+            r#"say "a", "b" and "c""#,
+            r#"ends with a quote""#,
+            r#"""#,
+            r#""="x""#,
+        ] {
+            let tool = claude_asked(
+                &[("Which?", &[], false)],
+                &format!(r#""Which?"="{answer}""#),
+            );
+            assert_eq!(tool.answered(), [Some(answer.to_string())], "{answer}");
+        }
+    }
+
+    #[test]
+    fn a_question_holding_quotation_marks_is_read_back_the_answer_given_to_it() {
+        for asked in [
+            r#"The list says "not started". Merge?"#,
+            r#"Is "a"="b" right?"#,
+            r#""Quoted""#,
+        ] {
+            let tool = claude_asked(
+                &[(asked, &["Merge", "Wait"], false)],
+                &format!(r#""{asked}"="Merge""#),
+            );
+            assert_eq!(tool.answered(), [Some("Merge".into())], "{asked}");
+        }
+    }
+
+    #[test]
+    fn answers_to_several_questions_each_holding_quotation_marks_stay_apart() {
+        let tool = claude_asked(
+            &[
+                (r#"A "one"?"#, &[], false),
+                (r#"B "two"?"#, &[], false),
+                ("C?", &[], false),
+            ],
+            r#""B "two"?"="say "y", then", "A "one"?"="x", "y"""#,
+        );
+        assert_eq!(
+            tool.answered(),
+            [
+                Some(r#"x", "y""#.into()),
+                Some(r#"say "y", then"#.into()),
+                None
+            ]
+        );
+    }
+
+    #[test]
+    fn own_words_holding_quotation_marks_go_beside_the_options_picked() {
+        let tool = claude_asked(
+            &[("Which?", &["Red", "Blue"], true)],
+            r#""Which?"="Red, Blue, but "navy" blue""#,
+        );
+        let question = &tool.questions().unwrap()[0];
+        let answer = tool.answered()[0].clone().unwrap();
+        assert_eq!(
+            question.split_answer(&answer),
+            (
+                vec!["Red".to_string(), "Blue".to_string()],
+                Some(r#"but "navy" blue"#.to_string())
+            )
+        );
+    }
+
+    #[test]
+    fn a_preview_or_notes_claude_code_puts_beside_an_answer_are_no_part_of_it() {
+        let tool = claude_asked(
+            &[("Look?", &["Dark", "Light"], false), ("Why?", &[], false)],
+            concat!(
+                r#""Look?"="Dark" selected preview:"#,
+                "\n┌──┐\n│\"x\"│\n└──┘\n",
+                r#" a dark tree, "Why?"="it is "calm"" user notes: see "above""#,
+            ),
+        );
+        assert_eq!(
+            tool.answered(),
+            [Some("Dark".into()), Some(r#"it is "calm""#.into())]
+        );
+    }
+
+    #[test]
+    fn each_wording_claude_code_and_opencode_put_around_answers_is_read() {
+        let ask = r#"{"questions":[{"question":"A?"},{"question":"B?"}]}"#;
+        for output in [
+            r#"Your questions have been answered: "A?"="x "1"", "B?"="y". You can now continue with these answers in mind."#,
+            r#"The user answered: "A?"="x "1"", "B?"="y". Read the answers carefully — they may request clarification, changes, or that you not proceed — and follow what they actually say."#,
+            r#"User has answered your questions: "A?"="x "1"", "B?"="y". You can now continue with the user's answers in mind."#,
+        ] {
+            let tool = named("AskUserQuestion", ask, Some(output));
+            assert_eq!(
+                tool.answered(),
+                [Some(r#"x "1""#.into()), Some("y".into())],
+                "{output}"
+            );
+        }
+        let none = named(
+            "AskUserQuestion",
+            ask,
+            Some("The user did not answer the questions."),
+        );
+        assert_eq!(none.answered(), [None, None]);
+        assert!(none.dismissed());
     }
 
     #[test]
