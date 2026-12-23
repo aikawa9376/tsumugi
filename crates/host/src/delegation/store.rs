@@ -58,6 +58,7 @@ pub(crate) use ended::Kept;
 pub(crate) use lessons::{NewLesson, Settled};
 pub use projects::Claim;
 pub use reports::{Awaited, Source};
+pub(crate) use requesters::Owner;
 pub use requesters::{Asker, KeptRequester};
 pub use stamps::Stamp;
 pub(crate) use triggers::{Active, Bound, Happened, subject};

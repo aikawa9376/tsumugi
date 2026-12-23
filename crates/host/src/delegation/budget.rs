@@ -55,6 +55,8 @@ impl Limits {
 pub(super) struct Budget {
     pub limits: Limits,
     pub stopped: Option<String>,
+    #[serde(default)]
+    pub pending_notice: bool,
     pub continuation: Option<MessageId>,
     conversation: String,
     turns: u64,
@@ -91,6 +93,7 @@ impl Budget {
 
     pub fn renew(&mut self) {
         self.stopped = None;
+        self.pending_notice = false;
         self.continuation = None;
         self.allowance = Usage::default();
     }

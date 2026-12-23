@@ -1,7 +1,8 @@
 //! The session that queued a task, kept beside the task: who to tell how it
 //! ended, and what was told already.
 
-use std::path::Path;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use rusqlite::{OptionalExtension, params};
@@ -51,6 +52,152 @@ fn read(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<KeptRequester>> {
             told_unmerged,
             reported,
         }))
+}
+
+/// A transaction can see a different set of running chats from the store cache.
+/// Keep one directory index for the whole pass, built only on a handoff.
+#[derive(Default)]
+pub(super) struct Owners<'a> {
+    store: Option<&'a Store>,
+    projects: Option<&'a Path>,
+    dirs: Option<Arc<RunningSessionDirs>>,
+}
+
+impl<'a> Owners<'a> {
+    pub(super) fn cached(store: &'a Store) -> Self {
+        Self {
+            store: Some(store),
+            ..Default::default()
+        }
+    }
+
+    pub(super) fn holder(
+        &mut self,
+        db: &rusqlite::Connection,
+        original: &Session,
+        requester_bot: Option<&str>,
+    ) -> Result<Option<SessionId>> {
+        if !original.ended {
+            return Ok(Some(original.id));
+        }
+        let Some(home) = self.bot_home(db, original, requester_bot)? else {
+            return Ok(None);
+        };
+        let dirs = match &mut self.dirs {
+            Some(dirs) => dirs,
+            slot @ None => slot.insert(match self.store {
+                Some(store) => store.running_session_dirs()?,
+                None => RunningSessionDirs::read(db)?,
+            }),
+        };
+        Ok(dirs.first_at(&home))
+    }
+
+    /// Whether a later Home Chat can still take over from `original`: it was
+    /// one of a bot that is still there. What nobody will ever hear need not
+    /// be kept for them.
+    pub(super) fn may_pass_on(
+        &self,
+        db: &rusqlite::Connection,
+        original: &Session,
+        requester_bot: Option<&str>,
+    ) -> Result<bool> {
+        Ok(self.bot_home(db, original, requester_bot)?.is_some())
+    }
+
+    /// The home of the bot whose Home Chat `original` was.
+    fn bot_home(
+        &self,
+        db: &rusqlite::Connection,
+        original: &Session,
+        requester_bot: Option<&str>,
+    ) -> Result<Option<PathBuf>> {
+        if original.started_as.is_some() {
+            return Ok(None);
+        }
+        let root;
+        let projects = match self.projects {
+            Some(p) => p,
+            None => {
+                root = crate::projects::projects_root();
+                &root
+            }
+        };
+        let tagged = requester_bot.or(original.home_chat.as_deref());
+        let mut bots =
+            db.prepare_cached("SELECT id, project FROM bots WHERE ?1 IS NULL OR id = ?1")?;
+        let mut rows = bots.query([tagged])?;
+        while let Some(row) = rows.next()? {
+            let home = tsumugi_model::bot::home(
+                projects,
+                &row.get::<_, String>(1)?,
+                &row.get::<_, String>(0)?,
+            );
+            if tagged.is_some() || home == original.started_dir() {
+                return Ok(Some(home));
+            }
+        }
+        Ok(None)
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Owner {
+    Opener,
+    Successor,
+    Requester,
+}
+
+impl Store {
+    pub(crate) fn owner_role(&self, target: &Session, caller: SessionId) -> Result<Option<Owner>> {
+        let mut owners = Owners::cached(self);
+        if let Some(parent) = target.parent
+            && owners.holder(&self.connection, &self.known(parent)?, None)? == Some(caller)
+        {
+            return Ok(Some(if parent == caller {
+                Owner::Opener
+            } else {
+                Owner::Successor
+            }));
+        }
+        if let Some(kept) = self.requester_of_leader(target.id)?
+            && self.describe_requester(&kept, &mut owners)?.holder == Some(caller)
+        {
+            return Ok(Some(Owner::Requester));
+        }
+        Ok(None)
+    }
+
+    /// Project inherited edges onto the rollup only. The recorded tree keeps
+    /// the session that actually opened each child.
+    pub(crate) fn rollup_records(&self) -> Result<Arc<[Session]>> {
+        let mut records = self.session_records()?;
+        let parents: HashSet<_> = records
+            .iter()
+            .filter(|s| !s.ended)
+            .filter_map(|s| s.parent)
+            .collect();
+        let mut owners = Owners::cached(self);
+        let mut inherited = HashMap::new();
+        for original in records
+            .iter()
+            .filter(|s| s.ended && parents.contains(&s.id))
+        {
+            if let Some(holder) = owners.holder(&self.connection, original, None)? {
+                inherited.insert(original.id, holder);
+            }
+        }
+        if !inherited.is_empty() {
+            for child in Arc::make_mut(&mut records).iter_mut().filter(|s| !s.ended) {
+                if let Some(&holder) = child.parent.and_then(|id| inherited.get(&id))
+                    && holder != child.id
+                {
+                    child.parent = Some(holder);
+                }
+            }
+        }
+        Ok(records)
+    }
 }
 
 impl Store {
@@ -140,46 +287,24 @@ impl Store {
 
 impl Store {
     /// `kept` as clients read it: its name, and the session holding what
-    /// reaches it now. `dirs` is read once, and only when a bot's Home Chat
-    /// has to be found.
+    /// reaches it now. The directory index is read once, only for a handoff.
     pub(super) fn describe_requester(
         &self,
         kept: &KeptRequester,
-        projects: &Path,
-        dirs: &mut Option<Arc<RunningSessionDirs>>,
+        owners: &mut Owners,
     ) -> Result<Requester> {
-        let session: Option<(String, bool)> = self
-            .connection
-            .prepare_cached("SELECT name, ended FROM sessions WHERE id = ?1")?
-            .query_row([kept.asker.session.to_string()], |row| {
-                Ok((row.get(0)?, row.get(1)?))
-            })
-            .optional()?;
-        let bot = match &kept.asker.bot {
-            Some(id) => self.bot(id).ok().map(|mut bot| {
-                bot.home = tsumugi_model::bot::home(projects, &bot.project, &bot.id);
-                bot
-            }),
-            None => None,
-        };
+        let session = self.session(kept.asker.session)?;
+        let bot = kept.asker.bot.as_deref().and_then(|id| self.bot(id).ok());
         let name = match (&bot, &session) {
             (Some(bot), _) => bot.name.clone(),
-            (None, Some((name, _))) => name.clone(),
+            (None, Some(session)) => session.name.clone(),
             (None, None) => String::new(),
         };
-        let live = session
-            .filter(|(_, ended)| !ended)
-            .map(|_| kept.asker.session);
-        let holder = match (live, &bot) {
-            (Some(live), _) => Some(live),
-            (None, Some(bot)) => {
-                let dirs = match dirs {
-                    Some(dirs) => dirs,
-                    slot @ None => slot.insert(self.running_session_dirs()?),
-                };
-                dirs.first_at(&bot.home)
+        let holder = match session {
+            Some(original) => {
+                owners.holder(&self.connection, &original, kept.asker.bot.as_deref())?
             }
-            (None, None) => None,
+            None => None,
         };
         Ok(Requester {
             session: kept.asker.session,
@@ -194,11 +319,12 @@ impl Store {
         &self,
         projects: &Path,
     ) -> Result<std::collections::HashMap<String, Requester>> {
-        let mut dirs = None;
+        let mut owners = Owners::cached(self);
+        owners.projects = Some(projects);
         self.requesters()?
             .into_iter()
             .map(|kept| {
-                let described = self.describe_requester(&kept, projects, &mut dirs)?;
+                let described = self.describe_requester(&kept, &mut owners)?;
                 Ok((kept.issue, described))
             })
             .collect()
@@ -308,8 +434,7 @@ impl Store {
         if kept.reported {
             return Err(Error::new(Code::Refused, "this session already reported"));
         }
-        let requester =
-            self.describe_requester(&kept, &crate::projects::projects_root(), &mut None)?;
+        let requester = self.describe_requester(&kept, &mut Owners::cached(self))?;
         let Some(holder) = requester.holder else {
             return Err(Error::new(
                 Code::Refused,
@@ -482,6 +607,121 @@ pub(super) mod tests {
 
     fn requester(store: &Store, id: &str) -> Option<Requester> {
         store.local_issue_named(id).unwrap().1.requester
+    }
+
+    #[test]
+    fn home_handoff_follows_the_ended_flag_for_tagged_chats_at_rest() {
+        for sleeping in [true, false] {
+            let (_dir, mut store) = store();
+            let old = plain(&mut store, "tagged");
+            store
+                .connection
+                .execute(
+                    "UPDATE sessions SET home_chat='b1' WHERE id=?1",
+                    [old.to_string()],
+                )
+                .unwrap();
+            let child = store
+                .register(crate::delegation::store::tests::new(Some(old), "child"))
+                .unwrap()
+                .0;
+            store.supervise(child).unwrap();
+            if sleeping {
+                store.hibernate(old).unwrap();
+            } else {
+                store.exit(old, None).unwrap();
+            }
+            let worker = home_chat(&mut store, "worker at home");
+            store
+                .connection
+                .execute(
+                    "UPDATE sessions SET started_as='b1' WHERE id=?1",
+                    [worker.to_string()],
+                )
+                .unwrap();
+            assert!(store.question_recipient(child).is_err());
+            let current = home_chat(&mut store, "current");
+            assert_eq!(store.question_recipient(child).unwrap().id, current);
+        }
+    }
+
+    #[test]
+    fn home_handoff_retries_a_stop_then_routes_questions_and_reports() {
+        use tsumugi_model::State;
+        let (_dir, mut store) = store();
+        let old = home_chat(&mut store, "old");
+        let child = store
+            .register(crate::delegation::store::tests::new(Some(old), "child"))
+            .unwrap()
+            .0;
+        store.supervise(child).unwrap();
+        let follow = |store: &mut Store, state| {
+            let mut shown = tsumugi_model::testing::session("child")
+                .state(state)
+                .build();
+            shown.delegation = Some(child);
+            store.follow_workers(&[shown], &Default::default()).unwrap();
+        };
+        follow(&mut store, State::Working);
+        store.end(old).unwrap();
+        follow(&mut store, State::Idle);
+        assert!(store.question_recipient(child).is_err());
+        assert!(store.report_done(child, "succeeded", "done", &[]).is_err());
+        let current = home_chat(&mut store, "current");
+        assert!(store.has_working_workers(current).unwrap());
+        follow(&mut store, State::Idle);
+        follow(&mut store, State::Idle);
+        assert_eq!(inbox(&mut store, current).len(), 1);
+        store.ask_opener(child, "Ready?", &[], None).unwrap();
+        store.report_done(child, "succeeded", "done", &[]).unwrap();
+        let messages = inbox(&mut store, current);
+        assert!(messages[0].contains("Ready?"));
+        assert!(messages[1].contains("worker_done"));
+        assert!(!store.has_working_workers(current).unwrap());
+    }
+
+    #[test]
+    fn a_stop_nobody_can_take_over_is_settled_and_not_tried_for_ever() {
+        let (_dir, mut store) = store();
+        for (opener, kept) in [
+            (plain(&mut store, "no bot's"), false),
+            (home_chat(&mut store, "a bot's"), true),
+        ] {
+            let child = store
+                .register(crate::delegation::store::tests::new(Some(opener), "child"))
+                .unwrap()
+                .0;
+            store.supervise(child).unwrap();
+            store.end(opener).unwrap();
+            store.end(child).unwrap();
+            store.follow_workers(&[], &Default::default()).unwrap();
+            let event = crate::delegation::store::workers::event_of(&store.connection, child);
+            assert_eq!(event.unwrap().as_deref() != Some("ended"), kept);
+        }
+    }
+
+    #[test]
+    fn home_handoff_requires_an_ended_chat_and_excludes_workers_started_as_a_bot() {
+        let (_dir, mut store) = store();
+        let old = home_chat(&mut store, "old");
+        let current = home_chat(&mut store, "current");
+        let child = store
+            .register(crate::delegation::store::tests::new(Some(old), "child"))
+            .unwrap()
+            .0;
+        store.supervise(child).unwrap();
+        assert_eq!(store.question_recipient(child).unwrap().id, old);
+        assert!(!store.has_working_workers(current).unwrap());
+        store
+            .connection
+            .execute(
+                "UPDATE sessions SET started_as='b1' WHERE id=?1",
+                [old.to_string()],
+            )
+            .unwrap();
+        store.end(old).unwrap();
+        assert!(store.question_recipient(child).is_err());
+        assert!(!store.has_working_workers(current).unwrap());
     }
 
     #[test]

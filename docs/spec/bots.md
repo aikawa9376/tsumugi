@@ -205,6 +205,11 @@ in the conversation history ([resuming](sessions.md#resuming-a-past-conversation
 
 ### Switching a Home Chat
 
+Switching leaves delegated work running. Once the old chat ends, the bot’s
+current Home Chat takes over its sessions and queued tasks, including their
+reports, questions, progress and usage limits. If no Home Chat runs, worker
+stop notices and usage warnings wait for the next one.
+
 A switch ends the Home Chat and starts a new one in the bot's home, opened by
 the old one: a window whose focused tab shows the old Home Chat shows the new
 one in its place, and any other window opens it behind the tab shown. A new
@@ -657,6 +662,11 @@ claiming a review or lost confirmation, check its Home Chat and the
 `pending` output before deciding whether to prompt the bot again.
 
 ## Tests
+
+- the new Home Chat receives worker questions, reports and pending stops and sees inherited work
+- only an ended Home Chat passes ownership to its successor
+- a stop is kept for the next Home Chat only while its bot is still there, and settled at once for an opener that was no bot's
+- pending warnings reach the next chat once, and the successor receives usage warnings and renews both worker and task budgets
 
 - a checked edit keeps the bot intact when its project was archived, the bot was removed or its basics changed while the editor was open
 - a checked edit leaves an unchanged profile or role in place even if it is no longer offered

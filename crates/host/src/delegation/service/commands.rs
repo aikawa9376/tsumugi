@@ -939,38 +939,46 @@ pub(super) async fn close(
     let Some(wanted) = asked.target.clone() else {
         return close_own(context, caller).await;
     };
-    let record = context
+    let caller_id = caller.id;
+    let (record, allowed) = context
         .call(move |store| {
             let id = super::serve::addressed(store, &wanted)?;
-            store.known(id)
+            let record = store.known(id)?;
+            let allowed = id == caller_id || store.owner_role(&record, caller_id)?.is_some();
+            Ok((record, allowed))
         })
         .await?;
     if record.id == caller.id {
         return close_own(context, caller).await;
     }
-    if record.parent != Some(caller.id) {
+    if !allowed {
         return Err(Error::new(
             Code::Refused,
             format!(
-                "{} ({}) was not opened by this session; only the session that opened a session can end it",
+                "{} ({}) can only be closed by the session that opened it, its task requester or their successor Home Chat",
                 record.name, record.code
             ),
         ));
     }
-    if record.ended {
+    let exited = record.rest == Some(tsumugi_model::Rest::Exited);
+    if record.ended && !exited {
         return Err(Error::new(
             Code::Refused,
             format!("{} ({}) has ended already", record.name, record.code),
         ));
     }
     if !asked.force {
-        let terminal = record
-            .terminal
-            .ok_or_else(|| Error::new(Code::Refused, "the session has no terminal yet"))?;
-        let listed = context.daemon.sessions().await.map_err(Error::storage)?;
-        let state = crate::sessions::agents(&listed)
-            .find(|shown| crate::sessions::id_of(&shown.id) == Some(terminal))
-            .map(|shown| shown.state);
+        let state = if exited {
+            None
+        } else {
+            let terminal = record
+                .terminal
+                .ok_or_else(|| Error::new(Code::Refused, "the session has no terminal yet"))?;
+            let listed = context.daemon.sessions().await.map_err(Error::storage)?;
+            crate::sessions::agents(&listed)
+                .find(|shown| crate::sessions::id_of(&shown.id) == Some(terminal))
+                .map(|shown| shown.state)
+        };
         // A directory that is no repository holds no changes to lose.
         let changes = tsumugi_vcs::git::changes(&record.cwd)
             .await
@@ -990,19 +998,24 @@ pub(super) async fn close(
     }
     let (id, opener) = (record.id, caller.id);
     let note = format!(
-        "[closed] The session {} ({}) that opened this one closed it.",
+        "[closed] {} ({}) closed this session.",
         caller.name, caller.code
     );
     // Its end is the opener's own, so the opener is not told of it as a
     // worker's failure.
     context.call(move |store| store.release_worker(id)).await?;
-    let terminal = match record.terminal {
-        Some(terminal) => Some(terminal),
-        None => {
-            let note = note.clone();
-            context
-                .call(move |store| store.close_before_terminal(opener, id, &note))
-                .await?
+    let terminal = if exited {
+        context.call(move |store| store.let_go(id)).await?;
+        None
+    } else {
+        match record.terminal {
+            Some(terminal) => Some(terminal),
+            None => {
+                let note = note.clone();
+                context
+                    .call(move |store| store.close_before_terminal(opener, id, &note))
+                    .await?
+            }
         }
     };
     if let Some(terminal) = terminal {
@@ -1184,14 +1197,19 @@ pub(super) async fn wait(
     let id = caller.id;
     let _held = (!wakes).then(|| crate::delegation::awaiting::hold(caller.terminal));
     loop {
-        let taken = context.call(move |store| store.take_next(id)).await?;
-        if let Some((message, sender)) = taken {
+        let taken = context
+            .call(move |store| {
+                store
+                    .take_next(id)?
+                    .map(|(message, sender)| {
+                        super::serve::delivery(store, &message, sender.as_ref())
+                    })
+                    .transpose()
+            })
+            .await?;
+        if let Some(message) = taken {
             return answer(protocol::Waited {
-                message: Some(protocol::Delivery {
-                    id: message.id,
-                    from: message.sender,
-                    content: super::serve::envelope(&message, sender.as_ref(), caller.parent),
-                }),
+                message: Some(message),
                 timed_out: false,
             });
         }

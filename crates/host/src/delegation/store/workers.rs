@@ -6,6 +6,7 @@ use rusqlite::{OptionalExtension, TransactionBehavior, params};
 use tsumugi_model::ended::WorkReport;
 use tsumugi_model::{Rest, Session as Shown, SessionId, State};
 
+use super::requesters::Owners;
 use super::{
     Code, Error, Message, MessageId, Result, Session, Store, insert_kind, session, waiting_message,
 };
@@ -219,7 +220,7 @@ impl Store {
         if event == REPORTED {
             return Err(Error::new(Code::Refused, "this session already reported"));
         }
-        let opener = opener_of(&transaction, worker)?;
+        let opener = opener_of(&transaction, worker, &mut Owners::default())?;
         if opener.ended {
             return Err(Error::new(
                 Code::Refused,
@@ -275,6 +276,8 @@ impl Store {
                 .query_map([REPORTED, ENDED], |row| Ok((row.get(0)?, row.get(1)?)))?
                 .collect::<rusqlite::Result<_>>()?
         };
+        let mut owners = Owners::default();
+        super::budget::retry_notices(&transaction, &mut owners)?;
         for (worker, was) in workers {
             let worker: SessionId = worker.parse().map_err(Error::storage)?;
             let Some(record) = session(&transaction, worker)? else {
@@ -326,9 +329,12 @@ impl Store {
                     body.push('\n');
                     body.push_str(lacking.told());
                 }
-                let opener = opener_of(&transaction, worker)?;
+                let opener = opener_of(&transaction, worker, &mut owners)?;
                 if !opener.ended {
                     insert_kind(&transaction, worker, opener.id, "worker", &body)?;
+                } else if owners.may_pass_on(&transaction, &opener, None)? {
+                    // Told once its bot has a Home Chat again.
+                    continue;
                 }
             }
             transaction.execute(
@@ -344,32 +350,39 @@ impl Store {
     /// or working, not one that reported, ended, stopped or waits on the user.
     /// Its turn then waits on that worker, not on the user.
     pub fn has_working_workers(&self, supervisor: SessionId) -> Result<bool> {
-        Ok(self.connection.query_row(
-            "SELECT EXISTS (
-                 SELECT 1 FROM sessions child JOIN workers w ON w.session = child.id
-                 WHERE child.parent = ?1 AND child.ended = 0 AND w.event IN ('', ?2, ?3))",
-            params![
-                supervisor.to_string(),
-                Standing::Working.key(),
-                Standing::Lingering.key()
-            ],
-            |row| row.get(0),
-        )?)
+        self.has_workers(supervisor, true)
     }
 
-    /// Whether `worker` is one a session supervises that has neither
-    /// reported, asked its opener nor ended, and has no worker of its own that
-    /// is still at work: its turn ending then says nothing to its supervisor.
+    fn has_workers(&self, supervisor: SessionId, working: bool) -> Result<bool> {
+        let mut query = self.connection.prepare_cached(
+            "SELECT DISTINCT child.parent FROM workers w JOIN sessions child ON child.id=w.session
+             JOIN sessions opener ON opener.id=child.parent
+             WHERE child.ended=0 AND (child.parent=?1 OR opener.ended=1)
+             AND CASE WHEN ?2 THEN w.event IN ('',?3,?4) ELSE w.event NOT IN (?5,?6) END",
+        )?;
+        let mut parents = query.query(params![
+            supervisor.to_string(),
+            working,
+            Standing::Working.key(),
+            Standing::Lingering.key(),
+            REPORTED,
+            ENDED
+        ])?;
+        let mut owners = Owners::cached(self);
+        while let Some(row) = parents.next()? {
+            let parent = row.get::<_, String>(0)?.parse().map_err(Error::storage)?;
+            if owners.holder(&self.connection, &self.known(parent)?, None)? == Some(supervisor) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// A worker waiting on its own workers does not yet owe a report.
     pub fn owes_report(&self, worker: SessionId) -> Result<bool> {
-        Ok(self.connection.query_row(
-            "SELECT EXISTS (
-                 SELECT 1 FROM workers WHERE session = ?1 AND event NOT IN (?2, ?3, ?4))
-             AND NOT EXISTS (
-                 SELECT 1 FROM sessions child JOIN workers w ON w.session = child.id
-                 WHERE child.parent = ?1 AND child.ended = 0 AND w.event NOT IN (?2, ?3))",
-            params![worker.to_string(), REPORTED, ENDED, ASKING],
-            |row| row.get(0),
-        )?)
+        Ok(event_of(&self.connection, worker)?
+            .is_some_and(|event| !matches!(event.as_str(), REPORTED | ENDED | ASKING))
+            && !self.has_workers(worker, false)?)
     }
 
     /// Whether `session` is one that answers to another for its work, and
@@ -458,12 +471,19 @@ pub(super) fn event_of(
 }
 
 /// The session that opened `worker`.
-pub(super) fn opener_of(connection: &rusqlite::Connection, worker: SessionId) -> Result<Session> {
+pub(super) fn opener_of(
+    connection: &rusqlite::Connection,
+    worker: SessionId,
+    owners: &mut Owners,
+) -> Result<Session> {
     let parent = session(connection, worker)?
         .and_then(|record| record.parent)
         .ok_or_else(|| Error::new(Code::NotFound, "the session has no opener"))?;
-    session(connection, parent)?
-        .ok_or_else(|| Error::new(Code::NotFound, "the opening session is unknown"))
+    let original = super::known(connection, parent)?;
+    match owners.holder(connection, &original, None)? {
+        Some(id) if id != parent => super::known(connection, id),
+        _ => Ok(original),
+    }
 }
 
 #[cfg(test)]
