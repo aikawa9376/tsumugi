@@ -647,6 +647,40 @@ private fun SuggestionsSettingsPage(
                 }
             }
         }
+        current.voiceInput?.let { voiceInput ->
+            item { HorizontalDivider() }
+            item {
+                SettingsToggleRow(
+                    title = "Choose the voice input model",
+                    detail = "A model corrects what you dictate, once each time you finish. Off, it is the one chosen above, " +
+                        "else the default profile's, on Haiku for Claude.",
+                    checked = voiceInput.refiner != null,
+                    enabled = editable,
+                    onCheckedChange = { on ->
+                        onEdit { it.refining(if (on) cheapSuggestionGenerator(it.profiles) else null) }
+                    },
+                )
+            }
+            voiceInput.refiner?.let { refiner ->
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        ProfileModelPicker(
+                            profiles = catalog,
+                            defaultProfile = current.defaultProfile,
+                            profile = refiner.profile,
+                            model = refiner.model.takeIf { it.isNotEmpty() },
+                            enabled = editable,
+                            onProfile = { profile ->
+                                onEdit { it.refining(it.voiceInput?.refiner?.copy(profile = profile, model = "")) }
+                            },
+                            onModel = { model ->
+                                onEdit { it.refining(it.voiceInput?.refiner?.copy(model = model.orEmpty())) }
+                            },
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 

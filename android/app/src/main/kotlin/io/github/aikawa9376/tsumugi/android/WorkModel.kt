@@ -85,6 +85,7 @@ import io.github.aikawa9376.tsumugi.core.Standing
 import io.github.aikawa9376.tsumugi.core.SystemResource
 import io.github.aikawa9376.tsumugi.core.Task
 import io.github.aikawa9376.tsumugi.core.UpdateOffer
+import io.github.aikawa9376.tsumugi.core.VoiceInputOutcome
 import io.github.aikawa9376.tsumugi.core.WorkListener
 import io.github.aikawa9376.tsumugi.core.WorkView as NativeWorkView
 import io.github.aikawa9376.tsumugi.core.WorkWatch
@@ -279,6 +280,9 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     private val installedVersion = installedVersion(application)
     private val state = MutableStateFlow(Screen(phoneKey = phone.key()))
     internal val draftFields = DraftFields(viewModelScope, state)
+    internal val voiceDrafts = VoiceDrafts(
+        viewModelScope, draftFields, { state.value.drafts[it].sending }, ::correctDictation,
+    )
     val screen: StateFlow<Screen> = state.asStateFlow()
 
     private val confirmation = MutableStateFlow<Intent?>(null)
@@ -1559,6 +1563,23 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             state.update { it.copy(pauses = it.pauses.settled(session, outcome)) }
+        }
+    }
+
+    /** Ask the session's work machine, while it is the one connected, for dictated words corrected. */
+    private suspend fun correctDictation(session: SessionKey, heard: String, before: String): VoiceInputOutcome {
+        val watch = watching
+        val screen = state.value
+        val generation = screen.generation
+        if (watch == null || generation == null || screen.standing != Standing.Live || screen.machine != session.machine) {
+            return VoiceInputOutcome.Kept("The work machine is disconnected")
+        }
+        return withContext(Dispatchers.IO) {
+            try {
+                phone.refineVoiceInput(watch, generation, session.session, heard, before)
+            } catch (_: IllegalStateException) {
+                VoiceInputOutcome.Kept("The connection closed before the words were corrected")
+            }
         }
     }
 

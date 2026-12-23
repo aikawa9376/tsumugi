@@ -124,6 +124,10 @@ internal fun MachineGuardAction.words(): String = when (this) {
 internal fun MachineSettings.guarded(change: MachineUsageGuard.() -> MachineUsageGuard): MachineSettings =
     copy(usageGuard = usageGuard?.change())
 
+/** The settings with [target] correcting dictation; as they were where the work host corrects none. */
+internal fun MachineSettings.refining(target: MachineModelTarget?): MachineSettings =
+    copy(voiceInput = voiceInput?.copy(refiner = target))
+
 internal fun settingsTitle(route: SettingsRoute, profiles: List<MachineAgentProfile>): String = when (route) {
     SettingsRoute.Home -> "Settings"
     SettingsRoute.Suggestions -> "Prompt suggestions"
