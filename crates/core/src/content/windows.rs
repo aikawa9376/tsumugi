@@ -8,8 +8,8 @@ use tsumugi_model::github::Listing;
 use tsumugi_model::{EnvironmentId, TerminalProgram};
 
 use super::{
-    Area, Axis, Content, Dir, Opening, Shown, Spot, Tab, TabKind, TerminalAsk, closing, corner,
-    cycled, draft, draft_at, moved, settled, shows_prompt, spot_of,
+    Area, Axis, Content, Dir, Opening, Shown, Spot, Tab, TabKind, TerminalAsk, browser_worktree,
+    closing, corner, cycled, draft, draft_at, moved, settled, shows_prompt, spot_of,
 };
 use crate::actions::Action;
 use crate::details;
@@ -363,27 +363,6 @@ pub(crate) fn open_pull_request_draft(
         state.content.drafts.claims.insert(tab, claim);
     }
     effects
-}
-
-/// The worktree a page opened now for `environment` hangs under: the one
-/// the keys are in, else the first the environment lists.
-pub(crate) fn browser_worktree(
-    state: &ViewState,
-    environment: &EnvironmentId,
-    on_list: bool,
-) -> PathBuf {
-    let tree = tree::listed(state.hosts.work(environment));
-    let here = match state.content.active() {
-        Some(Tab::Browser { worktree, .. }) if !on_list => Some(worktree.clone()),
-        _ => place_here(state, on_list)
-            .filter(|p| p.environment == *environment)
-            .map(|p| p.worktree),
-    };
-    here.and_then(|dir| {
-        tsumugi_model::innermost(tree.worktrees().map(|w| &w.worktree.path), &dir).cloned()
-    })
-    .or_else(|| tree.worktrees().next().map(|w| w.worktree.path.clone()))
-    .unwrap_or_default()
 }
 
 /// Where something new starts: the selected row's worktree, from a side

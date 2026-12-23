@@ -777,7 +777,16 @@ pub fn update(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
             path,
             result,
         } => crate::worktree::inspected(state, environment, path, result),
-        Msg::WorktreeDeleted { path, result } => crate::worktree::removed(state, &path, result),
+        Msg::WorktreeDeleted {
+            environment,
+            path,
+            result,
+        } => crate::worktree::removed(state, &environment, &path, result),
+        Msg::PageHomeLookedFor {
+            environment,
+            path,
+            there,
+        } => crate::content::home_looked_for(state, &environment, &path, there),
         Msg::WorktreeDiscard { environment, path } => {
             // The question it asks is drawn over the window, not the sheet.
             state.overlays.local_issues = None;

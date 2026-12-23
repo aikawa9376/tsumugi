@@ -182,13 +182,18 @@ pub(crate) fn confirmed(ask: Ask) -> Vec<Effect> {
 }
 
 /// The host answered deleting the worktree at `path`: the status line says
-/// what became of it, and of its branch when git left it.
+/// what became of it, and of its branch when git left it. The browser pages
+/// opened in it go with it.
 pub(crate) fn removed(
     state: &mut ViewState,
+    environment: &EnvironmentId,
     path: &Path,
     result: Result<WorktreeRemoved, String>,
 ) -> Vec<Effect> {
     let name = called(None, path);
+    if result.is_ok() {
+        crate::content::close_pages_in(&mut state.content, environment, path);
+    }
     let told = match result {
         Ok(WorktreeRemoved { kept: None }) => format!("Deleted {name}"),
         Ok(WorktreeRemoved { kept: Some(kept) }) => {

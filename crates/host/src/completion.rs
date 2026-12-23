@@ -156,6 +156,17 @@ mod tests {
         assert!(entries(None, "/tmp/\0").is_err());
     }
 
+    /// A window tells by this that a directory its pages hang under is gone.
+    #[test]
+    fn a_missing_folder_is_refused_and_an_empty_one_read_as_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("empty")).unwrap();
+        let read = |below: &str| entries(None, &format!("{}/{below}", dir.path().display()));
+        assert_eq!(read("empty/"), Ok(Vec::new()));
+        assert!(read("gone/").is_err());
+        assert_eq!(read("gone"), Ok(Vec::new()));
+    }
+
     #[test]
     fn a_match_anywhere_in_a_large_directory_is_offered() {
         let dir = tempfile::tempdir().unwrap();
