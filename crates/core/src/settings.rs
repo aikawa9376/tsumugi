@@ -938,8 +938,8 @@ pub use governor::{
     BuildCache, GateSettings, GovernorSettings, RepositoryGate, UsageGuardSettings,
 };
 pub use leader::{
-    Act, Discretion, DiscretionSettings, LeaderSettings, Tier, WorkerTier, WorkerTiers, language,
-    language_instructions, language_name,
+    Act, Discretion, DiscretionSettings, LeaderSettings, Tier, WorkerTier, WorkerTierFallback,
+    WorkerTiers, language, language_instructions, language_name,
 };
 pub use lessons::LessonsSettings;
 pub use suggestions::{Suggester, SuggestionsSettings};

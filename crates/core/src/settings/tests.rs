@@ -534,11 +534,13 @@ fn settings_written_read_back_the_same() {
         },
         worker_tiers: WorkerTiers {
             light: Some(WorkerTier {
+                fallbacks: Vec::new(),
                 profile: None,
                 model: "haiku".into(),
                 effort: "low".into(),
             }),
             heavy: Some(WorkerTier {
+                fallbacks: Vec::new(),
                 profile: Some("codex-review".parse().unwrap()),
                 model: String::new(),
                 effort: String::new(),
@@ -1550,4 +1552,24 @@ fn lessons_are_looked_for_unless_turned_off() {
             .enabled
     );
     assert!(Settings::parse("[lessons]\nnonsense = 1\n").is_err());
+}
+
+#[test]
+fn ordered_fallbacks_round_trip_after_the_legacy_profile() {
+    let s=Settings::parse("[governor.usage_guard]\nfallback_profile='work'\nfallback_profiles=['other']\n[[worker_tiers.light.fallbacks]]\nprofile='work'\nmodel='sonnet'\neffort='high'").unwrap();
+    let saved = written_and_read(&s);
+    assert_eq!(saved, s);
+    assert_eq!(
+        saved
+            .governor
+            .usage_guard
+            .candidates()
+            .map(|p| p.as_str())
+            .collect::<Vec<_>>(),
+        ["work", "other"]
+    );
+    assert_eq!(
+        saved.worker_tiers.light.unwrap().fallbacks[0].model,
+        "sonnet"
+    );
 }

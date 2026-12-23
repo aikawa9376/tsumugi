@@ -319,6 +319,7 @@ mod tests {
             models: Some(vec![listed("opus", &["high"]), listed("haiku", &[])]),
         }];
         let tier = WorkerTier {
+            fallbacks: Vec::new(),
             profile: Some(profile.clone()),
             model: "opus".into(),
             effort: "high".into(),

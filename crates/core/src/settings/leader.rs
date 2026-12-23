@@ -44,6 +44,19 @@ pub struct WorkerTier {
     /// The reasoning effort it starts at, one that model takes; its profile's
     /// own when empty.
     pub effort: String,
+    /// Alternatives tried in order before the usage guard's profiles.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub fallbacks: Vec<WorkerTierFallback>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WorkerTierFallback {
+    pub profile: ProfileId,
+    #[serde(default)]
+    pub model: String,
+    #[serde(default)]
+    pub effort: String,
 }
 
 /// The tiers workers are started by. A tier that is not written is not

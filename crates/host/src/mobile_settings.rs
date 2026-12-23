@@ -632,6 +632,7 @@ fn resolve_tier_patch(
                 &effort,
             )?;
             Ok(Some(Some(WorkerTier {
+                fallbacks: Vec::new(),
                 profile: target.profile,
                 model,
                 effort,
@@ -1219,6 +1220,7 @@ mod tests {
         let path = dir.path().join("settings.toml");
         let mut s = Settings::default();
         s.worker_tiers.light = Some(WorkerTier {
+            fallbacks: Vec::new(),
             profile: Some("claude".parse().unwrap()),
             model: "haiku".into(),
             effort: String::new(),
