@@ -4,7 +4,7 @@
 use dioxus::prelude::*;
 use tsumugi_core::settings::GuardAction;
 use tsumugi_model::ProviderModel;
-use tsumugi_model::profile::AgentProfile;
+use tsumugi_model::profile::{AgentProfile, ProfileId};
 
 use super::{Change, set_number};
 use crate::components::{ModelPicker, NumberField, Select, SettingGroup, SettingRow, Toggle};
@@ -39,9 +39,39 @@ fn found_by_name(profiles: &[AgentProfile]) -> Vec<ProviderModel> {
         .collect()
 }
 
+pub(super) fn reorder<T>(items: &mut Vec<T>, index: usize, to: Option<usize>) {
+    if index >= items.len() {
+        return;
+    }
+    match to {
+        Some(i) if i < items.len() => items.swap(index, i),
+        None => {
+            items.remove(index);
+        }
+        _ => {}
+    }
+}
+
+#[component]
+pub(super) fn OrderButtons(index: usize, count: usize, edit: Callback<Option<usize>>) -> Element {
+    rsx! {
+        button { class: "button", disabled: index == 0, onclick: move |_| edit(index.checked_sub(1)), "Up" }
+        button { class: "button", disabled: index + 1 >= count, onclick: move |_| edit(Some(index + 1)), "Down" }
+        button { class: "button", onclick: move |_| edit(None), "Remove" }
+    }
+}
+
+fn edit_profiles(s: &mut Settings, edit: impl FnOnce(&mut Vec<ProfileId>)) {
+    let guard = &mut s.governor.usage_guard;
+    let mut ids = guard.candidates().cloned().collect();
+    edit(&mut ids);
+    guard.set_candidates(ids);
+}
+
 #[component]
 pub(super) fn UsageGuard(now: Settings, change: Callback<Change>) -> Element {
     let guard = now.governor.usage_guard.clone();
+    let ids = guard.candidates().cloned().collect::<Vec<_>>();
     let profiles = found_by_name(&tsumugi_core::profiles::startable(&now));
     rsx! {
         SettingGroup { title: "Usage guard",
@@ -68,7 +98,7 @@ pub(super) fn UsageGuard(now: Settings, change: Callback<Change>) -> Element {
                         onchange: set_number::<u8>(change, |s, n| s.governor.usage_guard.week_min_left_pct = n),
                     }
                 }
-                SettingRow { label: "When less is left", hint: "Asking holds the start until you choose. The fallback profile asks too when it is short itself.",
+                SettingRow { label: "When less is left", hint: "Asking holds the start until you choose. Fallback asks when all alternatives are short.",
                     Select {
                         label: "When less is left",
                         value: guard.action.word(),
@@ -80,16 +110,32 @@ pub(super) fn UsageGuard(now: Settings, change: Callback<Change>) -> Element {
                         },
                     }
                 }
-                SettingRow { label: "Fallback profile", hint: "Offered in place of a profile that runs low, with its own model. It has to be another account.",
+                for (index, id) in ids.iter().enumerate() {
+                    SettingRow { label: format!("Fallback {}", index + 1), hint: "Uses this profile's model and effort.",
+                        span { "{id}" }
+                        OrderButtons {
+                            index, count: ids.len(),
+                            edit: move |to| change(Box::new(move |s: &mut Settings| {
+                                edit_profiles(s, |ids| reorder(ids, index, to));
+                            })),
+                        }
+                    }
+                }
+                SettingRow { label: "Add fallback", hint: "Profiles are tried in order on other accounts.",
                     ModelPicker {
                         class: "settings-command",
-                        aria_label: "Fallback profile",
-                        default_label: "None",
-                        value: guard.fallback_profile.as_ref().map(ToString::to_string).unwrap_or_default(),
+                        aria_label: "Add fallback profile",
+                        default_label: "Choose profile",
+                        value: String::new(),
                         models: profiles,
                         onchange: move |value: String| {
-                            let profile = value.parse().ok();
-                            change(Box::new(move |s: &mut Settings| s.governor.usage_guard.fallback_profile = profile));
+                            if let Ok(id) = value.parse::<ProfileId>() {
+                                change(Box::new(move |s: &mut Settings| edit_profiles(s, |ids| {
+                                    if !ids.contains(&id) {
+                                        ids.push(id);
+                                    }
+                                })));
+                            }
                         },
                     }
                 }
@@ -104,6 +150,18 @@ mod tests {
     use crate::components::rows;
     use tsumugi_model::Agent;
 
+    #[test]
+    fn moving_and_removing_a_profile_keeps_the_legacy_first_choice() {
+        let mut s = Settings::parse(
+            "[governor.usage_guard]\nfallback_profile='one'\nfallback_profiles=['two','three']",
+        )
+        .unwrap();
+        edit_profiles(&mut s, |v| reorder(v, 1, Some(0)));
+        edit_profiles(&mut s, |v| reorder(v, 1, None));
+        let guard = s.governor.usage_guard;
+        assert_eq!(guard.fallback_profile.unwrap().as_str(), "two");
+        assert_eq!(guard.fallback_profiles[0].as_str(), "three");
+    }
     #[test]
     fn a_fallback_profile_is_found_by_its_name_or_its_agent() {
         let mut work = AgentProfile::builtin(Agent::Codex);
