@@ -45,6 +45,7 @@ pub struct AccountUsage {
     pub limits: Vec<RawLimit>,
     /// The last ask of the login's limits got no answer.
     pub unavailable: bool,
+    pub estimates: std::collections::HashMap<String, String>,
 }
 
 /// The login a session runs in, which its details sheet shows the usage of.
@@ -158,6 +159,7 @@ pub struct ProfileUsage {
     pub default: bool,
     pub state: UsageState,
     pub limits: Vec<UsageLimit>,
+    pub estimate: Option<String>,
 }
 
 impl ProfileUsage {
@@ -182,6 +184,13 @@ pub fn accounts(work: &WorkSnapshot) -> Vec<AccountUsage> {
                     .map(|h| h.to_string_lossy().into_owned()),
                 limits: limits.iter().map(raw).collect(),
                 unavailable: false,
+                estimates: details
+                    .estimates
+                    .iter()
+                    .filter_map(|(id, e)| {
+                        Some((id.clone(), e.line(tsumugi_model::time::now_ms())?))
+                    })
+                    .collect(),
             },
         );
     }
@@ -197,6 +206,7 @@ pub fn accounts(work: &WorkSnapshot) -> Vec<AccountUsage> {
                     .map(|h| h.to_string_lossy().into_owned()),
                 limits: Vec::new(),
                 unavailable: true,
+                estimates: Default::default(),
             })
             .unavailable = true;
     }
@@ -273,6 +283,9 @@ pub fn profile_usage(
                 .map(|a| a.limits.iter().map(|l| limit(l, now_ms)).collect())
                 .unwrap_or_default();
             ProfileUsage {
+                estimate: account
+                    .filter(|_| state == UsageState::Limits)
+                    .and_then(|a| a.estimates.get(&p.id).cloned()),
                 id: p.id,
                 name: p.name,
                 agent: p.agent,
@@ -284,6 +297,42 @@ pub fn profile_usage(
         .collect();
     rows.sort_by_key(|r| std::cmp::Reverse(r.tightest()));
     rows
+}
+
+#[test]
+fn usage_rows_show_only_their_profile_estimate() {
+    let mut work = WorkSnapshot::default();
+    let a = Account {
+        agent: tsumugi_model::Agent::Claude,
+        home: None,
+    };
+    work.details.usage.insert(a, vec![]);
+    work.details.estimates.insert(
+        "work".into(),
+        tsumugi_protocol::UsageEstimate {
+            model: "astra".into(),
+            effort: None,
+            cost: 23.,
+            left: 2,
+            resets_ms: None,
+        },
+    );
+    let entry = UsageProfileEntry {
+        id: "work".into(),
+        name: "Work".into(),
+        agent: "Claude".into(),
+        agent_key: "claude".into(),
+        home: None,
+        default: false,
+        poll_usage: true,
+        logged_out: false,
+    };
+    assert_eq!(
+        profile_usage(vec![entry], accounts(&work), 0)[0]
+            .estimate
+            .as_deref(),
+        Some("~23%/run · ~2 left (astra)")
+    );
 }
 
 #[cfg(test)]
@@ -321,6 +370,7 @@ mod tests {
                 })
                 .collect(),
             unavailable: false,
+            estimates: Default::default(),
         }
     }
 

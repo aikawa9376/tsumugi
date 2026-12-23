@@ -234,6 +234,7 @@ pub const ENDED_SUMMARIES: Version = Version(81);
 /// that advertised this version itself, since versions below it are spoken
 /// without it.
 pub const LESSONS: Version = Version(82);
+pub const USAGE_ESTIMATES: Version = Version(85);
 
 /// An older host ignores the request to end and may reopen the chat.
 pub const TIDY_AND_END: Version = Version(84);
@@ -296,6 +297,7 @@ pub const SPOKEN: &[Version] = &[
     ENDED_SUMMARIES,
     LESSONS,
     TIDY_AND_END,
+    USAGE_ESTIMATES,
 ];
 
 /// The version two peers work in: the newest both speak, or none.
@@ -1168,6 +1170,12 @@ fn version_82_requires_an_explicit_advertisement_even_when_both_peers_speak_81()
     assert!(hello(SPOKEN).supports_lessons(LESSONS));
     assert!(!hello(SPOKEN).supports_lessons(ENDED_SUMMARIES));
     assert!(!hello(SPOKEN).supports_lessons(ENDED_SESSIONS));
+}
+
+#[test]
+fn usage_estimates_require_version_85() {
+    assert_eq!(USAGE_ESTIMATES, Version(85));
+    assert_eq!(agree(SPOKEN, &[USAGE_ESTIMATES]), Some(USAGE_ESTIMATES));
 }
 
 #[test]

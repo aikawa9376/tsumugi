@@ -76,7 +76,7 @@ fn wal_file(path: &Path) -> Option<DatabaseFile> {
 }
 
 impl Store {
-    pub(in crate::delegation) fn with_pooled<T>(
+    pub(crate) fn with_pooled<T>(
         path: PathBuf,
         operation: impl FnOnce(&mut Self) -> Result<T>,
     ) -> Result<T> {

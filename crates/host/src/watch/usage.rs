@@ -20,11 +20,25 @@ pub(super) async fn watch(mut watched: Watched) {
     let readings = watched.usage_readings();
     readings.begin();
     loop {
-        let mut shown = wanted(
-            &watched.sights(),
-            &crate::settings::current().profiles,
-            |agent| tsumugi_agents::adapter(agent).capabilities().usage_limits,
-        );
+        let settings = crate::settings::current();
+        let profiles = &settings.profiles;
+        let mut shown = wanted(&watched.sights(), profiles, |agent| {
+            tsumugi_agents::adapter(agent).capabilities().usage_limits
+        });
+        for s in watched.host().work().tree().sessions() {
+            let a = Account {
+                agent: s.agent,
+                home: s.home.clone(),
+            };
+            if s.rest.is_none()
+                && s.delegation.is_some()
+                && tsumugi_agents::adapter(s.agent).capabilities().usage_limits
+                && polled(profiles, &a)
+                && !shown.contains(&a)
+            {
+                shown.push(a);
+            }
+        }
         for account in readings.wanted(Instant::now()) {
             if !shown.contains(&account) {
                 shown.push(account);
@@ -48,6 +62,7 @@ pub(super) async fn watch(mut watched: Watched) {
                 }
                 None => {
                     held.settle(Instant::now(), None);
+                    record(&mut watched, &account, None).await;
                     judge(&watched, &readings, &account, None);
                     ready.push(account);
                 }
@@ -57,6 +72,7 @@ pub(super) async fn watch(mut watched: Watched) {
             tell(&mut watched, &fresh, account);
         }
         while let Some(Ok((account, got))) = probes.join_next().await {
+            record(&mut watched, &account, got.clone()).await;
             judge(&watched, &readings, &account, got.clone());
             if let Some(held) = fresh.get_mut(&account) {
                 held.settle(Instant::now(), got);
@@ -139,6 +155,40 @@ pub(crate) fn polled(profiles: &[AgentProfile], account: &Account) -> bool {
         .filter(|p| p.agent() == account.agent && p.home == account.home)
         .peekable();
     of.peek().is_none() || of.any(|p| p.poll_usage)
+}
+
+async fn record(
+    watched: &mut Watched,
+    account: &Account,
+    limits: Option<Vec<tsumugi_model::usage::Limit>>,
+) {
+    use crate::delegation::{app, store::history};
+    let a = account.clone();
+    let settings = crate::settings::current();
+    let keep = settings.governor.usage_guard.session_min_left_pct;
+    let report = app::with_store(&app::root(), move |db| {
+        db.read_usage(&a, limits.as_deref().unwrap_or_default())?;
+        db.usage_report(&a, history::since(14), keep)
+    })
+    .await;
+    let report = match report {
+        Ok(r) => r,
+        Err(error) => {
+            tracing::warn!(%error,"cannot record account usage");
+            return;
+        }
+    };
+    for profile in settings
+        .profiles
+        .iter()
+        .filter(|p| p.agent() == account.agent && p.home == account.home)
+    {
+        let estimate = report.summary(profile);
+        watched.record([DetailsChange::UsageEstimate {
+            profile: profile.id.to_string(),
+            estimate,
+        }]);
+    }
 }
 
 #[cfg(test)]

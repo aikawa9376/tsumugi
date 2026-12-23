@@ -48,7 +48,7 @@ The tools are Tsumugi's own, with the same arguments and the same answers as
 [a session has them](opening-sessions.md#what-a-session-can-do); the client is
 offered only these.
 
-- Reading: `sessions`, `local_issues`, `local_issue`, `bots`, `resources`,
+- Reading: `sessions`, `usage_stats`, `local_issues`, `local_issue`, `bots`, `resources`,
   `models`, `projects` (the projects with their repositories) and `catch_up`
   (what happened since the user last caught up, read without marking anything
   as seen).

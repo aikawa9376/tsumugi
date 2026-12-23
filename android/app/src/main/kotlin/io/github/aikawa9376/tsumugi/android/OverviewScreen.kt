@@ -372,6 +372,7 @@ internal fun ProfileUsageRow(row: ProfileUsage, nowMs: Long, modifier: Modifier 
         if (word.isNotEmpty()) Quiet(word)
         else if (row.limits.isEmpty()) Quiet("The agent reports no limits.")
         else for (limit in row.limits) LimitBar(limit, nowMs)
+        row.runEstimate()?.let { Text(it, maxLines = 1, style = MaterialTheme.typography.bodySmall) }
     }
 }
 

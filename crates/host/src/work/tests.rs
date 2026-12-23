@@ -2532,3 +2532,23 @@ fn a_held_start_is_told_only_to_clients_that_can_read_it() {
         }]
     );
 }
+
+#[test]
+fn usage_estimates_only_reach_windows_that_speak_version_85() {
+    let mut host = Host::default();
+    host.handle(A, hello(&[82]));
+    host.handle(B, hello(&[85]));
+    let change = DetailsChange::UsageEstimate {
+        profile: "claude".into(),
+        estimate: Some(tsumugi_protocol::UsageEstimate {
+            model: "m".into(),
+            effort: None,
+            cost: 23.,
+            left: 2,
+            resets_ms: None,
+        }),
+    };
+    let result = host.record([change]);
+    assert!(to(A, result.clone()).is_empty());
+    assert!(!to(B, result).is_empty());
+}

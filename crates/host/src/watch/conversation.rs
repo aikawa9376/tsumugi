@@ -19,6 +19,8 @@ use crate::work::Seen;
 type Reader = Box<dyn ConversationReader>;
 
 struct Held {
+    session: Session,
+    sampled_tokens: bool,
     key: Key,
     reader: Reader,
     last: Option<Sample>,
@@ -39,12 +41,23 @@ struct Sample {
     budget: Option<(SessionId, State)>,
 }
 
+fn usage_sample(s: &Session, stats: ConversationStats) -> (ConversationStats, Option<String>) {
+    let effort = stats
+        .effort
+        .as_deref()
+        .or_else(|| s.launch_effort(Some(&stats)))
+        .map(str::to_owned);
+    (stats, effort)
+}
+
 fn needs_read(last: Option<&Sample>, now: &Sample) -> bool {
     now.stamp.is_none() || last != Some(now)
 }
 
 pub(super) async fn watch(mut watched: Watched) {
     let mut readers = HashMap::<String, Held>::new();
+    let mut pending = HashMap::new();
+    let mut flush = std::time::Instant::now();
     let mut thumbs = Thumbs::new();
     let mut next_cleanup = std::time::Instant::now();
     loop {
@@ -63,20 +76,37 @@ pub(super) async fn watch(mut watched: Watched) {
         let seen = watched.seen();
         let again = watched.read_request();
         let guarded = watched.budgets();
-        let shown = if !guarded.is_empty()
-            || seen
-                .iter()
-                .any(|s| !s.sight.conversations.is_empty() || !s.sight.questions.is_empty())
-        {
-            conversation_sessions(&seen, watched.host().work().tree().sessions(), &guarded)
-        } else {
-            conversation_sessions(&seen, &[], &guarded)
-        };
-        readers.retain(|id, held| {
-            shown
-                .iter()
-                .any(|(s, _, _, _)| id == &s.id && held.key == Key::of(s))
-        });
+        let shown = conversation_sessions(&seen, watched.host().work().tree().sessions(), &guarded);
+        let finished: Vec<_> = readers
+            .extract_if(|id, held| {
+                !shown
+                    .iter()
+                    .any(|(s, ..)| id == &s.id && held.key == Key::of(s))
+            })
+            .map(|(_, held)| held)
+            .collect();
+        if !finished.is_empty() {
+            // Drain the incremental reader once before dropping it. The last
+            // transcript write may have raced the terminal's disappearance.
+            if let Ok(last) = crate::environment::spawn_blocking(move || {
+                finished
+                    .into_iter()
+                    .map(|mut held| {
+                        let stats = held.reader.refresh_stats();
+                        (held.session, stats)
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .await
+            {
+                for (s, stats) in last {
+                    if let Some(id) = s.delegation {
+                        pending.insert(id, usage_sample(&s, stats));
+                    }
+                }
+                flush = std::time::Instant::now();
+            }
+        }
         let mut notes = None;
         for (s, overview, transcript, asks) in shown {
             // A console reads the questions without the transcript.
@@ -93,6 +123,8 @@ pub(super) async fn watch(mut watched: Watched) {
                         continue;
                     };
                     Held {
+                        session: s.clone(),
+                        sampled_tokens: false,
                         key: Key::of(&s),
                         reader,
                         last: None,
@@ -214,6 +246,15 @@ pub(super) async fn watch(mut watched: Watched) {
                     held.last = None;
                     tracing::warn!(%error, "cannot check a session's usage limit");
                 }
+                if let Some(id) = s.delegation {
+                    // Keep the first token sample as the baseline even if
+                    // another write arrives before the next periodic flush.
+                    if !held.sampled_tokens && stats.tokens.is_some() {
+                        held.sampled_tokens = true;
+                        flush = std::time::Instant::now();
+                    }
+                    pending.insert(id, usage_sample(&s, stats.clone()));
+                }
                 super::models::note(&s.id, stats.model.as_deref());
                 thumbs = kept;
                 if let Some((messages, ..)) = &messages {
@@ -257,6 +298,21 @@ pub(super) async fn watch(mut watched: Watched) {
                 }
                 watched.record(changes);
             }
+        }
+        if !pending.is_empty() && std::time::Instant::now() >= flush {
+            let batch = std::mem::take(&mut pending);
+            use crate::delegation::app;
+            if let Err(error) = app::with_store(&app::root(), move |db| {
+                for (id, (stats, effort)) in batch {
+                    db.save_usage(id, &stats, effort.as_deref())?;
+                }
+                Ok(())
+            })
+            .await
+            {
+                tracing::warn!(%error,"cannot save session usage");
+            }
+            flush = std::time::Instant::now() + Duration::from_secs(10);
         }
         watched
             .wait_since(Duration::from_secs(2), &seen, |seen| {
@@ -367,9 +423,13 @@ fn conversation_sessions(
         has_transcript(s) || ((*transcript || *asks) && crate::questions::reads(s.agent))
     });
     for session in sessions {
-        if session
-            .delegation
-            .is_some_and(|id| guarded.contains_key(&id))
+        if session.rest.is_none()
+            && session.delegation.is_some_and(|id| {
+                guarded.contains_key(&id)
+                    || tsumugi_agents::adapter(session.agent)
+                        .capabilities()
+                        .usage_limits
+            })
             && has_transcript(session)
             && !shown.iter().any(|(shown, ..)| shown.id == session.id)
         {

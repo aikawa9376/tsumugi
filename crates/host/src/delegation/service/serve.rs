@@ -282,6 +282,7 @@ async fn dispatch(context: &Context, request: Request) -> Result<Value> {
                 .await?;
             answer(protocol::Sent { sent: id })
         }
+        Command::UsageStats(filter) => super::commands::usage_stats(context, filter).await,
         Command::Sessions(filter) => {
             let all = context.call(|store| store.sessions()).await?;
             listed(all, &filter).await
