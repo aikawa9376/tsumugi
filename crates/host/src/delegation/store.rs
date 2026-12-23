@@ -28,7 +28,7 @@ impl Drop for LaunchClaim {
     }
 }
 
-const SCHEMA_VERSION: i64 = 50;
+const SCHEMA_VERSION: i64 = 51;
 
 use super::budget::{Budget, Limits};
 use reads::ReadCache;
@@ -41,6 +41,7 @@ mod catch_up;
 mod checkpoints;
 mod ended;
 mod held_starts;
+pub(crate) mod history;
 mod issues;
 mod lessons;
 mod order;
@@ -423,6 +424,7 @@ const MIGRATIONS: &[&str] = &[
 /// Launch attributes kept for a restart. Access is resolved again at launch.
 #[derive(Default)]
 pub(crate) struct LaunchAttributes {
+    pub inherits_transcript: bool,
     pub home_chat: Option<String>,
     pub started_as: Option<String>,
     pub effort: Option<String>,
@@ -564,6 +566,7 @@ impl Store {
                 attributes.effort,
             ],
         )?;
+        history::begin(&transaction, id, issue, attributes.inherits_transcript)?;
         match (issue, attempt) {
             (Some(issue), Some(number)) => {
                 Self::attach_attempt_in(&transaction, issue, number, id)?
@@ -1508,6 +1511,8 @@ fn migrate(connection: &mut Connection) -> Result<()> {
             transaction.execute_batch(triggers::SCHEMA)?;
         } else if version == 47 {
             transaction.execute_batch(lessons::SCHEMA)?;
+        } else if version == 50 {
+            transaction.execute_batch(history::SCHEMA)?;
         } else if version == 48 || version == 49 {
             let columns: &[&str] = if version == 48 {
                 &["home_chat", "started_as"]

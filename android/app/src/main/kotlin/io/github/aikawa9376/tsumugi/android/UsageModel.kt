@@ -84,6 +84,8 @@ internal fun resourceTone(used: Float): StatusTone = when {
     else -> StatusTone.Working
 }
 
+internal fun ProfileUsage.runEstimate(): String? = estimate?.takeIf { state == UsageState.LIMITS }
+
 /** What a row says in place of numbers; empty where there are numbers. */
 internal fun usageWord(state: UsageState): String = when (state) {
     UsageState.NOT_POLLED -> "Not polling"

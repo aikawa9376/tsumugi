@@ -412,7 +412,8 @@ async fn look_now(watched: Watched, settings: Settings, trigger: Trigger) {
     }
     let (profile, _) = crate::generate::light(&settings);
     let until = Instant::now() + crate::usage_guard::REQUEST_PATIENCE;
-    let verdict = crate::usage_guard::settled(&watched, &settings, &profile, |_| true, until).await;
+    let verdict =
+        crate::usage_guard::settled(&watched, &root(), &settings, &profile, |_| true, until).await;
     if !may_look(&settings, &verdict) {
         tracing::debug!(origin = %trigger.origin, "no lesson is looked for while the account has little usage left");
         return;

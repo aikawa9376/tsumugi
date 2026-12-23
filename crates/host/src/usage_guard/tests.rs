@@ -515,6 +515,33 @@ async fn a_request_goes_on_when_its_account_is_not_read_in_time() {
     );
     watched.usage_readings().begin();
     let settings = settings("");
-    let within = |until| settled(&watched, &settings, &settings.profile, |_| true, until);
+    let dir = tempfile::tempdir().unwrap();
+    let within = |until| {
+        settled(
+            &watched,
+            dir.path(),
+            &settings,
+            &settings.profile,
+            |_| true,
+            until,
+        )
+    };
     assert_eq!(within(Instant::now()).await, Verdict::Unread);
+}
+
+#[test]
+fn parallel_work_can_hold_a_start() {
+    let main = Reading::Reserved(
+        vec![limit(Window::Session, 56., Some(NOW + 10))],
+        25.,
+        1,
+        None,
+    );
+    assert!(matches!(
+        judged(&settings("action = 'fallback'"), main.clone(), session(0.)),
+        Verdict::Move(_)
+    ));
+    let shortage = held(judged(&settings(""), main, session(0.))).short;
+    assert_eq!(shortage.left, 19);
+    assert!(shortage.says().contains("44.0% - 25.0% reserved for 1"));
 }

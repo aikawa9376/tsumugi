@@ -113,6 +113,7 @@ pub enum Command {
     RemoveResource(RemoveResource),
     Send(Send),
     Sessions(Sessions),
+    UsageStats(UsageStats),
     /// The TCP ports the processes of sessions and terminals listen on.
     Ports(Ports),
     /// Ask the work host to run the repository's gate on the caller's commit.
@@ -229,6 +230,7 @@ impl Command {
         match self {
             Self::Context
             | Self::Sessions(_)
+            | Self::UsageStats(_)
             | Self::LocalIssues(_)
             | Self::ReadLocalIssue(_)
             | Self::Bots(_)
@@ -1361,6 +1363,14 @@ async fn connect(socket: &Path) -> std::io::Result<tsumugi_sys::local::Stream> {
             connected => return connected,
         }
     }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UsageStats {
+    pub profile: Option<String>,
+    /// Look back this many days (default 14).
+    pub days: Option<u32>,
 }
 
 #[cfg(test)]

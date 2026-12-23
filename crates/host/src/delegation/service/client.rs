@@ -38,6 +38,7 @@ pub(super) async fn dispatch(context: &Context, grant: Grant, command: Command) 
     }
     match command {
         Command::Context => answer(serde_json::json!({"client": grant})),
+        Command::UsageStats(filter) => super::commands::usage_stats(context, filter).await,
         Command::Sessions(filter) => {
             let all = context.call(|store| store.sessions()).await?;
             commands::listed(all, &filter).await

@@ -82,6 +82,7 @@ async fn record(
             .await?;
     }
     let attributes = LaunchAttributes {
+        inherits_transcript: request.resume.is_some() || request.fork,
         effort: request.effort.clone(),
         home_chat: request.home_chat.clone(),
         started_as: request.started_as.clone(),

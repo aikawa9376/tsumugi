@@ -281,6 +281,11 @@ fn tools() -> Vec<Value> {
             schemars::schema_for!(Sessions),
         ),
         tool(
+            "usage_stats",
+            "Read remaining quota, reservations and typical usage by profile, model and effort.",
+            schemars::schema_for!(protocol::UsageStats),
+        ),
+        tool(
             "ports",
             "List the TCP ports the processes of sessions and running terminals listen on, each with its address, the process that listens and the session or terminal it belongs to: dev servers and the like, to read where to open or to stop one. Only your own worktree's are listed unless you name another worktree or ask for all.",
             schemars::schema_for!(Ports),
@@ -448,8 +453,9 @@ fn tools() -> Vec<Value> {
 /// [`Command::client_grant`](protocol::Command::client_grant) and refuses what
 /// it does not name, so this only decides what is shown and what a call is
 /// held back for; the descriptions are the session tools' own.
-const CLIENT_TOOLS: [(&str, Grant); 12] = [
+const CLIENT_TOOLS: [(&str, Grant); 13] = [
     ("sessions", Grant::Read),
+    ("usage_stats", Grant::Read),
     ("local_issues", Grant::Read),
     ("local_issue", Grant::Read),
     ("bots", Grant::Read),
@@ -658,6 +664,7 @@ fn command(name: &str, arguments: Value) -> std::result::Result<Command, String>
             Command::RemoveResource(serde_json::from_value(arguments).map_err(parsed)?)
         }
         "sessions" => Command::Sessions(serde_json::from_value(arguments).map_err(parsed)?),
+        "usage_stats" => Command::UsageStats(serde_json::from_value(arguments).map_err(parsed)?),
         "ports" => Command::Ports(serde_json::from_value(arguments).map_err(parsed)?),
         "pull_request_comments" => {
             use super::protocol::PullRequestComments;
@@ -1138,7 +1145,13 @@ async fn hook_within(event: &Value, daemon: impl Daemon, limit: Duration) -> Opt
     ) {
         let lifecycle = super::protocol::Lifecycle {
             event: name.to_owned(),
-            notification: event["notification_type"].as_str().map(str::to_owned),
+            notification: event[if name == "StopFailure" {
+                "error"
+            } else {
+                "notification_type"
+            }]
+            .as_str()
+            .map(str::to_owned),
             stop_hook_active: event["stop_hook_active"].as_bool().unwrap_or(false),
             permission: (name == "PermissionRequest")
                 .then(|| event["tool_name"].as_str())
@@ -2155,6 +2168,7 @@ mod tests {
     fn a_client_is_offered_the_tools_of_its_grant_and_no_other() {
         let read = [
             "sessions",
+            "usage_stats",
             "local_issues",
             "local_issue",
             "bots",
@@ -2245,6 +2259,7 @@ mod tests {
     fn the_work_host_names_each_command_of_a_client_tool_with_the_grant_the_tool_needs() {
         let samples = [
             ("sessions", json!({})),
+            ("usage_stats", json!({"days": 14})),
             ("local_issues", json!({})),
             ("local_issue", json!({"issue": "1"})),
             ("bots", json!({"project": "p"})),
@@ -2327,7 +2342,7 @@ mod tests {
                 .contains("no session")
         );
         assert_eq!(out[1]["result"], json!({}));
-        assert_eq!(names(&out[2]).len(), 8, "{:?}", names(&out[2]));
+        assert_eq!(names(&out[2]).len(), 9, "{:?}", names(&out[2]));
     }
 
     #[tokio::test]
@@ -2856,6 +2871,7 @@ mod tests {
                 "ask_opener",
                 "wait",
                 "sessions",
+                "usage_stats",
                 "ports",
                 "browser_goto",
                 "browser_snapshot",
