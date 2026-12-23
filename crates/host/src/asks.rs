@@ -277,6 +277,10 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
         .await
         .map(|_| Answer::Done)
         .map_err(|error| error.message),
+        Ask::SetTrigger { trigger } => crate::triggers::set(watched, trigger)
+            .await
+            .map(|()| Answer::Done)
+            .map_err(|error| error.message),
         Ask::TidyBot { id } => crate::bots::tidy::start(watched, id, None)
             .await
             .map(|_| Answer::Done)

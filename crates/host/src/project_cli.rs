@@ -298,6 +298,7 @@ mod tests {
     #[test]
     fn a_project_is_shown_with_its_repositories() {
         let project = Project {
+            triggers: Vec::new(),
             id: "0123456789abcdef".into(),
             name: "EC".into(),
             description: "Shop".into(),

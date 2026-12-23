@@ -52,6 +52,7 @@ pub mod testing;
 pub mod time;
 pub mod timeline;
 mod tree;
+mod trigger;
 pub mod usage;
 mod worktree;
 
@@ -80,4 +81,5 @@ pub use schedule::*;
 pub use session::*;
 pub use terminal::*;
 pub use tree::*;
+pub use trigger::*;
 pub use worktree::*;

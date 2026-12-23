@@ -629,6 +629,7 @@ pub(crate) async fn advance(
         .await
         .map_err(|e| e.to_string())?;
     crate::cleanup::tasks::follow(&before, &after);
+    crate::triggers::settle(watched, sessions).await;
     publish(watched).await?;
     for issue in claimed {
         let moved = cleared.get(&issue.id).and_then(Option::as_ref);
@@ -700,6 +701,19 @@ async fn start(
         ),
         None => None,
     };
+    let run = with_store(&root(), {
+        let id = issue.id.clone();
+        move |store| store.trigger_run(&id)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    let bot = bot.map(|mut bot| {
+        // Its persona tells of the connectors it has, and a run has none.
+        if run.is_some() {
+            bot.connectors.clear();
+        }
+        bot
+    });
     let launch = moved.map_or_else(
         || led_as(launch, bot.as_ref()),
         crate::usage_guard::Moved::launch,
@@ -725,6 +739,10 @@ async fn start(
         None => None,
     };
     let (prompt, permissions) = match &project {
+        Some((project, _)) if let Some(run) = &run => (
+            crate::triggers::leader_prompt(project, issue, run, bot.as_ref()),
+            tsumugi_model::AgentPermissions::ReadOnly,
+        ),
         Some((project, resources)) => (
             crate::projects::leader_prompt(
                 project,

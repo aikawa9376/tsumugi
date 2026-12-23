@@ -83,6 +83,10 @@ pub struct Event {
     pub session: Option<Session>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pull: Option<Pull>,
+    /// The event from outside that started the task, with what its bot
+    /// reported once the task ended; none for any other.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trigger: Option<crate::TriggerRun>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tsumugi_model::github::LinkedPull;
 use tsumugi_model::review::Side;
-use tsumugi_model::{PullState, SessionId};
+use tsumugi_model::{PullState, SessionId, TriggerSource};
 use tsumugi_protocol::{
     PullRequestComment, PullRequestCommentKind, PullRequestCommentLocation,
     PullRequestCommentSelection, PullRequestCommentSide, PullRequestCommentSummary,
@@ -19,7 +19,7 @@ use tsumugi_vcs::github::{Account, Feedback, FeedbackThread, PullCommentHead, Pu
 
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Inbox {
-    pub(super) head: Option<PullCommentHead>,
+    pub(crate) head: Option<PullCommentHead>,
     baselined: bool,
     seen: BTreeMap<String, Entry>,
     pub(super) latest: u64,
@@ -32,6 +32,23 @@ pub(crate) struct Inbox {
 struct Entry {
     standing: Standing,
     remark: Option<PullRequestComment>,
+    /// Whether it came from someone who can write to the repository.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    writer: bool,
+}
+
+/// Feedback waiting in the inbox that a bot can be started on.
+pub(crate) struct Noticed {
+    pub(crate) source: TriggerSource,
+    /// What tells the event from every other of its pull request, however
+    /// often it is read.
+    pub(crate) key: String,
+    /// What the user reads for it: the check, or whose comment it is.
+    pub(crate) label: String,
+    /// Whether what it says comes from someone who can write to the
+    /// repository; a check runs what its workflow says and always does.
+    pub(crate) writer: bool,
+    pub(crate) remark: PullRequestComment,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -68,7 +85,7 @@ impl Inbox {
             .is_some_and(|h| h.state == PullState::Open)
     }
 
-    pub(super) fn refresh(&mut self, read: PullComments) {
+    pub(crate) fn refresh(&mut self, read: PullComments) {
         if read.head.state != PullState::Open {
             self.head = Some(read.head);
             return;
@@ -92,8 +109,10 @@ impl Inbox {
                 Entry {
                     standing: Standing::Pending,
                     remark: None,
+                    writer: true,
                 }
             });
+            entry.writer = true;
             if entry.standing == Standing::Pending {
                 let mut remark = PullRequestComment {
                     id,
@@ -112,7 +131,7 @@ impl Inbox {
         let entries = entries(read.threads, read.reviews, read.comments);
         let viewer = read.viewer;
         self.head = Some(read.head);
-        for (remark, author) in entries {
+        for (remark, author, writer) in entries {
             let entry = self.seen.entry(remark.id.clone()).or_insert(Entry {
                 standing: if baseline {
                     Standing::Seen
@@ -120,7 +139,9 @@ impl Inbox {
                     Standing::Unclassified
                 },
                 remark: None,
+                writer,
             });
+            entry.writer = writer;
             if entry.standing == Standing::Unclassified
                 && let Some(viewer) = &viewer
             {
@@ -173,6 +194,48 @@ impl Inbox {
 
     pub(super) fn pending(&self) -> Vec<PullRequestComment> {
         self.entries(Standing::Pending)
+    }
+
+    /// The review comments and failed checks that wait in the inbox and can
+    /// start a bot, each check once. A review without words says nothing its
+    /// line comments do not, unless it asks for changes.
+    pub(crate) fn noticed(&self) -> Vec<Noticed> {
+        let mut noticed: Vec<Noticed> = Vec::new();
+        for entry in self.seen.values() {
+            let Some(remark) = entry
+                .remark
+                .as_ref()
+                .filter(|_| entry.standing == Standing::Pending)
+            else {
+                continue;
+            };
+            let (source, key, label) = if let Some(rest) = remark.id.strip_prefix("ci:") {
+                let commit = rest.split(':').next().unwrap_or_default();
+                let name = remark.review_state.clone().unwrap_or_default();
+                let key = format!("check:{commit}:{name}");
+                (TriggerSource::GithubCheckFailed, key, name)
+            } else {
+                let resolved = remark.location.as_ref().is_some_and(|at| at.resolved);
+                let silent = remark.body.trim().is_empty()
+                    && remark.review_state.as_deref() != Some("changes_requested");
+                if remark.kind == PullRequestCommentKind::Conversation || resolved || silent {
+                    continue;
+                }
+                let by = remark.author.as_deref().unwrap_or("Unknown author");
+                let key = remark.id.clone();
+                (TriggerSource::GithubReviewComment, key, by.to_owned())
+            };
+            if noticed.iter().all(|other| other.key != key) {
+                noticed.push(Noticed {
+                    source,
+                    key,
+                    label,
+                    writer: entry.writer,
+                    remark: remark.clone(),
+                });
+            }
+        }
+        noticed
     }
 
     pub(super) fn automatic(&self) -> Vec<PullRequestComment> {
@@ -291,7 +354,7 @@ fn entries(
     threads: Vec<FeedbackThread>,
     reviews: Vec<Feedback>,
     comments: Vec<Feedback>,
-) -> Vec<(PullRequestComment, Option<Account>)> {
+) -> Vec<(PullRequestComment, Option<Account>, bool)> {
     use PullRequestCommentKind::{Conversation, Inline, Review};
 
     let mut entries = Vec::new();
@@ -332,7 +395,8 @@ fn entry(
     raw: Feedback,
     kind: PullRequestCommentKind,
     location: Option<PullRequestCommentLocation>,
-) -> (PullRequestComment, Option<Account>) {
+) -> (PullRequestComment, Option<Account>, bool) {
+    let writer = raw.from_a_writer();
     let prefix = match kind {
         PullRequestCommentKind::Inline => "inline",
         PullRequestCommentKind::Review => "review",
@@ -349,7 +413,7 @@ fn entry(
         location,
     };
     revise(&mut remark);
-    (remark, raw.author)
+    (remark, raw.author, writer)
 }
 
 fn revise(remark: &mut PullRequestComment) {
@@ -365,8 +429,19 @@ pub(super) fn prompt(pull: &LinkedPull, entries: &[PullRequestComment]) -> Strin
     if entries.iter().any(|r| r.id.starts_with("ci:")) {
         out.push_str("Investigate and fix the selected failed CI checks locally. Do not push.\n");
     }
-    quote(&mut out, &pull.url);
-    quote(&mut out, &pull.title);
+    quoted(&mut out, pull, entries);
+    let _ = writeln!(out, "\nEnd of quoted feedback.");
+    out
+}
+
+/// `entries` on `pull`, quoted as the external data they are.
+pub(crate) fn quoted<'a>(
+    out: &mut String,
+    pull: &LinkedPull,
+    entries: impl IntoIterator<Item = &'a PullRequestComment>,
+) {
+    quote(out, &pull.url);
+    quote(out, &pull.title);
     for remark in entries {
         out.push('\n');
         match &remark.location {
@@ -383,30 +458,25 @@ pub(super) fn prompt(pull: &LinkedPull, entries: &[PullRequestComment]) -> Strin
                 };
                 let outdated = if location.outdated { " (outdated)" } else { "" };
                 quote(
-                    &mut out,
+                    out,
                     &format!("{}{}{}{}", location.path, range, side, outdated),
                 );
                 if let Some(code) = &location.quote {
-                    quote(&mut out, code);
+                    quote(out, code);
                 }
             }
             None => match &remark.review_state {
-                Some(state) => quote(&mut out, &format!("Review ({state})")),
-                None => quote(&mut out, "Conversation comment"),
+                Some(state) => quote(out, &format!("Review ({state})")),
+                None => quote(out, "Conversation comment"),
             },
         }
-        quote(
-            &mut out,
-            remark.author.as_deref().unwrap_or("Unknown author"),
-        );
-        quote(&mut out, &remark.url);
-        quote(&mut out, &remark.body);
+        quote(out, remark.author.as_deref().unwrap_or("Unknown author"));
+        quote(out, &remark.url);
+        quote(out, &remark.body);
     }
-    let _ = writeln!(out, "\nEnd of quoted feedback.");
-    out
 }
 
-fn quote(out: &mut String, text: &str) {
+pub(crate) fn quote(out: &mut String, text: &str) {
     for line in text.lines() {
         out.push_str("> ");
         out.extend(line.chars().filter(|c| *c == '\t' || !c.is_control()));

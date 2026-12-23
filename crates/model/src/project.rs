@@ -29,6 +29,10 @@ pub struct Project {
     /// Its bots, in the order they were made.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub bots: Vec<crate::bot::Bot>,
+    /// The bots it starts on events from outside, at most one for each kind
+    /// of event.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub triggers: Vec<crate::Trigger>,
 }
 
 fn no_folder(folder: &Path) -> bool {
@@ -427,6 +431,7 @@ mod tests {
             archived: false,
             folder: PathBuf::new(),
             bots: Vec::new(),
+            triggers: Vec::new(),
         };
         assert_eq!(project.member("api").unwrap().path, Path::new("/src/api"));
         assert!(project.member("web").is_none());

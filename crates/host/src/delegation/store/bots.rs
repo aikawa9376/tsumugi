@@ -278,6 +278,7 @@ impl Store {
         )?;
         // Foreign keys may be off on this connection; do not rely on a cascade.
         transaction.execute("DELETE FROM bot_connectors WHERE bot = ?1", [id])?;
+        transaction.execute("DELETE FROM event_triggers WHERE bot = ?1", [id])?;
         transaction.execute("DELETE FROM bots WHERE id = ?1", [id])?;
         transaction.commit()?;
         Ok(kept)

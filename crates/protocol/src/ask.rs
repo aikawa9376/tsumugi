@@ -346,6 +346,12 @@ pub enum Ask {
         id: String,
         on: bool,
     },
+    /// Keep `trigger` as what its event starts in its project, in place of
+    /// the one kept for that event. A host that advertises
+    /// [`crate::EVENT_TRIGGERS`] is asked.
+    SetTrigger {
+        trigger: tsumugi_model::Trigger,
+    },
     /// Keep the OAuth client the user registered for `connector` of the bot
     /// `bot` of the project `project`, replacing the one kept and the tokens
     /// it was given. Not a mutation: it is not journaled, as the secret

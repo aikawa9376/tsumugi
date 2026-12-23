@@ -96,6 +96,9 @@ pub struct StartRequest {
     pub started_as: Option<String>,
     /// The connectors of the bot it starts as, whose servers it is given.
     pub connectors: Option<BotConnectors>,
+    /// Whether it is held to the work machine: it is given no server beside
+    /// Tsumugi's own and no credential to reach a remote with.
+    pub confined: bool,
 }
 
 impl StartRequest {
@@ -352,6 +355,7 @@ pub(crate) fn resolve_with(
     let given = request
         .connectors
         .take()
+        .filter(|_| !request.confined)
         .filter(|c| !c.ids.is_empty() && tsumugi_model::connector::taken_by(request.agent));
     // A conversation Claude Code never wrote cannot be resumed: it ended
     // before its first prompt was sent. It is started again under its id.
@@ -383,7 +387,15 @@ pub(crate) fn resolve_with(
     };
     let state = crate::paths::instance_state();
     let mut args = adapter.integration_args_for(&context, tsumugi_program, &state);
-    let servers = kept(request.agent);
+    let servers = if request.confined {
+        // Only the servers named on its command line, not the user's own.
+        if request.agent == Agent::Claude {
+            args.push("--strict-mcp-config".into());
+        }
+        Vec::new()
+    } else {
+        kept(request.agent)
+    };
     // Claude Code limits a tool call by its environment, not its launch.
     let longer_calls = request.agent == Agent::Claude
         && (given.is_some() || crate::mcp_servers::launch::longer_calls(&servers));
@@ -488,6 +500,10 @@ pub(crate) fn resolve_with(
     if let Some(delegation) = &request.delegation {
         env.retain(|(name, _)| !crate::env::reserved_delegation(name));
         env.extend(delegation.environment());
+    }
+    if request.confined {
+        env.retain(|(name, _)| !crate::triggers::CONFINED.iter().any(|(set, _)| set == name));
+        env.extend(crate::triggers::confined_env());
     }
     env.retain(|(name, _)| name != crate::environment::ENV);
     if let Some(context) = crate::environment::current() {

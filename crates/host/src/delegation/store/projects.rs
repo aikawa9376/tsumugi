@@ -31,6 +31,7 @@ impl Store {
         for project in &mut projects {
             project.repositories = self.members(&project.id)?;
             project.bots = self.bots(&project.id)?;
+            project.triggers = self.triggers(&project.id)?;
         }
         Ok(projects)
     }
@@ -48,6 +49,7 @@ impl Store {
             .ok_or_else(|| Error::new(Code::NotFound, format!("No project has the id {id}")))?;
         project.repositories = self.members(id)?;
         project.bots = self.bots(id)?;
+        project.triggers = self.triggers(id)?;
         Ok(project)
     }
 
@@ -395,6 +397,7 @@ fn read(row: &rusqlite::Row<'_>) -> rusqlite::Result<Project> {
         archived: row.get(3)?,
         folder: PathBuf::new(),
         bots: Vec::new(),
+        triggers: Vec::new(),
     })
 }
 
