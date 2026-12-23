@@ -356,6 +356,23 @@ impl Store {
 }
 
 impl Report {
+    pub(crate) fn cost(&self, profile: &str, model: &str, effort: Option<&str>) -> (f64, f64) {
+        self.groups
+            .iter()
+            .find(|g| {
+                g.profile == profile
+                    && g.model.as_deref().unwrap_or_default() == model
+                    && g.effort.as_deref() == effort
+            })
+            .map(|g| {
+                (
+                    g.avg_session_pct.unwrap_or_default(),
+                    g.avg_week_pct.unwrap_or_default(),
+                )
+            })
+            .unwrap_or_default()
+    }
+
     pub(crate) fn summary(
         &self,
         profile: &tsumugi_model::profile::AgentProfile,
@@ -446,6 +463,15 @@ mod tests {
         let z = start(&mut db, 1);
         let early = db.usage_report(&a, 0, 10).unwrap();
         assert_eq!(early.reserved, 0.);
+        let costs = |r: &Report| {
+            let g = &r.groups[0];
+            r.cost(
+                &g.profile,
+                g.model.as_deref().unwrap_or_default(),
+                g.effort.as_deref(),
+            )
+        };
+        assert_eq!(costs(&early).0, 0.);
         assert_eq!(early.groups[0].estimated_runs_left, None);
         assert_eq!(early.groups[0].rate_limited, 1);
         read(&mut db, 60., u64::MAX / 2);
@@ -453,6 +479,17 @@ mod tests {
         let w = start(&mut db, 1);
         let report = db.usage_report(&a, 0, 10).unwrap();
         assert_eq!(report.reserved, 20.);
+        assert_eq!(costs(&report).0, 20.);
+        let g = &report.groups[0];
+        assert_eq!(report.cost(&g.profile, "unseen", None), (0., 0.));
+        assert_eq!(
+            report.cost(
+                &g.profile,
+                g.model.as_deref().unwrap_or_default(),
+                Some("different")
+            ),
+            (0., 0.)
+        );
         assert_eq!(report.groups[0].estimated_runs_left, Some(0));
         read(&mut db, 65., u64::MAX / 2);
         assert_eq!(db.usage_report(&a, 0, 10).unwrap().reserved, 15.);

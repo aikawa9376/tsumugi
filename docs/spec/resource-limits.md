@@ -44,15 +44,19 @@ opens another waits up to 10 seconds for that reading and a queued start up to
 `action` says what becomes of a start that is held:
 
 - `ask` keeps it waiting and asks you. The question names what waits, the
-  profile and how much is left, and offers to start it from the fallback
-  profile, to start it as it is this once, or to wait until the limit resets.
-- `fallback` starts it from `fallback_profile` at once, with that profile's
-  own model. The windows open are told, and the timeline of the session
-  started says which profile it was moved from and why.
-- `pause` keeps it waiting until the limit resets.
+  profile and how much is left. Choose another available profile, start
+  as requested this once, or wait for a reset.
+- `fallback` starts from the first available alternative. The windows and
+  the session timeline show the change and why it happened.
+- `pause` keeps the start waiting until the limit resets.
 
-The fallback profile is offered and used only when it is another account with
-enough left itself. With none that is, `fallback` asks instead.
+A tier start tries its `fallbacks` in order, each with its own profile,
+model and effort. All guarded starts then try `fallback_profile` followed
+by `fallback_profiles`, using each profile’s defaults. Alternatives must
+use another account. The guard allows for the expected Session and Week costs of
+the new run when it has enough history for that model and effort.
+If all are short, `fallback` asks and the wait uses the earliest reset
+that clears an account’s short windows.
 
 A start that waits goes on by itself once its account has enough left again. A
 queued issue keeps its place while it waits, and cancelling it withdraws the

@@ -98,10 +98,26 @@ fn describe(tier: &WorkerTier) -> String {
         .map_or("the default profile".to_string(), |p| {
             format!("profile `{p}`")
         });
-    match tier.model.as_str() {
+    let mut line = match tier.model.as_str() {
         "" => format!("{profile}, its own default model"),
         model => format!("{profile}, model `{model}`"),
+    };
+    if !tier.fallbacks.is_empty() {
+        line.push_str("; fallbacks: ");
+        line.push_str(
+            &tier
+                .fallbacks
+                .iter()
+                .map(|f| {
+                    format!("{} {} {}", f.profile, f.model, f.effort)
+                        .trim_end()
+                        .to_owned()
+                })
+                .collect::<Vec<_>>()
+                .join(", "),
+        );
     }
+    line
 }
 
 /// Start a leader session for the issues `ids` name, in the directory of the

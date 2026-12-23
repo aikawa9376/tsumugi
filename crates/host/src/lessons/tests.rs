@@ -304,11 +304,13 @@ fn nothing_is_looked_at_while_lessons_are_off_or_the_usage_guard_would_hold_the_
         Verdict::Unread,
         Verdict::Hold {
             short: short.clone(),
-            alternative: None,
+            alternative: Vec::new(),
             standing: Standing::Asking,
         },
         Verdict::Move(crate::usage_guard::Moved {
             to: crate::usage_guard::Alternative {
+                model: None,
+                effort: None,
                 profile: ProfileId::builtin(Agent::Codex),
                 label: "Codex".into(),
             },

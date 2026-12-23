@@ -1785,6 +1785,7 @@ pub(super) async fn start_passing(
                 &context.root,
                 &settings,
                 &profile,
+                tier,
                 |_| true,
                 until,
             )
@@ -1812,7 +1813,8 @@ pub(super) async fn start_passing(
             .map_err(|error| Error::new(Code::Invalid, error))?;
         (agent, profile) = (context.agent(), context.profile);
         // They belong to the profile they were chosen for.
-        (start.model, start.effort) = (None, None);
+        let launch = moved.launch();
+        (start.model, start.effort) = (launch.model, launch.effort);
     }
     // A session opened by a session waits for room, so the machine is not
     // loaded past what the user allows; the user's own starts are never held.
@@ -1926,7 +1928,7 @@ async fn hold(
     caller: &Session,
     name: String,
     asked: protocol::Start,
-    (short, alternative, standing): (Shortage, Option<Alternative>, Standing),
+    (short, alternative, standing): (Shortage, Vec<Alternative>, Standing),
 ) -> Result<Value> {
     let why = short.says();
     let until = match standing {
@@ -1995,6 +1997,7 @@ pub(super) async fn release_held(context: &Context) -> Result<()> {
                     &context.root,
                     &settings,
                     &row.held.short.profile,
+                    start.tier,
                     |_| true,
                 );
                 let now = crate::delegation::now_ms();
@@ -2113,6 +2116,7 @@ async fn start_attempts(
                     &context.root,
                     settings,
                     &chosen.profile,
+                    None,
                     |_| true,
                     until,
                 )
