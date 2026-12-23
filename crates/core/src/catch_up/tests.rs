@@ -436,3 +436,89 @@ fn catch_up_opens_the_summary_of_a_failed_session_that_ended() {
         Some(Destination::Session("again".into()))
     );
 }
+
+fn lesson(id: u64) -> tsumugi_model::Lesson {
+    tsumugi_model::Lesson {
+        id,
+        title: "Run tests through xtask".into(),
+        lesson: "Bare cargo test reaches the live socket.".into(),
+        destination: tsumugi_model::LessonDestination::ProjectResource,
+        origin: tsumugi_model::LessonOrigin::TaskReport,
+        at_ms: 3,
+        project: None,
+        issue: Some("i".into()),
+        number: Some(3),
+        task: Some("Gate trap".into()),
+        bot: None,
+        bot_name: None,
+    }
+}
+
+fn taught() -> Snapshot {
+    let mut snapshot = reported();
+    snapshot.projects[0].lessons = vec![lesson(5)];
+    snapshot
+}
+
+#[test]
+fn catch_up_lists_a_lesson_and_opens_it_to_edit() {
+    let run = shows_there(
+        Scenario::new().event(listing([session("a")])),
+        [session("question")],
+    );
+    let mut state = run.state().clone();
+    let mut view = Listing::new(there(), 1);
+    view.connected(Some(LIVE));
+    view.complete(1, Operation::Read, Answer::CatchUp(taught()), 100);
+    // A lesson stays through an acknowledgment, as a question does.
+    let ack = view.acknowledge(SHOWN).unwrap();
+    let answer = Answer::CatchUpAcknowledged(Acknowledged {
+        checkpoint: 7,
+        through: 7,
+    });
+    view.complete(1, ack, answer, 200);
+    assert_eq!(view.groups(None)[0].lessons, vec![lesson(5)]);
+    // Its question is no longer asked, so the lesson is the first row.
+    state.picker.open = Some(Picking::CatchUp(view));
+    let effects = update::step(&mut state, Msg::PickerKey(tsumugi_model::Key::new("Enter")));
+    assert!(effects.is_empty(), "{effects:?}");
+    assert!(state.picker.open.is_none());
+    let sheet = state.overlays.lesson.clone().unwrap();
+    assert_eq!((sheet.environment, sheet.lesson.id), (there(), 5));
+    update::step(&mut state, Msg::LessonClose);
+    assert!(state.overlays.lesson.is_none());
+}
+
+#[test]
+fn an_approved_lesson_leaves_catch_up() {
+    let mut state = crate::state::ViewState::default();
+    let mut view = Listing::new(there(), 1);
+    view.connected(Some(LIVE));
+    let mut snapshot = taught();
+    snapshot.projects[0].lessons.push(lesson(6));
+    state.picker.open = Some(Picking::CatchUp(view));
+    completed(
+        &mut state,
+        1,
+        1,
+        Operation::Read,
+        Answer::CatchUp(snapshot),
+        100,
+    );
+    crate::lesson::open(&mut state, there(), lesson(5));
+    update::step(&mut state, Msg::LessonSettled(there(), 5));
+    assert!(state.overlays.lesson.is_none());
+    let Some(Picking::CatchUp(view)) = &state.picker.open else {
+        panic!("Catch Up closed")
+    };
+    let left: Vec<u64> = view.groups(None)[0].lessons.iter().map(|l| l.id).collect();
+    assert_eq!(left, vec![6]);
+    let kept = &state.picker.catch_up_cache[&there()].snapshot;
+    assert_eq!(kept.projects[0].lessons.len(), 1);
+    // Another host's candidate of the same id is left as it is.
+    update::step(&mut state, Msg::LessonSettled(here(), 6));
+    let Some(Picking::CatchUp(view)) = &state.picker.open else {
+        panic!("Catch Up closed")
+    };
+    assert_eq!(view.groups(None)[0].lessons.len(), 1);
+}

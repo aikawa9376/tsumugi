@@ -33,6 +33,7 @@ pub mod held;
 pub mod host;
 pub mod icons;
 pub mod keymap;
+pub mod lesson;
 mod local_issues;
 pub mod msg;
 pub mod notices;

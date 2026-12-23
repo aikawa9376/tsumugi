@@ -44,6 +44,7 @@ mod ended_sheet;
 mod keys_help_view;
 mod keys_pane;
 mod layout;
+mod lesson_sheet;
 mod link;
 mod local_issues;
 mod logins;

@@ -147,6 +147,11 @@ pub fn update(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
             Vec::new()
         }
         Msg::ReportFollow => crate::report::follow(state),
+        Msg::LessonClose => {
+            state.overlays.lesson = None;
+            Vec::new()
+        }
+        Msg::LessonSettled(environment, id) => crate::lesson::settled(state, &environment, id),
         Msg::EndedShow(environment, code) => crate::ended::show(state, environment, code),
         Msg::EndedRead { asked, answer } => {
             crate::ended::answered(state, asked, *answer);

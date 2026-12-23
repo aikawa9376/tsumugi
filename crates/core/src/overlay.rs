@@ -70,6 +70,8 @@ pub struct Overlays {
     pub bot_sheet: Option<BotSheet>,
     /// A scheduled run's report being read.
     pub report: Option<crate::report::ReportSheet>,
+    /// A lesson candidate being reworded and settled.
+    pub lesson: Option<crate::lesson::LessonSheet>,
     /// An ended session being read of.
     pub ended: Option<crate::ended::EndedSheet>,
     /// How many times an ended session was asked about.
@@ -234,6 +236,7 @@ pub enum Holder {
     ProjectSheet,
     BotSheet,
     Report,
+    Lesson,
     Ended,
     Resources,
     Menu,
@@ -276,6 +279,7 @@ pub fn holding(overlays: &Overlays, picker: &PickerView, chrome: &Chrome) -> Vec
         (overlays.project_sheet.is_some(), Holder::ProjectSheet),
         (overlays.bot_sheet.is_some(), Holder::BotSheet),
         (overlays.report.is_some(), Holder::Report),
+        (overlays.lesson.is_some(), Holder::Lesson),
         (overlays.ended.is_some(), Holder::Ended),
         (overlays.resources.is_some(), Holder::Resources),
         (overlays.confirm.is_some(), Holder::Confirm),
@@ -320,6 +324,7 @@ pub fn holds_menu_bar(held: &[Holder]) -> bool {
                 | Holder::ProjectSheet
                 | Holder::BotSheet
                 | Holder::Report
+                | Holder::Lesson
                 | Holder::Ended
                 | Holder::Resources
                 | Holder::Confirm
@@ -351,6 +356,7 @@ pub fn contexts_of(holder: Holder) -> &'static [Context] {
         | Holder::ProjectSheet
         | Holder::BotSheet
         | Holder::Report
+        | Holder::Lesson
         | Holder::Ended
         | Holder::Resources
         | Holder::Capture => &[Context::Overlay],
@@ -443,6 +449,7 @@ pub(crate) fn press(state: &mut ViewState, key: Key) -> Vec<Effect> {
             _ => Vec::new(),
         },
         Holder::Report => crate::report::act(state, action),
+        Holder::Lesson => crate::lesson::act(state, action),
         Holder::Ended => crate::ended::act(state, action),
         Holder::Capture => crate::capture::act(state, action),
         Holder::Resources => match action {

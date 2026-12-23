@@ -230,7 +230,10 @@ impl Listing {
             }
         }
         groups.retain(|group| {
-            !group.questions.is_empty() || !group.reports.is_empty() || !group.events.is_empty()
+            !group.questions.is_empty()
+                || !group.lessons.is_empty()
+                || !group.reports.is_empty()
+                || !group.events.is_empty()
         });
         groups
     }
@@ -239,6 +242,8 @@ impl Listing {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Destination {
     Question(String),
+    /// A lesson candidate, opened to be reworded and settled.
+    Lesson(Box<tsumugi_model::Lesson>),
     Report(Box<tsumugi_model::Report>),
     Issue(String),
     Session(String),
@@ -305,6 +310,12 @@ fn destinations(view: &Listing, work: Option<&WorkSnapshot>) -> impl Iterator<It
             .map(|question| Destination::Question(question.session))
             .chain(
                 group
+                    .lessons
+                    .into_iter()
+                    .map(|lesson| Destination::Lesson(Box::new(lesson))),
+            )
+            .chain(
+                group
                     .reports
                     .into_iter()
                     .map(|report| Destination::Report(Box::new(report))),
@@ -316,6 +327,24 @@ fn destinations(view: &Listing, work: Option<&WorkSnapshot>) -> impl Iterator<It
                     .filter_map(move |event| event_destination(&event, work)),
             )
     })
+}
+
+/// Leave the lesson `id` out of what `environment`'s Catch Up shows and keeps.
+pub(crate) fn drop_lesson(state: &mut ViewState, environment: &EnvironmentId, id: u64) {
+    let drop = |snapshot: &mut Snapshot| {
+        for group in &mut snapshot.projects {
+            group.lessons.retain(|lesson| lesson.id != id);
+        }
+    };
+    if let Some(Picking::CatchUp(view)) = &mut state.picker.open
+        && view.environment == *environment
+        && let Some(snapshot) = &mut view.snapshot
+    {
+        drop(snapshot);
+    }
+    if let Some(cache) = state.picker.catch_up_cache.get_mut(environment) {
+        drop(&mut cache.snapshot);
+    }
 }
 
 pub(crate) fn rows_len(view: &Listing, work: Option<&WorkSnapshot>) -> usize {
@@ -466,6 +495,10 @@ pub(crate) fn open_destination(state: &mut ViewState, destination: Destination) 
         }
         Destination::Report(report) => {
             crate::report::open(state, environment, *report);
+            Vec::new()
+        }
+        Destination::Lesson(lesson) => {
+            crate::lesson::open(state, environment, *lesson);
             Vec::new()
         }
         Destination::Session(id) => content::show_session(state, environment, id),
