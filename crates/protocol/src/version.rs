@@ -225,6 +225,11 @@ pub const VOICE_INPUT: Version = Version(79);
 /// version itself, since versions below it are spoken without it.
 pub const ENDED_SESSIONS: Version = Version(80);
 
+/// Asking the work host for a summary a model writes of an ended session.
+/// Asked only of a host that advertised this version itself, since versions
+/// below it are spoken without it.
+pub const ENDED_SUMMARIES: Version = Version(81);
+
 /// The versions this build speaks, oldest first.
 pub const SPOKEN: &[Version] = &[
     Version(20),
@@ -280,6 +285,7 @@ pub const SPOKEN: &[Version] = &[
     EVENT_TRIGGERS,
     VOICE_INPUT,
     ENDED_SESSIONS,
+    ENDED_SUMMARIES,
 ];
 
 /// The version two peers work in: the newest both speak, or none.
@@ -361,6 +367,10 @@ impl Hello {
 
     pub fn supports_ended_sessions(&self, negotiated: Version) -> bool {
         negotiated >= ENDED_SESSIONS && self.speaks.contains(&ENDED_SESSIONS)
+    }
+
+    pub fn supports_ended_summaries(&self, negotiated: Version) -> bool {
+        negotiated >= ENDED_SUMMARIES && self.speaks.contains(&ENDED_SUMMARIES)
     }
 
     pub fn supports_voice_input(&self, negotiated: Version) -> bool {
@@ -1105,4 +1115,21 @@ fn reading_an_ended_session_requires_an_exact_advertisement() {
     assert!(!hello(&[VOICE_INPUT, later]).supports_ended_sessions(later));
     assert!(hello(SPOKEN).supports_ended_sessions(ENDED_SESSIONS));
     assert!(!hello(SPOKEN).supports_ended_sessions(VOICE_INPUT));
+}
+
+#[cfg(test)]
+#[test]
+fn summarizing_an_ended_session_requires_an_exact_advertisement() {
+    let hello = |speaks: &[Version]| Hello {
+        speaks: speaks.to_vec(),
+        build: "x".into(),
+        endpoint: None,
+        terminal: None,
+        mutation_epoch: None,
+    };
+    let later = Version(ENDED_SUMMARIES.0 + 1);
+    assert_eq!(ENDED_SUMMARIES, Version(81));
+    assert!(!hello(&[ENDED_SESSIONS, later]).supports_ended_summaries(later));
+    assert!(hello(SPOKEN).supports_ended_summaries(ENDED_SUMMARIES));
+    assert!(!hello(SPOKEN).supports_ended_summaries(ENDED_SESSIONS));
 }

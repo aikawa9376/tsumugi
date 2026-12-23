@@ -1,8 +1,10 @@
 //! Reading and resuming an ended session over the paired route, asked only of
-//! a host that itself advertised protocol version 80 (`ENDED_SESSIONS`).
+//! a host that itself advertised protocol version 80 (`ENDED_SESSIONS`), and
+//! having a summary of it written, asked only of one that advertised 81
+//! (`ENDED_SUMMARIES`).
 
 use super::*;
-use crate::ended::{EndedOutcome, ResumeOutcome};
+use crate::ended::{AiSummaryOutcome, EndedOutcome, EndedSummary, ResumeOutcome};
 use tsumugi_model::SessionCode;
 use tsumugi_model::ended::Resumable;
 use tsumugi_protocol::{ENDED_SESSIONS, Hello, HostPath, SessionStart};
@@ -28,10 +30,42 @@ pub(crate) async fn read(remote: &Remote, identity: &RemoteInfo, code: &str) -> 
     }
     match work.ask(Ask::ReadEndedSession { code }).await {
         Ok(Answer::EndedSession(session)) => EndedOutcome::Read {
-            summary: (*session).into(),
+            summary: EndedSummary {
+                summarizes: hello.supports_ended_summaries(work.version),
+                ..(*session).into()
+            },
         },
         Ok(Answer::Failed { text }) => failed(text),
         Ok(_) => failed("The work machine did not return the session".into()),
+        Err(error) => failed(error.to_string()),
+    }
+}
+
+/// A few lines a model on the work machine writes of the ended session
+/// `code`, in the language set there.
+pub(crate) async fn summarize(
+    remote: &Remote,
+    identity: &RemoteInfo,
+    code: &str,
+) -> AiSummaryOutcome {
+    let failed = |why: String| AiSummaryOutcome::Failed { why };
+    let Ok(code) = code.parse() else {
+        return failed(format!("{code} is not the code of a session"));
+    };
+    let (mut work, hello) = match Work::open(remote).await {
+        Ok(opened) => opened,
+        Err(error) => return failed(error.to_string()),
+    };
+    if !same_hosts(&hello, identity) {
+        return failed("The work or terminal host changed".into());
+    }
+    if !hello.supports_ended_summaries(work.version) {
+        return AiSummaryOutcome::Unsupported;
+    }
+    match work.ask(Ask::SummarizeEndedSession { code }).await {
+        Ok(Answer::Told { text }) => AiSummaryOutcome::Written { text },
+        Ok(Answer::Failed { text }) => failed(text),
+        Ok(_) => failed("The work machine did not return a summary".into()),
         Err(error) => failed(error.to_string()),
     }
 }

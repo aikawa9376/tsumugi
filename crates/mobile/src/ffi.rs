@@ -18,7 +18,7 @@ use crate::bots::{
 };
 use crate::catch_up::{CatchUpAcknowledgment, CatchUpSnapshot};
 use crate::connector_login::{self, ConnectorLoginOutcome, ConnectorLoginStart};
-use crate::ended::{EndedOutcome, ResumeOutcome};
+use crate::ended::{AiSummaryOutcome, EndedOutcome, ResumeOutcome};
 use crate::held::{self, HeldStartEntry};
 use crate::issues::{self, Board, IssueChange, NewIssue, PullRequest};
 use crate::link::{self, DisplayPhase, LinkError};
@@ -1650,6 +1650,35 @@ impl Phone {
         {
             return EndedOutcome::Failed {
                 why: "The connection changed while reading the session".into(),
+            };
+        }
+        outcome
+    }
+
+    /// A few lines a model on the work machine writes of the ended session
+    /// that keeps `code`.
+    pub fn summarize_ended_session(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+        code: String,
+    ) -> AiSummaryOutcome {
+        let Some(route) = watch.live_route(&generation) else {
+            return AiSummaryOutcome::Failed {
+                why: crate::readiness::DISCONNECTED.into(),
+            };
+        };
+        let outcome = self.runtime.block_on(link::ended::summarize(
+            &route.remote,
+            &route.identity,
+            &code,
+        ));
+        if !watch
+            .live_route(&generation)
+            .is_some_and(|live| Arc::ptr_eq(&live, &route))
+        {
+            return AiSummaryOutcome::Failed {
+                why: "The connection changed while the summary was written".into(),
             };
         }
         outcome

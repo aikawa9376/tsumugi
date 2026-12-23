@@ -625,8 +625,8 @@ The summary of an ended session opens over the window, and as a sheet on
 Android, from its code in a conversation, from its card in the
 [rollup](details.md#below-the-session) and from its event in
 [Catch Up](catch-up.md). The work host puts it together from what it already
-keeps when it is asked, and runs no model for it. It shows, as far as each is
-known:
+keeps when it is asked, and runs no model for it unless you ask it to. It
+shows, as far as each is known:
 
 - its name, code, agent, profile and model, directory, when it started and
   ended, how long it took, and how it ended: completed or failed as it reported,
@@ -643,6 +643,17 @@ that cannot be done, as when its directory is gone or its conversation was never
 told, the summary says why in place of the button. It leads to the local issue
 the session worked on while that exists. A session that runs again under the
 code by then is shown itself.
+
+**Summarize with AI** asks the work host for a few lines on what the session
+did, how it came out, what is left and what to do next, written in the
+[language](leader-mode.md#language) set for you, or that of the work machine's
+locale when none is set, from the same record and nothing else. The host runs
+the model that [corrects dictation](settings.md#voice-input) once, within a
+minute, and keeps what it wrote in memory, so asking again for the same session
+in the same language shows it at once until the session runs again and its
+record changes. While it is written the sheet says so; the summary is shown
+above the record, and a failure says why and can be tried again, with the record
+shown all the same. A work host that cannot summarize offers no button.
 
 ## Where a session works
 
@@ -704,4 +715,5 @@ short summary of the error that ended the turn.
 - only a code alone between backquotes is taken for a quoted one
 - a report is read back as it was made, whatever its summary holds
 - how a program left is kept with its session after it is closed
+- a summary of an ended session is asked for only by its button, read only of a host that can write one, and its answer is dropped once the sheet shows another
 - Codex's conversation names are read from the latest part of its index, and a cut line is passed over

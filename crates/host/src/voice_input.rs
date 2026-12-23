@@ -9,12 +9,11 @@ use std::sync::LazyLock;
 use std::time::Duration;
 
 use tokio::sync::Semaphore;
-use tsumugi_core::settings::Settings;
 use tsumugi_model::conversation::Role;
-use tsumugi_model::profile::ProfileId;
-use tsumugi_model::{Agent, LocalIssueState, answer_text};
+use tsumugi_model::{LocalIssueState, answer_text};
 use tsumugi_protocol::{Answer, DetailsWork, TreeWork};
 
+use crate::generate::{head, tail};
 use crate::watch::Watched;
 
 /// How long the user waits for an answer at most, a turn to run included.
@@ -41,22 +40,6 @@ const NAME: usize = 80;
 
 /// How much of the project's description is shown.
 const DESCRIPTION: usize = 300;
-
-/// `text` cut to its first `most` characters.
-fn head(text: &str, most: usize) -> &str {
-    let end = text.char_indices().nth(most).map_or(text.len(), |(i, _)| i);
-    &text[..end]
-}
-
-/// `text` cut to its last `most` characters.
-fn tail(text: &str, most: usize) -> &str {
-    let skipped = text.chars().count().saturating_sub(most);
-    let from = text
-        .char_indices()
-        .nth(skipped)
-        .map_or(text.len(), |(i, _)| i);
-    &text[from..]
-}
 
 /// A line of `out` naming `names` under `title`; none without a name.
 fn named(out: &mut String, title: &str, names: impl IntoIterator<Item = String>) {
@@ -234,26 +217,6 @@ where
     Ok(text)
 }
 
-/// The profile and model that correct dictation: those chosen for it, else
-/// those chosen for suggestions, else the profile new sessions start from,
-/// which the user is surely logged in to, on a small model where one is known.
-fn chosen(settings: &Settings) -> (ProfileId, String) {
-    let default = &settings.profile;
-    if let Some(refiner) = &settings.voice_input.refiner {
-        let profile = refiner.profile.as_ref().unwrap_or(default);
-        return (profile.clone(), refiner.model.clone());
-    }
-    if let Some(suggester) = &settings.suggestions.generator {
-        let profile = suggester.profile.as_ref().unwrap_or(default);
-        return (profile.clone(), suggester.model.clone());
-    }
-    let claude = tsumugi_core::profiles::startable(settings)
-        .iter()
-        .any(|p| p.id == *default && p.agent() == Agent::Claude);
-    let model = if claude { "haiku" } else { "" };
-    (default.clone(), model.into())
-}
-
 /// Correct `raw`, dictated to `session` after `existing`.
 pub(crate) async fn refine(
     watched: &Watched,
@@ -271,15 +234,7 @@ pub(crate) async fn refine(
             &context(work.tree(), work.details(), session),
         )
     };
-    let settings = crate::settings::current();
-    let run = |prompt: String| async move {
-        let (profile, model) = chosen(&settings);
-        let agent = crate::programs::for_profile(&settings, &profile)?;
-        let dir = crate::paths::scratch_dir();
-        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        let model = tsumugi_agents::oneshot::model_args(agent.agent(), &model);
-        tsumugi_agents::oneshot::generate_within(&agent, &dir, &model, &prompt, WITHIN).await
-    };
+    let run = |prompt: String| async move { crate::generate::lightly(&prompt, WITHIN).await };
     let text = tokio::time::timeout(WITHIN, async {
         let _run = RUNS.acquire().await;
         refined(run, raw, prompt).await
@@ -297,7 +252,6 @@ pub(crate) async fn refine(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tsumugi_core::settings::{Refiner, Suggester};
     use tsumugi_model::conversation::{Message, Tool};
     use tsumugi_model::testing::{project, session};
     use tsumugi_protocol::testing::{listed, snapshot};
@@ -480,28 +434,5 @@ mod tests {
             answered(Err("not logged in")).await.unwrap_err(),
             "not logged in"
         );
-    }
-
-    #[test]
-    fn without_a_choice_the_suggestions_model_is_used_else_the_default_profile() {
-        let mut settings = Settings::default();
-        let of = |settings: &Settings| {
-            let (profile, model) = chosen(settings);
-            (profile.to_string(), model)
-        };
-        settings.profile = "claude".parse().unwrap();
-        assert_eq!(of(&settings), ("claude".into(), "haiku".into()));
-        settings.profile = "codex".parse().unwrap();
-        assert_eq!(of(&settings), ("codex".into(), String::new()));
-        settings.suggestions.generator = Some(Suggester {
-            profile: None,
-            model: "mini".into(),
-        });
-        assert_eq!(of(&settings), ("codex".into(), "mini".into()));
-        settings.voice_input.refiner = Some(Refiner {
-            profile: Some("claude".parse().unwrap()),
-            model: "sonnet".into(),
-        });
-        assert_eq!(of(&settings), ("claude".into(), "sonnet".into()));
     }
 }

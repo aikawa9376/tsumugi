@@ -90,6 +90,14 @@ pub enum Msg {
         answer: Box<tsumugi_protocol::Answer>,
     },
     EndedRetry,
+    /// Have a model write a summary of the ended session shown.
+    EndedSummarize,
+    /// What the work host answered the summary asked for by the sheet
+    /// numbered `asked`.
+    EndedSummarized {
+        asked: u64,
+        answer: Box<tsumugi_protocol::Answer>,
+    },
     /// Go on with the conversation of the ended session shown.
     EndedResume,
     /// Go to the issue the ended session shown worked on.

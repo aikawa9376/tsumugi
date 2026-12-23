@@ -1,5 +1,6 @@
 package io.github.aikawa9376.tsumugi.android
 
+import io.github.aikawa9376.tsumugi.core.AiSummaryOutcome
 import io.github.aikawa9376.tsumugi.core.EndedOutcome
 import io.github.aikawa9376.tsumugi.core.EndedSummary
 import io.github.aikawa9376.tsumugi.core.MobileStatusTone
@@ -16,7 +17,7 @@ import org.junit.Test
 class EndedTest {
     private val summary = EndedSummary(
         "f9vu", "Fix", "Completed", MobileStatusTone.DONE, "Claude Code", "/r", 1uL, 9uL,
-        null, emptyList(), null, emptyList(), null, null,
+        null, emptyList(), null, emptyList(), null, null, false,
     )
     private val words = EndedOutcome.Read(summary)
     private val ask = EndedAsk("f9vu", "one")
@@ -53,6 +54,30 @@ class EndedTest {
         assertEquals("No such folder", failed.problem)
         assertNull(failed.resume().problem)
         assertEquals("It may have been resumed: Lost", resuming.resumed(ResumeOutcome.Unknown("Lost")).problem)
+    }
+
+    @Test fun aSummaryWrittenByAiIsOfferedOnlyByAMachineThatCanWriteIt() {
+        assertFalse(EndedPage().ask(ask).answered(ask, words).offersSummary)
+        assertFalse(EndedPage().ask(ask).offersSummary)
+        val page = EndedPage().ask(ask).answered(ask, EndedOutcome.Read(summary.copy(summarizes = true)))
+        assertTrue(page.offersSummary)
+        assertFalse(EndedPage().ask(ask).answered(ask, words).summarize().summarizing)
+    }
+
+    @Test fun aSummaryShowsWhileItIsAskedForAndAFailureLeavesTheRecordAndCanBeTriedAgain() {
+        val page = EndedPage().ask(ask).answered(ask, EndedOutcome.Read(summary.copy(summarizes = true)))
+        val summarizing = page.summarize()
+        assertTrue(summarizing.summarizing)
+        assertEquals(summarizing, summarizing.summarize())
+        val failed = summarizing.summarized(AiSummaryOutcome.Failed("slow"))
+        assertFalse(failed.summarizing)
+        assertEquals("f9vu", failed.read?.code)
+        assertTrue(failed.offersSummary)
+        val again = failed.summarize()
+        assertTrue(again.summarizing && again.ai == null)
+        val written = again.summarized(AiSummaryOutcome.Written("要約"))
+        assertEquals(AiSummaryOutcome.Written("要約"), written.ai)
+        assertFalse(written.offersSummary)
     }
 
     @Test fun aSessionThatEndsTurnsItsLinkFromRunningToEnded() {
