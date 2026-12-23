@@ -322,10 +322,11 @@ When a session can take a reply, the conversation's input field indicates
 that it is waiting. You can also [dictate](#dictation) the message.
 
 The input field holds the **+** menu at its left while it is empty, and the
-dictation button at its right while the session is not working either. The send
-button always sits beside the field at the right, grey while there is nothing
-to send and green once you type. Once you type, the **+** becomes a small
-button floating over the field's top left corner, taking no room from the text.
+dictation button at its right unless the pause button of a working session is
+shown. The send button always sits beside the field at the right, grey while
+there is nothing to send and green once you type. Once you type, the **+**
+becomes a small button floating over the field's top left corner, taking no
+room from the text.
 Whenever the dictation button is not shown, the menu holds **Voice input** in
 its place; send stays out of reach of a stray tap.
 
@@ -443,9 +444,10 @@ provider.
 
 Listening stops, with the words kept and **Resume** offered, when nothing was
 said for two minutes, when the recognizer cannot go on, and when the app goes to
-the background. Leaving the session puts the words heard in its draft as they
-are. The app never listens in the background and does not keep the screen or
-the phone awake.
+the background. Leaving the session, or a question of the agent taking the input
+field's place, puts the words heard in the draft as they are. The app never
+listens in the background. The screen stays on while it listens, so that you can
+speak without touching it, and no longer.
 
 **Done** puts the words in the draft as they were heard, after what it already
 holds, and asks the work machine to correct them. The work machine runs a small
@@ -1326,6 +1328,7 @@ calls out requests for your reply without pulsing.
 - a busy recognizer is started again after a wait that grows, and given up after several failures in a row
 - an error that cannot pass stops listening at once and keeps the words
 - two quiet minutes stop listening, and resuming goes on with the same words and time
+- the background pauses dictation with its words
 - Done waits for the last words, but not for long
 - Cancel drops the words and what the recognizer still tells
 - leaving hands over the words heard and stops the recognizer
@@ -1333,7 +1336,7 @@ calls out requests for your reply without pulsing.
 - the original and the corrected words can be swapped until the draft is edited or sent
 - a failed correction leaves the words heard and says why
 - an answer to an earlier dictation does not touch a later one
-- the dictation button shows only on an empty field of a session that is not working, and the menu holds it otherwise
+- the dictation button shows only on an empty field beside no pause button, and the menu holds it otherwise
 - a work host without version 79 is not asked to correct dictation
 - updates are served only to paired clients without consulting the work host
 - an update channel opened after revocation is refused
