@@ -273,6 +273,21 @@ pub fn event_destination(
     })
 }
 
+/// The pull request on which the event of `run` happened.
+pub fn run_destination(run: &tsumugi_model::TriggerRun) -> Destination {
+    let (repository, number) = run.subject.rsplit_once('#').unwrap_or((&run.subject, ""));
+    Destination::Pull(LinkedPull {
+        key: tsumugi_model::github::PullKey {
+            repository: repository.into(),
+            number: number.parse().unwrap_or_default(),
+        },
+        title: run.subject.clone(),
+        url: run.url.clone(),
+        stage: None,
+        stale: false,
+    })
+}
+
 fn destinations(view: &Listing, work: Option<&WorkSnapshot>) -> impl Iterator<Item = Destination> {
     view.groups(work).into_iter().flat_map(move |group| {
         group

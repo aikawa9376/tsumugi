@@ -26,6 +26,7 @@ fn snapshot() -> Snapshot {
                 kind: EventKind::SessionFailed,
                 issue: None,
                 pull: None,
+                trigger: None,
                 session: Some(tsumugi_model::catch_up::Session {
                     id: "ended".into(),
                     name: "Ended".into(),
@@ -185,6 +186,7 @@ fn catch_up_opens_a_hidden_done_task_by_id_from_the_keyboard() {
         }),
         session: None,
         pull: None,
+        trigger: None,
     };
     let run = Scenario::new()
         .event(crate::testing::snapshot().with(|work| work.tree.local_issues = vec![task]))
@@ -396,4 +398,21 @@ fn a_held_start_is_a_question_while_it_asks_and_opens_its_issue() {
     assert!(run.state().picker.open.is_none());
     let sheet = run.state().overlays.local_issues.as_ref().unwrap();
     assert_eq!(sheet.selected.as_deref(), Some("i"));
+}
+
+#[test]
+fn a_run_opens_the_pull_request_its_event_happened_on() {
+    let run = tsumugi_model::TriggerRun {
+        source: tsumugi_model::TriggerSource::GithubCheckFailed,
+        mode: Default::default(),
+        subject: "o/r#12".into(),
+        url: "https://github.com/o/r/pull/12".into(),
+        items: vec!["build".into()],
+        report: None,
+    };
+    let Destination::Pull(pull) = run_destination(&run) else {
+        panic!("not a pull request");
+    };
+    assert_eq!((pull.key.repository.as_str(), pull.key.number), ("o/r", 12));
+    assert_eq!(pull.url, run.url);
 }

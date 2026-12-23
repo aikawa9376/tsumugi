@@ -6,7 +6,9 @@ use tsumugi_core::host::Link;
 use tsumugi_core::msg::Msg;
 use tsumugi_model::bot::Bot;
 use tsumugi_model::{EnvironmentId, SessionId};
-use tsumugi_protocol::{Answer, Ask, BOT_CROSS_PROJECT_READ, BOT_HOME_CHAT, BotConnector};
+use tsumugi_protocol::{
+    Answer, Ask, BOT_CROSS_PROJECT_READ, BOT_HOME_CHAT, BotConnector, EVENT_TRIGGERS,
+};
 
 use crate::bridge::AppCtx;
 use crate::components::{
@@ -321,6 +323,31 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
             );
         }
     };
+    let triggers = tsumugi_core::tree::listed_projects(work)
+        .iter()
+        .find(|p| {
+            p.id == asked.project
+                && made
+                && takes_triggers(hosts.get(&environment).map(|host| &host.link))
+        })
+        .map(|project| {
+            tsumugi_model::offered(project, &id())
+                .into_iter()
+                .map(|trigger| {
+                    let holder =
+                        tsumugi_model::held_by_another(project, trigger.source, &trigger.bot);
+                    (trigger, holder.map(str::to_owned))
+                })
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    let set_trigger = {
+        let ask = ask.clone();
+        EventHandler::new(move |trigger: tsumugi_model::Trigger| {
+            let mut ask = ask.clone();
+            ask(Ask::SetTrigger { trigger }, None);
+        })
+    };
     let nightly_toggle = {
         let mut ask = ask.clone();
         move |event: Event<FormData>| {
@@ -546,6 +573,15 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
                         p { class: "adding-note", "Each project's name, how many sessions run and wait, and the titles of its open and running tasks. It changes nothing there." }
                     }
                 }
+                if !triggers.is_empty() {
+                    section { class: "sheet-part",
+                        h3 { class: "sheet-heading", "GitHub events" }
+                        p { class: "adding-note", "Starts the bot by itself on an event of a pull request checked out here. It reports to Catch Up and never pushes, merges or posts." }
+                        for (trigger , holder) in triggers {
+                            TriggerRow { key: "{trigger.source.word()}", trigger, holder, disabled: busy(), onset: set_trigger }
+                        }
+                    }
+                }
                 if made {
                     section { class: "sheet-part",
                         h3 { class: "sheet-heading", "Memory" }
@@ -611,6 +647,63 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
             }
         }
     }
+}
+
+/// What an event starts the bot to do: whether at all, how far it goes and how
+/// long the trigger rests afterwards. `holder` is the other bot it starts now.
+#[component]
+fn TriggerRow(
+    trigger: tsumugi_model::Trigger,
+    holder: Option<String>,
+    disabled: bool,
+    onset: EventHandler<tsumugi_model::Trigger>,
+) -> Element {
+    use tsumugi_model::{COOLDOWNS, TriggerMode, cooldown_label};
+    let (on, runs, rests) = (trigger.clone(), trigger.clone(), trigger.clone());
+    let label = trigger.source.label();
+    let rest = trigger.cooldown_minutes;
+    rsx! {
+        div { class: "trigger-row",
+            label { class: "form-check",
+                input { r#type: "checkbox", disabled, checked: trigger.enabled,
+                    onchange: move |event| {
+                        onset.call(tsumugi_model::Trigger { enabled: event.checked(), ..on.clone() })
+                    } }
+                "{label}"
+            }
+            select { class: "form-field", aria_label: "What the bot does on {label}", disabled, value: "{trigger.mode.word()}",
+                onchange: move |event| {
+                    if let Some(mode) = TriggerMode::parse(&event.value()) {
+                        onset.call(tsumugi_model::Trigger { mode, ..runs.clone() });
+                    }
+                },
+                for mode in TriggerMode::ALL {
+                    option { key: "{mode.word()}", value: "{mode.word()}", selected: mode == trigger.mode, "{mode.label()}" }
+                }
+            }
+            select { class: "form-field", aria_label: "Rest after a run on {label}", title: "How long later events wait after a run", disabled, value: "{rest}",
+                onchange: move |event| {
+                    if let Ok(cooldown_minutes) = event.value().parse() {
+                        onset.call(tsumugi_model::Trigger { cooldown_minutes, ..rests.clone() });
+                    }
+                },
+                for minutes in COOLDOWNS {
+                    option { key: "{minutes}", value: "{minutes}", selected: minutes == rest, "{cooldown_label(minutes)}" }
+                }
+                if !COOLDOWNS.contains(&rest) {
+                    option { value: "{rest}", selected: true, "{cooldown_label(rest)}" }
+                }
+            }
+        }
+        if let Some(holder) = holder {
+            p { class: "adding-note", "{holder} answers this now. Turning it on here moves it to this bot." }
+        }
+    }
+}
+
+/// Whether the work host of `link` starts a bot on an event.
+fn takes_triggers(link: Option<&Link>) -> bool {
+    matches!(link, Some(Link::Ready { version }) if *version >= EVENT_TRIGGERS)
 }
 
 /// Whether the work host lets a bot read every project: it speaks protocol 76.
@@ -803,6 +896,14 @@ mod tests {
         assert_eq!(prefilled(reviewer, Some("reviewer"), None), "");
         assert_eq!(prefilled("Mine", Some("reviewer"), Some("ops")), "Mine");
         assert_eq!(prefilled("Mine", None, Some("ops")), "Mine");
+    }
+
+    #[test]
+    fn events_are_offered_only_where_the_work_host_starts_a_bot_on_them() {
+        let ready = |version| Link::Ready { version };
+        assert!(takes_triggers(Some(&ready(EVENT_TRIGGERS))));
+        assert!(!takes_triggers(Some(&ready(BOT_CROSS_PROJECT_READ))));
+        assert!(!takes_triggers(None));
     }
 
     #[test]

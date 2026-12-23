@@ -239,6 +239,8 @@ fn Activity(event: ActivityEvent, target: Option<Destination>, selected: bool) -
         EventKind::SessionFailed => "Session failed",
         EventKind::PullReady => "Pull ready for review",
     };
+    let run = event.trigger.clone();
+    let ended = event.kind != EventKind::IssueCreated;
     let mut freshness = None;
     let mut ended_since_fetch = false;
     // Each state is its word and the class it is drawn in.
@@ -293,6 +295,9 @@ fn Activity(event: ActivityEvent, target: Option<Destination>, selected: bool) -
                 span { class: "tone-text {now.1}", "{now.0}" }
                 if ended_since_fetch { " · Session unavailable" }
             }
+            if let Some(run) = run {
+                TriggerRun { run, ended }
+            }
             if let Some(freshness) = freshness {
                 span { class: "catch-up-detail",
                     match freshness {
@@ -314,5 +319,30 @@ fn Activity(event: ActivityEvent, target: Option<Destination>, selected: bool) -
         } }
     } else {
         rsx! { ListRow { kind: "dim", {details} } }
+    }
+}
+
+/// The event that started a task, its pull request to open, and what the bot
+/// found once the task `ended`.
+#[component]
+fn TriggerRun(run: tsumugi_model::TriggerRun, ended: bool) -> Element {
+    let app = use_context::<AppCtx>();
+    let pull = tsumugi_core::catch_up::run_destination(&run);
+    rsx! {
+        span { class: "catch-up-detail",
+            "{run.line()} · {run.mode.label()} · "
+            a { href: "{run.url}", tabindex: "-1",
+                onclick: move |event| {
+                    event.prevent_default();
+                    // The row itself opens the task.
+                    event.stop_propagation();
+                    app.dispatch(Msg::CatchUpOpenDestination(pull.clone()));
+                },
+                "{run.url}"
+            }
+        }
+        if let Some(told) = run.told(ended) {
+            span { class: "catch-up-detail catch-up-report", "{told}" }
+        }
     }
 }
