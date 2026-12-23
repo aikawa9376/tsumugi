@@ -11,7 +11,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use tsumugi_core::settings::{GuardAction, Settings, UsageGuardSettings};
+use tsumugi_core::settings::{GuardAction, Settings, Tier, UsageGuardSettings};
 use tsumugi_model::profile::{AgentProfile, ProfileId};
 use tsumugi_model::usage::{Limit, Window};
 use tsumugi_model::{Agent, LocalIssue, TryAs};
@@ -186,8 +186,33 @@ impl Shortage {
 /// A profile a start goes on from in place of its own.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Alternative {
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub effort: Option<String>,
     pub profile: ProfileId,
     pub label: String,
+}
+
+impl Alternative {
+    fn offered(&self, models: &tsumugi_model::ModelCatalog, default: &str) -> bool {
+        let model = self.model.as_deref().unwrap_or(default);
+        let model = (!model.is_empty()).then_some(model);
+        models.check(&self.profile, model).is_ok()
+            && models
+                .check_effort(&self.profile, model, self.effort.as_deref())
+                .is_ok()
+    }
+}
+
+fn forecast(limits: &mut [Limit], (session, week): (f64, f64)) {
+    for limit in limits {
+        limit.percent += match limit.window {
+            Window::Session => session,
+            Window::Week => week,
+            _ => 0.,
+        };
+    }
 }
 
 /// A start moved to another profile, and why.
@@ -203,8 +228,8 @@ impl Moved {
     pub(crate) fn launch(&self) -> TryAs {
         TryAs {
             profile: Some(self.to.profile.to_string()),
-            model: None,
-            effort: None,
+            model: self.to.model.clone(),
+            effort: self.to.effort.clone(),
         }
     }
 
@@ -234,8 +259,12 @@ pub(crate) enum Standing {
 pub(crate) struct Held {
     pub name: String,
     pub short: Shortage,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub alternative: Option<Alternative>,
+    #[serde(
+        default,
+        deserialize_with = "read_choices",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub alternative: Vec<Alternative>,
     pub standing: Standing,
     /// What the session asked for, to be started once let go; none for an
     /// issue, which the queue holds.
@@ -243,20 +272,34 @@ pub(crate) struct Held {
     pub start: Option<Box<crate::delegation::protocol::Start>>,
 }
 
+fn read_choices<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<Vec<Alternative>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Stored {
+        One(Alternative),
+        Many(Vec<Alternative>),
+    }
+    Ok(match Stored::deserialize(d)? {
+        Stored::One(a) => vec![a],
+        Stored::Many(v) => v,
+    })
+}
+
 /// One thing the user may choose for a held start.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Choice {
-    Move,
+    Move(usize),
     Go,
     Wait,
 }
 
 impl Held {
     fn choices(&self) -> Vec<Choice> {
-        let mut choices = Vec::new();
-        if self.alternative.is_some() {
-            choices.push(Choice::Move);
-        }
+        let mut choices: Vec<_> = (0..self.alternative.len().min(253))
+            .map(Choice::Move)
+            .collect();
         choices.push(Choice::Go);
         if self.standing != Standing::Paused {
             choices.push(Choice::Wait);
@@ -265,10 +308,13 @@ impl Held {
     }
 
     /// The start with the choice numbered `number`, from 1, made.
-    fn chosen(&self, number: u8) -> Option<Standing> {
+    fn chosen(&mut self, number: u8) -> Option<Standing> {
         let at = usize::from(number).checked_sub(1)?;
         Some(match self.choices().get(at)? {
-            Choice::Move => Standing::Cleared { moved: true },
+            Choice::Move(i) => {
+                self.alternative.swap(0, *i);
+                Standing::Cleared { moved: true }
+            }
             Choice::Go => Standing::Cleared { moved: false },
             Choice::Wait => Standing::Paused,
         })
@@ -279,10 +325,16 @@ impl Held {
         let Standing::Cleared { moved } = self.standing else {
             return None;
         };
-        Some(self.alternative.clone().filter(|_| moved).map(|to| Moved {
-            to,
-            from: self.short.clone(),
-        }))
+        Some(
+            self.alternative
+                .first()
+                .cloned()
+                .filter(|_| moved)
+                .map(|to| Moved {
+                    to,
+                    from: self.short.clone(),
+                }),
+        )
     }
 
     fn question(&self) -> ChoiceQuestion {
@@ -297,13 +349,18 @@ impl Held {
                 .choices()
                 .into_iter()
                 .map(|choice| match choice {
-                    Choice::Move => option(
-                        format!(
-                            "Start it from {}",
-                            self.alternative.as_ref().map_or("", |a| a.label.as_str())
-                        ),
-                        "With that profile's own model.",
-                    ),
+                    Choice::Move(i) => {
+                        let to = &self.alternative[i];
+                        option(
+                            format!("Start it from {}", to.label),
+                            format!(
+                                "{} {}",
+                                to.model.as_deref().unwrap_or("Profile default"),
+                                to.effort.as_deref().unwrap_or("")
+                            )
+                            .trim_end(),
+                        )
+                    }
                     Choice::Go => option(
                         "Start it as it is".into(),
                         "This once; the next start is judged again.",
@@ -329,7 +386,7 @@ pub(crate) enum Verdict {
     Move(Moved),
     Hold {
         short: Shortage,
-        alternative: Option<Alternative>,
+        alternative: Vec<Alternative>,
         standing: Standing,
     },
 }
@@ -394,8 +451,9 @@ fn account(profile: &AgentProfile) -> Account {
 fn judge(
     settings: &Settings,
     id: &ProfileId,
+    tier: Option<Tier>,
     runs: impl Fn(Agent) -> bool,
-    read: impl Fn(&AgentProfile) -> Reading,
+    read: impl Fn(&AgentProfile, Option<&Alternative>) -> Reading,
     now_ms: u64,
 ) -> Verdict {
     let guard = &settings.governor.usage_guard;
@@ -403,7 +461,7 @@ fn judge(
         return Verdict::Go;
     };
     let profile = profile.as_ref();
-    let (limits, reserved, running, typical) = match read(profile) {
+    let (limits, reserved, running, typical) = match read(profile, None) {
         Reading::Reserved(l, p, n, t) => (l, p, n, t),
         Reading::Known(limits) => (limits, 0., 0, None),
         Reading::Unread => return Verdict::Unread,
@@ -420,38 +478,59 @@ fn judge(
     ) else {
         return Verdict::Go;
     };
-    let mut alternative = None;
-    if let Some(other) = guard
-        .fallback_profile
-        .as_ref()
-        .and_then(|id| settings.find_profile(id))
-        .filter(|other| account(other.as_ref()) != account(profile) && runs(other.agent()))
-    {
-        let other = other.as_ref();
-        let enough = match read(other) {
-            Reading::Known(limits) => {
-                shortage(guard, other, &limits, 0., 0, None, now_ms).is_none()
-            }
-            Reading::Reserved(l, p, n, _) => {
-                shortage(guard, other, &l, p, n, None, now_ms).is_none()
-            }
-            Reading::Unread => return Verdict::Unread,
-            Reading::Unknown => true,
+    let mut short = short;
+    let mut alternative = Vec::new();
+    let mut seen = BTreeSet::new();
+    let tiers = tier
+        .and_then(|t| settings.worker_tiers.resolve(t).ok())
+        .into_iter()
+        .flat_map(|t| &t.fallbacks)
+        .map(|f| (&f.profile, f.model.as_str(), f.effort.as_str()));
+    let mut earliest = short.resets_ms;
+    for (id, model, effort) in tiers.chain(guard.candidates().map(|id| (id, "", ""))) {
+        let Some(other) = settings.find_profile(id) else {
+            continue;
         };
-        alternative = enough.then(|| Alternative {
-            profile: other.id.clone(),
-            label: other.label().to_owned(),
-        });
-    }
-    let standing = match (guard.action, &alternative) {
-        (GuardAction::Fallback, Some(to)) => {
-            return Verdict::Move(Moved {
-                to: to.clone(),
-                from: short,
-            });
+        let other = other.as_ref();
+        if account(other) == account(profile) || !runs(other.agent()) || seen.contains(id) {
+            continue;
         }
-        (GuardAction::Pause, _) => Standing::Paused,
-        (GuardAction::Ask | GuardAction::Fallback, _) => Standing::Asking,
+        let to = Alternative {
+            profile: id.clone(),
+            label: other.label().to_owned(),
+            model: (!model.is_empty()).then(|| model.to_owned()),
+            effort: (!effort.is_empty()).then(|| effort.to_owned()),
+        };
+        if !to.offered(
+            &crate::environment::models()
+                .lock()
+                .expect("the models' lock"),
+            other.options.model(),
+        ) {
+            continue;
+        }
+        seen.insert(id.clone());
+        let deficit = match read(other, Some(&to)) {
+            Reading::Known(l) => shortage(guard, other, &l, 0., 0, None, now_ms),
+            Reading::Reserved(l, p, n, _) => shortage(guard, other, &l, p, n, None, now_ms),
+            Reading::Unknown => None,
+            Reading::Unread => return Verdict::Unread,
+        };
+        if let Some(low) = deficit {
+            earliest = earliest.into_iter().chain(low.resets_ms).min();
+        } else if guard.action == GuardAction::Fallback {
+            return Verdict::Move(Moved { to, from: short });
+        } else {
+            alternative.push(to);
+        }
+    }
+    if alternative.is_empty() {
+        short.resets_ms = earliest;
+    }
+    let standing = if guard.action == GuardAction::Pause {
+        Standing::Paused
+    } else {
+        Standing::Asking
     };
     Verdict::Hold {
         short,
@@ -466,11 +545,12 @@ pub(crate) fn verdict(
     root: &Path,
     settings: &Settings,
     id: &ProfileId,
+    tier: Option<Tier>,
     runs: impl Fn(Agent) -> bool,
 ) -> Verdict {
     let readings = watched.usage_readings();
     let now = Instant::now();
-    let read = |profile: &AgentProfile| {
+    let read = |profile: &AgentProfile, to: Option<&Alternative>| {
         let account = account(profile);
         if tsumugi_agents::adapter(profile.agent())
             .capabilities()
@@ -486,9 +566,33 @@ pub(crate) fn verdict(
                         history::since(14),
                         settings.governor.usage_guard.session_min_left_pct,
                     )
-                }) && report.reserved > 0.
-                    && report.session_left.is_some()
-                {
+                }) {
+                    let mut limits = limits.clone();
+                    if let Some(to) = to {
+                        let mut context = tsumugi_agents::AgentContext::new(profile, "");
+                        if let Some(model) = &to.model {
+                            context.options.model_mut().clone_from(model);
+                        }
+                        if let Some(level) = &to.effort
+                            && let Some(field) = context.options.effort_mut()
+                        {
+                            field.clone_from(level);
+                        }
+                        let catalog = crate::environment::models()
+                            .lock()
+                            .expect("the models' lock")
+                            .view();
+                        let effort = crate::execution::launch_effort(&mut context, &catalog);
+                        let (session, week) = report.cost(
+                            profile.id.as_str(),
+                            context.options.model(),
+                            effort.as_deref(),
+                        );
+                        forecast(&mut limits, (session, week));
+                    }
+                    if report.reserved == 0. || report.session_left.is_none() {
+                        return Reading::Known(limits);
+                    }
                     let typical = report.summary(profile).map(|e| {
                         format!(
                             "a typical cost of ~{:.1}% per {}{} run. Session quota: ",
@@ -497,12 +601,7 @@ pub(crate) fn verdict(
                             e.effort.map(|v| format!(" {v}")).unwrap_or_default()
                         )
                     });
-                    return Reading::Reserved(
-                        limits.clone(),
-                        report.reserved,
-                        report.reserving,
-                        typical,
-                    );
+                    return Reading::Reserved(limits, report.reserved, report.reserving, typical);
                 }
             }
             reading
@@ -510,7 +609,14 @@ pub(crate) fn verdict(
             Reading::Unknown
         }
     };
-    judge(settings, id, runs, read, tsumugi_model::time::now_ms())
+    judge(
+        settings,
+        id,
+        tier,
+        runs,
+        read,
+        tsumugi_model::time::now_ms(),
+    )
 }
 
 /// [`verdict`], once the accounts it is by have been read, or
@@ -520,11 +626,12 @@ pub(crate) async fn settled(
     root: &Path,
     settings: &Settings,
     id: &ProfileId,
+    tier: Option<Tier>,
     runs: impl Fn(Agent) -> bool,
     until: Instant,
 ) -> Verdict {
     loop {
-        match verdict(watched, root, settings, id, &runs) {
+        match verdict(watched, root, settings, id, tier, &runs) {
             Verdict::Unread if Instant::now() < until => {
                 tokio::time::sleep(Duration::from_millis(200)).await
             }
@@ -546,8 +653,9 @@ pub(crate) fn again(held: &Held, verdict: &Verdict, now_ms: u64) -> Option<Verdi
         Verdict::Hold {
             standing,
             alternative,
-            ..
+            short,
         } => (held.standing == Standing::Paused
+            || short.resets_ms != held.short.resets_ms
             || *standing != held.standing
             || *alternative != held.alternative)
             .then(|| verdict.clone()),
@@ -594,7 +702,7 @@ pub(crate) async fn clear_queue(
         });
         let read_only = issue.project.is_some();
         let verdict = profile.map_or(Verdict::Go, |profile| {
-            verdict(watched, root, settings, &profile, |agent| {
+            verdict(watched, root, settings, &profile, None, |agent| {
                 !(read_only && agent == Agent::Generic)
             })
         });

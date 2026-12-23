@@ -610,7 +610,7 @@ fn with_persona(persona: Option<&str>, prompt: &str) -> String {
     }
 }
 
-fn launch_effort(
+pub(crate) fn launch_effort(
     context: &mut tsumugi_agents::AgentContext,
     catalog: &[tsumugi_model::ProfileModels],
 ) -> Option<String> {

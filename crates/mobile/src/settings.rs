@@ -107,6 +107,7 @@ pub struct MachineUsageGuard {
     pub week_min_left_pct: u8,
     pub action: MachineGuardAction,
     pub fallback_profile: Option<String>,
+    pub fallback_profiles: Option<Vec<String>>,
 }
 
 impl From<MobileUsageGuardSettings> for MachineUsageGuard {
@@ -116,6 +117,9 @@ impl From<MobileUsageGuardSettings> for MachineUsageGuard {
             session_min_left_pct: guard.session_min_left_pct,
             week_min_left_pct: guard.week_min_left_pct,
             action: guard.action.into(),
+            fallback_profiles: guard
+                .fallback_profiles
+                .map(|v| v.into_iter().map(|p| p.to_string()).collect()),
             fallback_profile: guard.fallback_profile.map(|id| id.to_string()),
         }
     }
@@ -219,8 +223,11 @@ pub struct MachineLeader {
     pub model: String,
     pub max_workers: u32,
     pub ask_opener: bool,
+    pub light_fallbacks: Option<Vec<MachineModelTarget>>,
     pub light_tier: Option<MachineModelTarget>,
+    pub standard_fallbacks: Option<Vec<MachineModelTarget>>,
     pub standard_tier: Option<MachineModelTarget>,
+    pub heavy_fallbacks: Option<Vec<MachineModelTarget>>,
     pub heavy_tier: Option<MachineModelTarget>,
     pub discretion: MachineDiscretion,
 }
@@ -436,8 +443,20 @@ impl From<MobileLeaderSettings> for MachineLeader {
             model: l.model,
             max_workers: l.max_workers,
             ask_opener: l.ask_opener,
+            light_fallbacks: l
+                .tiers
+                .light_fallbacks
+                .map(|v| v.into_iter().map(Into::into).collect()),
             light_tier: l.tiers.light.map(Into::into),
+            standard_fallbacks: l
+                .tiers
+                .standard_fallbacks
+                .map(|v| v.into_iter().map(Into::into).collect()),
             standard_tier: l.tiers.standard.map(Into::into),
+            heavy_fallbacks: l
+                .tiers
+                .heavy_fallbacks
+                .map(|v| v.into_iter().map(Into::into).collect()),
             heavy_tier: l.tiers.heavy.map(Into::into),
             discretion: l.discretion.into(),
         }
@@ -582,6 +601,18 @@ fn to_mobile_options(options: &MachineAgentOptions) -> Result<MobileAgentOptions
     })
 }
 
+fn diff_fallbacks(
+    was: &Option<Vec<MachineModelTarget>>,
+    next: &Option<Vec<MachineModelTarget>>,
+) -> Result<Option<Vec<MobileModelTarget>>, String> {
+    if was == next {
+        return Ok(None);
+    }
+    next.as_ref()
+        .map(|v| v.iter().map(parse_target).collect())
+        .transpose()
+}
+
 fn diff_target(
     was: &Option<MachineModelTarget>,
     next: &Option<MachineModelTarget>,
@@ -707,8 +738,16 @@ pub(crate) fn diff_machine_settings(
         if was.leader.ask_opener != next.leader.ask_opener {
             l.ask_opener = Some(next.leader.ask_opener);
         }
+        l.light_fallbacks =
+            diff_fallbacks(&was.leader.light_fallbacks, &next.leader.light_fallbacks)?;
         l.light = diff_target(&was.leader.light_tier, &next.leader.light_tier)?;
+        l.standard_fallbacks = diff_fallbacks(
+            &was.leader.standard_fallbacks,
+            &next.leader.standard_fallbacks,
+        )?;
         l.standard = diff_target(&was.leader.standard_tier, &next.leader.standard_tier)?;
+        l.heavy_fallbacks =
+            diff_fallbacks(&was.leader.heavy_fallbacks, &next.leader.heavy_fallbacks)?;
         l.heavy = diff_target(&was.leader.heavy_tier, &next.leader.heavy_tier)?;
         if was.leader.discretion != next.leader.discretion {
             let wd = &was.leader.discretion;
@@ -805,6 +844,18 @@ pub(crate) fn diff_machine_settings(
             session_min_left_pct: changed(was.session_min_left_pct, next.session_min_left_pct),
             week_min_left_pct: changed(was.week_min_left_pct, next.week_min_left_pct),
             action: (was.action != next.action).then(|| next.action.into()),
+            fallback_profiles: if was.fallback_profiles != next.fallback_profiles {
+                next.fallback_profiles
+                    .as_ref()
+                    .map(|v| {
+                        v.iter()
+                            .map(|s| parse_profile_id(s))
+                            .collect::<Result<Vec<_>, _>>()
+                    })
+                    .transpose()?
+            } else {
+                None
+            },
             fallback_profile: match &next.fallback_profile {
                 same if *same == was.fallback_profile => Set::Keep,
                 None => Set::Clear,
@@ -854,8 +905,11 @@ mod tests {
                 model: String::new(),
                 max_workers: 2,
                 ask_opener: true,
+                light_fallbacks: Some(vec![]),
                 light_tier: None,
+                standard_fallbacks: Some(vec![]),
                 standard_tier: None,
+                heavy_fallbacks: Some(vec![]),
                 heavy_tier: None,
                 discretion: MachineDiscretion {
                     manage_sessions: true,
@@ -895,6 +949,7 @@ mod tests {
                 week_min_left_pct: 10,
                 action: MachineGuardAction::Ask,
                 fallback_profile: Some("codex".into()),
+                fallback_profiles: Some(vec![]),
             }),
             voice_input: Some(MachineVoiceInput { refiner: None }),
             lessons: Some(MachineLessons { enabled: true }),
@@ -919,6 +974,21 @@ mod tests {
         next.lessons = None;
         let old = diff_machine_settings(&was, &next, true).unwrap();
         assert_eq!(old, MobileSettingsPatch::default());
+    }
+
+    #[test]
+    fn ordered_alternatives_send_explicit_empty_lists_on_removal() {
+        let mut was = sample();
+        was.leader.light_fallbacks = Some(vec![MachineModelTarget {
+            profile: Some("work".into()),
+            model: "opus".into(),
+            effort: "high".into(),
+        }]);
+        was.usage_guard.as_mut().unwrap().fallback_profiles = Some(vec!["work".into()]);
+        let next = sample();
+        let patch = diff_machine_settings(&was, &next, true).unwrap();
+        assert_eq!(patch.leader.unwrap().light_fallbacks, Some(vec![]));
+        assert_eq!(patch.usage_guard.unwrap().fallback_profiles, Some(vec![]));
     }
 
     #[test]

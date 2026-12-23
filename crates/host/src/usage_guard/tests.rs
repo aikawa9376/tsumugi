@@ -40,8 +40,9 @@ fn judged(settings: &Settings, main: Reading, other: Reading) -> Verdict {
     judge(
         settings,
         &id("main"),
+        None,
         |_| true,
-        |profile| {
+        |profile, _| {
             if profile.id == id("main") {
                 main.clone()
             } else {
@@ -151,10 +152,12 @@ fn each_action_holds_or_moves_a_short_start_as_it_says() {
     let ask = held(judged(&settings(""), session(86.0), session(0.0)));
     assert_eq!(ask.standing, Standing::Asking);
     let work = Alternative {
+        model: None,
+        effort: None,
         profile: id("work"),
         label: "Work".into(),
     };
-    assert_eq!(ask.alternative, Some(work.clone()));
+    assert_eq!(ask.alternative, vec![work.clone()]);
 
     let pause = held(judged(
         &settings("action = 'pause'"),
@@ -183,7 +186,7 @@ fn a_fallback_that_is_short_itself_asks_instead_of_going_round() {
     let settings = settings("action = 'fallback'");
     let asked = held(judged(&settings, session(86.0), session(90.0)));
     assert_eq!(asked.standing, Standing::Asking);
-    assert_eq!(asked.alternative, None);
+    assert_eq!(asked.alternative, vec![]);
     assert_eq!(asked.short.profile, id("main"));
     // One that cannot be read is not known to be short.
     assert!(matches!(
@@ -204,18 +207,19 @@ fn a_fallback_of_the_same_account_is_not_offered() {
         let asked = held(judged(&settings, session(86.0), session(0.0)));
         assert_eq!(
             (asked.standing, asked.alternative),
-            (Standing::Asking, None)
+            (Standing::Asking, vec![])
         );
     }
     // Nor one that cannot do what is started.
     let refused = judge(
         &settings("action = 'fallback'"),
         &id("main"),
+        None,
         |_| false,
-        |_| session(86.0),
+        |_, _| session(86.0),
         NOW,
     );
-    assert_eq!(held(refused).alternative, None);
+    assert_eq!(held(refused).alternative, vec![]);
 }
 
 #[test]
@@ -522,6 +526,7 @@ async fn a_request_goes_on_when_its_account_is_not_read_in_time() {
             dir.path(),
             &settings,
             &settings.profile,
+            None,
             |_| true,
             until,
         )
@@ -544,4 +549,112 @@ fn parallel_work_can_hold_a_start() {
     let shortage = held(judged(&settings(""), main, session(0.))).short;
     assert_eq!(shortage.left, 19);
     assert!(shortage.says().contains("44.0% - 25.0% reserved for 1"));
+}
+
+#[test]
+fn tier_choices_precede_defaults_and_keep_their_own_launch() {
+    let s = settings(
+        "fallback_profiles=['twin','gone','work','codex']\n[[worker_tiers.light.fallbacks]]\nprofile='codex'\nmodel='astra'\neffort='low'",
+    );
+    let mut ask = held(judge(
+        &s,
+        &id("main"),
+        Some(Tier::Light),
+        |_| true,
+        |p, _| {
+            if p.id == id("main") {
+                session(99.)
+            } else {
+                Reading::Unknown
+            }
+        },
+        NOW,
+    ));
+    assert_eq!(ask.choices().len(), 4);
+    ask.standing = ask.chosen(1).unwrap();
+    let launch = ask.cleared().unwrap().unwrap().launch();
+    assert_eq!(launch.model.as_deref(), Some("astra"));
+    assert_eq!(launch.effort.as_deref(), Some("low"));
+    ask.standing = ask.chosen(2).unwrap();
+    let launch = ask.cleared().unwrap().unwrap().launch();
+    assert_eq!(launch.profile.as_deref(), Some("work"));
+    assert_eq!((launch.model, launch.effort), (None, None));
+}
+#[test]
+fn skips_short_candidates_and_waits_for_the_first_usable_account() {
+    let s = settings("action='fallback'\nfallback_profiles=['codex']");
+    let run = |last: Reading| {
+        judge(
+            &s,
+            &id("main"),
+            None,
+            |_| true,
+            |p, _| match p.id.as_str() {
+                "main" => session(99.),
+                "work" => Reading::Known(vec![
+                    limit(Window::Week, 99., Some(NOW + 7)),
+                    limit(Window::Session, 99., Some(NOW + 1)),
+                ]),
+                _ => last.clone(),
+            },
+            NOW,
+        )
+    };
+    assert!(matches!(run(session(10.)),Verdict::Move(m) if m.to.profile==id("codex")));
+    let mut previous = held(run(session(98.)));
+    assert_eq!(previous.short.resets_ms, Some(NOW + 7));
+    previous.short.resets_ms = Some(NOW + 10);
+    assert!(again(&previous, &run(session(98.)), NOW).is_some());
+}
+
+#[test]
+fn an_unlisted_model_is_skipped_when_the_account_has_answered() {
+    let mut catalog = tsumugi_model::ModelCatalog::default();
+    let profile = id("work");
+    catalog.configure(
+        vec![tsumugi_model::Asked {
+            profile: profile.clone(),
+            agent: Agent::Claude,
+            home: None,
+            through: String::new(),
+        }],
+        profile.clone(),
+    );
+    let to = Alternative {
+        profile,
+        label: "Work".into(),
+        model: Some("gone".into()),
+        effort: None,
+    };
+    assert!(to.offered(&catalog, ""));
+    let generation = catalog.to_ask()[0].1;
+    catalog.learn(
+        generation,
+        vec![tsumugi_model::ProviderModel {
+            id: "opus".into(),
+            ..Default::default()
+        }],
+    );
+    assert!(!to.offered(&catalog, ""));
+}
+
+#[test]
+fn a_candidates_cost_and_running_reservations_must_both_fit() {
+    let s = settings("");
+    let run = |cost| {
+        let mut limits = vec![
+            limit(Window::Session, 70., None),
+            limit(Window::Week, 85., None),
+        ];
+        forecast(&mut limits, cost);
+        held(judged(
+            &s,
+            session(95.),
+            Reading::Reserved(limits, 5., 1, None),
+        ))
+        .alternative
+    };
+    assert_eq!(run((5., 5.)).len(), 1);
+    assert!(run((5.1, 0.)).is_empty());
+    assert!(run((0., 5.1)).is_empty());
 }

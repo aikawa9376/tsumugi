@@ -92,6 +92,8 @@ pub struct MobileVoiceInputSettings {
 /// The guard that holds starts while their account has little usage left.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MobileUsageGuardSettings {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback_profiles: Option<Vec<ProfileId>>,
     pub enabled: bool,
     pub session_min_left_pct: u8,
     pub week_min_left_pct: u8,
@@ -206,6 +208,13 @@ pub struct MobileLeaderSettings {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MobileWorkerTiers {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub light_fallbacks: Option<Vec<MobileModelTarget>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub standard_fallbacks: Option<Vec<MobileModelTarget>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heavy_fallbacks: Option<Vec<MobileModelTarget>>,
+
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub light: Option<MobileModelTarget>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub standard: Option<MobileModelTarget>,
@@ -292,6 +301,8 @@ pub struct MobileVoiceInputPatch {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MobileUsageGuardPatch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback_profiles: Option<Vec<ProfileId>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub enabled: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_min_left_pct: Option<u8>,
@@ -330,6 +341,13 @@ pub struct MobileAgentProfilePatch {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MobileLeaderPatch {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub light_fallbacks: Option<Vec<MobileModelTarget>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub standard_fallbacks: Option<Vec<MobileModelTarget>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heavy_fallbacks: Option<Vec<MobileModelTarget>>,
+
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub language: Option<String>,
     #[serde(default, skip_serializing_if = "is_keep")]
@@ -460,7 +478,14 @@ mod tests {
                     model: String::new(),
                     max_workers: 3,
                     ask_opener: true,
-                    tiers: MobileWorkerTiers::default(),
+                    tiers: MobileWorkerTiers {
+                        light_fallbacks: Some(vec![MobileModelTarget {
+                            profile: Some("work".parse().unwrap()),
+                            model: "sonnet".into(),
+                            effort: "high".into(),
+                        }]),
+                        ..Default::default()
+                    },
                     discretion: MobileDiscretionSettings {
                         manage_sessions: true,
                         merge_to_main: true,
@@ -499,6 +524,7 @@ mod tests {
                     week_min_left_pct: 10,
                     action: GuardAction::Fallback,
                     fallback_profile: Some("codex".parse().unwrap()),
+                    fallback_profiles: Some(vec!["work".parse().unwrap()]),
                 }),
                 voice_input: None,
                 lessons: Some(MobileLessonsSettings { enabled: true }),
@@ -614,6 +640,7 @@ mod tests {
                     week_min_left_pct: None,
                     action: Some(GuardAction::Pause),
                     fallback_profile,
+                    fallback_profiles: Some(vec!["work".parse().unwrap()]),
                 }),
                 ..MobileSettingsPatch::default()
             };

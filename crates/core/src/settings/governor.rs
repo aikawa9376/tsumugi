@@ -47,6 +47,9 @@ pub struct UsageGuardSettings {
     /// used only when it is another account with enough left itself.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fallback_profile: Option<ProfileId>,
+    /// Profiles tried in order after fallback_profile, using their defaults.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub fallback_profiles: Vec<ProfileId>,
 }
 
 impl Default for UsageGuardSettings {
@@ -57,11 +60,21 @@ impl Default for UsageGuardSettings {
             week_min_left_pct: 10,
             action: GuardAction::default(),
             fallback_profile: None,
+            fallback_profiles: Vec::new(),
         }
     }
 }
 
 impl UsageGuardSettings {
+    pub fn candidates(&self) -> impl Iterator<Item = &ProfileId> {
+        self.fallback_profile.iter().chain(&self.fallback_profiles)
+    }
+    pub fn set_candidates(&mut self, profiles: Vec<ProfileId>) {
+        let mut profiles = profiles.into_iter();
+        self.fallback_profile = profiles.next();
+        self.fallback_profiles = profiles.collect();
+    }
+
     pub(crate) fn normalise(&mut self) {
         self.session_min_left_pct = self.session_min_left_pct.min(100);
         self.week_min_left_pct = self.week_min_left_pct.min(100);
@@ -205,6 +218,7 @@ mod tests {
                     week_min_left_pct: 0,
                     action,
                     fallback_profile: Some("codex".parse().unwrap()),
+                    fallback_profiles: Vec::new(),
                 }
             );
             assert_eq!(

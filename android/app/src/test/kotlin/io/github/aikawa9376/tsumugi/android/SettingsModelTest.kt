@@ -25,6 +25,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SettingsModelTest {
+    @Test
+    fun moving_and_removing_fallbacks_keeps_the_first_profile_in_the_legacy_field() {
+        val guard = sampleSettings().usageGuard!!
+        val changed = guard.withFallbacks(listOf("one", "two", "three").reordered(1, 0).reordered(1, null))
+        assertEquals("two", changed.fallbackProfile)
+        assertEquals(listOf("three"), changed.fallbackProfiles)
+    }
+
     private val sourceA = SettingsSource("machine-a", 1L, "gen-1")
     private val sourceB = SettingsSource("machine-b", 2L, "gen-2")
 
@@ -72,9 +80,9 @@ class SettingsModelTest {
             model = "",
             maxWorkers = maxWorkers,
             askOpener = true,
-            lightTier = null,
-            standardTier = null,
-            heavyTier = null,
+            lightTier = null, lightFallbacks = emptyList(),
+            standardTier = null, standardFallbacks = emptyList(),
+            heavyTier = null, heavyFallbacks = emptyList(),
             discretion = MachineDiscretion(
                 manageSessions = true,
                 mergeToMain = true,
@@ -109,7 +117,7 @@ class SettingsModelTest {
         ),
         usageGuard = MachineUsageGuard(
             enabled = true, sessionMinLeftPct = 20u, weekMinLeftPct = 10u,
-            action = MachineGuardAction.ASK, fallbackProfile = null,
+            action = MachineGuardAction.ASK, fallbackProfile = null, fallbackProfiles = emptyList(),
         ),
         voiceInput = MachineVoiceInput(refiner = null),
     )

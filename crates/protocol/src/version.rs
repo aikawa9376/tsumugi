@@ -237,6 +237,8 @@ pub const LESSONS: Version = Version(82);
 pub const USAGE_ESTIMATES: Version = Version(85);
 /// Shell activity and requests to end a shell only if it is still idle.
 pub const SHELL_ACTIVITY: Version = Version(86);
+/// Ordered fallback lists in the machine settings a phone edits.
+pub const ORDERED_FALLBACKS: Version = Version(87);
 
 /// An older host ignores the request to end and may reopen the chat.
 pub const TIDY_AND_END: Version = Version(84);
@@ -301,6 +303,7 @@ pub const SPOKEN: &[Version] = &[
     TIDY_AND_END,
     USAGE_ESTIMATES,
     SHELL_ACTIVITY,
+    ORDERED_FALLBACKS,
 ];
 
 /// The version two peers work in: the newest both speak, or none.

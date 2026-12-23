@@ -223,6 +223,7 @@ The usage each account keeps from what Tsumugi starts for you.
 | `governor.usage_guard.action` |  | `"ask"` | What becomes of a start that is held: `ask` you, start it from the `fallback` profile, or `pause` it until the limit resets. |
 | `governor.usage_guard.enabled` | boolean | `true` | Whether starts are held at all. An account whose usage is not known is never held. |
 | `governor.usage_guard.fallback_profile` | string |  | The profile offered in place of one whose account runs low, by id. It is used only when it is another account with enough left itself. |
+| `governor.usage_guard.fallback_profiles` | array of strings |  | Profiles tried in order after fallback_profile, using their defaults. |
 | `governor.usage_guard.session_min_left_pct` | integer | `20` | The percentage of the Session limit to keep: a start is held while less is left. `0` leaves the Session limit out. |
 | `governor.usage_guard.week_min_left_pct` | integer | `10` | The percentage of the Week limit to keep: a start is held while less is left. `0` leaves the Week limit out. |
 
@@ -677,6 +678,16 @@ For large or hard tasks.
 | `worker_tiers.heavy.model` | string | `""` | The model it starts, one its profile lists; the agent's own default when empty. |
 | `worker_tiers.heavy.profile` | string |  | The profile it starts from, by id; the profile new sessions start from when left out. |
 
+### `[[worker_tiers.heavy.fallbacks]]`
+
+Alternatives tried in order before the usage guard's profiles.
+
+| Setting | Type | Default | Description |
+| --- | --- | --- | --- |
+| `worker_tiers.heavy.fallbacks.effort` | string | `""` |  |
+| `worker_tiers.heavy.fallbacks.model` | string | `""` |  |
+| `worker_tiers.heavy.fallbacks.profile` | string |  | A profile, kept when the profile is renamed. |
+
 ### `[worker_tiers.light]`
 
 For small tasks.
@@ -687,6 +698,16 @@ For small tasks.
 | `worker_tiers.light.model` | string | `""` | The model it starts, one its profile lists; the agent's own default when empty. |
 | `worker_tiers.light.profile` | string |  | The profile it starts from, by id; the profile new sessions start from when left out. |
 
+### `[[worker_tiers.light.fallbacks]]`
+
+Alternatives tried in order before the usage guard's profiles.
+
+| Setting | Type | Default | Description |
+| --- | --- | --- | --- |
+| `worker_tiers.light.fallbacks.effort` | string | `""` |  |
+| `worker_tiers.light.fallbacks.model` | string | `""` |  |
+| `worker_tiers.light.fallbacks.profile` | string |  | A profile, kept when the profile is renamed. |
+
 ### `[worker_tiers.standard]`
 
 For tasks of ordinary size.
@@ -696,6 +717,16 @@ For tasks of ordinary size.
 | `worker_tiers.standard.effort` | string | `""` | The reasoning effort it starts at, one that model takes; its profile's own when empty. |
 | `worker_tiers.standard.model` | string | `""` | The model it starts, one its profile lists; the agent's own default when empty. |
 | `worker_tiers.standard.profile` | string |  | The profile it starts from, by id; the profile new sessions start from when left out. |
+
+### `[[worker_tiers.standard.fallbacks]]`
+
+Alternatives tried in order before the usage guard's profiles.
+
+| Setting | Type | Default | Description |
+| --- | --- | --- | --- |
+| `worker_tiers.standard.fallbacks.effort` | string | `""` |  |
+| `worker_tiers.standard.fallbacks.model` | string | `""` |  |
+| `worker_tiers.standard.fallbacks.profile` | string |  | A profile, kept when the profile is renamed. |
 
 ## `[worktree_setup]`
 

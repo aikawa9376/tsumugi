@@ -1475,6 +1475,8 @@ private fun LeaderSettingsPage(
                 title = "Light",
                 hint = "Small tasks.",
                 tier = leader.lightTier,
+                fallbacks = leader.lightFallbacks,
+                onFallbacks = { list -> onEdit { it.copy(leader = it.leader.copy(lightFallbacks = list)) } },
                 catalog = catalog,
                 defaultProfile = current.defaultProfile,
                 effortEditable = effortEditable,
@@ -1487,6 +1489,8 @@ private fun LeaderSettingsPage(
                 title = "Standard",
                 hint = "Tasks of ordinary size.",
                 tier = leader.standardTier,
+                fallbacks = leader.standardFallbacks,
+                onFallbacks = { list -> onEdit { it.copy(leader = it.leader.copy(standardFallbacks = list)) } },
                 catalog = catalog,
                 defaultProfile = current.defaultProfile,
                 effortEditable = effortEditable,
@@ -1499,6 +1503,8 @@ private fun LeaderSettingsPage(
                 title = "Heavy",
                 hint = "Large or hard tasks.",
                 tier = leader.heavyTier,
+                fallbacks = leader.heavyFallbacks,
+                onFallbacks = { list -> onEdit { it.copy(leader = it.leader.copy(heavyFallbacks = list)) } },
                 catalog = catalog,
                 defaultProfile = current.defaultProfile,
                 effortEditable = effortEditable,
@@ -1544,6 +1550,8 @@ private fun WorkerTierEditor(
     title: String,
     hint: String,
     tier: MachineModelTarget?,
+    fallbacks: List<MachineModelTarget>?,
+    onFallbacks: (List<MachineModelTarget>) -> Unit,
     catalog: List<EditorProfile>,
     defaultProfile: String,
     effortEditable: Boolean,
@@ -1559,26 +1567,79 @@ private fun WorkerTierEditor(
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(title, style = MaterialTheme.typography.titleSmall)
             Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            ProfileModelPicker(
-                profiles = catalog,
-                defaultProfile = defaultProfile,
-                profile = tier?.profile,
-                model = tier?.model?.takeIf { it.isNotEmpty() },
-                enabled = editable,
-                // A new profile starts from its own model and effort, as on the desktop.
-                onProfile = { profile -> onChange(normalizeWorkerTier(profile, "")) },
-                onModel = { model ->
-                    val effort = editorEffortAfterChange(
-                        effortEditable, tier?.effort, catalog, defaultProfile, tier?.profile, model,
-                    )
-                    onChange(normalizeWorkerTier(tier?.profile, model.orEmpty(), effort.orEmpty()))
-                },
-                effort = tier?.effort?.takeIf { it.isNotEmpty() },
-                effortEditable = effortEditable,
-                onEffort = { effort -> onChange(normalizeWorkerTier(tier?.profile, tier?.model.orEmpty(), effort.orEmpty())) },
-            )
+            TierTarget(tier, catalog, defaultProfile, effortEditable, editable) { next ->
+                onChange(if (next == null && !fallbacks.isNullOrEmpty()) MachineModelTarget(null, "", "") else next)
+            }
+            if (fallbacks != null) {
+                fallbacks.forEachIndexed { index, target ->
+                    Text("Fallback ${index + 1}", style = MaterialTheme.typography.titleSmall)
+                    TierTarget(target, catalog, defaultProfile, effortEditable, editable) { next ->
+                        if (next?.profile != null) {
+                            onFallbacks(fallbacks.toMutableList().apply { set(index, next) })
+                        }
+                    }
+                    OrderButtons(index, fallbacks.size, editable) { to ->
+                        onFallbacks(fallbacks.reordered(index, to))
+                    }
+                }
+                AddFallback(catalog.filter { p -> fallbacks.none { it.profile == p.id } }, editable) { id ->
+                    onFallbacks(fallbacks + MachineModelTarget(id, "", ""))
+                }
+            }
         }
     }
+}
+
+@Composable
+private fun TierTarget(
+    tier: MachineModelTarget?,
+    catalog: List<EditorProfile>,
+    defaultProfile: String,
+    effortEditable: Boolean,
+    editable: Boolean,
+    onChange: (MachineModelTarget?) -> Unit,
+) {
+    ProfileModelPicker(
+        profiles = catalog,
+        defaultProfile = defaultProfile,
+        profile = tier?.profile,
+        model = tier?.model?.takeIf { it.isNotEmpty() },
+        enabled = editable,
+        // A new profile starts from its own model and effort, as on the desktop.
+        onProfile = { profile -> onChange(normalizeWorkerTier(profile, "")) },
+        onModel = { model ->
+            val effort = editorEffortAfterChange(
+                effortEditable, tier?.effort, catalog, defaultProfile, tier?.profile, model,
+            )
+            onChange(normalizeWorkerTier(tier?.profile, model.orEmpty(), effort.orEmpty()))
+        },
+        effort = tier?.effort?.takeIf { it.isNotEmpty() },
+        effortEditable = effortEditable,
+        onEffort = { effort -> onChange(normalizeWorkerTier(tier?.profile, tier?.model.orEmpty(), effort.orEmpty())) },
+    )
+}
+
+@Composable
+private fun OrderButtons(index: Int, size: Int, editable: Boolean, edit: (Int?) -> Unit) {
+    Row {
+        TextButton(enabled = editable && index > 0, onClick = { edit(index - 1) }) { Text("Up") }
+        TextButton(enabled = editable && index + 1 < size, onClick = { edit(index + 1) }) { Text("Down") }
+        TextButton(enabled = editable, onClick = { edit(null) }) { Text("Remove") }
+    }
+}
+
+@Composable
+private fun AddFallback(catalog: List<EditorProfile>, editable: Boolean, add: (String) -> Unit) {
+    ModelPicker(
+        label = "Add fallback",
+        default = "Choose profile",
+        value = null,
+        choices = catalog.map { editorChoice(it.id, it.label) },
+        enabled = editable,
+        onChoice = { it?.let(add) },
+        listedOnly = true,
+        search = "Search profiles",
+    )
 }
 
 @Composable
@@ -1801,7 +1862,23 @@ private fun LazyListScope.usageGuardSettings(
             },
         )
     }
-    item {
+    val more = guard.fallbackProfiles
+    if (more != null) {
+        val ids = listOfNotNull(guard.fallbackProfile) + more
+        ids.forEachIndexed { index, id ->
+            item {
+                Text("Fallback ${index + 1} · ${catalog.find { it.id == id }?.label ?: id}")
+                OrderButtons(index, ids.size, editable) { to ->
+                    onEdit { it.guarded { withFallbacks(ids.reordered(index, to)) } }
+                }
+            }
+        }
+        item {
+            AddFallback(catalog.filter { it.id !in ids }, editable) { id ->
+                onEdit { it.guarded { withFallbacks(ids + id) } }
+            }
+        }
+    } else item {
         ModelPicker(
             label = "Fallback profile",
             default = "None",

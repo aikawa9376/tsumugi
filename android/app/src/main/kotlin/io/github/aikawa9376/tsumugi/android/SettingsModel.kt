@@ -120,6 +120,14 @@ internal fun MachineGuardAction.words(): String = when (this) {
     MachineGuardAction.PAUSE -> "Wait for the reset"
 }
 
+internal fun <T> List<T>.reordered(index: Int, to: Int?): List<T> = toMutableList().apply {
+    val item = removeAt(index)
+    if (to != null) add(to, item)
+}
+
+internal fun MachineUsageGuard.withFallbacks(ids: List<String>) =
+    copy(fallbackProfile = ids.firstOrNull(), fallbackProfiles = ids.drop(1))
+
 /** The settings with their usage guard changed; as they were where the work host has none. */
 internal fun MachineSettings.guarded(change: MachineUsageGuard.() -> MachineUsageGuard): MachineSettings =
     copy(usageGuard = usageGuard?.change())

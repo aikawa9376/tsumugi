@@ -2,10 +2,11 @@
 //! the tiers workers are started by and how far its discretion goes.
 
 use dioxus::prelude::*;
-use tsumugi_core::settings::{Act, Discretion, Tier, WorkerTier};
+use tsumugi_core::settings::{Act, Discretion, Tier, WorkerTier, WorkerTierFallback};
 use tsumugi_model::profile::{AgentProfile, ProfileId};
 use tsumugi_model::{Agent, ProfileModels, ProviderModel};
 
+use super::usage_guard::{OrderButtons, reorder};
 use super::{Change, set_number};
 use crate::components::{
     EffortSelect, ModelPicker, NumberField, Select, SettingGroup, SettingRow, TextField, Toggle,
@@ -23,7 +24,11 @@ fn edited_tier(
     edit(&mut next);
     next.model = next.model.trim().to_string();
     next.effort = next.effort.trim().to_string();
-    (next.profile.is_some() || !next.model.is_empty() || !next.effort.is_empty()).then_some(next)
+    (!next.fallbacks.is_empty()
+        || next.profile.is_some()
+        || !next.model.is_empty()
+        || !next.effort.is_empty())
+    .then_some(next)
 }
 
 fn tier_mut(settings: &mut Settings, tier: Tier) -> &mut Option<WorkerTier> {
@@ -189,6 +194,11 @@ pub(super) fn LeaderPane(
     }
 }
 
+fn edit_fallbacks(s: &mut Settings, tier: Tier, edit: impl FnOnce(&mut Vec<WorkerTierFallback>)) {
+    let slot = tier_mut(s, tier);
+    *slot = edited_tier(slot.as_ref(), |t| edit(&mut t.fallbacks));
+}
+
 #[component]
 fn WorkerTierRow(
     tier: Tier,
@@ -199,6 +209,9 @@ fn WorkerTierRow(
     change: Callback<Change>,
 ) -> Element {
     let current = held(&now, tier).cloned().unwrap_or_default();
+    let mut add_choices = profile_choices(&profiles);
+    add_choices[0].1 = "Choose profile".into();
+    add_choices.retain(|(id, _)| !current.fallbacks.iter().any(|f| f.profile.as_str() == id));
     let profile_value = current
         .profile
         .as_ref()
@@ -256,6 +269,59 @@ fn WorkerTierRow(
                         *tier_mut(s, tier) = next;
                     }));
                 }
+            }
+        }
+        for (index, f) in current.fallbacks.iter().enumerate() {
+            SettingRow { label: format!("{} fallback {}", tier.name(), index + 1), hint: f.profile.to_string(),
+                ModelPicker {
+                    class: "settings-command",
+                    aria_label: format!("{} fallback {} model", tier.name(), index + 1),
+                    value: f.model.clone(),
+                    models: catalog_models(&catalog, &profiles, &f.profile).to_vec(),
+                    onchange: move |value: String| change(Box::new(move |s: &mut Settings| {
+                        edit_fallbacks(s, tier, |list| {
+                            if let Some(f) = list.get_mut(index) {
+                                f.model = value;
+                                f.effort.clear();
+                            }
+                        });
+                    })),
+                }
+                EffortSelect {
+                    label: format!("{} fallback {} effort", tier.name(), index + 1),
+                    value: f.effort.clone(),
+                    choices: effort_choices(&catalog, &f.profile,
+                        profiles.iter().find(|p| p.id == f.profile).map_or(Agent::Generic, AgentProfile::agent), &f.model),
+                    onchange: move |value: String| change(Box::new(move |s: &mut Settings| {
+                        edit_fallbacks(s, tier, |list| {
+                            if let Some(f) = list.get_mut(index) {
+                                f.effort = value;
+                            }
+                        });
+                    })),
+                }
+                OrderButtons {
+                    index, count: current.fallbacks.len(),
+                    edit: move |to| change(Box::new(move |s: &mut Settings| {
+                        edit_fallbacks(s, tier, |list| reorder(list, index, to));
+                    })),
+                }
+            }
+        }
+        SettingRow { label: format!("Add {} fallback", tier.name()), hint: "Tried before the usage guard's profiles.",
+            Select {
+                label: format!("Add {} fallback", tier.name()),
+                value: String::new(),
+                choices: add_choices,
+                onchange: move |value: String| {
+                    if let Ok(profile) = value.parse::<ProfileId>() {
+                        change(Box::new(move |s: &mut Settings| edit_fallbacks(s, tier, |list| {
+                            if !list.iter().any(|f| f.profile == profile) {
+                                list.push(WorkerTierFallback { profile, model: String::new(), effort: String::new() });
+                            }
+                        })));
+                    }
+                },
             }
         }
     }
@@ -319,6 +385,7 @@ mod tests {
             models: Some(vec![listed("opus", &["high"]), listed("haiku", &[])]),
         }];
         let tier = WorkerTier {
+            fallbacks: Vec::new(),
             profile: Some(profile.clone()),
             model: "opus".into(),
             effort: "high".into(),
