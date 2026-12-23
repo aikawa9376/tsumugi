@@ -200,6 +200,7 @@ impl Served {
         let mut review_resume = false;
         let mut review_scope = false;
         let mut reports = false;
+        let mut ended_sessions = false;
         let _ = out.send(encode(&hello));
         let mut writer = crate::environment::spawn(async move {
             while let Some((line, _room)) = outgoing.recv().await {
@@ -343,6 +344,17 @@ impl Served {
                             answer: Answer::Failed {
                                 text: "The negotiated work protocol does not support reports"
                                     .into(),
+                            },
+                        }));
+                        continue;
+                    }
+                    if ended_sessions_refused(&ask, negotiated, ended_sessions) {
+                        let _ = out.send(encode(&Event::Answer {
+                            asked,
+                            answer: Answer::Failed {
+                                text:
+                                    "The negotiated work protocol does not support ended sessions"
+                                        .into(),
                             },
                         }));
                         continue;
@@ -551,6 +563,7 @@ impl Served {
                         advertised_review_resume,
                         advertised_review_scope,
                         advertised_reports,
+                        advertised_ended_sessions,
                     ) = match &request {
                         Request::Hello { versions } | Request::HelloSessionStates { versions } => (
                             versions.contains(&tsumugi_protocol::CATCH_UP),
@@ -563,9 +576,11 @@ impl Served {
                             versions.contains(&tsumugi_protocol::REVIEW_RESUME),
                             versions.contains(&tsumugi_protocol::REVIEW_SCOPE),
                             versions.contains(&tsumugi_protocol::REPORTS),
+                            versions.contains(&tsumugi_protocol::ENDED_SESSIONS),
                         ),
                         _ => (
                             false, false, false, false, false, false, false, false, false, false,
+                            false,
                         ),
                     };
                     let sent = host.handle(window, request);
@@ -597,6 +612,8 @@ impl Served {
                         review_scope =
                             advertised_review_scope && hello.supports_review_scope(version);
                         reports = advertised_reports && hello.supports_reports(version);
+                        ended_sessions =
+                            advertised_ended_sessions && hello.supports_ended_sessions(version);
                         negotiated = Some(version);
                         windows.insert(window, out.clone());
                     }
@@ -725,6 +742,24 @@ fn reports_refused(
         Ask::ReadReport { .. } => true,
         Ask::Apply { request, .. } => match &**request {
             Request::Ask { ask, .. } => reports_refused(ask, negotiated, advertised),
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+fn ended_sessions_refused(
+    ask: &Ask,
+    negotiated: Option<tsumugi_protocol::Version>,
+    advertised: bool,
+) -> bool {
+    if advertised && negotiated >= Some(tsumugi_protocol::ENDED_SESSIONS) {
+        return false;
+    }
+    match ask {
+        Ask::ReadEndedSession { .. } => true,
+        Ask::Apply { request, .. } => match &**request {
+            Request::Ask { ask, .. } => ended_sessions_refused(ask, negotiated, advertised),
             _ => false,
         },
         _ => false,
@@ -1557,4 +1592,34 @@ fn a_report_is_refused_without_the_advertisement_also_inside_a_stamped_request()
         assert!(!reports_refused(&ask, Some(REPORTS), true));
     }
     assert!(!reports_refused(&Ask::ReadCatchUp, None, false));
+}
+
+#[cfg(test)]
+#[test]
+fn an_ended_session_is_refused_without_the_advertisement_also_inside_a_stamped_request() {
+    use tsumugi_protocol::{ENDED_SESSIONS, MutationStamp, VOICE_INPUT};
+
+    let read = Ask::ReadEndedSession {
+        code: "f9vu".parse().unwrap(),
+    };
+    let stamped = Ask::Apply {
+        stamp: MutationStamp {
+            instance: "test".into(),
+            work: "test".into(),
+            terminal: "test".into(),
+            epoch: 0,
+            id: "test".into(),
+        },
+        request: Box::new(Request::Ask {
+            asked: 1,
+            ask: Box::new(read.clone()),
+        }),
+    };
+    for ask in [read, stamped] {
+        assert!(ended_sessions_refused(&ask, None, false));
+        assert!(ended_sessions_refused(&ask, Some(VOICE_INPUT), true));
+        assert!(ended_sessions_refused(&ask, Some(ENDED_SESSIONS), false));
+        assert!(!ended_sessions_refused(&ask, Some(ENDED_SESSIONS), true));
+    }
+    assert!(!ended_sessions_refused(&Ask::ReadCatchUp, None, false));
 }

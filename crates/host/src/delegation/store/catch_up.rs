@@ -365,7 +365,9 @@ impl Store {
         let mut query = tx.prepare(
             "SELECT e.seq, e.at_ms, e.kind, e.subject, e.title, e.project, e.project_name, e.dir,
                     e.number, e.state, e.url, i.state, cp.stage, cp.observed_ms, cp.failed_ms,
-                    tr.source, tr.mode, tr.subject, tr.url, tr.items, tr.succeeded, tr.summary
+                    tr.source, tr.mode, tr.subject, tr.url, tr.items, tr.succeeded, tr.summary,
+                    CASE e.kind WHEN 'session_failed' THEN (SELECT code FROM sessions
+                        WHERE terminal = e.subject ORDER BY rowid DESC LIMIT 1) END
                FROM catch_up_events e LEFT JOIN local_issues i ON e.subject = i.id AND e.number = i.seq
                     LEFT JOIN catch_up_pulls cp ON e.kind = 'pull_ready'
                         AND e.subject = cp.repository AND e.number = cp.number
@@ -515,6 +517,9 @@ fn read_event(row: &rusqlite::Row<'_>, work: &TreeWork) -> Result<Event> {
                 id: subject,
                 name: title,
                 current_state,
+                code: row
+                    .get::<_, Option<String>>(22)?
+                    .and_then(|code| code.parse().ok()),
             });
         }
         EventKind::PullReady => {

@@ -39,6 +39,7 @@ mod bots;
 mod budget;
 mod catch_up;
 mod checkpoints;
+mod ended;
 mod held_starts;
 mod issues;
 mod order;
@@ -51,6 +52,7 @@ mod reads;
 mod reports;
 mod requesters;
 pub use bots::BotChange;
+pub(crate) use ended::Kept;
 pub use projects::Claim;
 pub use reports::{Awaited, Source};
 pub use requesters::{Asker, KeptRequester};
@@ -953,7 +955,7 @@ impl Store {
     }
 
     /// Records that the interrupted `id`, or the session that exited, is not
-    /// to be brought back.
+    /// to be brought back. How it left is kept for its summary.
     pub fn let_go(&mut self, id: SessionId) -> Result<()> {
         known(&self.connection, id)?;
         self.connection.execute(
@@ -962,8 +964,6 @@ impl Store {
         )?;
         self.connection
             .execute("DELETE FROM rests WHERE session = ?1", [id.to_string()])?;
-        self.connection
-            .execute("DELETE FROM exits WHERE session = ?1", [id.to_string()])?;
         Ok(())
     }
 
@@ -3101,7 +3101,7 @@ PRAGMA user_version = 1;
     }
 
     #[test]
-    fn how_a_program_left_is_kept_with_the_session_until_it_is_restarted_or_closed() {
+    fn how_a_program_left_is_kept_with_the_session_until_it_is_restarted() {
         let (_dir, mut store) = store();
         let (back, closed, plain) = (
             register(&mut store, None, "back"),
@@ -3122,7 +3122,8 @@ PRAGMA user_version = 1;
         store.brought_back(back, by).unwrap();
         store.let_go(closed).unwrap();
         assert_eq!(store.known(back).unwrap().exit, None);
-        assert_eq!(store.known(closed).unwrap().exit, None);
+        let closed = store.known(closed).unwrap();
+        assert_eq!((closed.rest, closed.exit), (None, Some(exit)));
     }
 
     #[test]

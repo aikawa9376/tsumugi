@@ -32,6 +32,7 @@ pub mod delegation;
 pub mod details;
 pub mod drafts;
 pub mod editor;
+mod ended;
 pub mod env;
 pub mod environment;
 pub mod execution;

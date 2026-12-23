@@ -47,7 +47,7 @@ mod timeline;
 mod turn_snapshots;
 mod usage;
 
-pub(crate) use past::preview as past_preview;
+pub(crate) use past::{PastKept, past_kept, preview as past_preview};
 pub use sessions::read_sessions;
 pub(crate) use usage::polled;
 

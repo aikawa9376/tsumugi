@@ -370,6 +370,32 @@ fn catch_up_observes_standalone_failures_once_and_ignores_worker_and_leader_fail
 }
 
 #[test]
+fn catch_up_names_a_failed_session_by_the_code_it_keeps_once_it_ended() {
+    let (_dir, mut store) = store();
+    let record = store.register(new(None, "Fix")).unwrap().0;
+    store.attach(record, 7, None).unwrap();
+    store.end(record).unwrap();
+    for subject in [crate::sessions::hex(7), "unknown".into()] {
+        store
+            .connection
+            .execute(
+                "INSERT INTO catch_up_events (kind, at_ms, subject, title) VALUES ('session_failed', 500, ?1, 'Fix')",
+                [subject],
+            )
+            .unwrap();
+    }
+
+    let read = store.read_catch_up(&work()).unwrap();
+
+    let codes: Vec<_> = events(&read)
+        .map(|e| e.session.as_ref().unwrap())
+        .map(|s| (s.current_state.clone(), s.code.clone()))
+        .collect();
+    let code = store.known(record).unwrap().code;
+    assert_eq!(codes, [(None, None), (None, Some(code))]);
+}
+
+#[test]
 fn catch_up_journal_and_source_changes_roll_back_together() {
     let (_, mut store) = store();
     project(&store, "one");
