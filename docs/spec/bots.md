@@ -268,9 +268,11 @@ There are three ways to a switch, and each says what became of it:
   stopped, that ran too long or that failed, is followed by a switch when the
   bot's setting, on unless the user turned it off, says so. A Home Chat that
   works or waits then is not switched and not tried again until the next tidy.
-  The last tidy's record says when the Home Chat was switched, or that it was
-  left because it worked or waited; a tidy that switched nothing says nothing
-  of it.
+  With **Tidy & end**, a successful tidy sets the conversation aside and ends
+  the Home Chat even if automatic switching is off. It stays closed until
+  someone or a scheduled or triggered task opens a fresh Home Chat. A chat
+  that works, waits or received input during the tidy is left alone.
+  The last tidy records what happened.
 
 ## Tasks led as a bot
 

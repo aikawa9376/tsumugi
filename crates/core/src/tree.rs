@@ -348,6 +348,15 @@ pub fn folded_chat(hosts: &crate::host::Hosts, item: &Item) -> Option<Item> {
     nav::sole_home_chat(listed(work), bot).map(|chat| Item::Session(environment.clone(), chat))
 }
 
+/// A resting Home Chat can be resumed but has no process to end.
+pub fn running_home_chat(work: Option<&WorkSnapshot>, bot: &tsumugi_model::bot::Bot) -> bool {
+    listed(work)
+        .worktrees()
+        .filter(|w| bot.is_home(&w.worktree.path))
+        .flat_map(|w| &w.sessions)
+        .any(|s| s.rest.is_none())
+}
+
 /// The bot of `id` of the project of `project`, as last listed.
 pub fn listed_bot<'a>(
     work: Option<&'a WorkSnapshot>,

@@ -119,8 +119,7 @@ pub(crate) fn standing(state: &State, awaits: bool) -> Standing {
 /// What a switch comes to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Decision {
-    /// The Home Chat of this session, in this terminal, is ended and a new one
-    /// started.
+    /// End this session in this terminal.
     End(SessionId, Option<u128>),
     /// None runs: the next one opened is a new one.
     Mark,
@@ -156,6 +155,8 @@ pub(crate) fn decide(
 pub(crate) enum Outcome {
     /// The Home Chat was ended and a new one started.
     Switched,
+    /// The Home Chat was ended without opening another.
+    Ended,
     /// None ran: the next one opened is a new one.
     Marked,
     /// The Home Chat worked or waited, and was left.
@@ -164,20 +165,23 @@ pub(crate) enum Outcome {
     Gone,
 }
 
-/// Switch `bot` to a new Home Chat when its Home Chat, among the sessions
-/// `shown`, neither works nor waits. `only` names the session whose Home Chat
-/// it must be; `reply_waits` says whether a turn that waits for the user's
-/// reply keeps it.
+/// Only the Home Chat itself can reserve a switch that ignores a pending reply.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Switch {
+    Reserved(SessionId),
+    Reopen,
+    End { started_ms: u64 },
+}
+
 pub(crate) async fn switch(
     watched: &Watched,
     bot: &Bot,
     shown: &[tsumugi_model::Session],
-    only: Option<SessionId>,
-    reply_waits: bool,
+    how: Switch,
 ) -> crate::delegation::Result<Outcome> {
     let records = with_store(&root(), |store| store.sessions()).await?;
     let chat = super::chat_for(bot, &records, false);
-    if let Some(only) = only
+    if let Switch::Reserved(only) = how
         && chat != Chat::Running(only)
     {
         return Ok(Outcome::Gone);
@@ -186,10 +190,17 @@ pub(crate) async fn switch(
         Chat::Running(id) => shown.iter().find(|s| s.delegation == Some(*id)),
         _ => None,
     };
-    let awaits = reply_waits && standing.is_some_and(|s| crate::replies::awaits(&s.id));
-    // A switch the bot reserved (`only`) is made once its turn ended, though
+    let reserved = matches!(how, Switch::Reserved(_));
+    let awaits = match (how, standing) {
+        (Switch::End { .. }, Some(s)) if s.state == State::Done => {
+            crate::replies::holds_for_feedback(s).await
+        }
+        (Switch::Reopen | Switch::End { .. }, Some(s)) => crate::replies::awaits(&s.id),
+        _ => false,
+    };
+    // A switch the bot reserved is made once its turn ended, though
     // work runs behind it or a call of `wait` is left open.
-    let state = standing.map(|s| match only.is_some() && turn_ended(&s.state) {
+    let state = standing.map(|s| match reserved && turn_ended(&s.state) {
         true => State::Done,
         false => s.state.clone(),
     });
@@ -200,8 +211,22 @@ pub(crate) async fn switch(
             Ok(Outcome::Marked)
         }
         Decision::End(old, terminal) => {
-            end_and_open(watched, bot, old, terminal).await?;
-            Ok(Outcome::Switched)
+            if let Switch::End { started_ms } = how {
+                // A prompt typed since the tidy began may still look idle.
+                let latest =
+                    terminal.and_then(|id| watched.host().inputs().borrow().get(&id).copied());
+                if latest
+                    .max(standing.and_then(|s| s.last_input_ms))
+                    .is_some_and(|at| at >= started_ms)
+                {
+                    return Ok(Outcome::Left);
+                }
+                end(bot, &records, old, terminal).await?;
+                Ok(Outcome::Ended)
+            } else {
+                end_and_open(watched, bot, &records, old, terminal).await?;
+                Ok(Outcome::Switched)
+            }
         }
     }
 }
@@ -211,18 +236,32 @@ pub(crate) async fn switch(
 async fn end_and_open(
     watched: &Watched,
     bot: &Bot,
+    records: &[Session],
     old: SessionId,
     terminal: Option<u128>,
 ) -> crate::delegation::Result<super::Opened> {
-    let records = with_store(&root(), |store| store.sessions()).await?;
-    put_aside(bot, &records).map_err(|e| Error::new(Code::Refused, e.to_string()))?;
+    end(bot, records, old, terminal).await?;
+    super::open_chat(watched, bot.id.clone(), true, Some(old)).await
+}
+
+async fn end(
+    bot: &Bot,
+    records: &[Session],
+    old: SessionId,
+    terminal: Option<u128>,
+) -> crate::delegation::Result<()> {
+    put_aside(bot, records).map_err(|e| Error::new(Code::Refused, e.to_string()))?;
     if let Some(terminal) = terminal
         && let Err(error) = crate::daemon::daemon().end(terminal).await
     {
         tracing::warn!(%error, bot = %bot.name, "cannot end the Home Chat to switch");
     }
-    with_store(&root(), move |store| store.end(old)).await?;
-    super::open_chat(watched, bot.id.clone(), true, Some(old)).await
+    with_store(&root(), move |store| {
+        store.end(old)?;
+        // The terminal may have exited while the host was ending it.
+        store.let_go(old)
+    })
+    .await
 }
 
 /// What a request for a new Home Chat came to.
@@ -272,7 +311,7 @@ pub(crate) async fn new_chat(
                 .iter()
                 .find(|s| s.id == old)
                 .and_then(|s| s.terminal);
-            end_and_open(watched, &bot, old, terminal)
+            end_and_open(watched, &bot, &records, old, terminal)
                 .await
                 .map(NewChat::Opened)
         }
@@ -404,7 +443,7 @@ pub(crate) async fn follow(watched: &Watched, shown: &[tsumugi_model::Session]) 
             continue;
         }
         let switched = match super::known(bot).await {
-            Ok(bot) => switch(watched, &bot, shown, Some(id), false)
+            Ok(bot) => switch(watched, &bot, shown, Switch::Reserved(id))
                 .await
                 .map(|outcome| (bot.name, outcome)),
             Err(error) => Err(error),
@@ -551,6 +590,103 @@ mod tests {
             .cwd(home)
             .started_ms(at)
             .terminal(at as u128)
+    }
+
+    #[tokio::test]
+    async fn tidy_and_end_leaves_work_and_questions_then_retires_a_settled_chat_without_restore() {
+        use crate::delegation::store::{LaunchAttributes, NewSession};
+        use std::sync::Arc;
+        use tsumugi_model::{Agent, profile::ProfileId};
+        let dir = tempfile::tempdir().unwrap();
+        let env = crate::environment::Environment::at("test", dir.path()).unwrap();
+        crate::environment::run(Some(env), async {
+            let bot = bot(dir.path());
+            let home_chat = Some(bot.id.clone());
+            let id = with_store(&root(), move |store| {
+                let (id, _, _) = store.register_launch(
+                    NewSession {
+                        parent: None,
+                        agent: Agent::Claude,
+                        profile: ProfileId::builtin(Agent::Claude),
+                        home: None,
+                        name: "Reviewer".into(),
+                        cwd: "/old-home".into(),
+                        launch: Default::default(),
+                        model: None,
+                        permissions: Default::default(),
+                        started_ms: 1,
+                        name_given: false,
+                        code: None,
+                    },
+                    Default::default(),
+                    None,
+                    None,
+                    LaunchAttributes {
+                        home_chat,
+                        ..Default::default()
+                    },
+                )?;
+                store.learn_conversation(id, "thread")?;
+                Ok(id)
+            })
+            .await
+            .unwrap();
+            let watched = Watched::new(
+                Arc::new(Mutex::new(crate::work::Host::default())),
+                Arc::new(|_, _| {}),
+            );
+            let shown = |state| {
+                tsumugi_model::testing::session("chat")
+                    .delegation(id)
+                    .state(state)
+                    .build()
+            };
+            let how = Switch::End { started_ms: 10 };
+            for state in [State::Working, State::Waiting(Wait::Input), State::Awaiting] {
+                assert_eq!(
+                    switch(&watched, &bot, &[shown(state)], how).await.unwrap(),
+                    Outcome::Left
+                );
+                assert!(set_aside(&bot).is_empty());
+            }
+            let mut typed = shown(State::Idle);
+            typed.last_input_ms = Some(11);
+            assert_eq!(
+                switch(&watched, &bot, &[typed], how).await.unwrap(),
+                Outcome::Left
+            );
+            assert!(set_aside(&bot).is_empty());
+            assert_eq!(
+                switch(&watched, &bot, &[shown(State::Done)], how)
+                    .await
+                    .unwrap(),
+                Outcome::Ended
+            );
+            let records = with_store(&root(), move |store| {
+                store.interrupt(id)?;
+                assert!(store.interrupted()?.is_empty());
+                store.sessions()
+            })
+            .await
+            .unwrap();
+            assert_eq!(records.len(), 1);
+            assert!(records[0].ended);
+            let mut old = records[0].clone();
+            assert_eq!(old.home_chat.as_deref(), Some(bot.id.as_str()));
+            // Supply a terminal id to exercise restore without a real terminal.
+            old.terminal = Some(7);
+            assert!(
+                crate::restore::plan(&[crate::sessions::hex(7)], &[old], &[], &[], |_| true)
+                    .is_empty()
+            );
+            assert_eq!(set_aside(&bot), [id.to_string()]);
+            assert_eq!(crate::bots::chat_for(&bot, &records, false), Chat::Start);
+            assert_eq!(
+                switch(&watched, &bot, &[], how).await.unwrap(),
+                Outcome::Marked
+            );
+        })
+        .await;
     }
 
     #[test]

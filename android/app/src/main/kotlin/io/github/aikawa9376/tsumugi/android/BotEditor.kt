@@ -49,6 +49,7 @@ import io.github.aikawa9376.tsumugi.core.BotProject
 import io.github.aikawa9376.tsumugi.core.BotTidyState
 import io.github.aikawa9376.tsumugi.core.BotTrigger
 import io.github.aikawa9376.tsumugi.core.EditorChoice
+import io.github.aikawa9376.tsumugi.core.SessionEntry
 import io.github.aikawa9376.tsumugi.core.Standing
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -57,6 +58,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
 internal val LocalEditBot = staticCompositionLocalOf<((BotAddress) -> Unit)?> { null }
+
+internal fun hasRunningChat(sessions: List<SessionEntry>, address: BotAddress): Boolean =
+    sessions.any { it.homeChat == address && it.state != "sleeping" && it.state != "exited" }
 
 /** Whether a save changes what a new Home Chat starts with: its agent, model or effort. */
 internal fun botLaunchChanged(was: BotFields, fields: BotFields): Boolean =
@@ -175,6 +179,14 @@ internal fun BotEditor(
                 onSuccess = { tidy = it },
                 onFailure = { if (detailsError == null) detailsError = it.message },
             )
+        }
+    }
+    ForegroundPolling(source, tidy?.running) {
+        if (source != null && tidy?.running == true) {
+            while (tidy?.running == true) {
+                delay(5_000)
+                actions.tidy(source).onSuccess { tidy = it }
+            }
         }
     }
     // A sign-in belongs to the connection it began on: a replaced one ends it, secret and listener with it.
@@ -452,6 +464,12 @@ internal fun BotEditor(
                 BotToggle("Switch to a new Home Chat after tidy", settings.newChat, enabled, onChange = {
                     update(BotAction.SwitchAfterTidy(it))
                 })
+                if (source != null && hasRunningChat(screen.sessions, target.key.address)) {
+                    TextButton(
+                        onClick = { update(BotAction.TidyAndEnd) },
+                        enabled = enabled && !settings.running,
+                    ) { Text(if (settings.running) "Tidying…" else "Tidy & end") }
+                }
             }
             detailsError?.let {
                 Text(it, color = MaterialTheme.colorScheme.error)

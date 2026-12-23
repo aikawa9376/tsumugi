@@ -240,3 +240,30 @@ async fn starting_a_bot_on_an_event_is_offered_and_sent_only_to_a_host_that_adve
     .await;
     assert_eq!(done, crate::BotEditOutcome::Done);
 }
+
+#[tokio::test]
+async fn tidy_and_end_never_falls_back_to_an_ordinary_tidy() {
+    let ask = || Ask::TidyBot {
+        id: "b".into(),
+        end_chat: true,
+    };
+    let refused = through_gateway_mutations_at(
+        tsumugi_protocol::LESSONS,
+        Vec::new(),
+        |remote, identity| async move { change_bot(&remote, &identity, ask(), || true).await },
+    )
+    .await;
+    assert_eq!(
+        refused,
+        crate::BotEditOutcome::Failed {
+            why: "Update Tsumugi on the work machine to use Tidy & end".into()
+        }
+    );
+    let done = through_gateway_mutations_at(
+        tsumugi_protocol::TIDY_AND_END,
+        vec![(ask(), Answer::Done)],
+        |remote, identity| async move { change_bot(&remote, &identity, ask(), || true).await },
+    )
+    .await;
+    assert_eq!(done, crate::BotEditOutcome::Done);
+}

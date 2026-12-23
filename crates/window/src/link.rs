@@ -510,6 +510,7 @@ impl Keep {
             ..
         } = connection;
         let mut catch_up = false;
+        let mut tidy_and_end = false;
         let mut in_flight = HashSet::new();
         let greeting = Request::Hello {
             versions: SPOKEN.to_vec(),
@@ -525,6 +526,7 @@ impl Keep {
                     Ok(Some(event)) => {
                         if let Event::Welcome { version } = event {
                             catch_up = hello.supports_catch_up(version);
+                            tidy_and_end = hello.supports_tidy_and_end(version);
                         }
                         self.take(event, &mut in_flight, catch_up);
                     },
@@ -542,6 +544,14 @@ impl Keep {
                                 && let Some(waiting) = lock(&self.waiting).remove(&asked)
                             {
                                 let _ = waiting.reply.send(Answer::Failed { text: NOT_SENT.into() });
+                            }
+                            continue;
+                        }
+                        if !tidy_and_end && let Request::Ask { asked, ask } = &request
+                            && matches!(ask.as_ref(), Ask::TidyBot { end_chat: true, .. })
+                        {
+                            if let Some(waiting) = lock(&self.waiting).remove(asked) {
+                                let _ = waiting.reply.send(Answer::Failed { text: "Update the work host to use Tidy & end".into() });
                             }
                             continue;
                         }
@@ -683,6 +693,32 @@ mod tests {
             refusal(odd.clone()),
             format!("the work host answered {odd:?}")
         );
+    }
+
+    #[tokio::test]
+    async fn tidy_and_end_is_refused_before_it_reaches_an_old_local_host() {
+        use tsumugi_protocol::LESSONS;
+
+        let dir = short_dir();
+        let socket = dir.path().join("h.sock");
+        let listener = tsumugi_sys::local::Listener::bind(&socket).unwrap();
+        let (link, mut events, _) = Link::open(to(&socket), dir.path().join("felis.sock"), None);
+        let mut old = Accepted::with_versions(&listener, &[LESSONS]).await;
+        assert!(matches!(old.asked().await, Request::Hello { .. }));
+        old.tell(&Event::Welcome { version: LESSONS }).await;
+        old.tell(&snapshot().into()).await;
+        told(&mut events).await;
+        told(&mut events).await;
+        let answer = tokio::time::timeout(
+            Duration::from_secs(2),
+            link.ask(Ask::TidyBot {
+                id: "b".into(),
+                end_chat: true,
+            }),
+        )
+        .await
+        .unwrap();
+        assert!(matches!(answer, Answer::Failed { text } if text.contains("Tidy & end")));
     }
 
     #[tokio::test]

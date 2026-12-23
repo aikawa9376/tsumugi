@@ -194,6 +194,7 @@ pub(crate) async fn wake(
                 bot.clone(),
                 None,
                 Some((schedule.id.clone(), run.clone())),
+                false,
             )
             .await;
             let id = schedule.id.clone();

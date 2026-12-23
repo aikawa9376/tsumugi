@@ -274,7 +274,17 @@ pub fn go_rows(picker: &GoPicker, home: &Path, hosts: &Hosts, tree: &TreeView) -
             PickerSource::Files => {
                 rows.extend(sources::files(hosts, &picker.files, query, cap));
             }
-            PickerSource::Actions => rows.extend(sources::actions(query, cap)),
+            PickerSource::Actions => {
+                let running = tree.selected.as_ref().is_some_and(|row| {
+                    let crate::tree::nav::Item::Bot(environment, project, id) = row.own() else {
+                        return false;
+                    };
+                    let work = hosts.work(environment);
+                    crate::tree::listed_bot(work, project, id)
+                        .is_some_and(|bot| crate::tree::running_home_chat(work, bot))
+                });
+                rows.extend(sources::actions(query, cap, running));
+            }
             PickerSource::Branches => {
                 rows.extend(sources::branches(hosts, picker.place.as_ref(), query, cap));
             }

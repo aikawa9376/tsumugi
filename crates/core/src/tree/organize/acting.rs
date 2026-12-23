@@ -400,8 +400,38 @@ fn a_bot_is_made_from_its_project_and_changed_reset_or_deleted_from_its_row() {
         tidying.last_effects(),
         [Effect::ChangeProject {
             environment: here(),
-            ask: tsumugi_protocol::Ask::TidyBot { id: "b1".into() },
+            ask: tsumugi_protocol::Ask::TidyBot {
+                id: "b1".into(),
+                end_chat: false
+            },
         }]
+    );
+    let ending = on_bot().send(perform(Action::BotTidyEnd));
+    assert_eq!(
+        ending.last_effects(),
+        [Effect::ChangeProject {
+            environment: here(),
+            ask: tsumugi_protocol::Ask::TidyBot {
+                id: "b1".into(),
+                end_chat: true
+            },
+        }]
+    );
+    assert!(
+        a_bot(false)
+            .send(Msg::TreeSelect(Some(bot_row())))
+            .send(perform(Action::BotTidyEnd))
+            .last_effects()
+            .is_empty()
+    );
+    let from_palette = on_bot()
+        .send(Msg::PickerOpen)
+        .send(Msg::PickerQuery(">bot.tidy_end".into()))
+        .send(Msg::PickerChoose(0));
+    assert!(
+        from_palette
+            .last_effects()
+            .contains(&ending.last_effects()[0])
     );
     let deleting = on_bot().send(perform(Action::BotDelete));
     assert!(matches!(

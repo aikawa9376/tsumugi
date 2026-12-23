@@ -236,6 +236,9 @@ pub const ENDED_SUMMARIES: Version = Version(81);
 pub const LESSONS: Version = Version(82);
 pub const USAGE_ESTIMATES: Version = Version(85);
 
+/// An older host ignores the request to end and may reopen the chat.
+pub const TIDY_AND_END: Version = Version(84);
+
 /// The versions this build speaks, oldest first.
 pub const SPOKEN: &[Version] = &[
     Version(20),
@@ -293,6 +296,7 @@ pub const SPOKEN: &[Version] = &[
     ENDED_SESSIONS,
     ENDED_SUMMARIES,
     LESSONS,
+    TIDY_AND_END,
     USAGE_ESTIMATES,
 ];
 
@@ -317,6 +321,10 @@ pub struct Hello {
 }
 
 impl Hello {
+    pub fn supports_tidy_and_end(&self, negotiated: Version) -> bool {
+        negotiated >= TIDY_AND_END && self.speaks.contains(&TIDY_AND_END)
+    }
+
     pub fn supports_catch_up(&self, negotiated: Version) -> bool {
         negotiated >= CATCH_UP && self.speaks.contains(&CATCH_UP)
     }
@@ -1168,4 +1176,20 @@ fn version_82_requires_an_explicit_advertisement_even_when_both_peers_speak_81()
 fn usage_estimates_require_version_85() {
     assert_eq!(USAGE_ESTIMATES, Version(85));
     assert_eq!(agree(SPOKEN, &[USAGE_ESTIMATES]), Some(USAGE_ESTIMATES));
+}
+
+#[test]
+fn tidy_and_end_needs_protocol_84_advertised_and_negotiated() {
+    let mut host = Hello {
+        speaks: SPOKEN.to_vec(),
+        build: "x".into(),
+        endpoint: None,
+        terminal: None,
+        mutation_epoch: None,
+    };
+    assert_eq!(TIDY_AND_END, Version(84));
+    assert!(host.supports_tidy_and_end(TIDY_AND_END));
+    assert!(!host.supports_tidy_and_end(LESSONS));
+    host.speaks.retain(|v| *v != TIDY_AND_END);
+    assert!(!host.supports_tidy_and_end(Version(85)));
 }
