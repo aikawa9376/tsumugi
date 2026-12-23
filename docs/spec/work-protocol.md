@@ -983,3 +983,26 @@ it is not known. An older peer skips it.
 - a code no session had, and that of a session that runs, are refused
 - the ended codes hold only quoted codes of related or recent sessions that ended
 - the ended codes are sent only to a window that can read them, and only for a conversation in its sight
+
+## Lesson candidates
+
+A group of the Catch Up snapshot carries `lessons`, the pending
+[lesson candidates](lessons.md) of its project, oldest first, left out when
+there are none; a peer that does not know them skips them. Each has its `id`,
+`title`, `lesson`, recommended `destination` (`project_resource`, `obsidian` or
+`bot_memory`), `origin` (`task_report` or `gate_recovery`) and `at_ms`, and
+`project`, `issue`, `number`, `task`, `bot` and `bot_name` where they are known.
+
+Work protocol 82 settles one. `ApplyLesson` takes the `id`, the `title` and
+`lesson` to write and the `destination`, and is answered with `Kept` and the
+`path` written to. `DismissLesson` takes the `id` and is answered with `Done`.
+Both are mutations. One already settled is answered with `Failed`. A client
+asks only a host that advertised version 82 itself, since versions below it are
+spoken without it, and the host refuses both from a peer that did not, also
+inside a stamped request.
+
+### Tests
+
+- version 82 requires an explicit advertisement even when both peers speak 81
+- a lesson and the asks that settle it round trip, the asks are mutations, and a Catch Up group without lessons reads as having none
+- the asks for a lesson are refused for a peer without the advertisement, also inside a stamped request
