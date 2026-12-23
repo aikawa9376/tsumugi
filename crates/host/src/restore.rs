@@ -115,6 +115,8 @@ pub fn resting(records: &[Session]) -> Vec<tsumugi_model::Session> {
                 agent: record.agent,
                 profile: record.profile.clone(),
                 home: record.home.clone(),
+                home_chat: record.home_chat.clone(),
+                started_as: record.started_as.clone(),
                 id: crate::sessions::hex(record.terminal?),
                 session_id: record.conversation.clone().unwrap_or_default(),
                 name: record.name.clone(),
@@ -213,6 +215,10 @@ pub fn plan(
         .filter(|s| !s.session_id.is_empty())
         .map(|s| ((s.agent, s.session_id.clone()), s.delegation))
         .collect();
+    let mut chats: HashSet<_> = running
+        .iter()
+        .filter_map(|s| s.home_chat.as_deref())
+        .collect();
     let mut resumed: HashSet<SessionId> = records
         .iter()
         .filter(|r| r.brought_back_by.is_some())
@@ -247,18 +253,27 @@ pub fn plan(
             ));
             continue;
         }
-        if !exists(record.started_dir()) {
+        // A Home Chat may have moved. Its current home is resolved at launch.
+        if record.home_chat.is_none() && !exists(record.started_dir()) {
             steps.push(refuse(
                 format!("{} is not there any more", record.started_dir().display()),
                 None,
             ));
             continue;
         }
+        if let Some(conversation) = &conversation
+            && let Some(by) = held.get(&(record.agent, conversation.clone()))
+        {
+            steps.push(refuse("its conversation runs already".into(), *by));
+            continue;
+        }
+        if let Some(bot) = record.home_chat.as_deref()
+            && !chats.insert(bot)
+        {
+            steps.push(refuse("its Home Chat runs already".into(), None));
+            continue;
+        }
         if let Some(conversation) = conversation {
-            if let Some(by) = held.get(&(record.agent, conversation.clone())) {
-                steps.push(refuse("its conversation runs already".into(), *by));
-                continue;
-            }
             held.insert((record.agent, conversation), None);
         }
         resumed.insert(record.id);
@@ -416,6 +431,59 @@ pub async fn let_go(chosen: Vec<String>) -> Result<(), String> {
     .map_err(|e| e.to_string())
 }
 
+async fn resume_request(record: &Session) -> Result<crate::execution::StartRequest, String> {
+    let mut request = crate::execution::StartRequest {
+        agent: record.agent,
+        profile: Some(record.profile.clone()),
+        model: record.model.clone(),
+        name: record.name.clone(),
+        name_given: record.name_given,
+        code: Some(record.code.clone()),
+        cwd: record.started_dir().to_path_buf(),
+        permissions: record.permissions.clone(),
+        resume: record.conversation.clone(),
+        home: record.home.clone(),
+        env: crate::daemon::agent_env(),
+        started_ms: crate::delegation::now_ms(),
+        ..Default::default()
+    };
+    let Some(id) = record.home_chat.as_ref().or(record.started_as.as_ref()) else {
+        return Ok(request);
+    };
+    let bot = match crate::bots::known(id.clone()).await {
+        Ok(bot) => bot,
+        Err(e) if e.code == crate::delegation::Code::NotFound => {
+            if !request.cwd.is_dir() {
+                return Err(format!("{} is not there any more", request.cwd.display()));
+            }
+            return Ok(request);
+        }
+        Err(e) => return Err(e.to_string()),
+    };
+    if record.home_chat.is_some() {
+        let records = crate::delegation::app::sessions(&crate::delegation::app::root())
+            .await
+            .map_err(|e| e.to_string())?;
+        if crate::bots::running_chat(&bot, &records).is_some() {
+            return Err("its Home Chat runs already".into());
+        }
+        crate::bots::furnish(&bot).map_err(|e| e.to_string())?;
+        request.cwd = bot.home.clone();
+        crate::bots::as_home_chat(&mut request, &bot, false).await;
+    } else {
+        let writes = request.permissions != tsumugi_model::AgentPermissions::ReadOnly
+            || crate::bots::writes_home_read_only(request.agent);
+        let persona = crate::bots::persona_with(
+            &bot,
+            writes,
+            Some(tsumugi_model::connector::taken_by(request.agent)),
+        )
+        .await;
+        request.run_as(&bot, persona);
+    }
+    Ok(request)
+}
+
 async fn resume(
     root: &Path,
     settings: &crate::settings::Settings,
@@ -446,20 +514,14 @@ async fn resume(
         .flatten(),
         None => None,
     };
-    let request = crate::execution::StartRequest {
-        agent: record.agent,
-        profile: Some(record.profile.clone()),
-        model: record.model.clone(),
-        name: record.name.clone(),
-        name_given: record.name_given,
-        code: Some(record.code.clone()),
-        cwd: record.started_dir().to_path_buf(),
-        permissions: record.permissions.clone(),
-        resume: record.conversation.clone(),
-        home: record.home.clone(),
-        env: crate::daemon::agent_env(),
-        started_ms: crate::delegation::now_ms(),
-        ..Default::default()
+    let _opening = if record.home_chat.is_some() {
+        Some(crate::bots::OPENING.lock().await)
+    } else {
+        None
+    };
+    let request = match resume_request(&record).await {
+        Ok(request) => request,
+        Err(why) => return failed(why),
     };
     let palette = match crate::themes::palette_in_force(settings) {
         Ok(palette) => palette,
@@ -660,6 +722,142 @@ mod tests {
 
     fn outcomes(steps: &[Step]) -> Vec<String> {
         steps.iter().map(outcome).collect()
+    }
+
+    #[tokio::test]
+    async fn bot_launches_resume_after_interruption_sleep_and_exit_with_current_access() {
+        let dir = tempfile::tempdir().unwrap();
+        let env = crate::environment::Environment::at("test", dir.path()).unwrap();
+        crate::environment::run(Some(env), async {
+            let root = crate::delegation::app::root();
+            with_store(&root, |store| {
+                store.create_project("new", "ADE", "")?;
+                store.create_bot("b", "new", "Planner", "", None, None)?;
+                store.set_bot_connector("b", "slack", true)?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+            let home = crate::bots::known("b".into()).await.unwrap().home;
+            for rest in [
+                None,
+                Some(tsumugi_model::Rest::Hibernated),
+                Some(tsumugi_model::Rest::Exited),
+            ] {
+                let mut old = interrupted("Planner", 1, Some("thread"));
+                old.interrupted = rest.is_none();
+                old.rest = rest;
+                old.home_chat = Some("b".into());
+                old.cwd = dir.path().join("old-home");
+                if rest.is_some() {
+                    assert_eq!(
+                        resting(std::slice::from_ref(&old))[0].home_chat.as_deref(),
+                        Some("b")
+                    );
+                }
+                let steps = plan(&chosen(&[1]), &[old], &[], &[], Path::is_dir);
+                let [Step::Resume { record, .. }] = steps.as_slice() else {
+                    panic!("{steps:?}")
+                };
+                let request = resume_request(record).await.unwrap();
+                assert_eq!(request.cwd, home);
+                assert_eq!(request.home_chat.as_deref(), Some("b"));
+                assert_eq!(request.started_as, None);
+                assert!(request.persona.is_some());
+                let launch = crate::execution::resolve(
+                    &crate::settings::Settings::default(),
+                    request,
+                    Path::new("/tsumugi"),
+                )
+                .unwrap();
+                assert!(
+                    launch
+                        .spawn
+                        .args
+                        .iter()
+                        .any(|arg| arg.starts_with("--mcp-config=") && arg.contains("slack"))
+                );
+                let kept = tsumugi_term::Session {
+                    id: 3,
+                    tags: launch.spawn.tags,
+                    title: None,
+                    exited: false,
+                    status: None,
+                    sequence: 1,
+                };
+                let session = crate::sessions::agents(&[kept]).next().unwrap();
+                assert_eq!(session.home_chat.as_deref(), Some("b"));
+                let snapshot = tsumugi_protocol::testing::snapshot()
+                    .with(|work| {
+                        work.tree.projects = vec![
+                            tsumugi_model::testing::project("new", "ADE")
+                                .bot("b", "Planner", &home)
+                                .build(),
+                        ]
+                    })
+                    .listed(tsumugi_protocol::testing::listed().session(session.clone()))
+                    .build();
+                assert_eq!(snapshot.tree.project_of(&session).unwrap().id, "new");
+            }
+
+            let mut worker = exited("Worker", 2, Some("task"));
+            worker.started_as = Some("b".into());
+            worker.cwd = home.clone();
+            let request = resume_request(&worker).await.unwrap();
+            assert_eq!(request.home_chat, None);
+            assert_eq!(request.started_as.as_deref(), Some("b"));
+            assert_eq!(request.writable, [home]);
+            assert_eq!(request.connectors.unwrap().ids, ["slack"]);
+            assert_eq!(
+                crate::bots::running_chat(
+                    &crate::bots::known("b".into()).await.unwrap(),
+                    &[Session {
+                        ended: false,
+                        ..worker.clone()
+                    }]
+                ),
+                None
+            );
+
+            with_store(&root, |store| store.set_bot_connector("b", "slack", false))
+                .await
+                .unwrap();
+            assert_eq!(resume_request(&worker).await.unwrap().connectors, None);
+            let mut plain = worker.clone();
+            plain.started_as = None;
+            let request = resume_request(&plain).await.unwrap();
+            assert_eq!(request.home_chat, None);
+            assert!(request.persona.is_none());
+
+            with_store(&root, |store| store.delete_bot("b"))
+                .await
+                .unwrap();
+            let request = resume_request(&worker).await.unwrap();
+            assert_eq!(request.started_as, None);
+            assert_eq!(request.connectors, None);
+            assert!(request.writable.is_empty());
+        })
+        .await;
+    }
+
+    #[test]
+    fn a_running_home_chat_and_a_batch_each_allow_only_one_chat_per_bot() {
+        let mut first = interrupted("Planner", 1, Some("old"));
+        first.home_chat = Some("b".into());
+        let mut second = exited("Planner", 2, Some("new"));
+        second.home_chat = Some("b".into());
+        let records = [first, second];
+        let steps = plan(&chosen(&[1, 2]), &records, &[], &[], |_| true);
+        assert!(matches!(
+            steps.as_slice(),
+            [Step::Resume { .. }, Step::Refuse { .. }]
+        ));
+        let running = tsumugi_model::Session {
+            home_chat: Some("b".into()),
+            ..Default::default()
+        };
+        let steps = plan(&chosen(&[1]), &records, &[], &[running], |_| true);
+        assert!(matches!(steps.as_slice(), [Step::Refuse { .. }]));
     }
 
     #[test]

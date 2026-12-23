@@ -28,7 +28,7 @@ impl Drop for LaunchClaim {
     }
 }
 
-const SCHEMA_VERSION: i64 = 48;
+const SCHEMA_VERSION: i64 = 49;
 
 use super::budget::{Budget, Limits};
 use reads::ReadCache;
@@ -420,6 +420,13 @@ const MIGRATIONS: &[&str] = &[
      );",
 ];
 
+/// Launch attributes kept for a restart. Access is resolved again at launch.
+#[derive(Default)]
+pub(crate) struct LaunchAttributes {
+    pub home_chat: Option<String>,
+    pub started_as: Option<String>,
+}
+
 /// What the window or the work host knows of a session before its program starts.
 #[derive(Debug, Clone)]
 pub struct NewSession {
@@ -504,7 +511,7 @@ impl Store {
         new: NewSession,
         limits: Limits,
     ) -> Result<(SessionId, String)> {
-        self.register_launch(new, limits, None, None)
+        self.register_launch(new, limits, None, None, LaunchAttributes::default())
             .map(|(id, token, _)| (id, token))
     }
 
@@ -514,6 +521,7 @@ impl Store {
         limits: Limits,
         issue: Option<&str>,
         attempt: Option<u32>,
+        attributes: LaunchAttributes,
     ) -> Result<(SessionId, String, Arc<LaunchClaim>)> {
         let transaction = self
             .connection
@@ -532,8 +540,8 @@ impl Store {
         let id = SessionId::new();
         let token = format!("{}{}", SessionId::new(), SessionId::new());
         transaction.execute(
-            "INSERT INTO sessions (id, token, parent, agent, profile, home, name, cwd, launch, readiness, started_ms, model, permissions, name_given, code)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+            "INSERT INTO sessions (id, token, parent, agent, profile, home, name, cwd, launch, readiness, started_ms, model, permissions, name_given, code, home_chat, started_as)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
             params![
                 id.to_string(),
                 token,
@@ -550,6 +558,8 @@ impl Store {
                 serde_json::to_string(&new.permissions).map_err(Error::storage)?,
                 new.name_given,
                 code.as_str(),
+                attributes.home_chat,
+                attributes.started_as,
             ],
         )?;
         match (issue, attempt) {
@@ -1181,7 +1191,7 @@ impl Store {
     }
 }
 
-const SESSION_COLUMNS: &str = "id, parent, agent, name, cwd, terminal, conversation, readiness, started_ms, ended, profile, home, model, permissions, generation, interrupted, brought_back_by, name_given, code, (SELECT rest FROM rests WHERE session = sessions.id) AS rest, (SELECT at_ms FROM exits WHERE session = sessions.id) AS exit_ms, (SELECT tail FROM exits WHERE session = sessions.id) AS exit_tail, (SELECT dir FROM moves WHERE session = sessions.id) AS moved";
+const SESSION_COLUMNS: &str = "id, parent, agent, name, cwd, terminal, conversation, readiness, started_ms, ended, profile, home, model, permissions, generation, interrupted, brought_back_by, name_given, code, (SELECT rest FROM rests WHERE session = sessions.id) AS rest, (SELECT at_ms FROM exits WHERE session = sessions.id) AS exit_ms, (SELECT tail FROM exits WHERE session = sessions.id) AS exit_tail, (SELECT dir FROM moves WHERE session = sessions.id) AS moved, home_chat, started_as";
 
 fn read_session(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<Session>> {
     let id: String = row.get(0)?;
@@ -1207,6 +1217,8 @@ fn read_session(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<Session>> {
     let exit_ms: Option<i64> = row.get(20)?;
     let exit_tail: Option<String> = row.get(21)?;
     let moved: Option<String> = row.get(22)?;
+    let home_chat = row.get(23)?;
+    let started_as = row.get(24)?;
     Ok((|| {
         Ok(Session {
             id: id.parse().map_err(Error::storage)?,
@@ -1220,6 +1232,8 @@ fn read_session(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<Session>> {
                 .ok_or_else(|| Error::storage(format!("unknown agent {agent}")))?,
             profile: profile.parse().map_err(Error::storage)?,
             home: home.map(PathBuf::from),
+            home_chat,
+            started_as,
             name,
             started_in: moved.as_ref().map(|_| PathBuf::from(&cwd)),
             cwd: PathBuf::from(moved.unwrap_or(cwd)),
@@ -1490,6 +1504,19 @@ fn migrate(connection: &mut Connection) -> Result<()> {
             transaction.execute_batch(triggers::SCHEMA)?;
         } else if version == 47 {
             transaction.execute_batch(lessons::SCHEMA)?;
+        } else if version == 48 {
+            for column in ["home_chat", "started_as"] {
+                let present = transaction.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM pragma_table_info('sessions') WHERE name = ?1)",
+                    [column],
+                    |row| row.get::<_, bool>(0),
+                )?;
+                if !present {
+                    transaction.execute_batch(&format!(
+                        "ALTER TABLE sessions ADD COLUMN {column} TEXT;"
+                    ))?;
+                }
+            }
         } else if version == 32 {
             // Databases made at 31 before bots kept connectors skipped the
             // step that creates their table; make it for them.
@@ -2030,6 +2057,25 @@ mod tests {
     }
 
     #[test]
+    fn schema_48_sessions_gain_nullable_bot_launches_without_guessing_from_the_directory() {
+        let (dir, mut store) = store();
+        let id = register(&mut store, None, "planner");
+        store
+            .connection
+            .execute_batch(
+                "ALTER TABLE sessions DROP COLUMN home_chat;
+                 ALTER TABLE sessions DROP COLUMN started_as;
+                 PRAGMA user_version = 48;",
+            )
+            .unwrap();
+        drop(store);
+        let store = Store::open(&dir.path().join("delegation/state.sqlite3")).unwrap();
+        assert_eq!(schema(&store.connection).unwrap(), SCHEMA_VERSION);
+        let old = store.known(id).unwrap();
+        assert_eq!((old.home_chat, old.started_as), (None, None));
+    }
+
+    #[test]
     fn current_schema_opens_while_another_connection_has_the_writer_lock() {
         let (dir, mut store) = store();
         let tx = store
@@ -2127,7 +2173,13 @@ mod tests {
         assert_eq!(store.known(rested).unwrap().rest, Some(Rest::Exited));
 
         let (id, token, claim) = store
-            .register_launch(new(Some(parent), "setup"), Limits::default(), None, None)
+            .register_launch(
+                new(Some(parent), "setup"),
+                Limits::default(),
+                None,
+                None,
+                LaunchAttributes::default(),
+            )
             .unwrap();
         store.watched_records().unwrap();
         assert_eq!(store.authenticate(&token).unwrap(), id);

@@ -10,7 +10,7 @@ use tsumugi_model::{Agent, SessionId};
 use super::{
     Message, Result,
     launch::Delegation,
-    store::{Hints, NewSession, Store},
+    store::{Hints, LaunchAttributes, NewSession, Store},
 };
 use crate::{execution::StartRequest, settings::Settings};
 
@@ -81,6 +81,10 @@ async fn record(
             .developer_instructions(context.clone(), request.cwd.clone())
             .await?;
     }
+    let attributes = LaunchAttributes {
+        home_chat: request.home_chat.clone(),
+        started_as: request.started_as.clone(),
+    };
     let new = NewSession {
         parent,
         agent: request.agent,
@@ -110,7 +114,7 @@ async fn record(
             _ => new,
         };
         let (id, token, claim) =
-            store.register_launch(new, limits, local_issue.as_deref(), attempt)?;
+            store.register_launch(new, limits, local_issue.as_deref(), attempt, attributes)?;
         if let Some(bound) = &bound {
             store.join_run(id, bound, local_issue.is_some())?;
         }
@@ -828,6 +832,43 @@ mod tests {
                 .is_err()
         );
         assert!(sessions(root.path()).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn bot_launches_survive_registration_and_listing_after_sleep_or_exit() {
+        let root = tempfile::tempdir().unwrap();
+        for (chat, worker) in [
+            (Some("planner"), None),
+            (None, Some("helper")),
+            (None, None),
+        ] {
+            let mut request = StartRequest {
+                agent: Agent::Claude,
+                name: "review".into(),
+                cwd: "/bots/planner".into(),
+                home_chat: chat.map(String::from),
+                started_as: worker.map(String::from),
+                ..Default::default()
+            };
+            let id = record(root.path(), &Settings::default(), &mut request, None, None)
+                .await
+                .unwrap()
+                .id;
+            let kept = with_store(root.path(), move |store| {
+                store.attach(id, 1, Some("daemon".into()))?;
+                if worker.is_some() {
+                    store.exit(id, None)?;
+                } else {
+                    store.hibernate(id)?;
+                }
+                store.known(id)
+            })
+            .await
+            .unwrap();
+            let listed = crate::restore::resting(&[kept]);
+            assert_eq!(listed[0].home_chat.as_deref(), chat);
+            assert_eq!(listed[0].started_as.as_deref(), worker);
+        }
     }
 
     #[tokio::test]

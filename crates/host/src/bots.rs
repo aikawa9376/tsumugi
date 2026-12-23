@@ -124,7 +124,7 @@ pub(crate) async fn create(
 
 /// Make `bot`'s home with its starter soul and memory, leaving a file there
 /// already as it is.
-fn furnish(bot: &Bot) -> std::io::Result<()> {
+pub(crate) fn furnish(bot: &Bot) -> std::io::Result<()> {
     std::fs::create_dir_all(bot.skills())?;
     std::fs::create_dir_all(bot.journal())?;
     for (path, text) in [
@@ -417,12 +417,18 @@ pub(crate) async fn enter_chat(
     Ok(opened.session)
 }
 
+// The Bots screen also opens chats from before launch tags were kept.
+fn chat_record(bot: &Bot, record: &Session) -> bool {
+    record.started_as.is_none()
+        && record
+            .home_chat
+            .as_ref()
+            .map_or_else(|| bot.is_home(record.started_dir()), |id| id == &bot.id)
+}
+
 /// The records among `records` that ran in `bot`'s home.
 fn home_records<'a>(bot: &Bot, records: &'a [Session]) -> Vec<&'a Session> {
-    records
-        .iter()
-        .filter(|s| bot.is_home(s.started_in.as_deref().unwrap_or(&s.cwd)))
-        .collect()
+    records.iter().filter(|s| chat_record(bot, s)).collect()
 }
 
 /// Whether a schedule types its prompt into this Home Chat. Codex and
@@ -440,7 +446,7 @@ pub(crate) fn scheduled_prompt_uses_terminal(chat: &Session) -> bool {
 pub(crate) fn running_chat(bot: &Bot, records: &[Session]) -> Option<SessionId> {
     records
         .iter()
-        .find(|s| !s.ended && bot.is_home(s.started_dir()))
+        .find(|s| !s.ended && chat_record(bot, s))
         .map(|s| s.id)
 }
 
@@ -479,6 +485,27 @@ pub(crate) async fn has_chat(id: String) -> crate::delegation::Result<bool> {
     Ok(carries_chat(&bot, &records))
 }
 
+pub(crate) async fn as_home_chat(
+    request: &mut crate::execution::StartRequest,
+    bot: &Bot,
+    new: bool,
+) {
+    request.home_chat = Some(bot.id.clone());
+    let mut persona = persona_with(
+        bot,
+        true,
+        Some(tsumugi_model::connector::taken_by(request.agent)),
+    )
+    .await;
+    persona.push_str("\n\n");
+    persona.push_str(&bot::home_chat_told(new));
+    request.persona = Some(persona);
+    request.connectors = connectors(bot);
+}
+
+// Restoring and opening from the Bots screen must agree on which chat runs.
+pub(crate) static OPENING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// Open the Home Chat of the bot of `id`, shown to the user as it starts:
 /// the one running is left as it is, its last conversation is resumed, or a
 /// new one is started; `fresh` starts a new one and leaves the last in the
@@ -491,7 +518,6 @@ pub(crate) async fn open_chat(
     fresh: bool,
     opener: Option<SessionId>,
 ) -> crate::delegation::Result<Opened> {
-    static OPENING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _opening = OPENING.lock().await;
     let bot = if fresh {
         active(id).await?
@@ -512,9 +538,9 @@ pub(crate) async fn open_chat(
     if fresh && !matches!(chat, Chat::Running(_)) {
         chat::put_aside(&bot, &records).map_err(|e| Error::new(Code::Refused, e.to_string()))?;
     }
-    let earlier = records.iter().any(|s| {
-        bot.is_home(s.started_in.as_deref().unwrap_or(&s.cwd)) && s.conversation.is_some()
-    });
+    let earlier = records
+        .iter()
+        .any(|s| chat_record(&bot, s) && s.conversation.is_some());
     let settings = crate::settings::current();
     let mut request = match &chat {
         Chat::Running(id) => {
@@ -558,18 +584,8 @@ pub(crate) async fn open_chat(
         }
     };
     request.name = bot.name.clone();
-    request.home_chat = Some(bot.id.clone());
     request.name_given = true;
-    let mut persona = persona_with(
-        &bot,
-        true,
-        Some(tsumugi_model::connector::taken_by(request.agent)),
-    )
-    .await;
-    persona.push_str("\n\n");
-    persona.push_str(&bot::home_chat_told(matches!(chat, Chat::Start) && earlier));
-    request.persona = Some(persona);
-    request.connectors = connectors(&bot);
+    as_home_chat(&mut request, &bot, matches!(chat, Chat::Start) && earlier).await;
     request.permissions = AgentPermissions::Default;
     request.env = crate::daemon::agent_env();
     request.started_ms = tsumugi_model::time::now_ms();
@@ -597,6 +613,12 @@ pub(crate) async fn open_chat(
             };
             Error::new(code, failure.message)
         })?;
+    if let Chat::Resume(old) = &chat
+        && (old.rest.is_some() || old.interrupted)
+    {
+        let (old, by) = (old.id, started.recorded.id);
+        with_store(&root, move |store| store.brought_back(old, by)).await?;
+    }
     watched.relist();
     let session = ChatSession {
         id: started.recorded.id,

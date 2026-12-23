@@ -194,6 +194,11 @@ Paired Android clients can choose a project's bot and open the same Home Chat.
 An external address uses the full project and bot ids and follows the bot
 across renames and restarts.
 
+A Home Chat stays with its project while it sleeps or after its agent exits.
+Bringing it back from the session list or after a terminal host restart
+opens it as the same bot. A worker started as a bot stays a worker.
+Both use the bot's current connectors and home when they restart.
+
 A Home Chat grows with every turn, so it is set aside from time to time for a
 new one ([switching](#switching-a-home-chat)); the earlier conversations stay
 in the conversation history ([resuming](sessions.md#resuming-a-past-conversation)).
