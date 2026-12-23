@@ -186,8 +186,9 @@ names its standing, shows its progress, elapsed time and number of descendants,
 and has an arrow only when it can reveal steps or children. Running, blocked
 and awaiting cards stand out and start unfolded. Other cards start folded.
 Tapping a card's title opens the
-session it stands for, as tapping a worker does, and a waiting task with no
-session is not tappable. A host that does not speak the rollup is not asked for
+session it stands for, as tapping a worker does, or
+[the summary](sessions.md#an-ended-session) of one that ended, and a waiting
+task with no session is not tappable. A host that does not speak the rollup is not asked for
 it, and the page shows the session's own timeline alone.
 
 The conversation reads as the window's
@@ -197,7 +198,10 @@ headings, emphasis, inline code, lists, quotes, tables, links and fenced code
 blocks, which are set in monospace and coloured by their language. Code too
 large to colour cheaply, as one line of minified code or a very large text, is
 left plain, whole. While its formatting is being prepared, the text stays plain. A link opens
-when tapped, and the text of a message can be selected and copied. The thinking
+when tapped, and the text of a message can be selected and copied. The
+[code of a session](sessions.md#a-sessions-code) is a link too, as in the
+window: tapping a running one's opens that session, and an ended one's its
+summary. The thinking
 and the tool calls between two things said fold into one line that tells what
 they did, such as the files read and the commands run, with the lines the edits
 changed and the calls that failed; while the latest runs, the line tells what it
@@ -1143,6 +1147,11 @@ calls out requests for your reply without pulsing.
 
 - a conversation or request can link to a synced issue taken off the lists
 - following issue references lets Back return through the details already opened
+- a running session's code links wherever it is said, an ended one's only alone in inline code, and neither where the phone knows no such session
+- a session that ends turns its link from running to ended
+- a card and a Catch Up event of an ended session open its summary, and one that runs again under its code opens the session
+- a summary shows only the answer to what it last asked for, and stays through a lost connection
+- a summary that cannot be resumed says why and offers no button
 - the first listing for a work host sets the baseline for notifications
 - notifications follow permission, question, reply and done transitions
 - a turn waiting for a reply notifies as a question, and one that reported as a turn ending

@@ -47,7 +47,8 @@ on the selected host.
 
 Questions open the existing conversation. Issues and project tasks open
 their details even when hidden from the lists. Pull requests use the link the
-host observed. A standalone failure stays visible if its session has ended.
+host observed. A standalone failure stays visible if its session has ended, and
+opens [its summary](sessions.md#an-ended-session) then.
 Acknowledgment leaves notices, session and issue read state, and current
 questions in place.
 
@@ -75,6 +76,9 @@ See [keyboard shortcuts](reference/keys.md) for the desktop controls.
 - `catch_up_lists_an_unread_report_until_it_is_acknowledged`
 - `catch_up_opens_a_report_from_the_keyboard`
 - `an_acknowledged_report_leaves_catch_up`
+- `catch_up_names_a_failed_session_by_the_code_it_keeps_once_it_ended`
+- `catch_up_opens_the_summary_of_a_failed_session_that_ended`
+- `routesASessionThatEndedToItsSummary`
 
 Failed CI checks appear alongside activity as live pull request feedback.
 Open them to review and send a repair request. Acknowledging activity does
