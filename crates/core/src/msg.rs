@@ -887,8 +887,16 @@ pub enum Msg {
         environment: EnvironmentId,
         path: PathBuf,
     },
+    /// The work host was asked whether the directory at `path`, which browser
+    /// pages hang under, is there; none when that could not be told.
+    PageHomeLookedFor {
+        environment: EnvironmentId,
+        path: PathBuf,
+        there: Option<bool>,
+    },
     /// The work host answered deleting the worktree at `path`.
     WorktreeDeleted {
+        environment: EnvironmentId,
         path: PathBuf,
         result: Result<tsumugi_model::WorktreeRemoved, String>,
     },

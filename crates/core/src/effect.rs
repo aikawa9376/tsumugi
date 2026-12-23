@@ -259,6 +259,13 @@ pub enum Effect {
         environment: EnvironmentId,
         path: PathBuf,
     },
+    /// Ask the work host of `environment`, once `after` has passed, whether
+    /// the directory at `path`, which browser pages hang under, is there.
+    LookForPageHome {
+        environment: EnvironmentId,
+        path: PathBuf,
+        after: Duration,
+    },
     /// Ask the work host of `environment` how merging the branch of the
     /// worktree at `path` into the main checkout stands, before the person
     /// is asked to merge it.

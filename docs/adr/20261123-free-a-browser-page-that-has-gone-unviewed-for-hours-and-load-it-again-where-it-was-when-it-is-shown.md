@@ -5,7 +5,7 @@ Status: Accepted
 ## Context
 
 A page stays open until its window closes, whichever worktree is shown
-(`20261122-keep-a-browser-page-open-until-its-window-closes-whichever-worktree-is-shown.md`),
+(`20261223-keep-a-browser-page-open-until-its-window-closes-or-its-worktree-is-gone.md`),
 so every worktree visited leaves a page with a live view behind it. Orca keeps
 such pages the same way and frees the views of those left unviewed for a set
 number of hours, enabled unless the user turns it off.

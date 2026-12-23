@@ -90,9 +90,10 @@ impl Organized {
 }
 
 /// Every row of `sources` as projects list it: each project of `projects`
-/// not archived, kept by the work host of `keeper`, with its Sessions,
-/// Repositories, Resources of `resources` and Issues; then each workspace of every source no
-/// such project names, as a project of its own, the scratch ones last. A
+/// not archived, kept by the work host of `keeper`, with the browser pages of
+/// its folder, its Tasks, Bots, Repositories, Resources of `resources` and
+/// Issues; then each workspace of every source no such project names, as a
+/// project of its own, the scratch ones last. A
 /// repository a project lists after another is listed there again in
 /// [`Item::InProject`], folded apart. The rows of the worktrees a source's
 /// `hidden` names are left out: what runs in them is still listed under
@@ -116,6 +117,13 @@ pub fn organized(
         out.push(row, 0);
         if !open {
             continue;
+        }
+        if let Some(own) = own {
+            // A folder something runs in is listed with its pages itself.
+            let listed = |dir: &Path| own.tree.worktrees().any(|w| w.worktree.path == dir);
+            if !project.folder.as_os_str().is_empty() && !listed(&project.folder) {
+                pages_of(&mut out, own, &project.folder, folds, 1);
+            }
         }
         let part = |part| Item::ProjectPart(keeper.clone(), project.id.clone(), part);
         let heading = part(ProjectPart::Tasks);
@@ -148,6 +156,9 @@ pub fn organized(
                 if open && let Some(own) = own {
                     for id in chats_under_bot(own.tree, bot) {
                         out.push(Item::Session(keeper.clone(), id), 3);
+                    }
+                    if !bot.home.as_os_str().is_empty() {
+                        pages_of(&mut out, own, &bot.home, folds, 3);
                     }
                 }
             }
@@ -272,6 +283,49 @@ pub fn organized(
         }
     }
     out
+}
+
+/// The pages of `source` that hang under `dir`, a bot's home or a project's
+/// folder, below a Browser heading at `level`; nothing while there are none.
+fn pages_of(out: &mut Organized, source: &Source, dir: &Path, folds: &Folds, level: usize) {
+    let mut pages = source.pages.iter().filter(|p| p.worktree == dir).peekable();
+    if pages.peek().is_none() {
+        return;
+    }
+    let environment = source.environment;
+    let heading = Item::Heading(environment.clone(), dir.to_path_buf(), Heading::Browser);
+    let shown = folds.is_open(&heading);
+    out.push(heading, level);
+    if shown {
+        for page in pages {
+            let row = Item::Browser(environment.clone(), dir.to_path_buf(), page.id);
+            out.push(row, level + 1);
+        }
+    }
+}
+
+/// `workspace` listed in `tree`: its worktrees are added to the workspace
+/// `tree` holds of the same root, or else it is added whole, each in the
+/// place a listing gives it.
+pub(crate) fn list_beside(tree: &mut Tree, workspace: &tsumugi_model::WorkspaceNode) {
+    match tree
+        .workspaces
+        .iter_mut()
+        .find(|ws| ws.root == workspace.root)
+    {
+        Some(ws) => {
+            ws.worktrees.extend(workspace.worktrees.iter().cloned());
+            ws.worktrees.sort_by(|a, b| {
+                (!a.worktree.is_main(), &a.worktree.path)
+                    .cmp(&(!b.worktree.is_main(), &b.worktree.path))
+            });
+        }
+        None => {
+            tree.workspaces.push(workspace.clone());
+            tree.workspaces
+                .sort_by_key(|ws| (ws.scratch, ws.name.to_lowercase(), ws.root.clone()));
+        }
+    }
 }
 
 /// The homes of `project`'s bots that the work host named.

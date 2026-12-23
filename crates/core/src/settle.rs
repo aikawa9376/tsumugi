@@ -17,6 +17,7 @@ const RULES: &[Rule] = &[
     config_taken,
     chrome_zoom,
     content_listed,
+    content_homes,
     content_place,
     content_last_shown,
     content_drafts,
@@ -77,6 +78,12 @@ fn chrome_zoom(state: &mut ViewState, effects: &mut Vec<Effect>) {
 /// give up those that ended, and bring back the tab kept from the last run.
 fn content_listed(state: &mut ViewState, effects: &mut Vec<Effect>) {
     effects.extend(content::listed(state));
+}
+
+/// A directory browser pages hang under that is listed no longer is looked
+/// for, to close them once it is gone.
+fn content_homes(state: &mut ViewState, effects: &mut Vec<Effect>) {
+    effects.extend(content::follow_homes(state));
 }
 
 /// The worktree in the middle follows what the focused window shows.
@@ -196,7 +203,11 @@ fn tree_failing(state: &mut ViewState, effects: &mut Vec<Effect>) {
 /// The tree's rows are built from what the host listed.
 fn tree_rows(state: &mut ViewState, _: &mut Vec<Effect>) {
     let pages = state.content.pages();
-    tree::build(&mut state.tree, &state.hosts, &pages);
+    let unlisted = state.content.homes_unlisted(&state.hosts);
+    tree::build(&mut state.tree, &state.hosts, &pages, &unlisted);
+    if tree::unfold_new_pages(&mut state.tree, &state.hosts, &pages, &unlisted) {
+        tree::build(&mut state.tree, &state.hosts, &pages, &unlisted);
+    }
     tree::go_into(&mut state.tree);
     tree::land(&mut state.tree);
 }

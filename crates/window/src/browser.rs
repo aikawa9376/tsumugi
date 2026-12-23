@@ -11,6 +11,7 @@ mod downloads;
 mod engine;
 mod feedback;
 mod find;
+pub(crate) mod homes;
 mod markup;
 #[cfg(all(test, target_os = "linux"))]
 mod native_tests;
