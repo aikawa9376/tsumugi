@@ -129,6 +129,7 @@ mod tests {
             model: None,
             effort: None,
             connectors: connectors.iter().map(|c| c.to_string()).collect(),
+            cross_project_read: false,
             home: std::path::PathBuf::new(),
         }
     }

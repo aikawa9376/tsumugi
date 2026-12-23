@@ -266,6 +266,17 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
                 .map(|_| Answer::Done)
                 .map_err(|error| error.message)
         }
+        Ask::SetBotCrossProjectRead { id, on } => crate::bots::change(
+            watched,
+            id,
+            crate::delegation::store::BotChange {
+                cross_project_read: Some(on),
+                ..Default::default()
+            },
+        )
+        .await
+        .map(|_| Answer::Done)
+        .map_err(|error| error.message),
         Ask::TidyBot { id } => crate::bots::tidy::start(watched, id, None)
             .await
             .map(|_| Answer::Done)

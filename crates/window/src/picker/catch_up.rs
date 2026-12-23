@@ -180,7 +180,7 @@ pub(super) fn CatchUp(list: Listing) -> Element {
                                             rsx! { ListRow { key: "report-{report.id}", selected: row == list.list.cursor,
                                                 onclick: {
                                                     let report = report.clone();
-                                                    move |_| app.dispatch(Msg::CatchUpOpenDestination(Destination::Report(report.clone())))
+                                                    move |_| app.dispatch(Msg::CatchUpOpenDestination(Destination::Report(Box::new(report.clone()))))
                                                 },
                                                 span { class: "list-row-name",
                                                     "{report.title}"

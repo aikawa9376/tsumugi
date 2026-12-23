@@ -18,6 +18,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import io.github.aikawa9376.tsumugi.core.ProjectDetail
 import io.github.aikawa9376.tsumugi.core.ProjectSection
 import io.github.aikawa9376.tsumugi.core.ProjectStatus
 import io.github.aikawa9376.tsumugi.core.ReportEntry
@@ -55,7 +56,9 @@ internal fun ProjectDetailScreen(
                     section("Sessions", Kind.Session, detail.sessions, expanded, toggle, onSession)
                     section("Tasks", Kind.Issue, detail.tasks, expanded, toggle, onTask)
                     reports(detail.reports, expanded, toggle, onReport)
-                    section("Repositories", Kind.Repo, detail.repositories, expanded, toggle)
+                    if (showsRepositories(detail)) {
+                        section("Repositories", Kind.Repo, detail.repositories, expanded, toggle)
+                    }
                     section("Bots", Kind.Bot, detail.bots, expanded, toggle, onBot.takeIf { canOpenBot })
                     section("Pinned resources", null, detail.resources, expanded, toggle)
                 }
@@ -63,6 +66,9 @@ internal fun ProjectDetailScreen(
         }
     }
 }
+
+/** A project that has no repository, as a personal assistant's, has no section saying so. */
+internal fun showsRepositories(detail: ProjectDetail): Boolean = detail.repositories.rows.isNotEmpty()
 
 private fun LazyListScope.section(
     name: String,

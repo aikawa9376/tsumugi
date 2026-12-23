@@ -2025,17 +2025,6 @@ fn part(id: &str, part: ProjectPart) -> Item {
     Item::ProjectPart(here(), id.into(), part)
 }
 
-/// The five headings of the project `id`, nothing under them.
-fn parts(id: &str) -> [Item; 5] {
-    [
-        part(id, ProjectPart::Tasks),
-        part(id, ProjectPart::Bots),
-        part(id, ProjectPart::Repositories),
-        part(id, ProjectPart::Resources),
-        part(id, ProjectPart::Issues),
-    ]
-}
-
 #[test]
 fn a_project_lists_its_tasks_and_its_repositories_with_what_each_runs() {
     let (tree, project_, task) = project_and_task();
@@ -2458,15 +2447,6 @@ fn a_project_s_repositories_fold_under_their_heading() {
 }
 
 #[test]
-fn a_project_without_repositories_still_has_its_headings() {
-    let (tree, _, _) = project_and_task();
-    let empty = testing::project("p1", "EC").build();
-    let rows = project_rows_of(&tree, &Folds::default(), &[empty], &[]);
-    assert_eq!(rows[0], project("p1"));
-    assert_eq!(rows[1..6], parts("p1"));
-}
-
-#[test]
 fn rows_of_two_environments_are_listed_under_the_project_that_names_them() {
     let here_tree = repositories().build();
     let there_tree = testing::tree()
@@ -2516,6 +2496,28 @@ fn rows_of_workspaces(tree: &Tree) -> Vec<Item> {
         &|_| Vec::new(),
         &BTreeMap::new(),
     )
+}
+
+#[test]
+fn a_project_without_repositories_lists_no_repositories_heading_until_it_has_one() {
+    let headings = |project: tsumugi_model::project::Project| {
+        project_rows_of(&Tree::default(), &Folds::default(), &[project], &[])
+    };
+    let bare = testing::project("p1", "Home").build();
+    assert_eq!(
+        headings(bare),
+        [
+            project("p1"),
+            part("p1", ProjectPart::Tasks),
+            part("p1", ProjectPart::Bots),
+            part("p1", ProjectPart::Resources),
+            part("p1", ProjectPart::Issues),
+        ]
+    );
+    // One whose repository is not listed yet, as on a machine that cannot be
+    // reached, has it all the same.
+    let with_one = testing::project("p1", "Home").repo("/api").build();
+    assert!(headings(with_one).contains(&part("p1", ProjectPart::Repositories)));
 }
 
 #[test]

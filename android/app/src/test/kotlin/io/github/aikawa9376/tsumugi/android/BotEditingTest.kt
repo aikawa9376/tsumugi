@@ -1,7 +1,11 @@
 package io.github.aikawa9376.tsumugi.android
 
+import io.github.aikawa9376.tsumugi.core.BotAddress
+import io.github.aikawa9376.tsumugi.core.BotChoices
 import io.github.aikawa9376.tsumugi.core.BotEditOutcome
+import io.github.aikawa9376.tsumugi.core.BotEntry
 import io.github.aikawa9376.tsumugi.core.BotFields
+import io.github.aikawa9376.tsumugi.core.BotProject
 import io.github.aikawa9376.tsumugi.core.EditorChoice
 import io.github.aikawa9376.tsumugi.core.EditorProfile
 import org.junit.Assert.assertEquals
@@ -55,6 +59,34 @@ class BotEditingTest {
         val cleared = was.copy(effort = null)
         assertEquals("high", was.effort)
         assertEquals(null, cleared.effort)
+    }
+
+    @Test
+    fun readingAllProjectsIsOfferedOnlyWhereTheWorkMachineTakesItAndShowsWhatIsKept() {
+        val choices = BotChoices(
+            editable = true,
+            connectorLogin = true,
+            effortEditable = true,
+            defaultProfile = "claude",
+            profiles = emptyList(),
+            roles = emptyList(),
+        )
+        val offered = choices.copy(crossProjectRead = true)
+        val projects = listOf(
+            BotProject(
+                "home",
+                "Home",
+                listOf(
+                    BotEntry("a", "Concierge", null, bot(), crossProjectRead = true),
+                    BotEntry("b", "Writer", null, bot()),
+                ),
+            ),
+        )
+        assertEquals(true, crossProjectRead(offered, projects, BotAddress("home", "a")))
+        assertEquals(false, crossProjectRead(offered, projects, BotAddress("home", "b")))
+        assertEquals(null, crossProjectRead(offered, projects, BotAddress("home", "gone")))
+        assertEquals(null, crossProjectRead(choices, projects, BotAddress("home", "a")))
+        assertEquals(null, crossProjectRead(null, projects, BotAddress("home", "a")))
     }
 
     @Test

@@ -45,6 +45,7 @@ import io.github.aikawa9376.tsumugi.core.BotConnectorState
 import io.github.aikawa9376.tsumugi.core.BotEditOutcome
 import io.github.aikawa9376.tsumugi.core.ConnectorLoginOutcome
 import io.github.aikawa9376.tsumugi.core.BotFields
+import io.github.aikawa9376.tsumugi.core.BotProject
 import io.github.aikawa9376.tsumugi.core.BotTidyState
 import io.github.aikawa9376.tsumugi.core.Standing
 import kotlinx.coroutines.async
@@ -58,6 +59,12 @@ internal val LocalEditBot = staticCompositionLocalOf<((BotAddress) -> Unit)?> { 
 /** Whether a save changes what a new Home Chat starts with: its agent, model or effort. */
 internal fun botLaunchChanged(was: BotFields, fields: BotFields): Boolean =
     was.profile != fields.profile || was.model != fields.model || was.effort != fields.effort
+
+/** Whether the bot may read all projects' progress; null where the work machine does not offer it. */
+internal fun crossProjectRead(choices: BotChoices?, projects: List<BotProject>, address: BotAddress): Boolean? {
+    if (choices?.crossProjectRead != true) return null
+    return projects.firstOrNull { it.id == address.project }?.bots?.firstOrNull { it.id == address.bot }?.crossProjectRead
+}
 
 internal data class BotEditorKey(val machine: String, val address: BotAddress)
 internal data class BotEditorTarget(val key: BotEditorKey, val projectName: String, val first: BotFields)
@@ -387,6 +394,18 @@ internal fun BotEditor(
                         }
                     }
                 }
+            }
+
+            crossProjectRead(choices, screen.botProjects, target.key.address)?.let { on ->
+                HorizontalDivider()
+                SectionHeading("Other projects")
+                BotToggle(
+                    label = "Read all projects' progress",
+                    checked = on,
+                    enabled = enabled,
+                    detail = "Names, session counts and task titles only. Applies immediately.",
+                    onChange = { update(BotAction.CrossProjectRead(it)) },
+                )
             }
 
             HorizontalDivider()

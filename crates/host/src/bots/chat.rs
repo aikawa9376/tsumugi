@@ -435,6 +435,7 @@ mod tests {
             effort: None,
             role: None,
             connectors: Vec::new(),
+            cross_project_read: false,
             home: home.to_path_buf(),
         }
     }

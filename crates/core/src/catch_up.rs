@@ -231,7 +231,7 @@ impl Listing {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Destination {
     Question(String),
-    Report(tsumugi_model::Report),
+    Report(Box<tsumugi_model::Report>),
     Issue(String),
     Session(String),
     Pull(LinkedPull),
@@ -271,7 +271,12 @@ fn destinations(view: &Listing, work: Option<&WorkSnapshot>) -> impl Iterator<It
             .questions
             .into_iter()
             .map(|question| Destination::Question(question.session))
-            .chain(group.reports.into_iter().map(Destination::Report))
+            .chain(
+                group
+                    .reports
+                    .into_iter()
+                    .map(|report| Destination::Report(Box::new(report))),
+            )
             .chain(
                 group
                     .events
@@ -411,7 +416,7 @@ pub(crate) fn open_destination(state: &mut ViewState, destination: Destination) 
             effects
         }
         Destination::Report(report) => {
-            crate::report::open(state, environment, report);
+            crate::report::open(state, environment, *report);
             Vec::new()
         }
         Destination::Session(id) => content::show_session(state, environment, id),

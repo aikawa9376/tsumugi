@@ -195,9 +195,14 @@ pub const REVIEW_SCOPE: Version = Version(70);
 pub const MCP_OAUTH: Version = Version(71);
 pub const CI_FAILURES: Version = Version(72);
 
-/// Reading the words of a scheduled run's report. Used only with a host that
-/// advertised this version itself, since versions 73 to 76 are held for other
+/// Letting a bot read how every project stands. Used only with a host that
+/// advertised this version itself, since versions 73 to 75 are held for other
 /// changes and 72 and below are spoken without it.
+pub const BOT_CROSS_PROJECT_READ: Version = Version(76);
+
+/// Reading the words of a scheduled run's report. Used only with a host that
+/// advertised this version itself, since versions 73 to 75 are held for other
+/// changes and 76 and below are spoken without it.
 pub const REPORTS: Version = Version(77);
 
 /// The versions this build speaks, oldest first.
@@ -249,6 +254,7 @@ pub const SPOKEN: &[Version] = &[
     REVIEW_SCOPE,
     MCP_OAUTH,
     CI_FAILURES,
+    BOT_CROSS_PROJECT_READ,
     REPORTS,
 ];
 
@@ -315,6 +321,10 @@ impl Hello {
 
     pub fn supports_review_scope(&self, negotiated: Version) -> bool {
         negotiated >= REVIEW_SCOPE && self.speaks.contains(&REVIEW_SCOPE)
+    }
+
+    pub fn supports_bot_cross_project_read(&self, negotiated: Version) -> bool {
+        negotiated >= BOT_CROSS_PROJECT_READ && self.speaks.contains(&BOT_CROSS_PROJECT_READ)
     }
 
     pub fn supports_reports(&self, negotiated: Version) -> bool {
@@ -938,6 +948,28 @@ fn the_review_scope_requires_an_exact_advertisement_even_if_both_peers_speak_69(
     assert!(!new.supports_mcp_oauth(REVIEW_SCOPE));
     assert!(new.supports_review_scope(REVIEW_SCOPE));
     assert!(!new.supports_review_scope(SESSION_CONSOLE));
+}
+
+#[cfg(test)]
+#[test]
+fn reading_every_project_as_a_bot_requires_an_exact_advertisement_even_if_both_peers_speak_72() {
+    let old = Hello {
+        speaks: vec![REVIEW_SCOPE, MCP_OAUTH, CI_FAILURES],
+        build: "old".into(),
+        endpoint: None,
+        terminal: None,
+        mutation_epoch: None,
+    };
+    assert_eq!(BOT_CROSS_PROJECT_READ, Version(76));
+    assert_eq!(agree(SPOKEN, &old.speaks), Some(CI_FAILURES));
+    assert!(!old.supports_bot_cross_project_read(CI_FAILURES));
+    assert!(!old.supports_bot_cross_project_read(BOT_CROSS_PROJECT_READ));
+    let new = Hello {
+        speaks: SPOKEN.to_vec(),
+        ..old
+    };
+    assert!(new.supports_bot_cross_project_read(BOT_CROSS_PROJECT_READ));
+    assert!(!new.supports_bot_cross_project_read(CI_FAILURES));
 }
 
 #[cfg(test)]

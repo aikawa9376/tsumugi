@@ -193,6 +193,7 @@ pub(crate) async fn edit(
             .as_ref()
             .is_none_or(|b| b.effort != after.effort)
             .then_some(after.effort),
+        cross_project_read: None,
     };
     if was.is_none() {
         return self::change(watched, id, change).await.map(|_| ());
@@ -275,6 +276,11 @@ fn told(bot: &Bot, writable: bool, connectors: Option<bool>, project_bots: &[Bot
             told.push_str("\n\n");
             told.push_str(&note);
         }
+    }
+    let projects = bot::projects_told(bot);
+    if !projects.is_empty() {
+        told.push_str("\n\n");
+        told.push_str(projects);
     }
     let fellows = bot::fellows(bot, project_bots);
     if !fellows.is_empty() {
@@ -690,6 +696,9 @@ fn view_in(bot: &Bot, dir: &Path) -> serde_json::Value {
             })
             .collect();
     }
+    if bot.cross_project_read {
+        view["cross_project_read"] = true.into();
+    }
     view
 }
 
@@ -724,6 +733,7 @@ mod tests {
             model: None,
             effort: None,
             connectors: Vec::new(),
+            cross_project_read: false,
             home: home.to_path_buf(),
         }
     }
@@ -775,10 +785,11 @@ mod tests {
     }
 
     #[test]
-    fn a_bot_is_told_its_soul_memory_skills_connectors_then_fellows_in_that_order() {
+    fn a_bot_is_told_its_soul_memory_skills_connectors_projects_then_fellows_in_that_order() {
         let dir = tempfile::tempdir().unwrap();
         let mut bot = bot(&dir.path().join("p1/bots/b1"));
         bot.connectors = vec!["slack".into()];
+        bot.cross_project_read = true;
         furnish(&bot).unwrap();
         let release = bot.skills().join("release");
         std::fs::create_dir_all(&release).unwrap();
@@ -801,7 +812,8 @@ mod tests {
             at("SOUL.md") < at("MEMORY.md")
                 && at("MEMORY.md") < at("skills of your own")
                 && at("skills of your own") < at("turned on these connectors")
-                && at("turned on these connectors") < at("Your fellow bots")
+                && at("turned on these connectors") < at("`projects_summary`")
+                && at("`projects_summary`") < at("Your fellow bots")
         );
         assert!(!told.contains("turned on these connectors") || told.contains("Slack"));
         assert!(!super::told(&bot, true, None, &[]).contains("connectors"));
@@ -810,6 +822,14 @@ mod tests {
             without.contains("tools are not available here"),
             "{without}"
         );
+    }
+
+    #[test]
+    fn a_bot_is_shown_to_read_every_project_only_while_it_may() {
+        let mut bot = bot(Path::new("/home"));
+        assert!(view(&bot).get("cross_project_read").is_none());
+        bot.cross_project_read = true;
+        assert_eq!(view(&bot)["cross_project_read"], true);
     }
 
     #[test]

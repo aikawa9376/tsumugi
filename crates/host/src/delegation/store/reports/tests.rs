@@ -248,7 +248,7 @@ fn a_database_from_before_reports_gains_them_without_turning_finished_issues_int
     store
         .connection
         .execute_batch(
-            "DROP TABLE schedule_reports; DROP TABLE schedule_awaited; PRAGMA user_version = 43;",
+            "DROP TABLE schedule_reports; DROP TABLE schedule_awaited; PRAGMA user_version = 45;",
         )
         .unwrap();
     drop(store);

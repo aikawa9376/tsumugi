@@ -270,6 +270,15 @@ pub fn readiness(
     })
 }
 
+/// Whether merge readiness is judged of `path`: a worktree of a repository or
+/// a task's folder, and no other directory, as a bot's home.
+pub fn has_readiness(work: Option<&WorkSnapshot>, path: &Path) -> bool {
+    crate::tree::listed(work)
+        .workspace_of(path)
+        .is_some_and(|workspace| workspace.git)
+        || is_task_folder(work, path)
+}
+
 /// Whether the folder shown belongs to a project task.
 pub fn is_task_folder(work: Option<&WorkSnapshot>, folder: &Path) -> bool {
     work.is_some_and(|work| {

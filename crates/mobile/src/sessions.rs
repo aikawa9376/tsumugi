@@ -31,6 +31,9 @@ pub struct BotEntry {
     /// The name of the role the bot was made for; none for a bot without one.
     pub role: Option<String>,
     pub fields: BotFields,
+    /// Whether the user lets it read how every project stands.
+    #[uniffi(default = false)]
+    pub cross_project_read: bool,
 }
 
 pub fn bot_projects(work: &WorkSnapshot) -> Vec<BotProject> {
@@ -48,6 +51,7 @@ pub fn bot_projects(work: &WorkSnapshot) -> Vec<BotProject> {
                     id: bot.id.clone(),
                     name: bot.name.clone(),
                     fields: BotFields::from(bot),
+                    cross_project_read: bot.cross_project_read,
                     role: bot
                         .role
                         .as_deref()
@@ -230,6 +234,9 @@ pub struct SessionEntry {
     pub code: Option<String>,
     /// The directory it works in; empty where the host does not say.
     pub cwd: String,
+    /// Whether merge readiness is offered of that directory: it is in a
+    /// repository or is a task's folder, as a bot's home is not.
+    pub offers_readiness: bool,
     /// What its profile was called when it started; empty when not known.
     pub profile: String,
     /// The model it runs, worded as its name ("Opus 5.5"); none until the
@@ -421,6 +428,11 @@ pub(crate) fn sessions_with_questions(
                 requested_by: session.requester.as_ref().map(|r| r.name.clone()),
                 code: session.code.as_ref().map(ToString::to_string),
                 cwd: session.cwd.to_string_lossy().into_owned(),
+                offers_readiness: listed
+                    .tree
+                    .find(&session.id)
+                    .is_some_and(|(workspace, ..)| workspace.git)
+                    || tsumugi_core::details::has_readiness(Some(work), &session.cwd),
                 profile: session.profile_name.clone(),
                 model: model_name(&session.model),
                 bot: tsumugi_model::bot::running_as(
@@ -572,6 +584,7 @@ pub fn notification_sessions(states: &[SessionState]) -> Vec<SessionEntry> {
                 requested_by: entry.requester.as_ref().map(|r| r.name.clone()),
                 code: None,
                 cwd: String::new(),
+                offers_readiness: false,
                 profile: String::new(),
                 model: None,
                 bot: None,
@@ -1074,6 +1087,53 @@ mod tests {
         assert!(has_bot(&projects, "web", "b"));
         assert!(!has_bot(&projects, "api", "b"));
         assert!(!has_bot(&projects, "API", "Reviewer"));
+    }
+
+    #[test]
+    fn merge_readiness_is_offered_in_a_repository_or_a_task_s_folder_and_not_in_a_bot_s_home() {
+        use tsumugi_protocol::testing::listed;
+        let mut work = snapshot()
+            .listed(
+                listed()
+                    .repo("/src/api")
+                    .found("/bots/b", None)
+                    .found("/tasks/one", None)
+                    .sessions([
+                        session("repo").cwd("/src/api"),
+                        session("home").cwd("/bots/b"),
+                        session("lead").cwd("/tasks/one"),
+                    ]),
+            )
+            .build();
+        let task = serde_json::json!({
+            "id": "one", "number": 1, "dir": "/tasks/one", "title": "One", "body": "",
+            "state": "running", "project": "p",
+        });
+        work.tree.local_issues = vec![serde_json::from_value(task).unwrap()];
+        let offered: Vec<String> = sessions(&work)
+            .into_iter()
+            .filter(|entry| entry.offers_readiness)
+            .map(|entry| entry.session)
+            .collect();
+        assert_eq!(offered, ["repo", "lead"]);
+    }
+
+    #[test]
+    fn the_phone_is_told_which_bot_may_read_every_project() {
+        use tsumugi_model::testing::project;
+        let mut work = snapshot().build();
+        let mut home = project("p", "Home")
+            .bot("a", "Concierge", "/bots/a")
+            .bot("b", "Writer", "/bots/b")
+            .build();
+        home.bots[0].cross_project_read = true;
+        work.tree.projects = vec![home];
+        let told: Vec<bool> = bot_projects(&work)[0]
+            .bots
+            .iter()
+            .map(|bot| bot.cross_project_read)
+            .collect();
+        assert_eq!(told, [true, false]);
     }
 
     #[test]

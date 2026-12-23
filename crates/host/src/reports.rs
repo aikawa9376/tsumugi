@@ -147,8 +147,9 @@ pub(crate) async fn follow(sessions: &[Session]) -> Result<(), String> {
                     read_answer(&run, listed(writer), writer).await?,
                     now.duration_since(turn.since),
                 );
-                turn.read = verdict != Verdict::Again;
                 ended().insert(run.schedule.clone(), turn);
+                turn.read = verdict != Verdict::Again;
+                let schedule = run.schedule.clone();
                 match verdict {
                     Verdict::Again => {}
                     Verdict::Keep(answer) => {
@@ -162,6 +163,9 @@ pub(crate) async fn follow(sessions: &[Session]) -> Result<(), String> {
                     Verdict::Nothing if finished => forget(run).await?,
                     Verdict::Nothing => {}
                 }
+                // Only now, so that a report that could not be kept is tried
+                // again.
+                ended().insert(schedule, turn);
             }
         }
     }
@@ -195,7 +199,7 @@ async fn read_answer(
         return Ok(None);
     };
     let of = run.of.clone();
-    let marker = format!("schedule_tick\nschedule: #{} ", run.number);
+    let marker = format!("schedule: #{} ", run.number);
     let since_ms = run.since_ms;
     crate::environment::spawn_blocking(move || {
         reader.read();

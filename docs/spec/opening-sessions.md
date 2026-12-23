@@ -186,6 +186,8 @@ cannot act as another.
   Chat, with a message for it if given, **`bot_tidy`** tidies a bot's
   memory, and **`reset_home_chat_after_turn`** switches a bot's own Home Chat
   to a new one when its turn ends ([bots](bots.md#from-an-agent)).
+- **`projects_summary`** tells how every project stands, only to a bot the user
+  lets read it ([other projects](bots.md#other-projects)).
 - **`sessions`** lists the sessions Tsumugi runs, each with its id, code, name,
   workspace, the directory it runs in, how it stands and which session opened
   it. It can be narrowed to one repository or directory.

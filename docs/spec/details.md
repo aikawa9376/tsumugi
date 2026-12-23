@@ -854,12 +854,16 @@ and earlier conversations in Details. Start its chat or edit the bot there.
 A running Home Chat keeps its session details and offers direct access to the
 bot editor, SOUL.md and MEMORY.md. Editing a bot or project from Details
 opens the displayed item without moving focus to the sidebar.
+A Home Chat outside Git shows no change and no merge readiness, and the tab of
+its code says once that the directory is no Git repository.
 
 ## Project overview
 
 Project headings, resources and member repositories show project details.
 Folded lists summarize sessions, tasks, repositories, bots, ports and pinned
-resources. You can manage resources even without a running session.
+resources. You can manage resources even without a running session. A list
+with nothing in it, such as the repositories of a project that has none, is
+left out.
 
 **Reports** lists the project's [reports](schedules.md#reports), the newest
 first, each with when it was written and whether it is unread. Folded, it says
@@ -881,6 +885,8 @@ of Status.
 - sidebar details keep the subject of each row
 - details keep the sidebar selection until content takes focus
 - bot files include only skills with an entry point
+- a project without repositories lists no repositories in its overview
+- merge readiness is of a repository or a task's folder and of no other directory
 - Status keeps the listener owner when another session is selected
 - bot layouts round trip alongside legacy Status tabs
 - bot history follows its home until Status opens

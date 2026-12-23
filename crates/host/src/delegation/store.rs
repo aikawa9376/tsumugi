@@ -1475,8 +1475,10 @@ fn migrate(connection: &mut Connection) -> Result<()> {
             migrate_efforts(&transaction)?;
         } else if version == 42 {
             transaction.execute_batch(LOOKUP_INDEXES)?;
-        } else if version == 43 || version == 44 {
-            // Held for other changes.
+        } else if version == 43 {
+            // 44 is the number of a step another change makes.
+        } else if version == 44 {
+            migrate_cross_project_read(&transaction)?;
         } else if version == 45 {
             transaction.execute_batch(reports::SCHEMA)?;
         } else if version == 32 {
@@ -1586,6 +1588,23 @@ fn migrate_bot_roles(db: &Connection) -> Result<()> {
     )?;
     if !has_role {
         db.execute_batch("ALTER TABLE bots ADD COLUMN role TEXT;")?;
+    }
+    Ok(())
+}
+
+/// Whether a bot may read how every project stands, which it may not until the
+/// user says so. The column is added only when missing, since a database
+/// brought back to an older version replays this step.
+fn migrate_cross_project_read(db: &Connection) -> Result<()> {
+    let has_column = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('bots') WHERE name = 'cross_project_read')",
+        [],
+        |row| row.get::<_, bool>(0),
+    )?;
+    if !has_column {
+        db.execute_batch(
+            "ALTER TABLE bots ADD COLUMN cross_project_read INTEGER NOT NULL DEFAULT 0;",
+        )?;
     }
     Ok(())
 }
@@ -2599,6 +2618,36 @@ mod tests {
                     .is_ok()
             );
         }
+    }
+
+    #[test]
+    fn a_bot_from_before_the_setting_reads_no_other_project_and_a_replayed_step_keeps_what_was_set()
+    {
+        let mut db = Connection::open_in_memory().unwrap();
+        db.pragma_update(None, "foreign_keys", true).unwrap();
+        migrate(&mut db).unwrap();
+        db.execute_batch(
+            "ALTER TABLE bots DROP COLUMN cross_project_read;
+             INSERT INTO projects (id, name) VALUES ('p', 'P');
+             INSERT INTO bots (id, project, name) VALUES ('b', 'p', 'B');
+             PRAGMA user_version = 43;",
+        )
+        .unwrap();
+        let read = |db: &Connection| {
+            db.query_row("SELECT cross_project_read FROM bots", [], |row| {
+                row.get::<_, bool>(0)
+            })
+            .unwrap()
+        };
+
+        migrate(&mut db).unwrap();
+        assert!(!read(&db));
+        assert_eq!(schema(&db).unwrap(), SCHEMA_VERSION);
+
+        db.execute_batch("UPDATE bots SET cross_project_read = 1; PRAGMA user_version = 43;")
+            .unwrap();
+        migrate(&mut db).unwrap();
+        assert!(read(&db));
     }
 
     #[test]
