@@ -47,6 +47,8 @@ import io.github.aikawa9376.tsumugi.core.ConnectorLoginOutcome
 import io.github.aikawa9376.tsumugi.core.BotFields
 import io.github.aikawa9376.tsumugi.core.BotProject
 import io.github.aikawa9376.tsumugi.core.BotTidyState
+import io.github.aikawa9376.tsumugi.core.BotTrigger
+import io.github.aikawa9376.tsumugi.core.EditorChoice
 import io.github.aikawa9376.tsumugi.core.Standing
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -65,6 +67,15 @@ internal fun crossProjectRead(choices: BotChoices?, projects: List<BotProject>, 
     if (choices?.crossProjectRead != true) return null
     return projects.firstOrNull { it.id == address.project }?.bots?.firstOrNull { it.id == address.bot }?.crossProjectRead
 }
+
+/** The events the bot can be started on; none where the work machine starts none. */
+internal fun botTriggers(choices: BotChoices?, projects: List<BotProject>, address: BotAddress): List<BotTrigger> {
+    if (choices == null || choices.triggerModes.isEmpty() || choices.triggerRests.isEmpty()) return emptyList()
+    return projects.firstOrNull { it.id == address.project }?.bots?.firstOrNull { it.id == address.bot }?.triggers.orEmpty()
+}
+
+internal fun BotTrigger.asked(enabled: Boolean = this.enabled, mode: String = this.mode, rest: String = this.rest) =
+    BotAction.Trigger(source, enabled, mode, rest)
 
 internal data class BotEditorKey(val machine: String, val address: BotAddress)
 internal data class BotEditorTarget(val key: BotEditorKey, val projectName: String, val first: BotFields)
@@ -408,6 +419,31 @@ internal fun BotEditor(
                 )
             }
 
+            val triggers = botTriggers(choices, screen.botProjects, target.key.address)
+            if (triggers.isNotEmpty()) {
+                HorizontalDivider()
+                SectionHeading("GitHub events")
+                Text(
+                    "Starts the bot by itself on an event of a pull request checked out on the work machine. " +
+                        "It reports to Catch Up and never pushes, merges or posts. Changes apply immediately.",
+                )
+                for (trigger in triggers) {
+                    BotToggle(
+                        label = trigger.label,
+                        checked = trigger.enabled,
+                        enabled = enabled,
+                        detail = trigger.heldBy?.let { "$it answers this now. Turning it on here moves it to this bot." },
+                        onChange = { update(trigger.asked(enabled = it)) },
+                    )
+                    TriggerChoice("What the bot does", trigger.mode, choices?.triggerModes.orEmpty(), enabled) {
+                        update(trigger.asked(mode = it))
+                    }
+                    TriggerChoice("Rest after a run", trigger.rest, choices?.triggerRests.orEmpty(), enabled) {
+                        update(trigger.asked(rest = it))
+                    }
+                }
+            }
+
             HorizontalDivider()
             SectionHeading("Memory tidy")
             Text("Changes apply immediately.")
@@ -460,6 +496,15 @@ internal fun BotEditor(
             },
             dismissButton = { TextButton(onClick = { actions.clearSwitch(target.key) }) { Text("Cancel") } },
         )
+    }
+}
+
+/** A choice among [choices], the first of which is the usual one. */
+@Composable
+private fun TriggerChoice(label: String, value: String, choices: List<EditorChoice>, enabled: Boolean, onChoice: (String) -> Unit) {
+    val usual = choices.firstOrNull() ?: return
+    EditorDropdown(label, usual.label, value.takeIf { it != usual.id }, choices.drop(1), enabled) {
+        onChoice(it ?: usual.id)
     }
 }
 

@@ -104,6 +104,7 @@ pub mod terminals;
 mod testing;
 pub mod themes;
 pub mod transcript_pictures;
+mod triggers;
 mod turn_snapshots;
 mod usage_guard;
 pub mod viewed_files;

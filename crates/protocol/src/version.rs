@@ -210,6 +210,11 @@ pub const BOT_CROSS_PROJECT_READ: Version = Version(76);
 /// spoken without it.
 pub const REPORTS: Version = Version(77);
 
+/// Starting a bot on an event from outside. Used only with a host that
+/// advertised this version itself, since versions below it are
+/// spoken without it.
+pub const EVENT_TRIGGERS: Version = Version(78);
+
 /// The versions this build speaks, oldest first.
 pub const SPOKEN: &[Version] = &[
     Version(20),
@@ -262,6 +267,7 @@ pub const SPOKEN: &[Version] = &[
     HELD_STARTS,
     BOT_CROSS_PROJECT_READ,
     REPORTS,
+    EVENT_TRIGGERS,
 ];
 
 /// The version two peers work in: the newest both speak, or none.
@@ -335,6 +341,10 @@ impl Hello {
 
     pub fn supports_reports(&self, negotiated: Version) -> bool {
         negotiated >= REPORTS && self.speaks.contains(&REPORTS)
+    }
+
+    pub fn supports_event_triggers(&self, negotiated: Version) -> bool {
+        negotiated >= EVENT_TRIGGERS && self.speaks.contains(&EVENT_TRIGGERS)
     }
 
     pub fn supports_bot_connector_login(&self, negotiated: Version) -> bool {
@@ -1019,4 +1029,26 @@ fn reports_require_an_exact_advertisement_even_if_both_peers_speak_72() {
     assert!(!hello(&[CI_FAILURES, later]).supports_reports(later));
     assert!(hello(&[CI_FAILURES, REPORTS]).supports_reports(REPORTS));
     assert!(!hello(&[CI_FAILURES, REPORTS]).supports_reports(CI_FAILURES));
+}
+
+#[cfg(test)]
+#[test]
+fn event_triggers_require_an_exact_advertisement_even_if_both_peers_speak_76() {
+    let old = Hello {
+        speaks: vec![CI_FAILURES, BOT_CROSS_PROJECT_READ],
+        build: "old".into(),
+        endpoint: None,
+        terminal: None,
+        mutation_epoch: None,
+    };
+    assert_eq!(EVENT_TRIGGERS, Version(78));
+    assert_eq!(agree(SPOKEN, &old.speaks), Some(BOT_CROSS_PROJECT_READ));
+    assert!(!old.supports_event_triggers(BOT_CROSS_PROJECT_READ));
+    assert!(!old.supports_event_triggers(EVENT_TRIGGERS));
+    let new = Hello {
+        speaks: SPOKEN.to_vec(),
+        ..old
+    };
+    assert!(new.supports_event_triggers(EVENT_TRIGGERS));
+    assert!(!new.supports_event_triggers(BOT_CROSS_PROJECT_READ));
 }

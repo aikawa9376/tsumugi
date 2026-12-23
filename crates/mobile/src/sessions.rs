@@ -34,6 +34,9 @@ pub struct BotEntry {
     /// Whether the user lets it read how every project stands.
     #[uniffi(default = false)]
     pub cross_project_read: bool,
+    /// The events from outside it can be started on.
+    #[uniffi(default = [])]
+    pub triggers: Vec<crate::bots::BotTrigger>,
 }
 
 pub fn bot_projects(work: &WorkSnapshot) -> Vec<BotProject> {
@@ -52,6 +55,7 @@ pub fn bot_projects(work: &WorkSnapshot) -> Vec<BotProject> {
                     name: bot.name.clone(),
                     fields: BotFields::from(bot),
                     cross_project_read: bot.cross_project_read,
+                    triggers: crate::bots::triggers(project, &bot.id),
                     role: bot
                         .role
                         .as_deref()

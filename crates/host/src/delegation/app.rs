@@ -71,6 +71,7 @@ async fn record(
     settings: &Settings,
     request: &mut StartRequest,
     parent: Option<SessionId>,
+    bound: Option<crate::delegation::store::Bound>,
 ) -> std::result::Result<Recorded, String> {
     let context =
         crate::programs::starting(settings, Some(request.agent), request.profile.as_ref())?;
@@ -110,6 +111,9 @@ async fn record(
         };
         let (id, token, claim) =
             store.register_launch(new, limits, local_issue.as_deref(), attempt)?;
+        if let Some(bound) = &bound {
+            store.join_run(id, bound, local_issue.is_some())?;
+        }
         Ok((id, token, store.known(id)?.code, claim))
     })
     .await
@@ -288,6 +292,27 @@ pub async fn sessions(root: &Path) -> Result<Vec<super::Session>> {
     with_store(root, |store| store.sessions()).await
 }
 
+/// The run an event started that `request`, opened by `parent`, is part of,
+/// with the request narrowed to what the run may do. Every start and every
+/// resume is asked, so a session of a run stays held to it whoever brings it
+/// back.
+async fn hold_to_run(
+    root: &Path,
+    request: &mut StartRequest,
+    parent: Option<SessionId>,
+) -> std::result::Result<Option<crate::delegation::store::Bound>, String> {
+    let (issue, resumed) = (request.local_issue.clone(), request.resume.clone());
+    let bound = with_store(root, move |store| {
+        store.run_joined(issue.as_deref(), parent, resumed.as_deref())
+    })
+    .await
+    .map_err(|error| error.to_string())?;
+    if let Some(bound) = &bound {
+        crate::triggers::hold(request, bound.mode);
+    }
+    Ok(bound)
+}
+
 /// Records the session `request` starts and resolves how to launch it.
 pub async fn prepare(
     root: &Path,
@@ -297,6 +322,7 @@ pub async fn prepare(
     program: &Path,
     made: Option<&tsumugi_vcs::worktree::Worktree>,
 ) -> std::result::Result<(crate::execution::ResolvedLaunch, Recorded), String> {
+    let bound = hold_to_run(root, &mut request, parent).await?;
     // Refused before anything is recorded or asked of the agent, so a start
     // that cannot run leaves nothing behind.
     crate::execution::resolve(settings, request.clone(), program)?;
@@ -335,7 +361,7 @@ pub async fn prepare(
     {
         return Err(refused);
     }
-    let recorded = record(root, settings, &mut request, parent).await?;
+    let recorded = record(root, settings, &mut request, parent, bound).await?;
     let cwd = request.cwd.clone();
     match crate::execution::resolve(settings, request, program) {
         Ok(resolved) => {
@@ -709,13 +735,80 @@ mod tests {
                     show: false,
                     ..Default::default()
                 };
-                record(root, &Settings::default(), &mut request, None)
+                record(root, &Settings::default(), &mut request, None, None)
                     .await
                     .unwrap();
             }
         };
         tokio::join!(start("one"), start("two"), start("three"));
         assert_eq!(sessions(root).await.unwrap().len(), 3);
+    }
+
+    #[tokio::test]
+    async fn every_start_and_resume_of_a_run_is_held_to_it_and_the_users_own_is_not() {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path();
+        let issue = with_store(root, |store| {
+            store.create_project("p", "Shop", "")?;
+            store.create_bot("b", "p", "Ops", "", None, None)?;
+            let source = tsumugi_model::TriggerSource::GithubCheckFailed;
+            store.set_trigger(&tsumugi_model::Trigger {
+                enabled: true,
+                ..tsumugi_model::Trigger::new("p", source, "b")
+            })?;
+            let happened = crate::delegation::store::Happened {
+                source,
+                subject: "o/r#1".into(),
+                url: "https://github.com/o/r/pull/1".into(),
+                events: vec![("check:a:build".into(), "build".into())],
+                repository: None,
+                base: None,
+            };
+            let events = ["check:a:build".to_owned()];
+            let run = store.queue_trigger_run("p", &happened, &events, ("t", "b".into()), 1)?;
+            store.claim_local_issues()?;
+            Ok(run.unwrap())
+        })
+        .await
+        .unwrap();
+        let start = |issue: Option<String>, parent, resume: Option<&str>| {
+            let mut request = StartRequest {
+                agent: Agent::Claude,
+                name: "one".into(),
+                cwd: std::env::temp_dir(),
+                local_issue: issue,
+                resume: resume.map(str::to_owned),
+                ..Default::default()
+            };
+            async move {
+                let bound = hold_to_run(root, &mut request, parent).await.unwrap();
+                let held = bound.is_some();
+                assert_eq!(request.confined, held);
+                assert_eq!(
+                    request.permissions == tsumugi_model::AgentPermissions::ReadOnly,
+                    held
+                );
+                let recorded = record(root, &Settings::default(), &mut request, parent, bound)
+                    .await
+                    .unwrap();
+                let id = recorded.id;
+                let run = with_store(root, move |store| store.run_of(id))
+                    .await
+                    .unwrap();
+                assert_eq!(run.is_some(), held);
+                (id, held)
+            }
+        };
+        let (leader, held) = start(Some(issue), None, None).await;
+        assert!(held);
+        with_store(root, move |store| store.learn_conversation(leader, "talk"))
+            .await
+            .unwrap();
+        let (worker, held) = start(None, Some(leader), None).await;
+        assert!(held);
+        assert!(start(None, Some(worker), None).await.1);
+        assert!(start(None, None, Some("talk")).await.1);
+        assert!(!start(None, None, None).await.1);
     }
 
     #[tokio::test]
@@ -730,7 +823,7 @@ mod tests {
             ..Default::default()
         };
         assert!(
-            record(root.path(), &Settings::default(), &mut request, None)
+            record(root.path(), &Settings::default(), &mut request, None, None)
                 .await
                 .is_err()
         );
@@ -749,7 +842,7 @@ mod tests {
             ..Default::default()
         };
 
-        record(root.path(), &settings, &mut request, None)
+        record(root.path(), &settings, &mut request, None, None)
             .await
             .unwrap();
 
@@ -771,7 +864,7 @@ mod tests {
                 cwd: "/repo".into(),
                 ..Default::default()
             };
-            let recorded = record(root.path(), settings, &mut request, None)
+            let recorded = record(root.path(), settings, &mut request, None, None)
                 .await
                 .unwrap();
             let id = recorded.id;
@@ -792,7 +885,7 @@ mod tests {
                 fork,
                 ..Default::default()
             };
-            record(dir, settings, &mut request, None)
+            record(dir, settings, &mut request, None, None)
                 .await
                 .unwrap()
                 .code

@@ -12,7 +12,7 @@ use super::{Remote, lines, reason, remotes, review_of, slug_of};
 use crate::{Error, run, run_output};
 
 const PULL: &str = "number title url state isDraft reviewDecision reviewRequests(first:1){totalCount} headRepository{nameWithOwner} headRefName baseRefName headRefOid";
-const REMARK: &str = "id author{login ... on Node{id}} body url";
+const REMARK: &str = "id authorAssociation author{__typename login ... on Node{id}} body url";
 const PAGE: &str = "pageInfo{hasNextPage endCursor}";
 const INLINE_FIELDS: &str = "diffHunk pullRequestReview{state}";
 
@@ -20,6 +20,9 @@ const INLINE_FIELDS: &str = "diffHunk pullRequestReview{state}";
 pub struct Account {
     pub login: String,
     pub id: Option<String>,
+    /// What kind of account GitHub says it is: `User`, `Bot`.
+    #[serde(default, rename = "__typename")]
+    pub kind: Option<String>,
 }
 
 impl Account {
@@ -46,11 +49,28 @@ pub struct PullCommentHead {
 pub struct Feedback {
     pub id: String,
     pub author: Option<Account>,
+    /// What the author is to the repository: `MEMBER`, `NONE`.
+    #[serde(default)]
+    pub author_association: Option<String>,
     pub body: String,
     pub url: String,
     pub state: Option<String>,
     diff_hunk: Option<String>,
     pull_request_review: Option<ReviewStatus>,
+}
+
+impl Feedback {
+    /// Whether it was written by someone the repository lets write, or by an
+    /// app installed there, rather than by anyone who can read it.
+    pub fn from_a_writer(&self) -> bool {
+        matches!(
+            self.author_association.as_deref(),
+            Some("OWNER" | "MEMBER" | "COLLABORATOR")
+        ) || self
+            .author
+            .as_ref()
+            .is_some_and(|author| author.kind.as_deref() == Some("Bot"))
+    }
 }
 
 #[derive(Debug, Deserialize)]

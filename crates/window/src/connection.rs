@@ -548,6 +548,7 @@ fn label(request: &tsumugi_protocol::Request) -> String {
             Ask::SetBotCrossProjectRead { .. } => {
                 "Change whether a bot reads all projects' progress".into()
             }
+            Ask::SetTrigger { .. } => "Change what an event starts".into(),
             Ask::OpenBotChat { .. } => "Open a bot's Home Chat".into(),
             Ask::TidyBot { .. } => "Tidy a bot's memory".into(),
             Ask::SetBotTidy { .. } => "Change a bot's nightly tidy".into(),

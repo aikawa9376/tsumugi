@@ -1053,7 +1053,18 @@ pub(super) async fn report_done(
     let reported = context
         .call(move |store| {
             let outcome = asked.outcome.word();
-            let reported = store.report_done(id, outcome, &asked.summary, &asked.files)?;
+            // The leader of a run an event started reports to the user, and to
+            // the session that had it tried again, if one did.
+            let kept = store.report_run(
+                id,
+                asked.outcome == protocol::Outcome::Succeeded,
+                &asked.summary,
+                tsumugi_model::time::now_ms(),
+            )?;
+            let reported = match store.report_done(id, outcome, &asked.summary, &asked.files) {
+                Err(error) if kept && error.code == Code::Refused => None,
+                reported => Some(reported?),
+            };
             // The report stands even if the timeline cannot be settled: it
             // cannot be made again.
             if let Err(error) = super::settling::settle(store, &code, outcome, &asked.summary) {
@@ -1062,7 +1073,13 @@ pub(super) async fn report_done(
             Ok(reported)
         })
         .await?;
-    answer(protocol::Reported { reported })
+    match reported {
+        Some(reported) => answer(protocol::Reported { reported }),
+        None => Ok(Value::String(
+            "Kept for the user's Catch Up. End your turn now; the work host closes the session."
+                .into(),
+        )),
+    }
 }
 
 /// Put the caller's question to the session above it, waking that session

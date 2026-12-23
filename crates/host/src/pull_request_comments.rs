@@ -20,8 +20,8 @@ use crate::watch::Watched;
 pub(crate) mod destination;
 mod inbox;
 use destination::Checkout;
-pub(crate) use inbox::Inbox;
 use inbox::Queued;
+pub(crate) use inbox::{Inbox, Noticed, quote, quoted};
 
 const CHECKS: Duration = Duration::from_secs(4);
 const INTERVAL: Duration = Duration::from_secs(5 * 60);
@@ -802,6 +802,13 @@ async fn service(
     }
     if slot.unavailable(inbox).is_some() || !inbox.open() {
         return Ok(());
+    }
+    if poll && crate::triggers::any(watched) {
+        let preferred = preferred(key).await?;
+        let checkouts = lock(&watched.pull_request_comments().inventory)
+            .checkouts
+            .clone();
+        crate::triggers::notice(watched, key, inbox, &preferred, &checkouts);
     }
     let automatic = inbox.automatic();
     if !automatic.is_empty() {

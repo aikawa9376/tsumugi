@@ -28,7 +28,7 @@ impl Drop for LaunchClaim {
     }
 }
 
-const SCHEMA_VERSION: i64 = 46;
+const SCHEMA_VERSION: i64 = 47;
 
 use super::budget::{Budget, Limits};
 use reads::ReadCache;
@@ -55,12 +55,14 @@ pub use projects::Claim;
 pub use reports::{Awaited, Source};
 pub use requesters::{Asker, KeptRequester};
 pub use stamps::Stamp;
+pub(crate) use triggers::{Active, Bound, Happened, subject};
 pub use workers::Hints;
 mod resources;
 mod saved_commands;
 mod schedules;
 mod stamps;
 mod syncs;
+mod triggers;
 mod turn_snapshots;
 mod workers;
 
@@ -1482,6 +1484,8 @@ fn migrate(connection: &mut Connection) -> Result<()> {
             migrate_cross_project_read(&transaction)?;
         } else if version == 45 {
             transaction.execute_batch(reports::SCHEMA)?;
+        } else if version == 46 {
+            transaction.execute_batch(triggers::SCHEMA)?;
         } else if version == 32 {
             // Databases made at 31 before bots kept connectors skipped the
             // step that creates their table; make it for them.
@@ -2537,6 +2541,39 @@ mod tests {
                     .is_empty()
             );
         }
+        let db = Connection::open(&path).unwrap();
+        assert_eq!(schema(&db).unwrap(), SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn a_database_from_before_triggers_gains_them() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("state.sqlite3");
+        let mut store = Store::open(&path).unwrap();
+        store.create_project("p", "EC", "").unwrap();
+        drop(store);
+        let db = Connection::open(&path).unwrap();
+        db.execute_batch(
+            "DROP TABLE event_triggers; DROP TABLE trigger_events; DROP TABLE trigger_runs;
+             DROP TABLE trigger_sessions; PRAGMA user_version = 46;",
+        )
+        .unwrap();
+        drop(db);
+        for _ in 0..2 {
+            assert!(
+                Store::open(&path)
+                    .unwrap()
+                    .project("p")
+                    .unwrap()
+                    .triggers
+                    .is_empty()
+            );
+        }
+        // A database taken back to an older version replays the step.
+        let db = Connection::open(&path).unwrap();
+        db.pragma_update(None, "user_version", 46).unwrap();
+        drop(db);
+        drop(Store::open(&path).unwrap());
         let db = Connection::open(&path).unwrap();
         assert_eq!(schema(&db).unwrap(), SCHEMA_VERSION);
     }

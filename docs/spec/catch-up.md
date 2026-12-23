@@ -19,6 +19,9 @@ their last observation. The [reports](schedules.md#reports) scheduled runs
 wrote since the checkpoint come with their project, apart from the events, and
 open to be read without leaving a mark.
 
+A task that [an event started](event-triggers.md) also shows that event, the
+pull request to open and, once the task ended, what the bot reported.
+
 Reviewing a snapshot leaves the checkpoint in place. An explicit
 acknowledgment covers that snapshot's upper boundary and is shared by the
 windows and devices of the work host. Later activity remains available for

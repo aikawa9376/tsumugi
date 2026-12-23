@@ -162,7 +162,7 @@ pub(crate) fn writable(session: &Session) -> bool {
     }
 }
 
-pub(super) fn projects(
+pub(crate) fn projects(
     watched: &Watched,
     pull: &PullKey,
     head: Option<&PullCommentHead>,

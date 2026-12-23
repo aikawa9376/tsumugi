@@ -364,10 +364,12 @@ impl Store {
         }
         let mut query = tx.prepare(
             "SELECT e.seq, e.at_ms, e.kind, e.subject, e.title, e.project, e.project_name, e.dir,
-                    e.number, e.state, e.url, i.state, cp.stage, cp.observed_ms, cp.failed_ms
+                    e.number, e.state, e.url, i.state, cp.stage, cp.observed_ms, cp.failed_ms,
+                    tr.source, tr.mode, tr.subject, tr.url, tr.items, tr.succeeded, tr.summary
                FROM catch_up_events e LEFT JOIN local_issues i ON e.subject = i.id AND e.number = i.seq
                     LEFT JOIN catch_up_pulls cp ON e.kind = 'pull_ready'
                         AND e.subject = cp.repository AND e.number = cp.number
+                    LEFT JOIN trigger_runs tr ON e.subject = tr.issue
               WHERE e.seq > ?1 AND e.seq <= ?2 AND e.kind <> 'report' ORDER BY e.seq DESC",
         )?;
         let mut rows = query.query(params![checkpoint, through])?;
@@ -480,6 +482,7 @@ fn read_event(row: &rusqlite::Row<'_>, work: &TreeWork) -> Result<Event> {
         issue: None,
         session: None,
         pull: None,
+        trigger: None,
     };
     match event.kind {
         EventKind::IssueCreated | EventKind::TaskCompleted | EventKind::TaskFailed => {
@@ -495,6 +498,13 @@ fn read_event(row: &rusqlite::Row<'_>, work: &TreeWork) -> Result<Event> {
                 state_at_event: state(row.get(9)?)?,
                 current_state: row.get::<_, Option<String>>(11)?.map(state).transpose()?,
             });
+            event.trigger = super::triggers::read_run(row, 15)?;
+            // The report is of how the task ended, not of its being queued.
+            if event.kind == EventKind::IssueCreated
+                && let Some(run) = &mut event.trigger
+            {
+                run.report = None;
+            }
         }
         EventKind::SessionFailed => {
             let current_state = work

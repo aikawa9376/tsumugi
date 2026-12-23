@@ -427,3 +427,44 @@ fn an_antigravity_launch_is_given_no_flag_for_them() {
     assert!(!launch.spawn.args.join("\n").contains("mcp-server"));
     assert!(!format!("{:?}", launch.spawn.env).contains("mcp-server"));
 }
+
+#[test]
+fn a_bound_session_starts_without_credentials_or_servers() {
+    for agent in [Agent::Claude, Agent::Codex, Agent::OpenCode, Agent::Pi] {
+        let mut bound = request(agent);
+        bound.confined = true;
+        bound.env = vec![("GH_TOKEN".into(), "real".into())];
+        let Ok(launch) = resolve_with(
+            &Settings::default(),
+            bound,
+            Path::new("/bin/tsumugi"),
+            &|_| files_and_api(),
+        ) else {
+            continue;
+        };
+        let given = format!("{:?} {:?}", launch.spawn.args, launch.spawn.env);
+        for server in ["slack", "\"files\"", "mcp-server"] {
+            assert!(!given.contains(server), "{agent:?}: {given}");
+        }
+        assert_eq!(
+            launch
+                .spawn
+                .args
+                .iter()
+                .any(|arg| arg == "--strict-mcp-config"),
+            agent == Agent::Claude
+        );
+        let set = |wanted: &str| {
+            let values: Vec<_> = launch
+                .spawn
+                .env
+                .iter()
+                .filter(|(name, _)| name == wanted)
+                .map(|(_, value)| value.as_str())
+                .collect();
+            values.join(",")
+        };
+        assert_eq!(set("GH_TOKEN"), "none");
+        assert_eq!(set("GIT_ALLOW_PROTOCOL"), "file");
+    }
+}

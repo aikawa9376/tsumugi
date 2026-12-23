@@ -136,7 +136,8 @@ async fn dispatch(context: &Context, request: Request) -> Result<Value> {
     if request.command.acts() {
         from_own_conversation(&caller, request.thread.as_deref())?;
     }
-    match request.command {
+    let command = super::bounds::within(context, &caller, request.command).await?;
+    match command {
         Command::Context => {
             let parent = match caller.parent {
                 Some(parent) => context.call(move |store| store.session(parent)).await?,

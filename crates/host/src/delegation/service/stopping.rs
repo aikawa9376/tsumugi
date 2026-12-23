@@ -164,6 +164,10 @@ pub(super) async fn hold(
         context.holds.holds(id);
         return Ok(Some(owed(context.settings()?.delegation.ask_opener)));
     }
+    if context.call(move |store| store.owes_run_report(id)).await? && context.holds.reminds(id) {
+        context.holds.holds(id);
+        return Ok(Some(RUN_OWED.to_owned()));
+    }
     let Some(why) = timeline_to_bring_up(context, caller).await? else {
         return Ok(None);
     };
@@ -258,6 +262,10 @@ fn left_in_progress(timeline: &Timeline, entries: &[Entry], began: u64) -> bool 
             && timeline.children(Some(&task.id)).next().is_none()
     })
 }
+
+const RUN_OWED: &str = "Before you stop: this run has reported nothing. \
+    If your work is done or you cannot go on, call `report_done` with the outcome and a summary: it is what the user reads in Catch Up. \
+    If you wait for a worker or for the user, end your turn again: this is said once.";
 
 const EMPTY: &str = "Before you stop: your timeline is empty. \
     If your own work took several steps, record only those steps with `timeline_tasks` and mark each task as it stands. \

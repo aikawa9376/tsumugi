@@ -16,6 +16,7 @@ use crate::settings::Settings;
 
 mod antigravity;
 mod bots;
+mod bounds;
 pub(crate) use bots::bot_for;
 mod browsing;
 mod client;

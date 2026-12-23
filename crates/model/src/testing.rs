@@ -370,6 +370,7 @@ impl ProfileBuilder {
 /// A project the user named `name`, with `id` and no repository yet.
 pub fn project(id: impl Into<String>, name: impl Into<String>) -> ProjectBuilder {
     ProjectBuilder(crate::project::Project {
+        triggers: Vec::new(),
         id: id.into(),
         name: name.into(),
         description: String::new(),

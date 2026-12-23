@@ -89,6 +89,9 @@ prompt asks the bot to keep durable lessons and put findings worth keeping
 in `memory/journal/schedule-<number>.md` in its home. A scheduled task uses
 the ordinary `memory/journal/task-<id>.md` note. The nightly tidy reads both.
 
+A bot can also start on a review comment or a failed check, see
+[event triggers](event-triggers.md).
+
 ## Tidying the memory
 
 A bot's memory is tidied from time to time: a session of the bot, apart from

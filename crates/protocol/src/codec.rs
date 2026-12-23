@@ -1054,6 +1054,19 @@ mod tests {
         };
         assert!(reads.mutates());
         round_trips(reads);
+        let trigger = Ask::SetTrigger {
+            trigger: tsumugi_model::Trigger {
+                enabled: true,
+                mode: tsumugi_model::TriggerMode::DraftFix,
+                ..tsumugi_model::Trigger::new(
+                    "p1",
+                    tsumugi_model::TriggerSource::GithubCheckFailed,
+                    "b1",
+                )
+            },
+        };
+        assert!(trigger.mutates());
+        round_trips(trigger);
         let chat = Ask::ReadBotChat { id: "b1".into() };
         assert!(!chat.mutates());
         round_trips(chat);

@@ -207,6 +207,7 @@ struct LiveWork {
     bot_edit_supported: bool,
     connector_login_supported: bool,
     cross_project_read_supported: bool,
+    event_triggers_supported: bool,
     effort_supported: bool,
     console_supported: bool,
     config: tsumugi_protocol::ConfigWork,
@@ -1369,6 +1370,8 @@ impl Phone {
                                                 .connector_login_supported,
                                             cross_project_read_supported: shown
                                                 .cross_project_read_supported,
+                                            event_triggers_supported: shown
+                                                .event_triggers_supported,
                                             effort_supported: shown.effort_supported,
                                             console_supported: shown.console_supported,
                                             config: shown.work().config.clone(),
@@ -2057,6 +2060,7 @@ impl Phone {
             live.connector_login_supported,
             live.effort_supported,
             live.cross_project_read_supported,
+            live.event_triggers_supported,
         ))
     }
 
@@ -2109,10 +2113,14 @@ impl Phone {
                 why: "The bot or connection changed before saving".into(),
             };
         };
+        let ask = match action.ask(&target) {
+            Ok(ask) => ask,
+            Err(why) => return BotEditOutcome::Failed { why },
+        };
         self.runtime.block_on(link::change_bot(
             &route.remote,
             &route.identity,
-            action.ask(target.bot.clone()),
+            ask,
             || {
                 watch
                     .route_for_bot(&generation, &target.project, &target.bot)

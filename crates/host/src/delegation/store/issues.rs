@@ -852,7 +852,26 @@ impl Store {
                 }),
                 (error, _) => error.map(str::to_owned),
             };
-            if left == Left::Ended
+            let run = match (left, state) {
+                (Left::Ended, LocalIssueState::Done | LocalIssueState::Failed) => {
+                    self.trigger_run(&issue.id)?
+                }
+                _ => None,
+            };
+            if let Some(run) = run {
+                // A run hands nothing off: its bot's report says how it ended.
+                match run.report {
+                    Some(report) if report.succeeded => {
+                        state = LocalIssueState::Done;
+                        error = None;
+                    }
+                    Some(_) => {
+                        state = LocalIssueState::Failed;
+                        error = Some("The bot reported that it could not finish".into());
+                    }
+                    None => {}
+                }
+            } else if left == Left::Ended
                 && issue.project.is_some()
                 && matches!(state, LocalIssueState::Done | LocalIssueState::Failed)
                 && let Some(handoffs) = handoffs

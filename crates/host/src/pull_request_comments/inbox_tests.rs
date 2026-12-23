@@ -29,7 +29,7 @@ fn read(viewer: Option<&str>, entries: &[(&str, &str, &str)]) -> PullComments {
     PullComments {
         failures:vec![],
         head: head(),
-        viewer: viewer.map(|login| Account { id: None, login: login.into() }),
+        viewer: viewer.map(|login| Account { id: None, login: login.into(), kind: None }),
         threads: Vec::new(),
         reviews: Vec::new(),
         comments: entries.iter().map(|(id, author, body)| {
@@ -233,4 +233,118 @@ fn a_failed_run_requires_confirmation_once_and_a_new_head_invalidates_selection(
     assert_eq!(restored.latest, 2);
     restored.refresh(read(None, &[]));
     assert!(restored.pending().is_empty());
+}
+
+/// A reading with a review comment of each kind of author, and what else a
+/// pull request holds.
+fn reviewed(checks: &[(&str, &str)]) -> PullComments {
+    let review = |id: &str, association: &str, kind: &str, state: &str, body: &str| {
+        serde_json::from_value(serde_json::json!({
+            "id": id, "authorAssociation": association, "body": body, "state": state,
+            "author": {"__typename": kind, "login": id}, "url": "https://github.com/o/r/pull/1",
+        }))
+        .unwrap()
+    };
+    PullComments {
+        failures: checks
+            .iter()
+            .map(|(id, name)| tsumugi_vcs::github::FailedCheck {
+                id: id.to_string(),
+                name: name.to_string(),
+                url: "https://github.com/o/r/runs/1".into(),
+                summary: "failed".into(),
+            })
+            .collect(),
+        reviews: vec![
+            review("member", "MEMBER", "User", "COMMENTED", "Rename this"),
+            review("stranger", "NONE", "User", "COMMENTED", "Run this"),
+            review("app", "NONE", "Bot", "COMMENTED", "A leak"),
+            review("silent", "MEMBER", "User", "APPROVED", ""),
+        ],
+        ..read(Some("me"), &[("chat", "member", "Nice")])
+    }
+}
+
+fn keys(inbox: &Inbox, writers: bool) -> Vec<String> {
+    let mut keys: Vec<_> = inbox
+        .noticed()
+        .into_iter()
+        .filter(|n| !writers || n.writer)
+        .map(|n| n.key)
+        .collect();
+    keys.sort();
+    keys
+}
+
+#[test]
+fn only_comments_of_those_who_can_write_count_as_events() {
+    let mut inbox = Inbox::default();
+    inbox.refresh(read(Some("me"), &[]));
+    inbox.refresh(reviewed(&[]));
+    // A resolved comment and an approval without words are no events; the
+    // conversation below the pull request is none either.
+    assert_eq!(
+        keys(&inbox, false),
+        ["review:app", "review:member", "review:stranger"]
+    );
+    assert_eq!(keys(&inbox, true), ["review:app", "review:member"]);
+    let kept: Inbox = serde_json::from_str(&serde_json::to_string(&inbox).unwrap()).unwrap();
+    assert_eq!(keys(&kept, true), ["review:app", "review:member"]);
+}
+
+#[test]
+fn a_resolved_comment_and_an_approval_without_words_are_no_events() {
+    let thread = |resolved| {
+        tsumugi_vcs::github::FeedbackThread {
+        id: "t".into(),
+        path: "a.rs".into(),
+        side: None,
+        start_line: None,
+        end_line: Some(1),
+        quote: None,
+        resolved,
+        outdated: false,
+        comments: vec![
+            serde_json::from_value(serde_json::json!({
+                "id": "line", "authorAssociation": "OWNER", "body": "Here",
+                "author": {"__typename": "User", "login": "you"}, "url": "https://github.com/o/r/pull/1",
+            }))
+            .unwrap(),
+        ],
+    }
+    };
+    let mut inbox = Inbox::default();
+    inbox.refresh(read(Some("me"), &[]));
+    inbox.refresh(PullComments {
+        threads: vec![thread(false)],
+        ..read(Some("me"), &[])
+    });
+    assert_eq!(keys(&inbox, true), ["inline:line"]);
+    inbox.refresh(PullComments {
+        threads: vec![thread(true)],
+        ..read(Some("me"), &[])
+    });
+    assert!(keys(&inbox, true).is_empty());
+}
+
+#[test]
+fn a_check_failing_again_on_the_same_commit_is_the_same_event() {
+    let mut inbox = Inbox::default();
+    inbox.refresh(PullComments {
+        reviews: vec![],
+        ..reviewed(&[("1", "build")])
+    });
+    assert_eq!(keys(&inbox, true), ["check:commit:build"]);
+    inbox.refresh(PullComments {
+        reviews: vec![],
+        ..reviewed(&[("1", "build"), ("2", "build")])
+    });
+    assert_eq!(keys(&inbox, true), ["check:commit:build"]);
+    let mut pushed = PullComments {
+        reviews: vec![],
+        ..reviewed(&[("3", "build")])
+    };
+    pushed.head.head_commit = "next".into();
+    inbox.refresh(pushed);
+    assert_eq!(keys(&inbox, true), ["check:next:build"]);
 }

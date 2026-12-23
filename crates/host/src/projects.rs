@@ -325,7 +325,23 @@ pub(crate) async fn add_to_task(
         Claim::Ready(made) => return Ok(made),
         Claim::Make(claimed) => claimed,
     };
-    let made = make(host, settings, &member.path, &claimed).await;
+    // A draft of a run an event started goes on from the pull request.
+    let base = with_store(&root, {
+        let id = task.id.clone();
+        move |store| store.trigger_base(&id)
+    })
+    .await?;
+    let base = match base {
+        Some((repository, base))
+            if tsumugi_vcs::worktree::primary(&member.path)
+                .await
+                .is_ok_and(|primary| primary == repository) =>
+        {
+            Some(base)
+        }
+        _ => None,
+    };
+    let made = make(host, settings, &member.path, &claimed, base.as_deref()).await;
     let settled = with_store(&root, {
         let (id, alias) = (task.id.clone(), member.alias.clone());
         move |store| store.settle_task_member(&id, &alias, made.as_deref().map_err(String::as_str))
@@ -338,7 +354,8 @@ pub(crate) async fn add_to_task(
 }
 
 /// The worktree `claimed` asks for made of the repository at `repository`
-/// and set up, with the commit it was made from. One that is there already,
+/// and set up, from `base` or the commit the repository is at, with the commit
+/// it was made from. One that is there already,
 /// made by a try that failed in its setup, is set up again rather than made
 /// anew.
 async fn make(
@@ -346,11 +363,12 @@ async fn make(
     settings: &crate::settings::Settings,
     repository: &Path,
     claimed: &TaskMember,
+    base: Option<&str>,
 ) -> Result<String, String> {
     let base = if claimed.path.exists() {
         tsumugi_vcs::worktree::head(&claimed.path).await?
     } else {
-        tsumugi_vcs::worktree::create_at(repository, &claimed.path, &claimed.branch, None)
+        tsumugi_vcs::worktree::create_at(repository, &claimed.path, &claimed.branch, base)
             .await?
             .base
     };
@@ -667,6 +685,7 @@ mod tests {
     #[test]
     fn a_task_s_leader_is_told_the_repositories_how_to_add_one_to_the_task_and_the_request() {
         let project = Project {
+            triggers: Vec::new(),
             id: "p1".into(),
             name: "EC Platform".into(),
             description: "A shop".into(),
@@ -792,6 +811,7 @@ mod tests {
     #[test]
     fn a_task_s_leader_is_told_who_queued_the_task_and_that_its_report_reaches_it() {
         let project = Project {
+            triggers: Vec::new(),
             id: "p1".into(),
             name: "EC".into(),
             description: String::new(),

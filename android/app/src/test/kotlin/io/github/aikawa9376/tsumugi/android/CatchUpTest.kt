@@ -5,6 +5,7 @@ import io.github.aikawa9376.tsumugi.core.CatchUpEventKind
 import io.github.aikawa9376.tsumugi.core.CatchUpGroup
 import io.github.aikawa9376.tsumugi.core.CatchUpQuestion
 import io.github.aikawa9376.tsumugi.core.CatchUpSnapshot
+import io.github.aikawa9376.tsumugi.core.CatchUpTrigger
 import io.github.aikawa9376.tsumugi.core.MobileStatusTone
 import io.github.aikawa9376.tsumugi.core.ReportEntry
 import org.junit.Assert.assertEquals
@@ -79,5 +80,12 @@ class CatchUpTest {
 
     @Test fun aReportOpensItsPageByItsId() {
         assertEquals(CatchUpDestination.Report(4uL), report.destination())
+    }
+
+    @Test fun aTaskAnEventStartedOpensItselfAndItsPullRequestSeparately() {
+        assertNull(event.trigger)
+        val trigger = CatchUpTrigger("Failed check · o/r#2 · build", "https://example.org/pull/2", "Investigate only", "A missing import")
+        assertEquals(CatchUpDestination.Issue("hidden-issue"), event.copy(trigger = trigger).destination(emptyList()))
+        assertEquals(CatchUpDestination.Pull("https://example.org/pull/2"), trigger.destination())
     }
 }
