@@ -4,13 +4,16 @@ use std::path::PathBuf;
 
 use tsumugi_model::{EnvironmentId, MergeStanding, Process, Session, WorktreeStanding};
 
-use crate::details::Entry;
 use crate::icons::Icon;
+use crate::{content::Tab, details::Entry, tree::nav::Heading};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Ask {
     /// End the session, in the environment it runs in.
     Stop(EnvironmentId, Session),
+    EndTerminal(EnvironmentId, u128, String),
+    EndNeovim(EnvironmentId, u128),
+    EndAll(Heading, Vec<Tab>),
     /// Kill the process of the session or terminal, in the environment it
     /// runs in.
     KillProcess(EnvironmentId, Session, Process),
@@ -194,6 +197,29 @@ impl Ask {
     /// answering yes is called.
     pub fn dialog(&self) -> (Icon, String, String, &'static str) {
         match self {
+            Self::EndTerminal(_, _, name) => (
+                Icon::PlayerStop,
+                format!("End {name}?"),
+                "Any command still running in this terminal will stop.".into(),
+                "End",
+            ),
+            Self::EndNeovim(..) => (
+                Icon::PlayerStop,
+                "End Neovim?".into(),
+                "Unsaved changes may be lost.".into(),
+                "End",
+            ),
+            Self::EndAll(heading, tabs) => {
+                let (verb, noun, warning, button) = match heading {
+                    Heading::Browser => ("Close", "browser page", "Unsaved form entries may be lost.", "Close all"),
+                    Heading::Sessions => ("End", "session", "The agents will exit.", "End all"),
+                    Heading::Neovim => ("End", "Neovim instance", "Unsaved changes may be lost.", "End all"),
+                    Heading::Terminals => ("End", "terminal", "Any running commands will stop.", "End all"),
+                    Heading::Files => unreachable!("files cannot be ended together"),
+                };
+                let targets = counted(tabs.len(), noun).expect("only nonempty groups ask");
+                (Icon::PlayerStop, format!("{verb} {targets}?"), warning.into(), button)
+            }
             Self::Stop(_, s) => (
                 Icon::PlayerStop,
                 format!("End {}?", s.name),
@@ -497,7 +523,10 @@ The main checkout is not touched. {base} is merged into {name} in its worktree i
     /// Whether answering yes loses what cannot be had back.
     pub fn destroys(&self) -> bool {
         match self {
-            Self::KillProcess(..)
+            Self::EndTerminal(..)
+            | Self::EndNeovim(..)
+            | Self::EndAll(..)
+            | Self::KillProcess(..)
             | Self::RestartDaemon(_)
             | Self::DiscardChanges { .. }
             | Self::AbortOperation { .. }

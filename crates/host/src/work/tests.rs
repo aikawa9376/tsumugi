@@ -2552,3 +2552,43 @@ fn usage_estimates_only_reach_windows_that_speak_version_85() {
     assert!(to(A, result.clone()).is_empty());
     assert!(!to(B, result).is_empty());
 }
+
+#[test]
+fn shell_activity_is_sent_only_to_new_windows_and_only_when_changed() {
+    let change = |busy| TreeChange::ShellActivity {
+        busy: [(tsumugi_model::daemon::hex(7), busy)].into(),
+    };
+    let mut host = Host::default();
+    host.record([change(false)]);
+    for (window, version, reads) in [(WindowId(20), 85, false), (WindowId(21), 86, true)] {
+        let first = to(window, host.handle(window, hello(&[version])));
+        assert!(
+            first.iter().any(
+                |e| matches!(e,Event::Snapshot(work) if work.tree.shell_busy.is_empty()!=reads)
+            )
+        );
+        host.record([change(false)]);
+        assert_eq!(!to(window, host.record([change(true)])).is_empty(), reads);
+        assert!(to(window, host.record([change(true)])).is_empty());
+    }
+}
+
+#[test]
+fn only_a_connected_capable_window_needs_shell_samples() {
+    let mut host = Host::default();
+    let seen = host.seen();
+    host.handle(A, hello(&[85]));
+    host.handle(
+        A,
+        Request::TerminalOpened {
+            terminal: shell(7, "/w"),
+        },
+    );
+    assert!(seen.borrow()[0].shells.is_empty());
+    host.handle(B, hello(&[86]));
+    assert_eq!(seen.borrow()[0].shells, [Target::from(&shell(7, "/w"))]);
+    host.leave(B);
+    assert!(seen.borrow()[0].shells.is_empty());
+    host.leave(A);
+    assert!(seen.borrow().is_empty());
+}

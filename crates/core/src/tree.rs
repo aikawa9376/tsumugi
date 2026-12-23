@@ -348,6 +348,20 @@ pub fn folded_chat(hosts: &crate::host::Hosts, item: &Item) -> Option<Item> {
     nav::sole_home_chat(listed(work), bot).map(|chat| Item::Session(environment.clone(), chat))
 }
 
+/// Closing a bot row acts only on its lone live chat.
+pub(crate) fn close_target(state: &crate::state::ViewState) -> Option<Item> {
+    let row = crate::sidebar::selected(state)?;
+    let Item::Bot(environment, project, id) = row.own() else {
+        return Some(row);
+    };
+    let work = state.hosts.work(environment);
+    let bot = listed_bot(work, project, id)?;
+    if !running_home_chat(work, bot) {
+        return None;
+    }
+    folded_chat(&state.hosts, &row)
+}
+
 /// A resting Home Chat can be resumed but has no process to end.
 pub fn running_home_chat(work: Option<&WorkSnapshot>, bot: &tsumugi_model::bot::Bot) -> bool {
     listed(work)

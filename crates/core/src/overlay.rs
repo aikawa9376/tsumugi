@@ -20,6 +20,8 @@ use crate::tree::nav::{self, Item};
 use crate::update::step;
 
 mod banner;
+mod end;
+pub(crate) use end::ask_stop;
 pub mod confirm;
 pub mod context_menu;
 pub mod hints;
@@ -577,35 +579,6 @@ pub(crate) fn ask(state: &mut ViewState, ask: Ask) -> Vec<Effect> {
     Vec::new()
 }
 
-/// Ask to end a session: the selected row's, from the tree, or else the
-/// one the console shows.
-pub(crate) fn ask_stop(state: &mut ViewState, selection: bool) -> Vec<Effect> {
-    let selected = crate::sidebar::selected(state)
-        .map(|row| crate::tree::folded_chat(&state.hosts, &row).unwrap_or(row));
-    if selection
-        && state.content.focus == crate::content::Area::Sidebar
-        && state.sidebar.panel == crate::sidebar::Panel::Agents
-        && selected.is_none()
-    {
-        return Vec::new();
-    }
-    let chosen = match selected.as_ref().map(Item::own) {
-        Some(Item::Session(environment, id) | Item::Waiting(environment, id)) if selection => {
-            Some((environment, id))
-        }
-        _ => match state.content.active() {
-            Some(Tab::Session(environment, id)) => Some((environment, id)),
-            _ => None,
-        },
-    };
-    if let Some((environment, id)) = chosen
-        && let Some((_, s)) = state.hosts.session(environment, id)
-    {
-        state.overlays.confirm = Some(Ask::Stop(environment.clone(), s.clone()));
-    }
-    Vec::new()
-}
-
 /// Ask to discard the change the details panel's cursor is on; a file in
 /// conflict is told it cannot be.
 pub(crate) fn ask_discard(state: &mut ViewState) -> Vec<Effect> {
@@ -702,6 +675,31 @@ pub(crate) fn answer(state: &mut ViewState, yes: bool) -> Vec<Effect> {
         },
     };
     match ask {
+        Ask::EndTerminal(environment, id, _) | Ask::EndNeovim(environment, id) => {
+            end::end_terminal(state, environment, id)
+        }
+        Ask::EndAll(nav::Heading::Browser, tabs) => {
+            let pages: std::collections::HashSet<_> = tabs.into_iter().collect();
+            crate::content::close_showing(&mut state.content, |t| pages.contains(t), None);
+            Vec::new()
+        }
+        Ask::EndAll(_, tabs) => {
+            let mut effects = Vec::new();
+            for tab in tabs {
+                match tab {
+                    Tab::Terminal(environment, id) => {
+                        effects.push(Effect::EndShell { environment, id })
+                    }
+                    Tab::Session(environment, id) => {
+                        if let Some((_, s)) = state.hosts.session(&environment, &id) {
+                            effects.push(stop(&environment, s.clone()));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            effects
+        }
         Ask::Stop(environment, session) => vec![stop(&environment, session)],
         Ask::KillProcess(environment, session, process) => vec![Effect::Host {
             environment,

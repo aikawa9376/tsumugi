@@ -134,6 +134,12 @@ fn editing<'a>(
 /// started on it.
 pub fn stands_for(item: &Item, terminals: &[TerminalSession]) -> Vec<Tab> {
     match item {
+        Item::GitHubItem(environment, root, listing, number) => vec![Tab::GitHub {
+            environment: environment.clone(),
+            repository: root.clone(),
+            listing: *listing,
+            number: *number,
+        }],
         Item::Browser(environment, worktree, id) => vec![Tab::Browser {
             environment: environment.clone(),
             worktree: worktree.clone(),

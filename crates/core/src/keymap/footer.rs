@@ -51,6 +51,16 @@ impl Window<'_> {
             _ => (None, false, false, false),
         };
         let item = self.tree.selected.as_ref();
+        let (chats, can_end_chat) = match item.map(Item::own) {
+            Some(Item::Bot(e, p, id)) if area == Area::Sidebar => {
+                let work = self.hosts.work(e);
+                tree::listed_bot(work, p, id).map_or((0, false), |bot| {
+                    let count = tree::nav::home_chats(tree::listed(work), bot).len();
+                    (count, count == 1 && tree::running_home_chat(work, bot))
+                })
+            }
+            _ => (0, false),
+        };
         let component = if area == Area::Details {
             details::shown_tab(self.details).and_then(|tab| {
                 tab.components
@@ -66,15 +76,13 @@ impl Window<'_> {
             shown,
             panel: self.sidebar.panel,
             item,
-            chats: match item.map(Item::own) {
-                Some(Item::Bot(environment, project, id)) if area == Area::Sidebar => {
-                    let work = self.hosts.work(environment);
-                    tree::listed_bot(work, project, id).map_or(0, |bot| {
-                        tree::nav::home_chats(tree::listed(work), bot).len()
-                    })
-                }
-                _ => 0,
-            },
+            agent_selected: self
+                .sidebar
+                .selected
+                .as_ref()
+                .is_some_and(|key| matches!(key.identity, sidebar::Identity::Session(_))),
+            can_end_chat,
+            chats,
             waiting: self.tree.waiting().len(),
             component,
             drill: area == Area::Details && !self.details.drill.crumbs().is_empty(),
@@ -105,6 +113,8 @@ struct Footer<'a> {
     panel: Panel,
     item: Option<&'a Item>,
     chats: usize,
+    can_end_chat: bool,
+    agent_selected: bool,
     waiting: usize,
     component: Option<Component>,
     drill: bool,
@@ -331,10 +341,16 @@ impl Footer<'_> {
     fn sidebar(&self, h: &mut Hints<'_>) {
         use Action::*;
         let split = |h: &mut Hints<'_>| h.group(&[CursorSplit, CursorVsplit], "split");
+        let process = |h: &mut Hints<'_>| {
+            h.one(CursorClose, "close tab");
+            h.one(SessionStop, "end");
+        };
         if self.panel == Panel::Agents {
             h.one(CursorGo, "open");
             split(h);
-            h.one(SessionStop, "stop");
+            if self.agent_selected {
+                process(h);
+            }
             h.one(Filter, "filter");
             h.one(SidebarNext, "tree");
             return;
@@ -344,7 +360,7 @@ impl Footer<'_> {
                 h.one(CursorGo, "open");
                 split(h);
                 h.one(SessionRename, "rename");
-                h.one(SessionStop, "stop");
+                process(h);
             }
             Some(Item::Bot(..)) => {
                 h.one(
@@ -356,8 +372,8 @@ impl Footer<'_> {
                     },
                 );
                 h.one(BotEdit, "edit bot");
-                if self.chats == 1 {
-                    h.one(SessionStop, "stop")
+                if self.chats == 1 && self.can_end_chat {
+                    process(h)
                 }
                 h.one(TreeMenu, "menu");
             }
@@ -366,6 +382,10 @@ impl Footer<'_> {
                 h.one(CursorFold, "fold");
                 h.one(SessionNew, "start work");
                 h.one(ProjectOpen, "edit project");
+            }
+            Some(Item::Terminal(..) | Item::Browser(..)) => {
+                h.one(CursorGo, "open");
+                split(h);
             }
             Some(Item::File { .. }) => {
                 h.one(FilerOpen, "open");
@@ -388,6 +408,20 @@ impl Footer<'_> {
                 h.one(SessionNew, "new session");
                 split(h)
             }
+        }
+        use crate::tree::nav::Heading;
+        match self.item.map(Item::own) {
+            Some(Item::Terminal(..)) => process(h),
+            Some(Item::Heading(_, _, kind) | Item::Across(_, _, kind)) => match kind {
+                Heading::Browser => h.one(SessionStop, "close all"),
+                Heading::Files => {}
+                _ => h.one(SessionStop, "end all"),
+            },
+            Some(Item::Browser(..) | Item::File { dir: false, .. } | Item::GitHubItem(..)) => {
+                h.group(&[CursorClose, SessionStop], "close tab")
+            }
+            Some(Item::Pending(..)) => h.group(&[CursorClose, SessionStop], "dismiss"),
+            _ => {}
         }
         h.one(Filter, "filter");
     }
@@ -480,6 +514,7 @@ impl Footer<'_> {
                 h.unclaimed(&["j", "k"], "read");
                 h.one(ConsoleSend(Chord::parse("Escape").ok()), "send Esc");
                 h.one(ConsolePassEveryKey, "pass every key");
+                h.one(SessionStop, "end");
                 return;
             }
             _ => {

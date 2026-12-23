@@ -358,7 +358,13 @@ fn a_bot_s_row_stops_its_only_home_chat() {
             .send(Msg::Focus(Area::Sidebar))
     };
     let run = on_bot().send(perform(Action::SessionStop));
-    assert!(run.state().overlays.confirm.is_some());
+    assert!(
+        matches!(&run.state().overlays.confirm,Some(crate::overlay::confirm::Ask::Stop(_,s)) if s.id=="chat")
+    );
+    let run = run.send(Msg::ConfirmAnswer(true));
+    assert!(
+        matches!(run.last_effects(),[Effect::Host{request:tsumugi_protocol::Request::Stop{session},..}] if session.id=="chat")
+    );
 }
 
 #[test]
@@ -756,4 +762,36 @@ fn the_project_cursor_shows_resources_without_a_worktree() {
     ])
     .send(Msg::TreeSelect(Some(Item::Project(here(), "p".into()))));
     assert_eq!(run.state().details.shown.project.as_deref(), Some("p"));
+}
+
+#[test]
+fn closing_a_bot_hides_its_chat_and_a_bot_without_one_has_nothing_to_end() {
+    for chatting in [true, false] {
+        let run = a_bot(chatting)
+            .send(show(session_tab("chat")))
+            .send(Msg::TreeSelect(Some(bot_row())))
+            .send(Msg::Focus(Area::Sidebar))
+            .send(perform(Action::CursorClose));
+        assert_eq!(run.state().content.active().is_none(), chatting);
+        assert!(!run.last_effects().iter().any(|effect| matches!(
+            effect,
+            Effect::Host {
+                request: tsumugi_protocol::Request::Stop { .. },
+                ..
+            } | Effect::ChangeProject { .. }
+                | Effect::EndShell { .. }
+        )));
+        if !chatting {
+            let run = run.send(perform(Action::SessionStop));
+            assert!(run.state().overlays.confirm.is_none());
+            assert!(!run.last_effects().iter().any(|effect| matches!(
+                effect,
+                Effect::Host {
+                    request: tsumugi_protocol::Request::Stop { .. },
+                    ..
+                } | Effect::ChangeProject { .. }
+                    | Effect::EndShell { .. }
+            )));
+        }
+    }
 }

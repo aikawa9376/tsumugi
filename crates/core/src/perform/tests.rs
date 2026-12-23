@@ -234,6 +234,8 @@ fn closing_a_shell_s_row_selects_the_row_above_and_ends_the_shell() {
         let run = showing(Area::Sidebar).send(Msg::TreeSelect(Some(Item::Terminal(here(), 7))));
         let above = nav::row_above(run.state().tree.rows(), &Item::Terminal(here(), 7));
         let run = run.send(perform(action.clone(), None, Probe::default()));
+        assert!(run.state().overlays.confirm.is_some());
+        let run = run.send(Msg::ConfirmAnswer(true));
         assert_eq!(run.state().tree.selected, above, "{action:?}");
         assert_eq!(run.state().overlays.confirm, None, "{action:?}");
         assert_eq!(
@@ -1267,4 +1269,284 @@ fn restarting_asks_the_host_to_bring_back_the_session_that_exited_and_no_other()
             .iter()
             .any(|e| matches!(e, Effect::BringBack { .. }))
     );
+}
+
+#[test]
+fn ending_from_tree_or_console_asks_unless_the_command_has_exited() {
+    use tsumugi_model::TerminalProgram::*;
+    for (program, exit) in [
+        (Shell, None),
+        (Neovim, None),
+        (Command, None),
+        (Command, Some(1)),
+    ] {
+        for area in [Area::Sidebar, Area::Console] {
+            let mut terminal = shell(7, "/r");
+            terminal.program = program;
+            terminal.exit = exit;
+            let run = Scenario::new()
+                .event(snapshot().listed(listed().terminal(terminal)))
+                .send(show(Tab::Terminal(here(), 7)))
+                .send(Msg::TreeSelect(Some(Item::Terminal(here(), 7))))
+                .send(Msg::Focus(area))
+                .send(perform(Action::SessionStop, None, Probe::default()));
+            if exit.is_none() {
+                assert!(
+                    run.state().overlays.confirm.is_some(),
+                    "{program:?} {area:?}"
+                );
+                let run = run.send(Msg::ConfirmAnswer(false));
+                assert!(run.last_effects().is_empty());
+                assert_eq!(
+                    run.state().content.active(),
+                    Some(&Tab::Terminal(here(), 7))
+                );
+            } else {
+                assert_eq!(
+                    run.last_effects().last(),
+                    Some(&Effect::EndShell {
+                        environment: here(),
+                        id: 7
+                    })
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn neither_key_on_an_unrelated_row_targets_the_visible_session() {
+    for row in [
+        Item::Worktree(here(), "/r".into()),
+        Item::Task(here(), "t".into()),
+        Item::Project(here(), "p".into()),
+        Item::LocalIssue(here(), "/r".into(), "i".into()),
+        Item::Resource(here(), "p".into(), "r".into()),
+        Item::Heading(here(), "/r".into(), nav::Heading::Files),
+        Item::Heading(here(), "/r".into(), nav::Heading::Browser),
+    ] {
+        for action in [Action::CursorClose, Action::SessionStop] {
+            let run = showing(Area::Sidebar)
+                .send(Msg::TreeSelect(Some(row.clone())))
+                .send(perform(action, None, Probe::default()));
+            assert_eq!(run.state().overlays.confirm, None, "{row:?}");
+            assert_eq!(run.state().content.active(), Some(&session_tab("a")));
+            assert!(run.last_effects().is_empty());
+        }
+    }
+}
+
+#[test]
+fn ending_pages_counts_only_the_pages_present_when_asked() {
+    let page = || Tab::Browser {
+        environment: here(),
+        worktree: "/r".into(),
+        id: Default::default(),
+    };
+    let first = page();
+    let later = page();
+    let run = showing(Area::Sidebar)
+        .send(show(first))
+        .send(show(page()))
+        .send(Msg::TreeSelect(Some(Item::Heading(
+            here(),
+            "/r".into(),
+            nav::Heading::Browser,
+        ))))
+        .send(Msg::Focus(Area::Sidebar))
+        .send(perform(Action::CursorClose, None, Probe::default()));
+    assert_eq!(run.state().content.pages().len(), 2);
+    let run = run.send(perform(Action::SessionStop, None, Probe::default()));
+    assert!(
+        run.state()
+            .overlays
+            .confirm
+            .as_ref()
+            .unwrap()
+            .dialog()
+            .1
+            .contains('2')
+    );
+    let run = run.send(show(later.clone())).send(Msg::ConfirmAnswer(true));
+    assert_eq!(run.state().content.pages().len(), 1);
+    assert_eq!(run.state().content.active(), Some(&later));
+}
+
+#[test]
+fn each_process_heading_ends_only_its_kind_and_keeps_later_arrivals() {
+    use nav::Heading::*;
+    let snapshot_of = |extra| {
+        let mut editor = shell(8, "/r");
+        editor.program = tsumugi_model::TerminalProgram::Neovim;
+        let mut work = listed()
+            .repo("/r")
+            .session(session("a").cwd("/r"))
+            .terminal(shell(7, "/r"))
+            .terminal(editor);
+        if extra {
+            work = work
+                .terminal(shell(9, "/r"))
+                .session(session("later").cwd("/r"));
+        }
+        snapshot().listed(work).with(|work| {
+            work.tree
+                .shell_busy
+                .insert(tsumugi_model::daemon::hex(7), false);
+        })
+    };
+    for heading in [Sessions, Terminals, Neovim] {
+        for across in [false, true] {
+            let row = if across {
+                Item::Across(here(), "/r".into(), heading)
+            } else {
+                Item::Heading(here(), "/r".into(), heading)
+            };
+            let run = Scenario::new()
+                .event(snapshot_of(false))
+                .send(Msg::TreeSelect(Some(row)))
+                .send(Msg::Focus(Area::Sidebar))
+                .send(perform(Action::SessionStop, None, Probe::default()));
+            assert!(
+                run.state()
+                    .overlays
+                    .confirm
+                    .as_ref()
+                    .unwrap()
+                    .dialog()
+                    .1
+                    .contains('1')
+            );
+            let run = run.event(snapshot_of(true)).send(Msg::ConfirmAnswer(true));
+            match heading {
+                Sessions => assert!(
+                    matches!(run.last_effects(),[Effect::Host{request:Request::Stop{session},..}] if session.id=="a")
+                ),
+                _ => assert_eq!(
+                    run.last_effects(),
+                    [Effect::EndShell {
+                        environment: here(),
+                        id: if heading == Neovim { 8 } else { 7 }
+                    }]
+                ),
+            }
+        }
+    }
+}
+
+#[test]
+fn both_keys_close_a_page_or_reference_without_stopping_any_process() {
+    let id = content::BrowserId::new();
+    let listing = tsumugi_model::github::Listing::Pulls;
+    for (row, tab) in [
+        (
+            Item::Browser(here(), "/r".into(), id),
+            Tab::Browser {
+                environment: here(),
+                worktree: "/r".into(),
+                id,
+            },
+        ),
+        (
+            Item::GitHubItem(here(), "/r".into(), listing, 1),
+            Tab::GitHub {
+                environment: here(),
+                repository: "/r".into(),
+                listing,
+                number: 1,
+            },
+        ),
+        (
+            Item::File {
+                environment: here(),
+                worktree: "/r".into(),
+                path: "/r/f".into(),
+                dir: false,
+            },
+            Tab::Viewer(here(), "/r/f".into()),
+        ),
+    ] {
+        for action in [Action::CursorClose, Action::SessionStop] {
+            let run = showing(Area::Sidebar)
+                .send(show(tab.clone()))
+                .send(Msg::TreeSelect(Some(row.clone())))
+                .send(Msg::Focus(Area::Sidebar))
+                .send(perform(action, None, Probe::default()));
+            assert!(!run.state().content.windows.shows_anywhere(&tab), "{row:?}");
+            assert!(run.state().overlays.confirm.is_none());
+            assert!(!run.last_effects().iter().any(|effect| matches!(
+                effect,
+                Effect::EndShell { .. }
+                    | Effect::Host {
+                        request: Request::Stop { .. },
+                        ..
+                    }
+            )));
+        }
+    }
+}
+
+#[test]
+fn closing_terminal_tabs_keeps_shells_commands_and_neovim_running() {
+    use tsumugi_model::TerminalProgram::*;
+    for program in [Shell, Command, Neovim] {
+        let mut terminal = shell(7, "/r");
+        terminal.program = program;
+        let tab = Tab::Terminal(here(), 7);
+        let run = Scenario::new()
+            .event(snapshot().listed(listed().terminal(terminal)))
+            .send(show(tab.clone()))
+            .send(Msg::TreeSelect(Some(Item::Terminal(here(), 7))))
+            .send(Msg::Focus(Area::Sidebar))
+            .send(perform(Action::CursorClose, None, Probe::default()));
+        assert!(!run.state().content.windows.shows_anywhere(&tab));
+        assert!(run.state().overlays.confirm.is_none());
+        assert!(
+            !run.last_effects()
+                .iter()
+                .any(|effect| matches!(effect, Effect::EndShell { .. }))
+        );
+    }
+}
+
+#[test]
+fn ending_a_diff_in_the_console_closes_only_the_review() {
+    use tsumugi_model::repository::{Rev, Spot};
+    let diff = Tab::Diff {
+        environment: here(),
+        worktree: "/r".into(),
+        spot: Box::new(Spot::Files(Rev::WorkingCopy)),
+    };
+    let run = showing(Area::Sidebar)
+        .send(show(diff.clone()))
+        .send(Msg::Focus(Area::Console))
+        .send(perform(Action::SessionStop, None, Probe::default()));
+    assert!(!run.state().content.windows.shows_anywhere(&diff));
+    assert!(run.state().overlays.confirm.is_none());
+}
+
+#[test]
+fn only_a_known_idle_shell_can_request_an_immediate_guarded_end() {
+    for busy in [None, Some(true), Some(false)] {
+        let run = Scenario::new()
+            .event(listing().with(|work| {
+                if let Some(value) = busy {
+                    work.tree
+                        .shell_busy
+                        .insert(tsumugi_model::daemon::hex(7), value);
+                }
+            }))
+            .send(Msg::TreeSelect(Some(Item::Terminal(here(), 7))))
+            .send(Msg::Focus(Area::Sidebar))
+            .send(perform(Action::SessionStop, None, Probe::default()));
+        assert_eq!(run.state().overlays.confirm.is_none(), busy == Some(false));
+        if busy == Some(false) {
+            assert!(matches!(
+                run.last_effects().last(),
+                Some(Effect::Host {
+                    request: Request::EndIdleShell { id: 7 },
+                    ..
+                })
+            ));
+        }
+    }
 }

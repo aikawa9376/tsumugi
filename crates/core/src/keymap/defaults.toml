@@ -201,6 +201,7 @@
 "s" = "cursor.split"
 "v" = "cursor.vsplit"
 "t" = "cursor.tab"
+"x" = "cursor.close"
 "X" = "session.stop"
 "R" = "session.rename"
 "U" = "session.mark_unread"

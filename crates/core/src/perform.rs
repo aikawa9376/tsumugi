@@ -382,23 +382,23 @@ pub(crate) fn perform(
         }
         Action::SessionProfileNext => switch_profile(state, true),
         Action::SessionProfilePrev => switch_profile(state, false),
-        // On a shell's row, that shell closes, whichever tab is shown; ending
-        // a session there ends the shell rather than asking of the session
-        // shown.
-        Action::TerminalStop | Action::SessionStop
-            if let Some(row) = cur.as_ref().filter(|_| on_list)
-                && let Item::Terminal(environment, id) = row.own() =>
-        {
-            let end = Effect::EndShell {
-                environment: environment.clone(),
-                id: *id,
-            };
-            let above = nav::row_above(state.tree.rows(), row);
-            let mut effects = step(state, Msg::TreeSelect(above));
-            effects.push(end);
-            effects
+        Action::SessionStop => step(
+            state,
+            Msg::ConfirmStop {
+                selection: area == Area::Sidebar,
+            },
+        ),
+        Action::TerminalStop => {
+            let selection = on_list
+                && cur
+                    .as_ref()
+                    .is_some_and(|row| matches!(row.own(), Item::Terminal(..)));
+            if selection || matches!(thing, Some(Tab::Terminal(..))) {
+                step(state, Msg::ConfirmStop { selection })
+            } else {
+                Vec::new()
+            }
         }
-        Action::SessionStop => step(state, Msg::ConfirmStop { selection: on_list }),
         Action::FileNew | Action::DirectoryNew => match cur.filter(|_| on_list) {
             Some(row) => {
                 let kind = if action == Action::FileNew {
@@ -757,10 +757,6 @@ pub(crate) fn perform(
         | Action::ShellOpen
         | Action::BrowserOpen
         | Action::NeovimOpen => step(state, Msg::Window(action)),
-        Action::TerminalStop => match thing {
-            Some(Tab::Terminal(environment, id)) => vec![Effect::EndShell { environment, id }],
-            _ => Vec::new(),
-        },
         Action::Refresh => step(state, Msg::Relist),
         Action::DetailsTab(n) => {
             let mut effects = step(state, Msg::DetailsTab(usize::from(n.saturating_sub(1))));
