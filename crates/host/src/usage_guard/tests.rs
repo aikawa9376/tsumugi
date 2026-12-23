@@ -603,3 +603,55 @@ fn skips_short_candidates_and_waits_for_the_first_usable_account() {
     assert!(matches!(run(session(10.)),Verdict::Move(m) if m.to.profile==id("codex")));
     assert_eq!(held(run(session(98.))).short.resets_ms, Some(NOW + 7));
 }
+
+#[test]
+fn an_unlisted_model_is_skipped_when_the_account_has_answered() {
+    let mut catalog = tsumugi_model::ModelCatalog::default();
+    let profile = id("work");
+    catalog.configure(
+        vec![tsumugi_model::Asked {
+            profile: profile.clone(),
+            agent: Agent::Claude,
+            home: None,
+            through: String::new(),
+        }],
+        profile.clone(),
+    );
+    let to = Alternative {
+        profile,
+        label: "Work".into(),
+        model: Some("gone".into()),
+        effort: None,
+    };
+    assert!(to.offered(&catalog, ""));
+    let generation = catalog.to_ask()[0].1;
+    catalog.learn(
+        generation,
+        vec![tsumugi_model::ProviderModel {
+            id: "opus".into(),
+            ..Default::default()
+        }],
+    );
+    assert!(!to.offered(&catalog, ""));
+}
+
+#[test]
+fn a_candidates_cost_and_running_reservations_must_both_fit() {
+    let s = settings("");
+    let run = |cost| {
+        let mut limits = vec![
+            limit(Window::Session, 70., None),
+            limit(Window::Week, 85., None),
+        ];
+        forecast(&mut limits, cost);
+        held(judged(
+            &s,
+            session(95.),
+            Reading::Reserved(limits, 5., 1, None),
+        ))
+        .alternative
+    };
+    assert_eq!(run((5., 5.)).len(), 1);
+    assert!(run((5.1, 0.)).is_empty());
+    assert!(run((0., 5.1)).is_empty());
+}

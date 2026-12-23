@@ -194,6 +194,27 @@ pub(crate) struct Alternative {
     pub label: String,
 }
 
+impl Alternative {
+    fn offered(&self, models: &tsumugi_model::ModelCatalog, default: &str) -> bool {
+        let model = self.model.as_deref().unwrap_or(default);
+        let model = (!model.is_empty()).then_some(model);
+        models.check(&self.profile, model).is_ok()
+            && models
+                .check_effort(&self.profile, model, self.effort.as_deref())
+                .is_ok()
+    }
+}
+
+fn forecast(limits: &mut [Limit], (session, week): (f64, f64)) {
+    for limit in limits {
+        limit.percent += match limit.window {
+            Window::Session => session,
+            Window::Week => week,
+            _ => 0.,
+        };
+    }
+}
+
 /// A start moved to another profile, and why.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Moved {
@@ -480,18 +501,13 @@ fn judge(
             model: (!model.is_empty()).then(|| model.to_owned()),
             effort: (!effort.is_empty()).then(|| effort.to_owned()),
         };
-        let effective = to.model.as_deref().unwrap_or(other.options.model());
-        {
-            let catalog = crate::environment::models();
-            let models = catalog.lock().expect("the models' lock");
-            let model = (!effective.is_empty()).then_some(effective);
-            if models.check(id, model).is_err()
-                || models
-                    .check_effort(id, model, to.effort.as_deref())
-                    .is_err()
-            {
-                continue;
-            }
+        if !to.offered(
+            &crate::environment::models()
+                .lock()
+                .expect("the models' lock"),
+            other.options.model(),
+        ) {
+            continue;
         }
         seen.insert(id.clone());
         let deficit = match read(other, Some(&to)) {
@@ -572,13 +588,7 @@ pub(crate) fn verdict(
                             context.options.model(),
                             effort.as_deref(),
                         );
-                        for limit in &mut limits {
-                            limit.percent += match limit.window {
-                                Window::Session => session,
-                                Window::Week => week,
-                                _ => 0.,
-                            };
-                        }
+                        forecast(&mut limits, (session, week));
                     }
                     if report.reserved == 0. || report.session_left.is_none() {
                         return Reading::Known(limits);
