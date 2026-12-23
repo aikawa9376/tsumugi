@@ -82,6 +82,7 @@ async fn record(
             .await?;
     }
     let attributes = LaunchAttributes {
+        effort: request.effort.clone(),
         home_chat: request.home_chat.clone(),
         started_as: request.started_as.clone(),
     };
@@ -329,7 +330,7 @@ pub async fn prepare(
     let bound = hold_to_run(root, &mut request, parent).await?;
     // Refused before anything is recorded or asked of the agent, so a start
     // that cannot run leaves nothing behind.
-    crate::execution::resolve(settings, request.clone(), program)?;
+    request.effort = crate::execution::resolve(settings, request.clone(), program)?.effort;
     let context =
         crate::programs::starting(settings, Some(request.agent), request.profile.as_ref())?;
     crate::programs::ready(&context, &request.cwd, &request.env)?;
@@ -848,6 +849,7 @@ mod tests {
                 cwd: "/bots/planner".into(),
                 home_chat: chat.map(String::from),
                 started_as: worker.map(String::from),
+                effort: Some("medium".into()),
                 ..Default::default()
             };
             let id = record(root.path(), &Settings::default(), &mut request, None, None)
@@ -868,6 +870,7 @@ mod tests {
             let listed = crate::restore::resting(&[kept]);
             assert_eq!(listed[0].home_chat.as_deref(), chat);
             assert_eq!(listed[0].started_as.as_deref(), worker);
+            assert_eq!(listed[0].effort.as_deref(), Some("medium"));
         }
     }
 

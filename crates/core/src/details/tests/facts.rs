@@ -1,6 +1,30 @@
 use super::*;
 
 #[test]
+fn effort_follows_model_and_prefers_the_latest_observation() {
+    let mut s = session("a").model("m").effort("low").build();
+    let mut stats = tsumugi_model::ConversationStats::default();
+    let facts = |s: &Session, stats: &tsumugi_model::ConversationStats| {
+        overview_facts(s, stats, None, 0, None)
+    };
+    assert_eq!(
+        &facts(&s, &stats)[..2],
+        &[
+            Fact::plain("Model", "m".into()),
+            Fact::plain("Effort", "low".into())
+        ]
+    );
+    stats.effort = Some("high".into());
+    assert_eq!(facts(&s, &stats)[1].value, "high");
+    stats.effort = None;
+    stats.note_model("first", Some("high"));
+    stats.note_model("second", None);
+    assert!(facts(&s, &stats).iter().all(|f| f.label != "Effort"));
+    s.effort = None;
+    assert!(facts(&s, &stats).iter().all(|f| f.label != "Effort"));
+}
+
+#[test]
 fn the_line_that_folds_a_group_says_how_many_rows_it_has_and_the_first_of_them() {
     let file = |path: &str| {
         Entry::Link(Link {

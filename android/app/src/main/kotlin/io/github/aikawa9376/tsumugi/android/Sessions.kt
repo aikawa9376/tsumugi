@@ -571,7 +571,7 @@ private fun WorkContent(
                 } else if (detailsOnly) {
                     TopAppBar(
                         title = { SessionTitle(selected, liveDetail?.model) },
-                        actions = { selected?.let { SessionDetailsButton(it, liveDetail?.model, liveDetail?.consumption) } },
+                        actions = { selected?.let { SessionDetailsButton(it, liveDetail?.model, liveDetail?.effort, liveDetail?.consumption) } },
                         navigationIcon = {
                             IconButton(onClick = { open(null) }) {
                                 WorkspaceIcon(R.drawable.ic_arrow_back, description = "Back to sessions")

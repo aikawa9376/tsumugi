@@ -153,6 +153,9 @@ pub struct Session {
     /// does not know the field reads a listing as before.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub model: String,
+    /// The effort the session started with, before any changes in its conversation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
     /// Which session this is: the daemon's id.
     pub id: String,
     /// The conversation's id; empty until the conversation tells it.
@@ -293,6 +296,13 @@ pub fn work_elapsed(since_ms: u64, now_ms: u64) -> String {
 }
 
 impl Session {
+    /// The launch choice only applies until the conversation switches models.
+    pub fn launch_effort(&self, stats: Option<&crate::ConversationStats>) -> Option<&str> {
+        self.effort
+            .as_deref()
+            .filter(|e| !e.trim().is_empty() && !stats.is_some_and(|s| s.model_changed))
+    }
+
     /// Whether it is a worker: another session opened it for its work, and
     /// its turns that end are reported to that session. The leader of a task
     /// a session queued is none, as its turn that ended still waits for the
@@ -464,10 +474,13 @@ mod tests {
         assert!(json.get("model").is_none(), "{json}");
         let old: Session = serde_json::from_value(json).unwrap();
         assert_eq!(old.model, "");
+        assert_eq!(old.effort, None);
         let known = crate::testing::session("a")
+            .effort("high")
             .model("claude-opus-5-5")
             .build();
         let back: Session = serde_json::from_str(&serde_json::to_string(&known).unwrap()).unwrap();
+        assert_eq!(back.effort.as_deref(), Some("high"));
         assert_eq!(back.model, "claude-opus-5-5");
     }
 

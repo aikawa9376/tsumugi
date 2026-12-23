@@ -61,6 +61,8 @@ pub struct Session {
     pub home_chat: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub started_as: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
     pub name: String,
     /// Where it works: the directory it started in, or the worktree its
     /// agent moved to since.

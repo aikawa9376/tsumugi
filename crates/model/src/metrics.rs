@@ -66,6 +66,12 @@ impl Tokens {
 pub struct ConversationStats {
     pub tokens: Option<Tokens>,
     pub model: Option<String>,
+    /// The latest effort reported for this model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+    /// After a switch the launch effort no longer describes the current model.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub model_changed: bool,
     /// The model that recorded the tokens, when the transcript attributes
     /// them to one model. None when an older reader did not track this.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -85,6 +91,18 @@ pub enum TokenPricing {
 }
 
 impl ConversationStats {
+    /// A partial record can omit effort, but it cannot carry it across a model change.
+    pub fn note_model(&mut self, model: &str, effort: Option<&str>) {
+        if self.model.as_deref() != Some(model) {
+            self.model_changed |= self.model.is_some();
+            self.model = Some(model.into());
+            self.effort = None;
+        }
+        if let Some(level) = effort.map(str::trim).filter(|s| !s.is_empty()) {
+            self.effort = Some(level.into());
+        }
+    }
+
     pub fn estimated_cost(&self) -> Option<f64> {
         let model = match self.token_pricing.as_ref() {
             Some(TokenPricing::Model(model)) => model,
@@ -140,6 +158,20 @@ impl TaskUsage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn old_conversations_have_no_effort_and_new_ones_round_trip() {
+        let json = serde_json::to_value(ConversationStats::default()).unwrap();
+        assert!(json.get("effort").is_none());
+        let mut stats: ConversationStats = serde_json::from_value(json).unwrap();
+        assert_eq!(stats.effort, None);
+        stats.effort = Some("high".into());
+        assert_eq!(
+            serde_json::from_value::<ConversationStats>(serde_json::to_value(&stats).unwrap())
+                .unwrap(),
+            stats
+        );
+    }
 
     #[test]
     fn changing_models_leaves_usage_visible_without_misattributing_the_cost() {

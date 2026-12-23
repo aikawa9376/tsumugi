@@ -28,7 +28,7 @@ impl Drop for LaunchClaim {
     }
 }
 
-const SCHEMA_VERSION: i64 = 49;
+const SCHEMA_VERSION: i64 = 50;
 
 use super::budget::{Budget, Limits};
 use reads::ReadCache;
@@ -425,6 +425,7 @@ const MIGRATIONS: &[&str] = &[
 pub(crate) struct LaunchAttributes {
     pub home_chat: Option<String>,
     pub started_as: Option<String>,
+    pub effort: Option<String>,
 }
 
 /// What the window or the work host knows of a session before its program starts.
@@ -540,8 +541,8 @@ impl Store {
         let id = SessionId::new();
         let token = format!("{}{}", SessionId::new(), SessionId::new());
         transaction.execute(
-            "INSERT INTO sessions (id, token, parent, agent, profile, home, name, cwd, launch, readiness, started_ms, model, permissions, name_given, code, home_chat, started_as)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
+            "INSERT INTO sessions (id, token, parent, agent, profile, home, name, cwd, launch, readiness, started_ms, model, permissions, name_given, code, home_chat, started_as, effort)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
             params![
                 id.to_string(),
                 token,
@@ -560,6 +561,7 @@ impl Store {
                 code.as_str(),
                 attributes.home_chat,
                 attributes.started_as,
+                attributes.effort,
             ],
         )?;
         match (issue, attempt) {
@@ -1191,7 +1193,7 @@ impl Store {
     }
 }
 
-const SESSION_COLUMNS: &str = "id, parent, agent, name, cwd, terminal, conversation, readiness, started_ms, ended, profile, home, model, permissions, generation, interrupted, brought_back_by, name_given, code, (SELECT rest FROM rests WHERE session = sessions.id) AS rest, (SELECT at_ms FROM exits WHERE session = sessions.id) AS exit_ms, (SELECT tail FROM exits WHERE session = sessions.id) AS exit_tail, (SELECT dir FROM moves WHERE session = sessions.id) AS moved, home_chat, started_as";
+const SESSION_COLUMNS: &str = "id, parent, agent, name, cwd, terminal, conversation, readiness, started_ms, ended, profile, home, model, permissions, generation, interrupted, brought_back_by, name_given, code, (SELECT rest FROM rests WHERE session = sessions.id) AS rest, (SELECT at_ms FROM exits WHERE session = sessions.id) AS exit_ms, (SELECT tail FROM exits WHERE session = sessions.id) AS exit_tail, (SELECT dir FROM moves WHERE session = sessions.id) AS moved, home_chat, started_as, effort";
 
 fn read_session(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<Session>> {
     let id: String = row.get(0)?;
@@ -1219,6 +1221,7 @@ fn read_session(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<Session>> {
     let moved: Option<String> = row.get(22)?;
     let home_chat = row.get(23)?;
     let started_as = row.get(24)?;
+    let effort = row.get(25)?;
     Ok((|| {
         Ok(Session {
             id: id.parse().map_err(Error::storage)?,
@@ -1234,6 +1237,7 @@ fn read_session(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<Session>> {
             home: home.map(PathBuf::from),
             home_chat,
             started_as,
+            effort,
             name,
             started_in: moved.as_ref().map(|_| PathBuf::from(&cwd)),
             cwd: PathBuf::from(moved.unwrap_or(cwd)),
@@ -1504,8 +1508,13 @@ fn migrate(connection: &mut Connection) -> Result<()> {
             transaction.execute_batch(triggers::SCHEMA)?;
         } else if version == 47 {
             transaction.execute_batch(lessons::SCHEMA)?;
-        } else if version == 48 {
-            for column in ["home_chat", "started_as"] {
+        } else if version == 48 || version == 49 {
+            let columns: &[&str] = if version == 48 {
+                &["home_chat", "started_as"]
+            } else {
+                &["effort"]
+            };
+            for column in columns {
                 let present = transaction.query_row(
                     "SELECT EXISTS(SELECT 1 FROM pragma_table_info('sessions') WHERE name = ?1)",
                     [column],
@@ -2054,6 +2063,19 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn schema_49_sessions_have_no_launch_effort() {
+        let (dir, mut store) = store();
+        let id = register(&mut store, None, "old");
+        store
+            .connection
+            .execute_batch("ALTER TABLE sessions DROP COLUMN effort; PRAGMA user_version = 49;")
+            .unwrap();
+        drop(store);
+        let store = Store::open(&dir.path().join("delegation/state.sqlite3")).unwrap();
+        assert_eq!(store.known(id).unwrap().effort, None);
     }
 
     #[test]

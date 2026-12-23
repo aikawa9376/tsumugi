@@ -115,7 +115,7 @@ impl Service {
         antigravity.discard_ended(&store.watched_records()?);
         let context = Context {
             store: Arc::new(Mutex::new(store)),
-            models: Arc::new(Mutex::new(ModelCatalog::default())),
+            models: crate::environment::models(),
             daemon,
             program,
             root: root.to_path_buf(),

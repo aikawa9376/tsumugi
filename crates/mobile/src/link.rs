@@ -441,6 +441,7 @@ impl Shown {
                                         read.id != conversation.id
                                             || read.stats.tokens != conversation.stats.tokens
                                             || read.stats.model != conversation.stats.model
+                                            || read.stats.effort != conversation.stats.effort
                                             || read.stats.token_pricing
                                                 != conversation.stats.token_pricing
                                     })

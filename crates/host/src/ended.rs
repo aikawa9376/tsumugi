@@ -109,6 +109,7 @@ fn summary(kept: Kept, conversation: PastKept, settings: &Settings) -> EndedSess
         name: record.name,
         agent: record.agent,
         model: record.model,
+        effort: record.effort,
         cwd: record.cwd,
         started_ms: record.started_ms,
         ended_ms,

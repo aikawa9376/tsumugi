@@ -117,6 +117,7 @@ pub fn resting(records: &[Session]) -> Vec<tsumugi_model::Session> {
                 home: record.home.clone(),
                 home_chat: record.home_chat.clone(),
                 started_as: record.started_as.clone(),
+                effort: record.effort.clone(),
                 id: crate::sessions::hex(record.terminal?),
                 session_id: record.conversation.clone().unwrap_or_default(),
                 name: record.name.clone(),
@@ -436,6 +437,7 @@ async fn resume_request(record: &Session) -> Result<crate::execution::StartReque
         agent: record.agent,
         profile: Some(record.profile.clone()),
         model: record.model.clone(),
+        effort: record.effort.clone(),
         name: record.name.clone(),
         name_given: record.name_given,
         code: Some(record.code.clone()),
@@ -725,6 +727,64 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn resume_keeps_the_launch_effort_unless_the_model_stopped_accepting_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let env = crate::environment::Environment::at("test", dir.path()).unwrap();
+        crate::environment::run(Some(env), async {
+            let mut settings = crate::settings::Settings::default();
+            *settings
+                .profile_of_mut(Agent::Claude)
+                .options
+                .effort_mut()
+                .unwrap() = "low".into();
+            let mut old = interrupted("work", 1, Some("thread"));
+            old.cwd = dir.path().into();
+            let resolve = |request| {
+                crate::execution::resolve(&settings, request, Path::new("/tsumugi")).unwrap()
+            };
+            assert_eq!(
+                resolve(resume_request(&old).await.unwrap())
+                    .effort
+                    .as_deref(),
+                Some("low")
+            );
+            old.effort = Some("high".into());
+            assert_eq!(
+                resolve(resume_request(&old).await.unwrap())
+                    .effort
+                    .as_deref(),
+                Some("high")
+            );
+            {
+                let catalog = crate::environment::models();
+                let mut models = catalog.lock().unwrap();
+                models.configure(
+                    vec![tsumugi_model::Asked {
+                        profile: old.profile.clone(),
+                        agent: old.agent,
+                        home: None,
+                        through: "test".into(),
+                    }],
+                    old.profile.clone(),
+                );
+                let generation = models.to_ask()[0].1;
+                models.learn(
+                    generation,
+                    vec![tsumugi_model::ProviderModel {
+                        id: "default".into(),
+                        efforts: vec!["low".into()],
+                        ..Default::default()
+                    }],
+                );
+            }
+            let launch = resolve(resume_request(&old).await.unwrap());
+            assert_eq!(launch.effort, None);
+            assert!(!launch.spawn.args.iter().any(|a| a == "--effort"));
+        })
+        .await;
+    }
+
+    #[tokio::test]
     async fn bot_launches_resume_after_interruption_sleep_and_exit_with_current_access() {
         let dir = tempfile::tempdir().unwrap();
         let env = crate::environment::Environment::at("test", dir.path()).unwrap();
@@ -748,6 +808,7 @@ mod tests {
                 old.interrupted = rest.is_none();
                 old.rest = rest;
                 old.home_chat = Some("b".into());
+                old.effort = Some("high".into());
                 old.cwd = dir.path().join("old-home");
                 if rest.is_some() {
                     assert_eq!(
@@ -777,6 +838,13 @@ mod tests {
                         .iter()
                         .any(|arg| arg.starts_with("--mcp-config=") && arg.contains("slack"))
                 );
+                assert!(
+                    launch
+                        .spawn
+                        .args
+                        .windows(2)
+                        .any(|pair| pair == ["--effort", "high"])
+                );
                 let kept = tsumugi_term::Session {
                     id: 3,
                     tags: launch.spawn.tags,
@@ -787,6 +855,7 @@ mod tests {
                 };
                 let session = crate::sessions::agents(&[kept]).next().unwrap();
                 assert_eq!(session.home_chat.as_deref(), Some("b"));
+                assert_eq!(session.effort.as_deref(), Some("high"));
                 let snapshot = tsumugi_protocol::testing::snapshot()
                     .with(|work| {
                         work.tree.projects = vec![

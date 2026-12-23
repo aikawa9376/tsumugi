@@ -36,8 +36,17 @@ pub fn overview_facts(
     replies: Replies,
 ) -> Vec<Fact> {
     let mut out = Vec::new();
-    if let Some(model) = &stats.model {
-        out.push(Fact::plain("Model", model.clone()));
+    let model = stats.model.as_deref().unwrap_or(&s.model);
+    if !model.trim().is_empty() {
+        out.push(Fact::plain("Model", model.into()));
+    }
+    if let Some(effort) = stats
+        .effort
+        .as_deref()
+        .filter(|e| !e.trim().is_empty())
+        .or_else(|| s.launch_effort(Some(stats)))
+    {
+        out.push(Fact::plain("Effort", effort.into()));
     }
     let standing = standing::of(s, replies);
     // What a program says while it works or once it is done tends to be its

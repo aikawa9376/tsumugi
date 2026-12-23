@@ -185,7 +185,10 @@ impl Follow for Transcript {
             Some("PLANNER_RESPONSE") => {
                 self.close_open();
                 if let Some(model) = record["model"].as_str().filter(|m| !m.is_empty()) {
-                    self.stats.model = Some(model.to_string());
+                    self.stats.note_model(
+                        model,
+                        tsumugi_model::fixed_effort(tsumugi_model::Agent::Antigravity, model),
+                    );
                 }
                 if let Some(tokens) = Tokens::from_fresh_input(
                     record["input_tokens"].as_u64(),
@@ -385,6 +388,7 @@ mod tests {
 
         let stats = reader.stats();
         assert_eq!(stats.model.as_deref(), Some("gemini-4-neon-high"));
+        assert_eq!(stats.effort.as_deref(), Some("high"));
         assert_eq!(stats.user_turns, 1);
         assert_eq!(stats.tool_calls, 2);
         assert_eq!(

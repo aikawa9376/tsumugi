@@ -1783,6 +1783,7 @@ fn a_resumed_session_runs_where_the_old_one_ran_as_the_old_one_was_started() {
     old.home = Some("/login".into());
     old.cwd = "/repo/wt".into();
     old.model = Some("m".into());
+    old.effort = Some("low".into());
     old.name_given = true;
 
     let request = resumed_request(&old, "old-2".into());
@@ -1793,6 +1794,7 @@ fn a_resumed_session_runs_where_the_old_one_ran_as_the_old_one_was_started() {
     assert_eq!(request.home, old.home);
     assert_eq!(request.cwd, old.cwd);
     assert_eq!(request.model, old.model);
+    assert_eq!(request.effort, old.effort);
     assert_eq!(request.name, "old-2");
     assert!(request.name_given);
     assert!(request.code.is_none());

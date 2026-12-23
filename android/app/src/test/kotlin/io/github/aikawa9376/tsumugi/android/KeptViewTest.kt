@@ -24,7 +24,7 @@ class KeptViewTest {
     private fun detail(session: String, vararg texts: String) = SessionDetail(
         ports = emptyList(), session = session,
         conversation = Conversation("c-$session", texts.mapIndexed(::said)),
-        timeline = null, rollup = null, queued = emptyList(), model = null, consumption = null,
+        timeline = null, rollup = null, queued = emptyList(), model = null, effort = null, consumption = null,
         suggestions = emptyList(), commands = emptyList(),
     )
 

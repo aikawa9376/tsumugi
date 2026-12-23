@@ -385,7 +385,8 @@ terminal keeps its tabs, which say what became of it.
 
 A session comes back as a new session that resumes its conversation through
 its agent's own resume, in its directory and the login it ran in, from the
-same profile, with the model and permissions it was started with, opened by
+same profile, with the model and permissions it was started with and its
+original reasoning effort if the model still accepts it. It is opened by
 the session that opened it when that one came back too. A shell or a Neovim
 opens again in its directory, a Neovim on its file. What they scrolled back,
 and anything a terminal ran, is gone. They start one after another, and each

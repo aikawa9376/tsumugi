@@ -1021,6 +1021,7 @@ mod tests {
         let context = Arc::new(crate::environment::Environment {
             id: "feedback-test".into(),
             root: dir.path().join("scope"),
+            models: Default::default(),
             settings: Default::default(),
         });
         crate::environment::run(Some(context), async {

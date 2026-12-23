@@ -1499,6 +1499,7 @@ fn resumed_request(old: &Session, name: String) -> crate::execution::StartReques
         agent: old.agent,
         profile: Some(old.profile.clone()),
         model: old.model.clone(),
+        effort: old.effort.clone(),
         name,
         name_given: old.name_given,
         cwd: old.started_dir().to_path_buf(),
