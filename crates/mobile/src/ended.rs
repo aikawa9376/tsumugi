@@ -125,6 +125,8 @@ impl From<EndedSession> for EndedSummary {
     }
 }
 
+// The summary is the one large case, and the one the sheet waits for.
+#[allow(clippy::large_enum_variant)]
 /// What reading the summary of an ended session came to.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum EndedOutcome {
