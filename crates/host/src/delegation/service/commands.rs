@@ -1593,7 +1593,7 @@ pub(super) enum Pass {
     /// It is judged, and may be held.
     Judge,
     /// It was held and let go, from another profile when it was moved.
-    Go(Option<Moved>),
+    Go(Option<Box<Moved>>),
 }
 
 pub(super) async fn start(
@@ -1777,7 +1777,7 @@ pub(super) async fn start_passing(
     // neither held nor moved.
     let moved = match pass {
         _ if resumed.is_some() => None,
-        Pass::Go(moved) => moved,
+        Pass::Go(moved) => moved.map(|m| *m),
         Pass::Judge => {
             let until = std::time::Instant::now() + crate::usage_guard::REQUEST_PATIENCE;
             match crate::usage_guard::settled(
@@ -2036,7 +2036,8 @@ pub(super) async fn release_held(context: &Context) -> Result<()> {
         changed = true;
         let (context, name) = (context.clone(), row.held.name);
         crate::environment::spawn(async move {
-            let made = start_passing(&context, &caller, *start, Pass::Go(moved)).await;
+            let made =
+                start_passing(&context, &caller, *start, Pass::Go(moved.map(Box::new))).await;
             let told = match made {
                 Ok(made) => {
                     format!("held_start_started\n“{name}” was held and has started: {made}")
@@ -2108,7 +2109,8 @@ async fn start_attempts(
             .map_err(|error| Error::new(Code::Invalid, error))?;
         let moved = match &pass {
             Pass::Go(moved) => moved
-                .clone()
+                .as_deref()
+                .cloned()
                 .filter(|moved| moved.from.profile == chosen.profile),
             Pass::Judge => {
                 match crate::usage_guard::settled(

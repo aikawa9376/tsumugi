@@ -601,7 +601,10 @@ fn skips_short_candidates_and_waits_for_the_first_usable_account() {
         )
     };
     assert!(matches!(run(session(10.)),Verdict::Move(m) if m.to.profile==id("codex")));
-    assert_eq!(held(run(session(98.))).short.resets_ms, Some(NOW + 7));
+    let mut previous = held(run(session(98.)));
+    assert_eq!(previous.short.resets_ms, Some(NOW + 7));
+    previous.short.resets_ms = Some(NOW + 10);
+    assert!(again(&previous, &run(session(98.)), NOW).is_some());
 }
 
 #[test]

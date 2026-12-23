@@ -653,8 +653,9 @@ pub(crate) fn again(held: &Held, verdict: &Verdict, now_ms: u64) -> Option<Verdi
         Verdict::Hold {
             standing,
             alternative,
-            ..
+            short,
         } => (held.standing == Standing::Paused
+            || short.resets_ms != held.short.resets_ms
             || *standing != held.standing
             || *alternative != held.alternative)
             .then(|| verdict.clone()),
