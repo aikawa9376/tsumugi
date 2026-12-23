@@ -713,6 +713,9 @@ pub struct SessionDetail {
     /// first; none once the turn they are of has gone on.
     pub suggestions: Vec<String>,
     pub commands: Vec<PromptCommand>,
+    /// The codes its conversation quotes that are of ended sessions.
+    #[uniffi(default = [])]
+    pub ended_codes: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -915,6 +918,12 @@ pub(crate) fn detail(work: &WorkSnapshot, id: &str) -> Option<SessionDetail> {
             .and_then(model_name),
         consumption: stats.and_then(crate::consumption::Consumption::conversation),
         suggestions: suggestions(work, session),
+        ended_codes: work
+            .details
+            .sessions
+            .get(id)
+            .map(|read| read.ended_codes.iter().map(ToString::to_string).collect())
+            .unwrap_or_default(),
         commands: work
             .prompt
             .commands

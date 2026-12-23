@@ -28,6 +28,7 @@ use tsumugi_protocol::{
 pub(crate) mod catch_up;
 pub(crate) mod connector_login;
 pub(crate) mod console;
+pub(crate) mod ended;
 mod issues;
 pub(crate) mod manage;
 pub(crate) mod mcp_servers;
@@ -421,6 +422,7 @@ impl Shown {
                             | DetailsChange::Timeline { session, .. }
                             | DetailsChange::TimelineRollup { session, .. }
                             | DetailsChange::Suggestions { session, .. }
+                            | DetailsChange::EndedCodes { session, .. }
                             | DetailsChange::SessionLeft { session },
                         ) => self.session.as_ref() == Some(session),
                         Change::Details(DetailsChange::Conversation {
@@ -2040,6 +2042,7 @@ mod tests {
 
     mod connector_login_gateway;
     mod console_gateway;
+    mod ended_gateway;
     #[cfg(unix)]
     mod files;
     #[cfg(unix)]

@@ -18,6 +18,7 @@ use crate::bots::{
 };
 use crate::catch_up::{CatchUpAcknowledgment, CatchUpSnapshot};
 use crate::connector_login::{self, ConnectorLoginOutcome, ConnectorLoginStart};
+use crate::ended::{EndedOutcome, ResumeOutcome};
 use crate::held::{self, HeldStartEntry};
 use crate::issues::{self, Board, IssueChange, NewIssue, PullRequest};
 use crate::link::{self, DisplayPhase, LinkError};
@@ -1626,6 +1627,57 @@ impl Phone {
             };
         }
         outcome
+    }
+
+    /// The summary of the ended session that keeps `code`.
+    pub fn read_ended_session(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+        code: String,
+    ) -> EndedOutcome {
+        let Some(route) = watch.live_route(&generation) else {
+            return EndedOutcome::Failed {
+                why: crate::readiness::DISCONNECTED.into(),
+            };
+        };
+        let outcome =
+            self.runtime
+                .block_on(link::ended::read(&route.remote, &route.identity, &code));
+        if !watch
+            .live_route(&generation)
+            .is_some_and(|live| Arc::ptr_eq(&live, &route))
+        {
+            return EndedOutcome::Failed {
+                why: "The connection changed while reading the session".into(),
+            };
+        }
+        outcome
+    }
+
+    /// Go on with the conversation of the ended session that keeps `code`.
+    pub fn resume_ended_session(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+        code: String,
+    ) -> ResumeOutcome {
+        let Some(route) = watch.live_route(&generation) else {
+            return ResumeOutcome::Failed {
+                why: crate::readiness::DISCONNECTED.into(),
+            };
+        };
+        let current = || {
+            watch
+                .live_route(&generation)
+                .is_some_and(|live| Arc::ptr_eq(&live, &route))
+        };
+        self.runtime.block_on(link::ended::resume(
+            &route.remote,
+            &route.identity,
+            &code,
+            current,
+        ))
     }
 
     pub fn read_catch_up(

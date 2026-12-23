@@ -120,6 +120,8 @@ internal fun Screen.catchUpSource(machine: String): CatchUpSource? =
 internal sealed interface CatchUpDestination {
     data class Question(val session: SessionKey, val page: DetailPage = DetailPage.Conversation) : CatchUpDestination
     data class Session(val id: String) : CatchUpDestination
+    /** An ended session, by the code it keeps. */
+    data class Ended(val code: String) : CatchUpDestination
     data class Issue(val id: String) : CatchUpDestination
     data class Pull(val url: String) : CatchUpDestination
     data class Report(val id: ULong) : CatchUpDestination
@@ -133,7 +135,12 @@ internal fun ReportEntry.destination() = CatchUpDestination.Report(id)
 internal fun CatchUpEvent.destination(sessions: List<SessionEntry>): CatchUpDestination? =
     issue?.let { CatchUpDestination.Issue(it) }
         ?: session?.takeIf { id -> sessions.any { it.session == id } }?.let { CatchUpDestination.Session(it) }
+        ?: sessionCode?.let { sessionByCode(it, sessions) }
         ?: url?.let { CatchUpDestination.Pull(it) }
+
+/** The session listed under `code`, which one resumed runs under again, or else the summary of the one that ended. */
+internal fun sessionByCode(code: String, sessions: List<SessionEntry>): CatchUpDestination =
+    sessions.find { it.code == code }?.let { CatchUpDestination.Session(it.session) } ?: CatchUpDestination.Ended(code)
 
 internal fun CatchUpTrigger.destination() = CatchUpDestination.Pull(url)
 
@@ -288,7 +295,8 @@ internal fun CatchUpScreen(
                 items(group.events, key = { "event/${it.sequence}" }) { event ->
                     val target = event.destination(screen.sessions)
                     val modifier = if (target != null) Modifier.clickable { onOpen(target) } else Modifier
-                    val endedSinceFetch = event.session != null && source != null && target == null && event.currentState != ENDED
+                    val endedSinceFetch = event.session != null && source != null && event.currentState != ENDED &&
+                        (target == null || target is CatchUpDestination.Ended)
                     ListItem(
                         modifier = modifier,
                         supportingContent = {

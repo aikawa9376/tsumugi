@@ -9,6 +9,7 @@ mod connector_login;
 mod console;
 pub mod consumption;
 pub mod conversation;
+pub mod ended;
 mod ffi;
 mod held;
 pub mod highlight;

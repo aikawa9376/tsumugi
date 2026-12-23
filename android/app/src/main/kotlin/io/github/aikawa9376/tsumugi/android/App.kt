@@ -155,6 +155,7 @@ internal fun App(
                 },
                 usageActions = remember(model) { UsageActions(model::showUsage, model::refreshUsageProfiles) },
                 catchUpActions = model.catchUpActions,
+                endedActions = model.endedActions,
                 readiness = model.readiness,
                 settingsActions = model.machineSettingsActions,
                 manageActions = model.manageActions,

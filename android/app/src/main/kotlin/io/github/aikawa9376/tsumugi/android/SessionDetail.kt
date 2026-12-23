@@ -49,6 +49,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
@@ -111,12 +112,24 @@ internal fun SessionPane(
     onAllowAnotherSend: (SessionKey) -> Unit,
     onChoose: (SessionKey, ULong, List<QuestionChoice>) -> Unit,
     onOpenSession: (String) -> Unit,
+    onOpenEnded: (String) -> Unit,
     onClose: () -> Unit,
     requestedPage: DetailPage? = null,
     onPageOpened: () -> Unit = {},
 ) {
     val detail = screen.detail?.takeIf { it.session == selection.session }
     val tree = remember(screen.sessions) { SessionTree(screen.sessions) }
+    val openTarget by rememberUpdatedState<(CatchUpDestination) -> Unit> { target ->
+        when (target) {
+            is CatchUpDestination.Session -> onOpenSession(target.id)
+            is CatchUpDestination.Ended -> onOpenEnded(target.code)
+            else -> Unit
+        }
+    }
+    val sessionsNow by rememberUpdatedState(screen.sessions)
+    val codes = remember(screen.sessions, detail?.endedCodes) { sessionCodes(screen.sessions, detail) }
+    // One object while the codes stay: every paragraph drawn reads it.
+    val sessionLinks = remember(codes) { SessionLinks(codes) { openTarget(sessionByCode(it, sessionsNow)) } }
     val reviewActions = LocalReviewActions.current
     val onPause = LocalPauseSession.current
     val reviewSource = if (screen.reviewSupported && session != null) {
@@ -211,8 +224,10 @@ internal fun SessionPane(
                     key = { it },
                 ) { index ->
                     when (DetailPage.at(index, canReview)) {
-                        DetailPage.Conversation -> ConversationContent(detail?.conversation, session.agent, loading)
-                        DetailPage.Timeline -> TimelineContent(detail?.timeline, detail?.rollup, loading, onOpenSession)
+                        DetailPage.Conversation -> CompositionLocalProvider(LocalSessionLinks provides sessionLinks) {
+                            ConversationContent(detail?.conversation, session.agent, loading)
+                        }
+                        DetailPage.Timeline -> TimelineContent(detail?.timeline, detail?.rollup, loading) { openTarget(it) }
                         DetailPage.Review -> if (reviewActions != null && reviewSource != null) {
                             ReviewPane(
                                 source = reviewSource,
@@ -308,7 +323,7 @@ private fun TimelineContent(
     tasks: TimelineCards?,
     rollup: TimelineRollup?,
     loading: Boolean,
-    onOpenSession: (String) -> Unit,
+    onOpen: (CatchUpDestination) -> Unit,
 ) {
     // A session with nothing below it, or a host that does not tell, shows its own timeline alone.
     val own = tasks?.active.orEmpty()
@@ -344,7 +359,7 @@ private fun TimelineContent(
                         item,
                         now,
                         onToggle = { chosen = HashMap(chosen).apply { put(item.card.key, !item.unfolded) } },
-                        onOpen = onOpenSession,
+                        onOpen = onOpen,
                     )
                     is RollupItem.More -> RollupMoreRow(item)
                 }
@@ -470,7 +485,7 @@ internal fun TimelineSteps(steps: List<TimelineTask>) {
  * so the marks are drawn rather than typed.
  */
 @Composable
-private fun StepGlyph(status: String, color: androidx.compose.ui.graphics.Color, modifier: Modifier = Modifier) {
+internal fun StepGlyph(status: String, color: androidx.compose.ui.graphics.Color, modifier: Modifier = Modifier) {
     androidx.compose.foundation.Canvas(modifier.size(10.dp)) {
         val stroke = 1.5.dp.toPx()
         val radius = (size.minDimension - stroke) / 2

@@ -16,7 +16,7 @@ class CatchUpTest {
     private val source = CatchUpSource("machine", 1, "connection")
     private val event = CatchUpEvent(
         7uL, 20uL, CatchUpEventKind.TASK_FAILED, "#206 Catch Up", "Failed",
-        MobileStatusTone.ERROR, "Done", MobileStatusTone.DONE, "hidden-issue", null, null, null,
+        MobileStatusTone.ERROR, "Done", MobileStatusTone.DONE, "hidden-issue", null, null, null, null,
     )
     private val question = CatchUpQuestion("session-id", "Question", "waiting for input")
     private val report = ReportEntry(4uL, 6uL, "Morning brief", "Planner", 20uL, true, "abcd", null)
@@ -76,6 +76,15 @@ class CatchUpTest {
         assertEquals(CatchUpDestination.Pull("https://example.org/pull/2"), event.copy(
             issue = null, url = "https://example.org/pull/2",
         ).destination(emptyList()))
+    }
+
+    @Test fun routesASessionThatEndedToItsSummary() {
+        val failed = event.copy(issue = null, session = "gone", sessionCode = "f9vu")
+        val listed = testSession("gone", code = "f9vu")
+        assertEquals(CatchUpDestination.Session("gone"), failed.destination(listOf(listed)))
+        assertEquals(CatchUpDestination.Ended("f9vu"), failed.destination(listOf(testSession("other", code = "j2sd"))))
+        assertEquals(CatchUpDestination.Session("again"), failed.destination(listOf(testSession("again", code = "f9vu"))))
+        assertNull(failed.copy(sessionCode = null).destination(emptyList()))
     }
 
     @Test fun aReportOpensItsPageByItsId() {

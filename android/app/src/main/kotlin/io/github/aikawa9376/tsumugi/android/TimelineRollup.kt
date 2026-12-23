@@ -63,8 +63,9 @@ internal fun timelineTaskTone(status: String): StatusTone = when (status) {
     else -> StatusTone.Idle
 }
 
-/** Whether a tap on the card's title opens a session: a task not led yet has none. */
-internal fun canOpen(card: RollupCard): Boolean = card.session != null
+/** What a tap on the card's title opens: its session, or the summary of one that ended. A task not led yet has none. */
+internal fun RollupCard.destination(): CatchUpDestination? =
+    session?.let { CatchUpDestination.Session(it) } ?: code?.let { CatchUpDestination.Ended(it) }
 
 /** The cards that are drawn, each followed, once unfolded, by the cards below it. */
 internal fun rollupItems(rollup: TimelineRollup, chosen: Map<String, Boolean>): List<RollupItem> {
@@ -157,13 +158,13 @@ internal fun RollupCardView(
     item: RollupItem.Card,
     nowMs: Long,
     onToggle: () -> Unit,
-    onOpen: (String) -> Unit,
+    onOpen: (CatchUpDestination) -> Unit,
 ) {
     val card = item.card
     val palette = LocalStatusColors.current.of(card.tone.toStatusTone())
     val prominent = standsOut(card.standing)
     val colors = MaterialTheme.colorScheme
-    val session = card.session
+    val target = card.destination()
     Surface(
         modifier = Modifier.padding(start = (card.depth.toInt().coerceAtMost(4) * 12).dp).fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
@@ -177,10 +178,10 @@ internal fun RollupCardView(
                 Text(
                     card.title,
                     Modifier.weight(1f).heightIn(min = 40.dp).let {
-                        if (session == null) it else it.clickable(
+                        if (target == null) it else it.clickable(
                             role = Role.Button,
-                            onClickLabel = "Open the session",
-                        ) { onOpen(session) }
+                            onClickLabel = if (target is CatchUpDestination.Ended) "Show what the session did" else "Open the session",
+                        ) { onOpen(target) }
                     }.padding(vertical = 8.dp),
                     style = MaterialTheme.typography.titleMedium,
                     maxLines = 3,

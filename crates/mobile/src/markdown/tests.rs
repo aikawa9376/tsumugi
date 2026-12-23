@@ -188,3 +188,62 @@ fn issue_numbers_survive_inline_styles_but_stay_out_of_code_blocks_and_links() {
     assert_eq!(found, [(12, true, false), (19, false, true)]);
     assert!(matches!(&blocks[1].kind, BlockKind::Code { text, .. } if text.trim() == "#19"));
 }
+
+/// The codes linked in the one paragraph `text` is, an ended one's marked
+/// with `-`; the words themselves are never changed.
+fn sessions(text: &str) -> Vec<String> {
+    let known = SessionCodes {
+        running: vec!["f9vu".into(), "test".into()],
+        ended: vec!["j2sd".into(), "card".into()],
+    };
+    markdown(text.into())
+        .into_iter()
+        .flat_map(|block| match block.kind {
+            BlockKind::Paragraph { spans } => {
+                let words =
+                    |spans: &[Span]| spans.iter().map(|s| s.text.as_str()).collect::<String>();
+                let linked = session_links(spans.clone(), known.clone());
+                assert_eq!(words(&linked), words(&spans));
+                linked
+            }
+            _ => Vec::new(),
+        })
+        .filter_map(|span| {
+            let link = span.session?;
+            assert_eq!(link.code, span.text);
+            Some(format!(
+                "{}{}",
+                if link.ended { "-" } else { "" },
+                link.code
+            ))
+        })
+        .collect()
+}
+
+#[test]
+fn a_running_session_s_code_links_wherever_it_is_said_and_an_ended_one_s_only_alone_in_code() {
+    assert_eq!(
+        sessions("Ask f9vu, `f9vu`, **f9vu** or `session show f9vu`"),
+        ["f9vu"; 4]
+    );
+    assert_eq!(
+        sessions("j2sd, a card, `the card` and `j2sd` but f9vu"),
+        ["-j2sd", "f9vu"]
+    );
+}
+
+#[test]
+fn words_links_addresses_paths_and_code_blocks_are_no_session() {
+    for text in [
+        "rust and k7f3 are no session",
+        "```\nf9vu\n```",
+        "[f9vu](https://a.dev)",
+        "https://a.dev/f9vu and www.a.dev/f9vu",
+        "src/test/a.rs test.rs `src/test/a.rs` `--test`",
+        "f9**vu** and x**f9vu**",
+    ] {
+        assert_eq!(sessions(text), [""; 0], "{text}");
+    }
+    let spans = vec![Span::default()];
+    assert_eq!(session_links(spans.clone(), SessionCodes::default()), spans);
+}
