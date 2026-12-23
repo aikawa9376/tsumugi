@@ -138,7 +138,6 @@ impl Store {
         }
         if let Some(reason) = &reached
             && let Some(opener) = supervisor(&tx, &record)?
-            && session(&tx, opener)?.is_some_and(|record| !record.ended)
         {
             insert_kind(
                 &tx,
@@ -157,14 +156,14 @@ impl Store {
 
 fn supervisor(connection: &Connection, record: &Session) -> Result<Option<SessionId>> {
     let id = record.id.to_string();
-    let supervisor: Option<String> = connection.query_row(
-        "SELECT COALESCE(
-            (SELECT s.parent FROM sessions s JOIN workers w ON w.session = s.id WHERE s.id = ?1),
-            (SELECT r.session FROM task_requesters r JOIN local_issues i ON i.id = r.issue WHERE i.session = ?1)
-         )",
-        [&id], |row| row.get(0),
-    )?;
-    supervisor
-        .map(|session| session.parse().map_err(Error::storage))
-        .transpose()
+    let owner: Option<(String,Option<String>)> = connection.query_row(
+        "SELECT s.parent, NULL FROM sessions s JOIN workers w ON w.session=s.id WHERE s.id=?1
+         UNION ALL SELECT r.session,r.bot FROM task_requesters r JOIN local_issues i ON i.id=r.issue WHERE i.session=?1",
+        [id], |row| Ok((row.get(0)?,row.get(1)?)),
+    ).optional()?;
+    let Some((id, bot)) = owner else {
+        return Ok(None);
+    };
+    let original = super::known(connection, id.parse().map_err(Error::storage)?)?;
+    super::requesters::Owners::default().holder(connection, &original, bot.as_deref())
 }

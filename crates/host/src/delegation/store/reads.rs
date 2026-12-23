@@ -20,6 +20,27 @@ pub(crate) struct RunningSessionDirs {
 }
 
 impl RunningSessionDirs {
+    pub(super) fn read(connection: &rusqlite::Connection) -> Result<Arc<Self>> {
+        // cwd is the starting directory. A later move is in moves.dir.
+        let mut statement = connection.prepare_cached(
+            "SELECT id, cwd FROM sessions WHERE ended = 0 AND started_as IS NULL ORDER BY rowid",
+        )?;
+        let rows = statement.query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
+        let mut dirs = RunningSessionDirs::default();
+        for row in rows {
+            let (id, path) = row?;
+            let dir = PathBuf::from(path);
+            let hash = dirs.by_hash.hasher().hash_one(&dir);
+            dirs.by_hash
+                .entry(hash)
+                .or_default()
+                .push((dir, id.parse().map_err(Error::storage)?));
+        }
+        Ok(Arc::new(dirs))
+    }
+
     /// The first registered session still running from this directory.
     pub(crate) fn first_at(&self, directory: &Path) -> Option<SessionId> {
         // Path hashes follow component equality (repeated separators, dots,
@@ -36,24 +57,7 @@ impl RunningSessionDirs {
 impl Store {
     pub(crate) fn running_session_dirs(&self) -> Result<Arc<RunningSessionDirs>> {
         self.read_cached(&self.running_dirs_cache, (), || {
-            // cwd is the starting directory. A later move is in moves.dir.
-            let mut statement = self
-                .connection
-                .prepare_cached("SELECT id, cwd FROM sessions WHERE ended = 0 ORDER BY rowid")?;
-            let rows = statement.query_map([], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-            })?;
-            let mut dirs = RunningSessionDirs::default();
-            for row in rows {
-                let (id, path) = row?;
-                let dir = PathBuf::from(path);
-                let hash = dirs.by_hash.hasher().hash_one(&dir);
-                dirs.by_hash
-                    .entry(hash)
-                    .or_default()
-                    .push((dir, id.parse().map_err(Error::storage)?));
-            }
-            Ok(Arc::new(dirs))
+            RunningSessionDirs::read(&self.connection)
         })
     }
 

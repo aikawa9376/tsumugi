@@ -417,7 +417,7 @@ fn tools() -> Vec<Value> {
         ),
         tool(
             "close_session",
-            "End a session, as the user can from Tsumugi; its conversation stays and can be resumed. Without `target` it ends your own session: call it only once the user has agreed to close it, after you showed them a summary of where things stand, and as the last thing you do; the session ends a moment after this answers. With `target`, the code or id of a session you opened with `start_session`, it ends that session at once, once its work is done and you have what you need of it; it is refused for any session you did not open, and, unless you set `force`, while that session works or its directory holds uncommitted changes, which the refusal names. The user sees that you closed it.",
+            "End a session, as the user can from Tsumugi; its conversation stays and can be resumed. Without `target` it ends your own session: call it only once the user has agreed to close it, after you showed them a summary of where things stand, and as the last thing you do; the session ends a moment after this answers. With `target` (code or id), close a session you opened or a task leader you requested once you have what you need. A successor Home Chat inherits both rights. This puts away an exited session. Work in progress, pending dialogs and uncommitted changes require `force`.",
             schemars::schema_for!(CloseSession),
         ),
         json!({

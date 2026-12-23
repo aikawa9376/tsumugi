@@ -310,13 +310,15 @@ async fn dispatch(context: &Context, request: Request) -> Result<Value> {
         Command::Antigravity(asked) => super::antigravity::hook(context, &caller, asked).await,
         Command::Next => {
             let id = caller.id;
-            let next = context.call(move |store| next_message(store, id)).await?;
+            let next = context
+                .call(move |store| {
+                    next_message(store, id)?
+                        .map(|(message, sender)| delivery(store, &message, sender.as_ref()))
+                        .transpose()
+                })
+                .await?;
             match next {
-                Some((message, sender)) => answer(protocol::Delivery {
-                    id: message.id,
-                    from: message.sender,
-                    content: envelope(&message, sender.as_ref(), caller.parent),
-                }),
+                Some(delivery) => answer(delivery),
                 None => Ok(Value::Null),
             }
         }
@@ -372,20 +374,48 @@ pub(super) fn addressed(store: &crate::delegation::store::Store, to: &str) -> Re
     })
 }
 
+pub(super) fn delivery(
+    store: &Store,
+    message: &Message,
+    sender: Option<&Session>,
+) -> Result<protocol::Delivery> {
+    use crate::delegation::store::Owner;
+    let role = match sender {
+        Some(from) => store.owner_role(&store.known(message.recipient)?, from.id)?,
+        None => None,
+    };
+    let content = match role {
+        Some(Owner::Successor) => {
+            labelled(message, sender, ", the successor Home Chat of your opener,")
+        }
+        Some(Owner::Requester) => labelled(message, sender, ", your task requester,"),
+        _ => envelope(message, sender, role.and(message.sender)),
+    };
+    Ok(protocol::Delivery {
+        id: message.id,
+        from: message.sender,
+        content,
+    })
+}
+
 /// What a message reads as when it reaches its recipient's agent, which
 /// `opener` is told to be the session that opened it, if any: a message from
 /// that session is marked as one.
 pub fn envelope(message: &Message, sender: Option<&Session>, opener: Option<SessionId>) -> String {
+    let label = if sender.is_some_and(|s| Some(s.id) == opener) {
+        ", the session that opened you,"
+    } else {
+        ""
+    };
+    labelled(message, sender, label)
+}
+
+fn labelled(message: &Message, sender: Option<&Session>, label: &str) -> String {
     match sender {
         Some(sender) => format!(
-            "[message] from {} ({}){} working in {}:\n{}",
+            "[message] from {} ({}){label} working in {}:\n{}",
             sender.name,
             sender.code,
-            if opener == Some(sender.id) {
-                ", the session that opened you,"
-            } else {
-                ""
-            },
             sender.cwd.display(),
             message.body
         ),

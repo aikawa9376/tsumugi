@@ -1533,11 +1533,20 @@ async fn opened_by(
     cwd: &Path,
     terminal: Option<u128>,
 ) -> Session {
-    let (opener, cwd) = (caller.id, cwd.to_path_buf());
+    registered(context, Some(caller.id), cwd, terminal).await
+}
+
+async fn registered(
+    context: &Context,
+    parent: Option<tsumugi_model::SessionId>,
+    cwd: &Path,
+    terminal: Option<u128>,
+) -> Session {
+    let cwd = cwd.to_path_buf();
     context
         .call(move |store| {
             let (id, _) = store.register(crate::delegation::store::NewSession {
-                parent: Some(opener),
+                parent,
                 agent: tsumugi_model::Agent::Claude,
                 profile: tsumugi_model::profile::ProfileId::builtin(tsumugi_model::Agent::Claude),
                 home: None,
@@ -3561,4 +3570,133 @@ async fn a_worker_of_an_opener_that_ended_is_dropped() {
             .is_empty()
     );
     assert!(context.watched.host().work().tree().held_starts.is_empty());
+}
+
+#[tokio::test]
+async fn home_handoff_only_the_successor_can_close_and_direct_inherited_work() {
+    let (dir, context, peer, _) = conversation_watch("peer");
+    let (environment, old) = in_a_home_chat(&context, dir.path());
+    crate::environment::run(Some(environment), async {
+        let child = opened_by(&context, &old, dir.path(), None).await;
+        let other = registered(
+            &context,
+            None,
+            &tsumugi_model::bot::home(&crate::projects::projects_root(), "p1", "b3"),
+            None,
+        )
+        .await;
+        context.store.lock().unwrap().end(old.id).unwrap();
+        let current = registered(&context, None, &old.cwd, None).await;
+        let forced = protocol::CloseSession {
+            force: true,
+            ..target(&child)
+        };
+        for stranger in [&peer, &other] {
+            assert!(close(&context, stranger, forced.clone()).await.is_err());
+        }
+        assert!(
+            !super::super::stopping::needs_plan(&context.store.lock().unwrap(), current.id, &[])
+                .unwrap()
+        );
+        context
+            .store
+            .lock()
+            .unwrap()
+            .send(current.id, child.id, "wrap up")
+            .unwrap();
+        let message = super::super::stopping::waiting(&context, &child)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(message.contains("opener"), "{message}");
+        assert!(
+            close(&context, &current, target(&child))
+                .await
+                .unwrap_err()
+                .message
+                .contains("terminal")
+        );
+        close(&context, &current, forced).await.unwrap();
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn home_handoff_requesters_put_away_exited_leaders_and_settle_worked_tasks() {
+    for switch in [false, true] {
+        let (dir, context, peer, _) = conversation_watch("peer");
+        let (environment, old) = in_a_home_chat(&context, dir.path());
+        let task = queued_by(&environment, &context, &old, json!({"issue":"1"})).await;
+        crate::environment::run(Some(environment), async {
+            let work = tempfile::tempdir().unwrap();
+            let repo = crate::testing::repository(work.path());
+            std::fs::write(repo.join("draft"), "changes").unwrap();
+            let leader = registered(&context, None, &repo, None).await;
+            {
+                let mut store = context.store.lock().unwrap();
+                store.begin_local_issue(&task.id).unwrap();
+                store.attach_local_issue(&task.id, leader.id).unwrap();
+                let mut shown = tsumugi_model::testing::session("leader")
+                    .state(tsumugi_model::State::Working)
+                    .build();
+                shown.delegation = Some(leader.id);
+                store.follow_local_issues(&[shown]).unwrap();
+                if switch {
+                    store.end(old.id).unwrap();
+                }
+            }
+            let owner = if switch {
+                registered(&context, None, &old.cwd, None).await
+            } else {
+                old.clone()
+            };
+            context
+                .store
+                .lock()
+                .unwrap()
+                .send(owner.id, leader.id, "wrap up")
+                .unwrap();
+            let message = super::super::stopping::waiting(&context, &leader)
+                .await
+                .unwrap()
+                .unwrap();
+            assert!(message.contains("requester"), "{message}");
+            context.store.lock().unwrap().exit(leader.id, None).unwrap();
+            assert!(
+                close(
+                    &context,
+                    &peer,
+                    protocol::CloseSession {
+                        force: true,
+                        ..target(&leader)
+                    }
+                )
+                .await
+                .is_err()
+            );
+            assert!(
+                close(&context, &owner, target(&leader))
+                    .await
+                    .unwrap_err()
+                    .message
+                    .contains("uncommitted")
+            );
+            drop(work);
+            close(&context, &owner, target(&leader)).await.unwrap();
+            assert!(
+                close(&context, &owner, target(&leader))
+                    .await
+                    .unwrap_err()
+                    .message
+                    .contains("ended already")
+            );
+            let mut store = context.store.lock().unwrap();
+            store.follow_local_issues(&[]).unwrap();
+            assert_eq!(
+                store.local_issue_named(&task.id).unwrap().1.state,
+                tsumugi_model::LocalIssueState::Done
+            );
+        })
+        .await;
+    }
 }

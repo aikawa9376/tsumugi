@@ -10,7 +10,7 @@ use tsumugi_model::SessionId;
 use tsumugi_model::timeline::{Entry, Status, Timeline, mirror};
 
 use super::Context;
-use super::serve::envelope;
+use super::serve::delivery;
 use crate::delegation::{Result, Session};
 
 /// How many messages one hold hands over at most.
@@ -246,7 +246,7 @@ pub(super) fn needs_plan(
 fn has_rollup(store: &crate::delegation::store::Store, id: SessionId) -> Result<bool> {
     Ok(crate::rollup::has_work(
         id,
-        &store.session_records()?,
+        &store.rollup_records()?,
         &store.local_issue_records()?,
     ))
 }
@@ -293,14 +293,14 @@ fn owed(ask_opener: bool) -> String {
 
 /// The messages waiting for `caller`, taken, as its agent reads them.
 pub(super) async fn waiting(context: &Context, caller: &Session) -> Result<Option<String>> {
-    let (id, opener) = (caller.id, caller.parent);
+    let id = caller.id;
     let taken = context
         .call(move |store| {
             let mut taken = Vec::new();
             while taken.len() < AT_MOST
                 && let Some((message, sender)) = store.take_next(id)?
             {
-                taken.push(envelope(&message, sender.as_ref(), opener));
+                taken.push(delivery(store, &message, sender.as_ref())?.content);
             }
             Ok(taken)
         })

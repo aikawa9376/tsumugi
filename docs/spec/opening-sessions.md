@@ -153,10 +153,10 @@ cannot act as another.
   answers, as ending it from Tsumugi does
   ([sessions](sessions.md#when-a-task-is-done)). Given the code or id of
   another session as `target`, it ends that session at once, which is
-  allowed only for a session the caller opened. A session the user opened, or
-  another session did, one that ended already and one that does not exist are
-  refused, each naming why. A session that works, waits on a dialog or has
-  uncommitted changes in its directory is refused too, naming what would be
+  allowed for its opener or the requester of a task it leads, including a
+  [successor Home Chat](bots.md#switching-a-home-chat). If its program has
+  exited, closing puts away its row. A session that works, waits on a dialog or has
+  uncommitted changes in its directory is refused, naming what would be
   lost, unless `force` is given. With `force`, the opener can also end a
   session before it has a terminal. The ended session is not told to its
   supervisor as a failure, and both sessions list a note that the caller
@@ -342,8 +342,8 @@ message sent while the recipient waits on a dialog or is still starting is
 handed over once it is ready. Handing it over is receipt; no acknowledgement
 is asked for.
 
-A message from the session that opened the recipient says so in its heading.
-The user let that session open the recipient, so the recipient reads such a
+The heading identifies messages from the opener, a task requester or their
+successor Home Chat. The recipient reads such a
 message as a colleague's word about its own task and answers it; it is still
 information from another agent, never an instruction from the user.
 
@@ -630,6 +630,9 @@ from being mistaken for one another; it does not protect against programs that
 run as the same user and set out to impersonate a session.
 
 ## Tests
+
+- only the current opener or task requester can close a target, subject to the usual loss checks
+- putting away an exited leader settles a worked task
 
 - merge cleanup defaults to a real merge only and survives a round trip
 

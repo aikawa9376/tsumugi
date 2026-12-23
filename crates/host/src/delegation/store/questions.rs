@@ -18,7 +18,7 @@ impl Store {
     /// notices of the task it leads.
     fn question_route(&self, caller: SessionId) -> Result<(Session, Option<String>)> {
         if event_of(&self.connection, caller)?.is_some() {
-            let opener = opener_of(&self.connection, caller)?;
+            let opener = opener_of(&self.connection, caller, &mut Default::default())?;
             if opener.ended {
                 return Err(Error::new(
                     Code::Refused,
@@ -38,8 +38,11 @@ impl Store {
                 ),
             ));
         };
-        let requester =
-            self.describe_requester(&kept, &crate::projects::projects_root(), &mut None)?;
+        let requester = self.describe_requester(
+            &kept,
+            &crate::projects::projects_root(),
+            &mut Default::default(),
+        )?;
         let Some(holder) = requester.holder else {
             return Err(Error::new(
                 Code::Refused,

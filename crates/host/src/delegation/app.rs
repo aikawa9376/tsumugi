@@ -516,7 +516,7 @@ pub async fn rollups_at(
     live: std::collections::HashMap<SessionId, crate::rollup::Live>,
 ) -> Result<Vec<Option<tsumugi_model::timeline::rollup::Rollup>>> {
     with_store(root, move |store| {
-        let sessions = store.session_records()?;
+        let sessions = store.rollup_records()?;
         let issues = store.local_issue_records()?;
         let facts = crate::rollup::Facts {
             sessions: &sessions,

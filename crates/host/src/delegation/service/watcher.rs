@@ -9,7 +9,7 @@ use std::{
 use tsumugi_model::{Agent, SessionId, StartupReadiness, State};
 use tsumugi_term::tags;
 
-use super::serve::{envelope, next_message};
+use super::serve::{delivery, next_message};
 use super::{Context, STALL};
 use crate::delegation::{
     Error, Message, Readiness, Result, Session, launch::CLAUDE_CHANNEL, store::Store,
@@ -424,12 +424,13 @@ impl Watcher {
                 return Ok(());
             }
         }
-        let next = context.call(move |store| next_delivery(store, id)).await?;
-        let Some((message, sender, started)) = next else {
+        let next = context
+            .call(move |store| formatted(store, id, next_delivery))
+            .await?;
+        let Some((message, text, started)) = next else {
             return Ok(());
         };
         self.delivering.insert(id);
-        let text = envelope(&message, sender.as_ref(), record.parent);
         let (context, cwd) = (context.clone(), record.started_dir().to_path_buf());
         self.deliveries.spawn(async move {
             let handed = crate::execution::deliver(started, cwd, conversation, text).await;
@@ -478,13 +479,13 @@ impl Watcher {
         if tsumugi_agents::adapter(record.agent).screen_state(&screen) != Some(State::Idle) {
             return Ok(());
         }
-        let Some((message, sender, started)) =
-            context.call(move |store| take_delivery(store, id)).await?
+        let Some((message, text, started)) = context
+            .call(move |store| formatted(store, id, take_delivery))
+            .await?
         else {
             return Ok(());
         };
         self.delivering.insert(id);
-        let text = envelope(&message, sender.as_ref(), record.parent);
         let (Some(endpoint), Some(conversation)) = (endpoint, conversation) else {
             let (context, native) = (context.clone(), crate::sessions::hex(terminal));
             self.deliveries.spawn(async move {
@@ -540,6 +541,21 @@ impl Watcher {
     }
 }
 
+type Pending = (Message, Option<Session>, tsumugi_agents::AgentContext);
+
+fn formatted(
+    store: &mut Store,
+    id: SessionId,
+    read: fn(&mut Store, SessionId) -> Result<Option<Pending>>,
+) -> Result<Option<(Message, String, tsumugi_agents::AgentContext)>> {
+    read(store, id)?
+        .map(|(message, sender, started)| {
+            let text = delivery(store, &message, sender.as_ref())?.content;
+            Ok((message, text, started))
+        })
+        .transpose()
+}
+
 /// How long a message that could not be handed to an Antigravity session
 /// waits before it is tried again.
 const HANDING_OVER_AGAIN: Duration = Duration::from_secs(30);
@@ -547,10 +563,7 @@ const HANDING_OVER_AGAIN: Duration = Duration::from_secs(30);
 /// Takes the oldest message waiting for `id`, with its sender and the
 /// context it is handed over in, as [`next_delivery`] reads them; the
 /// message is marked delivered, so that a hook does not hand it over again.
-fn take_delivery(
-    store: &mut Store,
-    id: SessionId,
-) -> Result<Option<(Message, Option<Session>, tsumugi_agents::AgentContext)>> {
+fn take_delivery(store: &mut Store, id: SessionId) -> Result<Option<Pending>> {
     let (Some(launch), Some(recipient)) = (store.launch(id)?, store.session(id)?) else {
         return Ok(None);
     };
@@ -566,10 +579,7 @@ fn take_delivery(
 /// in the login it was recorded as running in, as the settings it was
 /// started with say, whatever they say now, as another login's queue does
 /// not know the session.
-fn next_delivery(
-    store: &mut Store,
-    id: SessionId,
-) -> Result<Option<(Message, Option<Session>, tsumugi_agents::AgentContext)>> {
+fn next_delivery(store: &mut Store, id: SessionId) -> Result<Option<Pending>> {
     let Some((message, sender)) = next_message(store, id)? else {
         return Ok(None);
     };

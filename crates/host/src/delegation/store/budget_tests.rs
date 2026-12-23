@@ -321,3 +321,53 @@ fn a_task_leader_waits_at_its_limit_and_its_requester_can_continue_it() {
     assert!(store.budget_stop(leader).unwrap().is_none());
     assert!(store.take_next(leader).unwrap().is_some());
 }
+
+#[test]
+fn home_handoff_routes_usage_notices_and_renewals_for_both_kinds_of_work() {
+    let (dir, mut store) = store();
+    store.create_project("p1", "Project", "").unwrap();
+    store
+        .create_bot("b1", "p1", "Reviewer", "", None, None)
+        .unwrap();
+    let chat = |name| {
+        let mut chat = new(None, name);
+        chat.cwd = tsumugi_model::bot::home(&crate::projects::projects_root(), "p1", "b1");
+        chat
+    };
+    let old = store.register(chat("old")).unwrap().0;
+    let issue = requesters::tests::queue(
+        &dir,
+        &mut store,
+        Some(&Asker {
+            session: old,
+            bot: Some("b1".into()),
+        }),
+    );
+    store.begin_local_issue(&issue).unwrap();
+    let limits = || Limits {
+        turns: Some(1),
+        ..Default::default()
+    };
+    let worker = store
+        .register_with_limits(new(Some(old), "worker"), limits())
+        .unwrap()
+        .0;
+    store.supervise(worker).unwrap();
+    let leader = store
+        .register_with_limits(new(None, "leader"), limits())
+        .unwrap()
+        .0;
+    store.attach_local_issue(&issue, leader).unwrap();
+    store.end(old).unwrap();
+    let current = store.register(chat("current")).unwrap().0;
+    for id in [worker, leader] {
+        store
+            .observe_budget(id, "chat", &saw(1, None, ""), true)
+            .unwrap();
+        let notice = store.take_next(current).unwrap().unwrap().0;
+        assert_eq!(notice.sender, Some(id));
+        assert!(notice.body.contains("usage_limit"));
+        store.send(current, id, "continue").unwrap();
+        assert!(store.budget_stop(id).unwrap().is_none());
+    }
+}
