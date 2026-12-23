@@ -39,6 +39,14 @@ fn found_by_name(profiles: &[AgentProfile]) -> Vec<ProviderModel> {
         .collect()
 }
 
+/// What the user calls the profile `id`; the id when it is offered no more.
+fn name_of(offered: &[ProviderModel], id: &ProfileId) -> String {
+    offered
+        .iter()
+        .find(|p| p.id == id.as_str())
+        .map_or_else(|| id.to_string(), |p| p.name.clone())
+}
+
 pub(super) fn reorder<T>(items: &mut Vec<T>, index: usize, to: Option<usize>) {
     if index >= items.len() {
         return;
@@ -73,6 +81,10 @@ pub(super) fn UsageGuard(now: Settings, change: Callback<Change>) -> Element {
     let guard = now.governor.usage_guard.clone();
     let ids = guard.candidates().cloned().collect::<Vec<_>>();
     let profiles = found_by_name(&tsumugi_core::profiles::startable(&now));
+    let names = ids
+        .iter()
+        .map(|id| name_of(&profiles, id))
+        .collect::<Vec<_>>();
     rsx! {
         SettingGroup { title: "Usage guard",
             SettingRow {
@@ -110,9 +122,9 @@ pub(super) fn UsageGuard(now: Settings, change: Callback<Change>) -> Element {
                         },
                     }
                 }
-                for (index, id) in ids.iter().enumerate() {
+                for (index, name) in names.into_iter().enumerate() {
                     SettingRow { label: format!("Fallback {}", index + 1), hint: "Uses this profile's model and effort.",
-                        span { "{id}" }
+                        span { "{name}" }
                         OrderButtons {
                             index, count: ids.len(),
                             edit: move |to| change(Box::new(move |s: &mut Settings| {
@@ -162,6 +174,16 @@ mod tests {
         assert_eq!(guard.fallback_profile.unwrap().as_str(), "two");
         assert_eq!(guard.fallback_profiles[0].as_str(), "three");
     }
+    #[test]
+    fn a_fallback_is_shown_by_its_name_and_by_its_id_once_it_is_gone() {
+        let mut work = AgentProfile::builtin(Agent::Codex);
+        work.id = "x1y2".parse().unwrap();
+        work.name = "Work".into();
+        let offered = found_by_name(&[work]);
+        assert_eq!(name_of(&offered, &"x1y2".parse().unwrap()), offered[0].name);
+        assert_eq!(name_of(&offered, &"gone".parse().unwrap()), "gone");
+    }
+
     #[test]
     fn a_fallback_profile_is_found_by_its_name_or_its_agent() {
         let mut work = AgentProfile::builtin(Agent::Codex);

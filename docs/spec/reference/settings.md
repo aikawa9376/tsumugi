@@ -684,9 +684,9 @@ Alternatives tried in order before the usage guard's profiles.
 
 | Setting | Type | Default | Description |
 | --- | --- | --- | --- |
-| `worker_tiers.heavy.fallbacks.effort` | string | `""` |  |
-| `worker_tiers.heavy.fallbacks.model` | string | `""` |  |
-| `worker_tiers.heavy.fallbacks.profile` | string |  | A profile, kept when the profile is renamed. |
+| `worker_tiers.heavy.fallbacks.effort` | string | `""` | The reasoning effort it starts at, one that model takes; the profile's own when empty. |
+| `worker_tiers.heavy.fallbacks.model` | string | `""` | The model it starts with; the profile's own when empty. |
+| `worker_tiers.heavy.fallbacks.profile` | string |  | The profile started instead, by id. It has to be another account. |
 
 ### `[worker_tiers.light]`
 
@@ -704,9 +704,9 @@ Alternatives tried in order before the usage guard's profiles.
 
 | Setting | Type | Default | Description |
 | --- | --- | --- | --- |
-| `worker_tiers.light.fallbacks.effort` | string | `""` |  |
-| `worker_tiers.light.fallbacks.model` | string | `""` |  |
-| `worker_tiers.light.fallbacks.profile` | string |  | A profile, kept when the profile is renamed. |
+| `worker_tiers.light.fallbacks.effort` | string | `""` | The reasoning effort it starts at, one that model takes; the profile's own when empty. |
+| `worker_tiers.light.fallbacks.model` | string | `""` | The model it starts with; the profile's own when empty. |
+| `worker_tiers.light.fallbacks.profile` | string |  | The profile started instead, by id. It has to be another account. |
 
 ### `[worker_tiers.standard]`
 
@@ -724,9 +724,9 @@ Alternatives tried in order before the usage guard's profiles.
 
 | Setting | Type | Default | Description |
 | --- | --- | --- | --- |
-| `worker_tiers.standard.fallbacks.effort` | string | `""` |  |
-| `worker_tiers.standard.fallbacks.model` | string | `""` |  |
-| `worker_tiers.standard.fallbacks.profile` | string |  | A profile, kept when the profile is renamed. |
+| `worker_tiers.standard.fallbacks.effort` | string | `""` | The reasoning effort it starts at, one that model takes; the profile's own when empty. |
+| `worker_tiers.standard.fallbacks.model` | string | `""` | The model it starts with; the profile's own when empty. |
+| `worker_tiers.standard.fallbacks.profile` | string |  | The profile started instead, by id. It has to be another account. |
 
 ## `[worktree_setup]`
 

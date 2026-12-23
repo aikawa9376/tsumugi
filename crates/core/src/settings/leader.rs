@@ -52,9 +52,13 @@ pub struct WorkerTier {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WorkerTierFallback {
+    /// The profile started instead, by id. It has to be another account.
     pub profile: ProfileId,
+    /// The model it starts with; the profile's own when empty.
     #[serde(default)]
     pub model: String,
+    /// The reasoning effort it starts at, one that model takes; the
+    /// profile's own when empty.
     #[serde(default)]
     pub effort: String,
 }

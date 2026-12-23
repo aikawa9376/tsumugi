@@ -272,7 +272,8 @@ fn WorkerTierRow(
             }
         }
         for (index, f) in current.fallbacks.iter().enumerate() {
-            SettingRow { label: format!("{} fallback {}", tier.name(), index + 1), hint: f.profile.to_string(),
+            SettingRow { label: format!("{} fallback {}", tier.name(), index + 1), hint: profiles.iter().find(|p| p.id == f.profile)
+                    .map_or_else(|| f.profile.to_string(), tsumugi_core::profiles::offered_as),
                 ModelPicker {
                     class: "settings-command",
                     aria_label: format!("{} fallback {} model", tier.name(), index + 1),
