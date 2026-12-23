@@ -814,7 +814,7 @@ claiming a review or lost confirmation, check its Home Chat and the
 - a codex session is given each server as a local one that runs the proxy, its credential among the variables it keeps, and a longer limit for a tool call
 - an opencode session is given each server as a local one that runs the proxy and a longer limit for a tool call
 - an antigravity session's plugin declares a proxy for each server of the catalog
-- an antigravity proxy serves a session that is a bot's Home Chat with the connector on, and lists no tools for any other
+- an antigravity proxy serves a session that is a bot's Home Chat with the connector on, and stays disconnected for any other so the bot keeps its tool schemas
 - every agent but Pi, Cursor and the command agents takes a bot's connectors
 - the proxy goes only to the servers of the catalog
 - a tool call declares that the proxy answers an approval form

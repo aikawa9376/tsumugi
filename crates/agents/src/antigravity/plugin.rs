@@ -58,13 +58,13 @@ pub struct Kept {
 /// connector catalog, and the servers the user keeps. A flag of one run cannot
 /// give a session its bot's connectors, so every session is declared them
 /// all, and a proxy serves only the session the work host says has its
-/// connector, listing no tools for any other. A kept server never takes the
+/// connector, staying disconnected for any other. A kept server never takes the
 /// name of one of these.
 fn servers(program: &Path, kept: &[Kept]) -> Value {
     let mut servers = serde_json::Map::new();
     servers.insert(
         "tsumugi".into(),
-        json!({"command": program, "args": ["mcp"]}),
+        json!({"command": program, "args": ["mcp", "--antigravity"]}),
     );
     for server in tsumugi_model::connector::CATALOG
         .iter()
@@ -120,7 +120,7 @@ mod tests {
         assert_eq!(read(&dir.join("plugin.json")), json!({"name": "tsumugi"}));
         assert_eq!(
             read(&dir.join("mcp_config.json"))["mcpServers"]["tsumugi"],
-            json!({"command": "/My Apps/tsumugi", "args": ["mcp"]})
+            json!({"command": "/My Apps/tsumugi", "args": ["mcp", "--antigravity"]})
         );
         let hooks = read(&dir.join("hooks.json"));
         for event in ["SessionStart", "PreInvocation", "Stop"] {
@@ -207,7 +207,7 @@ mod tests {
         // The plugin's own servers stay as they were, and are not the user's.
         assert_eq!(
             config["mcpServers"]["tsumugi"],
-            json!({"command": "/bin/tsumugi", "args": ["mcp"]})
+            json!({"command": "/bin/tsumugi", "args": ["mcp", "--antigravity"]})
         );
     }
 
@@ -222,7 +222,10 @@ mod tests {
         )
         .unwrap();
         let config = read(&dir(home.path()).join("mcp_config.json"));
-        assert_eq!(config["mcpServers"]["tsumugi"]["args"], json!(["mcp"]));
+        assert_eq!(
+            config["mcpServers"]["tsumugi"]["args"],
+            json!(["mcp", "--antigravity"])
+        );
         assert_eq!(
             config["mcpServers"][connector]["args"],
             json!([

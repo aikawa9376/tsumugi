@@ -163,9 +163,13 @@ holds and hand it the messages other sessions sent
 ([messages](opening-sessions.md#messages)). It touches nothing else of the
 user's, and removes only the `tsumugi` entry an earlier Tsumugi wrote into the
 global `mcp_config.json`, so the server loads once; a file that is not JSON is
-left as it is. Antigravity runs outside Tsumugi load the plugin too, where the
-server offers no tools and the hooks do nothing. The session is told
-Tsumugi's instructions as it starts.
+left as it is. The session is told Tsumugi's instructions as it starts.
+
+Each new or resumed Antigravity session runs its own language server.
+Starting another session, asking for a suggestion or checking models or
+usage leaves the running session's tool schemas available. Antigravity
+runs outside Tsumugi load the plugin too. They show Tsumugi's server as
+disconnected and the hooks do nothing.
 
 The prompt histories of Claude Code, Codex and Antigravity grow without end,
 so only their latest part is read: a very long history recalls its newest

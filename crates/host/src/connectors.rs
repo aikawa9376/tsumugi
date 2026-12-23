@@ -534,7 +534,7 @@ pub(crate) enum Whom<'a> {
         server: &'a str,
     },
     /// The server named, for whichever bot the session this runs in is the
-    /// Home Chat of, if that bot has its connector on; it lists no tools for
+    /// Home Chat of, if that bot has its connector on. It stays disconnected for
     /// any other. An agent that cannot be launched with servers of one run
     /// declares every server of the catalog for all its sessions.
     Session { server: &'a str },
@@ -579,7 +579,8 @@ pub(crate) fn serve_proxy(
         }
     };
     let Some(bot) = bot else {
-        proxy::inert(std::io::stdin().lock(), std::io::stdout());
+        // Even a successful handshake without tools makes agy erase the
+        // schemas another session uses for this connector.
         return Ok(());
     };
     let dir = dir.map_or_else(root, Path::to_path_buf);
@@ -589,20 +590,16 @@ pub(crate) fn serve_proxy(
         Some(host) => host,
         None => &approval::Nobody,
     };
-    proxy::pump(
-        &proxy::Proxy::new(
-            server.url,
-            Box::new(|| {
-                token().map(|token| vec![("Authorization".into(), format!("Bearer {token}"))])
-            }),
-            &source,
-            approver,
-            patience.unwrap_or(DEFAULT_PATIENCE),
-            REFUSED,
-        ),
-        std::io::stdin().lock(),
-        std::io::stdout(),
+    let mut proxy = proxy::Proxy::new(
+        server.url,
+        Box::new(|| token().map(|token| vec![("Authorization".into(), format!("Bearer {token}"))])),
+        &source,
+        approver,
+        patience.unwrap_or(DEFAULT_PATIENCE),
+        REFUSED,
     );
+    proxy.antigravity = matches!(whom, Whom::Session { .. });
+    proxy::pump(&proxy, std::io::stdin().lock(), std::io::stdout());
     Ok(())
 }
 

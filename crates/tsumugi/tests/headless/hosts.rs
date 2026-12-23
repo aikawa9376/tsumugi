@@ -39,6 +39,40 @@ fn an_instance_named_inside_a_session_of_another_reaches_its_own_hosts_not_the_s
 }
 
 #[test]
+fn antigravity_servers_without_a_session_exit_before_publishing_an_empty_catalog() {
+    use std::io::Write;
+    use std::process::Stdio;
+    use tsumugi_agents::antigravity::plugin;
+
+    let home = tempfile::tempdir().unwrap();
+    let program = Path::new(env!("CARGO_BIN_EXE_tsumugi"));
+    let config = plugin::dir(home.path()).join("mcp_config.json");
+    std::fs::create_dir_all(config.parent().unwrap()).unwrap();
+    std::fs::write(&config, r#"{"mcpServers":{"tsumugi":{"args":["mcp"]}}}"#).unwrap();
+    plugin::install(home.path(), program, &[]).unwrap();
+    let plugin: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(config).unwrap()).unwrap();
+    for (name, server) in plugin["mcpServers"].as_object().unwrap() {
+        let args = server["args"].as_array().unwrap();
+        let mut child = isolated(home.path())
+            .args(args.iter().map(|v| v.as_str().unwrap()))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let request = br#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}
+{"jsonrpc":"2.0","id":2,"method":"tools/list"}
+"#;
+        if let Err(error) = child.stdin.take().unwrap().write_all(request) {
+            assert_eq!(error.kind(), std::io::ErrorKind::BrokenPipe);
+        }
+        let output = child.wait_with_output().unwrap();
+        assert!(output.status.success(), "{name}");
+        assert!(output.stdout.is_empty(), "{name} replied to Antigravity");
+    }
+}
+
+#[test]
 fn an_antigravity_hook_outside_a_session_tsumugi_started_answers_nothing_at_once() {
     use std::io::Write;
     let hosts = Hosts::new();
