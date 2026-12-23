@@ -419,6 +419,11 @@ fn agents_open_and_stop_the_selected_session_in_its_own_environment() {
         run.state().content.active(),
         Some(&Tab::Session(there(), "remote".into()))
     );
+    let run = run.send(Msg::Focus(Area::Sidebar)).press("x");
+    assert_ne!(
+        run.state().content.active(),
+        Some(&Tab::Session(there(), "remote".into()))
+    );
     let run = run.send(Msg::Focus(Area::Sidebar)).press("X");
     match run.state().overlays.confirm.as_ref() {
         Some(crate::overlay::confirm::Ask::Stop(environment, session)) => {

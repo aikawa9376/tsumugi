@@ -163,6 +163,8 @@ impl Footer<'_> {
             panel: Panel::Tree,
             item: None,
             chats: 0,
+            can_end_chat: true,
+            agent_selected: true,
             waiting: 0,
             component: None,
             drill: false,
@@ -316,6 +318,38 @@ fn the_bot_row_opens_one_chat_and_expands_several() {
             ..Footer::new()
         });
         assert!(labels.contains(&label.into()));
-        assert_eq!(labels.contains(&"stop".into()), chats == 1);
+        assert_eq!(labels.contains(&"end".into()), chats == 1);
+    }
+}
+
+#[test]
+fn row_hints_distinguish_closing_a_tab_from_ending_a_group() {
+    let e = EnvironmentId::new("here");
+    for (item, expected) in [
+        (
+            Item::Session(e.clone(), "s".into()),
+            vec!["close tab", "end"],
+        ),
+        (Item::Terminal(e.clone(), 1), vec!["close tab", "end"]),
+        (
+            Item::Heading(e.clone(), "/r".into(), crate::tree::nav::Heading::Sessions),
+            vec!["end all"],
+        ),
+        (
+            Item::Across(e, "/r".into(), crate::tree::nav::Heading::Browser),
+            vec!["close all"],
+        ),
+    ] {
+        let labels = hints(Footer {
+            item: Some(&item),
+            ..Footer::new()
+        });
+        for label in ["close tab", "end", "end all", "close all"] {
+            assert_eq!(
+                labels.contains(&label.to_owned()),
+                expected.contains(&label),
+                "{item:?} {labels:?}"
+            );
+        }
     }
 }

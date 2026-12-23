@@ -325,13 +325,13 @@ fn a_click_answers_as_the_keys_do() {
 }
 
 #[test]
-fn ending_a_session_asks_of_the_selected_row_s_or_else_the_shown_one() {
+fn ending_from_the_tree_only_targets_the_selection_and_from_the_console_the_shown_session() {
     // (the row selected, from the tree, the session asked of)
     let cases = [
         (Some(Item::Session(here(), "b".into())), true, Some("b")),
         (Some(Item::Waiting(here(), "b".into())), true, Some("b")),
         (Some(Item::Session(here(), "b".into())), false, Some("a")),
-        (None, true, Some("a")),
+        (None, true, None),
     ];
     for (row, selection, want) in cases {
         let run = window()

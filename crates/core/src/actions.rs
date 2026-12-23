@@ -494,7 +494,7 @@ pub static ACTIONS: &[ActionSpec] = &[
         .icon(Icon::BrowserPlus)
         .row("Open in a new tab", Go),
     S::new(A::CursorFold, "cursor.fold", "fold the selected node when it is open, or else the row it sits under, going there; in the details panel, go back out to the list what it shows was opened from").says("Fold, or go back"),
-    S::new(A::CursorClose, "cursor.close", "close every window showing the selected session, shell or Neovim, or the selected file in its viewer or its Neovim; what they showed runs on")
+    S::new(A::CursorClose, "cursor.close", "close the selected windows or page, leaving sessions, Home Chats and terminals running, or dismiss a failed worktree")
         .icon(Icon::SquareMinus)
         .row("Close its windows", End),
     S::new(A::CursorCopy, "cursor.copy", "copy the path of the selected file, worktree or workspace, or the name of the selected session, shell or Neovim; in the details panel, the selected link of the overview: its address, or its file's path")
@@ -536,7 +536,7 @@ pub static ACTIONS: &[ActionSpec] = &[
     S::new(A::SessionRestart, "session.restart", "start a session whose program exited again: the same agent in the same directory, continuing its conversation; the session keeps its row and its tabs ([details](sessions.md#when-a-program-exits))")
         .row("Restart", Go)
         .icon(Icon::Restore),
-    S::new(A::SessionStop, "session.stop", "end a session Tsumugi runs after asking; Claude Code keeps its conversation, for `/resume` in a session started later; on a terminal's row, end that terminal")
+    S::new(A::SessionStop, "session.stop", "end the selected or shown session, Home Chat or terminal, close a page or reference, or dismiss a failed worktree. On a heading, ask to end the whole group")
         .bar("End…", Icon::PlayerStop)
         .row("End…", End),
     S::new(A::SessionRename, "session.rename", "edit the name of a session Tsumugi runs in place; the tree shows it, and the session is sent Claude Code's `/rename` so its own interface says it too")

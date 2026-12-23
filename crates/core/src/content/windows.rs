@@ -173,7 +173,7 @@ pub(crate) fn act(state: &mut ViewState, action: Action) -> Vec<Effect> {
             edit(view, &|c| c.cycle_tab(delta))
         }
         Action::CursorClose => {
-            let Some(item) = crate::sidebar::selected(state) else {
+            let Some(item) = tree::close_target(state) else {
                 return Vec::new();
             };
             let things =
@@ -181,9 +181,8 @@ pub(crate) fn act(state: &mut ViewState, action: Action) -> Vec<Effect> {
             if things.is_empty() {
                 return Vec::new();
             }
-            closing(&mut state.content, |c| {
-                c.close_showing(|t| things.contains(t))
-            })
+            super::close_showing(&mut state.content, |t| things.contains(t), None);
+            Vec::new()
         }
         Action::SessionNew
             if let Some(Item::GitHubItem(environment, root, listing, number)) =
