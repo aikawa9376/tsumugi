@@ -7,6 +7,17 @@ import org.junit.Test
 
 class SessionIdentityTest {
     @Test
+    fun effort_follows_model_and_only_appears_in_the_sheet_when_known() {
+        val plain = testSession("a", model = "Opus")
+        val started = plain.copy(effort = "low")
+        val facts = sessionFacts(started, null, "high")
+        assertEquals("Effort" to "high", facts[facts.indexOf("Model" to "Opus") + 1])
+        assertEquals("low", sessionFacts(started, null, " ").toMap()["Effort"])
+        assertNull(sessionFacts(plain, null).toMap()["Effort"])
+        assertEquals(sessionLine(plain, null), sessionLine(started, null))
+    }
+
+    @Test
     fun a_hidden_workspace_still_leaves_the_project_in_the_header_and_sheet() {
         val home = testSession("home", workspace = "12345678-1234-1234-1234-123456789abc")
             .copy(projectId = "a", projectName = "API", projectArchived = true)

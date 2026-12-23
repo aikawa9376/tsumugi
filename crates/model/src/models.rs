@@ -58,9 +58,15 @@ pub fn effort_suffixes(agent: Agent) -> &'static [String] {
 
 /// Whether the model ID already selects the effort, overriding any saved choice.
 pub fn model_fixes_effort(agent: Agent, model: &str) -> bool {
+    fixed_effort(agent, model).is_some()
+}
+
+/// The effort selected by the model ID itself.
+pub fn fixed_effort(agent: Agent, model: &str) -> Option<&'static str> {
     effort_suffixes(agent)
         .iter()
-        .any(|suffix| model.trim().ends_with(suffix))
+        .find(|suffix| model.trim().ends_with(*suffix))
+        .and_then(|s| s.strip_prefix('-'))
 }
 
 /// The efforts a session of `profile` can be given for `model`; `model` empty

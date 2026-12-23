@@ -802,6 +802,7 @@ mod tests {
             agent: tsumugi_model::Agent::Claude,
             profile: "Claude Code".into(),
             model: Some("opus".into()),
+            effort: Some("high".into()),
             cwd: "/r".into(),
             started_ms: 1,
             ended_ms: Some(2),

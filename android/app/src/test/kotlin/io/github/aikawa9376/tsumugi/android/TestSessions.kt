@@ -44,6 +44,7 @@ internal fun testSession(
     offersReadiness = offersReadiness,
     profile = profile,
     model = model,
+    effort = null,
     bot = bot,
     homeChat = null,
     projectId = null,

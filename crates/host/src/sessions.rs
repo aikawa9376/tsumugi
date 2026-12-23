@@ -17,6 +17,7 @@ pub(crate) const CWD: &str = "tsumugi.cwd";
 /// The worktree a session's agent moved to and works in, which the session
 /// is placed in instead of the directory it started in.
 pub(crate) const HERE: &str = "tsumugi.here";
+const EFFORT: &str = "tsumugi.effort";
 const STARTED_AS: &str = "tsumugi.started-as";
 const HOME_CHAT: &str = "tsumugi.home-chat";
 const STARTED: &str = "tsumugi.started";
@@ -132,6 +133,7 @@ pub fn read_any_environment(session: &tsumugi_term::Session) -> Option<Kept> {
                 home: tags::value(t, HOME).map(PathBuf::from),
                 profile_name: String::new(),
                 model: String::new(),
+                effort: tags::value(t, EFFORT),
                 id: hex(session.id),
                 session_id: tags::value(t, CONVERSATION).unwrap_or_default(),
                 pid: tags::value(t, PID).and_then(|p| p.parse().ok()),
@@ -231,6 +233,10 @@ pub fn agent_tags(
     ));
     out.extend(tags::tagged(KIND, agent.key()));
     out
+}
+
+pub(crate) fn effort_tags(effort: &str) -> Vec<String> {
+    tags::tagged(EFFORT, effort)
 }
 
 pub(crate) fn started_as_tags(bot: &str) -> Vec<String> {

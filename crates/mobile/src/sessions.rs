@@ -245,6 +245,8 @@ pub struct SessionEntry {
     /// The model it runs, worded as its name ("Opus 5.5"); none until the
     /// host has learned it.
     pub model: Option<String>,
+    /// The launch effort while it still applies to the model.
+    pub effort: Option<String>,
     /// The name of the bot the session runs as: the bot that leads its task,
     /// or whose Home Chat it is; none for a worker and any other session.
     pub bot: Option<String>,
@@ -438,6 +440,9 @@ pub(crate) fn sessions_with_questions(
                     || tsumugi_core::details::has_readiness(Some(work), &session.cwd),
                 profile: session.profile_name.clone(),
                 model: model_name(&session.model),
+                effort: session
+                    .launch_effort(conversation_stats(work, session))
+                    .map(str::to_owned),
                 bot: tsumugi_model::bot::running_as(
                     &work.tree.projects,
                     &work.tree.local_issues,
@@ -537,6 +542,7 @@ pub fn notification_sessions(states: &[SessionState]) -> Vec<SessionEntry> {
                 offers_readiness: false,
                 profile: String::new(),
                 model: None,
+                effort: None,
                 bot: None,
                 home_chat: None,
                 project_id: None,
@@ -708,6 +714,8 @@ pub struct SessionDetail {
     /// The model its conversation reports, worded as its name; it can differ
     /// from the one the session was listed with when the user switched.
     pub model: Option<String>,
+    /// The effort its conversation reports.
+    pub effort: Option<String>,
     pub consumption: Option<crate::consumption::Consumption>,
     /// The prompts suggested for what the user says next, the agent's own
     /// first; none once the turn they are of has gone on.
@@ -874,15 +882,21 @@ fn suggestions(work: &WorkSnapshot, session: &Session) -> Vec<String> {
     found
 }
 
-pub(crate) fn detail(work: &WorkSnapshot, id: &str) -> Option<SessionDetail> {
-    let session = find(work, id)?;
-    let stats = work
-        .details
+fn conversation_stats<'a>(
+    work: &'a WorkSnapshot,
+    session: &Session,
+) -> Option<&'a tsumugi_model::ConversationStats> {
+    work.details
         .sessions
-        .get(id)
+        .get(&session.id)
         .and_then(|read| read.conversation.as_ref())
         .filter(|read| read.id == session.session_id)
-        .map(|read| &read.stats);
+        .map(|read| &read.stats)
+}
+
+pub(crate) fn detail(work: &WorkSnapshot, id: &str) -> Option<SessionDetail> {
+    let session = find(work, id)?;
+    let stats = conversation_stats(work, session);
     Some(SessionDetail {
         ports: preview_ports(work, id),
         session: id.into(),
@@ -913,6 +927,7 @@ pub(crate) fn detail(work: &WorkSnapshot, id: &str) -> Option<SessionDetail> {
             .get(id)
             .and_then(|read| read.rollup.as_ref())
             .map(rollup::rollup),
+        effort: stats.and_then(|stats| stats.effort.clone()),
         model: stats
             .and_then(|stats| stats.model.as_deref())
             .and_then(model_name),
@@ -1155,7 +1170,8 @@ mod tests {
                         .code("29cf")
                         .cwd("/work/tsumugi")
                         .profile_name("Claude Work")
-                        .model("claude-opus-5-5"),
+                        .model("claude-opus-5-5")
+                        .effort("low"),
                     session("old"),
                 ]),
             )
@@ -1166,6 +1182,7 @@ mod tests {
         assert_eq!(known.code.as_deref(), Some("29cf"));
         assert_eq!(known.cwd, "/work/tsumugi");
         assert_eq!(known.profile, "Claude Work");
+        assert_eq!(known.effort.as_deref(), Some("low"));
         assert_eq!(known.model.as_deref(), Some("Opus 5.5"));
         let old = find("old");
         assert_eq!((old.code.as_deref(), old.model.as_deref()), (None, None));
@@ -1315,7 +1332,7 @@ mod tests {
     #[test]
     fn the_session_detail_carries_the_model_its_conversation_reports() {
         let mut work = snapshot()
-            .listed(listed().sessions([session("a").session_id("now").model("opus")]))
+            .listed(listed().sessions([session("a").session_id("now").model("opus").effort("low")]))
             .build();
         assert_eq!(detail(&work, "a").unwrap().model, None);
         work.details.sessions.insert(
@@ -1325,12 +1342,27 @@ mod tests {
                     id: "now".into(),
                     stats: tsumugi_model::ConversationStats {
                         model: Some("claude-sonnet-5-5".into()),
+                        effort: Some("high".into()),
                         ..Default::default()
                     },
                 }),
                 ..Default::default()
             },
         );
+        assert_eq!(detail(&work, "a").unwrap().effort.as_deref(), Some("high"));
+        let mut changed = work.clone();
+        changed
+            .details
+            .sessions
+            .get_mut("a")
+            .unwrap()
+            .conversation
+            .as_mut()
+            .unwrap()
+            .stats
+            .note_model("other", None);
+        assert_eq!(sessions(&changed)[0].effort, None);
+        assert_eq!(detail(&changed, "a").unwrap().effort, None);
         assert_eq!(
             detail(&work, "a").unwrap().model.as_deref(),
             Some("Sonnet 5.5")

@@ -91,7 +91,7 @@ internal fun agentIcon(agentKey: String): Int? = when (agentKey) {
 internal fun agentInitial(label: String): String = label.trim().firstOrNull()?.uppercase() ?: "?"
 
 /** What the details sheet lists of a session, in order, without what is not known. */
-internal fun sessionFacts(session: SessionEntry, liveModel: String?): List<Pair<String, String>> = listOf(
+internal fun sessionFacts(session: SessionEntry, liveModel: String?, liveEffort: String? = null): List<Pair<String, String>> = listOf(
     "Project" to session.projectLabel.orEmpty(),
     "Directory" to session.cwd,
     "Code" to session.code.orEmpty(),
@@ -99,6 +99,7 @@ internal fun sessionFacts(session: SessionEntry, liveModel: String?): List<Pair<
     "Agent" to session.agent,
     "Profile" to session.profile,
     "Model" to sessionLine(session, liveModel).model.orEmpty(),
+    "Effort" to (liveEffort?.takeIf(String::isNotBlank) ?: session.effort.orEmpty()),
     "Bot" to session.bot.orEmpty(),
 ).filter { it.second.isNotBlank() }
 
@@ -173,7 +174,7 @@ internal fun SessionContext(
 
 /** The button at the header's right that opens the session's details in a sheet. */
 @Composable
-internal fun SessionDetailsButton(session: SessionEntry, liveModel: String?, consumption: Consumption?) {
+internal fun SessionDetailsButton(session: SessionEntry, liveModel: String?, liveEffort: String?, consumption: Consumption?) {
     var open by rememberSaveable(session.session) { mutableStateOf(false) }
     var console by remember(session.session) { mutableStateOf(false) }
     IconButton(onClick = { open = true }) {
@@ -188,7 +189,7 @@ internal fun SessionDetailsButton(session: SessionEntry, liveModel: String?, con
         }
     }
     if (open) {
-        SessionDetailsSheet(session, liveModel, consumption, edit, onOpenConsole = {
+        SessionDetailsSheet(session, liveModel, liveEffort, consumption, edit, onOpenConsole = {
             open = false
             console = true
         }) { open = false }
@@ -201,6 +202,7 @@ internal fun SessionDetailsButton(session: SessionEntry, liveModel: String?, con
 private fun SessionDetailsSheet(
     session: SessionEntry,
     liveModel: String?,
+    liveEffort: String?,
     consumption: Consumption?,
     onEditBot: (() -> Unit)?,
     onOpenConsole: () -> Unit,
@@ -221,7 +223,7 @@ private fun SessionDetailsSheet(
             ConsoleEntryRow(onOpenConsole)
             SelectionContainer {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    for ((label, value) in sessionFacts(session, liveModel)) {
+                    for ((label, value) in sessionFacts(session, liveModel, liveEffort)) {
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(

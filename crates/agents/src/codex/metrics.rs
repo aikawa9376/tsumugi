@@ -20,10 +20,17 @@ impl Collector {
         match record["type"].as_str() {
             Some("turn_context") => {
                 if let Some(model) = payload["model"].as_str().filter(|s| !s.is_empty()) {
-                    self.stats.model = Some(model.into());
+                    self.stats.note_model(model, payload["effort"].as_str());
                 }
             }
             Some("event_msg") => match payload["type"].as_str() {
+                Some("thread_settings_applied") => {
+                    let settings = &payload["thread_settings"];
+                    if let Some(model) = settings["model"].as_str().filter(|m| !m.is_empty()) {
+                        self.stats
+                            .note_model(model, settings["reasoning_effort"].as_str());
+                    }
+                }
                 Some("token_count") => {
                     let info = &payload["info"];
                     let usage = &info["total_token_usage"];
@@ -139,6 +146,19 @@ fn human_message(payload: &Value) -> bool {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn the_latest_effort_belongs_only_to_its_model() {
+        let mut collector = Collector::default();
+        collector.feed(&json!({"type":"event_msg","payload":{"type":"thread_settings_applied","thread_settings":{"model":"a","reasoning_effort":"medium"}}}));
+        assert_eq!(collector.stats().effort.as_deref(), Some("medium"));
+        for level in ["low", "high"] {
+            collector.feed(&json!({"type":"turn_context","payload":{"model":"a","effort":level}}));
+            assert_eq!(collector.stats().effort.as_deref(), Some(level));
+        }
+        collector.feed(&json!({"type":"turn_context","payload":{"model":"b"}}));
+        assert_eq!(collector.stats().effort, None);
+    }
 
     #[test]
     fn cumulative_usage_replaces_totals_and_cached_input_is_not_added_twice() {

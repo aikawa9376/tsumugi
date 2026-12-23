@@ -126,6 +126,7 @@ pub struct ResolvedLaunch {
     /// The launch selection, not an observation of the provider's actual model.
     pub model: Option<String>,
     pub model_source: ModelSource,
+    pub effort: Option<String>,
     pub conversation: String,
     pub spawn: Spawn,
 }
@@ -325,6 +326,15 @@ pub(crate) fn resolve_with(
     kept: &dyn Fn(Agent) -> Vec<crate::mcp_servers::ResolvedServer>,
 ) -> Result<ResolvedLaunch, String> {
     let (mut context, target) = configured(settings, &request)?;
+    let effort = if request.delegation.is_some() {
+        request.effort.clone()
+    } else {
+        let catalog = crate::environment::models()
+            .lock()
+            .expect("the models' lock")
+            .view();
+        launch_effort(&mut context, &catalog)
+    };
     context.tsumugi = tsumugi_program.to_path_buf();
     found(&context)?;
     if request.delegation.is_some()
@@ -529,6 +539,9 @@ pub(crate) fn resolve_with(
         &context.profile,
         context.home.as_deref(),
     ));
+    if let Some(level) = &effort {
+        tags.extend(sessions::effort_tags(level));
+    }
     if let Some(bot) = &request.home_chat {
         tags.extend(sessions::home_chat_tags(bot));
     }
@@ -545,6 +558,7 @@ pub(crate) fn resolve_with(
         requested_model: request.model,
         model: target.model,
         model_source: target.model_source,
+        effort,
         conversation,
         spawn: Spawn {
             program,
@@ -594,6 +608,33 @@ fn with_persona(persona: Option<&str>, prompt: &str) -> String {
         Some(persona) => format!("{persona}\n\n{prompt}"),
         None => prompt.to_owned(),
     }
+}
+
+fn launch_effort(
+    context: &mut tsumugi_agents::AgentContext,
+    catalog: &[tsumugi_model::ProfileModels],
+) -> Option<String> {
+    let agent = context.agent();
+    let model = context.options.model();
+    if let Some(fixed) = tsumugi_model::fixed_effort(agent, model) {
+        return Some(fixed.into());
+    }
+    let model = model.to_owned();
+    let effort = context.options.effort_mut()?;
+    let level = effort.trim();
+    let fits = if catalog.iter().any(|entry| {
+        entry.profile == context.profile && entry.agent == agent && entry.home == context.home
+    }) {
+        tsumugi_model::effort_fits(catalog, &context.profile, &model, level)
+    } else {
+        tsumugi_model::agent_efforts(agent).contains(&level)
+    };
+    if level.is_empty() || !fits {
+        effort.clear();
+        return None;
+    }
+    *effort = level.to_owned();
+    Some(effort.clone())
 }
 
 fn configured(
@@ -727,14 +768,12 @@ fn configured(
         None => ModelSource::Settings,
     };
     let model = (!model.trim().is_empty()).then(|| model.trim().to_string());
-    if let Some(given) = request
-        .effort
-        .as_deref()
-        .map(str::trim)
-        .filter(|e| !e.is_empty())
-        && let Some(effort) = context.options.effort_mut()
-    {
-        *effort = given.to_string();
+    if let Some(effort) = context.options.effort_mut() {
+        let given = request.effort.as_deref().unwrap_or_default().trim();
+        // Registration pins the launch choice, including a rejected profile default.
+        if request.delegation.is_some() || !given.is_empty() {
+            *effort = given.to_owned();
+        }
     }
     let target = tsumugi_model::TargetSelection {
         agent: request.agent,
@@ -789,6 +828,51 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn the_launch_effort_respects_the_profile_and_model() {
+        let mut settings = Settings::default();
+        *settings
+            .profile_of_mut(Agent::Claude)
+            .options
+            .effort_mut()
+            .unwrap() = "medium".into();
+        let request = StartRequest {
+            agent: Agent::Claude,
+            ..Default::default()
+        };
+        let (mut context, _) = configured(&settings, &request).unwrap();
+        assert_eq!(launch_effort(&mut context, &[]).as_deref(), Some("medium"));
+        let catalog = [tsumugi_model::ProfileModels {
+            profile: context.profile.clone(),
+            agent: Agent::Claude,
+            home: None,
+            default: true,
+            models: Some(vec![tsumugi_model::ProviderModel {
+                id: "default".into(),
+                ..Default::default()
+            }]),
+        }];
+        assert_eq!(launch_effort(&mut context, &catalog), None);
+        assert_eq!(context.options.effort_mut().unwrap(), "");
+        let mut custom = catalog;
+        custom[0].models.as_mut().unwrap()[0]
+            .efforts
+            .push("ultra".into());
+        *context.options.effort_mut().unwrap() = "ultra".into();
+        assert_eq!(
+            launch_effort(&mut context, &custom).as_deref(),
+            Some("ultra")
+        );
+        let fixed = StartRequest {
+            agent: Agent::Antigravity,
+            model: Some("gemini-high".into()),
+            effort: Some("low".into()),
+            ..Default::default()
+        };
+        let (mut context, _) = configured(&settings, &fixed).unwrap();
+        assert_eq!(launch_effort(&mut context, &[]).as_deref(), Some("high"));
+    }
 
     #[test]
     fn an_effort_replaces_the_one_the_profile_has_under_the_agent_s_own_name() {

@@ -84,7 +84,7 @@ class EndedTest {
         val writer = testSession("writer", code = "f9vu")
         val detail = SessionDetail(
             ports = emptyList(), session = "a", conversation = null, timeline = null, rollup = null,
-            queued = emptyList(), model = null, consumption = null, suggestions = emptyList(),
+            queued = emptyList(), model = null, effort = null, consumption = null, suggestions = emptyList(),
             commands = emptyList(), endedCodes = listOf("f9vu", "j2sd"),
         )
         assertEquals(SessionCodes(listOf("f9vu"), listOf("j2sd")), sessionCodes(listOf(writer), detail))

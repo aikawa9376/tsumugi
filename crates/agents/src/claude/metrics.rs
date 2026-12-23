@@ -22,12 +22,24 @@ impl Collector {
         }
         let message = &record["message"];
         match record["type"].as_str() {
+            Some("api-request") => {
+                let params = &record["params"];
+                if let Some(model) = params["model"].as_str().filter(|m| !m.is_empty()) {
+                    self.stats
+                        .note_model(model, params["output_config"]["effort"].as_str());
+                }
+            }
             Some("assistant") => {
                 if let Some(model) = message["model"]
                     .as_str()
                     .filter(|s| !s.is_empty() && !s.starts_with('<'))
                 {
-                    self.stats.model = Some(model.into());
+                    self.stats.note_model(
+                        model,
+                        record["perTurnEffort"]
+                            .as_str()
+                            .or_else(|| record["effort"].as_str()),
+                    );
                 }
                 let usage = &message["usage"];
                 let n = |key: &str| usage[key].as_u64();
@@ -112,6 +124,21 @@ impl Collector {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn the_latest_effort_belongs_only_to_its_model() {
+        let mut collector = Collector::default();
+        collector.feed(&json!({"type":"api-request","params":{"model":"a","output_config":{"effort":"medium"}}}));
+        assert_eq!(collector.stats().effort.as_deref(), Some("medium"));
+        for level in ["low", "high"] {
+            collector.feed(&json!({"type":"assistant","message":{"model":"a"},"effort":level}));
+            assert_eq!(collector.stats().effort.as_deref(), Some(level));
+        }
+        collector.feed(&json!({"type":"assistant","message":{"model":"a"},"perTurnEffort":"max","effort":"low"}));
+        assert_eq!(collector.stats().effort.as_deref(), Some("max"));
+        collector.feed(&json!({"type":"assistant","message":{"model":"b"}}));
+        assert_eq!(collector.stats().effort, None);
+    }
 
     #[test]
     fn assistant_usage_includes_cached_input_and_replaces_streamed_snapshots() {

@@ -19,6 +19,8 @@ pub struct EndedSession {
     /// The model it was asked to run; none for its profile's own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
     pub cwd: PathBuf,
     pub started_ms: u64,
     /// When it ended, as far as what was kept tells.
@@ -115,12 +117,13 @@ pub struct WorkStep {
 }
 
 impl EndedSession {
-    /// What it was, in one line: its agent and profile, its model, and how
+    /// What it was, in one line: its agent and profile, its model and effort, and how
     /// long it took.
     pub fn line(&self) -> String {
         [
             Some(self.profile.clone()),
             self.model.clone(),
+            self.effort.clone(),
             self.took_ms().map(took),
         ]
         .into_iter()
@@ -167,6 +170,7 @@ mod tests {
             agent: Agent::Claude,
             profile: "Claude Code".into(),
             model: None,
+            effort: None,
             cwd: "/r".into(),
             started_ms: 1_000,
             ended_ms: None,
@@ -185,11 +189,12 @@ mod tests {
         assert_eq!(ended().line(), "Claude Code");
         let known = EndedSession {
             model: Some("opus".into()),
+            effort: Some("high".into()),
             ended_ms: Some(61_000),
             ..ended()
         };
         let line = known.line();
-        assert!(line.starts_with("Claude Code · opus · 1"), "{line}");
+        assert!(line.starts_with("Claude Code · opus · high · 1"), "{line}");
     }
 
     #[test]

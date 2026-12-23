@@ -111,6 +111,11 @@ impl SessionBuilder {
         self
     }
 
+    pub fn effort(mut self, effort: impl Into<String>) -> Self {
+        self.0.effort = Some(effort.into());
+        self
+    }
+
     /// The conversation's id.
     pub fn session_id(mut self, id: impl Into<String>) -> Self {
         self.0.session_id = id.into();

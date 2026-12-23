@@ -3,7 +3,8 @@
 use std::cell::RefCell;
 use std::future::Future;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, LazyLock, Mutex, RwLock};
+use tsumugi_model::ModelCatalog;
 
 pub const ENV: &str = "TSUMUGI_ENVIRONMENT";
 pub const TAG: &str = "tsumugi.environment";
@@ -12,6 +13,7 @@ pub struct Environment {
     pub id: String,
     pub root: PathBuf,
     pub settings: RwLock<crate::settings::Settings>,
+    pub(crate) models: Arc<Mutex<ModelCatalog>>,
 }
 
 tokio::task_local! { static ACTIVE: RefCell<Option<Arc<Environment>>>; }
@@ -28,6 +30,7 @@ impl Environment {
         let context = Arc::new(Self {
             id: id.into(),
             root: root.join("environments").join(id),
+            models: Default::default(),
             settings: RwLock::new(crate::settings::Settings::default()),
         });
         let config = context.root.join("config");
@@ -65,6 +68,12 @@ fn made_private(folder: &Path) -> std::io::Result<()> {
 #[cfg(not(unix))]
 fn made_private(_: &Path) -> std::io::Result<()> {
     Ok(())
+}
+
+/// The catalog learned by delegation for launches in this environment.
+pub(crate) fn models() -> Arc<Mutex<ModelCatalog>> {
+    static HOST: LazyLock<Arc<Mutex<ModelCatalog>>> = LazyLock::new(Default::default);
+    current().map_or_else(|| HOST.clone(), |env| env.models.clone())
 }
 
 pub fn current() -> Option<Arc<Environment>> {

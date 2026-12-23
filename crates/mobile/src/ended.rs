@@ -13,7 +13,7 @@ pub struct EndedSummary {
     /// How it ended, as a badge says it: `Completed`, `Exited`.
     pub word: String,
     pub tone: MobileStatusTone,
-    /// Its agent and profile, its model and how long it took, as known.
+    /// Its agent and profile, its model, effort and how long it took, as known.
     pub line: String,
     pub directory: String,
     pub started_ms: u64,

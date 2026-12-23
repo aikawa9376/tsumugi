@@ -55,9 +55,12 @@ described or else of the one shown; and a pull request or issue where a
 window or such a row is described.
 
 - **session** — the session's name, its state as the tree marks it
-  ([state tones](sessions.md#state-tones)), the latest model, when it
-  started and how long ago it last took input. A session waiting on the user
-  or failed shows, beside its state, what its program said of why. Input
+  ([state tones](sessions.md#state-tones)), the latest model and reasoning
+  effort, when it started and how long ago it last took input. Here and in
+  session details on the phone, the latest effort reported by Codex, Claude
+  Code or Antigravity takes precedence. Otherwise the launch effort is shown
+  when known, until the conversation changes models. A session waiting on
+  the user or failed shows, beside its state, what its program said of why. Input
   sent through Tsumugi includes answers to approvals and choices; its latest
   time stays with the running session when the window closes. It then says
   where the session runs: the branch checked out, whether that is the

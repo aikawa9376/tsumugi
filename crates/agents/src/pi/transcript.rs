@@ -76,7 +76,7 @@ impl Transcript {
 
     fn count(&mut self, message: &Value) {
         if let Some(model) = message["model"].as_str().filter(|m| !m.is_empty()) {
-            self.stats.model = Some(model.into());
+            self.stats.note_model(model, None);
         }
         let usage = &message["usage"];
         let n = |key: &str| usage[key].as_u64();
@@ -111,7 +111,7 @@ impl Follow for Transcript {
     fn take(&mut self, entry: &Value) {
         if entry["type"] == "model_change" {
             if let Some(model) = entry["modelId"].as_str().filter(|m| !m.is_empty()) {
-                self.stats.model = Some(model.into());
+                self.stats.note_model(model, None);
             }
             return;
         }

@@ -33,6 +33,8 @@ fn fact(label: &'static str, value: &str) -> Fact {
 fn stats() -> tsumugi_model::ConversationStats {
     tsumugi_model::ConversationStats {
         model: Some("model-name".into()),
+        effort: None,
+        model_changed: false,
         token_pricing: None,
         tokens: Some(tsumugi_model::Tokens {
             input: 12_345_678,

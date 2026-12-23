@@ -60,6 +60,7 @@ pub fn record(name: &str) -> RecordBuilder {
         home: None,
         home_chat: None,
         started_as: None,
+        effort: None,
         name: name.into(),
         cwd: "/repo".into(),
         terminal: None,
