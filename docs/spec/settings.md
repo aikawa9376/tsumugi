@@ -255,7 +255,10 @@ machine makes of them:
 The agent's own suggestion costs nothing. It is read from the screen only for
 a session the phone shows or one that waits on you, and the agent is run at
 most once for a turn that ended, and again only for the next one. What the run
-cannot start or does not answer shows no suggestion and nothing else.
+cannot start or does not answer shows no suggestion and nothing else. Of each
+line the model answers, only a list marker (`1. `, `2) `, `- `, `* `, `• `)
+and quotation marks that hold the whole line are taken off: a prompt that
+begins with a digit or a mark, such as `3件とも…` or `--force …`, keeps it.
 
 ## Voice input
 
