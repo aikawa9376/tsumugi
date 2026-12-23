@@ -458,9 +458,10 @@ Chat** available. The phone reports reservations and asks before ending a chat
 that waits for the user. If the switch answer is lost, the phone checks the
 Home Chat standing before reporting what is known.
 
-Connector, memory tidy and **Read all projects' progress**
-([other projects](bots.md#other-projects)) switches apply immediately. The last
-is offered only where the work host takes it. **Save** applies the bot's basic
+Connector, memory tidy, **Read all projects' progress**
+([other projects](bots.md#other-projects)) and
+**GitHub events** ([event triggers](event-triggers.md)) settings apply
+immediately. The last two are offered only where the work host takes them. **Save** applies the bot's basic
 fields.
 
 ### Signing a bot in to a connector

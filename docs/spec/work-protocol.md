@@ -899,3 +899,24 @@ Both are left out when empty, and a peer that does not know them skips them.
 - version 77 requires an explicit advertisement even when both peers speak 72
 - a report and the asks for it round trip, and a schedules change and a Catch Up group without reports read as having none
 - a report is refused for a peer without the advertisement, also inside a stamped request
+
+## Starting a bot on an event
+
+Work protocol 78 adds `Ask::SetTrigger { trigger }`, which keeps what an
+[event](event-triggers.md) starts in a project. A `trigger` names its `project`,
+its `source` (`github_review_comment` or `github_check_failed`), the `bot`, its
+`mode` (`investigate` or `draft_fix`), `cooldown_minutes` and whether it is
+`enabled`; it replaces the one kept for the same project and source. A window or
+a phone asks it only of a work host that advertises version 78 itself, since
+versions below it are spoken without it.
+
+A project in the work carries its `triggers`, left out when it has none. A Catch
+Up event of a task an event started carries `trigger`: the `source`, `mode`,
+`subject`, `url`, `items` and, once the task ended with one, the `report`. An
+older peer skips both.
+
+### Tests
+
+- event triggers require explicit version 78 advertisement even when both peers speak 76
+- the ask reads back as sent, a project without triggers is sent without the field and a run reads back with and without its report
+- the phone offers and sends the ask only to a host that advertised version 78
