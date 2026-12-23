@@ -94,6 +94,11 @@ pub enum Request {
         #[serde(with = "crate::wire::wide")]
         id: u128,
     },
+    /// End the shell only if the host can still verify it is idle.
+    EndIdleShell {
+        #[serde(with = "crate::wire::wide")]
+        id: u128,
+    },
     /// End the terminal `id`.
     EndTerminal {
         #[serde(with = "crate::wire::wide")]

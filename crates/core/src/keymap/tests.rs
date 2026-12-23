@@ -721,6 +721,10 @@ fn in_the_tree_x_closes_the_row_s_windows_capital_x_stops_and_y_copies() {
     let sidebar = [Context::Tree, Context::Global];
     let console = [Context::Console, Context::Global];
     assert_eq!(
+        step(&map, &[Context::Agents], &[], "x"),
+        Step::Run(Action::CursorClose)
+    );
+    assert_eq!(
         step(&map, &sidebar, &[], "x"),
         Step::Run(Action::CursorClose)
     );

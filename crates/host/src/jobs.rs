@@ -28,12 +28,21 @@ pub(crate) async fn run(watched: Watched, mut jobs: UnboundedReceiver<(WindowId,
 pub(crate) async fn apply(watched: &Watched, window: WindowId, mut job: Request) -> Answer {
     let target = match authorize(&mut job).await {
         Ok(target) => target,
-        Err(text) => return Answer::Failed { text },
+        Err(text) => {
+            if matches!(job, Request::EndIdleShell { .. }) {
+                watched.tell(window, failure(text.clone()));
+                watched.read_again();
+            }
+            return Answer::Failed { text };
+        }
     };
     let uncertain_error = crate::remote::active()
         && matches!(
             &job,
-            Request::Stop { .. } | Request::Rename { .. } | Request::EndTerminal { .. }
+            Request::Stop { .. }
+                | Request::Rename { .. }
+                | Request::EndIdleShell { .. }
+                | Request::EndTerminal { .. }
         );
     let result = match job {
         Request::Stop { session } => stop(watched, window, *session).await,
@@ -52,7 +61,9 @@ pub(crate) async fn apply(watched: &Watched, window: WindowId, mut job: Request)
             crate::held::release(id).await;
             Ok(())
         }
-        Request::EndTerminal { id } => end_terminal(watched, id).await,
+        Request::EndIdleShell { id } | Request::EndTerminal { id } => {
+            end_terminal(watched, id).await
+        }
         Request::KeepWorkspace { dir, project } => {
             keep_workspace(watched, window, dir, project).await
         }
@@ -87,7 +98,7 @@ async fn authorize(job: &mut Request) -> Result<Option<Target>, String> {
         Request::Rename { id, .. } | Request::HandBackName { id } => {
             id_of(id).ok_or("invalid session ID")?
         }
-        Request::Release { id } | Request::EndTerminal { id } => *id,
+        Request::Release { id } | Request::EndIdleShell { id } | Request::EndTerminal { id } => *id,
         _ => return Ok(None),
     };
     let listed = crate::daemon::daemon()
@@ -105,6 +116,27 @@ async fn authorize(job: &mut Request) -> Result<Option<Target>, String> {
         return Err("the session belongs to another working environment".into());
     }
     match job {
+        Request::EndIdleShell { .. } => {
+            let Some(sessions::Kept::Terminal(terminal)) = sessions::read(actual) else {
+                return Err("the target is not a terminal".into());
+            };
+            if terminal.program != tsumugi_model::TerminalProgram::Shell {
+                return Err("the target is not a shell".into());
+            }
+            // The user may have started a command since the last periodic sample.
+            let target = Target::from(&terminal);
+            let idle = crate::environment::spawn_blocking(move || {
+                let (_, busy) = crate::processes::Sampler::default()
+                    .sample_with_shells(&[], std::slice::from_ref(&target));
+                busy.get(&target.id) == Some(&false)
+            })
+            .await
+            .map_err(|e| e.to_string())?;
+            if !idle {
+                return Err("Cannot verify that the shell is idle. It was left running.".into());
+            }
+            Ok(None)
+        }
         Request::Stop { session } => {
             let Some(sessions::Kept::Agent(actual)) = sessions::read(actual) else {
                 return Err("the target is not an agent session".into());

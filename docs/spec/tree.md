@@ -247,11 +247,18 @@ opened them.
 
 Opening a terminal's row shows it where the key pressed says and moves the
 keys there, as opening a session's row does ([content](content.md#opening)).
-Closing a row's windows from the tree closes every window that shows it, and
-leaves it running. Closing its
-windows hides it; Stop Terminal
-explicitly ends its program ([terminals](content.md#terminals)). Going from session to
-session, the waiting sessions and the picker pass shells over.
+In the tree and Agents, closing a row's tabs leaves its program running.
+Ending a row asks before stopping a session, Neovim or a terminal that
+might still be busy. The console asks on the same terms. On a bot these
+actions apply only to its single running Home Chat. Either action closes
+a browser page or a reference view without deleting the file.
+
+Closing tabs on a heading does nothing. Ending a group of sessions,
+terminals, Neovims or pages asks once for the group and shows its size.
+Anything added while the question is open stays open.
+
+Going from session to session, the waiting sessions and the picker pass
+shells over.
 
 `!` in the tree shows every worktree git knows of each workspace, those
 where nothing runs too, drawn dim; opening one starts a session there.

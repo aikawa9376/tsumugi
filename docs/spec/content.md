@@ -459,6 +459,11 @@ Terminal (`terminal.stop`) ends the selected or shown terminal, as its program
 quitting does; on a terminal's row in the tree, ending a session
 (`session.stop`) ends that terminal the same way.
 
+Ending one idle shell or an exited command skips confirmation. A shell
+with background jobs counts as busy. If the host cannot tell, the window
+asks first. Before ending a shell without confirmation, the host checks
+again and leaves it running if it can no longer verify that it is idle.
+
 A terminal has an identity apart from its name and its directory. It is not an
 agent session: it neither starts sessions nor sends or receives messages
 between them.

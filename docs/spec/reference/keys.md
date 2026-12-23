@@ -60,7 +60,7 @@ changes them ([keys](../keys.md)).
 | `cursor.vsplit` |  | open the selected session, shell, worktree or file as `cursor.go` does, in a new window split off the focused one, beside it; in the details panel, the selected image of Resources | `tree`: `v`<br>`agents`: `v` |
 | `cursor.tab` |  | open the selected session, shell, worktree or file as `cursor.go` does, in a new tab after the one shown, though a window shows it already; in the details panel, the selected image of Resources | `tree`: `t`<br>`agents`: `t` |
 | `cursor.fold` |  | fold the selected node when it is open, or else the row it sits under, going there; in the details panel, go back out to the list what it shows was opened from | `tree`: `h`<br>`details`: `Escape`, `Backspace` |
-| `cursor.close` |  | close every window showing the selected session, shell or Neovim, or the selected file in its viewer or its Neovim; what they showed runs on | `tree`: `x` |
+| `cursor.close` |  | close the selected windows or page, leaving sessions, Home Chats and terminals running, or dismiss a failed worktree | `tree`: `x`<br>`agents`: `x` |
 | `cursor.copy` |  | copy the path of the selected file, worktree or workspace, or the name of the selected session, shell or Neovim; in the details panel, the selected link of the overview: its address, or its file's path | `tree`: `y`<br>`agents`: `y`<br>`details`: `y` |
 | `cursor.reveal` |  | in the details panel, show the selected file of the overview in the Finder |  |
 | `cursor.browse` |  | open the selected pull request or issue on GitHub in the browser | `tree`: `g x`<br>`viewer`: `g x` |
@@ -86,7 +86,7 @@ changes them ([keys](../keys.md)).
 | `notices.open` | Notices… | open the list of what needed you, the sessions that began waiting on you, failed or finished a turn, to go through them, mark them read or unread and go to their sessions ([details](../notices.md)) | `global`: `Ctrl+q i` |
 | `session.bring_back` | Bring Back Sessions… | list what the terminal host took with it when it went, to bring a session or a shell back ([details](../sessions.md#when-the-terminal-host-goes)) |  |
 | `session.restart` |  | start a session whose program exited again: the same agent in the same directory, continuing its conversation; the session keeps its row and its tabs ([details](../sessions.md#when-a-program-exits)) | `tree`: `Ctrl+r`<br>`agents`: `Ctrl+r`<br>`console`: `Ctrl+r` |
-| `session.stop` | End… | end a session Tsumugi runs after asking; Claude Code keeps its conversation, for `/resume` in a session started later; on a terminal's row, end that terminal | `global`: `Mod+Backspace`<br>`tree`: `X`<br>`agents`: `X`<br>`console`: `X` |
+| `session.stop` | End… | end the selected or shown session, Home Chat or terminal, close a page or reference, or dismiss a failed worktree. On a heading, ask to end the whole group | `global`: `Mod+Backspace`<br>`tree`: `X`<br>`agents`: `X`<br>`console`: `X` |
 | `session.rename` | Rename… | edit the name of a session Tsumugi runs in place; the tree shows it, and the session is sent Claude Code's `/rename` so its own interface says it too | `tree`: `R`<br>`agents`: `R` |
 | `session.mark_unread` |  | mark a session unread, as if it had finished out of view: its row is drawn bold and counted in the window's title until a window in front shows it anew ([details](../sessions.md#unread-sessions)) | `tree`: `U`<br>`agents`: `U` |
 | `notifications.mute` |  | silence the notifications outside the window of the workspace, worktree or project of the selected row, or tell them again; its rows keep showing how its sessions stand ([details](../notices.md#outside-the-window)) | `tree`: `M` |
@@ -524,6 +524,7 @@ changes them ([keys](../keys.md)).
 "s" = "cursor.split"
 "v" = "cursor.vsplit"
 "t" = "cursor.tab"
+"x" = "cursor.close"
 "X" = "session.stop"
 "R" = "session.rename"
 "U" = "session.mark_unread"

@@ -524,6 +524,23 @@ fn a_worktree_that_could_not_be_made_keeps_its_row_with_why_until_it_is_put_away
 }
 
 #[test]
+fn either_close_key_dismisses_a_failed_worktree() {
+    for action in [Action::CursorClose, Action::SessionStop] {
+        let run = pressed(typed(composing(vec![]), Field::Name, "review"), "Enter");
+        let (id, _) = created(&run);
+        let run = run
+            .send(Msg::WorktreeMade {
+                id,
+                result: Err("already exists".into()),
+            })
+            .send(Msg::Focus(Area::Sidebar));
+        let run = on(Item::Pending(here(), "/r".into(), id), action)(run);
+        assert!(run.state().tree.making.is_empty());
+        assert!(run.state().overlays.confirm.is_none());
+    }
+}
+
+#[test]
 fn a_row_still_running_is_not_put_away() {
     let run = typed(composing(vec![]), Field::Name, "review");
     let run = pressed(run, "Enter");

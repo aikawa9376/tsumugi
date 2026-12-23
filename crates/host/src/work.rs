@@ -174,6 +174,8 @@ pub struct Redrawn {
 pub struct Seen {
     /// What the ports are read of for a window that lists every one's.
     pub port_targets: Vec<Target>,
+    /// Shells to sample even when no window has the process list open.
+    pub shells: Vec<Target>,
     pub sight: Sight,
     pub session: Option<Session>,
     /// Distinguishes new or reopened views of data a watcher already read.
@@ -210,6 +212,7 @@ struct Shown {
     reads_permission: bool,
     reads_session_usage: bool,
     reads_estimates: bool,
+    reads_shell_activity: bool,
     reads_question: bool,
     reads_linked_pulls: bool,
     reads_pull_request_comments: bool,
@@ -220,6 +223,10 @@ struct Shown {
 impl Shown {
     /// What a window that speaks `version` is first sent.
     fn new(mut work: Work, version: Version) -> Self {
+        let reads_shell_activity = version >= tsumugi_protocol::SHELL_ACTIVITY;
+        if !reads_shell_activity {
+            work.0.tree.shell_busy.clear();
+        }
         let reads_estimates = version >= tsumugi_protocol::USAGE_ESTIMATES;
         if !reads_estimates {
             work.0.details.estimates.clear();
@@ -276,6 +283,7 @@ impl Shown {
             reads_rollup: version >= tsumugi_protocol::TIMELINE_ROLLUP,
             reads_permission,
             reads_estimates,
+            reads_shell_activity,
             reads_session_usage: version >= tsumugi_protocol::SESSION_USAGE,
             reads_question,
             reads_linked_pulls,
@@ -560,6 +568,7 @@ impl Host {
             | Request::Rename { .. }
             | Request::HandBackName { .. }
             | Request::Release { .. }
+            | Request::EndIdleShell { .. }
             | Request::EndTerminal { .. }
             | Request::KeepWorkspace { .. }
             | Request::DropWorkspace { .. }) => {
@@ -709,6 +718,18 @@ impl Host {
     /// Tell the watchers what every window shows now.
     fn publish(&self) {
         let mut now: Vec<Seen> = self.windows.values().map(|s| s.seen.clone()).collect();
+        if let Some(window) = now.first_mut()
+            && self.windows.values().any(|w| w.reads_shell_activity)
+        {
+            window.shells = self
+                .work
+                .tree()
+                .terminals()
+                .iter()
+                .filter(|t| t.program == TerminalProgram::Shell && t.running() && !t.floating)
+                .map(Target::from)
+                .collect();
+        }
         if let Some(window) = now.iter_mut().find(|w| every_port(&w.sight)) {
             let tree = self.work.tree();
             let running = tree.terminals().iter().filter(|t| t.running());
@@ -947,6 +968,7 @@ impl Host {
         let reads_rollup = shown.reads_rollup;
         let reads_permission = shown.reads_permission;
         let reads_estimates = shown.reads_estimates;
+        let reads_shell_activity = shown.reads_shell_activity;
         let reads_session_usage = shown.reads_session_usage;
         let reads_question = shown.reads_question;
         let reads_linked_pulls = shown.reads_linked_pulls;
@@ -958,6 +980,10 @@ impl Host {
             .into_iter()
             .filter(|change| {
                 reads_pull_request_comments || !matches!(change, Change::PullRequestInbox(_))
+            })
+            .filter(|change| {
+                reads_shell_activity
+                    || !matches!(change, Change::Tree(TreeChange::ShellActivity { .. }))
             })
             .filter(|change| {
                 reads_held_starts || !matches!(change, Change::Tree(TreeChange::HeldStarts { .. }))
@@ -1159,6 +1185,7 @@ fn common(change: &Change) -> bool {
         change,
         Change::Tree(
             TreeChange::Listed { .. }
+                | TreeChange::ShellActivity { .. }
                 | TreeChange::Failing { .. }
                 | TreeChange::GitHub { .. }
                 | TreeChange::LocalIssues { .. }
@@ -1191,6 +1218,7 @@ fn in_sight(change: &Change, sight: &Sight) -> bool {
         Change::Details(change) => details_in_sight(change, sight),
         Change::Tree(
             TreeChange::Listed { .. }
+            | TreeChange::ShellActivity { .. }
             | TreeChange::Failing { .. }
             | TreeChange::GitHub { .. }
             | TreeChange::LocalIssues { .. }

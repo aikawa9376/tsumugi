@@ -1,6 +1,6 @@
 //! The live processes of an agent session or a terminal, and stopping one.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
@@ -104,11 +104,22 @@ impl Sampler {
 
     /// The live work processes of each target, in the order given.
     pub fn sample_all(&mut self, targets: &[Target]) -> Vec<Vec<Process>> {
+        self.sample_with_shells(targets, &[]).0
+    }
+
+    /// One process scan serves both the details panel and the shells.
+    pub(crate) fn sample_with_shells(
+        &mut self,
+        read: &[Target],
+        shells: &[Target],
+    ) -> (Vec<Vec<Process>>, BTreeMap<String, bool>) {
+        let mut targets = read.to_vec();
+        targets.extend(shells.iter().filter(|t| !read.contains(t)).cloned());
         if targets.is_empty() {
-            return Vec::new();
+            return Default::default();
         }
         self.scan(ProcessRefreshKind::nothing());
-        let groups = self.groups(targets);
+        let groups = self.groups(&targets);
         let pids: HashSet<_> = groups.iter().flatten().map(|&(pid, _)| pid).collect();
         if !pids.is_empty() {
             let pids: Vec<_> = pids.into_iter().collect();
@@ -118,10 +129,51 @@ impl Sampler {
                 command_details().with_cwd(UpdateKind::Always).with_memory(),
             );
         }
-        groups
+        // Count children before hiding agent runtimes from the process list.
+        let busy = targets
+            .iter()
+            .zip(&groups)
+            .filter(|(t, _)| shells.contains(t))
+            .filter_map(|(target, group)| {
+                let &(pid, started) = group.first()?;
+                let root = self
+                    .system
+                    .process(pid)
+                    .filter(|p| p.start_time() == started)?;
+                let busy = shell_busy(group.len(), root.exe(), root.cmd())?;
+                Some((target.id.clone(), busy))
+            })
+            .collect();
+        let rows = groups
             .into_iter()
+            .take(read.len())
             .map(|group| group.into_iter().filter_map(|key| self.row(key)).collect())
-            .collect()
+            .collect();
+        (rows, busy)
+    }
+}
+
+// A shell can exec another program without changing PID. Its arguments also
+// matter: a lone shell running a script is still busy.
+fn shell_busy(count: usize, exe: Option<&Path>, argv: &[OsString]) -> Option<bool> {
+    match count {
+        0 => None,
+        1 => {
+            let name = exe?.file_name()?.to_str()?;
+            let (_, args) = argv.split_first()?;
+            let shell = matches!(
+                name,
+                "bash" | "zsh" | "sh" | "dash" | "ksh" | "fish" | "ash" | "nu" | "tcsh" | "csh"
+            );
+            let plain = args.iter().all(|arg| {
+                matches!(
+                    arg.to_str(),
+                    Some("-l" | "-i" | "-il" | "-li" | "--login" | "--interactive")
+                )
+            });
+            Some(!shell || !plain)
+        }
+        _ => Some(true),
     }
 }
 
@@ -562,6 +614,56 @@ mod tests {
         assert!(verified(&all, &session, &reused).is_err());
         assert!(verified(&all, &session, &all[2]).is_err());
         assert!(verified(&all, &session, &all[0]).is_err());
+    }
+
+    #[test]
+    fn only_a_plain_shell_without_children_is_idle() {
+        let shell = Path::new("/bin/bash");
+        let args = [OsString::from("bash"), OsString::from("-l")];
+        assert_eq!(shell_busy(1, Some(shell), &args), Some(false));
+        assert_eq!(shell_busy(2, Some(shell), &args), Some(true));
+        assert_eq!(
+            shell_busy(1, Some(Path::new("/bin/server")), &args),
+            Some(true)
+        );
+        assert_eq!(
+            shell_busy(1, Some(shell), &["bash".into(), "-c".into(), "work".into()]),
+            Some(true)
+        );
+        assert_eq!(shell_busy(0, None, &[]), None);
+        assert_eq!(shell_busy(1, None, &args), None);
+        assert_eq!(shell_busy(1, Some(shell), &[]), None);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_fresh_sample_catches_a_background_job_started_since_the_idle_report() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::process::{Command, Stdio};
+        let mut target = Target::from(&tsumugi_model::testing::shell(7, "/w"));
+        target.id = format!("shell-test-{}", std::process::id());
+        let mut child = Command::new("/bin/sh")
+            .env("FELIS_SESSION_ID", &target.id)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut input = child.stdin.take().unwrap();
+        let mut output = BufReader::new(child.stdout.take().unwrap());
+        let mut sample = |command: &str| {
+            writeln!(input, "{command}").unwrap();
+            let mut line = String::new();
+            output.read_line(&mut line).unwrap();
+            let (_, busy) =
+                Sampler::default().sample_with_shells(&[], std::slice::from_ref(&target));
+            busy.get(&target.id).copied()
+        };
+        let idle = sample("echo ready");
+        let busy = sample("sleep 30 & job=$!; echo started");
+        writeln!(input, "kill $job; wait $job 2>/dev/null; exit 0").unwrap();
+        child.wait().unwrap();
+        assert_eq!(idle, Some(false));
+        assert_eq!(busy, Some(true));
     }
 
     #[cfg(target_os = "linux")]
