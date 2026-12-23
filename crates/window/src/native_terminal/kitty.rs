@@ -9,7 +9,6 @@ use std::os::unix::fs::DirBuilderExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::rc::Rc;
 use std::time::{Duration, Instant};
 use tsumugi_term::{Rgb, Size};
 
@@ -345,12 +344,12 @@ pub(super) struct Kitty {
     started: Instant,
     title: CString,
     _directory: Directory,
-    _layer: Rc<Layer>,
+    _layer: Layer,
 }
 impl Kitty {
     /// kitty drawing in `family` at `pixels`, the console font's size in
     /// the window's pixels.
-    pub(super) fn new(layer: Rc<Layer>, family: &str, pixels: f64) -> Result<Self, String> {
+    pub(super) fn new(layer: Layer, family: &str, pixels: f64) -> Result<Self, String> {
         Self::with_program(
             layer,
             &std::env::current_exe().map_err(|e| e.to_string())?,
@@ -359,7 +358,7 @@ impl Kitty {
         )
     }
     fn with_program(
-        layer: Rc<Layer>,
+        layer: Layer,
         program: &Path,
         family: &str,
         pixels: f64,

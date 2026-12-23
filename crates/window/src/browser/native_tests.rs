@@ -149,7 +149,7 @@ fn browser_pages_keep_input_and_history_while_profiles_isolate_website_data() {
     let page = gtk::DrawingArea::new();
     parent.pack_start(&page, true, true, 0);
     window.add(&parent);
-    let layer = crate::native_layer::Layer::wrap(&page).unwrap();
+    let layer = crate::native_layer::Layer::over(&page).unwrap();
     assert!(layer.passes_input());
     let a = EnvironmentId::new("a");
     let a_context = TestContext::new(profiles::directory(data.path(), &a, None));
@@ -335,7 +335,7 @@ fn a_page_tells_of_new_windows_downloads_and_the_end_of_its_process() {
     let page = gtk::DrawingArea::new();
     host.pack_start(&page, true, true, 0);
     window.add(&host);
-    let layer = crate::native_layer::Layer::wrap(&page).unwrap();
+    let layer = crate::native_layer::Layer::over(&page).unwrap();
     let data = tempfile::tempdir().unwrap();
     let context = TestContext::new(data.path().join("profile"));
     let kept = data.path().join("kept.html");
@@ -441,7 +441,7 @@ fn drawing_on_a_still_exports_the_still_with_the_marks() {
     let page = gtk::DrawingArea::new();
     parent.pack_start(&page, true, true, 0);
     window.add(&parent);
-    let layer = crate::native_layer::Layer::wrap(&page).unwrap();
+    let layer = crate::native_layer::Layer::over(&page).unwrap();
     let child = layer.interactive_child();
     child.set_bounds([0.0, 0.0, 500.0, 400.0]);
     let mut png = std::io::Cursor::new(Vec::new());
@@ -584,7 +584,7 @@ pub(super) fn reads_and_acts(context: impl FnOnce(PathBuf) -> TestContext) {
     let page = gtk::DrawingArea::new();
     host.pack_start(&page, true, true, 0);
     window.add(&host);
-    let layer = crate::native_layer::Layer::wrap(&page).unwrap();
+    let layer = crate::native_layer::Layer::over(&page).unwrap();
     let data = tempfile::tempdir().unwrap();
     let context = context(data.path().join("profile"));
     let ready = Rc::new(Cell::new(false));
@@ -649,6 +649,106 @@ pub(super) fn reads_and_acts(context: impl FnOnce(PathBuf) -> TestContext) {
 }
 
 /// Run `future` while the GTK main loop goes on, as the window's own does.
+/// What is seen in the middle of `window`, whoever drew it.
+fn seen(window: &gtk::Window) -> [u8; 3] {
+    let around = window.window().unwrap();
+    let picture = around.pixbuf(320, 200, 1, 1).unwrap();
+    let bytes = picture.read_pixel_bytes();
+    [bytes[0], bytes[1], bytes[2]]
+}
+
+#[test]
+#[ignore = "requires an X11 display and WebKitGTK"]
+fn a_console_and_a_page_are_seen_in_turn_in_one_window() {
+    takes_turns_with_a_console(TestContext::new);
+}
+
+pub(super) fn takes_turns_with_a_console(context: impl FnOnce(PathBuf) -> TestContext) {
+    use crate::native_layer::Layer;
+    const WORKSPACE: [u8; 3] = [0, 0, 255];
+    const CONSOLE: [u8; 3] = [0, 128, 0];
+    const PAGE: [u8; 3] = [255, 200, 0];
+    let paints = |widget: &gtk::Widget, color: [u8; 3]| {
+        widget.connect_draw(move |_, cairo| {
+            let [r, g, b] = color.map(|c| f64::from(c) / 255.0);
+            cairo.set_source_rgb(r, g, b);
+            cairo.paint().unwrap();
+            gtk::glib::Propagation::Stop
+        });
+    };
+    gtk::init().unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let context = context(data.path().join("profile"));
+    let window = gtk::Window::new(gtk::WindowType::Toplevel);
+    window.set_default_size(640, 400);
+    let parent = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    // The workspace draws all the time, which must not show over the others.
+    let workspace = gtk::DrawingArea::new();
+    paints(workspace.upcast_ref(), WORKSPACE);
+    parent.pack_start(&workspace, true, true, 0);
+    window.add(&parent);
+    window.show_all();
+    let redrawn = workspace.clone();
+    let redrawing = gtk::glib::timeout_add_local(Duration::from_millis(10), move || {
+        redrawn.queue_draw();
+        gtk::glib::ControlFlow::Continue
+    });
+    // Held for a while, so that a later drawing of another is noticed.
+    let stays = |what: &str, color: [u8; 3]| {
+        wait_until(what, || seen(&window) == color);
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_millis(300) {
+            pump();
+            assert_eq!(seen(&window), color, "{what} did not stay");
+        }
+    };
+    let page = || {
+        let view = context.page(
+            &Layer::over(&workspace).unwrap(),
+            PageStart {
+                url: "data:text/html,<body style='background:rgb(255,200,0)'>".into(),
+                scripts: Vec::new(),
+            },
+            PageEvents::default(),
+        );
+        view.set_bounds([0.0, 0.0, 640.0, 400.0]);
+        view
+    };
+    stays("the workspace", WORKSPACE);
+
+    // The console is what kitty is embedded in.
+    let console = gtk::Socket::new();
+    paints(console.upcast_ref(), CONSOLE);
+    console.set_size_request(640, 400);
+    Layer::over(&workspace).unwrap().fixed.put(&console, 0, 0);
+    console.show();
+    stays("the console", CONSOLE);
+
+    for round in ["first", "second"] {
+        let view = page();
+        for _ in 0..2 {
+            console.hide();
+            view.set_visible(true);
+            stays(&format!("the {round} page"), PAGE);
+            view.set_visible(false);
+            console.show();
+            stays(&format!("the console after the {round} page"), CONSOLE);
+        }
+        console.hide();
+        view.set_visible(true);
+        stays(&format!("the {round} page before it is closed"), PAGE);
+        drop(view);
+        console.show();
+        stays(
+            &format!("the console with the {round} page closed"),
+            CONSOLE,
+        );
+    }
+    redrawing.remove();
+    // SAFETY: the window is this test's own, on GTK's thread.
+    unsafe { window.destroy() };
+}
+
 pub(super) fn block<T>(future: impl std::future::Future<Output = T>) -> T {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -680,7 +780,7 @@ pub(super) fn waits_reads_logs_and_photographs(context: impl FnOnce(PathBuf) -> 
     let page = gtk::DrawingArea::new();
     host.pack_start(&page, true, true, 0);
     window.add(&host);
-    let layer = crate::native_layer::Layer::wrap(&page).unwrap();
+    let layer = crate::native_layer::Layer::over(&page).unwrap();
     let data = tempfile::tempdir().unwrap();
     let context = context(data.path().join("profile"));
     let ready = Rc::new(Cell::new(false));

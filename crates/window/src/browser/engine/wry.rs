@@ -10,9 +10,11 @@ use std::sync::Mutex;
 use dioxus::desktop::DesktopContext;
 use dioxus::desktop::wry::{NewWindowResponse, PageLoadEvent, WebContext, WebView, WebViewBuilder};
 
+#[cfg(target_os = "linux")]
+use super::Termination;
 use super::{BrowserContext, Later, Load, Log, PageEvents, PageStart, PageView, Profile, Region};
 #[cfg(target_os = "linux")]
-use super::{Stage, Termination};
+use crate::native_layer::{Child, Layer};
 
 // WebKitGTK can abort in the compositor during a CSS view transition
 // when the DMA-BUF renderer is disabled.
@@ -36,21 +38,17 @@ pub(super) struct Context {
     web: Rc<RefCell<WebContext>>,
     #[cfg(target_os = "macos")]
     id: [u8; 32],
-    #[cfg(target_os = "linux")]
-    stage: Rc<Stage>,
     /// Whether a page of the context records its downloads already.
     #[cfg(target_os = "linux")]
     recording: std::cell::Cell<bool>,
 }
 
 impl Context {
-    pub fn new(profile: Profile, #[cfg(target_os = "linux")] stage: Rc<Stage>) -> Self {
+    pub fn new(profile: Profile) -> Self {
         Self {
             web: Rc::new(RefCell::new(WebContext::new(Some(profile.directory)))),
             #[cfg(target_os = "macos")]
             id: profile.id,
-            #[cfg(target_os = "linux")]
-            stage,
             #[cfg(target_os = "linux")]
             recording: std::cell::Cell::new(false),
         }
@@ -140,7 +138,7 @@ impl Context {
     #[cfg(target_os = "linux")]
     pub fn page_on(
         &self,
-        layer: &crate::native_layer::Layer,
+        layer: &Layer,
         start: PageStart,
         events: PageEvents,
     ) -> Result<View, String> {
@@ -163,7 +161,7 @@ impl BrowserContext for Context {
         events: PageEvents,
     ) -> Result<Box<dyn PageView>, String> {
         #[cfg(target_os = "linux")]
-        let view = self.page_on(&*self.stage.layer(desktop)?, start, events)?;
+        let view = self.page_on(&Layer::of(desktop)?, start, events)?;
         #[cfg(not(target_os = "linux"))]
         let view = View {
             view: self.build(start, events, |builder| {
@@ -180,7 +178,7 @@ pub(super) struct View {
     // WebKit's context must outlive every view built with it.
     _context: Rc<RefCell<WebContext>>,
     #[cfg(target_os = "linux")]
-    child: crate::native_layer::Child,
+    child: Child,
 }
 
 impl PageView for View {

@@ -1,4 +1,5 @@
 use super::*;
+use std::rc::Rc;
 
 #[test]
 fn page_banners_remain_visible_over_the_kitty_display() {
@@ -224,7 +225,7 @@ async fn kitty_draws_the_managed_terminal_without_taking_its_input_or_ending_its
     });
     parent.pack_start(&page, true, true, 0);
     window.add(&parent);
-    let layer = Rc::new(Layer::wrap(&page).unwrap());
+    let layer = Layer::over(&page).unwrap();
     let mut kitty = Kitty::with_program(layer.clone(), &program, "", 15.0).unwrap();
     kitty.rect([0.0, 0.0, 640.0, 360.0]);
     window.show_all();
