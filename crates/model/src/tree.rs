@@ -119,6 +119,16 @@ impl Tree {
             .find(|other| other.id != session.id && other.delegation == Some(holder))
     }
 
+    /// The listed session `session` belongs under: the one that holds the
+    /// reports of the task it leads when a session queued it, else its opener.
+    pub fn reports_to(&self, session: &Session) -> Option<&Session> {
+        if session.requester.is_some() {
+            self.holder(session)
+        } else {
+            self.opener(session)
+        }
+    }
+
     /// The workspace and worktree a session runs in.
     pub fn find(&self, id: &str) -> Option<(&WorkspaceNode, &WorktreeNode, &Session)> {
         self.workspaces.iter().find_map(|ws| {

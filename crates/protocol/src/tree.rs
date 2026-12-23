@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use tsumugi_model::files::Entry;
 use tsumugi_model::github::{self, Listing};
+use tsumugi_model::project::Project;
 use tsumugi_model::repository::{Marks, Standing};
 use tsumugi_model::{Interrupted, Session, TerminalSession, Tree};
 
@@ -279,6 +280,54 @@ impl TreeWork {
     /// Every terminal as last listed.
     pub fn terminals(&self) -> &[TerminalSession] {
         self.listed.as_ref().map_or(&[], |l| &l.terminals)
+    }
+
+    /// The project `session` works for: the one of the bot whose Home Chat it
+    /// is, the one of the task it leads, else the only one its repository is
+    /// in. A session another opened belongs where that one does.
+    pub fn project_of<'a>(&'a self, mut session: &'a Session) -> Option<&'a Project> {
+        let tree = &self.listed.as_ref()?.tree;
+        let projects = &self.projects;
+        let mut seen = BTreeSet::new();
+        let mut fallback = None;
+        while seen.insert(&session.id) {
+            if let Some(bot) = &session.home_chat
+                && let Some(project) = projects
+                    .iter()
+                    .find(|p| p.bots.iter().any(|b| b.id == *bot))
+            {
+                return Some(project);
+            }
+            if let Some(id) = self
+                .local_issues
+                .iter()
+                .find(|issue| issue.session.as_ref() == Some(&session.id))
+                .and_then(|issue| issue.project.as_ref())
+                && let Some(project) = projects.iter().find(|p| p.id == *id)
+            {
+                return Some(project);
+            }
+            // An ancestor's unambiguous repository outranks the child's repository.
+            let (workspace, checkout, _) = tree.find(&session.id)?;
+            let mut matches = projects.iter().filter(|p| {
+                !p.archived
+                    && p.repositories.iter().any(|member| {
+                        member.environment.is_none()
+                            && (member.path == checkout.worktree.repo
+                                || member.path == workspace.root)
+                    })
+            });
+            if let Some(only) = matches.next()
+                && matches.next().is_none()
+            {
+                fallback = Some(only);
+            }
+            let Some(next) = tree.reports_to(session) else {
+                break;
+            };
+            session = next;
+        }
+        fallback
     }
 
     /// What the terminal host took with it, as last listed.

@@ -3,7 +3,6 @@
 use std::collections::BTreeSet;
 
 use tsumugi_model::conversation::Role;
-use tsumugi_model::project::Project;
 use tsumugi_model::timeline::{Status, Task, Timeline};
 use tsumugi_model::{Agent, Rest, Session, State, Wait};
 use tsumugi_protocol::{
@@ -406,8 +405,8 @@ pub(crate) fn sessions_with_questions(
                 .and_then(|_| work.details.sessions.get(&session.id)?.permission.as_ref());
             // A task's leader is folded into the session that holds its
             // reports, and not into the one that opened it.
-            let opener = parent(&listed.tree, session);
-            let project = session_project(work, session);
+            let opener = listed.tree.reports_to(session);
+            let project = work.tree.project_of(session);
             SessionEntry {
                 session: session.id.clone(),
                 name: session.name.clone(),
@@ -454,59 +453,6 @@ pub(crate) fn sessions_with_questions(
         .collect();
     sessions.sort_by_key(|s| std::cmp::Reverse(s.wait));
     sessions
-}
-
-fn parent<'a>(tree: &'a tsumugi_model::Tree, session: &Session) -> Option<&'a Session> {
-    if session.requester.is_some() {
-        tree.holder(session)
-    } else {
-        tree.opener(session)
-    }
-}
-
-fn session_project<'a>(work: &'a WorkSnapshot, mut session: &'a Session) -> Option<&'a Project> {
-    let tree = &work.tree.listed.as_ref()?.tree;
-    let projects = &work.tree.projects;
-    let mut seen = BTreeSet::new();
-    let mut fallback = None;
-    while seen.insert(&session.id) {
-        if let Some(bot) = &session.home_chat
-            && let Some(project) = projects
-                .iter()
-                .find(|p| p.bots.iter().any(|b| b.id == *bot))
-        {
-            return Some(project);
-        }
-        if let Some(id) = work
-            .tree
-            .local_issues
-            .iter()
-            .find(|issue| issue.session.as_ref() == Some(&session.id))
-            .and_then(|issue| issue.project.as_ref())
-            && let Some(project) = projects.iter().find(|p| p.id == *id)
-        {
-            return Some(project);
-        }
-        // An ancestor's unambiguous repository outranks the child's repository.
-        let (workspace, checkout, _) = tree.find(&session.id)?;
-        let mut matches = projects.iter().filter(|p| {
-            !p.archived
-                && p.repositories.iter().any(|member| {
-                    member.environment.is_none()
-                        && (member.path == checkout.worktree.repo || member.path == workspace.root)
-                })
-        });
-        if let Some(only) = matches.next()
-            && matches.next().is_none()
-        {
-            fallback = Some(only);
-        }
-        let Some(next) = parent(tree, session) else {
-            break;
-        };
-        session = next;
-    }
-    fallback
 }
 
 fn home_chat(work: &WorkSnapshot, session: &Session) -> Option<BotAddress> {
