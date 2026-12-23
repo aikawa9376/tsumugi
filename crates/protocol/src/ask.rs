@@ -471,6 +471,9 @@ pub enum Ask {
     /// Tidy the memory of the bot of `id` now, in a session of its own.
     TidyBot {
         id: String,
+        /// Only ask a host advertising [`crate::TIDY_AND_END`] to leave the chat closed.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        end_chat: bool,
     },
     /// Turn the nightly tidy of the bot of `id` on or off.
     SetBotTidy {
@@ -1263,7 +1266,9 @@ pub struct BotTidyLast {
     /// When the bot was switched to a new Home Chat after it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chat_switched_ms: Option<u64>,
-    /// Whether the Home Chat was left as it was, since it worked or waited.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub chat_ended: bool,
+    /// Whether the Home Chat was left alone to preserve work, a reply or input.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub chat_left: bool,
 }

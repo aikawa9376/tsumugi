@@ -50,8 +50,25 @@ pub(crate) struct Running {
     pub(crate) started_ms: u64,
     #[serde(default)]
     scheduled: Option<(String, ScheduleRun)>,
+    #[serde(default)]
+    end_chat: bool,
     /// The soul as it was when the tidy began, to put back.
     soul: String,
+}
+
+impl Running {
+    fn switch(&self, bot: &Bot, completed: bool) -> Option<super::chat::Switch> {
+        use super::chat::Switch;
+        if !completed {
+            None
+        } else if self.end_chat {
+            Some(Switch::End {
+                started_ms: self.started_ms,
+            })
+        } else {
+            super::chat::after_tidy(bot).then_some(Switch::Reopen)
+        }
+    }
 }
 
 /// How the last tidy of a bot ended.
@@ -67,7 +84,9 @@ pub(crate) struct Last {
     /// its next one was made new where none ran.
     #[serde(default)]
     pub(crate) chat_switched_ms: Option<u64>,
-    /// Whether the Home Chat was left as it was, since it worked or waited.
+    #[serde(default)]
+    pub(crate) chat_ended: bool,
+    /// Whether the Home Chat was left alone to preserve work, a reply or input.
     #[serde(default)]
     pub(crate) chat_left: bool,
 }
@@ -161,7 +180,12 @@ fn why_not(
 
 /// Keep the memory the tidy is about to replace, and the soul it must leave,
 /// and note that the tidy begins with `session`.
-pub(crate) fn begin(bot: &Bot, session: SessionId, now_ms: u64) -> std::io::Result<Running> {
+pub(crate) fn begin(
+    bot: &Bot,
+    session: SessionId,
+    now_ms: u64,
+    end_chat: bool,
+) -> std::io::Result<Running> {
     let dir = folder(bot);
     std::fs::create_dir_all(&dir)?;
     let memory = std::fs::read_to_string(bot.memory()).unwrap_or_default();
@@ -171,6 +195,7 @@ pub(crate) fn begin(bot: &Bot, session: SessionId, now_ms: u64) -> std::io::Resu
         session: session.to_string(),
         terminal: None,
         scheduled: None,
+        end_chat,
         started_ms: now_ms,
         soul: std::fs::read_to_string(bot.soul()).unwrap_or_default(),
     };
@@ -245,6 +270,7 @@ pub(crate) fn note_chat(
     };
     match outcome {
         Outcome::Switched | Outcome::Marked => last.chat_switched_ms = Some(now_ms),
+        Outcome::Ended => last.chat_ended = true,
         Outcome::Left => last.chat_left = true,
         Outcome::Gone => {}
     }
@@ -276,6 +302,7 @@ pub(crate) fn read(
             soul_restored: last.soul_restored,
             chat_switched_ms: last.chat_switched_ms,
             chat_left: last.chat_left,
+            chat_ended: last.chat_ended,
         }),
         diff: last_diff(bot).unwrap_or_default(),
     })
@@ -303,6 +330,7 @@ fn conclude(bot: &Bot, now_ms: u64, completed: bool) -> std::io::Result<Finished
         soul_restored,
         chat_switched_ms: None,
         chat_left: false,
+        chat_ended: false,
     };
     let path = if completed {
         last_file(bot)
@@ -476,14 +504,14 @@ async fn schedule_all() {
 }
 
 /// Start a tidy of the bot of `id`, opened by `opener`: refused while the
-/// bot's Home Chat is in a turn or another tidy of it runs. `chat` is how its
-/// Home Chat stands among the sessions the tree shows.
+/// bot's Home Chat is in a turn or another tidy of it runs.
 pub(crate) async fn start(
     watched: &Watched,
     id: String,
     opener: Option<SessionId>,
+    end_chat: bool,
 ) -> crate::delegation::Result<super::ChatSession> {
-    try_start(watched, id, opener, None)
+    try_start(watched, id, opener, None, end_chat)
         .await?
         .map_err(|why| Error::new(Code::Refused, why))
 }
@@ -494,6 +522,7 @@ pub(crate) async fn try_start(
     id: String,
     opener: Option<SessionId>,
     scheduled: Option<(String, ScheduleRun)>,
+    end_chat: bool,
 ) -> crate::delegation::Result<Result<super::ChatSession, &'static str>> {
     static STARTING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _starting = STARTING.lock().await;
@@ -528,7 +557,7 @@ pub(crate) async fn try_start(
         .map_err(|e| Error::new(Code::Refused, format!("cannot make {}: {e}", dir.display())))?;
     let session = SessionId::new();
     let now_ms = tsumugi_model::time::now_ms();
-    begin(&bot, session, now_ms)
+    let initial = begin(&bot, session, now_ms, end_chat)
         .map_err(|e| Error::new(Code::Refused, format!("cannot keep the memory: {e}")))?;
     let request = crate::execution::StartRequest {
         agent: context.agent(),
@@ -569,8 +598,7 @@ pub(crate) async fn try_start(
         scheduled,
         session: started.recorded.id.to_string(),
         terminal: Some(crate::sessions::hex(started.terminal)),
-        started_ms: now_ms,
-        soul: running(&bot).map(|r| r.soul).unwrap_or_default(),
+        ..initial
     };
     if let Err(error) = write_json(&running_file(&bot), &noted) {
         tracing::warn!(%error, "cannot note the tidy's session");
@@ -714,6 +742,7 @@ pub(crate) async fn settle(watched: &Watched, shown: &[tsumugi_model::Session]) 
         else {
             continue;
         };
+        let switch = noted.switch(&bot, completed);
         if let Ok(session) = noted.session.parse::<SessionId>() {
             let bot_id = bot.id.clone();
             if let Err(error) = with_store(&root(), move |store| {
@@ -743,8 +772,8 @@ pub(crate) async fn settle(watched: &Watched, shown: &[tsumugi_model::Session]) 
                     soul_restored = done.last.soul_restored,
                     "a memory tidy ended"
                 );
-                if completed && super::chat::after_tidy(&bot) {
-                    switch_chat(watched, &bot, shown, now_ms).await;
+                if let Some(how) = switch {
+                    switch_chat(watched, &bot, shown, now_ms, how).await;
                 }
             }
             Err(error) => {
@@ -756,12 +785,17 @@ pub(crate) async fn settle(watched: &Watched, shown: &[tsumugi_model::Session]) 
     }
 }
 
-/// Switch `bot` to a new Home Chat after its tidy and note what came of it in
-/// the tidy's record.
-async fn switch_chat(watched: &Watched, bot: &Bot, shown: &[tsumugi_model::Session], now_ms: u64) {
-    match super::chat::switch(watched, bot, shown, None, true).await {
+/// Record what happened to the Home Chat after a successful tidy.
+async fn switch_chat(
+    watched: &Watched,
+    bot: &Bot,
+    shown: &[tsumugi_model::Session],
+    now_ms: u64,
+    how: super::chat::Switch,
+) {
+    match super::chat::switch(watched, bot, shown, how).await {
         Ok(outcome) => {
-            tracing::info!(bot = %bot.name, ?outcome, "switched a Home Chat after a tidy");
+            tracing::info!(bot = %bot.name, ?outcome, "settled a Home Chat after a tidy");
             if let Err(error) = note_chat(bot, outcome, now_ms) {
                 tracing::warn!(%error, bot = %bot.name, "cannot note what became of the Home Chat");
             }
@@ -882,7 +916,7 @@ mod tests {
         assert!(!free(&bot, Some(chat), &[shown(State::Awaiting)]));
         // A tidy that runs is a session the tree shows.
         std::fs::write(bot.memory(), "a\n").unwrap();
-        let tidy = begin(&bot, SessionId::new(), 5).unwrap();
+        let tidy = begin(&bot, SessionId::new(), 5, false).unwrap();
         let mut ticking = tsumugi_model::testing::session("tidy").build();
         ticking.delegation = Some(tidy.session.parse().unwrap());
         assert!(!free(&bot, None, &[ticking]), "another tidy runs");
@@ -893,9 +927,9 @@ mod tests {
     async fn a_missing_tidy_stops_its_terminal_and_keeps_the_previous_cutoff() {
         let dir = tempfile::tempdir().unwrap();
         let bot = bot(dir.path());
-        begin(&bot, SessionId::new(), 1).unwrap();
+        begin(&bot, SessionId::new(), 1, false).unwrap();
         conclude(&bot, 2, true).unwrap();
-        let mut noted = begin(&bot, SessionId::new(), 3).unwrap();
+        let mut noted = begin(&bot, SessionId::new(), 3, false).unwrap();
         noted.terminal = Some("ff".into());
         assert_eq!(
             stop_if_over(&noted, None, 4, |_| std::future::ready(false)).await,
@@ -925,7 +959,7 @@ mod tests {
         std::fs::write(bot.soul(), "Be terse.").unwrap();
         std::fs::write(bot.memory(), "a\nb\nc\n").unwrap();
         let session = SessionId::new();
-        begin(&bot, session, 100).unwrap();
+        begin(&bot, session, 100, false).unwrap();
         std::fs::write(bot.memory(), "a\nc\nd\n").unwrap();
         let done = conclude(&bot, 200, true).unwrap();
         assert!(done.last.changed && !done.last.soul_restored);
@@ -949,6 +983,28 @@ mod tests {
     }
 
     #[test]
+    fn tidy_and_end_survives_a_restart_and_only_acts_after_success() {
+        use crate::bots::chat::Switch;
+        let dir = tempfile::tempdir().unwrap();
+        let bot = bot(dir.path());
+        crate::bots::chat::set_after_tidy(&bot, false).unwrap();
+        begin(&bot, SessionId::new(), 10, true).unwrap();
+        let noted = running(&bot).unwrap();
+        assert_eq!(
+            noted.switch(&bot, true),
+            Some(Switch::End { started_ms: 10 })
+        );
+        assert_eq!(noted.switch(&bot, false), None);
+        let mut old = serde_json::to_value(noted).unwrap();
+        old.as_object_mut().unwrap().remove("end_chat");
+        write_json(&running_file(&bot), &old).unwrap();
+        let noted = running(&bot).unwrap();
+        assert_eq!(noted.switch(&bot, true), None);
+        crate::bots::chat::set_after_tidy(&bot, true).unwrap();
+        assert_eq!(noted.switch(&bot, true), Some(Switch::Reopen));
+    }
+
+    #[test]
     fn the_record_of_a_tidy_keeps_what_became_of_the_home_chat() {
         use crate::bots::chat::Outcome;
         let dir = tempfile::tempdir().unwrap();
@@ -956,10 +1012,12 @@ mod tests {
         std::fs::write(bot.memory(), "a\n").unwrap();
         note_chat(&bot, Outcome::Switched, 5).unwrap();
         assert!(last(&bot).is_none(), "no tidy has ended yet");
-        begin(&bot, SessionId::new(), 10).unwrap();
+        begin(&bot, SessionId::new(), 10, false).unwrap();
         conclude(&bot, 20, true).unwrap();
         let before = last(&bot).unwrap();
         assert_eq!((before.chat_switched_ms, before.chat_left), (None, false));
+        note_chat(&bot, Outcome::Ended, 25).unwrap();
+        assert!(last(&bot).unwrap().chat_ended);
         note_chat(&bot, Outcome::Left, 30).unwrap();
         assert!(last(&bot).unwrap().chat_left);
         note_chat(&bot, Outcome::Switched, 40).unwrap();
@@ -982,7 +1040,7 @@ mod tests {
         let bot = bot(dir.path());
         std::fs::write(bot.soul(), "Be terse.").unwrap();
         std::fs::write(bot.memory(), "a\n").unwrap();
-        begin(&bot, SessionId::new(), 1).unwrap();
+        begin(&bot, SessionId::new(), 1, false).unwrap();
         std::fs::write(bot.soul(), "Be chatty.").unwrap();
         let done = conclude(&bot, 2, true).unwrap();
         assert!(done.last.soul_restored && !done.last.changed);
@@ -996,7 +1054,7 @@ mod tests {
         let bot = bot(dir.path());
         std::fs::write(bot.memory(), "a\n").unwrap();
         for n in 1..=(KEPT as u64 + 3) {
-            begin(&bot, SessionId::new(), n).unwrap();
+            begin(&bot, SessionId::new(), n, false).unwrap();
             std::fs::write(bot.memory(), format!("a\n{n}\n")).unwrap();
             conclude(&bot, n + 1000, true).unwrap();
         }
@@ -1056,7 +1114,7 @@ mod tests {
         assert!(read(&store, &bot).unwrap().nightly);
         set_nightly(&mut store, &bot, false, 2).unwrap();
         assert!(!read(&store, &bot).unwrap().nightly);
-        begin(&bot, SessionId::new(), 10).unwrap();
+        begin(&bot, SessionId::new(), 10, false).unwrap();
         assert!(read(&store, &bot).unwrap().running);
         std::fs::write(bot.memory(), "changed\n").unwrap();
         conclude(&bot, 20, true).unwrap();

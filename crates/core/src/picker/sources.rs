@@ -480,10 +480,11 @@ fn label(spec: &crate::actions::ActionSpec) -> String {
 
 /// The actions a binding can name alone, in the order of the key reference,
 /// or the best `cap` for what is typed against their label and name.
-pub fn actions(query: &str, cap: usize) -> Vec<Choice> {
+pub fn actions(query: &str, cap: usize, running_chat: bool) -> Vec<Choice> {
     let query = Query::new(query);
     let named: Vec<&crate::actions::ActionSpec> = ACTIONS
         .iter()
+        .filter(|s| running_chat || s.action != Action::BotTidyEnd)
         .filter(|s| s.action != Action::None && s.action.number().is_none())
         .collect();
     let offer = |s: &crate::actions::ActionSpec| ActionOffer {

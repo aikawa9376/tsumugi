@@ -287,6 +287,11 @@ fn a_project_s_headings_and_tasks_offer_what_their_keys_do_there() {
         Target::Row(Item::Bot(here(), "p1".into(), "b1".into())),
         Some(&chat),
     );
+    assert!(
+        offered
+            .windows(2)
+            .any(|pair| pair == [Action::BotTidy, Action::BotTidyEnd])
+    );
     for action in [
         Action::SessionMarkUnread,
         Action::SessionStop,

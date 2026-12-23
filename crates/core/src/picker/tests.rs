@@ -1308,6 +1308,7 @@ fn the_actions_are_listed_under_their_name_and_leave_out_those_that_need_a_numbe
     assert!(lines.iter().all(|l| l.mark == Mark::Action));
     assert_eq!(lines[0].heading, Some("Actions"));
     let all = |q: &str| names(&run.send(Msg::PickerQuery(q.into())));
+    assert!(names(&scoped("").send(Msg::PickerQuery(">bot.tidy_end".into()))).is_empty());
     assert!(all(">tab.go").iter().all(|n| !n.ends_with("tab.go")));
 }
 

@@ -130,6 +130,7 @@ pub enum Action {
     BotEdit,
     BotReset,
     BotTidy,
+    BotTidyEnd,
     BotDelete,
     WorktreeMerge,
     WorktreeDelete,
@@ -639,6 +640,9 @@ pub static ACTIONS: &[ActionSpec] = &[
     S::new(A::BotTidy, "bot.tidy", "tidy the memory of the bot selected in the tree now, in a session of its own, unless its Home Chat is in a turn or a tidy of it runs ([details](bots.md#tidying-the-memory))")
         .icon(Icon::Eraser)
         .row("Tidy memory", Start),
+    S::new(A::BotTidyEnd, "bot.tidy_end", "tidy the selected bot's memory and end its Home Chat if it neither works nor waits. The next Home Chat starts fresh ([details](bots.md#tidying-the-memory))")
+        .icon(Icon::Eraser)
+        .row("Tidy & end", Start),
     S::new(A::BotDelete, "bot.delete", "delete, after asking, the bot selected in the tree with its home, its SOUL.md and its MEMORY.md; the tasks it led stay ([details](bots.md#making-a-bot))")
         .icon(Icon::Trash)
         .row("Delete bot…", End),
@@ -1170,6 +1174,7 @@ mod tests {
             BotEdit,
             BotReset,
             BotTidy,
+            BotTidyEnd,
             BotDelete,
             WorktreeMerge,
             WorktreeDelete,

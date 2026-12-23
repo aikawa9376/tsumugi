@@ -149,8 +149,13 @@ pub fn entries(
                 offer(Action::BotEdit),
                 offer(Action::BotReset),
                 offer(Action::BotTidy),
-                offer(Action::BotDelete),
             ])
+            .chain(
+                session
+                    .filter(|s| s.rest.is_none())
+                    .map(|_| offer(Action::BotTidyEnd)),
+            )
+            .chain([offer(Action::BotDelete)])
             .chain(ending)
             .collect(),
         Target::Row(Item::ProjectPart(_, _, ProjectPart::Repositories)) => vec![

@@ -1191,7 +1191,17 @@ mod tests {
         assert!(!chat.mutates());
         round_trips(chat);
         round_trips(crate::Answer::BotHomeChat { exists: true });
-        round_trips(Ask::TidyBot { id: "b1".into() });
+        let ordinary = Ask::TidyBot {
+            id: "b1".into(),
+            end_chat: false,
+        };
+        let mut old = serde_json::to_value(&ordinary).unwrap();
+        old.as_object_mut().unwrap().remove("end_chat");
+        assert_eq!(serde_json::from_value::<Ask>(old).unwrap(), ordinary);
+        round_trips(Ask::TidyBot {
+            id: "b1".into(),
+            end_chat: true,
+        });
         round_trips(Ask::SetBotTidy {
             id: "b1".into(),
             on: false,
@@ -1241,6 +1251,7 @@ mod tests {
                         changed: true,
                         soul_restored: false,
                         chat_switched_ms: switched_ms,
+                        chat_ended: false,
                         chat_left: left,
                     }),
                     diff: "- a\n+ b\n".into(),

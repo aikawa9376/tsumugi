@@ -317,7 +317,8 @@ pub(super) async fn bot_tidy(
     asked: protocol::BotTidy,
 ) -> Result<Value> {
     let bot = named_for(context, caller, asked.project, asked.bot).await?;
-    let tidy = crate::bots::tidy::start(&context.watched, bot.id.clone(), Some(caller.id)).await?;
+    let tidy =
+        crate::bots::tidy::start(&context.watched, bot.id.clone(), Some(caller.id), false).await?;
     answer(serde_json::json!({
         "bot": crate::bots::view(&bot),
         "tidy": {"id": tidy.id, "code": tidy.code, "name": tidy.name},
