@@ -108,3 +108,17 @@ async fn the_projects_a_client_lists_carry_their_repositories_on_this_machine_al
     assert_eq!(project["repositories"][0]["name"], "api");
     assert_eq!(project["repositories"][0]["path"], serde_json::json!(repo));
 }
+
+#[tokio::test]
+async fn a_read_only_client_can_see_usage_for_just_one_profile() {
+    let (_dir, context, _, _) = conversation_watch("lead");
+    let profile = crate::settings::current().profiles[0].id.to_string();
+    let command = command_of(serde_json::json!({"op":"usage_stats","profile":profile,"days":7}));
+    let answer = dispatch(&context, Grant::Read, command).await.unwrap();
+    assert_eq!(answer.as_array().unwrap().len(), 1);
+    assert_eq!(answer[0]["profile"], profile);
+    let usage = &answer[0]["usage"];
+    assert!(usage["groups"].is_array());
+    assert_eq!(usage["reserved"], 0.);
+    assert!(usage["effective_left"].is_null());
+}

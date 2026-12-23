@@ -1,5 +1,6 @@
 package io.github.aikawa9376.tsumugi.android
 
+import io.github.aikawa9376.tsumugi.core.ProfileUsage
 import io.github.aikawa9376.tsumugi.core.LimitTone
 import io.github.aikawa9376.tsumugi.core.SessionAccount
 import io.github.aikawa9376.tsumugi.core.UsageLimit
@@ -11,6 +12,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UsageModelTest {
+    @Test
+    fun an_estimate_is_only_shown_with_current_limits() {
+        val line = "~23%/run · ~2 left (astra medium)"
+        val row = ProfileUsage("work", "Work", "Claude", false, UsageState.LIMITS, emptyList(), line)
+        assertEquals(line, row.runEstimate())
+        assertEquals(null, row.copy(state = UsageState.UNAVAILABLE).runEstimate())
+    }
+
     private fun limit(used: UInt, resets: ULong? = null, reset: Boolean = false, tone: LimitTone = LimitTone.NORMAL) =
         UsageLimit("Week", used, resets, reset, tone)
 

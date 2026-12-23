@@ -1335,6 +1335,11 @@ pub(super) async fn lifecycle(
     caller: &Session,
     asked: &protocol::Lifecycle,
 ) -> Result<Value> {
+    if asked.event == "StopFailure" {
+        let id = caller.id;
+        let limited = asked.notification.as_deref() == Some("rate_limit");
+        context.call(move |db| db.failed_usage(id, limited)).await?;
+    }
     if asked.event == "Stop" {
         let stop = super::stopping::Stop {
             continued: asked.stop_hook_active,
@@ -1775,6 +1780,7 @@ pub(super) async fn start_passing(
             let until = std::time::Instant::now() + crate::usage_guard::REQUEST_PATIENCE;
             match crate::usage_guard::settled(
                 &context.watched,
+                &context.root,
                 &settings,
                 &profile,
                 |_| true,
@@ -1861,6 +1867,12 @@ pub(super) async fn start_passing(
         }
     }
     let started = launched?;
+    let id = started.recorded.id;
+    if let Some(tier) = tier
+        && let Err(error) = context.call(move |db| db.record_tier(id, tier)).await
+    {
+        tracing::warn!(%error,"cannot record worker tier");
+    }
     if let Some(moved) = &moved {
         crate::usage_guard::record_move(
             &context.watched,
@@ -1978,6 +1990,7 @@ pub(super) async fn release_held(context: &Context) -> Result<()> {
             None => {
                 let verdict = crate::usage_guard::verdict(
                     &context.watched,
+                    &context.root,
                     &settings,
                     &row.held.short.profile,
                     |_| true,
@@ -2095,6 +2108,7 @@ async fn start_attempts(
             Pass::Judge => {
                 match crate::usage_guard::settled(
                     &context.watched,
+                    &context.root,
                     settings,
                     &chosen.profile,
                     |_| true,
@@ -2437,3 +2451,36 @@ pub(super) async fn listed(all: Vec<Session>, filter: &protocol::Sessions) -> Re
 
 #[cfg(test)]
 pub(super) mod tests;
+
+pub(super) async fn usage_stats(context: &Context, filter: protocol::UsageStats) -> Result<Value> {
+    let settings = crate::settings::current();
+    let keep = settings.governor.usage_guard.session_min_left_pct;
+    let since = crate::delegation::store::history::since(filter.days.unwrap_or(14));
+    let profiles = settings.profiles.clone();
+    context
+        .call(move |db| {
+            let mut results = Vec::new();
+            for p in profiles.iter().filter(|p| {
+                filter
+                    .profile
+                    .as_deref()
+                    .is_none_or(|id| id == p.id.as_str())
+            }) {
+                let a = tsumugi_protocol::Account {
+                    agent: p.agent(),
+                    home: p.home.clone(),
+                };
+                let mut report = db.usage_report(&a, since, keep)?;
+                report.groups.retain(|g| g.profile == p.id.as_str());
+                results.push(serde_json::json!({
+                    "profile":p.id,
+                    "agent":p.agent().key(),
+                    "account_home":a.home,
+                    "session_min_left_pct":keep,
+                    "usage":report
+                }));
+            }
+            Ok(Value::Array(results))
+        })
+        .await
+}

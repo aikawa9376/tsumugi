@@ -492,6 +492,12 @@ fn ProfileItem(environment: EnvironmentId, row: ProfileRow) -> Element {
     let (login, tone) = crate::logins::said(known.as_ref());
     let agent = row.agent;
     let url = row.usage_url.clone();
+    let estimate = app
+        .readings
+        .read()
+        .get(&environment)
+        .and_then(|d| d.estimates.get(row.id.as_str()))
+        .and_then(|e| e.line(now_ms()));
     rsx! {
         div { class: "environment-agent",
             div { class: "environment-agent-head",
@@ -517,6 +523,7 @@ fn ProfileItem(environment: EnvironmentId, row: ProfileRow) -> Element {
             if row.reports_usage {
                 if row.status == UsageStatus::Limits {
                     Gauges { gauges: row.gauges }
+                    if let Some(line)=estimate { div { class: "usage-status", style:"white-space:nowrap;overflow:hidden;text-overflow:ellipsis", "{line}" } }
                 } else {
                     div { class: "usage-status", role: "status", "{row.status.word()}" }
                 }

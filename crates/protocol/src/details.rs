@@ -141,6 +141,8 @@ pub struct RepositorySight {
 /// What the host read for the details, by what it was read for.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct DetailsWork {
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub estimates: BTreeMap<String, UsageEstimate>,
     /// By the session's id.
     pub sessions: BTreeMap<String, SessionRead>,
     /// By the worktree, one for each spot read.
@@ -414,6 +416,10 @@ pub enum DetailsChange {
         worktree: PathBuf,
         spot: Spot,
     },
+    UsageEstimate {
+        profile: String,
+        estimate: Option<UsageEstimate>,
+    },
     Usage {
         account: Account,
         limits: Vec<Limit>,
@@ -536,6 +542,10 @@ impl DetailsWork {
                 }
                 changed
             }
+            DetailsChange::UsageEstimate { profile, estimate } => match estimate {
+                Some(e) => self.estimates.insert(profile, e.clone()) != Some(e),
+                None => self.estimates.remove(&profile).is_some(),
+            },
             DetailsChange::Usage { account, limits } => {
                 let was_unavailable = self.unavailable.remove(&account);
                 self.usage.insert(account, limits.clone()) != Some(limits) || was_unavailable
@@ -555,6 +565,48 @@ impl DetailsWork {
 
     fn session(&mut self, id: String) -> &mut SessionRead {
         self.sessions.entry(id).or_default()
+    }
+}
+
+#[test]
+fn a_usage_estimate_is_one_line_with_the_model_and_effort() {
+    let estimate = UsageEstimate {
+        model: "astra".into(),
+        effort: Some("medium".into()),
+        cost: 23.,
+        left: 2,
+        resets_ms: Some(100),
+    };
+    assert_eq!(
+        estimate.line(99).as_deref(),
+        Some("~23%/run · ~2 left (astra medium)")
+    );
+    assert_eq!(estimate.line(100), None);
+}
+
+/// A typical run of one profile, for the window and phone.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct UsageEstimate {
+    pub model: String,
+    pub effort: Option<String>,
+    pub cost: f64,
+    pub left: i64,
+    pub resets_ms: Option<u64>,
+}
+impl UsageEstimate {
+    pub fn line(&self, now_ms: u64) -> Option<String> {
+        if self.resets_ms.is_some_and(|t| t <= now_ms) {
+            return None;
+        }
+        let effort = self
+            .effort
+            .as_deref()
+            .map(|e| format!(" {e}"))
+            .unwrap_or_default();
+        Some(format!(
+            "~{:.0}%/run · ~{} left ({}{effort})",
+            self.cost, self.left, self.model
+        ))
     }
 }
 

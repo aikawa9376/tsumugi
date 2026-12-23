@@ -209,6 +209,7 @@ struct Shown {
     /// dialog, which is left out of what it is sent when it cannot.
     reads_permission: bool,
     reads_session_usage: bool,
+    reads_estimates: bool,
     reads_question: bool,
     reads_linked_pulls: bool,
     reads_pull_request_comments: bool,
@@ -219,6 +220,10 @@ struct Shown {
 impl Shown {
     /// What a window that speaks `version` is first sent.
     fn new(mut work: Work, version: Version) -> Self {
+        let reads_estimates = version >= tsumugi_protocol::USAGE_ESTIMATES;
+        if !reads_estimates {
+            work.0.details.estimates.clear();
+        }
         let reads_pull_request_comments = version >= PULL_REQUEST_COMMENTS;
         if !reads_pull_request_comments {
             work.0.pull_request_inbox.clear();
@@ -270,6 +275,7 @@ impl Shown {
             reads_turn_snapshots,
             reads_rollup: version >= tsumugi_protocol::TIMELINE_ROLLUP,
             reads_permission,
+            reads_estimates,
             reads_session_usage: version >= tsumugi_protocol::SESSION_USAGE,
             reads_question,
             reads_linked_pulls,
@@ -940,6 +946,7 @@ impl Host {
         let reads_turn_snapshots = shown.reads_turn_snapshots;
         let reads_rollup = shown.reads_rollup;
         let reads_permission = shown.reads_permission;
+        let reads_estimates = shown.reads_estimates;
         let reads_session_usage = shown.reads_session_usage;
         let reads_question = shown.reads_question;
         let reads_linked_pulls = shown.reads_linked_pulls;
@@ -984,6 +991,10 @@ impl Host {
                         change,
                         Change::Details(DetailsChange::TimelineRollup { .. })
                     )
+            })
+            .filter(|change| {
+                reads_estimates
+                    || !matches!(change, Change::Details(DetailsChange::UsageEstimate { .. }))
             })
             .filter(|change| {
                 reads_session_usage
@@ -1163,7 +1174,8 @@ fn common(change: &Change) -> bool {
                 | TreeChange::HeldStarts { .. }
                 | TreeChange::Standings { .. }
         ) | Change::Details(
-            DetailsChange::Usage { .. }
+            DetailsChange::UsageEstimate { .. }
+                | DetailsChange::Usage { .. }
                 | DetailsChange::UsageUnavailable { .. }
                 | DetailsChange::System { .. },
         ) | Change::Config(_)
@@ -1277,7 +1289,8 @@ fn details_in_sight(change: &DetailsChange, sight: &Sight) -> bool {
             .repositories
             .iter()
             .any(|r| r.worktree == *worktree && r.spot == *spot),
-        DetailsChange::Usage { .. }
+        DetailsChange::UsageEstimate { .. }
+        | DetailsChange::Usage { .. }
         | DetailsChange::UsageUnavailable { .. }
         | DetailsChange::System { .. } => true,
     }

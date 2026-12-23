@@ -34,13 +34,14 @@ const PATIENCE: Duration = Duration::from_secs(30);
 pub(crate) const REQUEST_PATIENCE: Duration = Duration::from_secs(10);
 
 /// How long a reading is judged by: until the watcher has read it again.
-const CURRENT: Duration =
+pub(crate) const CURRENT: Duration =
     Duration::from_secs(tsumugi_agents::usage::USAGE_TTL.as_secs() + PATIENCE.as_secs() * 2);
 
 /// What is known of an account's limits.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Reading {
     Known(Vec<Limit>),
+    Reserved(Vec<Limit>, f64, usize, Option<String>),
     /// They are being read.
     Unread,
     /// They cannot be read, or the account has none.
@@ -155,6 +156,8 @@ pub(crate) struct Shortage {
     pub label: String,
     pub agent: Agent,
     pub window: Window,
+    #[serde(default)]
+    pub reservation: Option<String>,
     /// The whole percentage left, and the one to keep.
     pub left: u8,
     pub keep: u8,
@@ -164,6 +167,12 @@ pub(crate) struct Shortage {
 impl Shortage {
     /// As `Claude Work has 14% of its Session limit left, below the 20% to keep`.
     pub(crate) fn says(&self) -> String {
+        if let Some(reason) = &self.reservation {
+            return format!(
+                "{} has {reason} = {}% effective Session limit left, below the {}% to keep",
+                self.label, self.left, self.keep
+            );
+        }
         format!(
             "{} has {}% of its {} limit left, below the {}% to keep",
             self.label,
@@ -331,6 +340,9 @@ fn shortage(
     guard: &UsageGuardSettings,
     profile: &AgentProfile,
     limits: &[Limit],
+    reserved: f64,
+    running: usize,
+    typical: Option<&str>,
     now_ms: u64,
 ) -> Option<Shortage> {
     limits
@@ -343,7 +355,19 @@ fn shortage(
                 Window::WeekOf(_) | Window::Other(_) => 0,
             };
             let left = (100.0 - limit.percent).clamp(0.0, 100.0);
+            let reservation = (limit.window == Window::Session && reserved > 0.).then(|| {
+                format!(
+                    "{}{left:.1}% - {reserved:.1}% reserved for {running} running",
+                    typical.unwrap_or_default()
+                )
+            });
+            let left = if reservation.is_some() {
+                crate::delegation::store::history::effective_left(left, reserved)
+            } else {
+                left
+            };
             (keep > 0 && left < f64::from(keep)).then(|| Shortage {
+                reservation,
                 profile: profile.id.clone(),
                 label: profile.label().to_owned(),
                 agent: profile.agent(),
@@ -379,12 +403,21 @@ fn judge(
         return Verdict::Go;
     };
     let profile = profile.as_ref();
-    let limits = match read(profile) {
-        Reading::Known(limits) => limits,
+    let (limits, reserved, running, typical) = match read(profile) {
+        Reading::Reserved(l, p, n, t) => (l, p, n, t),
+        Reading::Known(limits) => (limits, 0., 0, None),
         Reading::Unread => return Verdict::Unread,
         Reading::Unknown => return Verdict::Go,
     };
-    let Some(short) = shortage(guard, profile, &limits, now_ms) else {
+    let Some(short) = shortage(
+        guard,
+        profile,
+        &limits,
+        reserved,
+        running,
+        typical.as_deref(),
+        now_ms,
+    ) else {
         return Verdict::Go;
     };
     let mut alternative = None;
@@ -396,7 +429,12 @@ fn judge(
     {
         let other = other.as_ref();
         let enough = match read(other) {
-            Reading::Known(limits) => shortage(guard, other, &limits, now_ms).is_none(),
+            Reading::Known(limits) => {
+                shortage(guard, other, &limits, 0., 0, None, now_ms).is_none()
+            }
+            Reading::Reserved(l, p, n, _) => {
+                shortage(guard, other, &l, p, n, None, now_ms).is_none()
+            }
             Reading::Unread => return Verdict::Unread,
             Reading::Unknown => true,
         };
@@ -425,6 +463,7 @@ fn judge(
 /// [`judge`] over what `watched` has read.
 pub(crate) fn verdict(
     watched: &Watched,
+    root: &Path,
     settings: &Settings,
     id: &ProfileId,
     runs: impl Fn(Agent) -> bool,
@@ -438,7 +477,35 @@ pub(crate) fn verdict(
             .usage_limits
             && crate::watch::polled(&settings.profiles, &account)
         {
-            readings.of(&account, now)
+            let reading = readings.of(&account, now);
+            if let Reading::Known(limits) = &reading {
+                use crate::delegation::{app, store::history};
+                if let Ok(report) = Store::with_pooled(app::database(root), |db| {
+                    db.usage_report(
+                        &account,
+                        history::since(14),
+                        settings.governor.usage_guard.session_min_left_pct,
+                    )
+                }) && report.reserved > 0.
+                    && report.session_left.is_some()
+                {
+                    let typical = report.summary(profile).map(|e| {
+                        format!(
+                            "a typical cost of ~{:.1}% per {}{} run. Session quota: ",
+                            e.cost,
+                            e.model,
+                            e.effort.map(|v| format!(" {v}")).unwrap_or_default()
+                        )
+                    });
+                    return Reading::Reserved(
+                        limits.clone(),
+                        report.reserved,
+                        report.running,
+                        typical,
+                    );
+                }
+            }
+            reading
         } else {
             Reading::Unknown
         }
@@ -450,13 +517,14 @@ pub(crate) fn verdict(
 /// [`Verdict::Unread`] when they have not been by `until`.
 pub(crate) async fn settled(
     watched: &Watched,
+    root: &Path,
     settings: &Settings,
     id: &ProfileId,
     runs: impl Fn(Agent) -> bool,
     until: Instant,
 ) -> Verdict {
     loop {
-        match verdict(watched, settings, id, &runs) {
+        match verdict(watched, root, settings, id, &runs) {
             Verdict::Unread if Instant::now() < until => {
                 tokio::time::sleep(Duration::from_millis(200)).await
             }
@@ -526,7 +594,7 @@ pub(crate) async fn clear_queue(
         });
         let read_only = issue.project.is_some();
         let verdict = profile.map_or(Verdict::Go, |profile| {
-            verdict(watched, settings, &profile, |agent| {
+            verdict(watched, root, settings, &profile, |agent| {
                 !(read_only && agent == Agent::Generic)
             })
         });

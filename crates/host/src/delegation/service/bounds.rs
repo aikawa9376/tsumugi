@@ -110,6 +110,7 @@ fn allowed(bound: &Bound, opened: bool, command: Command) -> Result<Command> {
         | Command::ObsidianVault(_)
         | Command::Bots(_)
         | Command::Sessions(_)
+        | Command::UsageStats(_)
         | Command::Ports(_)
         | Command::PullRequestComments(_)
         | Command::Models
