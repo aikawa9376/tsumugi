@@ -162,7 +162,8 @@ bubblewrap and socat; without them the task fails naming what to install,
 rather than starting a leader that can write. If the leader's program exits on its
 own, the task fails and shows the last screen lines when available. Restarting
 the leader clears the error and resumes the task. A task keeps its state
-while its leader sleeps or awaits restoration.
+while its leader sleeps or awaits restoration, and fails if the leader is let
+go instead of restored.
 
 Two tasks that change the same repository do so on different branches in
 different worktrees.
@@ -436,6 +437,7 @@ again until it is removed from the tree.
 - a work whose program exited says what its screen last showed
 - a listed exit fails a worked task until its leader restarts
 - a sleeping or interrupted leader keeps its task until restored
+- an interrupted leader let go fails its task
 - adding to the tree from a named project adds a repository to it
 - a directory outside git added from a project is listed as a project of its own
 - a task's folder and its worktrees are listed under the task alone

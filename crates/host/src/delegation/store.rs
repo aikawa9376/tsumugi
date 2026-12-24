@@ -986,6 +986,9 @@ impl Store {
         if record.rest == Some(Rest::Exited) && record.exit.is_none() {
             self.follow_exit(id)?;
         }
+        if record.interrupted {
+            self.fail_interrupted(id)?;
+        }
         self.connection.execute(
             "UPDATE sessions SET interrupted = 0 WHERE id = ?1",
             [id.to_string()],

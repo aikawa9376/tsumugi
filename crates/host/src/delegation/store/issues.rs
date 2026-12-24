@@ -811,6 +811,17 @@ impl Store {
         )
     }
 
+    /// Fails what the interrupted `id` was at work on, as it is not to be
+    /// brought back: let go, it would look like a deliberate close too.
+    pub(super) fn fail_interrupted(&mut self, id: SessionId) -> Result<()> {
+        self.connection.execute(
+            "UPDATE local_issues SET state = 'failed', error = ?2 WHERE session = ?1
+             AND state IN ('starting', 'running', 'waiting')",
+            params![id.to_string(), INTERRUPTED],
+        )?;
+        Ok(())
+    }
+
     fn follow_issues<'a>(
         &mut self,
         issues: impl Iterator<Item = &'a LocalIssue>,
@@ -1067,6 +1078,9 @@ pub(super) fn due(connection: &Connection) -> Result<Vec<String>> {
         .collect::<rusqlite::Result<_>>()?)
 }
 
+const INTERRUPTED: &str =
+    "The session start or execution was interrupted; inspect the work before retrying";
+
 fn live_session(record: Option<SessionId>, sessions: &[Session]) -> Option<&Session> {
     let id = record?;
     sessions
@@ -1123,9 +1137,7 @@ pub(super) fn followed(
         None if left == Left::Lost => Some(
             "The session's program exited. Check the work before restarting the session or retrying",
         ),
-        None if state == LocalIssueState::Failed => {
-            Some("The session start or execution was interrupted; inspect the work before retrying")
-        }
+        None if state == LocalIssueState::Failed => Some(INTERRUPTED),
         Some(_) if state == LocalIssueState::Failed => Some("The agent reported a failure"),
         _ => None,
     };
@@ -2030,6 +2042,20 @@ mod tests {
             assert_eq!(resumed.state, State::Running);
             assert_eq!(resumed.record, Some(by));
         }
+    }
+
+    #[test]
+    fn an_interrupted_leader_let_go_fails_its_task() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut store = Store::open(&directory.path().join("state.sqlite3")).unwrap();
+        let (task, id) = worked_task(&mut store);
+        store.interrupt(id).unwrap();
+        store.follow_local_issues(&[]).unwrap();
+        store.let_go(id).unwrap();
+        store.follow_local_issues(&[]).unwrap();
+        let failed = store.local_issue_named(&task.id).unwrap().1;
+        assert_eq!(failed.state, State::Failed);
+        assert!(failed.error.unwrap().contains("interrupted"));
     }
 
     #[test]
