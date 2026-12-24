@@ -175,8 +175,8 @@ pub(super) fn Secrets(environment: EnvironmentId, project: String) -> Element {
                         value: "{draft.name}", oninput: move |e| form.write().draft.name = e.value() }
                     label { r#for: "entry-value", "Value" }
                     if secret {
-                        input { id: "entry-value", class: "form-field", r#type: "password", autocomplete: "off",
-                            spellcheck: false, disabled: busy, oninput: move |e| form.write().draft.value = e.value() }
+                        crate::components::SecretInput { id: "entry-value", disabled: busy,
+                            oninput: move |value| form.write().draft.value = value }
                         p { class: "adding-note",
                             "A Secret is one line of text. Once saved, its value is never shown again."
                             if draft.keeps_value() { " Leave blank to keep the current value." }
