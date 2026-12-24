@@ -251,7 +251,12 @@ fn ProjectHeading(row: Row) -> Element {
             span { class: "agents-counts", role: "img", aria_label: spoken.clone(), title: spoken,
                 for (count, class, icon, label) in project_counts(&row.counts) {
                     span { class,
-                        IconView { icon, size: 11 }
+                        // Running and idle are dots, as the rows' slots mark them.
+                        if matches!(icon, Icon::Loader | Icon::Circle) {
+                            span { class: "row-dot" }
+                        } else {
+                            IconView { icon, size: 11 }
+                        }
                         "{count}"
                         span { class: "agents-count-word", " {label}" }
                     }
