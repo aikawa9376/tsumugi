@@ -121,7 +121,7 @@ pub(crate) fn ContextMenu() -> Element {
                             app.dispatch(Msg::MenuClose);
                             crate::bulk_issues::RowSelection::Select.run(app, item.clone());
                         },
-                        span {class:"context-menu-icon"}
+                        span {class:"context-menu-icon", IconView { icon: Icon::Check, size: 15 }}
                         span {class:"context-menu-label","Select"}
                     }
                 }
