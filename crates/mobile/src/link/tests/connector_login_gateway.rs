@@ -267,3 +267,47 @@ async fn tidy_and_end_never_falls_back_to_an_ordinary_tidy() {
     .await;
     assert_eq!(done, crate::BotEditOutcome::Done);
 }
+
+#[tokio::test]
+async fn slack_uses_direct_asks_only_from_version_88() {
+    use tsumugi_protocol::{BOT_SLACK, ORDERED_FALLBACKS, SlackChange};
+    let read = |shown: &Shown| shown.slack_supported;
+    assert!(!watched(&[ORDERED_FALLBACKS], read).await);
+    assert!(watched(&[BOT_SLACK], read).await);
+    for ask in [
+        Ask::ReadBotSlack {
+            project: "p".into(),
+            bot: "b".into(),
+        },
+        Ask::ChangeBotSlack {
+            project: "p".into(),
+            bot: "b".into(),
+            change: SlackChange::Connect {
+                app_token: Secret::new("app"),
+                bot_token: Secret::new("bot"),
+            },
+        },
+    ] {
+        assert!(!ask.mutates());
+        let old = ask.clone();
+        assert!(
+            through_gateway_reads_at(ORDERED_FALLBACKS, vec![], |remote, identity| async move {
+                read_bot(&remote, &identity, old, || true).await
+            })
+            .await
+            .is_err()
+        );
+        let answer = Answer::BotSlack {
+            state: Default::default(),
+        };
+        assert_eq!(
+            through_gateway_reads_at(
+                BOT_SLACK,
+                vec![(ask.clone(), answer.clone())],
+                |remote, identity| async move { read_bot(&remote, &identity, ask, || true).await }
+            )
+            .await,
+            Ok(answer)
+        );
+    }
+}

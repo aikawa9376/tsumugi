@@ -368,6 +368,7 @@ pub struct Shown {
     pub(crate) review_supported: bool,
     pub(crate) bot_edit_supported: bool,
     pub(crate) connector_login_supported: bool,
+    pub(crate) slack_supported: bool,
     pub(crate) cross_project_read_supported: bool,
     pub(crate) event_triggers_supported: bool,
     pub(crate) effort_supported: bool,
@@ -813,6 +814,7 @@ async fn watch_patches(
         paused: !phase.foreground,
         review_supported: review::supported(work.version),
         bot_edit_supported: work.version >= tsumugi_protocol::BOT_EDIT_CHECKED,
+        slack_supported: crate::bots::slack::supported(work.version),
         connector_login_supported: work.version >= tsumugi_protocol::BOT_CONNECTOR_LOGIN
             && speaks.contains(&tsumugi_protocol::BOT_CONNECTOR_LOGIN),
         // The rule of `Hello::supports_bot_cross_project_read`: 76 is
@@ -1479,7 +1481,9 @@ pub(crate) async fn read_bot(
     if !same_hosts(&hello, identity) || !still_current() {
         return Err("The bot or connection changed before reading".into());
     }
-    let needed = if matches!(ask, Ask::ReadBotChat { .. }) {
+    let needed = if matches!(ask, Ask::ReadBotSlack { .. } | Ask::ChangeBotSlack { .. }) {
+        tsumugi_protocol::BOT_SLACK
+    } else if matches!(ask, Ask::ReadBotChat { .. }) {
         tsumugi_protocol::BOT_HOME_CHAT
     } else {
         tsumugi_protocol::BOT_CONNECTORS

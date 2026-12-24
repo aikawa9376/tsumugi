@@ -1,5 +1,6 @@
 //! The bot editor's fields and the work asks that read or change them.
 
+pub mod slack;
 use tsumugi_model::{ProfileModels, TriggerMode, TriggerSource, bot};
 use tsumugi_protocol::{Answer, Ask};
 
@@ -397,7 +398,7 @@ pub(crate) fn chat(answer: Answer) -> Result<bool, String> {
     }
 }
 
-fn read_failed(answer: Answer) -> String {
+pub(crate) fn read_failed(answer: Answer) -> String {
     match answer {
         Answer::Failed { text } | Answer::Unconfirmed { text } => text,
         _ => "The work machine did not return the bot's settings".into(),

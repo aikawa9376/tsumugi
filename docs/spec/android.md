@@ -506,6 +506,14 @@ Home Chat. With a running chat, you can let the bot switch to a new one as
 configured or choose **Tidy & end** to leave it closed. The editor shows when
 the last completed tidy ended and what happened to memory and the Home Chat.
 
+### Slack messages
+
+On a host that supports Slack messages, the editor of a saved bot can
+connect its Slack app, show connection problems, pause or resume delivery,
+manage senders and choose automatic replies. Disconnecting asks first.
+The phone masks both tokens and never saves them. If connection is uncertain,
+it checks the host again without resending the tokens.
+
 ### Signing a bot in to a connector
 
 The editor's Connectors section signs a bot in to a connector the way the
@@ -1250,6 +1258,12 @@ calls out requests for your reply without pulsing.
 - tidy_now_leaves_the_chat_to_the_bots_switch_setting
 - the_last_completed_tidy_reports_its_time_memory_and_chat_outcome
 - tidyActionsFollowTheChatAndDisableTogetherWhileRunning
+- slack_is_hidden_before_protocol_88
+- slack_uses_direct_asks_only_from_version_88
+- only_the_selected_slack_sender_is_allowed
+- slack_tokens_are_trimmed_redacted_and_never_returned_on_uncertainty
+- slackTokenFieldsForgetBothValuesWhenSetupEnds
+- slack_refresh_follows_recovery
 - theLastTidyAppearsOnlyWithAResult
 - changing a profile refreshes its model choices and a missing choice keeps its saved value
 - a lost save keeps the draft and a repeated save still checks the original values

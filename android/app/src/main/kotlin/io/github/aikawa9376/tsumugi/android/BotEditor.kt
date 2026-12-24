@@ -1,5 +1,6 @@
 package io.github.aikawa9376.tsumugi.android
 
+import android.view.View
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,6 +9,8 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -16,6 +19,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Switch
@@ -24,10 +28,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -36,6 +42,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.aikawa9376.tsumugi.core.BotAction
@@ -43,6 +53,7 @@ import io.github.aikawa9376.tsumugi.core.BotAddress
 import io.github.aikawa9376.tsumugi.core.BotChoices
 import io.github.aikawa9376.tsumugi.core.BotConnectorState
 import io.github.aikawa9376.tsumugi.core.BotEditOutcome
+import io.github.aikawa9376.tsumugi.core.BotSlackView
 import io.github.aikawa9376.tsumugi.core.ConnectorLoginOutcome
 import io.github.aikawa9376.tsumugi.core.BotFields
 import io.github.aikawa9376.tsumugi.core.BotProject
@@ -50,7 +61,11 @@ import io.github.aikawa9376.tsumugi.core.BotTidyState
 import io.github.aikawa9376.tsumugi.core.BotTrigger
 import io.github.aikawa9376.tsumugi.core.EditorChoice
 import io.github.aikawa9376.tsumugi.core.SessionEntry
+import io.github.aikawa9376.tsumugi.core.SlackAction
+import io.github.aikawa9376.tsumugi.core.SlackOutcome
+import io.github.aikawa9376.tsumugi.core.SlackSender
 import io.github.aikawa9376.tsumugi.core.Standing
+import io.github.aikawa9376.tsumugi.core.slackManifest
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -104,6 +119,8 @@ internal data class BotSwitch(
 
 internal class BotEditorActions(
     val choices: suspend (BotEditorSource) -> Result<BotChoices>,
+    val slack: suspend (BotEditorSource) -> Result<BotSlackView?>,
+    val changeSlack: suspend (BotEditorSource, SlackAction, String, String) -> Result<SlackOutcome>,
     val connectors: suspend (BotEditorSource) -> Result<List<BotConnectorState>>,
     val tidy: suspend (BotEditorSource) -> Result<BotTidyState>,
     val hasChat: suspend (BotEditorSource) -> Result<Boolean>,
@@ -433,6 +450,8 @@ internal fun BotEditor(
                 }
             }
 
+            SlackMessages(source, was.name, actions, !busy && !switching.sending)
+
             crossProjectRead(choices, screen.botProjects, target.key.address)?.let { on ->
                 HorizontalDivider()
                 SectionHeading("Other projects")
@@ -560,4 +579,186 @@ private fun BotToggle(
         }
         Switch(checked = checked, onCheckedChange = onChange, enabled = enabled)
     }
+}
+
+@Composable
+private fun SlackMessages(source: BotEditorSource?, name: String, actions: BotEditorActions, editable: Boolean) {
+    val scope = rememberCoroutineScope()
+    var changing by remember { mutableStateOf(false) }
+    var uncertain by remember { mutableStateOf<String?>(null) }
+    if (source == null) return
+    var settings by remember(source) { mutableStateOf<BotSlackView?>(null) }
+    var readError by remember(source) { mutableStateOf<String?>(null) }
+    var error by remember(source) { mutableStateOf<String?>(null) }
+    var notice by remember(source) { mutableStateOf<String?>(null) }
+    var revision by remember(source) { mutableStateOf(0) }
+
+    ForegroundPolling(source, changing, revision) {
+        if (changing) return@ForegroundPolling
+        val started = revision
+        while (settings == null || settings?.refresh == true) {
+            if (settings != null) delay(5_000)
+            val result = actions.slack(source)
+            // An earlier read must not overwrite a change that has already finished.
+            if (changing || started != revision) return@ForegroundPolling
+            result.fold(
+                onSuccess = { settings = it; readError = null },
+                onFailure = { readError = it.message ?: "Cannot read Slack settings." },
+            )
+            if (settings == null) return@ForegroundPolling
+        }
+    }
+    val state = settings
+    if (state == null && readError == null) return
+
+    fun change(action: SlackAction, app: String = "", bot: String = "") {
+        if (changing || !editable) return
+        changing = true
+        revision++
+        error = null
+        notice = null
+        uncertain = null
+        scope.launch {
+            val result = actions.changeSlack(source, action, app, bot).getOrNull()
+            if (result == null || result.recheck) {
+                uncertain = result?.error ?: "The work machine did not confirm the change. Checking Slack settings again."
+                settings = null
+            } else {
+                result.state?.let { settings = it; readError = null }
+                notice = result.notice
+                error = result.error
+            }
+            changing = false
+        }
+    }
+
+    HorizontalDivider()
+    SectionHeading("Slack messages")
+    val enabled = editable && !changing
+    readError?.let {
+        Text(it, color = MaterialTheme.colorScheme.error)
+        if (state == null) TextButton(onClick = { revision++ }, enabled = enabled) { Text("Retry") }
+    }
+    (uncertain ?: error)?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    notice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+    if (state == null) return
+    val receive = state.receive
+    if (receive == null) {
+        key(source) {
+            SlackSetup(name, enabled, changing) { app, bot -> change(SlackAction.Connect, app, bot) }
+        }
+        return
+    }
+
+    BotToggle(receive, state.enabled, enabled, if (state.failed) null else state.status) {
+        change(SlackAction.Enabled(it))
+    }
+    if (state.failed) Text(state.status, color = MaterialTheme.colorScheme.error)
+    if (state.pending.isNotEmpty()) Text("Waiting for approval", style = MaterialTheme.typography.bodySmall)
+    state.pending.forEach { sender ->
+        key("pending", sender.member) {
+            SlackRow(sender) {
+                TextButton(onClick = { change(SlackAction.Allow(sender.member)) }, enabled = enabled) { Text("Allow") }
+                TextButton(onClick = { change(SlackAction.Ignore(sender.member)) }, enabled = enabled) { Text("Ignore") }
+            }
+        }
+    }
+    if (state.allowed.isNotEmpty()) Text("Allowed to message this bot", style = MaterialTheme.typography.bodySmall)
+    state.allowed.forEach { sender ->
+        key("allowed", sender.member) {
+            SlackRow(sender) {
+                TextButton(onClick = { change(SlackAction.Revoke(sender.member)) }, enabled = enabled) { Text("Remove") }
+            }
+        }
+    }
+    state.hint?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+    BotToggle("Reply in Slack automatically", state.automaticReplies, enabled, state.replyNote) {
+        change(SlackAction.AutoReply(it))
+    }
+    var confirm by remember(source, receive) { mutableStateOf(false) }
+    TextButton(onClick = { confirm = true }, enabled = enabled) { Text("Disconnect") }
+    if (confirm) {
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            text = { Text(state.disconnect.orEmpty()) },
+            confirmButton = {
+                TextButton(onClick = { confirm = false; change(SlackAction.Remove) }, enabled = enabled) {
+                    Text("Confirm disconnect", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+private fun SlackRow(sender: SlackSender, buttons: @Composable () -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(sender.label)
+            sender.age?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+        }
+        buttons()
+    }
+}
+
+internal class SlackTokens {
+    val app = TextFieldState()
+    val bot = TextFieldState()
+
+    fun clear() {
+        app.edit { replace(0, length, "") }
+        bot.edit { replace(0, length, "") }
+    }
+}
+
+@Composable
+private fun SlackSetup(name: String, enabled: Boolean, changing: Boolean, connect: (String, String) -> Unit) {
+    val context = LocalContext.current
+    val uri = LocalUriHandler.current
+    val view = LocalView.current
+    val tokens = remember { SlackTokens() }
+    val app = tokens.app
+    val bot = tokens.bot
+    DisposableEffect(view) {
+        val previous = view.importantForAutofill
+        view.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+        onDispose {
+            tokens.clear()
+            view.importantForAutofill = previous
+        }
+    }
+    Text("Let approved people talk to this bot by direct message in Slack. Each bot needs its own Slack app.")
+    Text("Create an app from a manifest in Slack. Paste the copied manifest and install the app to your workspace.")
+    var feedback by remember { mutableStateOf<String?>(null) }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton(enabled = enabled, onClick = {
+            feedback = runCatching { copyToClipboard(context, slackManifest(name), "Slack manifest") }
+                .fold({ "Manifest copied" }, { "Cannot copy manifest." })
+        }) { Text("Copy manifest") }
+        TextButton(enabled = enabled, onClick = {
+            feedback = runCatching { uri.openUri("https://api.slack.com/apps") }
+                .fold({ null }, { "Cannot open Slack apps." })
+        }) { Text("Open Slack apps") }
+    }
+    feedback?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+    Text("In Basic Information, generate an app-level token with connections:write. Find the bot token under OAuth & Permissions.")
+    SlackToken(app, "App-level token (xapp-)", enabled)
+    SlackToken(bot, "Bot token (xoxb-)", enabled)
+    Button(
+        enabled = enabled && app.text.isNotBlank() && bot.text.isNotBlank(),
+        onClick = { connect(app.text.toString(), bot.text.toString()) },
+    ) { Text(if (changing) "Connecting…" else "Connect") }
+}
+
+@Composable
+private fun SlackToken(field: TextFieldState, label: String, enabled: Boolean) {
+    OutlinedSecureTextField(
+        state = field,
+        enabled = enabled,
+        modifier = Modifier.fillMaxWidth(),
+        label = { Text(label) },
+        textObfuscationMode = TextObfuscationMode.Hidden,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+    )
 }

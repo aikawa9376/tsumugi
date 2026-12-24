@@ -908,6 +908,14 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         choices = { source ->
             readBotEditor(source) { phone.botChoices(it, source.generation) }
         },
+        slack = { source ->
+            readBotEditor(source) { phone.botSlack(it, source.generation, source.key.address) }
+        },
+        changeSlack = { source, action, appToken, botToken ->
+            readBotEditor(source) {
+                phone.changeBotSlack(it, source.generation, source.key.address, action, appToken, botToken)
+            }
+        },
         connectors = { source ->
             readBotEditor(source) { phone.botConnectors(it, source.generation, source.key.address) }
         },

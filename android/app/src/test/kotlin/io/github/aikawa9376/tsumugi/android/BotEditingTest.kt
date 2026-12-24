@@ -17,6 +17,17 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BotEditingTest {
+    @Test
+    fun slackTokenFieldsForgetBothValuesWhenSetupEnds() {
+        val tokens = SlackTokens()
+        tokens.app.edit { append("xapp-private") }
+        tokens.bot.edit { append("xoxb-private") }
+        assertFalse(tokens.toString().contains("private"))
+        tokens.clear()
+        assertTrue(tokens.app.text.isEmpty())
+        assertTrue(tokens.bot.text.isEmpty())
+    }
+
     private val idle = BotTidyState(false, false, true, null, null)
 
     @Test
