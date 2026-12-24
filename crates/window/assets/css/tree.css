@@ -134,4 +134,3 @@
 .list-row.group.empty, .list-row.group.empty .place-mark, .list-row.group.empty .list-row-meta { color: var(--text-4); }
 .row-card .work-elapsed { color: var(--text-3); }
 .row-card-head .list-row-name { overflow: hidden; text-overflow: ellipsis; }
-.sidebar-summary .row-dot { background: currentColor; }

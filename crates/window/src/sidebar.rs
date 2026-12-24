@@ -3,10 +3,12 @@ use dioxus::prelude::*;
 use tsumugi_core::actions::Action;
 use tsumugi_core::content::Area;
 use tsumugi_core::msg::Msg;
+use tsumugi_core::overlay::context_menu::Target;
 use tsumugi_core::sidebar::{Counts, Identity, Panel, Row};
+use tsumugi_core::tree::nav::Item;
 
 use crate::bridge::AppCtx;
-use crate::components::{StateGlyph, standing_glyph};
+use crate::components::{IconButton, RowSlot, SlotMark, standing_glyph};
 use crate::connection;
 use crate::icons::{Icon, IconView};
 use crate::rename::{Place as RenamePlace, SessionName};
@@ -156,13 +158,9 @@ fn SidebarStatus() -> Element {
             span { title:"{total} {noun}", "{total}", span { " {noun}" } }
             for (count,class,icon,label) in summary(&counts) {
                 span { class,title:"{count} {label}",aria_label:"{count} {label}",
-                    if matches!(icon, Icon::Loader | Icon::Circle) {
-                        span { class: "row-dot" }
-                    } else {
-                        IconView {icon,size:11}
-                    }
+                    CountMark { icon }
                     "{count}"
-                    span {"{label}"}
+                    span { class: "agents-count-word", "{label}" }
                 }
             }
         }
@@ -184,23 +182,25 @@ fn AgentsPanel() -> Element {
     use_effect(move || {
         let _ = selected();
         document::eval(
-            "{ const reveal = () => { const list = document.querySelector('#sidebar-agents .agents-list'); const row = list?.querySelector('.agent-row.selected'); if (!row) return; const a = list.getBoundingClientRect(); const b = row.getBoundingClientRect(); if (b.top < a.top) list.scrollTop += b.top - a.top; else if (b.bottom > a.bottom) list.scrollTop += b.bottom - a.bottom; }; requestAnimationFrame(reveal); }",
+            "{ const reveal = () => { const list = document.querySelector('#sidebar-agents .agents-list'); const row = list?.querySelector('.list-row.selected'); if (!row) return; const a = list.getBoundingClientRect(); const b = row.getBoundingClientRect(); if (b.top < a.top) list.scrollTop += b.top - a.top; else if (b.bottom > a.bottom) list.scrollTop += b.bottom - a.bottom; }; requestAnimationFrame(reveal); }",
         );
     });
     let rows = view.read().rows().to_vec();
+    let several = app.hosts.read().each().count() > 1;
     let mut environment = None;
     rsx! {
         div { class: "sidebar-view",
-            div { class: "agents-list", role: "tree", aria_label: "Agents by parent session",
+            div { class: "agents-list", role: "tree", aria_label: "Agents by project and parent session",
                 if rows.is_empty() { div { class: "agents-empty", "No matching agents" } }
                 for row in rows.iter() {
                   div { key: "{row.key:?}", role: "none",
                     if environment.as_ref() != Some(&row.key.environment) {
-                        { environment = Some(row.key.environment.clone()); rsx! { AgentEnvironment { environment: row.key.environment.clone() } } }
+                        { environment = Some(row.key.environment.clone()); rsx! { AgentEnvironment { environment: row.key.environment.clone(), several } } }
                     }
-                    AgentRow {
-                        row: row.clone(),
-                        parent_name: row.parent.as_ref().and_then(|key| rows.iter().find(|r| &r.key == key)).map(row_name),
+                    if row.heading.is_some() {
+                        ProjectHeading { row: row.clone() }
+                    } else {
+                        AgentRow { row: row.clone() }
                     }
                   }
                 }
@@ -209,11 +209,68 @@ fn AgentsPanel() -> Element {
     }
 }
 
+/// A project's heading: it folds, counts and starts work as the tree's row
+/// of the project does.
 #[component]
-fn AgentEnvironment(environment: tsumugi_model::EnvironmentId) -> Element {
+fn ProjectHeading(row: Row) -> Element {
+    let app = use_context::<AppCtx>();
+    let key = row.key.clone();
+    let selected = use_memo(move || app.sidebar.read().selected.as_ref() == Some(&key));
+    let name = row.heading.clone().unwrap_or_default();
+    let project = match &row.key.identity {
+        Identity::Project(Some(id)) => Some(Item::Project(
+            app.hosts.read().environment.clone(),
+            id.clone(),
+        )),
+        _ => None,
+    };
+    let menu = project
+        .clone()
+        .map(|item| crate::shell::overlays::menu_opener(app, Target::Heading(item)));
+    let start = project.map(|item| crate::shell::overlays::menu_opener(app, Target::Start(item)));
+    let fold = row.key.clone();
+    rsx! {
+        div { class: if selected() { "list-row agents-project selected" } else { "list-row agents-project" },
+            role: "treeitem", "aria-level": "1", "aria-selected": selected(), "aria-expanded": row.open,
+            title: "{name}",
+            oncontextmenu: move |event: MouseEvent| {
+                if let Some(menu) = menu { menu.call(event); } else { event.prevent_default(); }
+            },
+            onclick: move |_| {
+                app.dispatch(Msg::SidebarPanel(Panel::Agents));
+                app.dispatch(Msg::SidebarSelect(fold.clone()));
+                app.dispatch(Msg::SidebarFold(fold.clone()));
+            },
+            RowSlot { mark: SlotMark::Place { icon: if row.open { Icon::ChevronDown } else { Icon::ChevronRight }, hue: None } }
+            span { class: "list-row-name", "{name}" }
+            StateCounts { counts: row.counts.clone(), words: true }
+            if let Some(start) = start {
+                IconButton {
+                    icon: Icon::Plus,
+                    place: "list-row-start",
+                    title: "Start work in this project",
+                    onclick: move |event| start.call(event),
+                }
+            }
+        }
+    }
+}
+
+/// The states a project's heading counts: those it has any of.
+fn project_counts(c: &Counts) -> impl Iterator<Item = (usize, &'static str, Icon, &'static str)> {
+    summary(c).filter(|(n, ..)| *n > 0)
+}
+
+/// The environment's heading: it goes with just one environment that stands
+/// well, as it would say nothing.
+#[component]
+fn AgentEnvironment(environment: tsumugi_model::EnvironmentId, several: bool) -> Element {
     let app = use_context::<AppCtx>();
     let standing = connection::standing_of(&app, &environment);
     let name = app.environment_name(&environment);
+    if !several && standing.note.is_none() && standing.mark != connection::Mark::Stopped {
+        return rsx! {};
+    }
     rsx! {
         div { class: "agents-environment",
             connection::StandingDot { mark: standing.mark }
@@ -231,26 +288,40 @@ fn row_name(row: &Row) -> String {
         .unwrap_or_else(|| match &row.key.identity {
             Identity::Parent(id) => format!("Parent {}", &id[..id.len().min(8)]),
             Identity::Session(id) => id.clone(),
+            Identity::Project(_) => row.heading.clone().unwrap_or_default(),
         })
 }
 
 /// What a row says of where its session came from, in muted words: the
 /// requester of a task's leader, whether it is the row above or no longer
 /// listed, else the parent that started it.
-fn origin(row: &Row, parent_name: Option<&str>) -> Option<String> {
-    match row.session.as_ref().and_then(|s| s.requester.as_ref()) {
-        Some(requester) => Some(format!("Requested by {}", requester.name)),
-        None => parent_name.map(|parent| format!("Started by {parent}")),
-    }
+/// The second line of a session: what runs it, then what is under it, who
+/// requested it, or where it runs. The guide line says who started it.
+fn agent_meta(row: &Row) -> String {
+    let session = row.session.as_ref();
+    let last = if row.children > 0 {
+        Some("Family".to_owned())
+    } else {
+        session.map(|s| match &s.requester {
+            Some(requester) => format!("Requested by {}", requester.name),
+            None => crate::tree::short_dir(&s.cwd),
+        })
+    };
+    crate::tree::card_meta([
+        session.map(|s| s.agent.label().to_string()),
+        session.and_then(|s| s.code.as_ref().map(ToString::to_string)),
+        last,
+    ])
 }
 
 #[component]
-fn AgentRow(row: Row, parent_name: Option<String>) -> Element {
+fn AgentRow(row: Row) -> Element {
     let ui = use_context::<Ui>();
     let app = ui.app;
     let key = row.key.clone();
     let selected = use_memo(move || app.sidebar.read().selected.as_ref() == Some(&key));
     let name = row_name(&row);
+    let meta = agent_meta(&row);
     let state_word = row.standing.as_ref().map_or("idle", |s| s.word);
     let state_tone = row.standing.as_ref().map_or("idle", |s| s.tone.class());
     let title = row
@@ -282,11 +353,30 @@ fn AgentRow(row: Row, parent_name: Option<String>) -> Element {
         )
     });
     let depth = row.depth.min(12);
+    let mut class = String::from("list-row row-card agent-row");
+    if selected() {
+        class.push_str(" selected");
+    }
+    if depth > 0 {
+        class.push_str(" nested");
+    }
+    let mark = match row.standing.as_ref().and_then(standing_glyph) {
+        Some((class, icon, title)) => SlotMark::State {
+            class: class.into(),
+            icon,
+            title,
+        },
+        None if row.session.is_some() => SlotMark::Dot { unstarted: false },
+        None => SlotMark::Place {
+            icon: Icon::Link,
+            hue: None,
+        },
+    };
     rsx! {
-        div { class: if selected() { "agent-row selected" } else { "agent-row" },
-            role: "treeitem", "aria-level": row.depth + 1, "aria-selected": selected(),
+        div { class,
+            role: "treeitem", "aria-level": row.depth + 2, "aria-selected": selected(),
             "aria-expanded": if row.children > 0 { Some(row.open) } else { None },
-            title, style: "padding-left:{8 + depth * 14}px",
+            title, style: "padding-left:{8 + depth * 14}px;--depth:{depth}",
             oncontextmenu: move |event: MouseEvent| {
                 if let Some(menu) = menu { menu.call(event); } else { event.prevent_default(); }
             },
@@ -295,73 +385,73 @@ fn AgentRow(row: Row, parent_name: Option<String>) -> Element {
                 app.dispatch(Msg::SidebarSelect(open_key.clone()));
                 if can_open { ui.perform(Action::CursorGo, None); }
             },
-            div { class: "agent-row-heading",
+            div { class: "row-card-head",
+                RowSlot { mark }
+                span { class: "row-card-name agent-name",
+                    if let Some(session) = &row.session {
+                        SessionName { environment: row.key.environment.clone(), id: session.id.clone(), name: name.clone(), place: RenamePlace::Sidebar, sidebar_panel: Panel::Agents }
+                    } else {
+                        "{name}"
+                    }
+                }
+                // After the name, so that a family's name starts where any other does.
                 if row.children > 0 {
                     button { class: "agent-fold", r#type: "button", aria_label: if row.open { "Fold agent family" } else { "Expand agent family" },
                         onclick: move |e| { e.stop_propagation(); app.dispatch(Msg::SidebarPanel(Panel::Agents)); app.dispatch(Msg::SidebarFold(fold_key.clone())); },
                         IconView { icon: if row.open { Icon::ChevronDown } else { Icon::ChevronRight }, size: 12 }
                     }
-                } else { span { class: "agent-leaf" } }
-                if let Some(session) = &row.session {
-                    if let Some((class, icon, title)) = row.standing.as_ref().and_then(standing_glyph) {
-                        StateGlyph { class, icon, title, size: 13 }
-                    }
-                    span { class: "agent-name",
-                        SessionName { environment: row.key.environment.clone(), id: session.id.clone(), name: name.clone(), place: RenamePlace::Sidebar, sidebar_panel: Panel::Agents }
-                    }
-                    if let Some(since) = session.working_since_ms {
+                }
+                span { class: "agent-end",
+                    if let Some(since) = row.session.as_ref().and_then(|s| s.working_since_ms) {
                         WorkElapsed { since }
                     }
-                    span { class: "agent-state {state_tone}", "{state_word}" }
-                } else {
-                    IconView { icon: Icon::Link, size: 13 }
-                    span { class: "agent-name", "{name}" }
-                    span { class: "agent-state", "Not listed" }
+                    if row.session.is_some() {
+                        span { class: "row-card-state {state_tone}", "{state_word}" }
+                    } else {
+                        span { class: "row-card-state", "Not listed" }
+                    }
                 }
             }
-            if let Some(session) = &row.session {
-                div { class: "agent-row-meta",
-                    span { "{session.agent.label()}" }
-                    if let Some(code) = &session.code { span { "{code}" } }
-                    span { class: "agent-directory", "{session.cwd.display()}" }
-                }
-            }
-            if let Some(origin) = origin(&row, parent_name.as_deref()) { div { class: "agent-origin", "{origin}" } }
             if row.children > 0 {
-                div { class: "agent-family", title: "Reported states of this session and its descendants",
-                    span { "Family" }
-                    StateCounts { counts: row.counts.clone() }
+                div { class: "row-card-meta agent-family", title: "Reported states of this session and its descendants",
+                    span { "{meta}" }
+                    StateCounts { counts: row.counts.clone(), words: false }
+                }
+            } else {
+                div { class: "row-card-meta", "{meta}" }
+            }
+        }
+    }
+}
+
+/// The states of the sessions of a project or a family, in words where
+/// there is room for them.
+#[component]
+fn StateCounts(counts: Counts, words: bool) -> Element {
+    let spoken = project_counts(&counts)
+        .map(|(n, _, _, label)| format!("{n} {label}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    rsx! {
+        span { class: "agents-counts", role: "img", aria_label: spoken.clone(), title: spoken,
+            for (count, class, icon, label) in project_counts(&counts) {
+                span { class,
+                    CountMark { icon }
+                    "{count}"
+                    if words { span { class: "agents-count-word", " {label}" } }
                 }
             }
         }
     }
 }
 
+/// Running and idle are dots, as the rows' slots mark them.
 #[component]
-fn StateCounts(counts: Counts) -> Element {
-    rsx! {
-        span { class: "agent-counts",
-            for (count, class, icon, label) in [
-                (counts.active(), "agent-total active", Icon::Loader, "active"),
-                (counts.waiting, "agent-total waiting", Icon::Bell, "waiting"),
-                (counts.failed, "agent-total failed", Icon::AlertTriangle, "failed"),
-                (counts.idle, "agent-total idle", Icon::Circle, "idle"),
-                (counts.resting, "agent-total resting", Icon::SunMoon, "asleep"),
-            ] {
-                if count > 0 { AgentCount { class, icon, count, label } }
-            }
-        }
-    }
-}
-
-#[component]
-fn AgentCount(class: &'static str, icon: Icon, count: usize, label: &'static str) -> Element {
-    let title = format!("{count} {label}");
-    rsx! {
-        span { class, role: "img", aria_label: title.clone(), title,
-            IconView { icon, size: 13 }
-            "{count}"
-        }
+fn CountMark(icon: Icon) -> Element {
+    if matches!(icon, Icon::Loader | Icon::Circle) {
+        rsx! { span { class: "row-dot" } }
+    } else {
+        rsx! { IconView { icon, size: 11 } }
     }
 }
 
@@ -410,8 +500,49 @@ mod tests {
     }
 
     #[test]
-    fn a_leader_says_who_requested_its_task_and_any_other_session_who_started_it() {
+    fn a_project_counts_only_the_states_it_has() {
+        let counts = Counts {
+            working: 2,
+            idle: 1,
+            resting: 1,
+            ..Counts::default()
+        };
+        assert_eq!(
+            project_counts(&counts)
+                .map(|(n, _, _, label)| (n, label))
+                .collect::<Vec<_>>(),
+            [(2, "run"), (2, "idle")]
+        );
+    }
+
+    #[test]
+    fn rows_and_headings_keep_one_line_and_names_share_one_start() {
+        let css = include_str!("../assets/css/sidebar.css");
+        for rule in [
+            ".agents-counts { display: inline-flex; align-items: center; flex: 0 100 auto; min-width: 0; overflow: hidden;",
+            ".agent-row .row-card-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }",
+            ".agent-family { display: flex;",
+        ] {
+            assert!(css.contains(rule), "{rule}");
+        }
+        let tree = include_str!("../assets/css/tree.css");
+        assert!(
+            tree.contains(
+                ".row-card-meta { min-width: 0; padding-left: calc(16px + var(--space-4));"
+            )
+        );
+        assert!(
+            tree.contains(
+                ".row-card-head { display: flex; align-items: center; gap: var(--space-4);"
+            )
+        );
+    }
+
+    #[test]
+    fn the_second_line_says_who_requested_a_leader_what_is_under_a_parent_or_where_a_session_runs()
+    {
         let row = |session: tsumugi_model::Session| Row {
+            heading: None,
             key: tsumugi_core::sidebar::NodeKey::session(
                 tsumugi_model::EnvironmentId::default(),
                 session.id.clone(),
@@ -427,22 +558,13 @@ mod tests {
         let leader = tsumugi_model::testing::session("leader")
             .requested_by("Reviewer", None)
             .build();
-        assert_eq!(
-            origin(&row(leader.clone()), None).as_deref(),
-            Some("Requested by Reviewer"),
-            "a leader whose requester is gone still names it"
-        );
-        assert_eq!(
-            origin(&row(leader), Some("Home")).as_deref(),
-            Some("Requested by Reviewer"),
-            "and never says it was started by the session that holds its reports"
-        );
-        let worker = tsumugi_model::testing::session("worker").build();
-        assert_eq!(
-            origin(&row(worker.clone()), Some("Leader")).as_deref(),
-            Some("Started by Leader")
-        );
-        assert_eq!(origin(&row(worker), None), None);
+        assert!(agent_meta(&row(leader)).ends_with(" · Requested by Reviewer"));
+        let mut worker = tsumugi_model::testing::session("worker").build();
+        worker.cwd = "/home/me/tsumugi-wt/355-win".into();
+        let mut row = row(worker);
+        assert!(agent_meta(&row).ends_with(" · tsumugi-wt/355-win"));
+        row.children = 1;
+        assert!(agent_meta(&row).ends_with(" · Family"));
     }
 
     #[derive(Clone, Default)]

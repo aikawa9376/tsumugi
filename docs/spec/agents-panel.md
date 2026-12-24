@@ -11,14 +11,22 @@ menus, applied to the row the menu was opened on. A session already shown is
 shown where it is, not in a second window.
 When the keys come into Agents from elsewhere, as `]]`, `[[` or two Escapes
 bring them, or from the tree with `Tab`, the cursor goes to the row of the session the focused window
-shows, a bot's Home Chat included, unfolding the family it hangs in; a window
+shows, a bot's Home Chat included, unfolding the project and family it hangs in; a window
 showing no session leaves the cursor where it was.
 An agent can also be shown in Tree: its directory path is unfolded and its
 session row selected, clearing Tree's search so the row is visible. This
 moves focus to Tree while keeping the content's windows as they are.
 
-Agents groups sessions by the parent that started them, followed by its
-children. It shows each session's reported state,
+Agents groups sessions by project, under a heading for each project that has
+one, in the tree's order, with the sessions of no project last under "No
+project". A session's project is the one the tree lists it under: its task's,
+its bot's, or else its repository's. A family stays together under the
+project of its top parent, wherever its children work. A heading counts its
+project's sessions by state, folds them, and offers the tree project's start
+menu. With several environments the projects are listed under each.
+
+Within a project, sessions are grouped by the parent that started them,
+followed by its children. It shows each session's reported state,
 and keeps the family's activity visible when its children are folded. A
 parent no longer listed remains identifiable above its children, without
 pretending that it is still running. Relationships come from Tsumugi's
@@ -53,6 +61,18 @@ The panel reads the requester from the work host and does not work it out.
 
 - switching tabs keeps both lists mounted and Find in place
 - the summary groups all states once and omits waiting and failed at zero
+- sessions are grouped under their project's heading, the tree's order, and those of no project last
+- a task's leader, a bot's Home Chat and a repository's session go to their project
+- a family goes to its top parent's project
+- no session is lost or listed twice by grouping, also under Find
+- a project with no session is not listed
+- a heading counts its own sessions once each
+- folding a heading hides its sessions and keeps the cursor on it
+- j and k stop on headings, and h, l and Enter fold and unfold them
+- an action on a session does nothing on a heading
+- opening a heading's menu or its `+` stays in Agents, and choosing from it goes to the tree
+- a heading's row and its sessions' rows keep one line in a narrow sidebar
+- every session row starts its name at the same place, idle ones with a dot
 
 - a session waiting for a reply is counted with those waiting on a dialog
 - a session whose turn ended with a report is counted idle

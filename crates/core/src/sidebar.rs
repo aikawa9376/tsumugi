@@ -18,6 +18,9 @@ pub enum Panel {
 pub enum Identity {
     Session(String),
     Parent(String),
+    /// The heading of the project of this id; none for that of the sessions
+    /// of no project.
+    Project(Option<String>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -83,6 +86,8 @@ impl Counts {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Row {
     pub key: NodeKey,
+    /// The name a project's heading says; none on any other row.
+    pub heading: Option<String>,
     pub session: Option<Session>,
     /// How the session is marked; none for a parent no longer listed.
     pub standing: Option<Standing>,
@@ -151,17 +156,25 @@ impl Sidebar {
             .as_ref()
             .and_then(|key| self.all.iter().find(|r| &r.key == key))
             .and_then(|r| r.parent.clone());
+        let projects = projects::Projects::of(hosts);
+        let mut owners = BTreeMap::new();
         let mut nodes = BTreeMap::new();
         let mut identities: BTreeMap<_, Vec<NodeKey>> = BTreeMap::new();
         self.totals = Counts::default();
         for (environment, host) in hosts.each() {
             let listed = tree::listed(host.work.as_ref());
             let replies = tree::replies(host.work.as_ref());
-            for (_, session) in listed.sessions() {
+            for (workspace, worktree, session) in listed.workspaces.iter().flat_map(|ws| {
+                ws.worktrees
+                    .iter()
+                    .flat_map(move |wt| wt.sessions.iter().map(move |s| (ws, wt, s)))
+            }) {
                 let key = NodeKey::session(environment.clone(), &session.id);
                 if nodes.contains_key(&key) {
                     continue;
                 }
+                let owner = projects.owner(environment, &workspace.root, &worktree.worktree.path);
+                owners.insert(key.clone(), owner);
                 let standing = standing::of(session, replies);
                 self.totals.add_standing(&standing);
                 if let Some(id) = session.delegation {
@@ -174,6 +187,7 @@ impl Sidebar {
                     key.clone(),
                     Row {
                         key,
+                        heading: None,
                         session: Some(session.clone()),
                         standing: Some(standing),
                         parent: None,
@@ -214,6 +228,7 @@ impl Sidebar {
         for parent in parents.values().flatten() {
             nodes.entry(parent.clone()).or_insert_with(|| Row {
                 key: parent.clone(),
+                heading: None,
                 session: None,
                 standing: None,
                 parent: None,
@@ -247,12 +262,18 @@ impl Sidebar {
         // Real roots first; a remaining cycle gets one deterministic root.
         for (environment, _) in hosts.each() {
             let in_environment = || ordered.iter().filter(|key| &key.environment == environment);
+            let mut families = Vec::new();
             for key in in_environment()
                 .filter(|k| parents.get(*k).is_none_or(Option::is_none))
                 .chain(in_environment())
             {
-                append(key, None, 0, &nodes, &children, &mut visited, &mut self.all);
+                let mut family = Vec::new();
+                append(key, None, 0, &nodes, &children, &mut visited, &mut family);
+                if !family.is_empty() {
+                    families.push(family);
+                }
             }
+            projects.group(environment, families, &owners, &mut self.all);
         }
         let mut keep = BTreeSet::new();
         let filter = self.filter.to_lowercase();
@@ -286,7 +307,9 @@ impl Sidebar {
         self.rows.clear();
         let mut hidden = None;
         for row in &self.all {
-            if hidden.is_some_and(|depth| row.depth > depth) {
+            // A heading stands a level above the sessions it heads.
+            let level = row.heading.as_ref().map_or(row.depth + 1, |_| 0);
+            if hidden.is_some_and(|hidden| level > hidden) {
                 continue;
             }
             hidden = None;
@@ -297,12 +320,21 @@ impl Sidebar {
             row.open =
                 row.children > 0 && (!self.collapsed.contains(&row.key) || !filter.is_empty());
             if row.children > 0 && !row.open {
-                hidden = Some(row.depth);
+                hidden = Some(level);
             }
             self.rows.push(row);
         }
         let mut selected = self.selected.clone();
         while let Some(key) = selected.as_ref() {
+            // What Find left out gives way to a match, not to its heading,
+            // so that the key that opens a row does.
+            if !filter.is_empty()
+                && matches!(key.identity, Identity::Project(_))
+                && selected != self.selected
+            {
+                selected = None;
+                break;
+            }
             if self.rows.iter().any(|r| &r.key == key) {
                 break;
             }
@@ -311,7 +343,10 @@ impl Sidebar {
                 None => old_parent.take(),
             };
         }
-        self.selected = selected.or_else(|| self.rows.first().map(|r| r.key.clone()));
+        self.selected = selected.or_else(|| {
+            let first = self.rows.iter().find(|r| r.heading.is_none());
+            first.or(self.rows.first()).map(|r| r.key.clone())
+        });
     }
 }
 
@@ -417,7 +452,7 @@ pub fn selected(state: &crate::state::ViewState) -> Option<tree::nav::Item> {
                 key.environment.clone(),
                 id.clone(),
             )),
-            Identity::Parent(_) => None,
+            Identity::Parent(_) | Identity::Project(_) => None,
         }
     } else {
         state.tree.selected.clone()
@@ -459,6 +494,10 @@ pub(crate) fn press(
         .and_then(|key| view.rows.iter().position(|r| &r.key == key))
         .unwrap_or_default();
     match action {
+        Action::CursorGo if view.rows.get(at).is_some_and(|r| r.heading.is_some()) => {
+            let key = view.rows[at].key.clone();
+            toggle(view, key);
+        }
         Action::AgentsReveal => {
             if let Some(tree::nav::Item::Session(environment, id)) = selected(state)
                 && tree::reveal_session(
@@ -526,6 +565,8 @@ pub(crate) fn toggle(view: &mut Sidebar, key: NodeKey) {
         view.collapsed.insert(key);
     }
 }
+
+mod projects;
 
 #[cfg(test)]
 mod tests;
