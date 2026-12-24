@@ -21,6 +21,7 @@ mod manage;
 pub mod markdown;
 mod mcp_servers;
 pub mod pairing;
+mod project_secrets;
 mod pull_comments;
 pub mod readiness;
 pub mod reply;

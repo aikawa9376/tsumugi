@@ -369,6 +369,7 @@ pub struct Shown {
     pub(crate) bot_edit_supported: bool,
     pub(crate) connector_login_supported: bool,
     pub(crate) slack_supported: bool,
+    pub(crate) secrets_supported: bool,
     pub(crate) cross_project_read_supported: bool,
     pub(crate) event_triggers_supported: bool,
     pub(crate) effort_supported: bool,
@@ -814,6 +815,7 @@ async fn watch_patches(
         paused: !phase.foreground,
         review_supported: review::supported(work.version),
         bot_edit_supported: work.version >= tsumugi_protocol::BOT_EDIT_CHECKED,
+        secrets_supported: work.version >= tsumugi_protocol::PROJECT_SECRETS,
         slack_supported: crate::bots::slack::supported(work.version),
         connector_login_supported: work.version >= tsumugi_protocol::BOT_CONNECTOR_LOGIN
             && speaks.contains(&tsumugi_protocol::BOT_CONNECTOR_LOGIN),
@@ -1469,7 +1471,7 @@ pub async fn open_bot(
     })
 }
 
-pub(crate) async fn read_bot(
+pub(crate) async fn direct_ask(
     remote: &Remote,
     identity: &RemoteInfo,
     ask: Ask,
@@ -1479,7 +1481,24 @@ pub(crate) async fn read_bot(
         .await
         .map_err(|error| error.to_string())?;
     if !same_hosts(&hello, identity) || !still_current() {
-        return Err("The bot or connection changed before reading".into());
+        return Err("The selection or connection changed".into());
+    }
+    check_direct(work.version, &ask)?;
+    work.ask(ask).await.map_err(|error| error.to_string())
+}
+
+pub(crate) fn check_direct(version: Version, ask: &Ask) -> Result<(), String> {
+    if matches!(
+        ask,
+        Ask::ListProjectSecrets { .. }
+            | Ask::SaveProjectSecret { .. }
+            | Ask::DeleteProjectSecret { .. }
+    ) {
+        return if version >= tsumugi_protocol::PROJECT_SECRETS {
+            Ok(())
+        } else {
+            Err("Update Tsumugi on the work machine to manage Secrets and Variables".into())
+        };
     }
     let needed = if matches!(ask, Ask::ReadBotSlack { .. } | Ask::ChangeBotSlack { .. }) {
         tsumugi_protocol::BOT_SLACK
@@ -1488,10 +1507,10 @@ pub(crate) async fn read_bot(
     } else {
         tsumugi_protocol::BOT_CONNECTORS
     };
-    if work.version < needed {
+    if version < needed {
         return Err("Update Tsumugi on the work machine to read these bot settings".into());
     }
-    work.ask(ask).await.map_err(|error| error.to_string())
+    Ok(())
 }
 
 pub(crate) async fn change_bot(
