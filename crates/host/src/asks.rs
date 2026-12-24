@@ -312,6 +312,14 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
                 ),
             })
             .map_err(|error| error.message),
+        Ask::ReadBotSlack { project, bot } => {
+            crate::bots::slack::answer(watched, project, bot, None).await
+        }
+        Ask::ChangeBotSlack {
+            project,
+            bot,
+            change,
+        } => crate::bots::slack::answer(watched, project, bot, Some(change)).await,
         ask @ (Ask::SetBotConnectorClient { .. }
         | Ask::StartBotConnectorLogin { .. }
         | Ask::FinishBotConnectorLogin { .. }

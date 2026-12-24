@@ -379,6 +379,15 @@ pub enum Ask {
     SetTrigger {
         trigger: tsumugi_model::Trigger,
     },
+    ReadBotSlack {
+        project: String,
+        bot: String,
+    },
+    ChangeBotSlack {
+        project: String,
+        bot: String,
+        change: SlackChange,
+    },
     /// Keep the OAuth client the user registered for `connector` of the bot
     /// `bot` of the project `project`, replacing the one kept and the tokens
     /// it was given. Not a mutation: it is not journaled, as the secret
@@ -1336,6 +1345,9 @@ pub enum Answer {
     BotTidy {
         tidy: BotTidy,
     },
+    BotSlack {
+        state: SlackState,
+    },
     /// The connectors of a bot, in the order of the catalog.
     BotConnectors {
         connectors: Vec<BotConnector>,
@@ -1663,6 +1675,47 @@ pub enum GateStatus {
     Failed {
         terminal: Option<tsumugi_model::TerminalResourceId>,
     },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SlackChange {
+    Connect {
+        app_token: crate::Secret,
+        bot_token: crate::Secret,
+    },
+    Remove,
+    Enabled(bool),
+    Allow(String),
+    Ignore(String),
+    Revoke(String),
+    AutoReply(bool),
+}
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SlackStatus {
+    #[default]
+    Off,
+    Connecting,
+    Connected,
+    Failed(String),
+}
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SlackState {
+    pub status: SlackStatus,
+    pub retrying: bool,
+    pub workspace: Option<String>,
+    pub enabled: bool,
+    pub allowed: Vec<String>,
+    pub pending: Vec<SlackPending>,
+    pub names: std::collections::BTreeMap<String, String>,
+    pub automatic_replies: bool,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SlackPending {
+    pub member: String,
+    pub channel: String,
+    pub received_ms: i64,
 }
 
 #[cfg(test)]

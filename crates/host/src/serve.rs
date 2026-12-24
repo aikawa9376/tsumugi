@@ -403,6 +403,15 @@ impl Served {
                         }));
                         continue;
                     }
+                    if slack_refused(&ask, negotiated) {
+                        let _ = out.send(encode(&Event::Answer {
+                            asked,
+                            answer: Answer::Failed {
+                                text: "Slack messages require work protocol 88".into(),
+                            },
+                        }));
+                        continue;
+                    }
                     if bot_connector_login_refused(&ask, negotiated, bot_connector_login) {
                         let _ = out.send(encode(&Event::Answer {
                             asked,
@@ -863,6 +872,18 @@ fn mobile_readiness_refused(
             Request::Ask { ask, .. } => mobile_readiness_refused(ask, negotiated, advertised),
             _ => false,
         },
+        _ => false,
+    }
+}
+
+fn slack_refused(ask: &Ask, negotiated: Option<tsumugi_protocol::Version>) -> bool {
+    match ask {
+        Ask::ReadBotSlack { .. } | Ask::ChangeBotSlack { .. } => {
+            negotiated < Some(tsumugi_protocol::BOT_SLACK)
+        }
+        Ask::Apply { request, .. } => {
+            matches!(&**request, Request::Ask { ask, .. } if slack_refused(ask, negotiated))
+        }
         _ => false,
     }
 }
@@ -1756,4 +1777,31 @@ fn the_asks_for_a_lesson_are_refused_without_the_advertisement_also_inside_a_sta
         assert!(!lessons_refused(&ask, Some(LESSONS), true));
     }
     assert!(!lessons_refused(&Ask::ReadCatchUp, None, false));
+}
+
+#[test]
+fn slack_requires_a_ready_version_even_inside_a_stamp() {
+    use tsumugi_protocol::{BOT_SLACK, MutationStamp, ORDERED_FALLBACKS};
+    let read = Ask::ReadBotSlack {
+        project: "p".into(),
+        bot: "b".into(),
+    };
+    let wrapped = Ask::Apply {
+        stamp: MutationStamp {
+            instance: "i".into(),
+            work: "w".into(),
+            terminal: "t".into(),
+            epoch: 0,
+            id: "id".into(),
+        },
+        request: Box::new(Request::Ask {
+            asked: 1,
+            ask: Box::new(read.clone()),
+        }),
+    };
+    for ask in [read, wrapped] {
+        assert!(slack_refused(&ask, None));
+        assert!(slack_refused(&ask, Some(ORDERED_FALLBACKS)));
+        assert!(!slack_refused(&ask, Some(BOT_SLACK)));
+    }
 }

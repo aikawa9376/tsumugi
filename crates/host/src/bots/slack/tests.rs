@@ -41,6 +41,10 @@ fn pending_retry_and_revocation() {
     let m = message(&v, "T1", "A1").unwrap();
     receive(&mut db, "b", &m).unwrap();
     assert_eq!(state(&db, "b").unwrap().pending.len(), 1);
+    assert_eq!(unnamed(&db, "b").unwrap().as_deref(), Some("U1"));
+    save_name(&db, "b", "U1", "Ada").unwrap();
+    assert_eq!(unnamed(&db, "b").unwrap(), None);
+    assert_eq!(state(&db, "b").unwrap().names["U1"], "Ada");
     assert!(
         !std::fs::read(&path)
             .unwrap()
@@ -48,6 +52,7 @@ fn pending_retry_and_revocation() {
             .any(|w| w == b"private")
     );
     change(&db, "b", &Action::Allow("U1".into())).unwrap();
+    assert_eq!(state(&db, "b").unwrap().names["U1"], "Ada");
     receive(&mut db, "b", &m).unwrap();
     assert!(jobs(&db, "b").unwrap().is_empty());
     let m = MessageData { id: "Ev2", ..m };
@@ -307,4 +312,28 @@ async fn fake_upgrade_detects_a_dead_socket_and_handles_ping() {
     let result = socket(ws, "A1", Duration::from_millis(150), |_| async { Ok(()) }).await;
     assert!(matches!(result, Err(Failure::Retry)));
     server.await.unwrap();
+}
+
+#[tokio::test]
+async fn names_are_optional_and_safe_to_display() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/users.info", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let mut bytes = [0; 2048];
+        let n = stream.read(&mut bytes).await.unwrap();
+        assert!(bytes[..n].starts_with(b"GET /users.info?user=U1 "));
+        let body = json!({"ok":true,"user":{"profile":{"display_name":format!("A\n\u{202e}{}", "b".repeat(100))}}});
+        stream
+            .write_all(format!("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{body}").as_bytes())
+            .await
+            .unwrap();
+    });
+    assert_eq!(
+        display_name(&url, "secret", "U1").await,
+        format!("A{}", "b".repeat(79))
+    );
+    server.await.unwrap();
+    assert_eq!(display_name(&url, "secret", "U1").await, "");
 }

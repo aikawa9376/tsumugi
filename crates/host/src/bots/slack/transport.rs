@@ -49,7 +49,7 @@ pub(super) async fn api(
     body: Value,
 ) -> std::result::Result<Value, Failure> {
     let client = client()?;
-    let request = if url.ends_with("/bots.info") {
+    let request = if url.ends_with("/bots.info") || url.ends_with("/users.info") {
         client.get(url).query(&body)
     } else if url == OPEN {
         client
@@ -266,4 +266,32 @@ where
             .map_err(retry)?
             .map_err(retry)?;
     }
+}
+
+pub(super) async fn display_name(url: &str, token: &str, member: &str) -> String {
+    let Ok(value) = api(url, token, json!({"user":member})).await else {
+        return String::new();
+    };
+    let profile = &value["user"]["profile"];
+    ["display_name", "real_name"]
+        .into_iter()
+        .filter_map(|key| profile[key].as_str())
+        .map(clean_name)
+        .find(|s| !s.is_empty())
+        .unwrap_or_default()
+}
+
+fn clean_name(name: &str) -> String {
+    name.chars()
+        .filter(|c| {
+            !c.is_control()
+                && !matches!(c,
+                    '\u{061c}' | '\u{200e}' | '\u{200f}' |
+                    '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{206f}'
+                )
+        })
+        .take(80)
+        .collect::<String>()
+        .trim()
+        .to_owned()
 }

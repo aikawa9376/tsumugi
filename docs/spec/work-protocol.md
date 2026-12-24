@@ -1033,3 +1033,19 @@ inside a stamped request.
 - version 82 requires an explicit advertisement even when both peers speak 81
 - a lesson and the asks that settle it round trip, the asks are mutations, and a Catch Up group without lessons reads as having none
 - the asks for a lesson are refused for a peer without the advertisement, also inside a stamped request
+
+## Slack messages
+
+From negotiated version 88, a window can read or change a bot's Slack DM
+settings on its work host. Both asks return the current state without
+credentials. Neither is journaled or replayed.
+
+| Ask | Fields | Answer |
+| --- | --- | --- |
+| ReadBotSlack | project, bot | BotSlack with state |
+| ChangeBotSlack | project, bot, change | BotSlack with state |
+
+### Tests
+
+- Slack asks and answers round trip and debug output hides both tokens
+- an older connection cannot ask about Slack even inside a stamped request

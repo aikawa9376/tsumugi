@@ -17,6 +17,7 @@ use crate::components::{
 use crate::shell::Ui;
 
 mod sign_in;
+mod slack;
 
 #[component]
 pub(crate) fn BotSheet() -> Element {
@@ -575,6 +576,9 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
                             Button { onclick: move |_| reload += 1, "Refresh" }
                         }
                     }
+                }
+                if let Some(saved) = kept.as_ref() && slack::speaks(hosts.get(&environment).map(|host| &host.link)) {
+                    slack::SlackMessages { environment: environment.clone(), project: asked.project.clone(), bot: id(), name: saved.name.clone() }
                 }
                 if made && lets_read {
                     section { class: "sheet-part",
