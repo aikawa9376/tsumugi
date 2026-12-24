@@ -66,10 +66,10 @@ class SessionIdentityTest {
 
     @Test
     fun an_agent_is_drawn_as_its_icon_where_it_has_one_and_as_its_initial_otherwise() {
-        for (key in listOf("claude", "codex", "opencode", "pi")) assertNotNull(key, agentIcon(key))
-        for (key in listOf("cursor", "antigravity", "generic", "", "another")) assertNull(key, agentIcon(key))
-        assertEquals("C", agentInitial("Cursor CLI"))
-        assertEquals("A", agentInitial("Antigravity"))
+        for (key in listOf("claude", "codex", "opencode", "pi", "cursor", "antigravity")) assertNotNull(key, agentIcon(key))
+        for (key in listOf("generic", "", "another")) assertNull(key, agentIcon(key))
+        assertEquals("G", agentInitial("Generic"))
+        assertEquals("A", agentInitial(" another"))
         assertEquals("?", agentInitial(""))
     }
 

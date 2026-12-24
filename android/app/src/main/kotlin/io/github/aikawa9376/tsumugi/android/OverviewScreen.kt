@@ -361,15 +361,17 @@ private fun UsageRows(view: UsageView, nowMs: Long, onSignIn: () -> Unit) {
 internal fun ProfileUsageRow(row: ProfileUsage, nowMs: Long, modifier: Modifier = Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            AgentGlyph(row.agentKey, row.agent, size = 16.dp)
             Text(
                 row.name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleSmall,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-            Text(
-                if (row.default) "${row.agent} · default" else row.agent,
-                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
+            usageAgentNote(row)?.let {
+                Text(
+                    it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         val word = usageWord(row.state)
         if (word.isNotEmpty()) Quiet(word)
