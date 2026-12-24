@@ -1171,8 +1171,8 @@ mod tests {
         assert_eq!(out.len(), 1, "{out:?}");
         assert_eq!(out[0]["id"], 5);
         assert_eq!(
-            out[0]["result"]["content"][0]["text"],
-            "Moved report.docx to the trash."
+            out[0]["result"]["content"][0]["text"], "Moved report.docx to the trash.",
+            "{out:?}"
         );
         assert!(out[0]["result"].get("inputRequests").is_none());
         // The user was asked what the service asked, as a choice.
@@ -1322,7 +1322,10 @@ mod tests {
         let (url, seen) = server(vec![done("Here it is.", false)]);
         let out = pumped_with(&url, &Scripted::new(Vec::new()), TRASH);
         assert_eq!(out[0]["id"], 5);
-        assert_eq!(out[0]["result"]["content"][0]["text"], "Here it is.");
+        assert_eq!(
+            out[0]["result"]["content"][0]["text"], "Here it is.",
+            "{out:?}"
+        );
         assert_eq!(seen.lock().unwrap().len(), 1);
     }
 

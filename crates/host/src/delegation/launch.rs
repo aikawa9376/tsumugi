@@ -125,6 +125,10 @@ impl Delegation {
                     format!("mcp_servers.tsumugi.command={}", json!(program)),
                     format!("mcp_servers.tsumugi.args={}", json!(["mcp"])),
                     format!("mcp_servers.tsumugi.env_vars={}", json!(CODEX_ENV_VARS)),
+                    format!(
+                        "mcp_servers.tsumugi.tool_timeout_sec={}",
+                        crate::connectors::TOOL_SECONDS
+                    ),
                     "mcp_servers.tsumugi.enabled=true".into(),
                     "mcp_servers.tsumugi.required=true".into(),
                     "mcp_servers.tsumugi.default_tools_approval_mode=\"approve\"".into(),
@@ -441,6 +445,10 @@ mod tests {
             .find(|arg| arg.starts_with("mcp_servers.tsumugi.env_vars="))
             .unwrap();
         assert!(variables.contains("TSUMUGI_WORK_INSTANCE"));
+        assert!(args.contains(&format!(
+            "mcp_servers.tsumugi.tool_timeout_sec={}",
+            crate::connectors::TOOL_SECONDS
+        )));
     }
 
     #[test]

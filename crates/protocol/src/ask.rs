@@ -72,6 +72,24 @@ pub struct ObsidianVault {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Ask {
+    /// List the project’s Secrets and Variables without revealing Secret values.
+    ListProjectSecrets {
+        project: String,
+    },
+    /// Create or update an entry. Omit the value to keep an existing Secret.
+    SaveProjectSecret {
+        project: String,
+        name: String,
+        kind: crate::ProjectSecretKind,
+        description: String,
+        allowed_commands: Vec<Vec<String>>,
+        value: Option<crate::Secret>,
+    },
+    /// Delete one named entry from the project.
+    DeleteProjectSecret {
+        project: String,
+        name: String,
+    },
     /// Read one snapshot without advancing the shared checkpoint.
     ReadCatchUp,
     /// Acknowledge the upper boundary returned with the snapshot.
@@ -1294,6 +1312,10 @@ fn is_yes(on: &bool) -> bool {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Answer {
+    /// The entries after a list, save or delete. Only Variables include values.
+    ProjectSecrets {
+        entries: Vec<crate::ProjectSecret>,
+    },
     CatchUp(tsumugi_model::catch_up::Snapshot),
     CatchUpAcknowledged(tsumugi_model::catch_up::Acknowledged),
     Report(tsumugi_model::ReportRead),

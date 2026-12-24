@@ -3756,3 +3756,83 @@ async fn home_handoff_requesters_put_away_exited_leaders_without_completing_thei
         .await;
     }
 }
+
+#[tokio::test]
+async fn project_secrets_require_the_callers_own_unambiguous_project() {
+    use tsumugi_protocol::{TreeChange, testing::listed};
+    let (dir, context, mut caller, _) = conversation_watch("secrets");
+    caller.terminal = Some(354);
+    let session = tsumugi_model::testing::session("354")
+        .cwd(dir.path())
+        .delegation(caller.id)
+        .build();
+    context.watched.record([TreeChange::Listed {
+        listed: Box::new(listed().repo(dir.path()).session(session).build()),
+    }]);
+    assert!(
+        project_secrets(&context, &caller, None)
+            .await
+            .unwrap_err()
+            .message
+            .contains("no project")
+    );
+    for project in ["354-primary", "354-secondary"] {
+        let path = dir.path().to_owned();
+        context
+            .call(move |db| {
+                db.create_project(project, project, "")?;
+                db.add_project_repository(project, "repo", &path, None)?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        let result = project_secrets(&context, &caller, None).await;
+        if project == "354-primary" {
+            assert_eq!(result.unwrap(), json!([]));
+        } else {
+            assert_eq!(result.unwrap_err().code, Code::Refused);
+        }
+    }
+}
+
+#[tokio::test]
+async fn moving_to_another_projects_repository_grants_neither_secret_tool() {
+    use tsumugi_protocol::{TreeChange, testing::listed};
+    let (dir, context, mut caller, _) = conversation_watch("moved");
+    let a = dir.path().join("a");
+    let b = dir.path().join("b");
+    for (project, path) in [("354-a", a.clone()), ("354-b", b.clone())] {
+        std::fs::create_dir(&path).unwrap();
+        context
+            .call(move |db| {
+                db.create_project(project, project, "")?;
+                db.add_project_repository(project, "repo", &path, None)?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+    }
+    caller.terminal = Some(354);
+    caller.started_in = Some(a.clone());
+    caller.cwd = b.clone();
+    let session = tsumugi_model::testing::session("354")
+        .started_in(a)
+        .cwd(&b)
+        .delegation(caller.id)
+        .build();
+    context.watched.record([TreeChange::Listed {
+        listed: Box::new(listed().repo(b).session(session).build()),
+    }]);
+    let run = protocol::RunWithSecrets {
+        program: "true".into(),
+        args: vec![],
+        secrets: vec!["TOKEN".into()],
+        cwd: None,
+        timeout_seconds: None,
+    };
+    for args in [None, Some(run)] {
+        let err = project_secrets(&context, &caller, args).await.unwrap_err();
+        assert_eq!(err.code, Code::Refused);
+        assert!(err.message.contains("started"));
+    }
+}

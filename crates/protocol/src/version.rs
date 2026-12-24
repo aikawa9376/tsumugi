@@ -241,6 +241,8 @@ pub const SHELL_ACTIVITY: Version = Version(86);
 pub const ORDERED_FALLBACKS: Version = Version(87);
 /// The first version with Slack DM settings.
 pub const BOT_SLACK: Version = Version(88);
+/// The first version with per-project Secrets and Variables.
+pub const PROJECT_SECRETS: Version = Version(89);
 
 /// An older host ignores the request to end and may reopen the chat.
 pub const TIDY_AND_END: Version = Version(84);
@@ -307,6 +309,7 @@ pub const SPOKEN: &[Version] = &[
     SHELL_ACTIVITY,
     ORDERED_FALLBACKS,
     BOT_SLACK,
+    PROJECT_SECRETS,
 ];
 
 /// The version two peers work in: the newest both speak, or none.

@@ -76,6 +76,9 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
         }
     }
     let answered = match ask {
+        ask @ (Ask::ListProjectSecrets { .. }
+        | Ask::SaveProjectSecret { .. }
+        | Ask::DeleteProjectSecret { .. }) => crate::project_secrets::answer(ask).await,
         Ask::ReadCatchUp => crate::catch_up::read(watched).await,
         Ask::AcknowledgeCatchUp { through } => crate::catch_up::acknowledge(through).await,
         Ask::ReadReport { id } => crate::reports::read(id).await,

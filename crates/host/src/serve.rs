@@ -403,6 +403,15 @@ impl Served {
                         }));
                         continue;
                     }
+                    if project_secrets_refused(&ask, negotiated) {
+                        let _ = out.send(encode(&Event::Answer {
+                            asked,
+                            answer: Answer::Failed {
+                                text: "Project secrets require work protocol 89".into(),
+                            },
+                        }));
+                        continue;
+                    }
                     if slack_refused(&ask, negotiated) {
                         let _ = out.send(encode(&Event::Answer {
                             asked,
@@ -872,6 +881,18 @@ fn mobile_readiness_refused(
             Request::Ask { ask, .. } => mobile_readiness_refused(ask, negotiated, advertised),
             _ => false,
         },
+        _ => false,
+    }
+}
+
+fn project_secrets_refused(ask: &Ask, negotiated: Option<tsumugi_protocol::Version>) -> bool {
+    match ask {
+        Ask::ListProjectSecrets { .. }
+        | Ask::SaveProjectSecret { .. }
+        | Ask::DeleteProjectSecret { .. } => negotiated < Some(tsumugi_protocol::PROJECT_SECRETS),
+        Ask::Apply { request, .. } => {
+            matches!(&**request,Request::Ask{ask,..} if project_secrets_refused(ask,negotiated))
+        }
         _ => false,
     }
 }

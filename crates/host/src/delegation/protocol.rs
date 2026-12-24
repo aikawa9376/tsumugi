@@ -80,6 +80,8 @@ pub struct Response {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum Command {
+    ProjectSecrets,
+    RunWithSecrets(RunWithSecrets),
     Context,
     StartSession(Start),
     CreateLocalIssue(CreateLocalIssue),
@@ -201,6 +203,14 @@ pub enum Command {
 }
 
 impl Command {
+    /// Both the bridge and the host drop these when the caller goes away.
+    pub fn cancellable(&self) -> bool {
+        matches!(
+            self,
+            Self::Wait(_) | Self::ConnectorApproval(_) | Self::RunWithSecrets(_)
+        )
+    }
+
     /// Whether a hook of the session's agent sends the command, or a
     /// connector's proxy, rather than its MCP tools or a command of
     /// Tsumugi's own.
@@ -248,7 +258,8 @@ impl Command {
     pub fn acts(&self) -> bool {
         matches!(
             self,
-            Self::StartSession(_)
+            Self::RunWithSecrets(_)
+                | Self::StartSession(_)
                 | Self::BotChat(_)
                 | Self::BotTidy(_)
                 | Self::CreateLocalIssue(_)
@@ -975,6 +986,17 @@ pub struct Rename {
 pub struct TimelineTasks {
     /// Applied in the order given.
     pub ops: Vec<tsumugi_model::timeline::Op>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RunWithSecrets {
+    pub secrets: Vec<String>,
+    pub program: String,
+    #[serde(default)]
+    pub args: Vec<String>,
+    pub cwd: Option<PathBuf>,
+    pub timeout_seconds: Option<u64>,
 }
 
 /// List the sessions Tsumugi runs.

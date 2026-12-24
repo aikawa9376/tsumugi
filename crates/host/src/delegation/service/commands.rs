@@ -19,6 +19,100 @@ use crate::usage_guard::{Alternative, Held, Moved, Shortage, Standing, Verdict};
 pub(super) mod pull_request;
 pub(super) mod pull_request_comments;
 
+pub(super) async fn project_secrets(
+    context: &Context,
+    caller: &Session,
+    args: Option<protocol::RunWithSecrets>,
+) -> Result<Value> {
+    use crate::project_secrets::{Run, Store as Secrets};
+    let terminal = caller
+        .terminal
+        .ok_or_else(|| Error::new(Code::Refused, "A session terminal is required"))?;
+    let mut work = crate::catch_up::tree_work(&context.watched);
+    let id = caller.id;
+    let root = crate::projects::projects_root();
+    let store = Secrets::here();
+    let start = caller.started_dir().to_owned();
+    let (project, project_name, roots) = context
+        .call(move |db| {
+            work.projects = db.projects()?;
+            for project in &mut work.projects {
+                project.folder = root.join(&project.id);
+                crate::bots::homed(project, &root);
+            }
+            work.local_issues = db.local_issues()?;
+            let missing = || Error::new(Code::Refused, "This session has no project");
+            let session = work
+                .sessions()
+                .iter()
+                .find(|s| s.delegation == Some(id))
+                .ok_or_else(missing)?;
+            let project = work.project_of(session).ok_or_else(missing)?;
+            let mut roots = Vec::new();
+            for member in project
+                .repositories
+                .iter()
+                .filter(|m| m.environment.is_none())
+            {
+                roots.push(member.path.clone());
+                roots.extend(
+                    work.tree()
+                        .worktrees()
+                        .filter(|w| w.worktree.repo == member.path)
+                        .map(|w| w.worktree.path.clone()),
+                );
+            }
+            for issue in &work.local_issues {
+                if issue.project.as_ref() == Some(&project.id)
+                    && (issue.session.as_ref() == Some(&session.id)
+                        || session.started_dir().starts_with(&issue.dir))
+                {
+                    roots.push(issue.dir.clone());
+                }
+            }
+            for bot in &project.bots {
+                if session.started_as.as_ref() == Some(&bot.id)
+                    || session.home_chat.as_ref() == Some(&bot.id)
+                {
+                    roots.push(bot.home.clone());
+                }
+            }
+            // A move can change the repository used by project_of, but it
+            // cannot grant a session access to another project's entries.
+            if crate::project_secrets::within_project(&start, &roots).is_none() {
+                return Err(Error::new(
+                    Code::Refused,
+                    "This session started outside the project",
+                ));
+            }
+            Ok((project.id.clone(), project.name.clone(), roots))
+        })
+        .await?;
+    let refused = |message| Error::new(Code::Refused, message);
+    let Some(args) = args else {
+        let entries = tokio::task::spawn_blocking(move || store.list(&project))
+            .await
+            .map_err(|_| Error::new(Code::Storage, "Cannot list project entries"))?
+            .map_err(refused)?;
+        return answer(entries);
+    };
+    let run = Run {
+        project_name,
+        agent: caller.agent,
+        store,
+        project,
+        roots,
+        cwd: caller.cwd.clone(),
+        session: tsumugi_model::daemon::hex(terminal),
+        name: caller.name.clone(),
+        read_only: crate::permissions::read_only(&caller.permissions),
+    };
+    let watched = context.watched.clone();
+    run.execute(args, move || watched.relist())
+        .await
+        .map_err(refused)
+}
+
 /// The id of the bot `caller` was started as or opened as the Home Chat of,
 /// as its session is tagged.
 pub(super) fn tagged_bot(context: &Context, caller: &Session) -> Option<String> {

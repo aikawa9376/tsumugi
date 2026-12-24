@@ -12,6 +12,22 @@ use serde_json::Value;
 use tsumugi_model::{State, Wait};
 use tsumugi_protocol::{PermissionAnswer, PermissionRequest, Typing};
 
+/// The built-in read-only choice and equivalent custom agent modes.
+pub(crate) fn read_only(permissions: &tsumugi_model::AgentPermissions) -> bool {
+    use tsumugi_model::{AgentPermissions, CustomPermissions};
+    match permissions {
+        AgentPermissions::ReadOnly => true,
+        AgentPermissions::Default => false,
+        AgentPermissions::Custom(custom) => match custom.as_ref() {
+            CustomPermissions::Codex { sandbox_mode, .. } => sandbox_mode == "read-only",
+            CustomPermissions::Claude {
+                permission_mode, ..
+            } => permission_mode == "plan",
+            _ => false,
+        },
+    }
+}
+
 /// How long a request may be told of before its session shows as waiting on
 /// it: the hook runs ahead of the report that the session waits.
 const GRACE: Duration = Duration::from_secs(5);
