@@ -108,6 +108,7 @@ pub(super) fn Secrets(environment: EnvironmentId, project: String) -> Element {
     rsx! {
         section { class: "sheet-part",
             h3 { class: "sheet-heading", "Secrets & Variables" }
+            if state.entries.is_empty() && !busy && state.error.is_empty() { p { class: "adding-note", "No entry yet." } }
             div { class: "local-issues-list",
                 for entry in &state.entries {
                     div { class: "local-issue", key: "{entry.name}",

@@ -69,7 +69,8 @@ impl Draft {
         }
         Ok(Ask::SaveProjectSecret {
             project: project.to_owned(),
-            name: self.name.trim().to_owned(),
+            // Capitals are slow to type on a phone, and no name has others.
+            name: self.name.trim().to_ascii_uppercase(),
             kind: self.kind,
             description: self.description.trim().to_owned(),
             allowed_commands: commands(&self.commands)?,
@@ -186,6 +187,19 @@ mod tests {
             ..Draft::default()
         };
         assert!(draft.save("p").is_err());
+    }
+
+    #[test]
+    fn a_name_typed_in_small_letters_is_kept_in_capitals() {
+        let draft = Draft {
+            name: " blog_token".into(),
+            value: "typed".into(),
+            ..Draft::default()
+        };
+        let Ok(Ask::SaveProjectSecret { name, .. }) = draft.save("p") else {
+            panic!("not saved")
+        };
+        assert_eq!(name, "BLOG_TOKEN");
     }
 
     #[test]

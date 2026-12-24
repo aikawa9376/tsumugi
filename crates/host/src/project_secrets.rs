@@ -111,7 +111,7 @@ impl Store {
                         c == b'_' || c.is_ascii_uppercase() || i > 0 && c.is_ascii_digit()
                     })
                 {
-                    return Err("Use [A-Z_][A-Z0-9_]* for the name".into());
+                    return Err("A name has only the letters A to Z, digits and _, and does not start with a digit".into());
                 }
                 for argv in &allowed_commands {
                     run::display(argv)?;
