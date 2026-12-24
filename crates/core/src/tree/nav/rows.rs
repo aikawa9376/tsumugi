@@ -80,10 +80,19 @@ pub struct Source<'a> {
 pub struct Organized {
     pub rows: Vec<Item>,
     pub levels: HashMap<Item, usize>,
+    /// The headings of projects that hold nothing.
+    pub empty: std::collections::HashSet<Item>,
 }
 
 impl Organized {
-    fn push(&mut self, item: Item, level: usize) {
+    /// Note `heading` as holding nothing when `nothing`.
+    fn note_empty(&mut self, heading: &Item, nothing: bool) {
+        if nothing {
+            self.empty.insert(heading.clone());
+        }
+    }
+
+    pub(crate) fn push(&mut self, item: Item, level: usize) {
         self.levels.insert(item.clone(), level);
         self.rows.push(item);
     }
@@ -127,6 +136,12 @@ pub fn organized(
         }
         let part = |part| Item::ProjectPart(keeper.clone(), project.id.clone(), part);
         let heading = part(ProjectPart::Tasks);
+        out.note_empty(
+            &heading,
+            !tasks
+                .iter()
+                .any(|t| t.project.as_deref() == Some(project.id.as_str())),
+        );
         let shown = folds.is_open(&heading);
         out.push(heading, 1);
         if shown {
@@ -146,6 +161,7 @@ pub fn organized(
             }
         }
         let heading = part(ProjectPart::Bots);
+        out.note_empty(&heading, project.bots.is_empty());
         let shown = folds.is_open(&heading);
         out.push(heading, 1);
         if shown {
@@ -212,6 +228,12 @@ pub fn organized(
             }
         }
         let heading = part(ProjectPart::Resources);
+        out.note_empty(
+            &heading,
+            !resources
+                .iter()
+                .any(|r| !project.folder.as_os_str().is_empty() && r.project == project.folder),
+        );
         let shown = folds.is_open(&heading);
         out.push(heading, 1);
         if shown {
@@ -224,6 +246,16 @@ pub fn organized(
             }
         }
         let heading = part(ProjectPart::Issues);
+        out.note_empty(
+            &heading,
+            !own.is_some_and(|source| {
+                source.issues.iter().any(|t| {
+                    t.project.as_deref() == Some(project.id.as_str())
+                        && !t.hidden
+                        && !t.was_started()
+                })
+            }),
+        );
         let shown = folds.is_open(&heading);
         out.push(heading, 1);
         if shown {

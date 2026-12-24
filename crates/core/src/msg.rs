@@ -397,6 +397,8 @@ pub enum Msg {
     TreeFiltering(bool),
     /// List every worktree, or only those where something runs.
     TreeEveryWorktree,
+    /// List only the work that runs, waits or failed, or the whole tree.
+    TreeActiveOnly,
 
     // The details panel.
     /// What the window tells the details panel that the tree does not.

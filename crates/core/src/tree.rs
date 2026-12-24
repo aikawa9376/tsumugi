@@ -3,6 +3,7 @@
 //! the filter narrowing the rows, and what of the tree each host is asked to
 //! keep read.
 
+mod active;
 pub mod nav;
 mod organize;
 mod place;
@@ -14,7 +15,7 @@ pub use organize::{Hide, Organize, Sort};
 pub use place::*;
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 
 use tsumugi_model::files::Entry;
@@ -57,6 +58,12 @@ pub struct TreeView {
     pub making: Vec<crate::worktree::Pending>,
     /// The number the next worktree being made takes.
     pub(crate) making_next: u64,
+    /// How the whole tree is folded while only active work is listed, or
+    /// how that listing was folded while the whole tree is.
+    other_folds: Folds,
+    /// The row the cursor was last taken to, listed among the active work
+    /// while the user is on it.
+    revealed: Option<Item>,
     built: Built,
     /// The rows the selection was last kept among.
     kept_among: u64,
@@ -92,6 +99,10 @@ struct Built {
     levels: std::collections::HashMap<Item, usize>,
     /// The environment whose work host keeps the projects.
     keeper: EnvironmentId,
+    /// Whether the rows are those of the active work alone.
+    active: bool,
+    /// The headings of projects that hold nothing.
+    empty: std::collections::HashSet<Item>,
     /// The tasks the rows list, each by its id, its project's and its
     /// folder: what runs in the folder is listed under the task alone.
     tasks: Vec<(String, String, PathBuf)>,
@@ -119,6 +130,8 @@ type BuiltFrom = (
     Vec<(EnvironmentId, WorkspaceNode)>,
     Vec<Item>,
     Organize,
+    // What keeps a row listed, while only active work is.
+    Option<(Option<Item>, Option<Tab>)>,
 );
 
 /// A key on the tree.
@@ -146,14 +159,29 @@ impl TreeView {
         self.built.narrowed.get(environment).unwrap_or(&NONE)
     }
 
-    /// Every row, top to bottom, the sessions waiting on the user last.
     /// The environment whose work host keeps the projects.
     pub fn keeper(&self) -> EnvironmentId {
         self.built.keeper.clone()
     }
 
+    /// Every row, top to bottom, the sessions waiting on the user last.
     pub fn rows(&self) -> &[Item] {
         &self.built.rows
+    }
+
+    /// Whether only the work that runs, waits or failed is listed.
+    pub fn active_only(&self) -> bool {
+        self.organize.active_only
+    }
+
+    /// Whether `item` is a heading of a project that holds nothing.
+    pub fn is_empty_heading(&self, item: &Item) -> bool {
+        self.built.empty.contains(item)
+    }
+
+    /// Whether `item` shows rows under it.
+    pub fn is_open(&self, item: &Item) -> bool {
+        !self.is_empty_heading(item) && self.folds.is_open(item)
     }
 
     /// The sessions waiting on the user, of every environment's whole tree.
@@ -467,6 +495,7 @@ pub(crate) fn reveal_session(
         } else {
             row
         });
+        view.revealed = view.selected.clone();
         return true;
     }
     reveal(
@@ -519,6 +548,7 @@ fn reveal(
 ) {
     let row = unfold_way(view, environment, projects, workspace, path, heading, row);
     view.filter.clear();
+    view.revealed = Some(row.clone());
     view.selected = Some(row);
 }
 
@@ -729,6 +759,15 @@ pub(crate) fn restore_organize(view: &mut TreeView, kept: Organize) -> Vec<Effec
     Vec::new()
 }
 
+/// Only the active work listed, or the whole tree again, each folded as it
+/// was left; the choice is kept.
+pub(crate) fn active_only(view: &mut TreeView) -> Vec<Effect> {
+    view.organize.active_only = !view.organize.active_only;
+    std::mem::swap(&mut view.folds, &mut view.other_folds);
+    view.revealed = None;
+    vec![Effect::KeepOrganize(view.organize.clone())]
+}
+
 pub(crate) fn fold(view: &mut TreeView, row: &Item, open: bool) -> Vec<Effect> {
     view.folds.set(row, open);
     Vec::new()
@@ -769,7 +808,14 @@ pub(crate) fn move_cursor(state: &mut crate::state::ViewState, key: Key) -> Vec<
     if key == Key::Into {
         let pages = state.content.pages();
         let unlisted = state.content.homes_unlisted(&state.hosts);
-        build(&mut state.tree, &state.hosts, &pages, &unlisted);
+        let shown = state.content.active().cloned();
+        build(
+            &mut state.tree,
+            &state.hosts,
+            &pages,
+            &unlisted,
+            shown.as_ref(),
+        );
         go_into(&mut state.tree);
     }
     if state.tree.selected != before
@@ -793,7 +839,7 @@ fn press(view: &mut TreeView, key: Key) -> Vec<Effect> {
             let Some(row) = current.cloned() else {
                 return Vec::new();
             };
-            if view.folds.is_open(&row) && nav::holds(&row) {
+            if view.is_open(&row) && nav::holds(&row) {
                 view.folds.set(&row, false);
                 return Vec::new();
             }
@@ -836,6 +882,7 @@ pub(crate) fn build(
     hosts: &Hosts,
     pages: &[(EnvironmentId, nav::Page)],
     unlisted: &[(EnvironmentId, WorkspaceNode)],
+    shown: Option<&Tab>,
 ) {
     let keeper = &hosts.environment;
     let own = facts(hosts.own().work.as_ref());
@@ -881,6 +928,9 @@ pub(crate) fn build(
         unlisted.to_vec(),
         view.making.iter().map(|p| p.row()).collect::<Vec<_>>(),
         view.organize.clone(),
+        view.organize
+            .active_only
+            .then(|| (view.selected.clone(), shown.cloned())),
     );
     if view.built.from.as_ref() == Some(&from) {
         return;
@@ -972,11 +1022,39 @@ pub(crate) fn build(
         })
         .collect();
     let resources = &facts(hosts.own().work.as_ref()).resources;
-    let organized = nav::organized(&sources, keeper, projects, resources, &view.folds);
+    let active = view.organize.active_only;
+    let every = Folds::everything();
+    let folds = if active { &every } else { &view.folds };
+    let mut organized = nav::organized(&sources, keeper, projects, resources, folds);
     drop(sources);
     drop(reads);
+    view.built.empty = std::mem::take(&mut organized.empty);
+    if active {
+        // Only a row already listed so is held: turning it on starts from
+        // the active work alone.
+        let before: HashSet<&Item> = if view.built.active {
+            view.built.rows.iter().collect()
+        } else {
+            HashSet::new()
+        };
+        let selected = view.selected.as_ref();
+        organized = active::narrowed(
+            &organized,
+            |row| {
+                let mut facts = row_facts(hosts, row);
+                facts.held = (before.contains(row) || view.revealed.as_ref() == Some(row))
+                    && (selected == Some(row) || shows(shown, row, &facts));
+                facts
+            },
+            &view.folds,
+        );
+    }
     let mut levels = organized.levels;
-    let mut rows = nav::with_making(organized.rows, &view.making, &view.folds);
+    let mut rows = if active {
+        organized.rows
+    } else {
+        nav::with_making(organized.rows, &view.making, &view.folds)
+    };
     for row in &rows {
         if let Item::Pending(environment, root, _) = row {
             let at = levels
@@ -1011,10 +1089,69 @@ pub(crate) fn build(
             _ => None,
         })
         .collect();
+    if active || view.built.active {
+        view.selected = active::cursor(&view.built.rows, &rows, view.selected.as_ref());
+    }
+    view.built.active = active;
+    view.revealed = view.revealed.take().filter(|row| rows.contains(row));
     if view.built.rows != rows || view.built.levels != levels {
         view.built.levels = levels;
         view.built.rows = rows;
         view.built.times += 1;
+    }
+}
+
+/// Whether the focused window shows what `row` stands for.
+fn shows(shown: Option<&Tab>, row: &Item, facts: &active::Facts) -> bool {
+    match shown {
+        Some(Tab::Session(environment, id)) => facts
+            .session
+            .as_ref()
+            .is_some_and(|(e, s)| e == environment && s == id),
+        Some(Tab::BotHome { bot, .. }) => matches!(row.own(), Item::Bot(_, _, b) if b == bot),
+        _ => false,
+    }
+}
+
+/// What the list of active work knows of `row`: its session, who started
+/// that, and whether it or its task runs, waits or failed.
+fn row_facts(hosts: &Hosts, row: &Item) -> active::Facts {
+    let own = row.own();
+    if let Item::Task(_, id) = own {
+        let work = hosts.own().work.as_ref();
+        let status = facts(work)
+            .local_issues
+            .iter()
+            .find(|issue| &issue.id == id)
+            .map(|issue| crate::tone::issue_status(issue, work).state);
+        return active::Facts {
+            active: status.is_some_and(crate::tone::issue_needs_watching),
+            ..Default::default()
+        };
+    }
+    let chat = folded_chat(hosts, own);
+    let Item::Session(environment, id) = chat.as_ref().unwrap_or(own) else {
+        return active::Facts::default();
+    };
+    let work = hosts.work(environment);
+    let tree = listed(work);
+    let Some((_, session)) = nav::find(tree, id) else {
+        return active::Facts::default();
+    };
+    let starter = match &session.requester {
+        Some(requester) => requester.holder,
+        None => session.parent,
+    };
+    let starter = starter.and_then(|by| {
+        tree.sessions()
+            .find(|(_, s)| s.delegation == Some(by))
+            .map(|(_, s)| (environment.clone(), s.id.clone()))
+    });
+    active::Facts {
+        session: Some((environment.clone(), id.clone())),
+        starter,
+        active: crate::standing::of(session, replies(work)).needs_watching(),
+        held: false,
     }
 }
 

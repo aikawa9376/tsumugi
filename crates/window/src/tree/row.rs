@@ -19,8 +19,8 @@ use crate::bridge::AppCtx;
 use crate::bulk_issues::RowSelection;
 use crate::completion::Completions;
 use crate::components::{
-    AgentBadge, DraftMark, FileLook, FileRow, Hue, IconButton, ListRow, PlaceMark, SessionMark,
-    StateGlyph, TerminalMark, glyph, glyph_class, runs_of, session_mark, standing_glyph,
+    AgentBadge, DraftMark, FileLook, FileRow, Hue, IconButton, ListRow, RowSlot, SessionMark,
+    SlotMark, TerminalMark, glyph, glyph_class, runs_of, session_mark, standing_glyph,
 };
 use crate::content::Tab;
 use crate::files;
@@ -386,6 +386,68 @@ fn short(path: &Path) -> String {
     tsumugi_core::picker::short(path, &crate::paths::home())
 }
 
+/// The second line of a two-line row: what runs it and where, or who
+/// started it.
+fn card_meta(parts: [Option<String>; 3]) -> String {
+    parts
+        .into_iter()
+        .flatten()
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
+/// A directory by its own name and the one it is in.
+fn short_dir(path: &Path) -> String {
+    let mut parts: Vec<_> = path
+        .components()
+        .rev()
+        .take(2)
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect();
+    parts.reverse();
+    parts.join("/")
+}
+
+/// What a row of work to keep an eye on says beside its name and under it.
+struct Card {
+    word: &'static str,
+    tone: &'static str,
+    meta: String,
+}
+
+/// How a session's second line reads. In the whole tree, which lists a
+/// session by where it runs, it says who started it; under the active work,
+/// which lists it under its starter, where it runs.
+fn session_meta(
+    tree: &Tree,
+    settings: &Settings,
+    session: &tsumugi_model::Session,
+    nested: bool,
+) -> String {
+    let agent = settings.started_as(
+        session.agent,
+        &session.profile,
+        session.home.as_deref(),
+        &session.profile_name,
+    );
+    let started = (!nested)
+        .then(|| match &session.requester {
+            Some(requester) => Some(format!("Requested by {}", requester.name)),
+            None => session.parent.and_then(|by| {
+                tree.sessions()
+                    .find(|(_, s)| s.delegation == Some(by))
+                    .map(|(_, s)| format!("Started by {}", s.name))
+            }),
+        })
+        .flatten();
+    card_meta([
+        Some(agent),
+        session.code.as_ref().map(ToString::to_string),
+        Some(started.unwrap_or_else(|| short_dir(&session.cwd))),
+    ])
+}
+
 /// What rows share: the tree's structure, the sessions' states and the
 /// drafts written for them. Each row follows its own selection separately.
 #[derive(Clone, Copy, PartialEq)]
@@ -481,7 +543,7 @@ pub(crate) fn TreeRow(
         _ => None,
     };
     let is_sel = focus.selected;
-    let open = view.folds.is_open(&it);
+    let open = view.is_open(&it);
     // A project's work can be on several machines, so no row stands back
     // for being of another environment than the one shown.
     let elsewhere = false;
@@ -531,6 +593,7 @@ pub(crate) fn TreeRow(
                 look,
                 open,
                 disclosure: disclosure(&it, open),
+                slot: true,
                 selected: is_sel,
                 title: row_tip(&it).to_owned(),
                 onclick: move |_| on.onopen.call(here.clone()),
@@ -591,7 +654,7 @@ pub(crate) fn TreeRow(
                 title: row_tip(&it).to_owned(),
                 onclick: move |_| on.onopen.call(here.clone()),
                 oncontextmenu: menu_opener(app, Target::Row(it.clone())),
-                PlaceMark { icon: if open { Icon::ChevronDown } else { Icon::ChevronRight } }
+                RowSlot { mark: SlotMark::Place { icon: if open { Icon::ChevronDown } else { Icon::ChevronRight }, hue: None } }
                 span { class: "list-row-name", "{name}" }
                 if muted {
                     span { class: "muted-mark", title: "Notifications are off; the row still shows how its work stands",
@@ -1127,6 +1190,88 @@ pub(crate) fn TreeRow(
             .map(|_| "Put this row away"),
         _ => None,
     };
+    let config = app.config.read();
+    let settings = &config.settings;
+    let card = match (&own, sown) {
+        (Item::Task(_, id), _) => tasks.iter().find(|i| &i.id == id).and_then(|task| {
+            let status = tsumugi_core::tone::issue_status(task, keeper);
+            tsumugi_core::tone::issue_needs_watching(status.state).then(|| {
+                let session = task
+                    .session
+                    .as_ref()
+                    .and_then(|id| nav::find(tree::listed(keeper), id));
+                Card {
+                    word: status.label,
+                    tone: status.tone.class(),
+                    meta: session.map_or_else(
+                        || short_dir(&task.dir),
+                        |(_, s)| session_meta(tree::listed(keeper), settings, s, true),
+                    ),
+                }
+            })
+        }),
+        (_, Item::Session(_, id)) => nav::find(t, id).and_then(|(_, s)| {
+            let standing = tsumugi_core::standing::of(s, tree::replies(work));
+            standing.needs_watching().then(|| Card {
+                word: standing.word,
+                tone: standing.tone.class(),
+                meta: session_meta(t, settings, s, view.active_only()),
+            })
+        }),
+        _ => None,
+    };
+    let depth = view.depth(&it);
+    let kind = if depth > 0 {
+        format!("{kind} nested")
+    } else {
+        kind
+    };
+    let kind = if view.is_empty_heading(&it) {
+        format!("{kind} empty")
+    } else {
+        kind
+    };
+    let kind = if card.is_some() {
+        format!("{kind} row-card")
+    } else {
+        kind
+    };
+    // What has nothing to say takes a dot, fainter if it never started.
+    let unstarted = match &own {
+        Item::Session(..) | Item::Terminal(..) | Item::Task(..) => Some(false),
+        Item::LocalIssue(..) => Some(true),
+        Item::Bot(_, project_id, id) => Some(
+            !project(project_id)
+                .and_then(|p| p.bots.iter().find(|b| &b.id == id))
+                .is_some_and(|bot| tree::running_home_chat(work, bot)),
+        ),
+        _ => None,
+    };
+    // A repository keeps its folder where it is, so a sync is said after
+    // its name instead.
+    let (glyph_class, synced) = match &own {
+        Item::Workspace(..) => (None, glyph_class),
+        _ => (glyph_class, None),
+    };
+    let slot = match (glyph_class, unstarted, place_icon) {
+        (Some(("state-glyph idle", Icon::Circle, _)), Some(_), _) => SlotMark::Dot {
+            unstarted: matches!(own, Item::LocalIssue(..)),
+        },
+        (Some((class, icon, title)), ..) => SlotMark::State {
+            class: class.to_owned(),
+            icon,
+            title,
+        },
+        (None, Some(unstarted), _) => SlotMark::Dot { unstarted },
+        (None, None, Some(icon)) => SlotMark::Place {
+            icon,
+            hue: place_hue(icon),
+        },
+        _ => SlotMark::Empty,
+    };
+    let selecting = bulk
+        .as_ref()
+        .is_some_and(|(group, _)| crate::bulk_issues::tree_controls(&app.bulk_tree.read(), group));
     let has_draft = match sown {
         Item::Session(environment, id) | Item::Waiting(environment, id) => context
             .drafted
@@ -1137,7 +1282,8 @@ pub(crate) fn TreeRow(
     // A session listed twice takes its new name on one row: the selected
     // one, or else its worktree's.
     let renames_here = focus.renames_here;
-    let badge = row_badge(t, &app.config.read().settings, sown);
+    // A two-line row says its agent on the second line.
+    let badge = row_badge(t, settings, sown).filter(|_| card.is_none());
     let scheduled = match (&own, work) {
         (Item::Bot(_, _, id), Some(work)) => enabled_bot_schedules(&work.tree.schedules, id),
         _ => 0,
@@ -1178,7 +1324,7 @@ pub(crate) fn TreeRow(
         ListRow {
             kind,
             selected: is_sel,
-            style: "padding-left:{8 + indent}px",
+            style: "padding-left:{8 + indent}px; --depth:{depth}",
             title: row_title,
             onmousedown: move |e: MouseEvent| {
                 if !selectable {return;}
@@ -1212,132 +1358,152 @@ pub(crate) fn TreeRow(
                 }
             },
             oncontextmenu: menu_opener(app, target),
-            if let Some((group, issue)) = bulk {
-                {crate::bulk_issues::tree_checkbox(app, task_row.clone(), group, issue)}
-            }
-            if let Some((g, icon, tip)) = glyph_class {
-                StateGlyph { class: g, icon, size: 13, title: tip }
-            }
-            if let Some(icon) = place_icon {
-                PlaceMark { icon, hue: place_hue(icon) }
-            }
-            if let Some(runs) = terminal { TerminalMark { runs } }
-            if let Some(number) = number {
-                span { class: "issue-number", title: "Local issue {number}", "{number}" }
-            }
-            span { class: "list-row-name",
-                if let Item::Session(environment, id) = &own
-                    && renames_here
-                {
-                    SessionName {
-                        environment: environment.clone(), id: id.clone(), name: text.clone(), place: RenamePlace::Sidebar,
+            {
+                let two_lines = card.as_ref().map(|card| card.meta.clone());
+                let head = rsx! {
+                // The checkbox takes the mark's place, so names stay in line.
+                if selecting && let Some((group, issue)) = bulk {
+                    RowSlot { mark: SlotMark::Empty,
+                        {crate::bulk_issues::tree_checkbox(app, task_row.clone(), group, issue)}
                     }
-                } else { "{text}" }
-            }
-            SessionMark { mark }
-            if let Some(since) = since {
-                crate::sidebar::WorkElapsed { since }
-            }
-            if let Some((name, standing)) = remote {
-                span { class: "muted-mark remote-mark", title: "On {name}, another machine: {standing.words()}",
-                    crate::connection::StandingDot { mark: standing.mark }
-                    IconView { icon: Icon::Server, size: 12 }
+                } else {
+                    RowSlot { mark: slot }
                 }
-                if let Some(note) = standing.note {
-                    crate::connection::StandingPill { note }
+                if let Some(number) = number {
+                    span { class: "issue-number", title: "Local issue {number}", "{number}" }
                 }
-            }
-            if scheduled > 0 {
-                span { class: "muted-mark", title: "Enabled bot schedules",
-                    IconView { icon: Icon::Clock, size: 12 }
-                    "{scheduled}"
+                span { class: if card.is_some() { "list-row-name row-card-name" } else { "list-row-name" },
+                    if let Item::Session(environment, id) = &own
+                        && renames_here
+                    {
+                        SessionName {
+                            environment: environment.clone(), id: id.clone(), name: text.clone(), place: RenamePlace::Sidebar,
+                        }
+                    } else { "{text}" }
                 }
-            }
-            if pinned {
-                span { class: "muted-mark", title: "Pinned: it stays at the top",
-                    IconView { icon: Icon::Highlight, size: 12 }
+                SessionMark { mark }
+                if let Some(runs) = terminal { TerminalMark { runs } }
+                if let Some((class, icon, title)) = synced {
+                    span { class: "{class}", title, IconView { icon, size: 13 } }
                 }
-            }
-            if sleeping {
-                span { class: "muted-mark", title: "Asleep: its sessions' programs are stopped; Wake brings them back",
-                    IconView { icon: Icon::SunMoon, size: 12 }
+                if card.is_none() && let Some(since) = since {
+                    crate::sidebar::WorkElapsed { since }
                 }
-            }
-            if muted {
-                span { class: "muted-mark", title: "Notifications are off; the row still shows how its work stands",
-                    IconView { icon: Icon::BellOff, size: 12 }
+                if let Some((name, standing)) = remote {
+                    span { class: "muted-mark remote-mark", title: "On {name}, another machine: {standing.words()}",
+                        crate::connection::StandingDot { mark: standing.mark }
+                        IconView { icon: Icon::Server, size: 12 }
+                    }
+                    if let Some(note) = standing.note {
+                        crate::connection::StandingPill { note }
+                    }
                 }
-            }
-            if has_draft {
-                DraftMark {}
-            }
-            if let Some(summary) = summary {
-                WorkSummary { summary }
-            }
-            if let Some(status) = status {
-                span {
-                    class: "{status_class(status)}",
-                    title: "{status.label()}: click to show only the worktrees in this status, again to show all",
-                    onclick: move |e| {
-                        e.stop_propagation();
-                        let text = tsumugi_core::tree::nav::status_toggled(&app.tree.read().filter, status);
-                        app.dispatch(Msg::TreeFilter(text));
+                if scheduled > 0 {
+                    span { class: "muted-mark", title: "Enabled bot schedules",
+                        IconView { icon: Icon::Clock, size: 12 }
+                        "{scheduled}"
+                    }
+                }
+                if pinned {
+                    span { class: "muted-mark", title: "Pinned: it stays at the top",
+                        IconView { icon: Icon::Highlight, size: 12 }
+                    }
+                }
+                if sleeping {
+                    span { class: "muted-mark", title: "Asleep: its sessions' programs are stopped; Wake brings them back",
+                        IconView { icon: Icon::SunMoon, size: 12 }
+                    }
+                }
+                if muted {
+                    span { class: "muted-mark", title: "Notifications are off; the row still shows how its work stands",
+                        IconView { icon: Icon::BellOff, size: 12 }
+                    }
+                }
+                if has_draft {
+                    DraftMark {}
+                }
+                if let Some(summary) = summary {
+                    WorkSummary { summary }
+                }
+                if let Some(status) = status {
+                    span {
+                        class: "{status_class(status)}",
+                        title: "{status.label()}: click to show only the worktrees in this status, again to show all",
+                        onclick: move |e| {
+                            e.stop_propagation();
+                            let text = tsumugi_core::tree::nav::status_toggled(&app.tree.read().filter, status);
+                            app.dispatch(Msg::TreeFilter(text));
+                        },
+                        "{tsumugi_core::tone::worktree_status_word(status)}"
+                    }
+                }
+                if !meta.is_empty() {
+                    span { class: "list-row-meta", "{meta}" }
+                }
+                if let Some(stage) = pull_stage {
+                    span { class: "pull-stage {tsumugi_core::tone::pull_stage(stage).class()}",
+                        "{tsumugi_core::pull_change::stage_label(stage)}"
+                    }
+                }
+                if let Some(mark) = review_comments {
+                    span { class: "pull-stage", "{mark}" }
+                }
+                if !marks.is_empty() {
+                    IssueMarksView { marks }
+                }
+                if !chips.is_empty() {
+                    span { class: "tab-where", title: "The tabs showing it", "{chips}" }
+                }
+                if card.is_some() && let Some(since) = since {
+                    crate::sidebar::WorkElapsed { since }
+                }
+                if let Some(card) = &card {
+                    span { class: "row-card-state {card.tone}", "{card.word}" }
+                }
+                if let Some(label) = badge {
+                    AgentBadge { label }
+                }
+                if starts {
+                    IconButton {
+                        icon: Icon::Plus,
+                        place: "list-row-start",
+                        title: "Start work here: a session, a local issue, a shell, or Neovim",
+                        onclick: start_menu(app, it.clone()),
+                    }
+                }
+                if let Some(issue) = local_issue {
+                    crate::local_issues::StartIssue { environment: it.environment().clone(), issue: issue.clone() }
+                    crate::local_issues::HideIssue { environment: it.environment().clone(), issue }
+                }
+                if let Some((action, icon, tip)) = task_action {
+                    IconButton {
+                        icon,
+                        place: "list-row-close",
+                        title: tip,
+                        onclick: move |e: Event<MouseData>| {
+                            e.stop_propagation();
+                            app.dispatch(Msg::MenuRun { target: Target::Row(task_row.clone()), action: action.clone() });
+                        },
+                    }
+                }
+                if let Some(tip) = closes {
+                    IconButton {
+                        icon: Icon::X,
+                        place: "list-row-close",
+                        title: tip,
+                        onclick: move |e: Event<MouseData>| {
+                            e.stop_propagation();
+                            on.onclose.call(close.clone());
+                        },
+                    }
+                }
+                };
+                match two_lines {
+                    Some(meta) => rsx! {
+                        div { class: "row-card-head", {head} }
+                        div { class: "row-card-meta", title: "{meta}", "{meta}" }
                     },
-                    "{tsumugi_core::tone::worktree_status_word(status)}"
-                }
-            }
-            if !meta.is_empty() {
-                span { class: "list-row-meta", "{meta}" }
-            }
-            if let Some(stage) = pull_stage {
-                span { class: "pull-stage {tsumugi_core::tone::pull_stage(stage).class()}",
-                    "{tsumugi_core::pull_change::stage_label(stage)}"
-                }
-            }
-            if let Some(mark) = review_comments {
-                span { class: "pull-stage", "{mark}" }
-            }
-            if !marks.is_empty() {
-                IssueMarksView { marks }
-            }
-            if !chips.is_empty() {
-                span { class: "tab-where", title: "The tabs showing it", "{chips}" }
-            }
-            if let Some(label) = badge {
-                AgentBadge { label }
-            }
-            if starts {
-                IconButton {
-                    icon: Icon::Plus,
-                    place: "list-row-start",
-                    title: "Start work here: a session, a local issue, a shell, or Neovim",
-                    onclick: start_menu(app, it.clone()),
-                }
-            }
-            if let Some(issue) = local_issue {
-                crate::local_issues::StartIssue { environment: it.environment().clone(), issue: issue.clone() }
-                crate::local_issues::HideIssue { environment: it.environment().clone(), issue }
-            }
-            if let Some((action, icon, tip)) = task_action {
-                IconButton {
-                    icon,
-                    place: "list-row-close",
-                    title: tip,
-                    onclick: move |e: Event<MouseData>| {
-                        e.stop_propagation();
-                        app.dispatch(Msg::MenuRun { target: Target::Row(task_row.clone()), action: action.clone() });
-                    },
-                }
-            }
-            if let Some(tip) = closes {
-                IconButton {
-                    icon: Icon::X,
-                    place: "list-row-close",
-                    title: tip,
-                    onclick: move |e: Event<MouseData>| {
-                        e.stop_propagation();
-                        on.onclose.call(close.clone());
-                    },
+                    None => head,
                 }
             }
             if !linked_pulls.is_empty() {
@@ -1423,25 +1589,28 @@ pub(crate) fn WaitingRow(environment: EnvironmentId, waiting: InboxItem, on: Row
     };
     let sub = format!("{} · {}", waiting.workspace, waiting.words());
     let target = Target::Row(item.clone());
+    let bell = SlotMark::State {
+        class: "state-glyph wait".to_owned(),
+        icon: Icon::Bell,
+        title: waiting.words().to_string(),
+    };
     rsx! {
         ListRow {
-            kind: if shown { "shown" } else { "" },
+            kind: if shown { "row-card tinted shown" } else { "row-card tinted" },
             selected: is_sel,
             onclick: move |_| on.onopen.call(item.clone()),
             oncontextmenu: menu_opener(app, target),
-            span { class: "state-glyph wait", title: "{waiting.words()}", style: "margin-top:2px",
-                IconView { icon: Icon::Bell, size: 13 }
-            }
-            div { class: "sidebar-inbox-text",
-                span { class: "list-row-name",
+            div { class: "row-card-head",
+                RowSlot { mark: bell }
+                span { class: "list-row-name row-card-name",
                     "{waiting.session.name}"
                     SessionMark { mark: session_mark(waiting.session.reads_only()) }
                 }
-                span { class: "sidebar-inbox-sub", "{sub}" }
+                if let Some(label) = badge {
+                    AgentBadge { label }
+                }
             }
-            if let Some(label) = badge {
-                AgentBadge { label }
-            }
+            div { class: "row-card-meta", title: "{sub}", "{sub}" }
         }
     }
 }
@@ -1505,6 +1674,19 @@ mod tests {
         ] {
             assert_eq!(place_hue(icon), hue, "{icon:?}");
         }
+    }
+
+    #[test]
+    fn a_second_line_joins_what_there_is_and_keeps_the_end_of_the_directory() {
+        assert_eq!(
+            card_meta([Some("Codex".into()), None, Some("tsumugi-wt/355".into())]),
+            "Codex · tsumugi-wt/355"
+        );
+        assert_eq!(
+            short_dir(Path::new("/home/a/tsumugi-wt/355")),
+            "tsumugi-wt/355"
+        );
+        assert_eq!(short_dir(Path::new("r")), "r");
     }
 
     #[test]

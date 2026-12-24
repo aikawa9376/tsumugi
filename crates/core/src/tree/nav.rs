@@ -230,12 +230,21 @@ pub struct Folds {
     chosen: HashMap<String, bool>,
     /// The workspaces where nothing runs, which start folded.
     resting: HashSet<(EnvironmentId, PathBuf)>,
+    /// Every node open but those read only once asked for.
+    everything: bool,
 }
 
 impl Folds {
     /// Whether `item` shows the rows under it. A row that does not fold has
     /// none to show.
     pub fn is_open(&self, item: &Item) -> bool {
+        if self.everything {
+            return item.fold_key().is_some()
+                && !matches!(
+                    item.own(),
+                    Item::Heading(_, _, Heading::Files) | Item::File { .. } | Item::GitHub(..)
+                );
+        }
         item.fold_key().is_some_and(|k| {
             self.chosen
                 .get(&k)
@@ -252,6 +261,15 @@ impl Folds {
                 .iter()
                 .any(|(e, r)| e == environment && r == root),
             _ => false,
+        }
+    }
+
+    /// Folds that list every session, task and bot there is, whatever the
+    /// user folded, reading no directory and nothing on GitHub.
+    pub(crate) fn everything() -> Self {
+        Self {
+            everything: true,
+            ..Self::default()
         }
     }
 

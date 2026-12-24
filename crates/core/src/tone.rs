@@ -27,6 +27,13 @@ pub fn local_issue_state(state: LocalIssueState) -> Tone {
     }
 }
 
+/// Whether a task in `state` is work to keep an eye on, as
+/// [`crate::standing::Standing::needs_watching`] says of a session.
+pub fn issue_needs_watching(state: LocalIssueState) -> bool {
+    use LocalIssueState::{Failed, Running, Starting, Waiting};
+    matches!(state, Starting | Running | Waiting | Failed)
+}
+
 /// How a local issue stands as [`LocalIssue::standing`] words it: its state's
 /// tone, except that work left unmerged, or a worktree left behind, calls for
 /// a look where the issue ended well or was given up. A failure stays red.

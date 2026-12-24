@@ -204,9 +204,21 @@ fn tree_failing(state: &mut ViewState, effects: &mut Vec<Effect>) {
 fn tree_rows(state: &mut ViewState, _: &mut Vec<Effect>) {
     let pages = state.content.pages();
     let unlisted = state.content.homes_unlisted(&state.hosts);
-    tree::build(&mut state.tree, &state.hosts, &pages, &unlisted);
+    tree::build(
+        &mut state.tree,
+        &state.hosts,
+        &pages,
+        &unlisted,
+        state.content.active(),
+    );
     if tree::unfold_new_pages(&mut state.tree, &state.hosts, &pages, &unlisted) {
-        tree::build(&mut state.tree, &state.hosts, &pages, &unlisted);
+        tree::build(
+            &mut state.tree,
+            &state.hosts,
+            &pages,
+            &unlisted,
+            state.content.active(),
+        );
     }
     tree::go_into(&mut state.tree);
     tree::land(&mut state.tree);

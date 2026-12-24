@@ -100,7 +100,7 @@ fn SidebarFind() -> Element {
     let ui = use_context::<Ui>();
     let app = ui.app;
     let panel = app.sidebar.read().panel;
-    let every = app.tree.read().every_worktree;
+    let active = app.tree.read().active_only();
     rsx! {
         div { class: "sidebar-bar",
             crate::tree::FilterField {
@@ -110,13 +110,15 @@ fn SidebarFind() -> Element {
                 onfocus: move |on| ui.local.focus_filter(on),
             }
             span { class: "sidebar-tools",
-                button { r#type: "button", class: if every { "sidebar-tool on" } else { "sidebar-tool" },
-                    "aria-pressed": every, title: "Toggle empty worktrees in Tree",
+                button { r#type: "button", class: "sidebar-tool active-only",
+                    "aria-pressed": active,
+                    title: "Show only active and waiting work",
+                    aria_label: "Show only active and waiting work",
                     onclick: move |_| {
                         app.dispatch(Msg::SidebarPanel(Panel::Tree));
-                        ui.perform(Action::WorktreesToggle, None);
+                        app.dispatch(Msg::TreeActiveOnly);
                     },
-                    IconView { icon: Icon::ListTree }
+                    IconView { icon: Icon::Activity }
                 }
                 button { r#type: "button", class: "sidebar-tool", title: "Start a session",
                     onclick: move |_| app.dispatch(Msg::PickerOpen), IconView { icon: Icon::Plus }
@@ -154,7 +156,11 @@ fn SidebarStatus() -> Element {
             span { title:"{total} {noun}", "{total}", span { " {noun}" } }
             for (count,class,icon,label) in summary(&counts) {
                 span { class,title:"{count} {label}",aria_label:"{count} {label}",
-                    IconView {icon,size:11}
+                    if matches!(icon, Icon::Loader | Icon::Circle) {
+                        span { class: "row-dot" }
+                    } else {
+                        IconView {icon,size:11}
+                    }
                     "{count}"
                     span {"{label}"}
                 }

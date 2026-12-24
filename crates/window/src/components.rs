@@ -17,6 +17,7 @@ mod keys;
 mod list_row;
 mod marks;
 mod model_picker;
+mod row_slot;
 mod section;
 mod state_glyph;
 
@@ -36,6 +37,7 @@ pub use keys::*;
 pub use list_row::*;
 pub(crate) use marks::*;
 pub use model_picker::*;
+pub(crate) use row_slot::*;
 pub use section::*;
 pub use state_glyph::*;
 

@@ -89,6 +89,7 @@ pub fn window(p: &Palette) -> Window {
         ("--shell-tint", faint(shell, 0.14)),
         ("--veil", faint(ground, 0.92)),
         ("--track", faint(fg, 0.05)),
+        ("--surface-faint", faint(fg, 0.022)),
         // A light ground dimmed as deep as a dark one turns grey.
         (
             "--scrim",
