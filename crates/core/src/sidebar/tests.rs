@@ -52,6 +52,11 @@ fn family() -> Scenario {
     ]))
 }
 
+/// The rows of agents, past the headings of their projects.
+fn agents(view: &Sidebar) -> Vec<&Row> {
+    view.rows().iter().filter(|r| r.heading.is_none()).collect()
+}
+
 fn view(run: &Scenario) -> Sidebar {
     let mut view = Sidebar::default();
     view.rebuild(&run.state().hosts);
@@ -61,7 +66,7 @@ fn view(run: &Scenario) -> Sidebar {
 #[test]
 fn parents_precede_the_children_they_started_even_in_other_directories() {
     let view = view(&family());
-    let rows = view.rows();
+    let rows = agents(&view);
     let parent = rows.iter().position(|r| r.key == key("parent")).unwrap();
     assert_eq!(rows[parent].depth, 0);
     assert_eq!(rows[parent + 1].key, key("child"));
@@ -81,7 +86,7 @@ fn folding_a_family_keeps_its_activity_and_does_not_change_global_counts() {
     view.selected = Some(key("grandchild"));
     view.collapsed.insert(key("parent"));
     view.rebuild(&run.state().hosts);
-    assert_eq!(view.rows().len(), 2);
+    assert_eq!(agents(&view).len(), 2);
     let parent = view.rows().iter().find(|r| r.key == key("parent")).unwrap();
     assert!(!parent.open);
     assert_eq!(parent.counts.active(), 1);
@@ -98,18 +103,18 @@ fn a_parent_no_longer_running_stays_above_its_children_as_an_unavailable_parent(
         session("two").parent(parent).state(State::Failed),
     ]));
     let view = view(&run);
-    assert_eq!(view.rows().len(), 3);
+    assert_eq!(agents(&view).len(), 3);
     assert_eq!(
-        view.rows()[0].key.identity,
+        agents(&view)[0].key.identity,
         Identity::Parent(parent.to_string())
     );
-    assert!(view.rows()[0].session.is_none());
+    assert!(agents(&view)[0].session.is_none());
     assert!(
-        view.rows()[0].standing.is_none(),
+        agents(&view)[0].standing.is_none(),
         "a parent no longer listed is marked as none"
     );
-    assert_eq!(view.rows()[0].children, 2);
-    assert_eq!(view.rows()[0].counts.total(), 2);
+    assert_eq!(agents(&view)[0].children, 2);
+    assert_eq!(agents(&view)[0].counts.total(), 2);
     assert_eq!(view.totals.total(), 2);
 }
 
@@ -131,7 +136,7 @@ fn requested() -> Scenario {
 #[test]
 fn a_leader_is_grouped_under_its_requester_and_its_workers_under_it() {
     let view = view(&requested());
-    let rows = view.rows();
+    let rows = agents(&view);
     assert_eq!(
         rows.iter()
             .map(|r| (r.key.clone(), r.depth))
@@ -153,9 +158,9 @@ fn a_leader_whose_requester_ended_is_grouped_under_the_bots_current_home_chat() 
         session("current").delegation(current).state(State::Idle),
     ]));
     let view = view(&run);
-    assert_eq!(view.rows()[0].key, key("current"));
-    assert_eq!(view.rows()[1].key, key("leader"));
-    assert_eq!(view.rows()[1].depth, 1);
+    assert_eq!(agents(&view)[0].key, key("current"));
+    assert_eq!(agents(&view)[1].key, key("leader"));
+    assert_eq!(agents(&view)[1].depth, 1);
 }
 
 #[test]
@@ -164,10 +169,10 @@ fn a_leader_whose_requester_ended_and_was_no_bots_stays_at_the_top_without_a_pla
         .requested_by("Planner", None)
         .state(State::Working)]));
     let view = view(&run);
-    assert_eq!(view.rows().len(), 1);
-    let row = &view.rows()[0];
+    assert_eq!(agents(&view).len(), 1);
+    let row = &agents(&view)[0];
     assert_eq!((row.key.clone(), row.depth), (key("leader"), 0));
-    assert!(row.parent.is_none());
+    assert_eq!(row.parent, Some(heading(None)), "under no placeholder");
     assert_eq!(
         row.session
             .as_ref()
@@ -184,8 +189,8 @@ fn a_leader_whose_holder_is_not_listed_stays_at_the_top() {
         .requested_by("Reviewer", Some(SessionId::new()))
         .state(State::Working)]));
     let view = view(&run);
-    assert_eq!(view.rows().len(), 1);
-    assert_eq!(view.rows()[0].depth, 0);
+    assert_eq!(agents(&view).len(), 1);
+    assert_eq!(agents(&view)[0].depth, 0);
 }
 
 #[test]
@@ -196,9 +201,16 @@ fn a_task_the_user_started_is_grouped_as_before() {
         session("opener").delegation(opener).state(State::Idle),
     ]));
     let view = view(&run);
-    assert_eq!(view.rows()[0].key, key("opener"));
-    assert_eq!(view.rows()[1].key, key("leader"));
-    assert!(view.rows()[1].session.as_ref().unwrap().requester.is_none());
+    assert_eq!(agents(&view)[0].key, key("opener"));
+    assert_eq!(agents(&view)[1].key, key("leader"));
+    assert!(
+        agents(&view)[1]
+            .session
+            .as_ref()
+            .unwrap()
+            .requester
+            .is_none()
+    );
 }
 
 #[test]
@@ -207,10 +219,10 @@ fn a_folded_requester_summarizes_its_leaders_and_their_workers() {
     let mut view = view(&run);
     view.collapsed.insert(key("chat"));
     view.rebuild(&run.state().hosts);
-    assert_eq!(view.rows().len(), 1);
-    assert!(!view.rows()[0].open);
-    assert_eq!(view.rows()[0].counts.working, 2);
-    assert_eq!(view.rows()[0].counts.total(), 3);
+    assert_eq!(agents(&view).len(), 1);
+    assert!(!agents(&view)[0].open);
+    assert_eq!(agents(&view)[0].counts.working, 2);
+    assert_eq!(agents(&view)[0].counts.total(), 3);
 }
 
 #[test]
@@ -221,7 +233,7 @@ fn parent_identities_never_link_sessions_across_environments() {
         [session("same").parent(id).state(State::Working)],
     );
     let view = view(&run);
-    assert_eq!(view.rows().len(), 3);
+    assert_eq!(agents(&view).len(), 3);
     let remote = view
         .rows()
         .iter()
@@ -241,10 +253,10 @@ fn a_cycle_lists_every_session_once_without_counting_it_twice() {
         session("b").delegation(b).parent(a).state(State::Working),
     ]));
     let view = view(&run);
-    assert_eq!(view.rows().len(), 2);
-    assert_eq!(view.rows()[0].depth, 0);
-    assert_eq!(view.rows()[1].depth, 1);
-    assert_eq!(view.rows()[0].counts.total(), 2);
+    assert_eq!(agents(&view).len(), 2);
+    assert_eq!(agents(&view)[0].depth, 0);
+    assert_eq!(agents(&view)[1].depth, 1);
+    assert_eq!(agents(&view)[0].counts.total(), 2);
     assert_eq!(view.totals.working, 2);
 }
 
@@ -256,20 +268,20 @@ fn filtering_a_descendant_keeps_its_ancestors_and_temporarily_opens_its_family()
     view.filter = "GRANDCHILD".into();
     view.rebuild(&run.state().hosts);
     assert_eq!(
-        view.rows()
+        agents(&view)
             .iter()
             .map(|r| r.key.clone())
             .collect::<Vec<_>>(),
         [key("parent"), key("child"), key("grandchild")]
     );
-    assert!(view.rows()[0].open);
+    assert!(agents(&view)[0].open);
     view.filter.clear();
     view.rebuild(&run.state().hosts);
-    assert!(!view.rows().iter().any(|r| r.key == key("grandchild")));
+    assert!(!agents(&view).iter().any(|r| r.key == key("grandchild")));
     view.selected = Some(key("grandchild"));
     view.filter = "no matching session".into();
     view.rebuild(&run.state().hosts);
-    assert!(view.rows().is_empty());
+    assert!(agents(&view).is_empty());
     assert!(view.selected.is_none());
 }
 
@@ -305,17 +317,8 @@ fn moving_the_agents_cursor_shows_its_tab_and_keeps_the_panel_focused() {
         ("l", "child"),
         ("k", "parent"),
         ("G", "child"),
-        ("g", "independent"),
     ] {
-        run = if pressed == "g" {
-            run.send(Msg::Key {
-                key: tsumugi_model::Key::new("g"),
-                probe: Box::default(),
-            })
-            .press("g")
-        } else {
-            run.press(pressed)
-        };
+        run = run.press(pressed);
         assert_eq!(run.state().sidebar.selected, Some(key(id)), "{pressed}");
         assert_eq!(
             run.state().content.active(),
@@ -328,6 +331,17 @@ fn moving_the_agents_cursor_shows_its_tab_and_keeps_the_panel_focused() {
     }
     let run = run.press("Enter");
     assert_eq!(run.state().content.focus, Area::Console);
+    // The first row of all is the heading, which shows nothing.
+    let shown = run.state().content.active().cloned();
+    let run = run
+        .send(Msg::Focus(Area::Sidebar))
+        .send(Msg::Key {
+            key: tsumugi_model::Key::new("g"),
+            probe: Box::default(),
+        })
+        .press("g");
+    assert_eq!(run.state().sidebar.selected, Some(heading(None)));
+    assert_eq!(run.state().content.active(), shown.as_ref());
 }
 
 #[test]
@@ -338,6 +352,8 @@ fn moving_to_an_agent_in_another_environment_shows_that_environments_tab() {
     )
     .send(Msg::SidebarPanel(Panel::Agents))
     .send(Msg::SidebarSelect(key("same")))
+    // Past the heading of the other environment's projects.
+    .press("j")
     .press("j");
     assert_eq!(
         run.state().sidebar.selected,
@@ -441,7 +457,7 @@ fn h_and_l_fold_and_enter_agent_families_without_folding_the_directory_tree() {
         .send(Msg::SidebarSelect(key("parent")));
     let folds = run.state().tree.folds.clone();
     let run = run.press("h");
-    assert_eq!(run.state().sidebar.rows().len(), 2);
+    assert_eq!(agents(&run.state().sidebar).len(), 2);
     let run = run.press("l").press("l");
     assert_eq!(run.state().sidebar.selected, Some(key("child")));
     assert_eq!(run.state().tree.folds, folds);
@@ -725,4 +741,244 @@ fn a_waiting_awaiting_or_starting_session_is_counted_as_it_is_marked() {
         ),
         (1, 1, 1, 2)
     );
+}
+
+/// Sessions each in a directory of its own, so a project's repository is the
+/// directory a session runs in.
+fn outside_git<const N: usize>(
+    sessions: [tsumugi_model::testing::SessionBuilder; N],
+) -> tsumugi_protocol::testing::SnapshotBuilder {
+    use tsumugi_protocol::testing::{listed, snapshot};
+    snapshot().listed(listed().outside_git().sessions(sessions))
+}
+
+fn grouped() -> Scenario {
+    grouped_into(true)
+}
+
+/// The sessions of [`grouped`], with or without its projects.
+fn grouped_into(projects: bool) -> Scenario {
+    use tsumugi_model::testing::project;
+    let leader = SessionId::new();
+    Scenario::new().event(
+        outside_git([
+            session("loose").cwd("/nowhere").state(State::Idle),
+            session("beta").cwd("/b").state(State::Working),
+            session("alpha")
+                .cwd("/a")
+                .delegation(leader)
+                .state(State::Working),
+            // Works in another project, and stays with its parent.
+            session("child")
+                .cwd("/b")
+                .parent(leader)
+                .waiting(Wait::Permission),
+        ])
+        .with(move |w| {
+            if !projects {
+                return;
+            }
+            w.tree.projects = vec![
+                project("a", "Alpha").repo("/a").build(),
+                project("b", "Beta").repo("/b").build(),
+                project("c", "Empty").repo("/c").build(),
+            ];
+        }),
+    )
+}
+
+fn heading(project: Option<&str>) -> NodeKey {
+    NodeKey {
+        environment: here(),
+        identity: Identity::Project(project.map(str::to_owned)),
+    }
+}
+
+fn listed(view: &Sidebar) -> Vec<(NodeKey, usize)> {
+    view.rows()
+        .iter()
+        .map(|r| (r.key.clone(), r.depth))
+        .collect()
+}
+
+fn session_keys(view: &Sidebar) -> Vec<NodeKey> {
+    let mut keys: Vec<_> = view
+        .rows()
+        .iter()
+        .filter(|r| matches!(r.key.identity, Identity::Session(_)))
+        .map(|r| r.key.clone())
+        .collect();
+    keys.sort();
+    keys
+}
+
+#[test]
+fn sessions_are_grouped_under_their_projects_heading_in_the_trees_order() {
+    let view = view(&grouped());
+    assert_eq!(
+        listed(&view),
+        [
+            (heading(Some("a")), 0),
+            (key("alpha"), 0),
+            (key("child"), 1),
+            (heading(Some("b")), 0),
+            (key("beta"), 0),
+            (heading(None), 0),
+            (key("loose"), 0),
+        ],
+        "a family goes to its top parent's project, a project with none is not listed"
+    );
+    let rows = view.rows();
+    assert_eq!(rows[0].heading.as_deref(), Some("Alpha"));
+    assert_eq!(rows[5].heading.as_deref(), Some("No project"));
+    assert_eq!(rows[1].parent, Some(heading(Some("a"))));
+    assert_eq!(rows[0].counts.total(), 2);
+    assert_eq!(rows[0].counts.waiting, 1);
+    assert_eq!(rows[0].counts.working, 1);
+    assert_eq!(rows[3].counts.total(), 1);
+    assert_eq!(view.totals.total(), 4);
+}
+
+#[test]
+fn a_tasks_leader_and_a_bots_home_chat_go_to_their_project() {
+    use tsumugi_model::testing::project;
+    let run = Scenario::new().event(
+        outside_git([
+            session("leader").cwd("/tasks/t/repo"),
+            session("chat").cwd("/bots/b"),
+        ])
+        .with(|w| {
+            w.tree.projects = vec![
+                project("a", "Alpha")
+                    .bot("b", "Reviewer", "/bots/b")
+                    .build(),
+                project("z", "Zed").build(),
+            ];
+            w.tree.local_issues = vec![tsumugi_model::LocalIssue {
+                id: "t".into(),
+                number: 1,
+                dir: "/tasks/t".into(),
+                title: "Task".into(),
+                body: String::new(),
+                state: tsumugi_model::LocalIssueState::Running,
+                record: None,
+                session: None,
+                error: None,
+                schedule: None,
+                attempts: Vec::new(),
+                project: Some("z".into()),
+                members: Vec::new(),
+                priority: Default::default(),
+                after: Vec::new(),
+                bot: None,
+                requester: None,
+                hidden: false,
+            }];
+        }),
+    );
+    assert_eq!(
+        listed(&view(&run)),
+        [
+            (heading(Some("a")), 0),
+            (key("chat"), 0),
+            (heading(Some("z")), 0),
+            (key("leader"), 0),
+        ]
+    );
+}
+
+#[test]
+fn grouping_neither_loses_a_session_nor_lists_one_twice_also_under_find() {
+    let ungrouped = grouped_into(false);
+    for filter in ["", "child", "alpha", "/b", "nothing"] {
+        let shown = |run: &Scenario| {
+            let mut view = Sidebar {
+                filter: filter.into(),
+                ..Sidebar::default()
+            };
+            view.rebuild(&run.state().hosts);
+            session_keys(&view)
+        };
+        assert_eq!(shown(&grouped()), shown(&ungrouped), "{filter:?}");
+    }
+}
+
+#[test]
+fn headings_are_cursor_stops_that_fold_and_unfold() {
+    let run = grouped()
+        .send(Msg::SidebarPanel(Panel::Agents))
+        .send(Msg::SidebarSelect(key("beta")))
+        .press("k");
+    assert_eq!(run.state().sidebar.selected, Some(heading(Some("b"))));
+    let run = run.press("h");
+    assert_eq!(run.state().sidebar.rows().len(), 6);
+    assert_eq!(run.state().sidebar.selected, Some(heading(Some("b"))));
+    let run = run.press("l");
+    assert_eq!(run.state().sidebar.rows().len(), 7);
+    let run = run.press("l");
+    assert_eq!(run.state().sidebar.selected, Some(key("beta")));
+    let run = run.press("h");
+    assert_eq!(
+        run.state().sidebar.selected,
+        Some(heading(Some("b"))),
+        "h on a top session goes to its heading"
+    );
+    let run = run.press("Enter");
+    assert_eq!(run.state().sidebar.rows().len(), 6);
+    let run = run.press("Enter");
+    assert_eq!(run.state().sidebar.rows().len(), 7);
+}
+
+#[test]
+fn an_action_on_a_session_does_nothing_on_a_heading() {
+    let run = grouped()
+        .send(Msg::SidebarPanel(Panel::Agents))
+        .send(Msg::SidebarSelect(heading(Some("a"))));
+    let windows = run.state().content.windows.clone();
+    let run = run.press("X").press("R").press("x");
+    assert!(run.state().overlays.confirm.is_none());
+    assert!(run.state().overlays.rename.is_none());
+    assert_eq!(run.state().content.windows, windows);
+}
+
+#[test]
+fn the_keys_coming_into_agents_unfold_the_project_of_the_shown_session() {
+    let run = grouped()
+        .send(Msg::ShowSession(here(), "beta".into()))
+        .send(Msg::SidebarPanel(Panel::Agents))
+        .send(Msg::SidebarFold(heading(Some("b"))))
+        .send(Msg::SidebarPanel(Panel::Tree))
+        .send(Msg::SidebarPanel(Panel::Agents));
+    assert_eq!(run.state().sidebar.selected, Some(key("beta")));
+    assert!(
+        run.state()
+            .sidebar
+            .rows()
+            .iter()
+            .any(|r| r.key == key("beta"))
+    );
+}
+
+#[test]
+fn find_that_leaves_the_cursors_row_out_moves_it_to_a_match_not_a_heading() {
+    let run = grouped()
+        .send(Msg::SidebarPanel(Panel::Agents))
+        .send(Msg::SidebarSelect(key("loose")))
+        .send(Msg::SidebarFilter("beta".into()));
+    assert_eq!(run.state().sidebar.selected, Some(key("beta")));
+}
+
+#[test]
+fn a_headings_menu_is_the_tree_projects_without_folding_the_tree() {
+    use crate::overlay::context_menu::{Reach, Target, entries};
+    let project = crate::tree::nav::Item::Project(here(), "a".into());
+    let of = |target| {
+        entries(&target, None, Reach::Here)
+            .into_iter()
+            .map(|(action, _)| action)
+            .collect::<Vec<_>>()
+    };
+    let mut expected = of(Target::Row(project.clone()));
+    expected.retain(|action| *action != crate::actions::Action::CursorGo);
+    assert_eq!(of(Target::Heading(project)), expected);
 }

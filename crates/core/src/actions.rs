@@ -772,8 +772,8 @@ pub static ACTIONS: &[ActionSpec] = &[
     S::new(A::TreeToggle, "tree.toggle", "show or hide the tree").bar("Toggle Tree", Icon::LayoutSidebar),
     S::new(A::TreeFocus, "tree.focus", "show and focus the file tree; from outside the sidebar, two Escapes run it while the first Escape keeps its usual meaning ([keys](keys.md#where-the-keys-go))").says("Focus file tree"),
     S::new(A::SidebarNext, "sidebar.next", "focus the other sidebar section, giving its list more room ([agents](agents-panel.md))").says("Focus other sidebar section"),
-    S::new(A::AgentsExpand, "agents.expand", "expand the selected agent family or move to its first child").says("Expand agent family"),
-    S::new(A::AgentsCollapse, "agents.collapse", "fold the selected agent family or move to its parent").says("Fold agent family"),
+    S::new(A::AgentsExpand, "agents.expand", "expand the selected project or agent family, or move to its first child").says("Expand agent family"),
+    S::new(A::AgentsCollapse, "agents.collapse", "fold the selected project or agent family, or move to its parent").says("Fold agent family"),
     S::new(A::AgentsReveal, "agents.reveal", "from Agents, show the selected session in Tree, clearing Tree's filter and unfolding its directory path ([agents](agents-panel.md))")
         .icon(Icon::LayoutSidebar)
         .row("Show in Tree", Go),

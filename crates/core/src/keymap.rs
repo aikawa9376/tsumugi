@@ -167,7 +167,9 @@ impl Context {
         match self {
             Context::Global => "Everywhere, after the area's own bindings.",
             Context::Tree => "The tree of workspaces, their files and what runs in them.",
-            Context::Agents => "Agent sessions, grouped by the parent that started them.",
+            Context::Agents => {
+                "Agent sessions, grouped by project and by the parent that started them."
+            }
             Context::Details => "The panel on the right.",
             Context::Console => "The console while it shows a session.",
             Context::Prompt => "The prompt, before Neovim takes the key.",

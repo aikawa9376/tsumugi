@@ -188,8 +188,8 @@ changes them ([keys](../keys.md)).
 | `tree.toggle` | Toggle Tree | show or hide the tree | `global`: `Mod+b` |
 | `tree.focus` |  | show and focus the file tree; from outside the sidebar, two Escapes run it while the first Escape keeps its usual meaning ([keys](../keys.md#where-the-keys-go)) | `details`: `Escape Escape`<br>`console`: `Escape Escape`<br>`prompt`: `Escape Escape`<br>`viewer`: `Escape Escape`<br>`board`: `Escape Escape` |
 | `sidebar.next` |  | focus the other sidebar section, giving its list more room ([agents](../agents-panel.md)) | `tree`: `Tab`, `Shift+Tab`<br>`agents`: `Tab`, `Shift+Tab` |
-| `agents.expand` |  | expand the selected agent family or move to its first child | `agents`: `l`, `ArrowRight` |
-| `agents.collapse` |  | fold the selected agent family or move to its parent | `agents`: `h`, `ArrowLeft` |
+| `agents.expand` |  | expand the selected project or agent family, or move to its first child | `agents`: `l`, `ArrowRight` |
+| `agents.collapse` |  | fold the selected project or agent family, or move to its parent | `agents`: `h`, `ArrowLeft` |
 | `agents.reveal` |  | from Agents, show the selected session in Tree, clearing Tree's filter and unfolding its directory path ([agents](../agents-panel.md)) | `agents`: `g t` |
 | `details.toggle` | Toggle Details | show or hide the details panel | `global`: `Mod+d` |
 | `details.stage` |  | in the details panel, stage the selected change of the worktree, or unstage it when it is only staged; a file in conflict is staged to mark it resolved ([details](../details.md#changes)) | `details`: `s` |

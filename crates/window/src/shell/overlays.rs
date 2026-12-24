@@ -59,7 +59,7 @@ pub(crate) fn ContextMenu() -> Element {
     // The keys that work wherever the keys are come first.
     let contexts: &[Context] = match target {
         Target::Agent(..) => &[Context::Global, Context::Agents],
-        Target::Row(_) | Target::Start(_) => &[Context::Global, Context::Tree],
+        Target::Row(_) | Target::Start(_) | Target::Heading(_) => &[Context::Global, Context::Tree],
         Target::Tab(_) => &[Context::Global, Context::Console, Context::Tree],
         Target::Link { .. }
         | Target::Pinned { .. }
@@ -159,7 +159,8 @@ pub(crate) fn open_tree_menu(app: AppCtx, row: Item) {
 
 fn open_at(app: AppCtx, target: Target, x: f64, y: f64) {
     let reach = match &target {
-        Target::Row(Item::Project(environment, _)) => {
+        Target::Row(Item::Project(environment, _))
+        | Target::Heading(Item::Project(environment, _)) => {
             crate::connection::reach_of(&app, environment)
         }
         _ => Reach::Here,

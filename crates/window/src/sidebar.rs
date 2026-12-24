@@ -3,10 +3,12 @@ use dioxus::prelude::*;
 use tsumugi_core::actions::Action;
 use tsumugi_core::content::Area;
 use tsumugi_core::msg::Msg;
+use tsumugi_core::overlay::context_menu::Target;
 use tsumugi_core::sidebar::{Counts, Identity, Panel, Row};
+use tsumugi_core::tree::nav::Item;
 
 use crate::bridge::AppCtx;
-use crate::components::{StateGlyph, standing_glyph};
+use crate::components::{IconButton, RowSlot, SlotMark, standing_glyph};
 use crate::connection;
 use crate::icons::{Icon, IconView};
 use crate::rename::{Place as RenamePlace, SessionName};
@@ -178,23 +180,28 @@ fn AgentsPanel() -> Element {
     use_effect(move || {
         let _ = selected();
         document::eval(
-            "{ const reveal = () => { const list = document.querySelector('#sidebar-agents .agents-list'); const row = list?.querySelector('.agent-row.selected'); if (!row) return; const a = list.getBoundingClientRect(); const b = row.getBoundingClientRect(); if (b.top < a.top) list.scrollTop += b.top - a.top; else if (b.bottom > a.bottom) list.scrollTop += b.bottom - a.bottom; }; requestAnimationFrame(reveal); }",
+            "{ const reveal = () => { const list = document.querySelector('#sidebar-agents .agents-list'); const row = list?.querySelector('.list-row.selected'); if (!row) return; const a = list.getBoundingClientRect(); const b = row.getBoundingClientRect(); if (b.top < a.top) list.scrollTop += b.top - a.top; else if (b.bottom > a.bottom) list.scrollTop += b.bottom - a.bottom; }; requestAnimationFrame(reveal); }",
         );
     });
     let rows = view.read().rows().to_vec();
+    let several = app.hosts.read().each().count() > 1;
     let mut environment = None;
     rsx! {
         div { class: "sidebar-view",
-            div { class: "agents-list", role: "tree", aria_label: "Agents by parent session",
+            div { class: "agents-list", role: "tree", aria_label: "Agents by project and parent session",
                 if rows.is_empty() { div { class: "agents-empty", "No matching agents" } }
                 for row in rows.iter() {
                   div { key: "{row.key:?}", role: "none",
                     if environment.as_ref() != Some(&row.key.environment) {
-                        { environment = Some(row.key.environment.clone()); rsx! { AgentEnvironment { environment: row.key.environment.clone() } } }
+                        { environment = Some(row.key.environment.clone()); rsx! { AgentEnvironment { environment: row.key.environment.clone(), several } } }
                     }
-                    AgentRow {
-                        row: row.clone(),
-                        parent_name: row.parent.as_ref().and_then(|key| rows.iter().find(|r| &r.key == key)).map(row_name),
+                    if row.heading.is_some() {
+                        ProjectHeading { row: row.clone() }
+                    } else {
+                        AgentRow {
+                            row: row.clone(),
+                            parent_name: row.parent.as_ref().and_then(|key| rows.iter().find(|r| &r.key == key && r.heading.is_none())).map(row_name),
+                        }
                     }
                   }
                 }
@@ -203,11 +210,80 @@ fn AgentsPanel() -> Element {
     }
 }
 
+/// A project's heading: it folds, counts and starts work as the tree's row
+/// of the project does.
 #[component]
-fn AgentEnvironment(environment: tsumugi_model::EnvironmentId) -> Element {
+fn ProjectHeading(row: Row) -> Element {
+    let app = use_context::<AppCtx>();
+    let key = row.key.clone();
+    let selected = use_memo(move || app.sidebar.read().selected.as_ref() == Some(&key));
+    let name = row.heading.clone().unwrap_or_default();
+    let project = match &row.key.identity {
+        Identity::Project(Some(id)) => Some(Item::Project(
+            app.hosts.read().environment.clone(),
+            id.clone(),
+        )),
+        _ => None,
+    };
+    let menu = project
+        .clone()
+        .map(|item| crate::shell::overlays::menu_opener(app, Target::Heading(item)));
+    let start = project.map(|item| crate::shell::overlays::menu_opener(app, Target::Start(item)));
+    let fold = row.key.clone();
+    let spoken = project_counts(&row.counts)
+        .map(|(n, _, _, label)| format!("{n} {label}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    rsx! {
+        div { class: if selected() { "list-row agents-project selected" } else { "list-row agents-project" },
+            role: "treeitem", "aria-level": "1", "aria-selected": selected(), "aria-expanded": row.open,
+            title: "{name}",
+            oncontextmenu: move |event: MouseEvent| {
+                if let Some(menu) = menu { menu.call(event); } else { event.prevent_default(); }
+            },
+            onclick: move |_| {
+                app.dispatch(Msg::SidebarPanel(Panel::Agents));
+                app.dispatch(Msg::SidebarSelect(fold.clone()));
+                app.dispatch(Msg::SidebarFold(fold.clone()));
+            },
+            RowSlot { mark: SlotMark::Place { icon: if row.open { Icon::ChevronDown } else { Icon::ChevronRight }, hue: None } }
+            span { class: "list-row-name", "{name}" }
+            span { class: "agents-counts", role: "img", aria_label: spoken.clone(), title: spoken,
+                for (count, class, icon, label) in project_counts(&row.counts) {
+                    span { class,
+                        IconView { icon, size: 11 }
+                        "{count}"
+                        span { class: "agents-count-word", " {label}" }
+                    }
+                }
+            }
+            if let Some(start) = start {
+                IconButton {
+                    icon: Icon::Plus,
+                    place: "list-row-start",
+                    title: "Start work in this project",
+                    onclick: move |event| start.call(event),
+                }
+            }
+        }
+    }
+}
+
+/// The states a project's heading counts: those it has any of.
+fn project_counts(c: &Counts) -> impl Iterator<Item = (usize, &'static str, Icon, &'static str)> {
+    summary(c).filter(|(n, ..)| *n > 0)
+}
+
+/// The environment's heading: it goes with just one environment that stands
+/// well, as it would say nothing.
+#[component]
+fn AgentEnvironment(environment: tsumugi_model::EnvironmentId, several: bool) -> Element {
     let app = use_context::<AppCtx>();
     let standing = connection::standing_of(&app, &environment);
     let name = app.environment_name(&environment);
+    if !several && standing.note.is_none() && standing.mark != connection::Mark::Stopped {
+        return rsx! {};
+    }
     rsx! {
         div { class: "agents-environment",
             connection::StandingDot { mark: standing.mark }
@@ -225,6 +301,7 @@ fn row_name(row: &Row) -> String {
         .unwrap_or_else(|| match &row.key.identity {
             Identity::Parent(id) => format!("Parent {}", &id[..id.len().min(8)]),
             Identity::Session(id) => id.clone(),
+            Identity::Project(_) => row.heading.clone().unwrap_or_default(),
         })
 }
 
@@ -276,11 +353,30 @@ fn AgentRow(row: Row, parent_name: Option<String>) -> Element {
         )
     });
     let depth = row.depth.min(12);
+    let mut class = String::from("list-row row-card agent-row");
+    if selected() {
+        class.push_str(" selected");
+    }
+    if depth > 0 {
+        class.push_str(" nested");
+    }
+    let mark = match row.standing.as_ref().and_then(standing_glyph) {
+        Some((class, icon, title)) => SlotMark::State {
+            class: class.into(),
+            icon,
+            title,
+        },
+        None if row.session.is_some() => SlotMark::Dot { unstarted: false },
+        None => SlotMark::Place {
+            icon: Icon::Link,
+            hue: None,
+        },
+    };
     rsx! {
-        div { class: if selected() { "agent-row selected" } else { "agent-row" },
-            role: "treeitem", "aria-level": row.depth + 1, "aria-selected": selected(),
+        div { class,
+            role: "treeitem", "aria-level": row.depth + 2, "aria-selected": selected(),
             "aria-expanded": if row.children > 0 { Some(row.open) } else { None },
-            title, style: "padding-left:{8 + depth * 14}px",
+            title, style: "padding-left:{8 + depth * 14}px;--depth:{depth}",
             oncontextmenu: move |event: MouseEvent| {
                 if let Some(menu) = menu { menu.call(event); } else { event.prevent_default(); }
             },
@@ -289,40 +385,43 @@ fn AgentRow(row: Row, parent_name: Option<String>) -> Element {
                 app.dispatch(Msg::SidebarSelect(open_key.clone()));
                 if can_open { ui.perform(Action::CursorGo, None); }
             },
-            div { class: "agent-row-heading",
+            div { class: "row-card-head",
+                RowSlot { mark }
+                span { class: "row-card-name agent-name",
+                    if let Some(session) = &row.session {
+                        SessionName { environment: row.key.environment.clone(), id: session.id.clone(), name: name.clone(), place: RenamePlace::Sidebar, sidebar_panel: Panel::Agents }
+                    } else {
+                        "{name}"
+                    }
+                }
+                // After the name, so that a family's name starts where any other does.
                 if row.children > 0 {
                     button { class: "agent-fold", r#type: "button", aria_label: if row.open { "Fold agent family" } else { "Expand agent family" },
                         onclick: move |e| { e.stop_propagation(); app.dispatch(Msg::SidebarPanel(Panel::Agents)); app.dispatch(Msg::SidebarFold(fold_key.clone())); },
                         IconView { icon: if row.open { Icon::ChevronDown } else { Icon::ChevronRight }, size: 12 }
                     }
-                } else { span { class: "agent-leaf" } }
-                if let Some(session) = &row.session {
-                    if let Some((class, icon, title)) = row.standing.as_ref().and_then(standing_glyph) {
-                        StateGlyph { class, icon, title, size: 13 }
-                    }
-                    span { class: "agent-name",
-                        SessionName { environment: row.key.environment.clone(), id: session.id.clone(), name: name.clone(), place: RenamePlace::Sidebar, sidebar_panel: Panel::Agents }
-                    }
-                    if let Some(since) = session.working_since_ms {
+                }
+                span { class: "agent-end",
+                    if let Some(since) = row.session.as_ref().and_then(|s| s.working_since_ms) {
                         WorkElapsed { since }
                     }
-                    span { class: "agent-state {state_tone}", "{state_word}" }
-                } else {
-                    IconView { icon: Icon::Link, size: 13 }
-                    span { class: "agent-name", "{name}" }
-                    span { class: "agent-state", "Not listed" }
+                    if row.session.is_some() {
+                        span { class: "row-card-state {state_tone}", "{state_word}" }
+                    } else {
+                        span { class: "row-card-state", "Not listed" }
+                    }
                 }
             }
             if let Some(session) = &row.session {
-                div { class: "agent-row-meta",
+                div { class: "row-card-meta",
                     span { "{session.agent.label()}" }
                     if let Some(code) = &session.code { span { "{code}" } }
                     span { class: "agent-directory", "{session.cwd.display()}" }
                 }
             }
-            if let Some(origin) = origin(&row, parent_name.as_deref()) { div { class: "agent-origin", "{origin}" } }
+            if let Some(origin) = origin(&row, parent_name.as_deref()) { div { class: "row-card-meta", "{origin}" } }
             if row.children > 0 {
-                div { class: "agent-family", title: "Reported states of this session and its descendants",
+                div { class: "row-card-meta agent-family", title: "Reported states of this session and its descendants",
                     span { "Family" }
                     StateCounts { counts: row.counts.clone() }
                 }
@@ -404,8 +503,48 @@ mod tests {
     }
 
     #[test]
+    fn a_project_counts_only_the_states_it_has() {
+        let counts = Counts {
+            working: 2,
+            idle: 1,
+            resting: 1,
+            ..Counts::default()
+        };
+        assert_eq!(
+            project_counts(&counts)
+                .map(|(n, _, _, label)| (n, label))
+                .collect::<Vec<_>>(),
+            [(2, "run"), (2, "idle")]
+        );
+    }
+
+    #[test]
+    fn rows_and_headings_keep_one_line_and_names_share_one_start() {
+        let css = include_str!("../assets/css/sidebar.css");
+        for rule in [
+            ".agents-counts { display: inline-flex; align-items: center; flex: 0 100 auto; min-width: 0; overflow: hidden;",
+            ".agent-row .row-card-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }",
+            ".agent-row .agent-family { display: flex; flex-wrap: nowrap;",
+        ] {
+            assert!(css.contains(rule), "{rule}");
+        }
+        let tree = include_str!("../assets/css/tree.css");
+        assert!(
+            tree.contains(
+                ".row-card-meta { min-width: 0; padding-left: calc(16px + var(--space-4));"
+            )
+        );
+        assert!(
+            tree.contains(
+                ".row-card-head { display: flex; align-items: center; gap: var(--space-4);"
+            )
+        );
+    }
+
+    #[test]
     fn a_leader_says_who_requested_its_task_and_any_other_session_who_started_it() {
         let row = |session: tsumugi_model::Session| Row {
+            heading: None,
             key: tsumugi_core::sidebar::NodeKey::session(
                 tsumugi_model::EnvironmentId::default(),
                 session.id.clone(),

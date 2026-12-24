@@ -11,6 +11,9 @@ use crate::tree::nav::{Heading, Item, ProjectPart};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
     Agent(EnvironmentId, String),
+    /// A project's heading in Agents, by the row of that project in the
+    /// tree.
+    Heading(Item),
     Row(Item),
     /// The `+` of a row: what starts work where the row is, and nothing
     /// else its menu offers.
@@ -132,6 +135,11 @@ pub fn entries(
             entries.insert(opens.len(), offer(Action::AgentsReveal));
             entries
         }
+        // Folding is the tree's row's own; a heading folds by its keys.
+        Target::Heading(row) => entries(&Target::Row(row.clone()), session, reach)
+            .into_iter()
+            .filter(|(action, _)| *action != Action::CursorGo)
+            .collect(),
         Target::Row(Item::ProjectPart(_, _, ProjectPart::Tasks)) => vec![
             fold,
             (Action::SessionNew, "New task…"),

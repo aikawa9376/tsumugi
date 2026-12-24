@@ -514,7 +514,7 @@ pub(crate) fn open_menu(state: &mut ViewState, menu: Menu) -> Vec<Effect> {
 
 fn menu_panel(target: &Target) -> Option<crate::sidebar::Panel> {
     match target {
-        Target::Row(_) | Target::Start(_) => Some(crate::sidebar::Panel::Tree),
+        Target::Row(_) | Target::Start(_) | Target::Heading(_) => Some(crate::sidebar::Panel::Tree),
         Target::Agent(..) => Some(crate::sidebar::Panel::Agents),
         _ => None,
     }
@@ -537,7 +537,9 @@ pub(crate) fn run_menu(state: &mut ViewState, target: Target, action: Action) ->
             Msg::SidebarSelect(crate::sidebar::NodeKey::session(environment, id)),
             Area::Sidebar,
         ),
-        Target::Row(item) | Target::Start(item) => (Msg::TreeSelect(Some(item)), Area::Sidebar),
+        Target::Row(item) | Target::Start(item) | Target::Heading(item) => {
+            (Msg::TreeSelect(Some(item)), Area::Sidebar)
+        }
         Target::Tab(tab) => (Msg::TabReveal(tab), Area::Console),
         Target::Link { at, .. }
         | Target::Pinned { at, .. }
