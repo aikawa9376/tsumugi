@@ -51,6 +51,8 @@
 .icon-button.list-row-close { opacity: 0; pointer-events: none; margin-left: calc(-1 * var(--space-3)); }
 .list-row:hover .icon-button.list-row-close, .list-row.selected .icon-button.list-row-close { opacity: 1; pointer-events: auto; }
 .sidebar-tool.on { background: var(--select); color: var(--text); }
+.sidebar-tool.active-only { border: 1px solid transparent; }
+.sidebar-tool.active-only[aria-pressed="true"] { background: var(--run-tint); border-color: var(--accent); color: var(--accent); }
 .icon-button.tab-close { margin-right: calc(-1 * var(--space-3)); }
 .icon-button.win-close { margin-right: calc(-1 * var(--space-2)); }
 .context-menu-shade { position: fixed; inset: 0; z-index: 30; }

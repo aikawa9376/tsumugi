@@ -8,8 +8,8 @@ use tsumugi_core::tree;
 use super::naming_field::NamingField;
 use super::row::{RowContext, RowEvents, TreeRow, WaitingRow};
 use crate::bridge::AppCtx;
-use crate::components::{Hint, Keys, ListRow};
-use crate::icons::{Icon, IconView};
+use crate::components::{Hint, Keys, ListRow, RowSlot, SlotMark};
+use crate::icons::Icon;
 use crate::nav::Item;
 
 /// `waiting_keys` go to the previous and the next session waiting.
@@ -40,12 +40,23 @@ pub(crate) fn TreePanel(
             .each()
             .all(|(_, host)| tree::listed(host.work.as_ref()).workspaces.is_empty())
     };
+    let idle = !empty && {
+        let view = app.tree.read();
+        view.active_only()
+            && view
+                .rows()
+                .iter()
+                .all(|row| matches!(row, Item::Waiting(..)))
+    };
     let (waiting_prev, waiting_next) = waiting_keys;
     rsx! {
         div { class: "sidebar-tree-body",
             div { class: "list-rows", style: "flex:1",
                 if empty {
                     ListRow { kind: "dim", "No sessions yet" }
+                }
+                if idle {
+                    ListRow { kind: "dim", "Nothing is working or waiting" }
                 }
                 for item in rows.into_iter().filter(|i| !matches!(i, Item::Waiting(_, _))) {
                     TreeRow { key: "{item:?}", bulk: bulk.items.get(&item).cloned(), item: item.clone(), context, on }
@@ -58,7 +69,7 @@ pub(crate) fn TreePanel(
                     class: "list-row add-project",
                     title: "Make a new project of repositories on this computer or any work machine",
                     onclick: move |_| app.perform(Action::ProjectNew, None),
-                    IconView { icon: Icon::Plus, size: 13 }
+                    RowSlot { mark: SlotMark::Place { icon: Icon::Plus, hue: None } }
                     span { class: "list-row-name", "Add project…" }
                 }
             }

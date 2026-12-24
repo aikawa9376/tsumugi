@@ -2,7 +2,7 @@ use std::path::Path;
 
 use dioxus::prelude::*;
 
-use super::{FileGlyph, ListRow, PlaceMark};
+use super::{FileGlyph, ListRow, PlaceMark, RowSlot, SlotMark};
 use crate::file_icons;
 use crate::icons::Icon;
 
@@ -63,6 +63,9 @@ pub fn FileRow(
     look: FileLook,
     #[props(default)] open: bool,
     #[props(default)] disclosure: Option<Icon>,
+    /// Whether the row starts with the slot the sidebar's rows start with.
+    #[props(default)]
+    slot: bool,
     #[props(default)] label: Option<String>,
     #[props(default)] selected: bool,
     #[props(default)] title: Option<String>,
@@ -81,11 +84,16 @@ pub fn FileRow(
         .map(|c| format!("color:{}", c.css()))
         .unwrap_or_default();
     let name = row_name(&path, look.dir, label.as_deref());
+    let row_kind = if slot && depth > 0 {
+        format!("{} nested", look.kind())
+    } else {
+        look.kind()
+    };
     rsx! {
         ListRow {
-            kind: look.kind(),
+            kind: row_kind,
             selected,
-            style: "padding-left:{8 + FILE_INDENT * depth}px",
+            style: "padding-left:{8 + FILE_INDENT * depth}px; --depth:{depth}",
             title,
             onclick: move |e| {
                 if let Some(onclick) = onclick {
@@ -97,7 +105,11 @@ pub fn FileRow(
                     oncontextmenu.call(e);
                 }
             },
-            if let Some(icon) = disclosure { PlaceMark { icon } }
+            if slot {
+                RowSlot { mark: disclosure.map_or(SlotMark::Empty, |icon| SlotMark::Place { icon, hue: None }) }
+            } else if let Some(icon) = disclosure {
+                PlaceMark { icon }
+            }
             FileGlyph { glyph: icon.glyph, style: colour }
             span { class: "list-row-name", "{name}" }
             {children}

@@ -75,6 +75,12 @@ impl Standing {
         self.asks.is_some()
     }
 
+    /// Whether it is work to keep an eye on: it runs, waits for the user or
+    /// failed. What the tree lists as active and draws on two lines.
+    pub fn needs_watching(&self) -> bool {
+        matches!(self.tone, Tone::Working | Tone::Attention | Tone::Error)
+    }
+
     /// Its mark, the class that colours it, the icon and the tip; none while
     /// it stands as idle.
     pub fn mark(&self) -> Option<(&'static str, Icon, String)> {
@@ -252,6 +258,31 @@ mod tests {
         assert_eq!(standing.asks, Some(Asks::Reply));
         assert_eq!(standing.tip, "Waiting for your reply");
         assert!(standing.needs_you());
+    }
+
+    #[test]
+    fn what_runs_waits_or_failed_is_to_watch_and_what_rests_is_not() {
+        let waits = asking();
+        for (state, watched) in [
+            (State::Starting, true),
+            (State::Working, true),
+            (State::Background, true),
+            (State::Waiting(Wait::Input), true),
+            (State::Done, true),
+            (State::Failed, true),
+            (State::Idle, false),
+            (State::Awaiting, false),
+        ] {
+            assert_eq!(
+                of(&lone(state.clone()), Some(&waits)).needs_watching(),
+                watched,
+                "{state:?}"
+            );
+        }
+        let exited = session("s").rest(Rest::Exited).build();
+        assert!(of(&exited, None).needs_watching());
+        let asleep = session("s").rest(Rest::Hibernated).build();
+        assert!(!of(&asleep, None).needs_watching());
     }
 
     #[test]

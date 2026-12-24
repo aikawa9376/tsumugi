@@ -42,7 +42,7 @@
   --veil: rgba(19,26,36,0.92);
   --track: rgba(205,206,207,0.05);
   /* The faint surface of a row that is a card while it stands unselected. */
-  --surface-faint: rgba(255,255,255,0.018);
+  --surface-faint: rgba(205,206,207,0.022);
   --scrim: rgba(8,9,11,0.6);
   --usage-cpu: #63cdcf;
   --usage-gpu: #9d79d6;

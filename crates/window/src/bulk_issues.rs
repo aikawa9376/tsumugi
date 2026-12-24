@@ -18,7 +18,7 @@ mod lists;
 pub(crate) use dialog::BulkIssueDialog;
 pub(crate) use lists::{
     ActionsBar, RowSelection, SheetKeys, SheetList, focus_sheet_list, sheet_checkbox,
-    tree_checkbox, tree_key, tree_rows,
+    tree_checkbox, tree_controls, tree_key, tree_rows,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]

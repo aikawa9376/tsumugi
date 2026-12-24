@@ -140,7 +140,7 @@ pub(crate) fn tree_key(app: AppCtx, key: &Key) -> bool {
     true
 }
 
-fn tree_controls(selection: &Selection, group: &Group) -> bool {
+pub(crate) fn tree_controls(selection: &Selection, group: &Group) -> bool {
     selection.group() == Some(group)
 }
 

@@ -432,6 +432,7 @@ pub fn update(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
         Msg::TreeFilter(text) => tree::filter(&mut state.tree, text),
         Msg::TreeFiltering(on) => tree::filtering(&mut state.tree, on),
         Msg::TreeEveryWorktree => tree::every_worktree(&mut state.tree, &state.hosts),
+        Msg::TreeActiveOnly => tree::active_only(&mut state.tree),
 
         Msg::DetailsShown(told) => details::tell(&mut state.details, *told),
         Msg::DetailsTab(tab) => details::show_tab(&mut state.details, tab),

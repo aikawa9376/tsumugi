@@ -55,7 +55,9 @@ mod tests {
         assert_eq!(dot_class(true), "row-dot unstarted");
         let css = include_str!("../../assets/css/tree.css");
         assert!(css.contains(".row-slot { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 16px;"));
-        assert!(css.contains(".row-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--text-3); }"));
+        assert!(css.contains(
+            ".row-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--text-3); }"
+        ));
         assert!(css.contains(".row-dot.unstarted { background: var(--text-4); }"));
     }
 }
