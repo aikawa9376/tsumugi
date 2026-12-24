@@ -26,7 +26,8 @@ project's sessions by state, folds them, and offers the tree project's start
 menu. With several environments the projects are listed under each.
 
 Within a project, sessions are grouped by the parent that started them,
-followed by its children. It shows each session's reported state,
+followed by its children. It shows each session's reported state and marks its
+agent by its icon, whose tip names it,
 and keeps the family's activity visible when its children are folded. A
 parent no longer listed remains identifiable above its children, without
 pretending that it is still running. Relationships come from Tsumugi's
@@ -73,6 +74,7 @@ The panel reads the requester from the work host and does not work it out.
 - opening a heading's menu or its `+` stays in Agents, and choosing from it goes to the tree
 - a heading's row and its sessions' rows keep one line in a narrow sidebar
 - every session row starts its name at the same place, idle ones with a dot
+- the second line says who requested a leader, what is under a parent or where a session runs, and leaves the agent to its icon
 
 - a session waiting for a reply is counted with those waiting on a dialog
 - a session whose turn ended with a report is counted idle

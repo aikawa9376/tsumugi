@@ -206,8 +206,8 @@ window or such a row is described.
   that try its connection again, while that can be done, pair with it again,
   and open Settings on it.
 - **profiles** — each agent profile of the machine whose program is
-  found there, with its agent, whether it is the default, whether its login
-  is logged in, as that machine says, and, for an agent whose account has
+  found there, with its agent's icon, whether it is the default, whether its
+  login is logged in, as that machine says, by a check or else in words, and, for an agent whose account has
   usage limits, what is left of the limits shown for that profile with a link
   to the agent's usage page, the login nearest its shown limits first. A
   login that is logged out, whose usage could not be read or that is set not
@@ -888,6 +888,7 @@ of Status.
 ## Tests
 - legacy profiles tabs merge into Status once
 - profiles toggle from their configured fold
+- a login that stands is a check alone and any other says so in words
 - sidebar details keep the subject of each row
 - details keep the sidebar selection until content takes focus
 - bot files include only skills with an entry point
