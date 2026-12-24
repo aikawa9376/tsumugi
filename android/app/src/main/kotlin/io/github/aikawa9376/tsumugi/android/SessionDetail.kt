@@ -113,7 +113,7 @@ internal fun SessionPane(
     onReplaceImage: (SessionKey, DraftImage, DraftImage) -> Unit,
     onSend: (PromptTarget) -> Unit,
     onAllowAnotherSend: (SessionKey) -> Unit,
-    onChoose: (SessionKey, ULong, List<QuestionChoice>) -> Unit,
+    onChoose: (SessionKey, ULong, List<QuestionChoice>, List<String>?) -> Unit,
     onOpenSession: (String) -> Unit,
     onOpenEnded: (String) -> Unit,
     onClose: () -> Unit,
@@ -266,12 +266,13 @@ internal fun SessionPane(
                 )
             } else if (conversation && asked != null) {
                 HorizontalDivider()
-                key(asked.wait) {
+                key(selection, asked.wait) {
                     QuestionPanel(
                         questions = asked.questions,
                         status = screen.choices[selection]?.takeIf { it.wait == asked.wait },
                         connected = screen.standing == Standing.Live,
-                        onChoose = { onChoose(selection, asked.wait, it) },
+                        onChoose = { onChoose(selection, asked.wait, it, null) },
+                        onSecrets = { onChoose(selection, asked.wait, emptyList(), it) },
                     )
                 }
             } else if (conversation) {

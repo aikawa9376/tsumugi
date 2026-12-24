@@ -329,3 +329,12 @@ mod tests {
         assert!(!offers("sideways", &choices, &groups));
     }
 }
+
+/// Keep the value in the browser input until the form goes away.
+#[component]
+pub(crate) fn SecretInput(id: String, disabled: bool, oninput: EventHandler<String>) -> Element {
+    rsx! {
+        input { id, class: "form-field", r#type: "password", autocomplete: "off",
+            spellcheck: false, disabled, oninput: move |e| oninput.call(e.value()) }
+    }
+}

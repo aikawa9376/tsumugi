@@ -236,6 +236,9 @@ accepts words of your own, the app also shows a field for them. A call that
 asks several questions is answered one question after another and sent once
 the last is answered.
 
+When a command needs missing project Secrets, open the session to enter them
+in masked fields and save them for the run, or deny the command.
+
 The phone offers Claude Code's questions even when the hook has reported a
 question ahead of the conversation. It also offers Codex's supported
 tool choice questions and the rate-limit model choice, and Antigravity's
@@ -1475,6 +1478,8 @@ calls out requests for your reply without pulsing.
 - a question Claude Code told the work host of and left out of the conversation is offered all the same, and only while it waits
 - a question that arrives as an append to the conversation is offered at once
 - the phone uses the question the work host read for the same wait
+- a missing Secret notification opens the session without offering an answer
+- the phone sends Secret values directly and keeps them for correction only while the question stays open after a failed send
 - a work machine without question details leaves another agent's dialog at the window and takes no answer for it
 - a question left from an earlier wait or a session no longer waiting for input is not offered
 - sending one answer does not hold the next question's controls

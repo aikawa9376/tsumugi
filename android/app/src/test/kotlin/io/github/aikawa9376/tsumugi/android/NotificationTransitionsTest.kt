@@ -87,7 +87,7 @@ class NotificationTransitionsTest {
     fun an_alert_already_posted_is_updated_quietly_when_its_question_arrives() {
         val read = Prompt.Question(2uL, listOf(
             PendingQuestion(
-                "Plan", "Which way?", emptyList(), multiple = false, allowsOwn = true,
+                "Plan", "Which way?", emptyList(), multiple = false, allowsOwn = true, secrets = emptyList(),
             ),
         ))
         val asking = question.copy(prompt = read)

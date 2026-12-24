@@ -33,6 +33,71 @@ struct Words {
     leave: &'static str,
 }
 
+struct Fields {
+    values: Vec<String>,
+}
+
+impl Fields {
+    fn new(read: &QuestionRead) -> Self {
+        Self {
+            values: vec![String::new(); read.secrets.len()],
+        }
+    }
+
+    fn ready(&self) -> bool {
+        !self.values.is_empty() && self.values.iter().all(|v| !v.is_empty())
+    }
+
+    fn clear(&mut self) {
+        self.values.clear();
+    }
+
+    fn ask(
+        &self,
+        session: &str,
+        agent: Agent,
+        read: &QuestionRead,
+        deny: bool,
+    ) -> Result<Ask, String> {
+        if deny {
+            let mut draft = Draft::new(read);
+            draft.pick(read, 0, 1);
+            Ok(Ask::AnswerQuestions {
+                session: session.into(),
+                agent,
+                wait: read.wait,
+                replies: draft.replies(read)?,
+            })
+        } else {
+            tsumugi_core::project_secrets::answer(session, read.wait, &read.secrets, &self.values)
+        }
+    }
+}
+
+fn secret_fields(
+    names: &[String],
+    mut fields: Signal<Fields>,
+    busy: bool,
+    mut submit: impl FnMut() + 'static,
+) -> Element {
+    rsx! {
+        div { class:"question-options", onkeydown:move |e| {
+            if e.key()==Key::Enter {
+                e.stop_propagation();
+                e.prevent_default();
+                submit();
+            }
+        },
+            for (i,name) in names.iter().enumerate() {
+                label { key:"{name}", r#for:"question-secret-{i}", "{name}"
+                    crate::components::SecretInput {id:"question-secret-{i}",disabled:busy,
+                        oninput:move |value| fields.write().values[i]=value}
+                }
+            }
+        }
+    }
+}
+
 /// The card for the question the session `tab` shows waits on, while the work
 /// host tells one; nothing for any other tab. It follows what the host reads
 /// apart from the window around it, which is drawn again at each reading.
@@ -164,14 +229,29 @@ pub(crate) fn QuestionCard(
     let mut sent = use_signal(|| false);
     let mut refusal = use_signal(|| Option::<String>::None);
 
-    let mut answer = {
+    let secrets = !read.secrets.is_empty();
+    let mut fields = use_signal(|| Fields::new(&read));
+    let answer = {
         let read = read.clone();
-        move || {
+        move |deny: bool| {
             if sending() || sent() {
                 return;
             }
-            let replies = match draft.peek().replies(&read) {
-                Ok(replies) => replies,
+            let ask = if secrets {
+                fields.peek().ask(&session, agent, &read, deny)
+            } else {
+                draft
+                    .peek()
+                    .replies(&read)
+                    .map(|replies| Ask::AnswerQuestions {
+                        session: session.clone(),
+                        agent,
+                        wait: read.wait,
+                        replies,
+                    })
+            };
+            let ask = match ask {
+                Ok(ask) => ask,
                 Err(why) => {
                     refusal.set(Some(why));
                     return;
@@ -179,16 +259,13 @@ pub(crate) fn QuestionCard(
             };
             sending.set(true);
             refusal.set(None);
-            let ask = Ask::AnswerQuestions {
-                session: session.clone(),
-                agent,
-                wait: read.wait,
-                replies,
-            };
             let asked = app.ask_in(&environment, ask);
             spawn(async move {
                 match asked.await {
-                    Answer::Done => sent.set(true),
+                    Answer::Done => {
+                        fields.write().clear();
+                        sent.set(true);
+                    }
                     Answer::Failed { text } | Answer::Unconfirmed { text } => {
                         refusal.set(Some(text));
                     }
@@ -210,7 +287,11 @@ pub(crate) fn QuestionCard(
     }
 
     let current = draft.read().current(&read);
-    let ready = draft.read().ready(&read);
+    let ready = if secrets {
+        fields.read().ready()
+    } else {
+        draft.read().ready(&read)
+    };
     let busy = sending() || sent();
     let on_keys = {
         let (read, mut answer) = (read.clone(), answer.clone());
@@ -225,13 +306,13 @@ pub(crate) fn QuestionCard(
                     // The window's keys are on its own text area.
                     document::eval("document.getElementById('tsumugi-keys')?.focus()");
                 }
-                Key::Enter => {
+                Key::Enter if !secrets => {
                     e.prevent_default();
                     e.stop_propagation();
-                    answer();
+                    answer(false);
                 }
                 key => {
-                    if let Some(number) = digit(&key) {
+                    if !secrets && let Some(number) = digit(&key) {
                         e.prevent_default();
                         e.stop_propagation();
                         if !busy {
@@ -243,6 +324,7 @@ pub(crate) fn QuestionCard(
             }
         }
     };
+    let mut deny = answer.clone();
     let count = read.questions.len();
     rsx! {
         div {
@@ -261,8 +343,7 @@ pub(crate) fn QuestionCard(
                 IconView { icon: Icon::MessageQuestion, size: 14 }
                 span { class: "question-head-text", "{words.head}" }
                 span { class: "question-keys",
-                    Keys { keys: "1-9" }
-                    " pick, "
+                    if !secrets { Keys { keys: "1-9" } " pick, " }
                     Keys { keys: "Enter" }
                     " answer, "
                     Keys { keys: "Esc" }
@@ -276,51 +357,60 @@ pub(crate) fn QuestionCard(
                             legend { class: "question-header", "{question.header}" }
                         }
                         p { class: "question-text", "{question.text}" }
-                        div { class: "question-options", role: if question.multiple { "group" } else { "radiogroup" },
-                            for (index , option) in question.options.iter().enumerate() {
+                        if secrets {
+                            if !sent() {
                                 {
-                                    let number = u8::try_from(index + 1).unwrap_or(u8::MAX);
-                                    let checked = draft.read().choices.get(at).is_some_and(|c| c.picked.contains(&number));
-                                    let read = read.clone();
-                                    rsx! {
-                                        label { key: "{index}", class: if checked { "question-option checked" } else { "question-option" },
-                                            input {
-                                                r#type: if question.multiple { "checkbox" } else { "radio" },
-                                                name: "question-{at}",
-                                                checked,
-                                                disabled: busy,
-                                                onchange: move |_| draft.write().pick(&read, at, number),
-                                            }
-                                            span { class: "question-number", "{number}" }
-                                            span { class: "question-option-text",
-                                                span { class: "question-label", "{option.label}" }
-                                                if !option.about.is_empty() {
-                                                    span { class: "question-about", "{option.about}" }
+                                    let mut save = answer.clone();
+                                    secret_fields(&read.secrets, fields, busy, move || save(false))
+                                }
+                            }
+                        } else {
+                            div { class: "question-options", role: if question.multiple { "group" } else { "radiogroup" },
+                                for (index , option) in question.options.iter().enumerate() {
+                                    {
+                                        let number = u8::try_from(index + 1).unwrap_or(u8::MAX);
+                                        let checked = draft.read().choices.get(at).is_some_and(|c| c.picked.contains(&number));
+                                        let read = read.clone();
+                                        rsx! {
+                                            label { key: "{index}", class: if checked { "question-option checked" } else { "question-option" },
+                                                input {
+                                                    r#type: if question.multiple { "checkbox" } else { "radio" },
+                                                    name: "question-{at}",
+                                                    checked,
+                                                    disabled: busy,
+                                                    onchange: move |_| draft.write().pick(&read, at, number),
+                                                }
+                                                span { class: "question-number", "{number}" }
+                                                span { class: "question-option-text",
+                                                    span { class: "question-label", "{option.label}" }
+                                                    if !option.about.is_empty() {
+                                                        span { class: "question-about", "{option.about}" }
+                                                    }
                                                 }
                                             }
                                         }
                                     }
                                 }
-                            }
-                            if question.allows_own {
-                                {
-                                    let read = read.clone();
-                                    let words = draft.read().choices.get(at).map(|c| c.own.clone()).unwrap_or_default();
-                                    rsx! {
-                                        InlineField {
-                                            class: "question-own",
-                                            value: words,
-                                            aria_label: "Your own answer",
-                                            placeholder: "Or write your own answer…",
-                                            contained: true,
-                                            onenter: {
-                                                let mut answer = answer.clone();
-                                                move |_| answer()
-                                            },
-                                            onescape: move |_| {
-                                                document::eval("document.getElementById('tsumugi-keys')?.focus()");
-                                            },
-                                            oninput: move |text: String| draft.write().write(&read, at, &text),
+                                if question.allows_own {
+                                    {
+                                        let read = read.clone();
+                                        let words = draft.read().choices.get(at).map(|c| c.own.clone()).unwrap_or_default();
+                                        rsx! {
+                                            InlineField {
+                                                class: "question-own",
+                                                value: words,
+                                                aria_label: "Your own answer",
+                                                placeholder: "Or write your own answer…",
+                                                contained: true,
+                                                onenter: {
+                                                    let mut answer = answer.clone();
+                                                    move |_| answer(false)
+                                                },
+                                                onescape: move |_| {
+                                                    document::eval("document.getElementById('tsumugi-keys')?.focus()");
+                                                },
+                                                oninput: move |text: String| draft.write().write(&read, at, &text),
+                                            }
                                         }
                                     }
                                 }
@@ -336,9 +426,61 @@ pub(crate) fn QuestionCard(
                 p { class: "question-sent", role: "status", "{words.sent}" }
             }
             div { class: "question-actions",
-                Button { kind: "primary", disabled: busy || !ready, onclick: move |_| answer(), if sending() { "Answering…" } else { "Answer" } }
-                Button { disabled: busy, title: words.leave.to_string(), onclick: move |_| folded.set(true), "Leave it" }
+                Button { kind: "primary", disabled: busy || !ready, onclick: {
+                    let mut save = answer.clone();
+                    move |_| save(false)
+                }, if sending() { "Answering…" } else if secrets { "Save and run" } else { "Answer" } }
+                if secrets {
+                    Button { disabled: busy, onclick: move |_| deny(true), "Deny" }
+                }
+                Button { disabled: busy, title: words.leave.to_string(), onclick: move |_| { fields.set(Fields::new(&read)); folded.set(true) }, "Leave it" }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn secret_card() {
+        let read = QuestionRead {
+            wait: 7,
+            secrets: vec!["TOKEN".into(), "OTHER".into()],
+            questions: vec![tsumugi_protocol::ChoiceQuestion {
+                header: String::new(),
+                text: "run\nthis".into(),
+                multiple: false,
+                allows_own: false,
+                options: vec![tsumugi_protocol::ChoiceOption {
+                    label: "Deny".into(),
+                    about: String::new(),
+                }],
+            }],
+        };
+        let mut fields = Fields::new(&read);
+        assert!(!fields.ready());
+        fields.values = vec!["1234".into(), "5678".into()];
+        assert!(fields.ready());
+        assert!(
+            matches!(fields.ask("id",Agent::Generic,&read,false),Ok(Ask::AnswerSecrets{wait:7,values,..}) if values["TOKEN"].expose()=="1234" && values["OTHER"].expose()=="5678")
+        );
+        assert!(
+            matches!(fields.ask("id",Agent::Generic,&read,true),Ok(Ask::AnswerQuestions{replies,..}) if replies[0].picked==[1])
+        );
+        fields.clear();
+        assert!(fields.values.is_empty());
+        let mut dom = VirtualDom::new(|| {
+            let fields = use_signal(|| Fields {
+                values: vec![String::new(); 2],
+            });
+            secret_fields(&["TOKEN".into(), "OTHER".into()], fields, false, || {})
+        });
+        let mut edits = dioxus::core::Mutations::default();
+        dom.rebuild(&mut edits);
+        let rendered = format!("{:?}", edits.edits);
+        assert!(rendered.contains("TOKEN") && rendered.contains("OTHER"));
+        assert!(rendered.contains("question-secret-0") && rendered.contains("question-secret-1"));
+        assert!(!rendered.contains("radio"));
     }
 }
