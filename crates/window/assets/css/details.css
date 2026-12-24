@@ -170,7 +170,7 @@ button.readiness-row:hover, button.readiness-row:focus-visible { background: var
 .environment-agent-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
 .environment-agent-default { flex: none; color: var(--text-3); font-size: var(--ui-font-caption); }
 .environment-login { flex: none; font-size: var(--ui-font-caption); color: var(--text-3); background: var(--raised); border-radius: var(--radius-sm); padding: 1px 6px; white-space: nowrap; }
-.environment-login.in { color: var(--done); }
+.environment-login-check { display: inline-flex; flex: none; color: var(--done); }
 .environment-login.out { color: var(--wait); background: var(--wait-tint-soft); }
 .environment-login.missing { color: var(--fail); background: var(--fail-tint); }
 .pending-change { border: 1px solid var(--wait); border-radius: var(--radius-lg); padding: 8px 10px; color: var(--text-2); font-size: var(--ui-font-small); }

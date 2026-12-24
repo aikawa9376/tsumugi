@@ -1,11 +1,13 @@
 //! The marks a row, a tab and a window's strip draw alike: how a session
-//! stands, whether it only reads, and what a terminal runs.
+//! stands, which agent it runs, whether it only reads, and what a terminal
+//! runs.
 
 use dioxus::prelude::*;
+use tsumugi_core::settings::Settings;
 use tsumugi_core::standing::{self, Standing};
-use tsumugi_model::{State, TerminalProgram, TerminalSession};
+use tsumugi_model::{Agent, Session, State, TerminalProgram, TerminalSession};
 
-use crate::icons::{Icon, IconView};
+use crate::icons::{Icon, IconView, agent_svg};
 
 /// A mark: the class that colours it, its icon and the tip over it.
 pub(crate) type Mark = (&'static str, Icon, String);
@@ -39,12 +41,64 @@ pub(crate) fn SessionMark(mark: Option<(Icon, &'static str)>) -> Element {
     }
 }
 
-/// The agent a session runs, by name.
-#[component]
-pub(crate) fn AgentBadge(label: String) -> Element {
-    rsx! {
-        span { class: "agent-badge", title: "Session agent", "{label}" }
+/// The agent a row or a strip stands for, and what its icon's tip calls it:
+/// the agent, and the profile the session started from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct AgentNamed {
+    pub(crate) agent: Agent,
+    pub(crate) name: String,
+}
+
+impl AgentNamed {
+    pub(crate) fn of(settings: &Settings, session: &Session) -> Self {
+        Self {
+            agent: session.agent,
+            name: settings.started_as(
+                session.agent,
+                &session.profile,
+                session.home.as_deref(),
+                &session.profile_name,
+            ),
+        }
     }
+}
+
+/// The mark of an agent, `title` naming it in its tip.
+#[component]
+pub(crate) fn AgentIcon(agent: Agent, title: String, #[props(default = 14)] size: u32) -> Element {
+    let style = format!("--icon:{size}px");
+    match agent_svg(agent) {
+        Some(svg) => rsx! {
+            span {
+                class: "agent-icon",
+                role: "img",
+                aria_label: "{title}",
+                title: "{title}",
+                style,
+                dangerous_inner_html: svg,
+            }
+        },
+        None => rsx! {
+            span {
+                class: "agent-icon initial",
+                role: "img",
+                aria_label: "{title}",
+                title: "{title}",
+                style,
+                {initial(&title)}
+            }
+        },
+    }
+}
+
+/// The letter a command agent is drawn by: the first of its profile's name,
+/// which tells more than the one word every command agent shares.
+fn initial(title: &str) -> String {
+    title
+        .rsplit(" · ")
+        .next()
+        .and_then(|name| name.trim().chars().next())
+        .map_or_else(|| "?".to_owned(), |c| c.to_uppercase().collect())
 }
 
 /// The mark of a session the prompt holds something written for.
@@ -217,6 +271,31 @@ mod tests {
         let (class, icon, _) = glyph(&State::Done).unwrap();
         assert_eq!((class, icon), ("state-glyph done", Icon::Check));
         assert_eq!(glyph(&State::Idle), None);
+    }
+
+    #[test]
+    fn every_agent_s_mark_can_be_drawn() {
+        use resvg::{tiny_skia, usvg};
+        for agent in Agent::BUILTIN {
+            let svg = agent_svg(agent).unwrap();
+            let tree = usvg::Tree::from_str(svg, &usvg::Options::default()).unwrap();
+            let mut pixmap = tiny_skia::Pixmap::new(36, 36).unwrap();
+            let scale = 36.0 / tree.size().width();
+            resvg::render(
+                &tree,
+                tiny_skia::Transform::from_scale(scale, scale),
+                &mut pixmap.as_mut(),
+            );
+            let drawn = pixmap.data().chunks(4).filter(|p| p[3] > 0).count();
+            assert!(drawn > 36 && drawn < 36 * 36, "{agent:?}: {drawn}");
+        }
+    }
+
+    #[test]
+    fn a_command_agent_is_drawn_by_the_initial_of_what_it_is_called() {
+        assert_eq!(initial("Command · aider"), "A");
+        assert_eq!(initial("Command"), "C");
+        assert_eq!(initial(" "), "?");
     }
 
     #[test]

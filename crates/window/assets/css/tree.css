@@ -2,7 +2,9 @@
 .list-row { display: flex; align-items: center; gap: var(--space-4); height: var(--row-height); padding: 0 var(--space-4); border-radius: var(--radius-md); cursor: default; white-space: nowrap; overflow: hidden; }
 .list-row-name { flex: 1; overflow: hidden; text-overflow: ellipsis; }
 .list-row-meta { color: var(--text-3); font-size: var(--ui-font-small); }
-.agent-badge { flex: none; padding: 0 5px; border-radius: var(--radius-sm); background: var(--raised); color: var(--text-2); font-size: var(--ui-font-tiny); line-height: 18px; }
+.agent-icon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: var(--icon); height: var(--icon); }
+.agent-icon svg { width: 100%; height: 100%; }
+.agent-icon.initial { border-radius: var(--radius-sm); background: var(--raised); color: var(--text-2); font-size: calc(var(--icon) * 0.65); font-weight: 600; line-height: 1; }
 .list-row:hover { background-color: var(--track); }
 .list-row.selected { background-color: var(--raised); }
 .list-row.shown { background-color: var(--accent-tint-soft); }
@@ -127,7 +129,8 @@
 .row-card-state.wait { color: var(--wait); }
 .row-card-state.fail { color: var(--fail); }
 /* It starts where the name does: the slot and the gap in. */
-.row-card-meta { min-width: 0; padding-left: calc(16px + var(--space-4)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--ui-font-tiny); color: var(--text-3); }
+.row-card-meta { min-width: 0; padding-left: calc(16px + var(--space-4)); overflow: hidden; white-space: nowrap; font-size: var(--ui-font-tiny); color: var(--text-3); display: flex; align-items: center; gap: var(--space-3); }
+.row-card-meta-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
 /* A hairline under each level's slot, --depth levels in, over the row's whole height. */
 .list-row.nested { background-image: repeating-linear-gradient(to right, var(--divider) 0 1px, transparent 1px 14px), none; background-origin: border-box; background-clip: border-box, padding-box; background-position: 15px 0; background-size: calc(var(--depth) * 14px) 100%; background-repeat: no-repeat; }

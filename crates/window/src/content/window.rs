@@ -11,7 +11,8 @@ use tsumugi_model::{TerminalProgram, TerminalSession, Tree};
 use super::short;
 use crate::bridge::AppCtx;
 use crate::components::{
-    AgentBadge, FileGlyph, IconButton, Spacer, StateGlyph, TerminalMark, runs_of, standing_glyph,
+    AgentIcon, AgentNamed, FileGlyph, IconButton, Spacer, StateGlyph, TerminalMark, runs_of,
+    standing_glyph,
 };
 use crate::content::{Axis, Border, Dir, DropAt, Rect, Tab, WindowId, side_at, thing_name};
 use crate::file_icons;
@@ -25,7 +26,7 @@ use tsumugi_core::msg::Msg;
 pub(super) struct Strip {
     mark: StripMark,
     name: String,
-    agent: Option<String>,
+    agent: Option<AgentNamed>,
     worktree: Option<PathBuf>,
 }
 
@@ -82,8 +83,7 @@ pub(super) fn window_strip(
     Strip {
         mark,
         name: title.unwrap_or_else(|| thing_name(tree, terminals, shows)),
-        agent: session
-            .map(|s| settings.started_as(s.agent, &s.profile, s.home.as_deref(), &s.profile_name)),
+        agent: session.map(|s| AgentNamed::of(settings, s)),
         worktree: tree_view::place_of_tab(tree, terminals, shows).map(|p| p.worktree),
     }
 }
@@ -118,8 +118,8 @@ fn WindowStrip(id: WindowId, strip: Strip) -> Element {
                 },
             }
             span { class: "win-name", "{strip.name}" }
-            if let Some(label) = strip.agent {
-                AgentBadge { label }
+            if let Some(AgentNamed { agent, name }) = strip.agent {
+                AgentIcon { agent, title: name }
             }
             Spacer {}
             if let Some(w) = &strip.worktree {
@@ -262,5 +262,24 @@ pub(super) fn WindowBorder(border: Border, drawn: ReadSignal<(f64, f64)>) -> Ele
                 app.dispatch(Msg::WindowDragStart { border: b.clone(), from, px });
             },
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tsumugi_model::testing::{session, tree};
+    use tsumugi_model::{Agent, EnvironmentId};
+
+    #[test]
+    fn a_session_s_strip_keeps_its_agent_for_the_icon_and_what_its_tip_calls_it() {
+        let tree = tree()
+            .sessions([session("s").agent(Agent::Codex).cwd("/r")])
+            .build();
+        let shows = Tab::Session(EnvironmentId::unbound(), "s".into());
+        let settings = tsumugi_core::settings::Settings::default();
+        let strip = window_strip(&tree, &[], None, &settings, &shows, None);
+        let agent = strip.agent.unwrap();
+        assert_eq!((agent.agent, agent.name.as_str()), (Agent::Codex, "Codex"));
     }
 }

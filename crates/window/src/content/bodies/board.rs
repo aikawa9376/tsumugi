@@ -9,7 +9,7 @@ use tsumugi_core::tree::nav::Item;
 use tsumugi_model::time::now_ms;
 
 use crate::bridge::AppCtx;
-use crate::components::{AgentBadge, InlineField, StateGlyph, standing_glyph};
+use crate::components::{AgentIcon, InlineField, StateGlyph, standing_glyph};
 use crate::icons::{Icon, IconView};
 
 /// How often the board looks at the clock, which tells how long its cards
@@ -196,7 +196,7 @@ fn BoardCard(card: Card, selected: bool, open: bool) -> Element {
                 }
             },
             div { class: "board-card-head",
-                if let Some(agent) = card.agent { AgentBadge { label: agent.label().to_string() } }
+                if let Some(agent) = card.agent { AgentIcon { agent, title: agent.label() } }
                 span { class: "board-card-name", "{card.name}" }
                 if let Some((class, icon, word)) = mark {
                     StateGlyph { class: class.to_string(), icon, size: 13, title: Some(word) }

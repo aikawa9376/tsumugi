@@ -1036,7 +1036,7 @@ fn WindowPane(now: Settings, change: Callback<Change>) -> Element {
                     onchange: move |on| change(Box::new(move |s: &mut Settings| s.usage_left = on)),
                 }
             }
-            SettingRow { label: "Show the agent in the tree", hint: "Each session in the tree names its agent beside its name; off, the details panel tells it.",
+            SettingRow { label: "Show the agent in the tree", hint: "Each session in the tree shows its agent's icon beside its name; off, the details panel tells it.",
                 Toggle {
                     checked: now.agent_in_tree,
                     onchange: move |on| change(Box::new(move |s: &mut Settings| s.agent_in_tree = on)),
