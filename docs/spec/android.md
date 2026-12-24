@@ -1262,6 +1262,7 @@ calls out requests for your reply without pulsing.
 - slack_uses_direct_asks_only_from_version_88
 - only_the_selected_slack_sender_is_allowed
 - slack_tokens_are_trimmed_redacted_and_never_returned_on_uncertainty
+- slackTokenFieldsForgetBothValuesWhenSetupEnds
 - slack_refresh_follows_recovery
 - theLastTidyAppearsOnlyWithAResult
 - changing a profile refreshes its model choices and a missing choice keeps its saved value
