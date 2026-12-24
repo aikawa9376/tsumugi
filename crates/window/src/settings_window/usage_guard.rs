@@ -8,6 +8,7 @@ use tsumugi_model::profile::{AgentProfile, ProfileId};
 
 use super::{Change, set_number};
 use crate::components::{ModelPicker, NumberField, Select, SettingGroup, SettingRow, Toggle};
+use crate::icons::{Icon, IconView};
 use crate::settings::Settings;
 
 fn action_choices() -> Vec<(String, String)> {
@@ -61,11 +62,30 @@ pub(super) fn reorder<T>(items: &mut Vec<T>, index: usize, to: Option<usize>) {
 }
 
 #[component]
-pub(super) fn OrderButtons(index: usize, count: usize, edit: Callback<Option<usize>>) -> Element {
+pub(super) fn OrderButtons(
+    name: String,
+    index: usize,
+    count: usize,
+    edit: Callback<Option<usize>>,
+) -> Element {
     rsx! {
-        button { class: "button", disabled: index == 0, onclick: move |_| edit(index.checked_sub(1)), "Up" }
-        button { class: "button", disabled: index + 1 >= count, onclick: move |_| edit(Some(index + 1)), "Down" }
-        button { class: "button", onclick: move |_| edit(None), "Remove" }
+        span { class: "dl-box-tools",
+            button { class: "dl-tool", r#type: "button", disabled: index == 0,
+                title: "Move {name} up", aria_label: "Move {name} up",
+                onclick: move |_| edit(index.checked_sub(1)),
+                IconView { icon: Icon::ChevronUp, size: 13 }
+            }
+            button { class: "dl-tool", r#type: "button", disabled: index + 1 >= count,
+                title: "Move {name} down", aria_label: "Move {name} down",
+                onclick: move |_| edit(Some(index + 1)),
+                IconView { icon: Icon::ChevronDown, size: 13 }
+            }
+            button { class: "dl-tool danger", r#type: "button",
+                title: "Remove {name}", aria_label: "Remove {name}",
+                onclick: move |_| edit(None),
+                IconView { icon: Icon::X, size: 13 }
+            }
+        }
     }
 }
 
@@ -123,10 +143,9 @@ pub(super) fn UsageGuard(now: Settings, change: Callback<Change>) -> Element {
                     }
                 }
                 for (index, name) in names.into_iter().enumerate() {
-                    SettingRow { label: format!("Fallback {}", index + 1), hint: "Uses this profile's model and effort.",
-                        span { "{name}" }
+                    SettingRow { label: name.clone(), hint: format!("Fallback {} · Uses this profile's model and effort.", index + 1),
                         OrderButtons {
-                            index, count: ids.len(),
+                            name, index, count: ids.len(),
                             edit: move |to| change(Box::new(move |s: &mut Settings| {
                                 edit_profiles(s, |ids| reorder(ids, index, to));
                             })),
@@ -161,6 +180,53 @@ mod tests {
     use super::*;
     use crate::components::rows;
     use tsumugi_model::Agent;
+
+    #[test]
+    fn fallback_buttons_name_the_profile_and_disable_moves_at_the_ends() {
+        use dioxus::core::{AttributeValue, Mutation, Mutations};
+        let mut dom = VirtualDom::new(|| {
+            rsx! {
+                OrderButtons { name: "Work", index: 0, count: 2, edit: move |_| {} }
+                OrderButtons { name: "Home", index: 1, count: 2, edit: move |_| {} }
+            }
+        });
+        let mut edits = Mutations::default();
+        dom.rebuild(&mut edits);
+        let attributes = |key| {
+            edits
+                .edits
+                .iter()
+                .filter_map(|edit| match edit {
+                    Mutation::SetAttribute { name, value, .. } if *name == key => Some(value),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        let labels = [
+            "Move Work up",
+            "Move Work down",
+            "Remove Work",
+            "Move Home up",
+            "Move Home down",
+            "Remove Home",
+        ];
+        for key in ["title", "aria-label"] {
+            let values = attributes(key);
+            assert_eq!(values.len(), labels.len());
+            for (value, label) in values.into_iter().zip(labels) {
+                assert!(matches!(value, AttributeValue::Text(text) if text == label));
+            }
+        }
+        assert!(matches!(
+            attributes("disabled").as_slice(),
+            [
+                AttributeValue::Bool(true),
+                AttributeValue::Bool(false),
+                AttributeValue::Bool(false),
+                AttributeValue::Bool(true),
+            ]
+        ));
+    }
 
     #[test]
     fn moving_and_removing_a_profile_keeps_the_legacy_first_choice() {
