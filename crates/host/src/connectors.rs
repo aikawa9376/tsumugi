@@ -24,7 +24,7 @@ pub(crate) fn root() -> PathBuf {
     crate::paths::data_dir().join("connectors")
 }
 
-fn file(dir: &Path, bot: &str, connector: &str) -> PathBuf {
+pub(crate) fn file(dir: &Path, bot: &str, connector: &str) -> PathBuf {
     dir.join(bot).join(format!("{connector}.json"))
 }
 
@@ -68,7 +68,12 @@ fn load(dir: &Path, bot: &str, connector: &str) -> Credentials {
         .unwrap_or_default()
 }
 
-fn save(dir: &Path, bot: &str, connector: &str, kept: &Credentials) -> Result<(), String> {
+pub(crate) fn save(
+    dir: &Path,
+    bot: &str,
+    connector: &str,
+    kept: &impl Serialize,
+) -> Result<(), String> {
     let path = file(dir, bot, connector);
     if let Some(parent) = path.parent() {
         private_dir(parent)?;
@@ -77,7 +82,7 @@ fn save(dir: &Path, bot: &str, connector: &str, kept: &Credentials) -> Result<()
     tsumugi_sys::fs::replace(path, bytes, 0o600).map_err(|e| e.to_string())
 }
 
-fn private_dir(dir: &Path) -> Result<(), String> {
+pub(crate) fn private_dir(dir: &Path) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     // The folder is as private as the file.
     tsumugi_sys::fs::set_mode(dir, 0o700).map_err(|e| e.to_string())
@@ -89,7 +94,7 @@ fn private_dir(dir: &Path) -> Result<(), String> {
 /// two that began from the same file would leave the one finishing last
 /// holding a dead token. The lock is a file of its own, as the credentials
 /// are replaced whole and a lock on them would not outlive the replacing.
-fn locked(dir: &Path, bot: &str, connector: &str) -> Result<std::fs::File, String> {
+pub(crate) fn locked(dir: &Path, bot: &str, connector: &str) -> Result<std::fs::File, String> {
     use tsumugi_sys::fs::OpenOptionsExt;
     let path = file(dir, bot, connector).with_extension("lock");
     if let Some(parent) = path.parent() {

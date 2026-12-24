@@ -57,6 +57,7 @@ pub type Outbox = Arc<dyn Fn(WindowId, Event) + Send + Sync>;
 /// What a watcher reaches the host through.
 #[derive(Clone)]
 pub struct Watched {
+    pub(crate) slack: Arc<crate::bots::slack::Workers>,
     host: Arc<Mutex<Host>>,
     events: Outbox,
     seen: watch::Receiver<Vec<Seen>>,
@@ -87,6 +88,7 @@ impl Watched {
         };
         Self {
             host,
+            slack: Arc::default(),
             events,
             seen,
             again,

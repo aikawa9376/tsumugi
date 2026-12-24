@@ -6,12 +6,13 @@ use std::io::Read;
 use serde_json::json;
 use tsumugi_model::bot::Bot;
 
+use crate::bots::slack::{Action as Slack, Tokens};
 use crate::command::Output;
 use crate::delegation::Error;
 use crate::delegation::store::BotChange;
 use crate::watch::Watched;
 
-const USAGE: &str = "usage: tsumugi bot <list | roles | show <bot> | create --name <name> [--description <text>] [--role <role>] [--profile <profile>] [--model <model>] [--effort <effort>] | edit <bot> [--name <name>] [--description <text>] [--role <role> | --no-role] [--profile <profile> | --default-profile] [--model <model> | --default-model] [--effort <effort> | --default-effort] [--cross-project-read | --no-cross-project-read] | delete <bot> | chat <bot> [--new] | tidy <bot> [--last | --on | --off | --new-chat | --keep-chat] | prompt <bot-id> [--slack-reply] | reply-draft <bot-id> --session <session-id> --reference <reference> [--slack-reply] | refresh-pull-request <bot-id> --url <pull-request-url> | connector …> --project <project> [--json] [--instance <name>]";
+const USAGE: &str = "usage: tsumugi bot <list | roles | show <bot> | create --name <name> [--description <text>] [--role <role>] [--profile <profile>] [--model <model>] [--effort <effort>] | edit <bot> [--name <name>] [--description <text>] [--role <role> | --no-role] [--profile <profile> | --default-profile] [--model <model> | --default-model] [--effort <effort> | --default-effort] [--cross-project-read | --no-cross-project-read] | delete <bot> | chat <bot> [--new] | tidy <bot> [--last | --on | --off | --new-chat | --keep-chat] | prompt <bot-id> [--slack-reply] | reply-draft <bot-id> --session <session-id> --reference <reference> [--slack-reply] | refresh-pull-request <bot-id> --url <pull-request-url> | slack <status|set|remove|on|off|allow|ignore|revoke|auto-reply> <bot> [member|on|off] | connector …> --project <project> [--json] [--instance <name>]";
 
 #[derive(Debug, PartialEq, Eq)]
 struct Asked {
@@ -22,6 +23,7 @@ struct Asked {
 
 #[derive(Debug, PartialEq, Eq)]
 enum What {
+    Slack(String, SlackCommand),
     List,
     Roles,
     Show(String),
@@ -71,6 +73,46 @@ enum Tidying {
     Nightly(bool),
     /// Whether a tidy that ended well is followed by a new Home Chat.
     NewChat(bool),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum SlackCommand {
+    Set,
+    Apply(Slack),
+}
+
+// Ask::Run includes its input in Debug. Send only the random basename of a
+// one-use private file and keep its lifetime tied to the invoking CLI.
+fn stage_slack(dir: &std::path::Path, reader: impl Read) -> Result<tempfile::TempPath, Error> {
+    use std::io::Write;
+    let mut text = String::new();
+    reader
+        .take(16385)
+        .read_to_string(&mut text)
+        .map_err(|_| Error::storage("Cannot read Slack tokens"))?;
+    Tokens::parse(&text)?;
+    crate::connectors::private_dir(dir).map_err(Error::storage)?;
+    let mut file = tempfile::Builder::new()
+        .prefix("slack-")
+        .rand_bytes(24)
+        .tempfile_in(dir)
+        .map_err(Error::storage)?;
+    file.write_all(text.as_bytes()).map_err(Error::storage)?;
+    Ok(file.into_temp_path())
+}
+
+fn take_slack(dir: &std::path::Path, name: &str) -> Result<Tokens, Error> {
+    if !name
+        .strip_prefix("slack-")
+        .is_some_and(|s| s.len() == 24 && s.bytes().all(|b| b.is_ascii_alphanumeric()))
+    {
+        return Err(Error::storage("Missing Slack token handoff"));
+    }
+    let path = dir.join(name);
+    let text = std::fs::read_to_string(&path)
+        .map_err(|_| Error::storage("Cannot read Slack token handoff"))?;
+    std::fs::remove_file(path).map_err(Error::storage)?;
+    Tokens::parse(&text)
 }
 
 fn parse(args: &[String]) -> Option<Asked> {
@@ -180,6 +222,22 @@ fn parse(args: &[String]) -> Option<Asked> {
             bot: bot.clone(),
             mode: tidying.unwrap_or(Tidying::Now),
         },
+        ("slack", [verb, bot, rest @ ..]) => What::Slack(
+            bot.clone(),
+            match (verb.as_str(), rest) {
+                ("set", []) => SlackCommand::Set,
+                _ => SlackCommand::Apply(match (verb.as_str(), rest) {
+                    ("status", []) => Slack::Status,
+                    ("remove", []) => Slack::Remove,
+                    ("on" | "off", []) => Slack::Enabled(verb == "on"),
+                    ("allow", [u]) => Slack::Allow(u.clone()),
+                    ("ignore", [u]) => Slack::Ignore(u.clone()),
+                    ("revoke", [u]) => Slack::Revoke(u.clone()),
+                    ("auto-reply", [v]) if v == "on" || v == "off" => Slack::AutoReply(v == "on"),
+                    _ => return None,
+                }),
+            },
+        ),
         ("prompt", [bot]) => What::Prompt {
             bot: bot.clone(),
             slack_reply,
@@ -224,7 +282,20 @@ pub fn cli(args: &[String]) -> i32 {
             },
         );
     }
-    let input = if matches!(parsed.what, What::Prompt { .. }) {
+    let ticket;
+    let input = if matches!(parsed.what, What::Slack(_, SlackCommand::Set)) {
+        ticket = match stage_slack(
+            &crate::connectors::root().join(".handoff"),
+            std::io::stdin(),
+        ) {
+            Ok(t) => t,
+            Err(e) => {
+                eprintln!("{}", e.message);
+                return 2;
+            }
+        };
+        Some(ticket.file_name().unwrap().to_string_lossy().into_owned())
+    } else if matches!(parsed.what, What::Prompt { .. }) {
         let mut text = String::new();
         let input = std::io::stdin()
             .take(crate::bots::MAX_MESSAGE as u64 + 1)
@@ -287,6 +358,7 @@ pub(crate) async fn run(watched: &Watched, args: &[String], input: Option<String
     let effects_possible = !matches!(
         asked.what,
         What::List
+            | What::Slack(_, SlackCommand::Apply(Slack::Status))
             | What::Roles
             | What::Show(_)
             | What::ReplyDraft { .. }
@@ -319,6 +391,7 @@ pub(crate) async fn run(watched: &Watched, args: &[String], input: Option<String
 }
 
 enum Shown {
+    Slack(crate::bots::slack::State),
     All(Vec<Bot>),
     Roles,
     One(Bot),
@@ -350,12 +423,28 @@ async fn carry_out(
     use crate::delegation::Code;
     use crate::delegation::app::{root, with_store};
     let refused = |message| Error::new(Code::Refused, message);
-    if crate::remote::active() && matches!(what, What::Prompt { .. } | What::ReplyDraft { .. }) {
+    if crate::remote::active()
+        && matches!(
+            what,
+            What::Slack(..) | What::Prompt { .. } | What::ReplyDraft { .. }
+        )
+    {
         return Err(refused(
             "Use the bot integration command on the work machine".into(),
         ));
     }
     Ok(match what {
+        What::Slack(selector, cmd) => {
+            let bot = bots::named(project, selector).await?;
+            let action = match cmd {
+                SlackCommand::Set => Slack::Set(take_slack(
+                    &crate::connectors::root().join(".handoff"),
+                    input.as_deref().unwrap_or_default(),
+                )?),
+                SlackCommand::Apply(action) => action,
+            };
+            Shown::Slack(bots::slack::apply(watched, bot.project, bot.id, action).await?)
+        }
         What::RefreshPullRequest { .. } => {
             return Err(Error::new(
                 crate::delegation::Code::Refused,
@@ -497,6 +586,7 @@ fn render(shown: &Shown, json: bool) -> String {
             Shown::Gone(bot) => json!({"deleted": view(bot)}),
             Shown::Chat(bot, chat) => json!({"bot": view(bot), "chat": chat.word()}),
             Shown::Reserved(bot) => json!({"bot": view(bot), "chat": "reserved"}),
+            Shown::Slack(s) => json!(s),
             Shown::Prompt(delivery) => json!(delivery),
             Shown::ReplyDraft(text) => json!({"text": text}),
             Shown::Tidy(bot, code) => json!({"bot": view(bot), "tidy": {"code": code}}),
@@ -546,6 +636,7 @@ fn render(shown: &Shown, json: bool) -> String {
             "{}'s Home Chat is in a turn: reserved, it switches to a new one when the turn ends",
             bot.name
         ),
+        Shown::Slack(s) => serde_json::to_string_pretty(s).unwrap(),
         Shown::Prompt(delivery) => format!(
             "Sent to {} (reference {})",
             delivery.code, delivery.reference
@@ -1041,4 +1132,24 @@ mod tests {
         assert!(shown.contains("switched to a new one"), "{shown}");
         assert!(render(&Shown::TidyLast(bot, None), false).contains("not been tidied"));
     }
+}
+
+#[test]
+fn slack_set_keeps_tokens_out_of_protocol_debug() {
+    let dir = tempfile::tempdir().unwrap();
+    let secret = "xapp-secret\nxoxb-secret";
+    let ticket = stage_slack(dir.path(), secret.as_bytes()).unwrap();
+    let input = ticket.file_name().unwrap().to_str().unwrap().to_string();
+    let args = |s: &str| s.split_whitespace().map(String::from).collect::<Vec<_>>();
+    assert!(parse(&args("slack set b xapp-secret --project p")).is_none());
+    assert!(parse(&args("slack set b --project p")).is_some());
+    let ask = tsumugi_protocol::Ask::Run {
+        args: args("bot slack set b --project p"),
+        cwd: dir.path().into(),
+        input: Some(input.clone()),
+    };
+    assert!(!format!("{ask:?}").contains("secret"));
+    assert!(take_slack(dir.path(), &input).is_ok());
+    assert!(take_slack(dir.path(), &input).is_err());
+    assert!(take_slack(dir.path(), "../bad").is_err());
 }
