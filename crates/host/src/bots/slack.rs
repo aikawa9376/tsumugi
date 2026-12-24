@@ -148,6 +148,11 @@ fn message<'a>(v: &'a Value, team: &str, app: &str) -> Option<MessageData<'a>> {
 }
 
 const KEY: &str = "slack-inbound";
+const STORAGE_RETRY: Duration = Duration::from_secs(60);
+/// A connection Slack ends sooner than this is not reopened at once.
+const SETTLED: Duration = Duration::from_secs(10);
+/// How long a DM waits for a Home Chat at work before its sender is told.
+const PATIENCE_MS: i64 = 10 * 60 * 1000;
 struct Worker {
     status: watch::Receiver<Status>,
     task: tokio::task::JoinHandle<()>,
@@ -264,8 +269,13 @@ fn launch(map: &mut HashMap<String, Worker>, w: &Watched, project: String, bot: 
     let watched = w.clone();
     let id = bot.clone();
     let task = crate::environment::spawn(async move {
-        if let Err(e) = run(&watched, &project, &id, &tx).await {
+        while let Err(e) = run(&watched, &project, &id, &tx).await {
             tx.send_replace(Status::Failed(e.reason().into()));
+            // Slack sends again what was not stored. A refusal stays refused.
+            if !matches!(e, Failure::Storage) {
+                break;
+            }
+            tokio::time::sleep(STORAGE_RETRY).await;
         }
     });
     map.insert(bot, Worker { task, status });
@@ -342,8 +352,8 @@ async fn listen(
             delay = 1000;
         }
         match result {
-            Ok(()) => continue,
-            Err(Failure::Retry) => {
+            Ok(()) if started.elapsed() > SETTLED => continue,
+            Ok(()) | Err(Failure::Retry) => {
                 status.send_replace(Status::Failed(Failure::Retry.reason().into()));
                 let jitter = std::collections::hash_map::RandomState::new();
                 use std::hash::BuildHasher;
@@ -377,6 +387,11 @@ async fn deliver(w: &Watched, project: &str, b: &str, t: &Tokens, wake: &Notify)
         for j in database(b, |db, b| jobs(db, b)).await.map_err(storage)? {
             let id = j.id.clone();
             if let Some(body) = &j.body {
+                let patient = (tsumugi_model::time::now_ms() as i64) < j.created + PATIENCE_MS;
+                if patient && super::external::occupied(w, project, b) {
+                    pending = true;
+                    continue;
+                }
                 let Some(auto) = database(b, move |db, b| claim(db, b, &id, false))
                     .await
                     .map_err(storage)?
@@ -389,15 +404,23 @@ async fn deliver(w: &Watched, project: &str, b: &str, t: &Tokens, wake: &Notify)
                 );
                 let delivery =
                     super::external::prompt(w, project.into(), b.into(), &text, auto).await;
+                let busy = matches!(&delivery, Err(e) if e.starts_with("Answer the Home Chat")
+                    || e.starts_with("The Home Chat did not become ready"));
+                if busy && patient {
+                    // Nothing was typed yet, so asking again repeats nothing.
+                    let (id, body) = (j.id.clone(), body.clone());
+                    database(b, move |db, b| requeue(db, b, &id, &body))
+                        .await
+                        .map_err(storage)?;
+                    pending = true;
+                    continue;
+                }
                 let receipt = match &delivery {
                     Ok(_) if auto => {
                         "Tsumugi delivered your message. Its designated answer can be posted here."
                     }
                     Ok(_) => "Tsumugi delivered your message.",
-                    Err(e)
-                        if e.starts_with("Answer the Home Chat")
-                            || e.starts_with("The Home Chat did not become ready") =>
-                    {
+                    Err(_) if busy => {
                         "Tsumugi did not deliver your message. The Home Chat is busy or waiting for an answer."
                     }
                     Err(_) => "Tsumugi could not confirm delivery of your message.",

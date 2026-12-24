@@ -557,7 +557,9 @@ Initially nobody can prompt the bot. A first DM lists the sender as
 pending without keeping the message. After approval the sender must send
 again. Use `ignore` to dismiss a request or `revoke` to withdraw access
 and cancel outstanding answers. The sender gets a delivery receipt in
-the thread, including notice if the Home Chat could not accept the DM.
+the thread. A DM that arrives while the Home Chat works or waits for an
+answer waits up to ten minutes for it, and then the sender is told that it
+was not delivered.
 Only new messages with automatic replies enabled can receive the bot's
 designated final answer. Turn this off with `auto-reply BOT off`.
 Use `off` to stop receiving or `remove` to forget the registration.
@@ -693,6 +695,7 @@ claiming a review or lost confirmation, check its Home Chat and the
 - only human DMs for the registered workspace and app enter the queue
 - registration rejects shared apps and keeps secrets out of command debug output
 - interrupted prompts and posts are never repeated
+- a DM waits for a Home Chat at work and is dropped once its sender is revoked
 - Socket Mode reconnects after disconnect and stops on authentication failure
 
 - the new Home Chat receives worker questions, reports and pending stops and sees inherited work

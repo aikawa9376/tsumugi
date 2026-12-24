@@ -201,11 +201,12 @@ pub(crate) struct Job {
     pub body: Option<String>,
     pub session: Option<String>,
     pub reference: Option<String>,
+    pub created: i64,
 }
 
 pub(crate) fn jobs(db: &Connection, b: &str) -> Result<Vec<Job>> {
     let mut statement = db.prepare(
-        "SELECT id,member,channel,thread,body,session,reference FROM slack_events
+        "SELECT id,member,channel,thread,body,session,reference,created FROM slack_events
          WHERE bot=? AND (status='queued' OR (status='sent' AND automatic AND deadline>?))
          ORDER BY rowid",
     )?;
@@ -219,6 +220,7 @@ pub(crate) fn jobs(db: &Connection, b: &str) -> Result<Vec<Job>> {
                 body: r.get(4)?,
                 session: r.get(5)?,
                 reference: r.get(6)?,
+                created: r.get(7)?,
             })
         })?
         .collect::<rusqlite::Result<_>>()?)
@@ -241,6 +243,16 @@ pub(crate) fn claim(db: &Connection, b: &str, id: &str, reply: bool) -> Result<O
             |r| r.get(0),
         )
         .optional()?)
+}
+
+/// Puts back a DM known not to have reached the Home Chat.
+pub(crate) fn requeue(db: &Connection, b: &str, id: &str, body: &str) -> Result<()> {
+    db.execute(
+        "UPDATE slack_events SET status='queued',body=?3
+         WHERE bot=?1 AND id=?2 AND status='dispatching'",
+        [b, id, body],
+    )?;
+    Ok(())
 }
 
 pub(crate) fn finish(

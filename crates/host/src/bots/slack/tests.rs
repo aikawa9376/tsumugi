@@ -57,7 +57,13 @@ fn pending_retry_and_revocation() {
     receive(&mut db, "b", &m).unwrap();
     assert_eq!(jobs(&db, "b").unwrap().len(), 1);
     assert!(!state(&db, "b").unwrap().automatic_replies);
+    claim(&db, "b", "Ev2", false).unwrap().unwrap();
+    assert!(jobs(&db, "b").unwrap().is_empty());
+    requeue(&db, "b", "Ev2", "private").unwrap();
+    assert_eq!(jobs(&db, "b").unwrap()[0].body.as_deref(), Some("private"));
+    claim(&db, "b", "Ev2", false).unwrap().unwrap();
     change(&db, "b", &Action::Revoke("U1".into())).unwrap();
+    requeue(&db, "b", "Ev2", "private").unwrap();
     assert!(jobs(&db, "b").unwrap().is_empty());
 }
 

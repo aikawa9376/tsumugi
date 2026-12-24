@@ -26,7 +26,7 @@ impl Failure {
         match self {
             Self::Auth => "Slack rejected the credentials or the app does not match",
             Self::Retry => "Slack connection failed",
-            Self::Storage => "Could not store Slack delivery state",
+            Self::Storage => "Could not read or store Slack delivery state",
         }
     }
 }
