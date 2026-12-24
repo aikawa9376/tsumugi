@@ -13,6 +13,7 @@ use tsumugi_model::github::PullKey;
 use tsumugi_net::{AndroidUpdate, Fingerprint, Identity, Remote};
 use tsumugi_protocol::{Answer, Ask, CommandsSight, HeldStart, PhoneLoginAsk, RemoteInfo};
 
+use crate::bots::slack::{self, BotSlackView, SlackAction, SlackOutcome};
 use crate::bots::{
     self, BotAction, BotAddress, BotChoices, BotConnectorState, BotEditOutcome, BotTidyState,
 };
@@ -207,6 +208,7 @@ struct LiveWork {
     held_starts: Vec<HeldStartEntry>,
     bot_edit_supported: bool,
     connector_login_supported: bool,
+    slack_supported: bool,
     cross_project_read_supported: bool,
     event_triggers_supported: bool,
     effort_supported: bool,
@@ -774,6 +776,15 @@ impl WorkWatch {
         let live = state.live.as_ref()?;
         (live.route.generation == generation && live.board.movable(id, to).is_some())
             .then(|| live.route.clone())
+    }
+
+    fn supports_slack(&self, generation: &str) -> bool {
+        self.state
+            .lock()
+            .unwrap()
+            .live
+            .as_ref()
+            .is_some_and(|live| live.route.generation == generation && live.slack_supported)
     }
 
     fn route_for_bot(
@@ -1368,6 +1379,7 @@ impl Phone {
                                             projects: projects.clone(),
                                             held_starts: held_starts.clone(),
                                             bot_edit_supported: shown.bot_edit_supported,
+                                            slack_supported: shown.slack_supported,
                                             connector_login_supported: shown
                                                 .connector_login_supported,
                                             cross_project_read_supported: shown
@@ -2171,6 +2183,49 @@ impl Phone {
             live.cross_project_read_supported,
             live.event_triggers_supported,
         ))
+    }
+
+    pub fn bot_slack(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+        target: BotAddress,
+    ) -> Result<Option<BotSlackView>, PhoneError> {
+        if !watch.supports_slack(&generation) {
+            return Ok(None);
+        }
+        let ask = Ask::ReadBotSlack {
+            project: target.project.clone(),
+            bot: target.bot.clone(),
+        };
+        match self.read_bot(&watch, &generation, &target, ask)? {
+            Answer::BotSlack { state } => Ok(Some(slack::view(state))),
+            other => Err(failed(bots::read_failed(other))),
+        }
+    }
+
+    pub fn change_bot_slack(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+        target: BotAddress,
+        action: SlackAction,
+        app_token: String,
+        bot_token: String,
+    ) -> SlackOutcome {
+        let answer = if watch.supports_slack(&generation) {
+            let ask = Ask::ChangeBotSlack {
+                project: target.project.clone(),
+                bot: target.bot.clone(),
+                change: action.change(&app_token, &bot_token),
+            };
+            // Like connector login, this must bypass the mutation journal.
+            self.read_bot(&watch, &generation, &target, ask)
+                .map_err(|e| e.to_string())
+        } else {
+            Err("The connection changed".into())
+        };
+        slack::outcome(&action, answer)
     }
 
     pub fn bot_connectors(
