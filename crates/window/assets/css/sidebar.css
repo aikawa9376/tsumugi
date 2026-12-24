@@ -13,30 +13,28 @@
     .sidebar-summary > span:first-child > span { display: none; }
 }
 @container (max-width: 200px) {
-    .sidebar-summary > .agent-total > span:not(.icon) { display: none; }
+    .sidebar-summary .agents-count-word { display: none; }
 }
 .sidebar-panels { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); flex: 1; min-height: 0; }
-.sidebar-section { grid-area: 1 / 1; display: flex; flex-direction: column; min-height: 0; overflow: hidden; padding-inline: var(--space-2); position: relative; }
+.sidebar-section { container-type: inline-size; grid-area: 1 / 1; display: flex; flex-direction: column; min-height: 0; overflow: hidden; padding-inline: var(--space-2); position: relative; }
 .sidebar-section[aria-hidden="true"] { visibility: hidden; pointer-events: none; }
 .sidebar-view, .sidebar-tree-body { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-.agent-counts { display: inline-flex; align-items: center; flex-shrink: 0; gap: var(--space-4); font-size: var(--ui-font-tiny); }
 .agent-total { display: inline-flex; align-items: center; flex-shrink: 0; gap: var(--space-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .agent-total.active { color: var(--run); }
 .agent-total.waiting { color: var(--wait); }
 .agent-total.failed { color: var(--fail); }
 .agent-total.idle { color: var(--text-3); }
-.agent-total.resting { color: var(--text-3); opacity: 0.7; }
-.agents-list { flex: 1; min-height: 0; overflow-y: auto; padding: var(--space-2) 0 var(--space-5); container-type: inline-size; }
+.agents-list { flex: 1; min-height: 0; overflow-y: auto; padding: var(--space-2) 0 var(--space-5); }
 .agents-empty { padding: var(--space-6) var(--space-5); font-size: var(--ui-font-small); color: var(--text-3); }
 .agents-environment { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-4) var(--space-5) var(--space-3); font-size: var(--ui-font-tiny); color: var(--text-3); overflow-wrap: anywhere; }
 .list-row.agents-project { gap: var(--space-4); height: 32px; }
 .agents-project .list-row-name { flex: 1 1 auto; min-width: 3em; font-weight: 600; color: var(--text); }
 .agents-counts { display: inline-flex; align-items: center; flex: 0 100 auto; min-width: 0; overflow: hidden; gap: var(--space-2); font-size: var(--ui-font-tiny); }
 .agents-counts > .agent-total { gap: var(--space-1); }
-.agents-counts .row-dot { background: currentColor; }
-.agents-counts > .agent-total + .agent-total::before { content: "·"; margin-right: var(--space-1); color: var(--text-3); }
+.agent-total .row-dot { background: currentColor; }
+.agents-counts > .agent-total + .agent-total::before { content: "\00b7"; margin-right: var(--space-1); color: var(--text-3); }
 .agents-count-word { white-space: pre; }
-@container (max-width: 255px) { .agents-count-word { display: none; } }
+@container (max-width: 255px) { .agents-counts .agents-count-word { display: none; } }
 .agent-row { cursor: pointer; }
 .agent-row .row-card-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .agent-fold { display: flex; align-items: center; justify-content: center; width: 16px; height: 16px; flex-shrink: 0; margin-left: calc(-1 * var(--space-3)); padding: 0; border: 0; color: var(--text-3); background: transparent; cursor: pointer; }
@@ -47,7 +45,8 @@
 .agent-row .row-card-state.wait { color: var(--wait); }
 .agent-row .row-card-state.done { color: var(--done); }
 .agent-row .row-card-state.fail { color: var(--fail); }
-.agent-row .row-card-meta { display: flex; align-items: baseline; gap: var(--space-3); white-space: nowrap; }
-.agent-row .row-card-meta > span:not(.agent-directory) { flex-shrink: 0; }
-.agent-directory { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.agent-row .agent-family { display: flex; flex-wrap: nowrap; overflow: hidden; }
+.agent-family { display: flex; align-items: center; gap: var(--space-3); }
+.agent-family > :first-child { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.agent-family > .agents-counts { flex: none; }
+/* With little room the name stays: the slot's mark still says the state. */
+@container (max-width: 200px) { .row-card-head :is(.work-elapsed, .row-card-state, .agent-badge) { display: none; } }

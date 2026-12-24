@@ -158,13 +158,9 @@ fn SidebarStatus() -> Element {
             span { title:"{total} {noun}", "{total}", span { " {noun}" } }
             for (count,class,icon,label) in summary(&counts) {
                 span { class,title:"{count} {label}",aria_label:"{count} {label}",
-                    if matches!(icon, Icon::Loader | Icon::Circle) {
-                        span { class: "row-dot" }
-                    } else {
-                        IconView {icon,size:11}
-                    }
+                    CountMark { icon }
                     "{count}"
-                    span {"{label}"}
+                    span { class: "agents-count-word", "{label}" }
                 }
             }
         }
@@ -204,10 +200,7 @@ fn AgentsPanel() -> Element {
                     if row.heading.is_some() {
                         ProjectHeading { row: row.clone() }
                     } else {
-                        AgentRow {
-                            row: row.clone(),
-                            parent_name: row.parent.as_ref().and_then(|key| rows.iter().find(|r| &r.key == key && r.heading.is_none())).map(row_name),
-                        }
+                        AgentRow { row: row.clone() }
                     }
                   }
                 }
@@ -236,10 +229,6 @@ fn ProjectHeading(row: Row) -> Element {
         .map(|item| crate::shell::overlays::menu_opener(app, Target::Heading(item)));
     let start = project.map(|item| crate::shell::overlays::menu_opener(app, Target::Start(item)));
     let fold = row.key.clone();
-    let spoken = project_counts(&row.counts)
-        .map(|(n, _, _, label)| format!("{n} {label}"))
-        .collect::<Vec<_>>()
-        .join(", ");
     rsx! {
         div { class: if selected() { "list-row agents-project selected" } else { "list-row agents-project" },
             role: "treeitem", "aria-level": "1", "aria-selected": selected(), "aria-expanded": row.open,
@@ -254,20 +243,7 @@ fn ProjectHeading(row: Row) -> Element {
             },
             RowSlot { mark: SlotMark::Place { icon: if row.open { Icon::ChevronDown } else { Icon::ChevronRight }, hue: None } }
             span { class: "list-row-name", "{name}" }
-            span { class: "agents-counts", role: "img", aria_label: spoken.clone(), title: spoken,
-                for (count, class, icon, label) in project_counts(&row.counts) {
-                    span { class,
-                        // Running and idle are dots, as the rows' slots mark them.
-                        if matches!(icon, Icon::Loader | Icon::Circle) {
-                            span { class: "row-dot" }
-                        } else {
-                            IconView { icon, size: 11 }
-                        }
-                        "{count}"
-                        span { class: "agents-count-word", " {label}" }
-                    }
-                }
-            }
+            StateCounts { counts: row.counts.clone(), words: true }
             if let Some(start) = start {
                 IconButton {
                     icon: Icon::Plus,
@@ -319,20 +295,33 @@ fn row_name(row: &Row) -> String {
 /// What a row says of where its session came from, in muted words: the
 /// requester of a task's leader, whether it is the row above or no longer
 /// listed, else the parent that started it.
-fn origin(row: &Row, parent_name: Option<&str>) -> Option<String> {
-    match row.session.as_ref().and_then(|s| s.requester.as_ref()) {
-        Some(requester) => Some(format!("Requested by {}", requester.name)),
-        None => parent_name.map(|parent| format!("Started by {parent}")),
-    }
+/// The second line of a session: what runs it, then what is under it, who
+/// requested it, or where it runs. The guide line says who started it.
+fn agent_meta(row: &Row) -> String {
+    let session = row.session.as_ref();
+    let last = if row.children > 0 {
+        Some("Family".to_owned())
+    } else {
+        session.map(|s| match &s.requester {
+            Some(requester) => format!("Requested by {}", requester.name),
+            None => crate::tree::short_dir(&s.cwd),
+        })
+    };
+    crate::tree::card_meta([
+        session.map(|s| s.agent.label().to_string()),
+        session.and_then(|s| s.code.as_ref().map(ToString::to_string)),
+        last,
+    ])
 }
 
 #[component]
-fn AgentRow(row: Row, parent_name: Option<String>) -> Element {
+fn AgentRow(row: Row) -> Element {
     let ui = use_context::<Ui>();
     let app = ui.app;
     let key = row.key.clone();
     let selected = use_memo(move || app.sidebar.read().selected.as_ref() == Some(&key));
     let name = row_name(&row);
+    let meta = agent_meta(&row);
     let state_word = row.standing.as_ref().map_or("idle", |s| s.word);
     let state_tone = row.standing.as_ref().map_or("idle", |s| s.tone.class());
     let title = row
@@ -423,49 +412,46 @@ fn AgentRow(row: Row, parent_name: Option<String>) -> Element {
                     }
                 }
             }
-            if let Some(session) = &row.session {
-                div { class: "row-card-meta",
-                    span { "{session.agent.label()}" }
-                    if let Some(code) = &session.code { span { "{code}" } }
-                    span { class: "agent-directory", "{session.cwd.display()}" }
-                }
-            }
-            if let Some(origin) = origin(&row, parent_name.as_deref()) { div { class: "row-card-meta", "{origin}" } }
             if row.children > 0 {
                 div { class: "row-card-meta agent-family", title: "Reported states of this session and its descendants",
-                    span { "Family" }
-                    StateCounts { counts: row.counts.clone() }
+                    span { "{meta}" }
+                    StateCounts { counts: row.counts.clone(), words: false }
+                }
+            } else {
+                div { class: "row-card-meta", "{meta}" }
+            }
+        }
+    }
+}
+
+/// The states of the sessions of a project or a family, in words where
+/// there is room for them.
+#[component]
+fn StateCounts(counts: Counts, words: bool) -> Element {
+    let spoken = project_counts(&counts)
+        .map(|(n, _, _, label)| format!("{n} {label}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    rsx! {
+        span { class: "agents-counts", role: "img", aria_label: spoken.clone(), title: spoken,
+            for (count, class, icon, label) in project_counts(&counts) {
+                span { class,
+                    CountMark { icon }
+                    "{count}"
+                    if words { span { class: "agents-count-word", " {label}" } }
                 }
             }
         }
     }
 }
 
+/// Running and idle are dots, as the rows' slots mark them.
 #[component]
-fn StateCounts(counts: Counts) -> Element {
-    rsx! {
-        span { class: "agent-counts",
-            for (count, class, icon, label) in [
-                (counts.active(), "agent-total active", Icon::Loader, "active"),
-                (counts.waiting, "agent-total waiting", Icon::Bell, "waiting"),
-                (counts.failed, "agent-total failed", Icon::AlertTriangle, "failed"),
-                (counts.idle, "agent-total idle", Icon::Circle, "idle"),
-                (counts.resting, "agent-total resting", Icon::SunMoon, "asleep"),
-            ] {
-                if count > 0 { AgentCount { class, icon, count, label } }
-            }
-        }
-    }
-}
-
-#[component]
-fn AgentCount(class: &'static str, icon: Icon, count: usize, label: &'static str) -> Element {
-    let title = format!("{count} {label}");
-    rsx! {
-        span { class, role: "img", aria_label: title.clone(), title,
-            IconView { icon, size: 13 }
-            "{count}"
-        }
+fn CountMark(icon: Icon) -> Element {
+    if matches!(icon, Icon::Loader | Icon::Circle) {
+        rsx! { span { class: "row-dot" } }
+    } else {
+        rsx! { IconView { icon, size: 11 } }
     }
 }
 
@@ -535,7 +521,7 @@ mod tests {
         for rule in [
             ".agents-counts { display: inline-flex; align-items: center; flex: 0 100 auto; min-width: 0; overflow: hidden;",
             ".agent-row .row-card-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }",
-            ".agent-row .agent-family { display: flex; flex-wrap: nowrap;",
+            ".agent-family { display: flex;",
         ] {
             assert!(css.contains(rule), "{rule}");
         }
@@ -553,7 +539,8 @@ mod tests {
     }
 
     #[test]
-    fn a_leader_says_who_requested_its_task_and_any_other_session_who_started_it() {
+    fn the_second_line_says_who_requested_a_leader_what_is_under_a_parent_or_where_a_session_runs()
+    {
         let row = |session: tsumugi_model::Session| Row {
             heading: None,
             key: tsumugi_core::sidebar::NodeKey::session(
@@ -571,22 +558,13 @@ mod tests {
         let leader = tsumugi_model::testing::session("leader")
             .requested_by("Reviewer", None)
             .build();
-        assert_eq!(
-            origin(&row(leader.clone()), None).as_deref(),
-            Some("Requested by Reviewer"),
-            "a leader whose requester is gone still names it"
-        );
-        assert_eq!(
-            origin(&row(leader), Some("Home")).as_deref(),
-            Some("Requested by Reviewer"),
-            "and never says it was started by the session that holds its reports"
-        );
-        let worker = tsumugi_model::testing::session("worker").build();
-        assert_eq!(
-            origin(&row(worker.clone()), Some("Leader")).as_deref(),
-            Some("Started by Leader")
-        );
-        assert_eq!(origin(&row(worker), None), None);
+        assert!(agent_meta(&row(leader)).ends_with(" · Requested by Reviewer"));
+        let mut worker = tsumugi_model::testing::session("worker").build();
+        worker.cwd = "/home/me/tsumugi-wt/355-win".into();
+        let mut row = row(worker);
+        assert!(agent_meta(&row).ends_with(" · tsumugi-wt/355-win"));
+        row.children = 1;
+        assert!(agent_meta(&row).ends_with(" · Family"));
     }
 
     #[derive(Clone, Default)]

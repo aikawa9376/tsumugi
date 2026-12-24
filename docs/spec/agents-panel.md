@@ -60,7 +60,7 @@ The panel reads the requester from the work host and does not work it out.
 ## Tests
 
 - switching tabs keeps both lists mounted and Find in place
-- the summary groups all states once
+- the summary groups all states once and omits waiting and failed at zero
 - sessions are grouped under their project's heading, the tree's order, and those of no project last
 - a task's leader, a bot's Home Chat and a repository's session go to their project
 - a family goes to its top parent's project
@@ -70,8 +70,9 @@ The panel reads the requester from the work host and does not work it out.
 - folding a heading hides its sessions and keeps the cursor on it
 - j and k stop on headings, and h, l and Enter fold and unfold them
 - an action on a session does nothing on a heading
+- opening a heading's menu or its `+` stays in Agents, and choosing from it goes to the tree
 - a heading's row and its sessions' rows keep one line in a narrow sidebar
-- every session row starts its name at the same place, idle ones with a dot and omits waiting and failed at zero
+- every session row starts its name at the same place, idle ones with a dot
 
 - a session waiting for a reply is counted with those waiting on a dialog
 - a session whose turn ended with a report is counted idle

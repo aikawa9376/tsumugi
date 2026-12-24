@@ -982,3 +982,30 @@ fn a_headings_menu_is_the_tree_projects_without_folding_the_tree() {
     expected.retain(|action| *action != crate::actions::Action::CursorGo);
     assert_eq!(of(Target::Heading(project)), expected);
 }
+
+#[test]
+fn a_headings_menus_stay_in_agents_until_something_is_chosen() {
+    use crate::overlay::context_menu::Target;
+    let project = crate::tree::nav::Item::Project(here(), "a".into());
+    for target in [
+        Target::Heading(project.clone()),
+        Target::Start(project.clone()),
+    ] {
+        let open = grouped()
+            .send(Msg::SidebarPanel(Panel::Agents))
+            .send(Msg::MenuOpen {
+                target: target.clone(),
+                x: 0.0,
+                y: 0.0,
+                reach: crate::overlay::context_menu::Reach::Here,
+            });
+        assert!(open.state().overlays.menu.is_some());
+        assert_eq!(open.state().sidebar.panel, Panel::Agents);
+        let chosen = open.send(Msg::MenuRun {
+            target,
+            action: crate::actions::Action::SessionNew,
+        });
+        assert_eq!(chosen.state().sidebar.panel, Panel::Tree);
+        assert_eq!(chosen.state().tree.selected, Some(project.clone()));
+    }
+}

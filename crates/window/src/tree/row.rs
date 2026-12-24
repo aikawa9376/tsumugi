@@ -388,7 +388,7 @@ fn short(path: &Path) -> String {
 
 /// The second line of a two-line row: what runs it and where, or who
 /// started it.
-fn card_meta(parts: [Option<String>; 3]) -> String {
+pub(crate) fn card_meta(parts: [Option<String>; 3]) -> String {
     parts
         .into_iter()
         .flatten()
@@ -398,7 +398,7 @@ fn card_meta(parts: [Option<String>; 3]) -> String {
 }
 
 /// A directory by its own name and the one it is in.
-fn short_dir(path: &Path) -> String {
+pub(crate) fn short_dir(path: &Path) -> String {
     let mut parts: Vec<_> = path
         .components()
         .rev()
@@ -1220,6 +1220,10 @@ pub(crate) fn TreeRow(
         }),
         _ => None,
     };
+    // A session's code is on its second line then.
+    let under_name = card
+        .as_ref()
+        .is_some_and(|card| card.meta.split(" · ").any(|part| part == meta));
     let depth = view.depth(&it);
     let kind = if depth > 0 {
         format!("{kind} nested")
@@ -1437,7 +1441,7 @@ pub(crate) fn TreeRow(
                         "{tsumugi_core::tone::worktree_status_word(status)}"
                     }
                 }
-                if !meta.is_empty() {
+                if !meta.is_empty() && !under_name {
                     span { class: "list-row-meta", "{meta}" }
                 }
                 if let Some(stage) = pull_stage {

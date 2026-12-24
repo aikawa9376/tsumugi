@@ -503,8 +503,12 @@ pub(crate) fn open_menu(state: &mut ViewState, menu: Menu) -> Vec<Effect> {
     if menu_entries(&menu, &state.hosts).is_empty() {
         return effects;
     }
+    // A project's heading and its `+` are in Agents too: only what is chosen
+    // there goes to the tree.
+    let stays = matches!(menu.target, Target::Start(_) | Target::Heading(_));
     if let Some(panel) = menu_panel(&menu.target)
         && panel != state.sidebar.panel
+        && !stays
     {
         effects.extend(crate::sidebar::switch(state, panel));
     }
