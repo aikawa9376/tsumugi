@@ -89,7 +89,9 @@ the row of the session the focused window shows
 ([the tree](tree.md#going-to-a-session-or-starting-one),
 [Agents](agents-panel.md)).
 
-With a local issue at the cursor, Space toggles its checkbox. In the Local
+Clicking a sidebar tab gives it the same keys as switching with `Tab`.
+
+With a local issue at the cursor, Space toggles its selection. In the Local
 Issues sheet, focus the issue list and move its cursor with `j` and `k`. In
 either list, `*` selects the visible issues in the checked group, or the
 cursor's group when the selection is empty. Escape clears the selection first,

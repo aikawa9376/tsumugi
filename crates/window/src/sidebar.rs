@@ -1,4 +1,4 @@
-//! A fixed Find field above the Tree and Agents sections, with room following focus.
+//! Tree and Agents share the sidebar status line and Find field.
 use dioxus::prelude::*;
 use tsumugi_core::actions::Action;
 use tsumugi_core::content::Area;
@@ -36,6 +36,7 @@ pub(crate) fn WorkElapsed(since: u64) -> Element {
 #[component]
 fn SidebarFrame(
     panel: Panel,
+    status: Element,
     find: Element,
     tree: Element,
     agents: Element,
@@ -43,25 +44,22 @@ fn SidebarFrame(
 ) -> Element {
     rsx! {
         div { class: "sidebar-frame",
+            div { class: "sidebar-tabs", role:"tablist", aria_label:"Sidebar",
+                for (section,label,id) in [(Panel::Tree,"Tree","sidebar-tree"),(Panel::Agents,"Agents","sidebar-agents")] {
+                    button { key:"{id}", id:"{id}-tab", r#type:"button", role:"tab", aria_controls:id,
+                        aria_selected: if panel==section {"true"} else {"false"},
+                        tabindex: if panel==section {"0"} else {"-1"},
+                        onclick:move |_| onfocus.call(section), "{label}"
+                    }
+                }
+            }
+            div { class:"sidebar-status", {status} }
             div { class: "sidebar-fixed-find", {find} }
-            div { class: if panel == Panel::Agents { "sidebar-sections agents-focused" } else { "sidebar-sections" },
-                for (section, label, id, heading, body) in [
-                    (Panel::Tree, "Tree", "sidebar-tree", "sidebar-heading-tree", tree),
-                    (Panel::Agents, "Agents", "sidebar-agents", "sidebar-heading-agents", agents),
-                ] {
-                    section { key: "{section:?}", id, role: "region", "aria-labelledby": heading,
-                        class: if panel == section { "sidebar-section active" } else { "sidebar-section" },
-                        onclick: move |_| { if panel != section { onfocus.call(section); } },
-                        onfocusin: move |_| onfocus.call(section),
-                        div { class: "sidebar-section-header",
-                            button { id: heading, r#type: "button", class: "sidebar-section-title",
-                                "aria-pressed": panel == section,
-                                onclick: move |_| onfocus.call(section),
-                                span { "{label}" }
-                                span { class: "sidebar-section-key", "Tab" }
-                            }
-                        }
-                        div { class: "sidebar-section-body", {body} }
+            div { class:"sidebar-panels",
+                for (section,id,body) in [(Panel::Tree,"sidebar-tree",tree),(Panel::Agents,"sidebar-agents",agents)] {
+                    section { key:"{id}", id, role:"tabpanel", aria_labelledby:"{id}-tab",
+                        aria_hidden: if panel==section {"false"} else {"true"},
+                        class:"sidebar-section", {body}
                     }
                 }
             }
@@ -85,11 +83,12 @@ pub(crate) fn SidebarPanel(focused: bool, children: Element) -> Element {
             onmousedown: move |_| app.dispatch(Msg::Focus(Area::Sidebar)),
             SidebarFrame {
                 panel: panel(),
+                status: rsx! { SidebarStatus {} },
                 find: rsx! { SidebarFind {} },
                 tree: children,
                 agents: rsx! { AgentsPanel {} },
                 onfocus: move |panel| {
-                    if app.sidebar.peek().panel != panel { app.dispatch(Msg::SidebarPanel(panel)); }
+                    app.dispatch(Msg::SidebarPanel(panel));
                 },
             }
         }
@@ -127,6 +126,43 @@ fn SidebarFind() -> Element {
     }
 }
 
+fn summary(c: &Counts) -> impl Iterator<Item = (usize, &'static str, Icon, &'static str)> {
+    [
+        (c.active(), "agent-total active", Icon::Loader, "run"),
+        (c.waiting, "agent-total waiting", Icon::Bell, "wait"),
+        (c.failed, "agent-total failed", Icon::AlertTriangle, "fail"),
+        (c.idle + c.resting, "agent-total idle", Icon::Circle, "idle"),
+    ]
+    .into_iter()
+    .filter(|(n, _, _, label)| !matches!(*label, "wait" | "fail") || *n > 0)
+}
+
+#[component]
+fn SidebarStatus() -> Element {
+    let app = use_context::<AppCtx>();
+    if app.sidebar.read().panel == Panel::Tree
+        && let Some(group) = app.bulk_tree.read().group().cloned()
+    {
+        let bulk = crate::bulk_issues::tree_rows(&app.tree.read(), &app.hosts.read(), Some(&group));
+        return rsx! {crate::bulk_issues::ActionsBar { group, rows:bulk.rows, selection:app.bulk_tree }};
+    }
+    let counts = app.sidebar.read().totals.clone();
+    let total = counts.total();
+    let noun = if total == 1 { "agent" } else { "agents" };
+    rsx! {
+        div { class:"sidebar-summary", aria_label:"Agent totals across environments",
+            span { title:"{total} {noun}", "{total}", span { " {noun}" } }
+            for (count,class,icon,label) in summary(&counts) {
+                span { class,title:"{count} {label}",aria_label:"{count} {label}",
+                    IconView {icon,size:11}
+                    "{count}"
+                    span {"{label}"}
+                }
+            }
+        }
+    }
+}
+
 #[component]
 fn AgentsPanel() -> Element {
     let app = use_context::<AppCtx>();
@@ -138,30 +174,17 @@ fn AgentsPanel() -> Element {
         view
     });
     let selected = use_memo(move || app.sidebar.read().selected.clone());
-    let focused = use_memo(move || app.sidebar.read().panel);
+
     use_effect(move || {
-        let _ = (selected(), focused());
+        let _ = selected();
         document::eval(
-            "{ const reveal = () => { const list = document.querySelector('#sidebar-agents .agents-list'); const row = list?.querySelector('.agent-row.selected'); if (!row) return; const a = list.getBoundingClientRect(); const b = row.getBoundingClientRect(); if (b.top < a.top) list.scrollTop += b.top - a.top; else if (b.bottom > a.bottom) list.scrollTop += b.bottom - a.bottom; }; requestAnimationFrame(reveal); setTimeout(reveal, 200); }",
+            "{ const reveal = () => { const list = document.querySelector('#sidebar-agents .agents-list'); const row = list?.querySelector('.agent-row.selected'); if (!row) return; const a = list.getBoundingClientRect(); const b = row.getBoundingClientRect(); if (b.top < a.top) list.scrollTop += b.top - a.top; else if (b.bottom > a.bottom) list.scrollTop += b.bottom - a.bottom; }; requestAnimationFrame(reveal); }",
         );
     });
     let rows = view.read().rows().to_vec();
-    let totals = view.read().totals.clone();
-    let total_label = if totals.total() == 1 {
-        "agent"
-    } else {
-        "agents"
-    };
     let mut environment = None;
     rsx! {
         div { class: "sidebar-view",
-            div { class: "agents-overview", aria_label: "Agent totals across environments",
-                AgentCount {
-                    class: "agent-total agents-overview-title", icon: Icon::UsersGroup,
-                    count: totals.total(), label: total_label,
-                }
-                StateCounts { counts: totals }
-            }
             div { class: "agents-list", role: "tree", aria_label: "Agents by parent session",
                 if rows.is_empty() { div { class: "agents-empty", "No matching agents" } }
                 for row in rows.iter() {
@@ -344,20 +367,40 @@ mod tests {
     use std::rc::Rc;
 
     #[test]
-    fn agent_overview_keeps_totals_on_one_line_when_the_sidebar_is_narrow() {
-        let css = include_str!("../assets/css/sidebar.css");
-        let rule = |selector: &str| {
-            css.lines()
-                .find(|line| line.starts_with(&format!("{selector} {{")))
-                .unwrap_or_else(|| panic!("no rule for {selector}"))
+    fn summary_counts_each_state_once_and_omits_alarms_at_zero() {
+        let mut counts = Counts {
+            starting: 1,
+            working: 2,
+            background: 3,
+            waiting: 4,
+            idle: 5,
+            resting: 6,
+            failed: 0,
         };
-        let overview = rule(".agents-overview");
-        assert!(overview.contains("align-items: center"), "{overview}");
-        assert!(!overview.contains("flex-direction: column"), "{overview}");
-        assert!(overview.contains("overflow-x: auto"), "{overview}");
-        let counts = rule(".agent-counts");
-        assert!(!counts.contains("flex-wrap: wrap"), "{counts}");
-        assert!(counts.contains("flex-shrink: 0"), "{counts}");
+        assert_eq!(
+            summary(&counts)
+                .map(|(n, _, _, label)| (n, label))
+                .collect::<Vec<_>>(),
+            [(6, "run"), (4, "wait"), (11, "idle")]
+        );
+        counts.waiting = 0;
+        assert!(summary(&counts).all(|(_, _, _, label)| label != "wait"));
+        counts.waiting = 4;
+        counts.failed = 7;
+        assert_eq!(
+            summary(&counts).map(|(n, _, _, _)| n).sum::<usize>(),
+            counts.total()
+        );
+        let css = include_str!("../assets/css/sidebar.css");
+        for (state, color) in [
+            ("active", "run"),
+            ("waiting", "wait"),
+            ("failed", "fail"),
+            ("idle", "text-3"),
+        ] {
+            assert!(css.contains(&format!(".agent-total.{state} {{ color: var(--{color})")));
+        }
+        assert!(css.contains(".sidebar-status { height: 30px"));
     }
 
     #[test]
@@ -414,14 +457,15 @@ mod tests {
     #[component]
     fn Frame() -> Element {
         let observed = use_context::<Observed>();
-        let panel = use_signal(Panel::default);
+        let mut panel = use_signal(Panel::default);
         observed.active.set(Some(panel));
         rsx! { SidebarFrame {
             panel: panel(),
+            status: rsx! {},
             find: rsx! { Probe { name: "find" } },
             tree: rsx! { Probe { name: "tree" } },
             agents: rsx! { Probe { name: "agents" } },
-            onfocus: move |_| {},
+            onfocus: move |next| panel.set(next),
         } }
     }
 
@@ -429,12 +473,31 @@ mod tests {
     async fn both_lists_stay_mounted_and_find_keeps_its_input_when_focus_changes() {
         let observed = Observed::default();
         let mut dom = VirtualDom::new(Frame).with_root_context(observed.clone());
-        dom.rebuild_in_place();
+        set_event_converter(Box::new(dioxus::html::SerializedHtmlEventConverter));
+        let mut changes = dioxus::core::Mutations::default();
+        dom.rebuild(&mut changes);
+        let tabs = changes
+            .edits
+            .into_iter()
+            .filter_map(|edit| match edit {
+                dioxus::core::Mutation::NewEventListener { name, id } if name == "click" => {
+                    Some(id)
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(tabs.len(), 2);
         dom.render_immediate(&mut dioxus::core::NoOpMutations);
         let expected = BTreeMap::from([("find", 1), ("tree", 1), ("agents", 1)]);
         assert_eq!(*observed.mounts.borrow(), expected);
-        for panel in [Panel::Agents, Panel::Tree] {
-            dom.in_runtime(|| *observed.active.get().unwrap().write() = panel);
+        for (id, panel) in [(tabs[1], Panel::Agents), (tabs[0], Panel::Tree)] {
+            let event = Event::new(
+                Rc::new(PlatformEventData::new(Box::<SerializedMouseData>::default()))
+                    as Rc<dyn std::any::Any>,
+                true,
+            );
+            dom.runtime().handle_event("click", event, id);
+            dom.in_runtime(|| assert_eq!(observed.active.get().unwrap()(), panel));
             dom.wait_for_work().await;
             dom.render_immediate(&mut dioxus::core::NoOpMutations);
             assert_eq!(*observed.mounts.borrow(), expected);

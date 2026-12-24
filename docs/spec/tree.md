@@ -11,7 +11,7 @@ project ([projects](projects.md#projects)).
 Sessions started outside Tsumugi are not listed; their conversations can be
 resumed in Tsumugi ([resuming](sessions.md#resuming-a-past-conversation)).
 
-The sidebar's Agents section offers a separate view of session states and the
+The sidebar's Agents tab offers a separate view of session states and the
 parents that started them, without unfolding directories
 ([the agents panel](agents-panel.md)).
 
@@ -881,7 +881,15 @@ Issue and task rows distinguish queued and starting work from open issues,
 show elapsed time while a session works when its start is known, and
 call out requests for your reply without pulsing.
 
+Selecting local issues shows checkboxes in their group and replaces the agent
+summary with selection actions until the selection is cleared. Visiting Agents
+keeps the selection. A plain click still opens the issue.
+
 ## Tests
+
+- holding a row still, Ctrl or Command click and Select begin selection
+- releasing early or dragging cancels a hold and a completed hold consumes the click
+- clearing or unchecking the last issue restores the summary without moving rows
 
 - Only working issues pulse, even when queued and starting share their colour.
 - A linked session asking for a reply takes precedence over running.

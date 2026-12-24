@@ -140,8 +140,43 @@ pub(crate) fn tree_key(app: AppCtx, key: &Key) -> bool {
     true
 }
 
+fn tree_controls(selection: &Selection, group: &Group) -> bool {
+    selection.group() == Some(group)
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum RowSelection {
+    Select,
+    Toggle,
+}
+
+impl RowSelection {
+    pub(crate) fn click(ctrl: bool, meta: bool) -> Option<Self> {
+        (ctrl || meta).then_some(Self::Toggle)
+    }
+
+    fn apply(self, selection: &mut Selection, group: &Group, id: &str) {
+        if matches!(self, Self::Toggle) || !selection.contains(group, id) {
+            selection.toggle(group, id);
+        }
+    }
+
+    pub(crate) fn run(self, app: AppCtx, item: Item) {
+        let mut selection = app.bulk_tree;
+        let rows = tree_rows(&app.tree.peek(), &app.hosts.peek(), None);
+        let Some((group, issue)) = rows.items.get(&item) else {
+            return;
+        };
+        app.dispatch(Msg::TreeCursor(item));
+        self.apply(&mut selection.write(), group, &issue.id);
+    }
+}
+
 pub(crate) fn tree_checkbox(app: AppCtx, item: Item, group: Group, issue: Issue) -> Element {
     let mut selection = app.bulk_tree;
+    if !tree_controls(&selection.read(), &group) {
+        return rsx! {};
+    }
     rsx! {
         Checkbox {
             label: issue.label(), tree: true,
@@ -211,6 +246,7 @@ pub(crate) fn Checkbox(
             aria_label: "Select issue {label}", checked,
             "data-tree-issue-checkbox": tree.then_some("true"),
             tabindex: if tree { "-1" } else { "0" },
+            onmousedown: move |e| {if tree { e.stop_propagation(); }},
             onclick: move |e| e.stop_propagation(),
             onchange: move |_| ontoggle.call(())
         }
@@ -386,5 +422,52 @@ pub(crate) fn sheet_checkbox(
                 focus_sheet_list();
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn modified_click_toggles_menu_and_hold_select_and_plain_click_opens() {
+        let group = Group {
+            environment: EnvironmentId::new("local"),
+            scope: Scope::Project("a".into()),
+        };
+        let mut selection = Selection::default();
+        assert!(RowSelection::click(false, false).is_none());
+        for (ctrl, meta) in [(true, false), (false, true)] {
+            let click = RowSelection::click(ctrl, meta).unwrap();
+            click.apply(&mut selection, &group, "1");
+            assert!(selection.contains(&group, "1"));
+            click.apply(&mut selection, &group, "1");
+            assert!(selection.is_empty());
+        }
+        for _ in 0..2 {
+            RowSelection::Select.apply(&mut selection, &group, "1");
+            assert!(selection.contains(&group, "1"));
+        }
+    }
+
+    #[test]
+    fn tree_controls_follow_only_the_checked_group_and_vanish_on_last_untick_or_clear() {
+        let group = Group {
+            environment: EnvironmentId::new("local"),
+            scope: Scope::Project("a".into()),
+        };
+        let other = Group {
+            scope: Scope::Project("b".into()),
+            ..group.clone()
+        };
+        let mut selected = Selection::default();
+        assert!(!tree_controls(&selected, &group));
+        selected.toggle(&group, "1");
+        assert!(tree_controls(&selected, &group));
+        assert!(!tree_controls(&selected, &other));
+        selected.toggle(&group, "1");
+        assert!(!tree_controls(&selected, &group));
+        selected.toggle(&group, "1");
+        selected.clear();
+        assert!(!tree_controls(&selected, &group));
     }
 }

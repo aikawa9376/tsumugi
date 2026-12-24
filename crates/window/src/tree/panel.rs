@@ -43,9 +43,6 @@ pub(crate) fn TreePanel(
     let (waiting_prev, waiting_next) = waiting_keys;
     rsx! {
         div { class: "sidebar-tree-body",
-            if let Some(group) = bulk.group && !bulk.rows.is_empty() {
-                crate::bulk_issues::ActionsBar { group, rows: bulk.rows, selection: app.bulk_tree }
-            }
             div { class: "list-rows", style: "flex:1",
                 if empty {
                     ListRow { kind: "dim", "No sessions yet" }
