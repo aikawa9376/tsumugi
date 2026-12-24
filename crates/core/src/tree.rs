@@ -61,6 +61,9 @@ pub struct TreeView {
     /// How the whole tree is folded while only active work is listed, or
     /// how that listing was folded while the whole tree is.
     other_folds: Folds,
+    /// The row the cursor was last taken to, listed among the active work
+    /// while the user is on it.
+    revealed: Option<Item>,
     built: Built,
     /// The rows the selection was last kept among.
     kept_among: u64,
@@ -492,6 +495,7 @@ pub(crate) fn reveal_session(
         } else {
             row
         });
+        view.revealed = view.selected.clone();
         return true;
     }
     reveal(
@@ -544,6 +548,7 @@ fn reveal(
 ) {
     let row = unfold_way(view, environment, projects, workspace, path, heading, row);
     view.filter.clear();
+    view.revealed = Some(row.clone());
     view.selected = Some(row);
 }
 
@@ -759,6 +764,7 @@ pub(crate) fn restore_organize(view: &mut TreeView, kept: Organize) -> Vec<Effec
 pub(crate) fn active_only(view: &mut TreeView) -> Vec<Effect> {
     view.organize.active_only = !view.organize.active_only;
     std::mem::swap(&mut view.folds, &mut view.other_folds);
+    view.revealed = None;
     vec![Effect::KeepOrganize(view.organize.clone())]
 }
 
@@ -1036,8 +1042,8 @@ pub(crate) fn build(
             &organized,
             |row| {
                 let mut facts = row_facts(hosts, row);
-                facts.held =
-                    before.contains(row) && (selected == Some(row) || shows(shown, row, &facts));
+                facts.held = (before.contains(row) || view.revealed.as_ref() == Some(row))
+                    && (selected == Some(row) || shows(shown, row, &facts));
                 facts
             },
             &view.folds,
@@ -1087,6 +1093,7 @@ pub(crate) fn build(
         view.selected = active::cursor(&view.built.rows, &rows, view.selected.as_ref());
     }
     view.built.active = active;
+    view.revealed = view.revealed.take().filter(|row| rows.contains(row));
     if view.built.rows != rows || view.built.levels != levels {
         view.built.levels = levels;
         view.built.rows = rows;

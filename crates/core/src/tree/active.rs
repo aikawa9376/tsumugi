@@ -113,7 +113,7 @@ fn folded(folds: &Folds, row: &Item) -> bool {
     row.fold_key().is_some() && !folds.is_open(row)
 }
 
-/// The tasks, bots and sessions among `rows`, each session once: a row
+/// The tasks, bots, sessions and terminals among `rows`, each session once: a row
 /// gathered under a heading repeats one listed under its worktree.
 fn nodes(
     rows: &[Item],
@@ -130,7 +130,7 @@ fn nodes(
         if matches!(row, Item::Gathered(_))
             || !matches!(
                 row.own(),
-                Item::Task(..) | Item::Bot(..) | Item::Session(..)
+                Item::Task(..) | Item::Bot(..) | Item::Session(..) | Item::Terminal(..)
             )
         {
             continue;
@@ -436,6 +436,23 @@ mod listing {
             .send(show_in(session_tab("busy"), "/r"))
             .send(Msg::TreeSelect(Some(folder())))
             .event(listing([session("busy").cwd("/r").state(State::Idle)]));
+        assert_eq!(rows(&run), [folder(), row("busy")]);
+    }
+
+    #[test]
+    fn an_idle_session_the_cursor_is_taken_to_is_listed_while_it_is_there() {
+        use crate::content::Area;
+        use crate::sidebar::Panel;
+        let run = listed(State::Working)
+            .send(Msg::TreeActiveOnly)
+            .send(show_in(session_tab("rest"), "/r"))
+            .send(Msg::Focus(Area::Console))
+            .send(Msg::SidebarPanel(Panel::Tree));
+        assert_eq!(run.state().tree.selected, Some(row("rest")));
+        assert!(rows(&run).contains(&row("rest")));
+        let run = run
+            .send(show_in(session_tab("busy"), "/r"))
+            .send(Msg::TreeSelect(Some(folder())));
         assert_eq!(rows(&run), [folder(), row("busy")]);
     }
 
