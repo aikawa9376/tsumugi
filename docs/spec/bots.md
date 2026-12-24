@@ -539,6 +539,13 @@ directory.
 
 ## Slack
 
+In a saved bot’s Slack messages settings, copy the manifest to create an app,
+install it and connect with the two tokens. Connecting starts reception on
+the bot’s work host, including a remote one. The sheet shows connection
+problems and recovery, and lets you manage access and automatic replies,
+pause reception or disconnect. Identify senders by member ID even when
+a display name is available.
+
 The work host can receive DMs directly while running. Give each bot its
 own Socket Mode app, enable messaging on the Messages tab, subscribe to
 `message.im` and install with `im:history`, `users:read` and `chat:write`. Supply the
@@ -839,6 +846,9 @@ claiming a review or lost confirmation, check its Home Chat and the
 - a message an external MCP client sends a bot arrives as an external message that names its origin, and the client cannot switch the Home Chat
 - a reply draft stays within the referenced turn and contains only assistant prose
 - an automatic Slack draft contains only the last answer designated for its own request
+- the manifest enables direct messages and the scopes for sender names and replies
+- a bounded display name follows a pending sender through approval, with ID alone on lookup failure
+- the sheet hides Slack on older hosts and updates failures after recovery
 - Slack accepts signed messages from the bound app, workspace, DM and user
 - Slack dispatch uses the local bot entry and sends only a fixed receipt
 - an opted-in Slack answer reaches the initiating thread without a local approval after restart
