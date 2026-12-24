@@ -124,6 +124,22 @@ internal fun Screen.botSource(key: BotEditorKey): BotEditorSource? {
     return generation?.let { BotEditorSource(key, watchId, it) }
 }
 
+internal data class TidyAction(val action: BotAction, val label: String, val enabled: Boolean)
+
+internal fun tidyActions(settings: BotTidyState, hasChat: Boolean): List<TidyAction> = buildList {
+    fun button(action: BotAction, label: String) =
+        TidyAction(action, if (settings.running) "Tidying…" else label, !settings.running)
+
+    add(button(BotAction.TidyNow, "Tidy now"))
+    if (hasChat) add(button(BotAction.TidyAndEnd, "Tidy & end"))
+}
+
+internal fun lastTidyText(settings: BotTidyState, nowMs: Long): String? {
+    val ended = settings.lastEndedMs ?: return null
+    val summary = settings.lastSummary ?: return null
+    return "${age(nowMs, ended.toLong())} · $summary"
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun BotEditor(
@@ -140,7 +156,7 @@ internal fun BotEditor(
     var choices by remember(target) { mutableStateOf<BotChoices?>(null) }
     var catalogError by remember(target) { mutableStateOf<String?>(null) }
     var connectors by remember(target) { mutableStateOf<List<BotConnectorState>?>(null) }
-    var tidy by remember(target) { mutableStateOf<BotTidyState?>(null) }
+    var tidy by remember(source) { mutableStateOf<BotTidyState?>(null) }
     var detailsError by remember(target) { mutableStateOf<String?>(null) }
     var note by remember(target) { mutableStateOf<String?>(null) }
     var problem by remember(target) { mutableStateOf<String?>(null) }
@@ -234,6 +250,7 @@ internal fun BotEditor(
                                 is BotAction.Connector -> connectors = connectors?.map {
                                     if (it.id == action.connector) it.copy(enabled = action.on) else it
                                 }
+                                BotAction.TidyNow, BotAction.TidyAndEnd -> tidy = tidy?.copy(running = true)
                                 is BotAction.Nightly -> tidy = tidy?.copy(nightly = action.on)
                                 is BotAction.SwitchAfterTidy -> tidy = tidy?.copy(newChat = action.on)
                                 else -> Unit
@@ -464,11 +481,16 @@ internal fun BotEditor(
                 BotToggle("Switch to a new Home Chat after tidy", settings.newChat, enabled, onChange = {
                     update(BotAction.SwitchAfterTidy(it))
                 })
-                if (source != null && hasRunningChat(screen.sessions, target.key.address)) {
-                    TextButton(
-                        onClick = { update(BotAction.TidyAndEnd) },
-                        enabled = enabled && !settings.running,
-                    ) { Text(if (settings.running) "Tidying…" else "Tidy & end") }
+                lastTidyText(settings, System.currentTimeMillis())?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    tidyActions(settings, hasRunningChat(screen.sessions, target.key.address)).forEach { button ->
+                        TextButton(
+                            onClick = { update(button.action) },
+                            enabled = enabled && button.enabled,
+                        ) { Text(button.label) }
+                    }
                 }
             }
             detailsError?.let {

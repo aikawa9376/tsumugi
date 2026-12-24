@@ -1,6 +1,8 @@
 package io.github.aikawa9376.tsumugi.android
 
+import io.github.aikawa9376.tsumugi.core.BotAction
 import io.github.aikawa9376.tsumugi.core.BotAddress
+import io.github.aikawa9376.tsumugi.core.BotTidyState
 import io.github.aikawa9376.tsumugi.core.BotChoices
 import io.github.aikawa9376.tsumugi.core.BotEditOutcome
 import io.github.aikawa9376.tsumugi.core.BotEntry
@@ -15,6 +17,28 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BotEditingTest {
+    private val idle = BotTidyState(false, false, true, null, null)
+
+    @Test
+    fun tidyActionsFollowTheChatAndDisableTogetherWhileRunning() {
+        val alone = tidyActions(idle, hasChat = false).single()
+        assertEquals(BotAction.TidyNow, alone.action)
+        assertEquals("Tidy now", alone.label)
+        assertTrue(alone.enabled)
+        val both = tidyActions(idle, hasChat = true)
+        assertEquals(listOf(alone, TidyAction(BotAction.TidyAndEnd, "Tidy & end", true)), both)
+        val running = tidyActions(idle.copy(running = true), hasChat = true)
+        assertEquals(2, running.size)
+        assertTrue(running.all { !it.enabled && it.label == "Tidying…" })
+    }
+
+    @Test
+    fun theLastTidyAppearsOnlyWithAResult() {
+        assertEquals(null, lastTidyText(idle, 120_000))
+        val last = idle.copy(lastEndedMs = 60_000uL, lastSummary = "The last tidy changed nothing.")
+        assertEquals("1 min ago · The last tidy changed nothing.", lastTidyText(last, 120_000))
+    }
+
     @Test
     fun tidyAndEndNeedsARunningHomeChatOfThisBot() {
         val address = BotAddress("home", "a")

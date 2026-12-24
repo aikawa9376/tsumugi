@@ -226,6 +226,7 @@ pub enum BotAction {
         connector: String,
         on: bool,
     },
+    TidyNow,
     TidyAndEnd,
     Nightly {
         on: bool,
@@ -264,6 +265,10 @@ impl BotAction {
                 was: Some((*was).into()),
             },
             Self::Connector { connector, on } => Ask::SetBotConnector { id, connector, on },
+            Self::TidyNow => Ask::TidyBot {
+                id,
+                end_chat: false,
+            },
             Self::TidyAndEnd => Ask::TidyBot { id, end_chat: true },
             Self::Nightly { on } => Ask::SetBotTidy { id, on },
             Self::SwitchAfterTidy { on } => Ask::SetBotNewChat { id, on },
@@ -330,6 +335,8 @@ pub struct BotTidyState {
     pub running: bool,
     pub nightly: bool,
     pub new_chat: bool,
+    pub last_ended_ms: Option<u64>,
+    pub last_summary: Option<String>,
 }
 
 pub(crate) fn connectors(answer: Answer) -> Result<Vec<BotConnectorState>, String> {
@@ -348,12 +355,35 @@ pub(crate) fn connectors(answer: Answer) -> Result<Vec<BotConnectorState>, Strin
     }
 }
 
+fn tidied(last: &tsumugi_protocol::BotTidyLast) -> String {
+    let mut text = if last.changed {
+        "The last tidy changed the memory:".to_owned()
+    } else {
+        "The last tidy changed nothing.".to_owned()
+    };
+    if last.soul_restored {
+        text.push_str(" It changed SOUL.md, which was put back.");
+    }
+    if last.chat_ended {
+        text.push_str(" The Home Chat ended.");
+    } else if last.chat_switched_ms.is_some() {
+        text.push_str(" The Home Chat was switched to a new one after it.");
+    } else if last.chat_left {
+        text.push_str(
+            " The Home Chat was busy, waiting or received input, so it was left as it was.",
+        );
+    }
+    text
+}
+
 pub(crate) fn tidy(answer: Answer) -> Result<BotTidyState, String> {
     match answer {
         Answer::BotTidy { tidy } => Ok(BotTidyState {
             running: tidy.running,
             nightly: tidy.nightly,
             new_chat: tidy.new_chat,
+            last_ended_ms: tidy.last.as_ref().map(|last| last.ended_ms),
+            last_summary: tidy.last.as_ref().map(tidied),
         }),
         answer => Err(read_failed(answer)),
     }
@@ -452,6 +482,74 @@ mod tests {
             Ok(Ask::SetTrigger { trigger: kept })
         );
         assert!(action(&shown[1], "soon").ask(&address("a")).is_err());
+    }
+
+    #[test]
+    fn tidy_now_leaves_the_chat_to_the_bots_switch_setting() {
+        assert_eq!(
+            BotAction::TidyNow.ask(&address("b")),
+            Ok(Ask::TidyBot {
+                id: "b".into(),
+                end_chat: false
+            })
+        );
+    }
+
+    #[test]
+    fn the_last_completed_tidy_reports_its_time_memory_and_chat_outcome() {
+        let read = |last| {
+            tidy(Answer::BotTidy {
+                tidy: tsumugi_protocol::BotTidy {
+                    nightly: false,
+                    new_chat: true,
+                    running: true,
+                    last,
+                    diff: String::new(),
+                },
+            })
+            .unwrap()
+        };
+        let first = read(None);
+        assert_eq!((first.last_ended_ms, first.last_summary), (None, None));
+        let mut last = tsumugi_protocol::BotTidyLast {
+            started_ms: 1,
+            ended_ms: 2,
+            changed: false,
+            soul_restored: false,
+            chat_switched_ms: None,
+            chat_ended: false,
+            chat_left: false,
+        };
+        let state = read(Some(last.clone()));
+        assert!(state.running);
+        assert_eq!(state.last_ended_ms, Some(2));
+        assert_eq!(
+            state.last_summary.as_deref(),
+            Some("The last tidy changed nothing.")
+        );
+        last.changed = true;
+        last.soul_restored = true;
+        last.chat_left = true;
+        assert_eq!(
+            read(Some(last.clone())).last_summary.unwrap(),
+            "The last tidy changed the memory: It changed SOUL.md, which was put back. The Home Chat was busy, waiting or received input, so it was left as it was."
+        );
+        last.chat_left = false;
+        last.chat_switched_ms = Some(3);
+        assert!(
+            read(Some(last.clone()))
+                .last_summary
+                .unwrap()
+                .ends_with("The Home Chat was switched to a new one after it.")
+        );
+        last.chat_switched_ms = None;
+        last.chat_ended = true;
+        assert!(
+            read(Some(last))
+                .last_summary
+                .unwrap()
+                .ends_with("The Home Chat ended.")
+        );
     }
 
     #[test]

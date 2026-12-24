@@ -499,6 +499,11 @@ Connector, memory tidy, **Read all projects' progress**
 immediately. The last two are offered only where the work host takes them. **Save** applies the bot's basic
 fields.
 
+On hosts that support memory tidy, **Tidy now** works even without a running
+Home Chat. With a running chat, you can let the bot switch to a new one as
+configured or choose **Tidy & end** to leave it closed. The editor shows when
+the last completed tidy ended and what happened to memory and the Home Chat.
+
 ### Signing a bot in to a connector
 
 The editor's Connectors section signs a bot in to a connector the way the
@@ -1240,6 +1245,10 @@ calls out requests for your reply without pulsing.
 - the phone lists bot names with their project and stable address
 - the Home Chat identity uses the project and bot ids, even when projects have same-named bots
 - the Bot list edit action opens the editor alone and is absent from issue and feedback pickers
+- tidy_now_leaves_the_chat_to_the_bots_switch_setting
+- the_last_completed_tidy_reports_its_time_memory_and_chat_outcome
+- tidyActionsFollowTheChatAndDisableTogetherWhileRunning
+- theLastTidyAppearsOnlyWithAResult
 - changing a profile refreshes its model choices and a missing choice keeps its saved value
 - a lost save keeps the draft and a repeated save still checks the original values
 - a lost switch answer prompts a read of Home Chat standing and sends no second switch
