@@ -16,8 +16,15 @@ to the working directory or a file named in the command brings the question
 back. Read-only sessions always ask. The host masks known forms of Secrets
 in both output streams.
 
+On a compatible host, the Project sheet lets users add, edit and delete
+Secrets and Variables for an existing project. Leaving an existing Secret's
+value blank keeps it. The sheet asks for confirmation before deleting an entry.
+
 ## Tests
 
+- The sheet requires a connected host with project secrets.
+- Rows show a Variable's value and a Secret's update time.
+- Saving or cancelling clears the value while a failed save keeps it.
 - Project entries round trip without journaling.
 - Private storage keeps values out of replies and diagnostics.
 - Empty selections, foreign names and directory escapes fail.
