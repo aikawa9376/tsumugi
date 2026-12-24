@@ -22,6 +22,24 @@ class QuestionsTest {
     )
 
     @Test
+    fun secret_values_stay_only_until_sent_or_discarded_and_notifications_only_open() {
+        val question = pending.copy(secrets = listOf("TOKEN"))
+        assertEquals(QuestionNotificationActions(emptyList(), false), questionNotificationActions(listOf(question)))
+        val draft = SecretAnswer(question.secrets) { _, values -> values.single() == "accepted" }
+        draft.edit(0, "other")
+        assertFalse(draft.ready())
+        draft.edit(0, "accepted")
+        assertTrue(draft.ready())
+        draft.finish(false)
+        assertTrue(draft.ready())
+        draft.finish(true)
+        assertEquals(listOf(""), draft.values)
+        draft.edit(0, "again")
+        draft.clear()
+        assertEquals(listOf(""), draft.values)
+    }
+
+    @Test
     fun an_option_is_chosen_by_the_number_the_dialog_draws_for_it() {
         assertEquals(QuestionChoice(listOf(1u), null), choiceOf(pending, ticked(pending, QuestionDraft(), 0)))
         assertEquals(QuestionChoice(listOf(2u), null), choiceOf(pending, ticked(pending, QuestionDraft(), 1)))
@@ -154,23 +172,5 @@ class ChoiceOnlyQuestionTest {
         assertFalse(showsContinueButton(question))
         assertNull(choiceOf(question, draft))
         assertEquals(QuestionChoice(listOf(1u), null), choiceOf(question, ticked(question, draft, 0)))
-    }
-
-    @Test
-    fun secret_values_stay_only_until_sent_or_discarded_and_notifications_only_open() {
-        val question = pending.copy(secrets = listOf("TOKEN"))
-        assertEquals(QuestionNotificationActions(emptyList(), false), questionNotificationActions(listOf(question)))
-        val draft = SecretAnswer(question.secrets) { _, values -> values.single() == "accepted" }
-        draft.edit(0, "other")
-        assertFalse(draft.ready())
-        draft.edit(0, "accepted")
-        assertTrue(draft.ready())
-        draft.finish(false)
-        assertTrue(draft.ready())
-        draft.finish(true)
-        assertEquals(listOf(""), draft.values)
-        draft.edit(0, "again")
-        draft.clear()
-        assertEquals(listOf(""), draft.values)
     }
 }
