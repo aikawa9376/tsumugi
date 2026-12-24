@@ -102,7 +102,8 @@ The Local Issues sheet and schedule listing show the bot and mode.
 The bot's sheet lists the schedules that wake the bot or queue its tasks, and
 no others, and makes, enables, pauses, runs and deletes them with the same rows
 and form as the Local Issues sheet. Its form also chooses between the Home Chat
-and a project task. The nightly tidy keeps its own switch there.
+and a project task. The nightly tidy keeps its own switch there. The phone's
+bot editor does the same ([Android](android.md#bot-schedules)).
 
 ## Reports
 

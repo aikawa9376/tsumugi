@@ -36,6 +36,9 @@ pub struct BotEntry {
     /// The events from outside it can be started on.
     #[uniffi(default = [])]
     pub triggers: Vec<crate::bots::BotTrigger>,
+    /// The schedules that give it work; its nightly tidy is not among them.
+    #[uniffi(default = [])]
+    pub schedules: Vec<crate::bots::schedules::BotSchedule>,
 }
 
 pub fn bot_projects(work: &WorkSnapshot) -> Vec<BotProject> {
@@ -55,6 +58,7 @@ pub fn bot_projects(work: &WorkSnapshot) -> Vec<BotProject> {
                     fields: BotFields::from(bot),
                     cross_project_read: bot.cross_project_read,
                     triggers: crate::bots::triggers(project, &bot.id),
+                    schedules: crate::bots::schedules::schedules(&work.tree.schedules, &bot.id),
                     role: bot
                         .role
                         .as_deref()

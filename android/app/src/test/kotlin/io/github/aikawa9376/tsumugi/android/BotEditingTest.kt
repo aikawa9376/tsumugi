@@ -8,9 +8,13 @@ import io.github.aikawa9376.tsumugi.core.BotEditOutcome
 import io.github.aikawa9376.tsumugi.core.BotEntry
 import io.github.aikawa9376.tsumugi.core.BotFields
 import io.github.aikawa9376.tsumugi.core.BotProject
+import io.github.aikawa9376.tsumugi.core.BotSchedule
+import io.github.aikawa9376.tsumugi.core.BotScheduleDraft
+import io.github.aikawa9376.tsumugi.core.BotScheduleRun
 import io.github.aikawa9376.tsumugi.core.BotTrigger
 import io.github.aikawa9376.tsumugi.core.EditorChoice
 import io.github.aikawa9376.tsumugi.core.EditorProfile
+import io.github.aikawa9376.tsumugi.core.MobileStatusTone
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -179,5 +183,72 @@ class BotEditingTest {
         assertEquals(null, editorEffortAfterChange(true, "high", profiles, "claude", null, "sonnet"))
         assertEquals(null, editorEffortAfterChange(true, "high", profiles, "claude", "plain", "opus"))
         assertEquals("high", editorEffortAfterChange(false, "high", profiles, "claude", "plain", "opus"))
+    }
+
+    private val schedule = BotSchedule("s", "Triage", "daily 09:00 · UTC · Home Chat", true, 7_260_000uL, null, null)
+
+    @Test
+    fun schedulesAreOfferedOnlyWhereTheWorkMachineTakesThemAndFollowTheBot() {
+        val older = BotChoices(
+            editable = true,
+            connectorLogin = true,
+            effortEditable = true,
+            defaultProfile = "claude",
+            profiles = emptyList(),
+            roles = emptyList(),
+        )
+        val offered = older.copy(
+            scheduleModes = listOf(EditorChoice("chat", "Home Chat", "", emptyList())),
+            scheduleTriggers = listOf(EditorChoice("daily", "Daily", "", emptyList())),
+        )
+        val projects = listOf(
+            BotProject(
+                "home",
+                "Home",
+                listOf(
+                    BotEntry("a", "Ops", null, bot(), schedules = listOf(schedule)),
+                    BotEntry("b", "Writer", null, bot()),
+                ),
+            ),
+        )
+        assertEquals(listOf(schedule), botSchedules(offered, projects, BotAddress("home", "a")))
+        assertEquals(emptyList<BotSchedule>(), botSchedules(offered, projects, BotAddress("home", "b")))
+        assertEquals(null, botSchedules(offered, projects, BotAddress("home", "gone")))
+        assertEquals(null, botSchedules(older, projects, BotAddress("home", "a")))
+        assertEquals(null, botSchedules(null, projects, BotAddress("home", "a")))
+    }
+
+    @Test
+    fun aScheduleSaysWhenItRunsNextAndHowItsLastTimeEnded() {
+        assertEquals("Next in 2 h", nextRunText(schedule, 60_000))
+        assertEquals("Next in under a minute", nextRunText(schedule, 9_000_000))
+        assertEquals(null, nextRunText(schedule.copy(enabled = false, nextMs = null), 0))
+        val run = BotScheduleRun(60_000uL, "skipped missed", MobileStatusTone.ATTENTION, "Asleep")
+        assertEquals("Last 1 min ago · skipped missed · Asleep", lastRunText(run, 120_000))
+        assertEquals("Last 1 min ago · skipped missed", lastRunText(run.copy(note = null), 120_000))
+    }
+
+    @Test
+    fun aScheduleNeedsANameAPromptAndADayWhenWeekly() {
+        val draft = BotScheduleDraft("s", "Triage", "Look", "chat", "daily", "09:00", "", "")
+        assertTrue(draft.ready())
+        assertFalse(draft.copy(name = " ").ready())
+        assertFalse(draft.copy(prompt = "").ready())
+        assertFalse(draft.copy(trigger = "weekly").ready())
+        assertTrue(draft.copy(trigger = "weekly", days = "mon").ready())
+        assertEquals("mon", toggledDay("", "mon"))
+        assertEquals("mon,thu", toggledDay("thu", "mon"))
+        assertEquals("thu", toggledDay("mon,thu", "mon"))
+        assertEquals("", toggledDay("mon", "mon"))
+    }
+
+    @Test
+    fun onlyASaveThatWasNotConfirmedInvitesSendingItAgain() {
+        val create = BotAction.CreateSchedule(BotScheduleDraft("s", "Triage", "Look", "chat", "daily", "09:00", "", ""))
+        val run = BotAction.RunSchedule("s")
+        assertEquals(null, scheduleProblem(create, BotEditOutcome.Done))
+        assertEquals("Write the time", scheduleProblem(create, BotEditOutcome.Failed("Write the time")))
+        assertTrue(scheduleProblem(create, BotEditOutcome.Unknown("Lost."))!!.contains("does not make a second one"))
+        assertTrue(scheduleProblem(run, BotEditOutcome.Unknown("Lost."))!!.contains("Check the schedule"))
     }
 }

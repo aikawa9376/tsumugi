@@ -3,115 +3,16 @@
 //! switch that allows it to run, and make new ones with the same form.
 use dioxus::prelude::*;
 use tsumugi_core::host::Link;
-use tsumugi_model::{
-    BotScheduleMode, Cadence, NewSchedule, Schedule, ScheduleTarget, SessionId, time,
-};
+use tsumugi_core::schedules::{Draft, MODES, TRIGGERS, mode_label};
+pub(crate) use tsumugi_core::schedules::{Owner, of_bot};
+use tsumugi_model::{NewSchedule, Schedule, ScheduleTarget, time};
 use tsumugi_protocol::{Answer, Ask, BOT_SCHEDULE};
 
 use crate::components::Button;
 
-/// What the schedules a form makes are for.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Owner {
-    /// The local issues of this working directory.
-    Directory(String),
-    /// The bot of this id.
-    Bot(String),
-}
-
-/// What is typed into the form.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Draft {
-    id: String,
-    name: String,
-    prompt: String,
-    trigger: String,
-    at: String,
-    days: String,
-    zone: String,
-    mode: BotScheduleMode,
-}
-
-impl Draft {
-    fn new() -> Self {
-        Self {
-            id: SessionId::new().to_string(),
-            name: String::new(),
-            prompt: String::new(),
-            trigger: "daily".to_owned(),
-            at: "09:00".to_owned(),
-            days: String::new(),
-            zone: String::new(),
-            mode: BotScheduleMode::default(),
-        }
-    }
-
-    /// The draft for the schedule after this one, which keeps when it runs.
-    fn next(self) -> Self {
-        Self {
-            id: SessionId::new().to_string(),
-            name: String::new(),
-            prompt: String::new(),
-            ..self
-        }
-    }
-
-    fn is_ready(&self, owner: &Owner) -> bool {
-        let placed = match owner {
-            Owner::Directory(dir) => !dir.trim().is_empty(),
-            Owner::Bot(_) => true,
-        };
-        placed && !self.name.trim().is_empty() && !self.prompt.trim().is_empty()
-    }
-
-    fn schedule(&self, owner: &Owner) -> Result<NewSchedule, String> {
-        // A bot schedule gets its location from the bot.
-        let (dir, target) = match owner {
-            Owner::Directory(dir) => (dir.clone(), ScheduleTarget::Queue),
-            Owner::Bot(bot) => (
-                String::new(),
-                ScheduleTarget::Bot {
-                    bot: bot.clone(),
-                    mode: self.mode,
-                },
-            ),
-        };
-        Ok(NewSchedule {
-            id: self.id.clone(),
-            name: self.name.clone(),
-            prompt: self.prompt.clone(),
-            dir: dir.into(),
-            profile: None,
-            timezone: self.zone.trim().to_owned(),
-            cadence: Cadence::compose(&self.trigger, &self.at, &self.days)?,
-            target,
-            grace_minutes: tsumugi_model::DEFAULT_GRACE_MINUTES,
-        })
-    }
-}
-
 /// Whether the work host of `link` takes schedules that address a bot.
 pub(crate) fn addresses_bots(link: Option<&Link>) -> bool {
     matches!(link, Some(Link::Ready { version }) if *version >= BOT_SCHEDULE)
-}
-
-/// The schedules that wake `bot` or queue a task for it, each with where it
-/// does the work.
-pub(crate) fn of_bot(schedules: &[Schedule], bot: &str) -> Vec<(Schedule, String)> {
-    schedules
-        .iter()
-        .filter_map(|schedule| {
-            let mode = schedule.target.bot_mode(bot)?;
-            Some((schedule.clone(), mode_label(mode).to_owned()))
-        })
-        .collect()
-}
-
-fn mode_label(mode: BotScheduleMode) -> &'static str {
-    match mode {
-        BotScheduleMode::Chat => "Home Chat",
-        BotScheduleMode::Task => "Project task",
-    }
 }
 
 #[component]
@@ -152,7 +53,7 @@ pub(crate) fn ScheduleEditor(
     let app = use_context::<crate::bridge::AppCtx>();
     let folds = matches!(owner, Owner::Bot(_));
     let mut open = use_signal(|| !folds);
-    let mut draft = use_signal(Draft::new);
+    let mut draft = use_signal(Draft::default);
     let mut busy = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
     let mutate = EventHandler::new(move |(ask, created): (Ask, bool)| {
@@ -250,7 +151,7 @@ fn ScheduleForm(
             div { class: "schedule-when",
                 select { class: "form-field", aria_label: "Trigger", value: "{typed.trigger}", disabled: busy,
                     onchange: move |e| draft.write().trigger = e.value(),
-                    for word in ["hourly", "daily", "weekdays", "weekly"] {
+                    for word in TRIGGERS {
                         option { value: word, selected: typed.trigger == word, "{word}" }
                     }
                 }
@@ -279,8 +180,6 @@ fn ScheduleForm(
         }
     }
 }
-
-const MODES: [BotScheduleMode; 2] = [BotScheduleMode::Chat, BotScheduleMode::Task];
 
 #[component]
 fn ScheduleRow(
@@ -374,120 +273,6 @@ fn timing(schedule: &Schedule, now: u64) -> Element {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn draft() -> Draft {
-        Draft {
-            name: "Triage".into(),
-            prompt: "Look at the open reviews".into(),
-            ..Draft::new()
-        }
-    }
-
-    fn kept(id: &str, target: ScheduleTarget) -> Schedule {
-        Schedule {
-            id: id.into(),
-            number: 1,
-            name: id.into(),
-            prompt: String::new(),
-            dir: "/r".into(),
-            profile: None,
-            timezone: "UTC".into(),
-            cadence: Cadence::Daily { hour: 9, minute: 0 },
-            target,
-            enabled: false,
-            grace_minutes: 0,
-            next_ms: None,
-            last: None,
-            held_ms: None,
-        }
-    }
-
-    #[test]
-    fn the_form_makes_a_schedule_for_the_bot_in_its_home_chat_or_as_a_project_task() {
-        let owner = Owner::Bot("b".into());
-        assert!(draft().is_ready(&owner));
-        for mode in MODES {
-            let new = Draft { mode, ..draft() }.schedule(&owner).unwrap();
-            assert_eq!(
-                new.target,
-                ScheduleTarget::Bot {
-                    bot: "b".into(),
-                    mode
-                }
-            );
-            assert!(new.dir.as_os_str().is_empty(), "the bot has the location");
-            assert_eq!(tsumugi_model::refuse_schedule(&new), None);
-        }
-    }
-
-    #[test]
-    fn the_form_of_the_issue_sheet_queues_in_its_directory_whatever_the_mode() {
-        let owner = Owner::Directory("/r".into());
-        let new = Draft {
-            mode: BotScheduleMode::Task,
-            ..draft()
-        }
-        .schedule(&owner)
-        .unwrap();
-        assert_eq!(new.target, ScheduleTarget::Queue);
-        assert_eq!(new.dir, std::path::Path::new("/r"));
-        assert!(!draft().is_ready(&Owner::Directory(" ".into())));
-    }
-
-    #[test]
-    fn a_time_or_day_that_cannot_be_read_makes_no_schedule_in_either_sheet() {
-        for owner in [Owner::Directory("/r".into()), Owner::Bot("b".into())] {
-            let at = Draft {
-                at: "9 o'clock".into(),
-                ..draft()
-            };
-            assert!(at.schedule(&owner).is_err());
-            let days = Draft {
-                trigger: "weekly".into(),
-                days: "someday".into(),
-                ..draft()
-            };
-            assert!(days.schedule(&owner).is_err());
-        }
-    }
-
-    #[test]
-    fn a_bots_sheet_lists_only_the_schedules_that_give_that_bot_work() {
-        let bot = |bot: &str, mode| ScheduleTarget::Bot {
-            bot: bot.into(),
-            mode,
-        };
-        let all = [
-            kept("queue", ScheduleTarget::Queue),
-            kept("chat", bot("b", BotScheduleMode::Chat)),
-            kept("other", bot("c", BotScheduleMode::Chat)),
-            kept("tidy", ScheduleTarget::Tidy { bot: "b".into() }),
-            kept("task", bot("b", BotScheduleMode::Task)),
-        ];
-        let listed: Vec<_> = of_bot(&all, "b")
-            .into_iter()
-            .map(|(schedule, place)| (schedule.id, place))
-            .collect();
-        assert_eq!(
-            listed,
-            [
-                ("chat".to_owned(), "Home Chat".to_owned()),
-                ("task".to_owned(), "Project task".to_owned())
-            ]
-        );
-    }
-
-    #[test]
-    fn the_next_draft_is_another_schedule_that_keeps_when_it_runs() {
-        let first = Draft {
-            at: "18:30".into(),
-            ..draft()
-        };
-        let next = first.clone().next();
-        assert_ne!(next.id, first.id);
-        assert_eq!((next.name.as_str(), next.prompt.as_str()), ("", ""));
-        assert_eq!(next.at, "18:30");
-    }
 
     #[test]
     fn bot_schedules_are_offered_only_where_the_work_host_reads_their_target() {

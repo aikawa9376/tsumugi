@@ -480,13 +480,19 @@ internal fun BotEditor(
                         detail = trigger.heldBy?.let { "$it answers this now. Turning it on here moves it to this bot." },
                         onChange = { update(trigger.asked(enabled = it)) },
                     )
-                    TriggerChoice("What the bot does", trigger.mode, choices?.triggerModes.orEmpty(), enabled) {
+                    EditorChoiceField("What the bot does", trigger.mode, choices?.triggerModes.orEmpty(), enabled) {
                         update(trigger.asked(mode = it))
                     }
-                    TriggerChoice("Rest after a run", trigger.rest, choices?.triggerRests.orEmpty(), enabled) {
+                    EditorChoiceField("Rest after a run", trigger.rest, choices?.triggerRests.orEmpty(), enabled) {
                         update(trigger.asked(rest = it))
                     }
                 }
+            }
+
+            val offered = choices
+            val schedules = botSchedules(offered, screen.botProjects, target.key.address)
+            if (offered != null && schedules != null) {
+                key(target) { BotSchedules(source, schedules, offered, actions, enabled) }
             }
 
             HorizontalDivider()
@@ -557,7 +563,7 @@ internal fun BotEditor(
 
 /** A choice among [choices], the first of which is the usual one. */
 @Composable
-private fun TriggerChoice(label: String, value: String, choices: List<EditorChoice>, enabled: Boolean, onChoice: (String) -> Unit) {
+internal fun EditorChoiceField(label: String, value: String, choices: List<EditorChoice>, enabled: Boolean, onChoice: (String) -> Unit) {
     val usual = choices.firstOrNull() ?: return
     EditorDropdown(label, usual.label, value.takeIf { it != usual.id }, choices.drop(1), enabled) {
         onChoice(it ?: usual.id)
@@ -565,7 +571,7 @@ private fun TriggerChoice(label: String, value: String, choices: List<EditorChoi
 }
 
 @Composable
-private fun BotToggle(
+internal fun BotToggle(
     label: String,
     checked: Boolean,
     enabled: Boolean,

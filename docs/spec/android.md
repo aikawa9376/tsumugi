@@ -506,6 +506,17 @@ Home Chat. With a running chat, you can let the bot switch to a new one as
 configured or choose **Tidy & end** to leave it closed. The editor shows when
 the last completed tidy ended and what happened to memory and the Home Chat.
 
+### Bot schedules
+
+The editor lists the schedules that wake the bot or queue its tasks
+([waking a bot](schedules.md#waking-a-bot)), and no others: when each runs,
+when it is next due and how its last time ended. A switch enables or pauses
+one, **Run now** runs it, and **Delete** asks first. **New schedule** makes one
+with the fields and rules of the desktop's form, saved paused. A refused
+schedule keeps its draft and says why. When the answer is lost, saving again
+does not make a second one, and the draft closes once the schedule arrives.
+The changes other clients make show at once.
+
 ### Slack messages
 
 On a host that supports Slack messages, the editor of a saved bot can
@@ -1258,6 +1269,14 @@ calls out requests for your reply without pulsing.
 - tidy_now_leaves_the_chat_to_the_bots_switch_setting
 - the_last_completed_tidy_reports_its_time_memory_and_chat_outcome
 - tidyActionsFollowTheChatAndDisableTogetherWhileRunning
+- a_new_schedule_is_asked_for_the_bot_in_the_mode_chosen
+- a_draft_that_cannot_be_read_is_refused_before_it_is_sent
+- the_editor_shows_only_the_bots_schedules_with_when_they_run_and_how_the_last_ended
+- a_draft_starts_with_choices_the_editor_offers
+- schedulesAreOfferedOnlyWhereTheWorkMachineTakesThemAndFollowTheBot
+- aScheduleSaysWhenItRunsNextAndHowItsLastTimeEnded
+- aScheduleNeedsANameAPromptAndADayWhenWeekly
+- onlyASaveThatWasNotConfirmedInvitesSendingItAgain
 - slack_is_hidden_before_protocol_88
 - slack_uses_direct_asks_only_from_version_88
 - only_the_selected_slack_sender_is_allowed

@@ -1,5 +1,6 @@
 //! The bot editor's fields and the work asks that read or change them.
 
+pub mod schedules;
 pub mod slack;
 use tsumugi_model::{ProfileModels, TriggerMode, TriggerSource, bot};
 use tsumugi_protocol::{Answer, Ask};
@@ -104,6 +105,13 @@ pub struct BotChoices {
     /// How long a trigger may rest after a run, the usual first.
     #[uniffi(default = [])]
     pub trigger_rests: Vec<EditorChoice>,
+    /// Where a scheduled bot may do the work, the usual first; none where the
+    /// work host does not take the bot's edits.
+    #[uniffi(default = [])]
+    pub schedule_modes: Vec<EditorChoice>,
+    /// How often a schedule may run.
+    #[uniffi(default = [])]
+    pub schedule_triggers: Vec<EditorChoice>,
 }
 
 /// An event a bot can be started on, as its editor shows it.
@@ -183,6 +191,8 @@ impl BotChoices {
             cross_project_read,
             trigger_modes: event_triggers.then(trigger_modes).unwrap_or_default(),
             trigger_rests: event_triggers.then(trigger_rests).unwrap_or_default(),
+            schedule_modes: editable.then(schedules::modes).unwrap_or_default(),
+            schedule_triggers: editable.then(schedules::triggers).unwrap_or_default(),
             default_profile: default.id.to_string(),
             profiles: tsumugi_core::profiles::startable(&settings)
                 .iter()
@@ -245,6 +255,20 @@ pub enum BotAction {
         mode: String,
         rest: String,
     },
+    /// Keep a new schedule for the bot, paused.
+    CreateSchedule {
+        draft: schedules::BotScheduleDraft,
+    },
+    EnableSchedule {
+        id: String,
+        on: bool,
+    },
+    RunSchedule {
+        id: String,
+    },
+    DeleteSchedule {
+        id: String,
+    },
     NewChat {
         force: bool,
     },
@@ -292,6 +316,10 @@ impl BotAction {
                     },
                 }
             }
+            Self::CreateSchedule { draft } => Ask::SaveSchedule(draft.schedule(&id)?),
+            Self::EnableSchedule { id, on } => Ask::SetScheduleEnabled { id, enabled: on },
+            Self::RunSchedule { id } => Ask::RunSchedule { id },
+            Self::DeleteSchedule { id } => Ask::DeleteSchedule { id },
             Self::NewChat { force } => Ask::OpenBotChat {
                 id,
                 fresh: true,

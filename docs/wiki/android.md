@@ -214,6 +214,8 @@ Git の worktree で動いているセッションには **Review** ページが
 
 一覧の行メニュー → **Edit**、または Home Chat の詳細 → **Edit Bot** で編集します。Agent・Model・Effort を保存したら、新しい Home Chat に切り替えるか **Later** で後に回せます。コネクターとメモリ整理のスイッチはすぐに反映されます。
 
+**Schedules** で、そのボットの[定期実行](bots.md#ボットのスケジュール実行)を確認・操作できます。**New schedule** で名前・プロンプト・実行先（**Home Chat** か **Project task**）・間隔・時刻を入れて保存します。作成直後は一時停止なので、行のスイッチで有効にします。**Run now** で 1 回分を実行、**Delete** で確認のうえ消します。
+
 **Connectors → Sign in…** で登録情報を確認し、**Sign in with browser** でログインします。自動で戻らないときはブラウザーの最後の URL を貼り付けます。→ [ボット](bots.md)
 
 ## Settings
