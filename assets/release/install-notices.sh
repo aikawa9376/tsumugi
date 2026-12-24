@@ -18,7 +18,8 @@ for component in vim-nerdfont vim-glyph-palette; do
     mkdir -p "$destination/file-icons/$component"
     cp "$root/assets/file-icons/$component/"LICENSE* "$destination/file-icons/$component/"
 done
-mkdir -p "$destination/tabler" "$destination/arto-frontend" "$destination/themes"
+mkdir -p "$destination/tabler" "$destination/agent-marks" "$destination/arto-frontend" "$destination/themes"
 cp "$root/crates/core/icons/tabler/LICENSE" "$destination/tabler/"
+cp "$root/crates/core/icons/agents/NOTICE.md" "$destination/agent-marks/"
 cp "$root/assets/arto-frontend/"*.LICENSE.txt "$destination/arto-frontend/"
 cp "$root/crates/host/themes/LICENSES/"* "$destination/themes/"
