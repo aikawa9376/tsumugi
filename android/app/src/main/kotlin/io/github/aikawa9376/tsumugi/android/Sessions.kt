@@ -152,7 +152,7 @@ internal fun WorkScreen(
     onAllowAnotherSend: (SessionKey) -> Unit,
     onDownloadUpdate: () -> Unit,
     onInstallUpdate: () -> Unit,
-    onChoose: (SessionKey, ULong, List<QuestionChoice>) -> Unit,
+    onChoose: (SessionKey, ULong, List<QuestionChoice>, List<String>?) -> Unit,
     onAgentLogin: () -> Unit,
     notifications: NotificationMenu,
 ) {
@@ -513,7 +513,7 @@ private fun WorkContent(
     onReplaceImage: (SessionKey, DraftImage, DraftImage) -> Unit,
     onSend: (PromptTarget) -> Unit,
     onAllowAnotherSend: (SessionKey) -> Unit,
-    onChoose: (SessionKey, ULong, List<QuestionChoice>) -> Unit,
+    onChoose: (SessionKey, ULong, List<QuestionChoice>, List<String>?) -> Unit,
     onDownloadUpdate: () -> Unit,
     onInstallUpdate: () -> Unit,
     onAgentLogin: () -> Unit,

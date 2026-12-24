@@ -2471,6 +2471,51 @@ impl Phone {
         self.send_choice_on(&watch, &choice, false)
     }
 
+    /// Keep typed values separate from the choice used to locate the wait.
+    pub fn answer_secrets(
+        &self,
+        watch: Arc<WorkWatch>,
+        choice: OutgoingChoice,
+        typed: Vec<String>,
+    ) -> ReplyOutcome {
+        let current = || watch.route_for_choice(&choice, false);
+        let changed = || ReplyOutcome::NotSent {
+            why: "The question or connection changed".into(),
+        };
+        let Some((route, questions)) = current() else {
+            return changed();
+        };
+        let [question] = questions.as_slice() else {
+            return changed();
+        };
+        if question.secrets.is_empty() {
+            return changed();
+        }
+        let ask = match tsumugi_core::project_secrets::answer(
+            &choice.session,
+            choice.wait,
+            &question.secrets,
+            &typed,
+        ) {
+            Ok(ask) => ask,
+            Err(why) => return ReplyOutcome::NotSent { why },
+        };
+        drop(typed);
+        let same =
+            || current().is_some_and(|(live, now)| Arc::ptr_eq(&live, &route) && now == questions);
+        match self
+            .runtime
+            .block_on(link::direct_ask(&route.remote, &route.identity, ask, same))
+        {
+            Ok(Answer::Done) => ReplyOutcome::Sent,
+            Ok(Answer::Failed { text }) => ReplyOutcome::Refused { why: text },
+            Err(why) => ReplyOutcome::Unknown { why },
+            _ => ReplyOutcome::Unknown {
+                why: "The work machine did not confirm the answer".into(),
+            },
+        }
+    }
+
     /// Answer the question the machine's background watch still shows.
     /// Called off the main thread.
     pub fn send_notification_choice(

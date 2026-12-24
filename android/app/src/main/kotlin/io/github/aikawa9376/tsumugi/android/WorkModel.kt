@@ -1745,7 +1745,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
      * Answer the questions `session` waits on, once, by what was chosen or written for each. A held start is
      * answered by its id wherever it is shown, with no session open.
      */
-    fun choose(session: SessionKey, wait: ULong, choices: List<QuestionChoice>) {
+    fun choose(session: SessionKey, wait: ULong, choices: List<QuestionChoice>, typed: List<String>? = null) {
         val watch = watching ?: return
         val screen = state.value
         val generation = screen.generation ?: return
@@ -1765,14 +1765,19 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val note = withContext(Dispatchers.IO) {
                 try {
-                    choiceNote(phone.sendChoice(watch, outgoing))
+                    val outcome = if (typed == null) phone.sendChoice(watch, outgoing)
+                    else phone.answerSecrets(watch, outgoing, typed)
+                    choiceNote(outcome)
                 } catch (_: IllegalStateException) {
                     "Not sent. The connection closed before sending"
                 }
             }
             state.update {
                 if (it.choices[session] !== pending) it
-                else it.copy(choices = it.choices + (session to ChoiceStatus(wait, sending = note == null, note = note)))
+                else {
+                    val result = ChoiceStatus(wait, sending = note == null, note = note, sent = note == null)
+                    it.copy(choices = it.choices + (session to result))
+                }
             }
         }
     }

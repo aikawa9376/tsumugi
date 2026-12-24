@@ -16,7 +16,7 @@ class HeldStartsTest {
         header = "Usage", text = "“Fix the login” is held.",
         options = listOf("Start it from Work", "Start it as it is", "Wait until the limit resets")
             .map { QuestionOption(it, "") },
-        multiple = false, allowsOwn = false,
+        multiple = false, allowsOwn = false, secrets = emptyList(),
     )
 
     private fun held(key: Int, paused: Boolean = false, issue: String? = null, opener: String? = null) = HeldStartEntry(

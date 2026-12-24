@@ -23,6 +23,8 @@ import androidx.compose.material3.Text
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
@@ -42,9 +44,10 @@ import io.github.aikawa9376.tsumugi.core.PendingQuestion
 import io.github.aikawa9376.tsumugi.core.QuestionChoice
 import io.github.aikawa9376.tsumugi.core.QuestionOption
 import io.github.aikawa9376.tsumugi.core.ReplyOutcome
+import io.github.aikawa9376.tsumugi.core.secretAnswerReady
 
 /** What became of an answer the user chose, as the panel shows it. */
-data class ChoiceStatus(val wait: ULong, val sending: Boolean = false, val note: String? = null)
+data class ChoiceStatus(val wait: ULong, val sending: Boolean = false, val note: String? = null, val sent: Boolean = false)
 
 internal fun ChoiceStatus?.sendingFor(wait: ULong): Boolean = this != null && this.wait == wait && sending
 
@@ -94,6 +97,7 @@ private const val MAX_NOTIFICATION_ACTIONS = 3
 
 internal fun questionNotificationActions(questions: List<PendingQuestion>): QuestionNotificationActions {
     val question = questions.singleOrNull() ?: return QuestionNotificationActions(emptyList(), reply = false)
+    if (question.secrets.isNotEmpty()) return QuestionNotificationActions(emptyList(), reply = false)
     val options = question.options
         .takeIf { !question.multiple && it.size <= MAX_NOTIFICATION_ACTIONS }
         .orEmpty()
@@ -103,6 +107,28 @@ internal fun questionNotificationActions(questions: List<PendingQuestion>): Ques
 
 internal fun showsContinueButton(question: PendingQuestion): Boolean =
     question.multiple || showsAnswerField(question)
+
+internal class SecretAnswer(
+    private val names: List<String>,
+    private val rule: (List<String>, List<String>) -> Boolean,
+) {
+    var values by mutableStateOf(List(names.size) { "" })
+        private set
+
+    fun edit(index: Int, value: String) {
+        values = values.toMutableList().apply { this[index] = value }
+    }
+
+    fun ready() = rule(names, values)
+
+    fun finish(sent: Boolean) {
+        if (sent) clear()
+    }
+
+    fun clear() {
+        values = List(names.size) { "" }
+    }
+}
 
 private class Answer(picked: Set<Int> = emptySet(), own: String = "") {
     var picked by mutableStateOf(picked)
@@ -148,6 +174,7 @@ internal fun QuestionPanel(
     status: ChoiceStatus?,
     connected: Boolean,
     onChoose: (List<QuestionChoice>) -> Unit,
+    onSecrets: (List<String>) -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     val enabled = connected && status?.sending != true
@@ -178,47 +205,71 @@ internal fun QuestionPanel(
                 question.text, Modifier.semantics { heading() },
                 style = MaterialTheme.typography.titleMedium,
             )
-            question.options.forEachIndexed { index, option ->
-                if (question.multiple) {
-                    OptionCheckbox(index + 1, option, index in answer.picked, enabled) {
-                        answer.choose(question, index)
-                    }
-                } else {
-                    OptionButton(index + 1, option, index in answer.picked, enabled) {
-                        answer.choose(question, index)
-                        goOn()
+            if (question.secrets.isNotEmpty()) {
+                val draft = remember(question) { SecretAnswer(question.secrets, ::secretAnswerReady) }
+                DisposableEffect(draft) { onDispose { draft.clear() } }
+                LaunchedEffect(status?.sent) { draft.finish(status?.sent == true) }
+                question.secrets.forEachIndexed { index, name ->
+                    ProjectValueField(name, draft.values[index], secret = true, enabled = enabled) {
+                        draft.edit(index, it)
                     }
                 }
-            }
-            if (showsAnswerField(question)) {
-                OutlinedTextField(
-                    state = answer.field,
-                    inputTransformation = androidx.compose.foundation.text.input.InputTransformation {
-                        if (!question.multiple) answer.picked = emptySet()
-                    },
-                    label = { Text(if (question.multiple) "Also write your own" else "Or write your own answer") },
-                    enabled = enabled,
-                    lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 3),
-                    shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            if (at > 0 || showsContinueButton(question)) {
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (at > 0) {
-                        OutlinedButton(onClick = { step = at - 1 }, enabled = enabled) { Text("Back") }
+                    OutlinedButton(
+                        onClick = { onChoose(listOf(QuestionChoice(listOf(1u), null))) },
+                        enabled = enabled,
+                    ) { Text("Deny") }
+                    Button(onClick = { onSecrets(draft.values) }, enabled = enabled && draft.ready()) {
+                        Text("Save and run")
                     }
-                    if (showsContinueButton(question)) {
-                        Button(
-                            onClick = { goOn() },
-                            enabled = enabled && remember(answer, question) {
-                                derivedStateOf { choiceOf(question, answer.draft()) != null }
-                            }.value,
-                        ) { Text(if (status?.sending == true) "Sending…" else if (last) "Send" else "Next") }
+                }
+            } else {
+                question.options.forEachIndexed { index, option ->
+                    if (question.multiple) {
+                        OptionCheckbox(index + 1, option, index in answer.picked, enabled) {
+                            answer.choose(question, index)
+                        }
+                    } else {
+                        OptionButton(index + 1, option, index in answer.picked, enabled) {
+                            answer.choose(question, index)
+                            goOn()
+                        }
+                    }
+                }
+                if (showsAnswerField(question)) {
+                    OutlinedTextField(
+                        state = answer.field,
+                        inputTransformation = androidx.compose.foundation.text.input.InputTransformation {
+                            if (!question.multiple) answer.picked = emptySet()
+                        },
+                        label = { Text(if (question.multiple) "Also write your own" else "Or write your own answer") },
+                        enabled = enabled,
+                        lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 3),
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                if (at > 0 || showsContinueButton(question)) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (at > 0) {
+                            OutlinedButton(onClick = { step = at - 1 }, enabled = enabled) { Text("Back") }
+                        }
+                        if (showsContinueButton(question)) {
+                            Button(
+                                onClick = { goOn() },
+                                enabled = enabled && remember(answer, question) {
+                                    derivedStateOf { choiceOf(question, answer.draft()) != null }
+                                }.value,
+                            ) { Text(if (status?.sending == true) "Sending…" else if (last) "Send" else "Next") }
+                        }
                     }
                 }
             }

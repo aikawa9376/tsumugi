@@ -213,13 +213,7 @@ private fun SecretDialog(editor: SecretEditor, busy: Boolean, save: () -> Unit, 
                     label = { Text("Name") }, singleLine = true, enabled = !busy && form.kept == null,
                 )
                 key(form.kind) {
-                    OutlinedTextField(
-                        editor.value, { editor.value = it }, Modifier.fillMaxWidth(),
-                        label = { Text("Value") }, enabled = !busy, singleLine = secret,
-                        visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
-                        keyboardOptions = if (secret) KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false)
-                            else KeyboardOptions.Default,
-                    )
+                    ProjectValueField("Value", editor.value, secret, !busy) { editor.value = it }
                 }
                 if (secret) Text("A Secret is one line and is never shown again.", style = MaterialTheme.typography.bodySmall)
                 if (rules.keepsValue) Text("Leave empty to keep the current value.", style = MaterialTheme.typography.bodySmall)
@@ -241,5 +235,17 @@ private fun SecretDialog(editor: SecretEditor, busy: Boolean, save: () -> Unit, 
         },
         confirmButton = { TextButton(onClick = save, enabled = !busy && rules.ready) { Text("Save") } },
         dismissButton = { TextButton(onClick = cancel, enabled = !busy) { Text("Cancel") } },
+    )
+}
+
+
+@Composable
+internal fun ProjectValueField(label: String, value: String, secret: Boolean, enabled: Boolean, edit: (String) -> Unit) {
+    OutlinedTextField(
+        value, edit, Modifier.fillMaxWidth(),
+        label = { Text(label) }, enabled = enabled, singleLine = secret,
+        visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
+        keyboardOptions = if (secret) KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false)
+            else KeyboardOptions.Default,
     )
 }

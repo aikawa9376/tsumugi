@@ -96,6 +96,7 @@ pub struct PendingQuestion {
     pub multiple: bool,
     /// The dialog accepts words of the user's own.
     pub allows_own: bool,
+    pub secrets: Vec<String>,
 }
 
 /// The permission dialog a session of Claude Code waits on, which the phone
@@ -399,7 +400,7 @@ pub(crate) fn sessions_with_questions(
                     if reads_questions {
                         let question = work.details.sessions.get(&session.id)?.question.as_ref()?;
                         (question.wait == wait && !question.questions.is_empty())
-                            .then(|| question.questions.iter().map(from_host_question).collect())
+                            .then(|| host_questions(question))
                     } else if session.agent == Agent::Claude {
                         read.and_then(pending_questions)
                     } else {
@@ -532,7 +533,7 @@ pub fn notification_sessions(states: &[SessionState]) -> Vec<SessionEntry> {
                     &entry.state,
                     entry.rest,
                     wait,
-                    question.map(|q| q.questions.iter().map(from_host_question).collect()),
+                    question.map(host_questions),
                     None,
                     reported(entry),
                 ),
@@ -614,8 +615,25 @@ fn prompt(
     }
 }
 
+fn host_questions(read: &tsumugi_protocol::QuestionRead) -> Vec<PendingQuestion> {
+    read.questions
+        .iter()
+        .map(|question| {
+            let mut pending = from_host_question(question);
+            pending.secrets.clone_from(&read.secrets);
+            pending
+        })
+        .collect()
+}
+
+#[uniffi::export]
+pub fn secret_answer_ready(names: Vec<String>, typed: Vec<String>) -> bool {
+    !names.is_empty() && typed.len() == names.len() && typed.iter().all(|value| !value.is_empty())
+}
+
 pub(crate) fn from_host_question(question: &ChoiceQuestion) -> PendingQuestion {
     PendingQuestion {
+        secrets: Vec::new(),
         header: question.header.clone(),
         text: question.text.clone(),
         options: question
@@ -641,6 +659,7 @@ fn pending_questions(read: &TranscriptRead) -> Option<Vec<PendingQuestion>> {
             (1..=MOST_OPTIONS)
                 .contains(&question.options.len())
                 .then(|| PendingQuestion {
+                    secrets: Vec::new(),
                     header: question.header,
                     text: question.text,
                     options: question.options.into_iter().map(option).collect(),
@@ -2262,6 +2281,7 @@ mod tests {
 
     fn pending(multiple: bool, options: usize) -> PendingQuestion {
         PendingQuestion {
+            secrets: Vec::new(),
             header: String::new(),
             text: "?".into(),
             options: (0..options)
@@ -2345,7 +2365,7 @@ mod tests {
                     multiple: false,
                     allows_own: false,
                 }],
-                secrets: Vec::new(),
+                secrets: vec!["TOKEN".into()],
             }),
             ..Default::default()
         };
@@ -2360,6 +2380,17 @@ mod tests {
             panic!("expected the host's question");
         };
         assert_eq!(*wait, 3);
+        assert_eq!(questions[0].secrets, ["TOKEN"]);
+        let typed = vec!["private-text".to_owned()];
+        assert!(secret_answer_ready(
+            questions[0].secrets.clone(),
+            typed.clone()
+        ));
+        let ask = tsumugi_core::project_secrets::answer("a", *wait, &questions[0].secrets, &typed)
+            .unwrap();
+        assert!(!ask.mutates());
+        assert!(crate::link::check_direct(tsumugi_protocol::Version(1), &ask).is_ok());
+        assert!(!format!("{ask:?} {questions:?}").contains("private-text"));
         assert!(!questions[0].allows_own);
         assert!(
             replies(

@@ -13,12 +13,12 @@ import org.junit.Test
 
 class QuestionsTest {
     private val options = listOf(QuestionOption("Fast", "quick"), QuestionOption("Slow", ""))
-    private val pending = PendingQuestion("Way", "Which way?", options, multiple = false, allowsOwn = true)
+    private val pending = PendingQuestion("Way", "Which way?", options, multiple = false, allowsOwn = true, secrets = emptyList())
     private val extras = PendingQuestion(
         "Extras", "Which extras?",
         listOf(QuestionOption("A", ""), QuestionOption("B", ""), QuestionOption("C", "")),
         multiple = true,
-        allowsOwn = true,
+        allowsOwn = true, secrets = emptyList(),
     )
 
     @Test
@@ -147,12 +147,30 @@ class ChoiceOnlyQuestionTest {
             "Rate limit", "Switch?",
             listOf(QuestionOption("Keep", ""), QuestionOption("Switch", "")),
             multiple = false,
-            allowsOwn = false,
+            allowsOwn = false, secrets = emptyList(),
         )
         val draft = QuestionDraft(own = "stale text")
         assertFalse(showsAnswerField(question))
         assertFalse(showsContinueButton(question))
         assertNull(choiceOf(question, draft))
         assertEquals(QuestionChoice(listOf(1u), null), choiceOf(question, ticked(question, draft, 0)))
+    }
+
+    @Test
+    fun secret_values_stay_only_until_sent_or_discarded_and_notifications_only_open() {
+        val question = pending.copy(secrets = listOf("TOKEN"))
+        assertEquals(QuestionNotificationActions(emptyList(), false), questionNotificationActions(listOf(question)))
+        val draft = SecretAnswer(question.secrets) { _, values -> values.single() == "accepted" }
+        draft.edit(0, "other")
+        assertFalse(draft.ready())
+        draft.edit(0, "accepted")
+        assertTrue(draft.ready())
+        draft.finish(false)
+        assertTrue(draft.ready())
+        draft.finish(true)
+        assertEquals(listOf(""), draft.values)
+        draft.edit(0, "again")
+        draft.clear()
+        assertEquals(listOf(""), draft.values)
     }
 }

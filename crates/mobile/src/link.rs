@@ -1488,6 +1488,10 @@ pub(crate) async fn direct_ask(
 }
 
 pub(crate) fn check_direct(version: Version, ask: &Ask) -> Result<(), String> {
+    // Only a host that asks for missing names can receive this answer.
+    if matches!(ask, Ask::AnswerSecrets { .. }) {
+        return Ok(());
+    }
     if matches!(
         ask,
         Ask::ListProjectSecrets { .. }
