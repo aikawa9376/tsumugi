@@ -6,9 +6,11 @@ pub(super) fn speaks(link: Option<&Link>) -> bool {
     matches!(link, Some(Link::Ready { version }) if *version >= BOT_SLACK)
 }
 
+/// Slack takes an app name of at most 35 characters.
 fn manifest(name: &str) -> String {
+    let app: String = name.chars().take(35).collect();
     serde_json::to_string_pretty(&serde_json::json!({
-        "display_information": {"name": name},
+        "display_information": {"name": app.trim_end()},
         "features": {
             "bot_user": {"display_name": name},
             "app_home": {
@@ -264,6 +266,8 @@ mod tests {
     fn manifest_accepts_messages_and_can_read_sender_names() {
         let m: serde_json::Value = serde_json::from_str(&manifest("A \"bot\"")).unwrap();
         assert_eq!(m["display_information"]["name"], "A \"bot\"");
+        let long: serde_json::Value = serde_json::from_str(&manifest(&"担".repeat(40))).unwrap();
+        assert_eq!(long["display_information"]["name"], "担".repeat(35));
         assert_eq!(m["features"]["app_home"]["messages_tab_enabled"], true);
         assert_eq!(
             m["features"]["app_home"]["messages_tab_read_only_enabled"],
