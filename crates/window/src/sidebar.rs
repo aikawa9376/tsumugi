@@ -134,7 +134,7 @@ fn summary(c: &Counts) -> impl Iterator<Item = (usize, &'static str, Icon, &'sta
         (c.idle + c.resting, "agent-total idle", Icon::Circle, "idle"),
     ]
     .into_iter()
-    .filter(|(n, _, _, label)| *label != "fail" || *n > 0)
+    .filter(|(n, _, _, label)| !matches!(*label, "wait" | "fail") || *n > 0)
 }
 
 #[component]
@@ -367,7 +367,7 @@ mod tests {
     use std::rc::Rc;
 
     #[test]
-    fn summary_counts_each_state_once_and_omits_zero_failures() {
+    fn summary_counts_each_state_once_and_omits_alarms_at_zero() {
         let mut counts = Counts {
             starting: 1,
             working: 2,
@@ -383,6 +383,9 @@ mod tests {
                 .collect::<Vec<_>>(),
             [(6, "run"), (4, "wait"), (11, "idle")]
         );
+        counts.waiting = 0;
+        assert!(summary(&counts).all(|(_, _, _, label)| label != "wait"));
+        counts.waiting = 4;
         counts.failed = 7;
         assert_eq!(
             summary(&counts).map(|(n, _, _, _)| n).sum::<usize>(),

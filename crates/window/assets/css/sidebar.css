@@ -10,7 +10,10 @@
 .sidebar-summary .agent-total:not(.idle) { font-weight: 600; }
 @container (max-width: 255px) {
     .sidebar-summary { gap: var(--space-2); }
-    .sidebar-summary > span > span { display: none; }
+    .sidebar-summary > span:first-child > span { display: none; }
+}
+@container (max-width: 200px) {
+    .sidebar-summary > .agent-total > span:not(.icon) { display: none; }
 }
 .sidebar-panels { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); flex: 1; min-height: 0; }
 .sidebar-section { grid-area: 1 / 1; display: flex; flex-direction: column; min-height: 0; overflow: hidden; padding-inline: var(--space-2); position: relative; }

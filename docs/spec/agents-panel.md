@@ -52,7 +52,7 @@ The panel reads the requester from the work host and does not work it out.
 ## Tests
 
 - switching tabs keeps both lists mounted and Find in place
-- the summary groups all states once and omits zero failures
+- the summary groups all states once and omits waiting and failed at zero
 
 - a session waiting for a reply is counted with those waiting on a dialog
 - a session whose turn ended with a report is counted idle
