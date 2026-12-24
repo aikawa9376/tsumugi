@@ -10,6 +10,8 @@ use crate::bridge::AppCtx;
 use crate::components::{Button, Dialog, Hue, PlaceMark};
 use crate::icons::{Icon, IconView};
 
+mod secrets;
+
 #[component]
 pub(crate) fn ProjectSheet() -> Element {
     let app = use_context::<AppCtx>();
@@ -248,6 +250,9 @@ fn Sheet(asked: tsumugi_core::overlay::ProjectSheet) -> Element {
                             Button { kind: "primary", disabled: busy() || dir().trim().is_empty(), onclick: add, "Add repository" }
                         }
                     }
+                    }
+                    if secrets::speaks(app.hosts.read().get(&environment).map(|host| &host.link)) {
+                        secrets::Secrets { environment: environment.clone(), project: id() }
                     }
                 }
                 if let Some(text) = error() { p { class: "adding-error", role: "alert", "{text}" } }
