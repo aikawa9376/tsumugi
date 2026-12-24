@@ -63,8 +63,10 @@ pub(super) async fn watch(mut watched: Watched) {
         if let Err(error) = crate::schedules::tick(&watched, tsumugi_model::time::now_ms()).await {
             tracing::warn!(%error, "cannot run the schedules");
         }
+        let requests = crate::approvals::secret_requests();
         match read_sessions(&daemon, &watched.inputs()).await {
             Ok((mut sessions, terminals)) => {
+                crate::approvals::withdraw_ended(requests, &sessions);
                 let mut current = HashMap::new();
                 for s in sessions.iter_mut().filter(|s| needs_error(s)) {
                     let Some(mut reader) = super::conversation::reader_of(s).await else {

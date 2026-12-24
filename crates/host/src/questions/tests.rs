@@ -444,7 +444,7 @@ async fn a_session_of_any_agent_that_takes_connectors_asks_what_its_proxy_waits_
             .build();
         let (guard, _answer) = crate::approvals::hold(&id, an_approval(), || {});
         let active = read(&session).await.expect("the proxy's question");
-        assert!(matches!(active.source, Source::ConnectorProxy(_)));
+        assert!(matches!(active.source, Source::ConnectorProxy(..)));
         assert_eq!(active.questions, [an_approval()]);
         // Only while the session stands as waiting for an answer.
         let working = tsumugi_model::testing::session(&id)
@@ -484,7 +484,7 @@ async fn the_answer_to_a_proxy_s_question_is_one_of_its_options_and_reaches_the_
 fn an_answer_that_does_not_match_the_options_a_proxy_asked_is_refused() {
     let live = Live {
         active: Active {
-            source: Source::ConnectorProxy("connector-1".into()),
+            source: Source::ConnectorProxy("connector-1".into(), vec![]),
             questions: vec![an_approval()],
         },
         selected: None,

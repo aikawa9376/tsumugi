@@ -3353,7 +3353,7 @@ async fn a_connectors_approval_is_held_for_the_callers_session_until_it_is_answe
     assert_eq!(active.questions.len(), 1);
     assert_eq!(active.questions[0].text, "Trash report.docx?");
     assert!(!active.questions[0].multiple && !active.questions[0].allows_own);
-    let crate::questions::Source::ConnectorProxy(id) = active.source else {
+    let crate::questions::Source::ConnectorProxy(id, _) = active.source else {
         panic!("not a proxy's question");
     };
 
