@@ -8,11 +8,12 @@ use tsumugi_core::sidebar::{Counts, Identity, Panel, Row};
 use tsumugi_core::tree::nav::Item;
 
 use crate::bridge::AppCtx;
-use crate::components::{IconButton, RowSlot, SlotMark, standing_glyph};
+use crate::components::{AgentNamed, IconButton, RowSlot, SlotMark, standing_glyph};
 use crate::connection;
 use crate::icons::{Icon, IconView};
 use crate::rename::{Place as RenamePlace, SessionName};
 use crate::shell::Ui;
+use crate::tree::CardMeta;
 
 #[derive(Clone, Copy)]
 struct Minute(Signal<u64>);
@@ -292,11 +293,9 @@ fn row_name(row: &Row) -> String {
         })
 }
 
-/// What a row says of where its session came from, in muted words: the
-/// requester of a task's leader, whether it is the row above or no longer
-/// listed, else the parent that started it.
-/// The second line of a session: what runs it, then what is under it, who
-/// requested it, or where it runs. The guide line says who started it.
+/// What the second line of a session says after its agent's icon: its code,
+/// then what is under it, who requested it, or where it runs. The guide line
+/// says who started it.
 fn agent_meta(row: &Row) -> String {
     let session = row.session.as_ref();
     let last = if row.children > 0 {
@@ -308,7 +307,6 @@ fn agent_meta(row: &Row) -> String {
         })
     };
     crate::tree::card_meta([
-        session.map(|s| s.agent.label().to_string()),
         session.and_then(|s| s.code.as_ref().map(ToString::to_string)),
         last,
     ])
@@ -322,6 +320,10 @@ fn AgentRow(row: Row) -> Element {
     let selected = use_memo(move || app.sidebar.read().selected.as_ref() == Some(&key));
     let name = row_name(&row);
     let meta = agent_meta(&row);
+    let agent = row
+        .session
+        .as_ref()
+        .map(|s| AgentNamed::of(&app.config.read().settings, s));
     let state_word = row.standing.as_ref().map_or("idle", |s| s.word);
     let state_tone = row.standing.as_ref().map_or("idle", |s| s.tone.class());
     let title = row
@@ -329,9 +331,10 @@ fn AgentRow(row: Row) -> Element {
         .as_ref()
         .map(|s| {
             format!(
-                "{} · {}\n{}\n{}",
+                "{} · {}\n{}\n{}\n{}",
                 s.name,
                 state_word,
+                agent.as_ref().map_or_else(String::new, |a| a.name.clone()),
                 s.cwd.display(),
                 s.status_message.as_deref().unwrap_or_default()
             )
@@ -413,12 +416,11 @@ fn AgentRow(row: Row) -> Element {
                 }
             }
             if row.children > 0 {
-                div { class: "row-card-meta agent-family", title: "Reported states of this session and its descendants",
-                    span { "{meta}" }
+                CardMeta { agent, text: meta, place: "agent-family", title: "Reported states of this session and its descendants",
                     StateCounts { counts: row.counts.clone(), words: false }
                 }
             } else {
-                div { class: "row-card-meta", "{meta}" }
+                CardMeta { agent, text: meta }
             }
         }
     }
@@ -558,13 +560,15 @@ mod tests {
         let leader = tsumugi_model::testing::session("leader")
             .requested_by("Reviewer", None)
             .build();
-        assert!(agent_meta(&row(leader)).ends_with(" · Requested by Reviewer"));
+        assert!(agent_meta(&row(leader)).ends_with("Requested by Reviewer"));
         let mut worker = tsumugi_model::testing::session("worker").build();
         worker.cwd = "/home/me/tsumugi-wt/355-win".into();
         let mut row = row(worker);
-        assert!(agent_meta(&row).ends_with(" · tsumugi-wt/355-win"));
+        assert!(agent_meta(&row).ends_with("tsumugi-wt/355-win"));
+        let agent = row.session.as_ref().unwrap().agent.label();
+        assert!(!agent_meta(&row).contains(agent), "the icon says the agent");
         row.children = 1;
-        assert!(agent_meta(&row).ends_with(" · Family"));
+        assert!(agent_meta(&row).ends_with("Family"));
     }
 
     #[derive(Clone, Default)]

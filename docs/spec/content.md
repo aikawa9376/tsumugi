@@ -83,7 +83,7 @@ A program is told its window's size when the size changes, not each time the
 tree refreshes, so its screen does not flash while nothing about it changes.
 
 In a split, each window has a strip on top that tells what it shows: its state, its name,
-its agent, and the worktree it is in; a file's window shows the file's icon
+its agent's icon, and the worktree it is in; a file's window shows the file's icon
 and name, and a `×` at its right end closes the window. The focused window is
 marked while the keys are in its console or prompt, and not while they are
 in the tree or the details; it is marked again when they come back.

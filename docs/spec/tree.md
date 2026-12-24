@@ -248,9 +248,11 @@ outside the directory it is typed in. What is there already is never
 overwritten. What is made is selected once it is listed.
 
 A row of a session, a shell or a Neovim shows the numbers of the content's tabs
-it is shown in, and the row of what the focused window shows stands out. A
-session's row does not name its agent, which the details tell, unless
-**Show the agent in the tree** in Settings asks.
+it is shown in, and the row of what the focused window shows stands out. An
+agent is marked by its icon, whose tip names it and the session's profile. A
+session's row of one line leaves it out, the details telling it, unless
+**Show the agent in the tree** in Settings asks; a row of two lines marks it on
+the second.
 Moving the cursor to one of these rows, wherever it is listed, under a task
 too, previews it while the keys stay in Tree. A file already open in a tab follows the cursor too; moving through
 files does not start an editor.
@@ -925,6 +927,8 @@ keeps the selection. A plain click still opens the issue.
 - a heading that holds nothing is folded and the fold key goes past it
 - rows at one depth start their names together, marked or not
 - only rows that work, wait or failed take two lines
+- a session row marks its agent only when the setting asks and a waiting row always
+- the second line of a session leaves its agent to the icon
 - Only working issues pulse, even when queued and starting share their colour.
 - A linked session asking for a reply takes precedence over running.
 

@@ -85,6 +85,7 @@ fn a_desktop_install_carries_the_notices_of_every_bundled_component() {
         "file-icons/vim-nerdfont/LICENSE.vim-devicon",
         "file-icons/vim-glyph-palette/LICENSE",
         "tabler/LICENSE",
+        "agent-marks/NOTICE.md",
         "neovim/LICENSE.txt",
         "arto-frontend/katex.LICENSE.txt",
         "themes/nightfox.nvim",

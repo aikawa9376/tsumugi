@@ -19,8 +19,8 @@ use crate::bridge::AppCtx;
 use crate::bulk_issues::RowSelection;
 use crate::completion::Completions;
 use crate::components::{
-    AgentBadge, DraftMark, FileLook, FileRow, Hue, IconButton, ListRow, RowSlot, SessionMark,
-    SlotMark, TerminalMark, glyph, glyph_class, runs_of, session_mark, standing_glyph,
+    AgentIcon, AgentNamed, DraftMark, FileLook, FileRow, Hue, IconButton, ListRow, RowSlot,
+    SessionMark, SlotMark, TerminalMark, glyph, glyph_class, runs_of, session_mark, standing_glyph,
 };
 use crate::content::Tab;
 use crate::files;
@@ -349,16 +349,16 @@ fn checks_glyph(standing: Standing) -> (&'static str, Icon, &'static str) {
     (glyph_class(tsumugi_core::tone::checks(standing)), icon, tip)
 }
 
-/// The label of the agent a session's row runs, and the profile it started
-/// from as `settings` name it. A session's row in the tree has it only when
-/// `agent_in_tree` asks: the details panel says the agent, and the row's room
-/// is kept for its name. A waiting row of the inbox always has it.
-pub(crate) fn row_badge(tree: &Tree, settings: &Settings, item: &Item) -> Option<String> {
+/// The agent a session's row runs, and the profile it started from as
+/// `settings` name it. A session's row of one line in the tree has it only
+/// when `agent_in_tree` asks: the details panel says the agent, and the row's
+/// room is kept for its name. A waiting row of the inbox always has it.
+pub(crate) fn row_agent(tree: &Tree, settings: &Settings, item: &Item) -> Option<AgentNamed> {
     match item {
         Item::Session(..) if !settings.agent_in_tree => None,
-        Item::Session(_, id) | Item::Waiting(_, id) => nav::find(tree, id).map(|(_, s)| {
-            settings.started_as(s.agent, &s.profile, s.home.as_deref(), &s.profile_name)
-        }),
+        Item::Session(_, id) | Item::Waiting(_, id) => {
+            nav::find(tree, id).map(|(_, s)| AgentNamed::of(settings, s))
+        }
         _ => None,
     }
 }
@@ -386,15 +386,36 @@ fn short(path: &Path) -> String {
     tsumugi_core::picker::short(path, &crate::paths::home())
 }
 
-/// The second line of a two-line row: what runs it and where, or who
-/// started it.
-pub(crate) fn card_meta(parts: [Option<String>; 3]) -> String {
+/// What the second line of a two-line row says after its agent's icon: its
+/// code, then where it runs or who started it.
+pub(crate) fn card_meta(parts: [Option<String>; 2]) -> String {
     parts
         .into_iter()
         .flatten()
         .filter(|part| !part.is_empty())
         .collect::<Vec<_>>()
         .join(" · ")
+}
+
+/// The second line of a two-line row: the icon of the agent that runs it,
+/// `text`, then `children`.
+#[component]
+pub(crate) fn CardMeta(
+    agent: Option<AgentNamed>,
+    text: String,
+    #[props(default)] place: String,
+    #[props(default)] title: Option<String>,
+    children: Element,
+) -> Element {
+    rsx! {
+        div { class: "row-card-meta {place}", title,
+            if let Some(AgentNamed { agent, name }) = agent {
+                AgentIcon { agent, title: name, size: 12 }
+            }
+            span { class: "row-card-meta-text", "{text}" }
+            {children}
+        }
+    }
 }
 
 /// A directory by its own name and the one it is in.
@@ -413,24 +434,14 @@ pub(crate) fn short_dir(path: &Path) -> String {
 struct Card {
     word: &'static str,
     tone: &'static str,
+    agent: Option<AgentNamed>,
     meta: String,
 }
 
 /// How a session's second line reads. In the whole tree, which lists a
 /// session by where it runs, it says who started it; under the active work,
 /// which lists it under its starter, where it runs.
-fn session_meta(
-    tree: &Tree,
-    settings: &Settings,
-    session: &tsumugi_model::Session,
-    nested: bool,
-) -> String {
-    let agent = settings.started_as(
-        session.agent,
-        &session.profile,
-        session.home.as_deref(),
-        &session.profile_name,
-    );
+fn session_meta(tree: &Tree, session: &tsumugi_model::Session, nested: bool) -> String {
     let started = (!nested)
         .then(|| match &session.requester {
             Some(requester) => Some(format!("Requested by {}", requester.name)),
@@ -442,7 +453,6 @@ fn session_meta(
         })
         .flatten();
     card_meta([
-        Some(agent),
         session.code.as_ref().map(ToString::to_string),
         Some(started.unwrap_or_else(|| short_dir(&session.cwd))),
     ])
@@ -1203,9 +1213,10 @@ pub(crate) fn TreeRow(
                 Card {
                     word: status.label,
                     tone: status.tone.class(),
+                    agent: session.map(|(_, s)| AgentNamed::of(settings, s)),
                     meta: session.map_or_else(
                         || short_dir(&task.dir),
-                        |(_, s)| session_meta(tree::listed(keeper), settings, s, true),
+                        |(_, s)| session_meta(tree::listed(keeper), s, true),
                     ),
                 }
             })
@@ -1215,7 +1226,8 @@ pub(crate) fn TreeRow(
             standing.needs_watching().then(|| Card {
                 word: standing.word,
                 tone: standing.tone.class(),
-                meta: session_meta(t, settings, s, view.active_only()),
+                agent: Some(AgentNamed::of(settings, s)),
+                meta: session_meta(t, s, view.active_only()),
             })
         }),
         _ => None,
@@ -1286,8 +1298,8 @@ pub(crate) fn TreeRow(
     // A session listed twice takes its new name on one row: the selected
     // one, or else its worktree's.
     let renames_here = focus.renames_here;
-    // A two-line row says its agent on the second line.
-    let badge = row_badge(t, settings, sown).filter(|_| card.is_none());
+    // A two-line row marks its agent on the second line.
+    let agent = row_agent(t, settings, sown).filter(|_| card.is_none());
     let scheduled = match (&own, work) {
         (Item::Bot(_, _, id), Some(work)) => enabled_bot_schedules(&work.tree.schedules, id),
         _ => 0,
@@ -1363,7 +1375,7 @@ pub(crate) fn TreeRow(
             },
             oncontextmenu: menu_opener(app, target),
             {
-                let two_lines = card.as_ref().map(|card| card.meta.clone());
+                let two_lines = card.as_ref().map(|card| (card.agent.clone(), card.meta.clone()));
                 let head = rsx! {
                 // The checkbox takes the mark's place, so names stay in line.
                 if selecting && let Some((group, issue)) = bulk {
@@ -1464,8 +1476,8 @@ pub(crate) fn TreeRow(
                 if let Some(card) = &card {
                     span { class: "row-card-state {card.tone}", "{card.word}" }
                 }
-                if let Some(label) = badge {
-                    AgentBadge { label }
+                if let Some(AgentNamed { agent, name }) = agent {
+                    AgentIcon { agent, title: name }
                 }
                 if starts {
                     IconButton {
@@ -1503,10 +1515,16 @@ pub(crate) fn TreeRow(
                 }
                 };
                 match two_lines {
-                    Some(meta) => rsx! {
-                        div { class: "row-card-head", {head} }
-                        div { class: "row-card-meta", title: "{meta}", "{meta}" }
-                    },
+                    Some((agent, meta)) => {
+                        let title = match &agent {
+                            Some(agent) => format!("{} · {meta}", agent.name),
+                            None => meta.clone(),
+                        };
+                        rsx! {
+                            div { class: "row-card-head", {head} }
+                            CardMeta { agent, text: meta, title }
+                        }
+                    }
                     None => head,
                 }
             }
@@ -1583,15 +1601,19 @@ pub(crate) fn WaitingRow(environment: EnvironmentId, waiting: InboxItem, on: Row
             environment.clone(),
             waiting.session.id.clone(),
         ));
-    let badge = {
+    let agent = {
         let hosts = app.hosts.read();
-        row_badge(
+        row_agent(
             tree::listed(hosts.work(&environment)),
             &app.config.read().settings,
             &item,
         )
     };
     let sub = format!("{} · {}", waiting.workspace, waiting.words());
+    let sub_tip = match &agent {
+        Some(agent) => format!("{} · {sub}", agent.name),
+        None => sub.clone(),
+    };
     let target = Target::Row(item.clone());
     let bell = SlotMark::State {
         class: "state-glyph wait".to_owned(),
@@ -1610,11 +1632,8 @@ pub(crate) fn WaitingRow(environment: EnvironmentId, waiting: InboxItem, on: Row
                     "{waiting.session.name}"
                     SessionMark { mark: session_mark(waiting.session.reads_only()) }
                 }
-                if let Some(label) = badge {
-                    AgentBadge { label }
-                }
             }
-            div { class: "row-card-meta", title: "{sub}", "{sub}" }
+            CardMeta { agent, text: sub, title: sub_tip }
         }
     }
 }
@@ -1683,9 +1702,10 @@ mod tests {
     #[test]
     fn a_second_line_joins_what_there_is_and_keeps_the_end_of_the_directory() {
         assert_eq!(
-            card_meta([Some("Codex".into()), None, Some("tsumugi-wt/355".into())]),
-            "Codex · tsumugi-wt/355"
+            card_meta([Some("T3QP".into()), Some("tsumugi-wt/355".into())]),
+            "T3QP · tsumugi-wt/355"
         );
+        assert_eq!(card_meta([None, Some("Family".into())]), "Family");
         assert_eq!(
             short_dir(Path::new("/home/a/tsumugi-wt/355")),
             "tsumugi-wt/355"
@@ -2149,7 +2169,21 @@ mod tests {
     }
 
     #[test]
-    fn a_session_row_names_its_agent_only_when_the_setting_asks_and_a_waiting_row_always() {
+    fn the_second_line_of_a_session_leaves_its_agent_to_the_icon() {
+        use tsumugi_model::Agent;
+
+        let started = session("s").agent(Agent::Codex).cwd("/home/a/wt/355");
+        let tree = tree().sessions([started]).build();
+        let (_, session) = tree.sessions().next().unwrap();
+        for nested in [true, false] {
+            let meta = session_meta(&tree, session, nested);
+            assert!(meta.ends_with("wt/355"), "{meta}");
+            assert!(!meta.contains("Codex"), "{meta}");
+        }
+    }
+
+    #[test]
+    fn a_session_row_marks_its_agent_only_when_the_setting_asks_and_a_waiting_row_always() {
         use tsumugi_model::Agent;
 
         let sessions = [Agent::Claude, Agent::Codex].map(|agent| {
@@ -2167,18 +2201,15 @@ mod tests {
         assert!(!quiet.agent_in_tree);
         for (id, label) in [("claude", "Claude Code"), ("codex", "Codex")] {
             let session = || Item::Session(EnvironmentId::unbound(), id.into());
-            assert_eq!(row_badge(&tree, &quiet, &session()), None);
-            assert_eq!(row_badge(&tree, &named, &session()).as_deref(), Some(label));
+            let marked = |settings: &Settings, item: &Item| {
+                row_agent(&tree, settings, item).map(|a| (a.agent.key(), a.name))
+            };
+            let marks = Some((id, label.to_owned()));
+            assert_eq!(marked(&quiet, &session()), None);
+            assert_eq!(marked(&named, &session()), marks);
             for settings in [&quiet, &named] {
-                assert_eq!(
-                    row_badge(
-                        &tree,
-                        settings,
-                        &Item::Waiting(EnvironmentId::unbound(), id.into())
-                    )
-                    .as_deref(),
-                    Some(label)
-                );
+                let waiting = Item::Waiting(EnvironmentId::unbound(), id.into());
+                assert_eq!(marked(settings, &waiting), marks);
             }
         }
         for item in [
@@ -2187,7 +2218,7 @@ mod tests {
             Item::Terminal(EnvironmentId::unbound(), 1),
             Item::Session(EnvironmentId::unbound(), "missing".into()),
         ] {
-            assert_eq!(row_badge(&tree, &named, &item), None);
+            assert_eq!(row_agent(&tree, &named, &item), None);
         }
     }
 

@@ -27,7 +27,7 @@
 .board-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
 .board-actions .board-chip { background: var(--select); }
 .board-card-head { display: flex; align-items: center; gap: var(--space-3); }
-.board-card .agent-badge { background: var(--select); }
+.board-card .agent-icon.initial { background: var(--select); }
 .board-card-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
 .board-card.unread .board-card-name { font-weight: 600; }
 .board-said { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--text-2); font-size: var(--ui-font-small); }

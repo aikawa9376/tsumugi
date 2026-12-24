@@ -38,6 +38,9 @@ issues in the Tsumugi repository.
   frontend package notices are under `assets/arto-frontend/`.
 - JetBrains Mono, Nerd Fonts, Tabler Icons, vim-nerdfont and vim-glyph-palette
   supply fonts and file/action icons. Their licenses remain with their assets.
+- The agents' marks are drawn from [Orca](https://github.com/stablyai/orca) and
+  [lobe-icons](https://github.com/lobehub/lobe-icons), both MIT; the notice is
+  in `crates/core/icons/agents/`.
 - Solarized colour values are by Ethan Schoonover, used under the MIT license.
   The original notice is in `crates/host/themes/LICENSES/solarized`.
 - The bundled console themes retain their authors' notices under

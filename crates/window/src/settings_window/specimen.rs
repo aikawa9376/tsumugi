@@ -5,11 +5,15 @@
 use dioxus::prelude::*;
 use tsumugi_core::details::{Component, Gauge, GaugeKind, Placed};
 use tsumugi_core::graph;
+use tsumugi_model::Agent;
+use tsumugi_model::profile::LoginStanding;
 use tsumugi_model::usage::Severity;
 
-use crate::components::{Fact, Facts, ListRow, PlacedButton, Section, Spacer};
+use crate::components::{Fact, Facts, ListRow, PlacedButton, Section};
+use crate::connection::ProfileHead;
 use crate::details::Gauges;
 use crate::icons::{Icon, IconView};
+use crate::logins::Login;
 
 /// What `placed` looks like in the details panel, with sample content,
 /// folded as it is placed when it folds.
@@ -794,28 +798,26 @@ fn profiles() -> Element {
         kind: GaugeKind::Session,
         severity: Severity::Normal,
     };
+    let signed_in = Login::Is(LoginStanding::LoggedIn, std::time::Instant::now());
+    let signed_out = Login::Is(LoginStanding::LoggedOut, std::time::Instant::now());
     rsx! {
         div { class: "details-block",
             div { class: "environment-agent",
-                div { class: "environment-agent-head",
-                    span { class: "environment-agent-name", "work" }
-                    span { class: "agent-badge", "claude" }
-                    span { class: "environment-agent-default", "default" }
-                    Spacer {}
-                    span { class: "environment-login in", "Logged in" }
-                    button { class: "usage-web", tabindex: "-1",
-                        IconView { icon: Icon::Link, size: 12 }
-                        "Web"
-                    }
+                ProfileHead {
+                    name: "work",
+                    agent: Agent::Claude,
+                    default: true,
+                    known: signed_in,
+                    onusage: |()| {},
                 }
                 Gauges { gauges: vec![gauge] }
             }
             div { class: "environment-agent",
-                div { class: "environment-agent-head",
-                    span { class: "environment-agent-name", "review" }
-                    span { class: "agent-badge", "codex" }
-                    Spacer {}
-                    span { class: "environment-login out", "Logged out" }
+                ProfileHead {
+                    name: "review",
+                    agent: Agent::Codex,
+                    default: false,
+                    known: signed_out,
                 }
             }
         }

@@ -2,7 +2,10 @@
 //! appears, is told in `crate::actions`; how they are drawn is the window's.
 //!
 //! They are Tabler Icons 3.49.0, outline style, copied unchanged into
-//! `icons/tabler/` with Tabler's MIT license beside them.
+//! `icons/tabler/` with Tabler's MIT license beside them. The agents' marks
+//! are apart, in `icons/agents/`, whose `NOTICE.md` tells where each is from.
+
+use tsumugi_model::Agent;
 
 macro_rules! icons {
     ($($variant:ident => $file:literal,)*) => {
@@ -158,6 +161,20 @@ icons! {
     ZoomReset => "zoom-reset",
 }
 
+/// The mark of `agent` as an SVG; a command agent, which may be any program,
+/// has none.
+pub fn agent_svg(agent: Agent) -> Option<&'static str> {
+    match agent {
+        Agent::Claude => Some(include_str!("../icons/agents/claude.svg")),
+        Agent::Codex => Some(include_str!("../icons/agents/codex.svg")),
+        Agent::Pi => Some(include_str!("../icons/agents/pi.svg")),
+        Agent::OpenCode => Some(include_str!("../icons/agents/opencode.svg")),
+        Agent::Cursor => Some(include_str!("../icons/agents/cursor.svg")),
+        Agent::Antigravity => Some(include_str!("../icons/agents/antigravity.svg")),
+        Agent::Generic => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -169,6 +186,32 @@ mod tests {
             assert!(svg.contains("viewBox=\"0 0 24 24\""), "{}", icon.name());
             assert!(svg.contains("stroke=\"currentColor\""), "{}", icon.name());
             assert!(svg.contains("fill=\"none\""), "{}", icon.name());
+        }
+    }
+
+    #[test]
+    fn every_agent_tsumugi_comes_with_has_a_mark_and_a_command_agent_none() {
+        for agent in Agent::BUILTIN {
+            let svg = agent_svg(agent).unwrap_or_else(|| panic!("{agent:?} has no mark"));
+            assert!(svg.starts_with("<svg "), "{agent:?}");
+            assert!(svg.contains("viewBox=\""), "{agent:?}");
+        }
+        assert_eq!(agent_svg(Agent::Generic), None);
+    }
+
+    #[test]
+    fn claude_s_mark_keeps_its_own_colour_and_the_others_are_drawn_in_the_text_s() {
+        for agent in Agent::BUILTIN {
+            let svg = agent_svg(agent).unwrap();
+            if agent == Agent::Claude {
+                assert!(svg.contains("fill=\"#D97757\""));
+                assert!(!svg.contains("currentColor"));
+            } else {
+                assert!(svg.contains("fill=\"currentColor\""), "{agent:?}");
+                assert!(!svg.contains('#'), "{agent:?} fixes a colour");
+            }
+            // Android draws the same shapes, and can do no filters.
+            assert!(!svg.contains("filter"), "{agent:?}");
         }
     }
 }

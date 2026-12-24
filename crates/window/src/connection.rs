@@ -12,14 +12,16 @@ use tsumugi_core::config::Config;
 use tsumugi_core::details::{ProfileRow, UsageStatus, profile_rows, usage_roster};
 use tsumugi_core::host::Link;
 use tsumugi_core::overlay::context_menu::Reach;
-use tsumugi_model::EnvironmentId;
+use tsumugi_model::profile::LoginStanding;
 use tsumugi_model::time::now_ms;
+use tsumugi_model::{Agent, EnvironmentId};
 
 use crate::bridge::AppCtx;
-use crate::components::{Button, CopyValue, LinkButton, PlacedButton, Spacer};
+use crate::components::{AgentIcon, Button, CopyValue, IconButton, PlacedButton, Spacer};
 use crate::details::Gauges;
 use crate::icons::{Icon, IconView};
 use crate::link::{RemotePhase, RemoteStatus};
+use crate::logins::Login;
 
 /// Where an environment works.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -489,8 +491,6 @@ pub(crate) fn EnvironmentAgents(environment: EnvironmentId) -> Element {
 fn ProfileItem(environment: EnvironmentId, row: ProfileRow) -> Element {
     let app = use_context::<AppCtx>();
     let known = app.logins.read().get(&environment, &row.id).copied();
-    let (login, tone) = crate::logins::said(known.as_ref());
-    let agent = row.agent;
     let url = row.usage_url.clone();
     let estimate = app
         .readings
@@ -500,25 +500,12 @@ fn ProfileItem(environment: EnvironmentId, row: ProfileRow) -> Element {
         .and_then(|e| e.line(now_ms()));
     rsx! {
         div { class: "environment-agent",
-            div { class: "environment-agent-head",
-                span { class: "environment-agent-name", "{row.name}" }
-                span { class: "agent-badge", "{agent.key()}" }
-                if row.default {
-                    span { class: "environment-agent-default", "default" }
-                }
-                Spacer {}
-                span { class: "environment-login {tone}", "{login}" }
-                if let Some(url) = url {
-                    LinkButton {
-                        icon: Icon::Link,
-                        title: "Open {agent.label()} usage settings in your browser",
-                        onclick: move |ev: MouseEvent| {
-                            ev.stop_propagation();
-                            crate::bridge::open([url.clone()]);
-                        },
-                        "Web"
-                    }
-                }
+            ProfileHead {
+                name: row.name.clone(),
+                agent: row.agent,
+                default: row.default,
+                known,
+                onusage: url.map(|url| EventHandler::new(move |()| crate::bridge::open([url.clone()]))),
             }
             if row.reports_usage {
                 if row.status == UsageStatus::Limits {
@@ -526,6 +513,56 @@ fn ProfileItem(environment: EnvironmentId, row: ProfileRow) -> Element {
                     if let Some(line)=estimate { div { class: "usage-status", style:"white-space:nowrap;overflow:hidden;text-overflow:ellipsis", "{line}" } }
                 } else {
                     div { class: "usage-status", role: "status", "{row.status.word()}" }
+                }
+            }
+        }
+    }
+}
+
+/// Whether the login known as `known` shows as a check alone: only one its
+/// CLI says stands, every other reading in words.
+fn checked(known: Option<&Login>) -> bool {
+    matches!(
+        known,
+        Some(Login::Is(LoginStanding::LoggedIn, _) | Login::Asking(Some(LoginStanding::LoggedIn)))
+    )
+}
+
+/// The first line of a profile: its agent's icon, its name, whether it is the
+/// default, how its login stands, and, when `onusage` opens one, the button
+/// to its agent's usage page.
+#[component]
+pub(crate) fn ProfileHead(
+    name: String,
+    agent: Agent,
+    default: bool,
+    known: Option<Login>,
+    onusage: Option<EventHandler<()>>,
+) -> Element {
+    let (login, tone) = crate::logins::said(known.as_ref());
+    rsx! {
+        div { class: "environment-agent-head",
+            AgentIcon { agent, title: agent.label() }
+            span { class: "environment-agent-name", "{name}" }
+            if default {
+                span { class: "environment-agent-default", "default" }
+            }
+            Spacer {}
+            if checked(known.as_ref()) {
+                span { class: "environment-login-check", role: "img", aria_label: "{login}", title: "{login}",
+                    IconView { icon: Icon::Check, size: 13 }
+                }
+            } else {
+                span { class: "environment-login {tone}", "{login}" }
+            }
+            if let Some(onusage) = onusage {
+                IconButton {
+                    icon: Icon::ArrowUpRight,
+                    title: "Open {agent.label()} usage settings in your browser",
+                    onclick: move |e: MouseEvent| {
+                        e.stop_propagation();
+                        onusage.call(());
+                    },
                 }
             }
         }
@@ -700,6 +737,27 @@ fn machine_in(catalog: &Catalog, environment: &EnvironmentId) -> Option<Machine>
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_login_that_stands_is_a_check_alone_and_any_other_says_so_in_words() {
+        use super::checked;
+        use crate::logins::Login;
+        use tsumugi_model::profile::LoginStanding::*;
+
+        let now = std::time::Instant::now();
+        assert!(checked(Some(&Login::Is(LoggedIn, now))));
+        assert!(checked(Some(&Login::Asking(Some(LoggedIn)))));
+        for other in [
+            None,
+            Some(Login::Asking(None)),
+            Some(Login::LoggingIn(7)),
+            Some(Login::Is(LoggedOut, now)),
+            Some(Login::Is(Unknown, now)),
+            Some(Login::Is(Missing, now)),
+        ] {
+            assert!(!checked(other.as_ref()), "{other:?}");
+        }
+    }
+
     use std::sync::Arc;
 
     use tsumugi_connect::environments::Environment;

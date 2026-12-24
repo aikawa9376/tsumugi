@@ -46,7 +46,6 @@
 .agent-row .row-card-state.done { color: var(--done); }
 .agent-row .row-card-state.fail { color: var(--fail); }
 .agent-family { display: flex; align-items: center; gap: var(--space-3); }
-.agent-family > :first-child { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .agent-family > .agents-counts { flex: none; }
 /* With little room the name stays: the slot's mark still says the state. */
-@container (max-width: 200px) { .row-card-head :is(.work-elapsed, .row-card-state, .agent-badge) { display: none; } }
+@container (max-width: 200px) { .row-card-head :is(.work-elapsed, .row-card-state) { display: none; } }
