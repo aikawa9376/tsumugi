@@ -81,7 +81,8 @@ home made before keeps working without them.
 
 A [schedule](schedules.md#waking-a-bot) can wake a bot's Home Chat or queue
 a task led by the bot. The bot's sheet lists these schedules with their
-enabled state, next time and last outcome. Its row marks the number enabled.
+enabled state, next time and last outcome, and makes, enables, pauses, runs
+and deletes them. The bot's row marks the number enabled.
 `tsumugi bot show <bot> --project <project>` also lists the schedules.
 
 Scheduled work follows the bot's normal memory rules. A scheduled Home Chat

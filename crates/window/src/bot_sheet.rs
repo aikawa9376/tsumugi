@@ -119,12 +119,11 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
     // Whether the saved Agent, Model or Effort is offered a new Home Chat to take effect.
     let mut offer = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
-    let schedules: Vec<_> = work
-        .into_iter()
-        .flat_map(|w| &w.tree.schedules)
-        .filter_map(|schedule| schedule.target.bot_mode(&id()).map(|mode| (schedule, mode)))
-        .collect();
-    let now = tsumugi_model::time::now_ms();
+    let schedules = work.map_or_else(Vec::new, |w| {
+        crate::schedules::of_bot(&w.tree.schedules, &id())
+    });
+    let schedulable =
+        crate::schedules::addresses_bots(hosts.get(&environment).map(|host| &host.link));
     let made = kept.is_some();
     let running_chat = kept
         .as_ref()
@@ -640,17 +639,14 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
                         }
                     }
                 }
-                if !schedules.is_empty() {
+                if made && schedulable {
                     section { class: "sheet-part",
                         h3 { class: "sheet-heading", "Schedules" }
-                        for (schedule, mode) in schedules {
-                            div { class: "local-issue schedule", key: "{schedule.id}",
-                                div { class: "schedule-head",
-                                    span { class: "local-issue-title", "{schedule.name} ({mode.word()})" }
-                                    span { class: "local-issue-state {crate::schedules::state(schedule).1}", "{crate::schedules::state(schedule).0}" }
-                                }
-                                {crate::schedules::timing(schedule, now)}
-                            }
+                        p { class: "adding-note", "Ask the bot for recurring work, in its Home Chat or as a project task it leads. Schedules are saved paused." }
+                        crate::schedules::ScheduleEditor {
+                            environment: environment.clone(),
+                            schedules,
+                            owner: crate::schedules::Owner::Bot(id()),
                         }
                     }
                 }

@@ -146,16 +146,20 @@ Home Chat は話すたびに長くなり、毎ターン全部を読み直すの�
 
 **やり方**
 
-1. コマンドで作ります。たとえば Ops プロジェクトの Review ボットに平日 9:00 に依頼します。
+1. ツリーでボットの行を右クリックして **Bot…** を開き、**Schedules** の **New schedule…** を押します。
+2. 名前とプロンプト、**Runs as**（**Home Chat** に届けるか **Project task** としてキューに入れるか）、間隔・時刻・タイムゾーンを入れて **Save schedule** を押します。タイムゾーンが空なら作業マシンのものを使います。タスクの題名にはスケジュール名が使われます。
+3. 作成直後は一時停止です。その行の **Enable** で有効にします。**Run now** なら、一時停止中でも 1 回分を受け付けます。**Pause** で止め、**Delete schedule** で消します。
 
-   ```sh
-   tsumugi schedule create --bot Review --project Ops --name "朝の確認" \
-     --trigger weekdays --time 09:00 --prompt "未対応のレビューを確認してまとめて"
-   ```
+行には有効・一時停止の状態、次の時刻、前回の結果が出ます。ツリーのボットの行には有効な件数が付きます。Local Issues の **Schedules** からも同じ操作ができます。
 
-   この例は Home Chat に届きます。タスクとして頼むには作成時に `--as-task` を足します。タスクの題名にはスケジュール名が使われ、`--profile <名前>` でワーカーのプロファイルを選べます。今いる場所がボットのプロジェクト内なら `--project` は省けます。プロジェクト外では、プロジェクトを指定するかボットの完全な ID を使います。
-2. 作成直後は一時停止です。`tsumugi schedule list --bot Review --project Ops` で番号を調べ、`tsumugi schedule edit <番号> --enabled` で有効にします。`tsumugi schedule run <番号>` なら、一時停止中でも 1 回分を受け付けます。
-3. ツリーでボットの行を右クリックして **Bot…** を開くと、**Schedules** にモード、有効・一時停止の状態、次の時刻、前回の結果が出ます。ツリーのボットの行には有効な件数が付きます。CLI では `tsumugi bot show Review --project Ops` でも見られます。停止・手動実行・削除は Local Issues の **Schedules** からも操作できます。
+コマンドでも作れます。たとえば Ops プロジェクトの Review ボットに平日 9:00 に依頼します。
+
+```sh
+tsumugi schedule create --bot Review --project Ops --name "朝の確認" \
+  --trigger weekdays --time 09:00 --prompt "未対応のレビューを確認してまとめて"
+```
+
+タスクとして頼むには `--as-task` を足します。`--profile <名前>` でワーカーのプロファイルを選べます。今いる場所がボットのプロジェクト内なら `--project` は省けます。プロジェクト外では、プロジェクトを指定するかボットの完全な ID を使います。番号は `tsumugi schedule list --bot Review --project Ops` で調べ、`tsumugi schedule edit <番号> --enabled` で有効にします。
 
 Home Chat は必要なときに開きます。作業中やあなたの返事待ちなら、1 回分だけを保留し、受け取れるときに渡します。タスクの場合は、前回のタスクが未完了なら次の時刻をスキップします。
 

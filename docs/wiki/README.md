@@ -77,7 +77,7 @@ Tsumugi の機能を「どう操作すればできるか」を中心にまとめ
 | CI の失敗を直させる | PR のタブで `f` | [レビュー](review.md#エージェントに直させる) |
 | やることを貯めて任せる | Local Issues… で書いて Start | [連携](agents.md#ローカル-issue) |
 | issue をまとめてエージェントに任せる | `Mod+p` → `>leader` | [連携](agents.md#リーダーモード) |
-| 定期的に頼む | `tsumugi schedule create …` | [連携](agents.md#スケジュール) |
+| 定期的に頼む | `tsumugi schedule create …`（ボットには **Bot…** の **Schedules** からも） | [連携](agents.md#スケジュール) |
 | プロジェクトを作ってリポジトリをまとめる | ツリー下の **Add Project**、または `P` でシートを開く | [プロジェクト](projects.md#プロジェクトを作る直す) |
 | プロダクトへの依頼をリーダーに任せる | プロジェクトの行で `n`（New task…） | [プロジェクト](projects.md#タスク) |
 | タスクの作業を主チェックアウトで動かして確かめる | タスクの行で `Y` | [プロジェクト](projects.md#タスクの作業を主チェックアウトで確かめる) |

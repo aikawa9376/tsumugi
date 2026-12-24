@@ -99,6 +99,11 @@ Bot schedules get their location from the bot. If the bot is missing, the
 schedule pauses itself and says why. Deleting a bot removes its schedules.
 The Local Issues sheet and schedule listing show the bot and mode.
 
+The bot's sheet lists the schedules that wake the bot or queue its tasks, and
+no others, and makes, enables, pauses, runs and deletes them with the same rows
+and form as the Local Issues sheet. Its form also chooses between the Home Chat
+and a project task. The nightly tidy keeps its own switch there.
+
 ## Reports
 
 What a scheduled run says at its end is kept as a report: its title, which is
@@ -171,6 +176,12 @@ A failed command exits 1 and a command not understood exits 2.
 - a bot target defaults to chat when no mode is stored
 - a bot schedule takes a bot and project and refuses conflicting flags
 - a bot schedule is sent only to a peer that reads its target
+- the form makes a schedule for the bot in its home chat or as a project task
+- the form of the issue sheet queues in its directory whatever the mode
+- a time or day that cannot be read makes no schedule in either sheet
+- a bot's sheet lists only the schedules that give that bot work
+- the next draft is another schedule that keeps when it runs
+- bot schedules are offered only where the work host reads their target
 - a home chat run gives the last words of its own turn and not of the turns around it
 - an issue run gives the fullest words a turn ended with
 - a failed turn and a turn without words give no report
