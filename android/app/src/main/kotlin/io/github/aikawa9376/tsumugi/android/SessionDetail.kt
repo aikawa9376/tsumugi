@@ -60,10 +60,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.withFrameNanos
@@ -139,11 +142,19 @@ internal fun SessionPane(
     // The button's number is that of the whole change, so choosing a range does not restart it.
     val countSource = reviewSource?.copy(uncommittedOnly = false)
     var changedFiles by remember(countSource) { mutableStateOf<UInt?>(null) }
+    val activeNow by rememberUpdatedState(reviewActive(session?.state, session?.workingSinceMs != null))
     ForegroundPolling(countSource, reviewActions, connected) {
         if (countSource != null && reviewActions != null && connected) {
             while (true) {
-                reviewActions.count(countSource).onSuccess { changedFiles = it }
-                delay(8_000)
+                val active = activeNow
+                val next = reviewPoll(changedFiles, reviewActions.count(countSource), active)
+                changedFiles = next.count
+                if (next.refresh == ReviewRefresh.Stop) break
+                suspend fun awaitChange() {
+                    snapshotFlow { activeNow }.first { next.refresh.wakes(active, it) }
+                }
+                val interval = next.refresh.delayMs
+                if (interval == null) awaitChange() else withTimeoutOrNull(interval) { awaitChange() }
             }
         }
     }

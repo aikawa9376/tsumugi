@@ -268,6 +268,8 @@ A session in a Git worktree has a Review page on a work host that supports
 [mobile review](work-protocol.md#mobile-review). Its button shows the number
 of changed files. The change is the worktree against its branch's base, or
 its uncommitted changes when there is no base to compare with.
+The count refreshes while work continues and once more when it ends.
+A temporary connection failure leaves the last count visible.
 
 On a work host that supports [reading a review's uncommitted changes alone](work-protocol.md#reading-a-reviews-uncommitted-changes-alone),
 Review says what the change is compared with, such as the branch, or that it is
@@ -1310,6 +1312,9 @@ calls out requests for your reply without pulsing.
 - a standing is told in words as well as color
 - a host that does not speak the rollup is shown the session's timeline alone
 - the detail offers Review after the conversation and timeline only when supported
+- a folder outside Git stops count requests until the source changes, the phone reconnects or the app returns to the foreground
+- a failed count keeps the previous number and retries
+- an idle session checks once, checks every eight seconds when work resumes and checks once more when it stops
 - a work host negotiating version 38 or 39 receives no mobile review asks
 - the phone asks for the uncommitted changes alone only of a work host that advertised version 70, and tells the comparison and the choice for a review of either range
 - a work host without version 70 is read as the whole change, named by no base and offered no choice, and sent no range by any of the reads and changes
