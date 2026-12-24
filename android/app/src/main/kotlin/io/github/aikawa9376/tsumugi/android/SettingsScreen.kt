@@ -27,6 +27,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -42,6 +43,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
@@ -1546,6 +1548,20 @@ private fun LeaderSettingsPage(
 }
 
 @Composable
+private fun SettingsCard(content: @Composable () -> Unit) {
+    Surface(
+        shape = MaterialTheme.shapes.small,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            content()
+        }
+    }
+}
+
+@Composable
 private fun WorkerTierEditor(
     title: String,
     hint: String,
@@ -1558,33 +1574,27 @@ private fun WorkerTierEditor(
     editable: Boolean,
     onChange: (MachineModelTarget?) -> Unit,
 ) {
-    Surface(
-        shape = MaterialTheme.shapes.small,
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, style = MaterialTheme.typography.titleSmall)
-            Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            TierTarget(tier, catalog, defaultProfile, effortEditable, editable) { next ->
-                onChange(if (next == null && !fallbacks.isNullOrEmpty()) MachineModelTarget(null, "", "") else next)
+    SettingsCard {
+        Text(title, style = MaterialTheme.typography.titleSmall)
+        Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        TierTarget(tier, catalog, defaultProfile, effortEditable, editable) { next ->
+            onChange(if (next == null && !fallbacks.isNullOrEmpty()) MachineModelTarget(null, "", "") else next)
+        }
+        if (fallbacks != null) {
+            fallbacks.forEachIndexed { index, target ->
+                val id = target.profile ?: defaultProfile
+                val name = catalog.find { it.id == id }?.label ?: id
+                OrderButtons("Fallback ${index + 1}", name, index, fallbacks.size, editable) { to ->
+                    onFallbacks(fallbacks.reordered(index, to))
+                }
+                TierTarget(target, catalog, defaultProfile, effortEditable, editable) { next ->
+                    if (next?.profile != null) {
+                        onFallbacks(fallbacks.toMutableList().apply { set(index, next) })
+                    }
+                }
             }
-            if (fallbacks != null) {
-                fallbacks.forEachIndexed { index, target ->
-                    Text("Fallback ${index + 1}", style = MaterialTheme.typography.titleSmall)
-                    TierTarget(target, catalog, defaultProfile, effortEditable, editable) { next ->
-                        if (next?.profile != null) {
-                            onFallbacks(fallbacks.toMutableList().apply { set(index, next) })
-                        }
-                    }
-                    OrderButtons(index, fallbacks.size, editable) { to ->
-                        onFallbacks(fallbacks.reordered(index, to))
-                    }
-                }
-                AddFallback(catalog.filter { p -> fallbacks.none { it.profile == p.id } }, editable) { id ->
-                    onFallbacks(fallbacks + MachineModelTarget(id, "", ""))
-                }
+            AddFallback(catalog.filter { p -> fallbacks.none { it.profile == p.id } }, editable) { id ->
+                onFallbacks(fallbacks + MachineModelTarget(id, "", ""))
             }
         }
     }
@@ -1620,11 +1630,31 @@ private fun TierTarget(
 }
 
 @Composable
-private fun OrderButtons(index: Int, size: Int, editable: Boolean, edit: (Int?) -> Unit) {
-    Row {
-        TextButton(enabled = editable && index > 0, onClick = { edit(index - 1) }) { Text("Up") }
-        TextButton(enabled = editable && index + 1 < size, onClick = { edit(index + 1) }) { Text("Down") }
-        TextButton(enabled = editable, onClick = { edit(null) }) { Text("Remove") }
+private fun OrderButtons(
+    title: String,
+    name: String,
+    index: Int,
+    size: Int,
+    editable: Boolean,
+    edit: (Int?) -> Unit,
+) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            title,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.titleSmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        IconButton(enabled = editable && index > 0, onClick = { edit(index - 1) }) {
+            WorkspaceIcon(R.drawable.ic_chevron_down, Modifier.size(18.dp).rotate(180f), description = "Move $name up")
+        }
+        IconButton(enabled = editable && index + 1 < size, onClick = { edit(index + 1) }) {
+            WorkspaceIcon(R.drawable.ic_chevron_down, Modifier.size(18.dp), description = "Move $name down")
+        }
+        IconButton(enabled = editable, onClick = { edit(null) }) {
+            WorkspaceIcon(R.drawable.ic_x, Modifier.size(18.dp), description = "Remove $name")
+        }
     }
 }
 
@@ -1867,9 +1897,11 @@ private fun LazyListScope.usageGuardSettings(
         val ids = listOfNotNull(guard.fallbackProfile) + more
         ids.forEachIndexed { index, id ->
             item {
-                Text("Fallback ${index + 1} · ${catalog.find { it.id == id }?.label ?: id}")
-                OrderButtons(index, ids.size, editable) { to ->
-                    onEdit { it.guarded { withFallbacks(ids.reordered(index, to)) } }
+                val name = catalog.find { it.id == id }?.label ?: id
+                SettingsCard {
+                    OrderButtons(name, name, index, ids.size, editable) { to ->
+                        onEdit { it.guarded { withFallbacks(ids.reordered(index, to)) } }
+                    }
                 }
             }
         }

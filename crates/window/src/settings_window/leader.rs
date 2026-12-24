@@ -223,6 +223,13 @@ fn WorkerTierRow(
         .iter()
         .find(|p| p.id == effective_profile)
         .map_or(Agent::Generic, AgentProfile::agent);
+    let fallbacks = current.fallbacks.iter().map(|f| {
+        let name = profiles
+            .iter()
+            .find(|p| p.id == f.profile)
+            .map_or_else(|| f.profile.to_string(), tsumugi_core::profiles::offered_as);
+        (f, name)
+    });
     rsx! {
         SettingRow {
             label: tier.name().to_string(),
@@ -271,9 +278,8 @@ fn WorkerTierRow(
                 }
             }
         }
-        for (index, f) in current.fallbacks.iter().enumerate() {
-            SettingRow { label: format!("{} fallback {}", tier.name(), index + 1), hint: profiles.iter().find(|p| p.id == f.profile)
-                    .map_or_else(|| f.profile.to_string(), tsumugi_core::profiles::offered_as),
+        for (index, (f, name)) in fallbacks.enumerate() {
+            SettingRow { label: name.clone(), hint: format!("{} fallback {}", tier.name(), index + 1),
                 ModelPicker {
                     class: "settings-command",
                     aria_label: format!("{} fallback {} model", tier.name(), index + 1),
@@ -302,7 +308,7 @@ fn WorkerTierRow(
                     })),
                 }
                 OrderButtons {
-                    index, count: current.fallbacks.len(),
+                    name, index, count: current.fallbacks.len(),
                     edit: move |to| change(Box::new(move |s: &mut Settings| {
                         edit_fallbacks(s, tier, |list| reorder(list, index, to));
                     })),
