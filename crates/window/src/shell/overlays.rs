@@ -115,6 +115,16 @@ pub(crate) fn ContextMenu() -> Element {
                         }
                     }
                 }
+                if let Target::Row(item)=target && crate::bulk_issues::issue_item(&item).is_some() {
+                    div { class:"context-menu-item", role:"menuitem",
+                        onclick:move |_| {
+                            app.dispatch(Msg::MenuClose);
+                            crate::bulk_issues::select_row(app,item.clone(),false);
+                        },
+                        span {class:"context-menu-icon"}
+                        span {class:"context-menu-label","Select"}
+                    }
+                }
             }
         }
     }

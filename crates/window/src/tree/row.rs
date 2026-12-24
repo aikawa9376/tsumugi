@@ -418,6 +418,40 @@ fn start_menu(app: AppCtx, item: Item) -> EventHandler<MouseEvent> {
     })
 }
 
+#[derive(Default)]
+struct IssuePress {
+    serial: u64,
+    origin: Option<(f64, f64)>,
+    consumed: bool,
+}
+
+impl IssuePress {
+    fn start(&mut self, primary: bool, x: f64, y: f64) -> u64 {
+        self.serial += 1;
+        self.origin = primary.then_some((x, y));
+        self.consumed = false;
+        self.serial
+    }
+    fn cancel(&mut self) {
+        self.origin = None;
+    }
+    fn moved(&mut self, x: f64, y: f64) {
+        if self.origin.is_some_and(|(a, b)| (x - a).hypot(y - b) > 5.) {
+            self.cancel();
+        }
+    }
+    fn finish(&mut self, serial: u64) -> bool {
+        if self.serial != serial || self.origin.take().is_none() {
+            return false;
+        }
+        self.consumed = true;
+        true
+    }
+    fn consume(&mut self) -> bool {
+        std::mem::take(&mut self.consumed)
+    }
+}
+
 #[component]
 pub(crate) fn TreeRow(
     item: Item,
@@ -426,6 +460,7 @@ pub(crate) fn TreeRow(
     bulk: Option<(crate::bulk_issues::Group, crate::bulk_issues::Issue)>,
 ) -> Element {
     let app = use_context::<AppCtx>();
+    let mut press = use_signal(IssuePress::default);
     let focus = use_row_focus(app.tree, item.clone());
     let focus = focus.read();
     let view = context.structure.read();
@@ -1130,6 +1165,8 @@ pub(crate) fn TreeRow(
         _ => None,
     };
     let task_row = it.clone();
+    let selectable = bulk.is_some();
+    let held = it.clone();
     let local_issue = if let Item::LocalIssue(_, _, id) = &it {
         work.and_then(|work| work.tree.local_issues.iter().find(|issue| &issue.id == id))
             .cloned()
@@ -1142,7 +1179,37 @@ pub(crate) fn TreeRow(
             selected: is_sel,
             style: "padding-left:{8 + indent}px",
             title: row_title,
-            onclick: move |_| on.onopen.call(here.clone()),
+            onmousedown: move |e: MouseEvent| {
+                if !selectable {return;}
+                let primary=e.trigger_button()==Some(dioxus::html::input_data::MouseButton::Primary);
+                let pos=e.client_coordinates();
+                let serial=press.write().start(primary,pos.x,pos.y);
+                if primary {
+                    let item=held.clone();
+                    spawn(async move {
+                        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                        if press.write().finish(serial) && app.sidebar.peek().panel==tsumugi_core::sidebar::Panel::Tree {
+                            crate::bulk_issues::select_row(app,item,false);
+                        }
+                    });
+                }
+            },
+            onmousemove: move |e:MouseEvent| {
+                if selectable && press.peek().origin.is_some(){
+                    let pos=e.client_coordinates();
+                    press.write().moved(pos.x,pos.y);
+                }
+            },
+            onmouseleave: move |_| press.write().cancel(),
+            onmouseup: move |_| press.write().cancel(),
+            onclick: move |e:MouseEvent| {
+                if selectable && press.write().consume(){return;}
+                if selectable && (e.modifiers().ctrl() || e.modifiers().meta()) {
+                    crate::bulk_issues::select_row(app,here.clone(),true);
+                }else{
+                    on.onopen.call(here.clone());
+                }
+            },
             oncontextmenu: menu_opener(app, target),
             if let Some((group, issue)) = bulk {
                 {crate::bulk_issues::tree_checkbox(app, task_row.clone(), group, issue)}
@@ -1946,5 +2013,29 @@ mod tests {
         ] {
             assert!(!tip.contains("Claude"), "{tip}");
         }
+    }
+}
+
+#[cfg(test)]
+mod press_tests {
+    use super::*;
+    #[test]
+    fn only_a_still_primary_hold_selects_and_consumes_one_click() {
+        let mut p = IssuePress::default();
+        let short = p.start(true, 0., 0.);
+        p.cancel();
+        assert!(!p.finish(short));
+        let drag = p.start(true, 0., 0.);
+        p.moved(4., 4.);
+        assert!(!p.finish(drag));
+        let other = p.start(false, 0., 0.);
+        assert!(!p.finish(other));
+        let hold = p.start(true, 0., 0.);
+        p.moved(2., 1.);
+        assert!(!p.finish(short));
+        assert!(p.finish(hold));
+        p.cancel();
+        assert!(p.consume());
+        assert!(!p.consume());
     }
 }

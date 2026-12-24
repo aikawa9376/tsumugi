@@ -140,6 +140,12 @@ fn summary(c: &Counts) -> impl Iterator<Item = (usize, &'static str, Icon, &'sta
 #[component]
 fn SidebarStatus() -> Element {
     let app = use_context::<AppCtx>();
+    if app.sidebar.read().panel == Panel::Tree
+        && let Some(group) = app.bulk_tree.read().group().cloned()
+    {
+        let bulk = crate::bulk_issues::tree_rows(&app.tree.read(), &app.hosts.read(), Some(&group));
+        return rsx! {crate::bulk_issues::ActionsBar { group, rows:bulk.rows, selection:app.bulk_tree }};
+    }
     let counts = app.sidebar.read().totals.clone();
     let total = counts.total();
     let noun = if total == 1 { "agent" } else { "agents" };

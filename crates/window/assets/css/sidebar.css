@@ -39,7 +39,3 @@
 .agent-directory { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .agent-origin { margin: var(--space-1) 0 0 calc(18px + var(--space-3)); font-size: var(--ui-font-tiny); color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .agent-family { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-2) var(--space-4); margin: var(--space-3) 0 0 var(--space-6); font-size: var(--ui-font-tiny); color: var(--text-3); }
-/* The tree's issue selection sits beside its title, so showing it moves no row. */
-.sidebar-tree-body > .issue-selection-bar { position: absolute; top: 0; right: 8px; height: 34px; max-width: calc(100% - 64px); flex-wrap: nowrap; overflow: hidden; padding: 0; z-index: 1; }
-.sidebar-tree-body > .issue-selection-bar > span { white-space: nowrap; }
-.sidebar-section:has(.sidebar-tree-body > .issue-selection-bar) .sidebar-section-key { display: none; }

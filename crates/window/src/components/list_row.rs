@@ -24,6 +24,10 @@ pub fn ListRow(
     #[props(default)] title: Option<String>,
     #[props(default)] onclick: Option<EventHandler<MouseEvent>>,
     #[props(default)] oncontextmenu: Option<EventHandler<MouseEvent>>,
+    #[props(default)] onmousedown: Option<EventHandler<MouseEvent>>,
+    #[props(default)] onmousemove: Option<EventHandler<MouseEvent>>,
+    #[props(default)] onmouseup: Option<EventHandler<MouseEvent>>,
+    #[props(default)] onmouseleave: Option<EventHandler<MouseEvent>>,
     children: Element,
 ) -> Element {
     rsx! {
@@ -41,6 +45,10 @@ pub fn ListRow(
                     oncontextmenu.call(e);
                 }
             },
+            onmousedown: move |e| { if let Some(handler) = onmousedown { handler.call(e); } },
+            onmousemove: move |e| { if let Some(handler) = onmousemove { handler.call(e); } },
+            onmouseup: move |e| { if let Some(handler) = onmouseup { handler.call(e); } },
+            onmouseleave: move |e| { if let Some(handler) = onmouseleave { handler.call(e); } },
             {children}
         }
     }
