@@ -441,6 +441,16 @@ fn tools() -> Vec<Value> {
             "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false},
         }),
         json!({
+            "name":"project_secrets",
+            "description":"List Secrets and Variables in your own project by name, description and allowed commands. Only Variables show their value. Use run_with_secrets to use them.",
+            "inputSchema":{"type":"object","properties":{},"additionalProperties":false},
+        }),
+        tool(
+            "run_with_secrets",
+            "Run a program outside your sandbox with one or more of your project's Secret or Variable names in secrets. Supply separate arguments, never a shell command string. cwd defaults to your directory and must be in a project repository, worktree, your task folder or bot home. The user approves each use unless every name allows this exact command and its files are unchanged since approval. Read-only sessions always ask. Output is masked and bounded. Never print or transmit a Secret to reveal it. timeout_seconds defaults to 60, at most 150 and less after waiting for approval.",
+            schemars::schema_for!(protocol::RunWithSecrets),
+        ),
+        json!({
             "name": "models",
             "description": "List the profiles a session can start from, each with its agent, the folder of its own its login is kept in, if any, and the models it accepts with the reasoning efforts each takes, and which profile a session starts from by default.",
             "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false},
@@ -693,6 +703,10 @@ fn command(name: &str, arguments: Value) -> std::result::Result<Command, String>
         "merge_worktree" => {
             Command::MergeWorktree(serde_json::from_value(arguments).map_err(parsed)?)
         }
+        "project_secrets" if arguments == json!({}) => Command::ProjectSecrets,
+        "run_with_secrets" => {
+            Command::RunWithSecrets(serde_json::from_value(arguments).map_err(parsed)?)
+        }
         "models" => Command::Models,
         "browser_goto" => {
             let BrowserGoto { url } = serde_json::from_value(arguments).map_err(parsed)?;
@@ -834,8 +848,8 @@ where
     let mut initialized = false;
     let mut background: Option<Background> = None;
     let mut waits: HashMap<String, oneshot::Sender<()>> = HashMap::new();
-    // A wait must not hold up later calls, but other calls keep their order
-    // and must finish even when their client disconnects.
+    // A cancellable call lives only as long as the request. Other calls
+    // keep their order and finish even when their client disconnects.
     let (calls, mut queued) =
         mpsc::unbounded_channel::<(Value, std::result::Result<Command, String>, Option<String>)>();
     let (worker_daemon, worker_output) = (daemon.clone(), output.clone());
@@ -935,8 +949,7 @@ where
                     Mode::Session { .. } => command(name, arguments),
                     Mode::Client(grant) => client_command(grant, name, arguments),
                 };
-                let is_wait = matches!(&command, Ok(Command::Wait(_)));
-                if is_wait {
+                if command.as_ref().is_ok_and(Command::cancellable) {
                     let (cancel, cancelled) = oneshot::channel::<()>();
                     waits.insert(id.to_string(), cancel);
                     let (daemon, output) = (daemon.clone(), output.clone());
@@ -2509,6 +2522,18 @@ mod tests {
 
     #[tokio::test]
     async fn cancellation_drops_a_wait_that_has_already_started() {
+        cancellation_drops(json!({"name":"wait", "arguments":{}})).await;
+    }
+
+    #[tokio::test]
+    async fn cancellation_drops_a_run_with_secrets_that_has_already_started() {
+        cancellation_drops(
+            json!({"name":"run_with_secrets","arguments":{"secrets":["TOKEN"],"program":"true"}}),
+        )
+        .await;
+    }
+
+    async fn cancellation_drops(params: Value) {
         #[derive(Clone)]
         struct Waiting(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>);
         struct Dropped(Arc<tokio::sync::Notify>);
@@ -2519,7 +2544,7 @@ mod tests {
         }
         impl Daemon for Waiting {
             async fn ask(&self, command: Command, _: Option<String>) -> Result<Value> {
-                if matches!(command, Command::Wait(_)) {
+                if matches!(command, Command::Wait(_) | Command::RunWithSecrets(_)) {
                     let _dropped = Dropped(self.1.clone());
                     self.0.notify_one();
                     std::future::pending().await
@@ -2543,7 +2568,7 @@ mod tests {
                 format!(
                     "{}\n{}\n",
                     rpc(1, "initialize", json!({})),
-                    rpc(2, "tools/call", json!({"name":"wait", "arguments":{}}))
+                    rpc(2, "tools/call", params)
                 )
                 .as_bytes(),
             )
@@ -2903,6 +2928,8 @@ mod tests {
                 "timeline",
                 "await_reply",
                 "reset_home_chat_after_turn",
+                "project_secrets",
+                "run_with_secrets",
                 "models"
             ]
         );

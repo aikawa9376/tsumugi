@@ -3756,3 +3756,41 @@ async fn home_handoff_requesters_put_away_exited_leaders_without_completing_thei
         .await;
     }
 }
+
+#[tokio::test]
+async fn project_secrets_require_the_callers_own_unambiguous_project() {
+    use tsumugi_protocol::{TreeChange, testing::listed};
+    let (dir, context, mut caller, _) = conversation_watch("secrets");
+    caller.terminal = Some(354);
+    let session = tsumugi_model::testing::session("354")
+        .cwd(dir.path())
+        .delegation(caller.id)
+        .build();
+    context.watched.record([TreeChange::Listed {
+        listed: Box::new(listed().repo(dir.path()).session(session).build()),
+    }]);
+    assert!(
+        project_secrets(&context, &caller, None)
+            .await
+            .unwrap_err()
+            .message
+            .contains("no project")
+    );
+    for project in ["354-primary", "354-secondary"] {
+        let path = dir.path().to_owned();
+        context
+            .call(move |db| {
+                db.create_project(project, project, "")?;
+                db.add_project_repository(project, "repo", &path, None)?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        let result = project_secrets(&context, &caller, None).await;
+        if project == "354-primary" {
+            assert_eq!(result.unwrap(), json!([]));
+        } else {
+            assert_eq!(result.unwrap_err().code, Code::Refused);
+        }
+    }
+}

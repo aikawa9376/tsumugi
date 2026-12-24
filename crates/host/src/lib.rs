@@ -69,6 +69,7 @@ mod presences;
 pub mod processes;
 pub mod programs;
 mod project_cli;
+mod project_secrets;
 mod projects;
 mod pull_request_comments;
 mod questions;

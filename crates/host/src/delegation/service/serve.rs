@@ -41,10 +41,7 @@ async fn reply(stream: tsumugi_sys::local::Stream, context: Context) -> Result<(
     let result = match serde_json::from_slice::<Request>(&frame) {
         Ok(request) if request.version == VERSION => {
             // These hold the request open, so the caller going away ends them.
-            if matches!(
-                &request.command,
-                Command::Wait(_) | Command::ConnectorApproval(_)
-            ) {
+            if request.command.cancellable() {
                 let Some(result) = until_disconnected(&mut read, dispatch(&context, request)).await
                 else {
                     return Ok(());
@@ -219,6 +216,10 @@ async fn dispatch(context: &Context, request: Request) -> Result<Value> {
         Command::ReportDone(asked) => report_done(context, &caller, asked).await,
         Command::AskOpener(asked) => ask_opener(context, &caller, asked).await,
         Command::Wait(asked) => wait(context, &caller, asked).await,
+        Command::ProjectSecrets => super::commands::project_secrets(context, &caller, None).await,
+        Command::RunWithSecrets(args) => {
+            super::commands::project_secrets(context, &caller, Some(args)).await
+        }
         Command::ConnectorApproval(asked) => {
             super::commands::connector_approval(context, &caller, asked).await
         }
