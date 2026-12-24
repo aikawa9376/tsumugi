@@ -3,15 +3,15 @@
 .list-row-name { flex: 1; overflow: hidden; text-overflow: ellipsis; }
 .list-row-meta { color: var(--text-3); font-size: var(--ui-font-small); }
 .agent-badge { flex: none; padding: 0 5px; border-radius: var(--radius-sm); background: var(--raised); color: var(--text-2); font-size: var(--ui-font-tiny); line-height: 18px; }
-.list-row:hover { background: var(--track); }
-.list-row.selected { background: var(--raised); }
-.list-row.shown { background: var(--accent-tint-soft); }
+.list-row:hover { background-color: var(--track); }
+.list-row.selected { background-color: var(--raised); }
+.list-row.shown { background-color: var(--accent-tint-soft); }
 .list-row.unread .list-row-name { color: var(--text); font-weight: 700; }
 .muted-mark { color: var(--text-3); flex: none; display: inline-flex; align-items: center; }
-.list-row.shown.selected { background: var(--raised); }
+.list-row.shown.selected { background-color: var(--raised); }
 .list-row.shown .list-row-name { color: var(--text); font-weight: 600; }
 /* The row the cursor is on in the panel that has the keys is filled one step more, not framed. */
-.app-panel.focused .list-row.selected { background: var(--select); }
+.app-panel.focused .list-row.selected { background-color: var(--select); }
 .list-row.head { font-weight: 500; }
 .list-row.vacant { opacity: 0.5; }
 .list-row.dim { color: var(--text-2); }
@@ -109,3 +109,27 @@
 .tree-count.state-glyph:is(.run, .behind)::before,
 .tree-count.state-glyph:is(.run, .behind)::after { left: 2.5px; top: calc(50% - 3.5px); }
 .work-elapsed { font-variant-numeric: tabular-nums; font-size: var(--ui-font-tiny); color: var(--text-2); flex: none; }
+
+/* The slot every row of the sidebar's lists starts with, after its indent. */
+.row-slot { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; }
+.row-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--text-3); }
+.row-dot.unstarted { background: var(--text-4); }
+
+/* A row of work that runs or asks for the user: a faint card of two lines. The gap between cards is a
+   clear border, so that what is drawn over the whole row, as the guide lines are, is not broken. */
+.row-card, .list-row.row-card { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-1); height: auto; padding-top: 5px; padding-bottom: 5px; border-block: 2px solid transparent; border-radius: var(--radius-md); background-color: var(--surface-faint); background-clip: padding-box; }
+.list-row.row-card:hover { background-color: var(--track); }
+.list-row.row-card.shown { background-color: var(--accent-tint-soft); }
+.row-card.selected, .list-row.row-card.selected, .app-panel.focused .list-row.row-card.selected { background-color: var(--select); box-shadow: inset 2px 0 0 var(--accent); }
+.row-card.tinted, .list-row.row-card.tinted { background-color: var(--wait-tint); }
+.row-card-head { display: flex; align-items: center; gap: var(--space-4); min-width: 0; }
+.row-card-name, .list-row .row-card-name { font-weight: 600; color: var(--text); }
+.row-card-state { flex: none; font-size: var(--ui-font-tiny); font-weight: 600; }
+.row-card-state.run { color: var(--run); }
+.row-card-state.wait { color: var(--wait); }
+.row-card-state.fail { color: var(--fail); }
+/* It starts where the name does: the slot and the gap in. */
+.row-card-meta { min-width: 0; padding-left: calc(16px + var(--space-4)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--ui-font-tiny); color: var(--text-3); }
+
+/* A hairline under each level's slot, --depth levels in, over the row's whole height. */
+.list-row.nested { background-image: repeating-linear-gradient(to right, var(--divider) 0 1px, transparent 1px 14px), none; background-origin: border-box; background-clip: border-box, padding-box; background-position: 15px 0; background-size: calc(var(--depth) * 14px) 100%; background-repeat: no-repeat; }
