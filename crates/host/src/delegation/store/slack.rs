@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS slack_apps(
  enabled INTEGER NOT NULL DEFAULT 0,automatic INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS slack_members(
  bot TEXT REFERENCES slack_apps(bot) ON DELETE CASCADE,member TEXT,
- channel TEXT,received INTEGER,allowed INTEGER NOT NULL DEFAULT 0,
+ display_name TEXT,channel TEXT,received INTEGER,allowed INTEGER NOT NULL DEFAULT 0,
  PRIMARY KEY(bot,member));
 CREATE TABLE IF NOT EXISTS slack_events(
  bot TEXT REFERENCES slack_apps(bot) ON DELETE CASCADE,id TEXT,status TEXT NOT NULL,
@@ -49,6 +49,25 @@ pub(crate) fn register(db: &Connection, b: &str, team: &str, app: &str, name: &s
     Ok(())
 }
 
+pub(crate) fn unnamed(db: &Connection, b: &str) -> Result<Option<String>> {
+    Ok(db
+        .query_row(
+            "SELECT member FROM slack_members WHERE bot=? AND display_name IS NULL LIMIT 1",
+            [b],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
+// An empty name records a failed lookup so every DM does not retry it.
+pub(crate) fn save_name(db: &Connection, b: &str, member: &str, name: &str) -> Result<()> {
+    db.execute(
+        "UPDATE slack_members SET display_name=? WHERE bot=? AND member=?",
+        [name, b, member],
+    )?;
+    Ok(())
+}
+
 pub(crate) fn state(db: &Connection, b: &str) -> Result<State> {
     let mut s = State::default();
     let Some((workspace, enabled, automatic)) = db
@@ -65,11 +84,14 @@ pub(crate) fn state(db: &Connection, b: &str) -> Result<State> {
     s.enabled = enabled;
     s.automatic_replies = automatic;
     let mut stmt = db.prepare(
-        "SELECT member,allowed,channel,received FROM slack_members WHERE bot=? ORDER BY member",
+        "SELECT member,allowed,channel,received,display_name FROM slack_members WHERE bot=? ORDER BY member",
     )?;
     let mut rows = stmt.query([b])?;
     while let Some(r) = rows.next()? {
-        let member = r.get(0)?;
+        let member: String = r.get(0)?;
+        if let Some(name) = r.get::<_, Option<String>>(4)?.filter(|n| !n.is_empty()) {
+            s.names.insert(member.clone(), name);
+        }
         if r.get(1)? {
             s.allowed.push(member)
         } else {

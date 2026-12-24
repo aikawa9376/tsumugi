@@ -16,35 +16,42 @@ use transport::*;
 #[cfg(test)]
 mod tests;
 
-#[derive(Debug, Default, Serialize, Clone)]
-#[serde(rename_all = "snake_case")]
-pub(crate) enum Status {
-    #[default]
-    Off,
-    Connecting,
-    Connected,
-    Failed(String),
-}
-#[derive(Debug, Default, Serialize)]
-pub(crate) struct State {
-    pub status: Status,
-    pub workspace: Option<String>,
-    pub enabled: bool,
-    pub allowed: Vec<String>,
-    pub pending: Vec<Pending>,
-    pub automatic_replies: bool,
-}
-#[derive(Debug, Serialize)]
-pub(crate) struct Pending {
-    pub member: String,
-    pub channel: String,
-    pub received_ms: i64,
+use tsumugi_protocol::{Answer, SlackChange, SlackStatus as Status};
+pub(crate) use tsumugi_protocol::{SlackPending as Pending, SlackState as State};
+
+pub(crate) async fn answer(
+    w: &Watched,
+    project: String,
+    bot: String,
+    change: Option<SlackChange>,
+) -> std::result::Result<Answer, String> {
+    let action = match change {
+        None => Action::Status,
+        Some(SlackChange::Connect {
+            app_token,
+            bot_token,
+        }) => Action::Connect(
+            Tokens::new(app_token.expose(), bot_token.expose())
+                .map_err(|_| "Enter an xapp- app token and an xoxb- bot token.")?,
+        ),
+        Some(SlackChange::Remove) => Action::Remove,
+        Some(SlackChange::Enabled(on)) => Action::Enabled(on),
+        Some(SlackChange::Allow(id)) => Action::Allow(id),
+        Some(SlackChange::Ignore(id)) => Action::Ignore(id),
+        Some(SlackChange::Revoke(id)) => Action::Revoke(id),
+        Some(SlackChange::AutoReply(on)) => Action::AutoReply(on),
+    };
+    apply(w, project, bot, action)
+        .await
+        .map(|state| Answer::BotSlack { state })
+        .map_err(|e| e.message)
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Action {
     Status,
     Set(Tokens),
+    Connect(Tokens),
     Remove,
     Enabled(bool),
     Allow(String),
@@ -71,8 +78,13 @@ impl Tokens {
         let mut lines = input.lines();
         let app = lines.next().unwrap_or_default();
         let bot = lines.next().unwrap_or_default();
-        if lines.next().is_some()
-            || !app.starts_with("xapp-")
+        if lines.next().is_some() {
+            return Err(refused("Supply only the app and bot tokens"));
+        }
+        Self::new(app, bot)
+    }
+    fn new(app: &str, bot: &str) -> Result<Self> {
+        if !app.starts_with("xapp-")
             || !bot.starts_with("xoxb-")
             || [app, bot]
                 .iter()
@@ -193,20 +205,26 @@ pub(crate) async fn apply(
         return Err(refused("Invalid Slack member id"));
     }
     super::editor_bot(project.clone(), bot.clone()).await?;
-    let identity = if let Action::Set(tokens) = &action {
+    let identity = if let Action::Set(tokens) | Action::Connect(tokens) = &action {
         Some(verify(tokens).await.map_err(|e| refused(e.reason()))?)
     } else {
         None
     };
     let mut map = w.slack.0.lock().await;
-    let restart = matches!(action, Action::Enabled(_) | Action::Set(_) | Action::Remove);
+    let restart = matches!(
+        action,
+        Action::Enabled(_) | Action::Set(_) | Action::Connect(_) | Action::Remove
+    );
     let mut result = database(&bot, move |db, b| {
         let tx = db.transaction()?;
         match &action {
             Action::Status => {}
-            Action::Set(t) => {
+            Action::Set(t) | Action::Connect(t) => {
                 let (team, app, name) = identity.unwrap();
                 register(&tx, b, &team, &app, &name)?;
+                if matches!(action, Action::Connect(_)) {
+                    change(&tx, b, &Action::Enabled(true))?;
+                }
                 let dir = connectors::root();
                 let _lock = connectors::locked(&dir, b, KEY).map_err(Error::storage)?;
                 connectors::save(&dir, b, KEY, &(team, app, t)).map_err(Error::storage)?;
@@ -237,7 +255,9 @@ pub(crate) async fn apply(
     if result.enabled {
         result.status = map.get(&bot).map_or(Status::Connecting, |worker| {
             let value = worker.status.borrow().clone();
-            if worker.task.is_finished() && !matches!(value, Status::Failed(_)) {
+            let stopped = worker.task.is_finished();
+            result.retrying = !stopped && matches!(value, Status::Failed(_));
+            if stopped && !matches!(value, Status::Failed(_)) {
                 Status::Failed("Slack worker stopped".into())
             } else {
                 value
@@ -309,9 +329,26 @@ async fn run(w: &Watched, project: &str, b: &str, status: &watch::Sender<Status>
     .await
     .map_err(storage)?;
     let wake = Notify::new();
+    let names = Notify::new();
     tokio::select! {
-        result = listen(b, &team, &app, &tokens, status, &wake) => result,
+        result = listen(b, &team, &app, &tokens, status, &wake, &names) => result,
+        result = lookup_names(b, &tokens, &names) => result,
         result = deliver(w, project, b, &tokens, &wake) => result,
+    }
+}
+
+async fn lookup_names(b: &str, t: &Tokens, wake: &Notify) -> Delivery<()> {
+    loop {
+        while let Ok(Some(member)) = database(b, |db, b| unnamed(db, b)).await {
+            let name = display_name("https://slack.com/api/users.info", &t.bot, &member).await;
+            if database(b, move |db, b| save_name(db, b, &member, &name))
+                .await
+                .is_err()
+            {
+                break;
+            }
+        }
+        wake.notified().await;
     }
 }
 
@@ -322,6 +359,7 @@ async fn listen(
     t: &Tokens,
     status: &watch::Sender<Status>,
     wake: &Notify,
+    names: &Notify,
 ) -> Delivery<()> {
     let mut delay = 1000;
     loop {
@@ -341,6 +379,7 @@ async fn listen(
                         .await
                         .map_err(storage)?;
                         wake.notify_one();
+                        names.notify_one();
                     }
                     Ok(())
                 })

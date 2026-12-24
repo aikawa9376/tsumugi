@@ -1703,6 +1703,7 @@ pub enum SlackStatus {
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SlackState {
     pub status: SlackStatus,
+    pub retrying: bool,
     pub workspace: Option<String>,
     pub enabled: bool,
     pub allowed: Vec<String>,

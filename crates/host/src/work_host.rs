@@ -1058,6 +1058,74 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn rejected_slack_credentials_do_not_reach_the_answer() {
+        use tsumugi_protocol::{Secret, SlackChange};
+        let change = SlackChange::Connect {
+            app_token: Secret::new("private-app"),
+            bot_token: Secret::new("private-bot"),
+        };
+        let reason =
+            crate::bots::slack::answer(&served().watched(), "p".into(), "b".into(), Some(change))
+                .await
+                .unwrap_err();
+        assert!(!reason.contains("private"));
+    }
+
+    #[tokio::test]
+    async fn remote_slack_settings_reach_the_handler_without_a_mutation_stamp() {
+        use tsumugi_protocol::{BOT_SLACK, Secret, SlackChange};
+        let version = BOT_SLACK;
+        let dir = tempfile::tempdir().unwrap();
+        let socket = dir.path().join("slack.sock");
+        let listener = bind_private(&socket).unwrap();
+        let server = tokio::spawn(async move {
+            let stream = listener.accept().await.unwrap();
+            let (stop, _) = tokio::sync::mpsc::channel(1);
+            crate::environment::asked_remotely(
+                true,
+                served().connection(stream, &hello_of("test", &[version.0]), stop),
+            )
+            .await;
+        });
+        let (mut peer, _) = Peer::connect(&socket).await;
+        peer.ask(&Request::Hello {
+            versions: vec![version],
+        })
+        .await;
+        assert_eq!(peer.told().await, Event::Welcome { version });
+        assert!(matches!(peer.told().await, Event::Snapshot(_)));
+        for ask in [
+            Ask::ReadBotSlack {
+                project: "p".into(),
+                bot: "b".into(),
+            },
+            Ask::ChangeBotSlack {
+                project: "p".into(),
+                bot: "b".into(),
+                change: SlackChange::Connect {
+                    app_token: Secret::new("private"),
+                    bot_token: Secret::new("private"),
+                },
+            },
+        ] {
+            peer.ask(&Request::Ask {
+                asked: 1,
+                ask: Box::new(ask),
+            })
+            .await;
+            assert_eq!(
+                peer.told().await,
+                Event::Answer {
+                    asked: 1,
+                    answer: Answer::Done
+                }
+            );
+        }
+        drop(peer);
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
     async fn a_reviewer_write_requires_the_handoff_version_even_when_stamped() {
         use tsumugi_model::github::{Listing, Write};
         use tsumugi_protocol::{MutationStamp, PULL_REQUEST_HANDOFF, WORKTREE_PIN};
