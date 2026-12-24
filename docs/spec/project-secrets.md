@@ -2,13 +2,19 @@
 
 A session can list its project's Secrets and Variables. Only Variables
 show their values. Archiving keeps both kinds. Users delete entries one at
-a time.
+a time. Both listing and running require the session to have started in a
+repository, worktree, task folder or bot home of that project.
 
 The host asks before running a command outside the agent's sandbox with
-selected entries in its environment. Users can allow repeat uses of an
-exact command for each entry. A change to the working directory or a file
-named in the command brings the question back. Read-only sessions always
-ask. The host masks known forms of Secrets in both output streams.
+selected entries in its environment. The question names the project and
+says whether approval will be remembered. Claude Code and Codex allow up
+to ten minutes to answer and fourteen minutes overall, while other agents
+allow 100 seconds to answer and 160 seconds overall.
+
+Users can allow repeat uses of an exact command for each entry. A change
+to the working directory or a file named in the command brings the question
+back. Read-only sessions always ask. The host masks known forms of Secrets
+in both output streams.
 
 ## Tests
 
@@ -19,3 +25,9 @@ ask. The host masks known forms of Secrets in both output streams.
 - Reuse needs every allowance and unchanged files.
 - Both streams mask encoded values before truncation.
 - Disconnect withdraws a question or stops a running group.
+- Moving between repositories cannot grant another project's entries.
+- The question distinguishes a remembered approval from one run.
+- Concurrent approvals for different commands both survive.
+- Read-only sandboxes and plan mode always ask.
+- The question escapes invisible characters and direction changes.
+- The agent determines the approval and request limits.

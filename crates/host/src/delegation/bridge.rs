@@ -442,12 +442,12 @@ fn tools() -> Vec<Value> {
         }),
         json!({
             "name":"project_secrets",
-            "description":"List Secrets and Variables in your own project by name, description and allowed commands. Only Variables show their value. Use run_with_secrets to use them.",
+            "description":"List Secrets and Variables in your own project by name, description and allowed commands. Your session must have started in the project. Only Variables show their value. Use run_with_secrets to use them.",
             "inputSchema":{"type":"object","properties":{},"additionalProperties":false},
         }),
         tool(
             "run_with_secrets",
-            "Run a program outside your sandbox with one or more of your project's Secret or Variable names in secrets. Supply separate arguments, never a shell command string. cwd defaults to your directory and must be in a project repository, worktree, your task folder or bot home. The user approves each use unless every name allows this exact command and its files are unchanged since approval. Read-only sessions always ask. Output is masked and bounded. Never print or transmit a Secret to reveal it. timeout_seconds defaults to 60, at most 150 and less after waiting for approval.",
+            "Run a program outside your sandbox with one or more of your project's Secret or Variable names in secrets. Supply separate arguments, never a shell command string. Your session must have started in the project. cwd defaults to your directory and must be in a project repository, worktree, your task folder or bot home. The user approves each use unless every name allows this exact command and its files are unchanged since approval. Read-only sessions always ask. Output is masked and bounded. Never print or transmit a Secret to reveal it. Claude Code and Codex allow 10 minutes for approval and 14 minutes overall. Other agents allow 100 seconds for approval and 160 seconds overall. timeout_seconds counts from launch (default 60, maximum 150) within that overall limit.",
             schemars::schema_for!(protocol::RunWithSecrets),
         ),
         json!({

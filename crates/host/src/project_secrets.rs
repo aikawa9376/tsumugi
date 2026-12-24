@@ -28,6 +28,18 @@ struct Entry {
     #[serde(default)]
     approvals: BTreeMap<String, Fingerprint>,
 }
+
+impl Entry {
+    // A concurrent approval can add a fingerprint while the question is open.
+    fn same_definition(&self, other: &Self) -> bool {
+        self.kind == other.kind
+            && self.description == other.description
+            && self.allowed_commands == other.allowed_commands
+            && self.updated_ms == other.updated_ms
+            && self.value == other.value
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct Fingerprint {
     cwd: PathBuf,
@@ -198,7 +210,18 @@ pub(crate) async fn answer(ask: Ask) -> Result<Answer, String> {
     .map_err(|e| e.message)?
 }
 
+pub(crate) fn within_project(dir: &Path, roots: &[PathBuf]) -> Option<PathBuf> {
+    let dir = dir.canonicalize().ok()?;
+    (dir.is_dir()
+        && roots
+            .iter()
+            .any(|root| root.canonicalize().is_ok_and(|root| dir.starts_with(root))))
+    .then_some(dir)
+}
+
 pub(crate) struct Run {
+    pub project_name: String,
+    pub agent: tsumugi_model::Agent,
     pub store: Store,
     pub project: String,
     pub session: String,

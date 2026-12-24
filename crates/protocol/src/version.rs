@@ -241,6 +241,7 @@ pub const SHELL_ACTIVITY: Version = Version(86);
 pub const ORDERED_FALLBACKS: Version = Version(87);
 /// The first version with Slack DM settings.
 pub const BOT_SLACK: Version = Version(88);
+/// The first version with per-project Secrets and Variables.
 pub const PROJECT_SECRETS: Version = Version(89);
 
 /// An older host ignores the request to end and may reopen the chat.

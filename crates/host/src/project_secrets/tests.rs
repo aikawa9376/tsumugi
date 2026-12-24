@@ -79,6 +79,8 @@ cat result"#,
     (
         dir,
         Run {
+            project_name: "Example".into(),
+            agent: tsumugi_model::Agent::Codex,
             store,
             project: "p".into(),
             session: id.into(),
@@ -304,5 +306,142 @@ async fn a_variable_alone_is_printed_and_kind_changes_require_a_value() {
             value: None,
         };
         assert!(run.store.apply(ask).is_err());
+    }
+}
+
+#[test]
+fn invisible_and_direction_changing_characters_are_shown_as_escapes() {
+    for code in (0x200b..=0x200f)
+        .chain(0x202a..=0x202e)
+        .chain(0x2060..=0x2069)
+        .chain([0xfeff, 0x61c])
+    {
+        let ch = char::from_u32(code).unwrap();
+        let line = run::display(&["echo".into(), format!("a{ch}b")]).unwrap();
+        assert!(!line.contains(ch));
+        assert!(line.contains(&ch.escape_default().to_string()));
+    }
+}
+
+#[tokio::test]
+async fn the_question_explains_whether_this_approval_is_remembered() {
+    let (_d, mut run, mut args) = setup("354question");
+    for (read_only, listed) in [(false, true), (true, true), (false, false)] {
+        run.read_only = read_only;
+        if !listed {
+            args.args.push("extra".into());
+        }
+        let answer = async {
+            while !approvals::holds(&run.session) {
+                tokio::task::yield_now().await;
+            }
+            let active = approvals::active(&run.session).unwrap();
+            let q = &active.questions[0];
+            assert!(q.text.contains("Project 'Example'"));
+            if listed && !read_only {
+                assert_eq!(q.options[0].label, "Run and remember");
+                assert!(q.text.contains("without asking"));
+            } else {
+                assert_eq!(q.options[0].label, "Run once");
+            }
+            pick(&run.session, 2).await;
+        };
+        let (result, ()) = tokio::join!(run.execute(args.clone(), || {}), answer);
+        assert!(result.is_err());
+    }
+}
+
+#[tokio::test]
+async fn concurrent_approvals_for_different_commands_both_survive() {
+    let (_d, run, args) = setup("354first");
+    let (_other, mut second, mut other) = setup("354second");
+    second.store = run.store.clone();
+    second.cwd = run.cwd.clone();
+    second.roots = run.roots.clone();
+    other.args = vec!["-c".into(), "true".into()];
+    run.store
+        .apply(Ask::SaveProjectSecret {
+            project: "p".into(),
+            name: "TOKEN".into(),
+            kind: Hidden,
+            description: String::new(),
+            value: None,
+            allowed_commands: vec![
+                vec!["/bin/sh".into(), "script".into()],
+                vec!["/bin/sh".into(), "-c".into(), "true".into()],
+            ],
+        })
+        .unwrap();
+    let approve = async {
+        while !approvals::holds(&run.session) || !approvals::holds(&second.session) {
+            tokio::task::yield_now().await;
+        }
+        pick(&run.session, 1).await;
+        pick(&second.session, 1).await;
+    };
+    let (a, b, ()) = tokio::join!(
+        run.execute(args, || {}),
+        second.execute(other, || {}),
+        approve
+    );
+    a.unwrap();
+    b.unwrap();
+    assert_eq!(run.store.load("p").unwrap()["TOKEN"].approvals.len(), 2);
+}
+
+#[test]
+fn the_agent_sets_the_approval_and_whole_request_limits() {
+    use tsumugi_model::Agent::*;
+    for agent in [Claude, Codex] {
+        assert_eq!(
+            run::limits(agent),
+            (Duration::from_secs(600), Duration::from_secs(840))
+        );
+    }
+    for agent in [Antigravity, Pi, OpenCode, Cursor, Generic] {
+        assert_eq!(
+            run::limits(agent),
+            (Duration::from_secs(100), Duration::from_secs(160))
+        );
+    }
+}
+
+#[test]
+fn custom_read_only_sandboxes_and_plan_mode_always_ask() {
+    use tsumugi_model::{AgentPermissions, CustomPermissions};
+    for (custom, read_only) in [
+        (
+            CustomPermissions::Codex {
+                approval_policy: "never".into(),
+                sandbox_mode: "read-only".into(),
+            },
+            true,
+        ),
+        (
+            CustomPermissions::Codex {
+                approval_policy: "never".into(),
+                sandbox_mode: "workspace-write".into(),
+            },
+            false,
+        ),
+        (
+            CustomPermissions::Claude {
+                permission_mode: "plan".into(),
+                disallowed_tools: vec![],
+            },
+            true,
+        ),
+        (
+            CustomPermissions::Claude {
+                permission_mode: "default".into(),
+                disallowed_tools: vec![],
+            },
+            false,
+        ),
+    ] {
+        assert_eq!(
+            crate::permissions::read_only(&AgentPermissions::Custom(Box::new(custom))),
+            read_only
+        );
     }
 }

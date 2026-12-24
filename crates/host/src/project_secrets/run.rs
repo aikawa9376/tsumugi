@@ -9,7 +9,11 @@ fn quote(word: &str) -> String {
     for c in word.chars() {
         match c {
             '\'' => out.push_str("'\\''"),
-            c if c.is_control() => out.extend(c.escape_default()),
+            c if c.is_control()
+                || matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}' | '\u{61c}') =>
+            {
+                out.extend(c.escape_default())
+            }
             _ => out.push(c),
         }
     }
@@ -43,16 +47,8 @@ fn resolve(cwd: &Path, program: &str) -> Result<PathBuf, String> {
 
 impl Fingerprint {
     fn read(directory: &Path, roots: &[PathBuf], argv: &[String]) -> Result<Self, String> {
-        let cwd = directory
-            .canonicalize()
-            .map_err(|_| "Cannot open working directory")?;
-        if !cwd.is_dir()
-            || !roots
-                .iter()
-                .any(|root| root.canonicalize().is_ok_and(|root| cwd.starts_with(root)))
-        {
-            return Err("Working directory is outside this session's project".into());
-        }
+        let cwd = within_project(directory, roots)
+            .ok_or("Working directory is outside this session's project")?;
         let program = resolve(&cwd, &argv[0])?;
         if !program.is_file() {
             return Err("Program must be a regular file".into());
@@ -106,14 +102,24 @@ impl Fingerprint {
     }
 }
 
+pub(super) fn limits(agent: tsumugi_model::Agent) -> (Duration, Duration) {
+    use tsumugi_model::Agent;
+    let (answer, total) = match agent {
+        Agent::Claude | Agent::Codex => (600, crate::connectors::PATIENCE_SECONDS),
+        _ => (100, 160),
+    };
+    (Duration::from_secs(answer), Duration::from_secs(total))
+}
+
 impl Run {
     pub(crate) async fn execute(
         &self,
         args: RunWithSecrets,
         changed: impl Fn() + Send + Sync + 'static,
     ) -> Result<Value, String> {
-        let deadline = Instant::now() + Duration::from_secs(160);
-        tokio::time::timeout_at(deadline, self.run(args, changed, deadline))
+        let (patience, total) = limits(self.agent);
+        let deadline = Instant::now() + total;
+        tokio::time::timeout_at(deadline, self.run(args, changed, patience, deadline))
             .await
             .map_err(|_| "Project command request timed out")?
     }
@@ -122,6 +128,7 @@ impl Run {
         &self,
         args: RunWithSecrets,
         changed: impl Fn() + Send + Sync + 'static,
+        patience: Duration,
         deadline: Instant,
     ) -> Result<Value, String> {
         let argv: Vec<_> = std::iter::once(args.program).chain(args.args).collect();
@@ -148,11 +155,21 @@ impl Run {
             && entries
                 .values()
                 .all(|e| e.approvals.get(&key) == Some(&before));
+        let remember = listed && !remembered && !self.read_only;
         if self.read_only || !remembered {
+            let (accept, notice) = if remember {
+                (
+                    "Run and remember",
+                    "\nOnce approved, this command runs without asking until its directory or a file named in it changes.",
+                )
+            } else {
+                ("Run once", "")
+            };
             let question = ChoiceQuestion {
                 header: "Run with project entries".into(),
                 text: format!(
-                    "Session {} asks to run outside the agent's sandbox.\nKeys: {}\nCommand: {line}\nDirectory: {}",
+                    "Project {}\nSession {} asks to run outside the agent's sandbox.\nKeys: {}\nCommand: {line}\nDirectory: {}{notice}",
+                    quote(&self.project_name),
                     quote(&self.name),
                     entries.keys().cloned().collect::<Vec<_>>().join(", "),
                     quote(
@@ -162,7 +179,7 @@ impl Run {
                             .ok_or("Cannot display working directory")?
                     )
                 ),
-                options: ["Run once", "Deny"]
+                options: [accept, "Deny"]
                     .into_iter()
                     .map(|label| ChoiceOption {
                         label: label.into(),
@@ -173,7 +190,7 @@ impl Run {
                 allows_own: false,
             };
             let (_held, answered) = crate::approvals::hold(&self.session, question, changed);
-            match timeout(Duration::from_secs(100), answered).await {
+            match timeout(patience, answered).await {
                 Ok(Ok(1)) => {}
                 Ok(Ok(_)) => return Err("Run denied".into()),
                 Ok(Err(_)) => return Err("Approval withdrawn".into()),
@@ -184,14 +201,14 @@ impl Run {
         let store = self.store.clone();
         let project = self.project.clone();
         let selected = entries.clone();
-        let remember = listed && !remembered && !self.read_only;
         let (lock, mut current) = tokio::task::spawn_blocking(move || {
             let lock = store.lock(remember)?;
             let current = store.load(&project)?;
-            if selected
-                .iter()
-                .any(|(name, entry)| current.get(name) != Some(entry))
-            {
+            if selected.iter().any(|(name, entry)| {
+                !current
+                    .get(name)
+                    .is_some_and(|now| now.same_definition(entry))
+            }) {
                 return Err("Project entries changed before launch".to_string());
             }
             Ok((lock, current))
@@ -206,6 +223,7 @@ impl Run {
         if duration.is_zero() {
             return Err("No time left to run the command".into());
         }
+        let command_deadline = Instant::now() + duration;
         let running = launch(&before, &argv, &entries)?;
         if remember {
             for name in entries.keys() {
@@ -218,7 +236,7 @@ impl Run {
             self.store.write(&self.project, &current)?;
         }
         drop(lock);
-        running.finish(duration, &mask).await
+        running.finish(command_deadline, &mask).await
     }
 }
 
@@ -275,7 +293,7 @@ fn launch(files: &Fingerprint, argv: &[String], entries: &Entries) -> Result<Run
 }
 
 impl Running {
-    async fn finish(mut self, duration: Duration, mask: &Mask) -> Result<Value, String> {
+    async fn finish(mut self, deadline: Instant, mask: &Mask) -> Result<Value, String> {
         let stdout = self.child.stdout.take().expect("piped");
         let stderr = self.child.stderr.take().expect("piped");
         let wait = async {
@@ -286,7 +304,7 @@ impl Running {
             )
         };
         tokio::pin!(wait);
-        let (timed_out, result) = match timeout(duration, &mut wait).await {
+        let (timed_out, result) = match tokio::time::timeout_at(deadline, &mut wait).await {
             Ok(result) => (false, result),
             Err(_) => {
                 // Drain output already in the pipes, even when the deadline

@@ -24,5 +24,6 @@ This keeps values out of conversations, logs and agents' environments in
 ordinary use. Agents run as the same user. An unsandboxed shell can read the
 0600 file or a child's environment through /proc. An approved program can
 write values to a file or the network, or disguise them in its output.
+Masking misses forms such as hexadecimal and line-wrapped Base64.
 The fingerprint covers only files named in the argument vector and misses
 what they import.

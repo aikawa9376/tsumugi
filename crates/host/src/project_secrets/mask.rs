@@ -59,7 +59,9 @@ impl Mask {
         }
         forms.sort_unstable();
         forms.dedup();
-        AhoCorasick::new(forms)
+        AhoCorasick::builder()
+            .kind(Some(aho_corasick::AhoCorasickKind::ContiguousNFA))
+            .build(forms)
             .map(Self)
             .map_err(|_| "Cannot prepare output masking".into())
     }
@@ -116,4 +118,12 @@ impl Mask {
         text.truncate(text.floor_char_boundary(OUTPUT_LIMIT));
         (text, cut)
     }
+}
+
+#[test]
+fn masking_keeps_a_contiguous_nfa_even_for_a_few_patterns() {
+    assert_eq!(
+        Mask::new(&Entries::new()).unwrap().0.kind(),
+        aho_corasick::AhoCorasickKind::ContiguousNFA
+    );
 }

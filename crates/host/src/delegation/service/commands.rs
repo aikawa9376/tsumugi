@@ -32,7 +32,8 @@ pub(super) async fn project_secrets(
     let id = caller.id;
     let root = crate::projects::projects_root();
     let store = Secrets::here();
-    let (project, roots) = context
+    let start = caller.started_dir().to_owned();
+    let (project, project_name, roots) = context
         .call(move |db| {
             work.projects = db.projects()?;
             for project in &mut work.projects {
@@ -76,7 +77,15 @@ pub(super) async fn project_secrets(
                     roots.push(bot.home.clone());
                 }
             }
-            Ok((project.id.clone(), roots))
+            // A move can change the repository used by project_of, but it
+            // cannot grant a session access to another project's entries.
+            if crate::project_secrets::within_project(&start, &roots).is_none() {
+                return Err(Error::new(
+                    Code::Refused,
+                    "This session started outside the project",
+                ));
+            }
+            Ok((project.id.clone(), project.name.clone(), roots))
         })
         .await?;
     let refused = |message| Error::new(Code::Refused, message);
@@ -88,13 +97,15 @@ pub(super) async fn project_secrets(
         return answer(entries);
     };
     let run = Run {
+        project_name,
+        agent: caller.agent,
         store,
         project,
         roots,
         cwd: caller.cwd.clone(),
         session: tsumugi_model::daemon::hex(terminal),
         name: caller.name.clone(),
-        read_only: caller.permissions == tsumugi_model::AgentPermissions::ReadOnly,
+        read_only: crate::permissions::read_only(&caller.permissions),
     };
     let watched = context.watched.clone();
     run.execute(args, move || watched.relist())

@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use tsumugi_model::github::PullKey;
-use tsumugi_model::{AgentPermissions, Session, Tree, Worktree};
+use tsumugi_model::{Session, Tree, Worktree};
 use tsumugi_vcs::github::{self, PullCommentHead, Remote};
 
 use crate::watch::Watched;
@@ -148,18 +148,7 @@ pub(super) fn agent(watched: &Watched, worktree: &Path) -> Option<Session> {
 }
 
 pub(crate) fn writable(session: &Session) -> bool {
-    if session.rest.is_some() {
-        return false;
-    }
-    match &session.permissions {
-        AgentPermissions::ReadOnly => false,
-        AgentPermissions::Default => true,
-        AgentPermissions::Custom(permissions) => {
-            !matches!(permissions.as_ref(), tsumugi_model::CustomPermissions::Codex {
-                sandbox_mode, ..
-            } if sandbox_mode == "read-only")
-        }
-    }
+    session.rest.is_none() && !crate::permissions::read_only(&session.permissions)
 }
 
 pub(crate) fn projects(
