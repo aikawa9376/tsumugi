@@ -886,6 +886,7 @@ summary with selection actions until the selection is cleared. Visiting Agents
 keeps the selection. A plain click still opens the issue.
 
 ## Tests
+
 - holding a row still, Ctrl or Command click and Select begin selection
 - releasing early or dragging cancels a hold and a completed hold consumes the click
 - clearing or unchecking the last issue restores the summary without moving rows
