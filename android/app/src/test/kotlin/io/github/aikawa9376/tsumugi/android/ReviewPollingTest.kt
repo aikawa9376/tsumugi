@@ -18,14 +18,14 @@ class ReviewPollingTest {
     }
 
     @Test fun restingSessionsWaitForWorkAfterOneCount() {
-        for (state in listOf("idle", "done", "failed", "exited", "sleeping")) {
+        for (state in listOf("idle", "waiting", "done", "failed", "exited", "sleeping")) {
             assertEquals(ReviewPoll(0u, ReviewRefresh.OnWork), reviewPoll(null, Result.success(0u), reviewActive(state, false)))
         }
     }
 
     @Test fun workIncludingBackgroundWorkRefreshesEveryEightSeconds() {
         assertEquals(8_000L, ReviewRefresh.Periodic.delayMs)
-        for (state in listOf("starting", "working", "background", "awaiting", "waiting")) {
+        for (state in listOf("starting", "working", "background", "awaiting")) {
             assertEquals(ReviewPoll(2u, ReviewRefresh.Periodic), reviewPoll(null, Result.success(2u), reviewActive(state, false)))
         }
         assertTrue(reviewActive("idle", true))

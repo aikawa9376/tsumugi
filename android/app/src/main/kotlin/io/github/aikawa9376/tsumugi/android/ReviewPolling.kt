@@ -1,7 +1,8 @@
 package io.github.aikawa9376.tsumugi.android
 
+/** Whether the session's files may be changing. One that waits for the user's answer stands still too. */
 internal fun reviewActive(state: String?, workRunning: Boolean): Boolean = when (state) {
-    "idle" -> workRunning
+    "idle", "waiting" -> workRunning
     null, "done", "failed", "exited", "sleeping" -> false
     else -> true
 }
