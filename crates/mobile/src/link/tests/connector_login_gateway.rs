@@ -292,7 +292,7 @@ async fn slack_uses_direct_asks_only_from_version_88() {
         let old = ask.clone();
         assert!(
             through_gateway_reads_at(ORDERED_FALLBACKS, vec![], |remote, identity| async move {
-                read_bot(&remote, &identity, old, || true).await
+                direct_ask(&remote, &identity, old, || true).await
             })
             .await
             .is_err()
@@ -304,7 +304,7 @@ async fn slack_uses_direct_asks_only_from_version_88() {
             through_gateway_reads_at(
                 BOT_SLACK,
                 vec![(ask.clone(), answer.clone())],
-                |remote, identity| async move { read_bot(&remote, &identity, ask, || true).await }
+                |remote, identity| async move { direct_ask(&remote, &identity, ask, || true).await }
             )
             .await,
             Ok(answer)

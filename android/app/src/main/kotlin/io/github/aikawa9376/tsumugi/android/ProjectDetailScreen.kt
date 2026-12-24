@@ -31,6 +31,8 @@ internal fun ProjectDetailScreen(
     onBot: (String) -> Unit,
     onReport: (ULong) -> Unit,
     canOpenBot: Boolean,
+    secretSource: SecretSource?,
+    secretActions: SecretActions,
     onClose: () -> Unit,
 ) {
     val detail = project.detail
@@ -40,6 +42,7 @@ internal fun ProjectDetailScreen(
     }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
+            val secrets = secretSource?.let { rememberProjectSecrets(it, secretActions) }
             Column(Modifier.safeDrawingPadding().padding(horizontal = 16.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     KindIcon(Kind.Project, 20.dp)
@@ -61,6 +64,7 @@ internal fun ProjectDetailScreen(
                     }
                     section("Bots", Kind.Bot, detail.bots, expanded, toggle, onBot.takeIf { canOpenBot })
                     section("Pinned resources", null, detail.resources, expanded, toggle)
+                    if (secrets != null) projectSecrets(secrets, expanded, toggle)
                 }
             }
         }
@@ -122,7 +126,7 @@ private fun LazyListScope.reports(
 }
 
 /** The row that folds and unfolds the section `name`, saying `summary` under it. */
-private fun LazyListScope.heading(
+internal fun LazyListScope.heading(
     name: String,
     summary: String?,
     shown: Boolean,

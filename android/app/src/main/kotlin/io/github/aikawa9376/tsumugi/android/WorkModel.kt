@@ -86,6 +86,7 @@ import io.github.aikawa9376.tsumugi.core.SessionDetail
 import io.github.aikawa9376.tsumugi.core.SessionAccount
 import io.github.aikawa9376.tsumugi.core.SessionEntry
 import io.github.aikawa9376.tsumugi.core.Standing
+import io.github.aikawa9376.tsumugi.core.ProjectSecretEntry
 import io.github.aikawa9376.tsumugi.core.SystemResource
 import io.github.aikawa9376.tsumugi.core.Task
 import io.github.aikawa9376.tsumugi.core.UpdateOffer
@@ -903,6 +904,32 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     }
 
     private val botSwitches = MutableStateFlow<Map<BotEditorKey, BotSwitch>>(emptyMap())
+
+    private fun secretWatch(source: SecretSource): WorkWatch? =
+        watching?.takeIf { source.matches(state.value) }
+
+    private suspend fun projectEntries(
+        source: SecretSource,
+        ask: (WorkWatch) -> List<ProjectSecretEntry>,
+    ): Result<List<ProjectSecretEntry>> {
+        val changed = IllegalStateException("The connection changed.")
+        val watch = secretWatch(source) ?: return Result.failure(changed)
+        val result = withContext(Dispatchers.IO) { runCatching { ask(watch) } }
+        return if (secretWatch(source) === watch) result else Result.failure(changed)
+    }
+
+    internal val secretActions = SecretActions(
+        supported = { source -> secretWatch(source)?.supportsProjectSecrets(source.generation, source.project) == true },
+        list = { source ->
+            projectEntries(source) { phone.listProjectSecrets(it, source.generation, source.project) }
+        },
+        save = { source, form, value ->
+            projectEntries(source) { phone.saveProjectSecret(it, source.generation, source.project, form, value) }
+        },
+        delete = { source, name ->
+            projectEntries(source) { phone.deleteProjectSecret(it, source.generation, source.project, name) }
+        },
+    )
 
     internal val botEditorActions = BotEditorActions(
         choices = { source ->

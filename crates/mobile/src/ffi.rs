@@ -25,6 +25,7 @@ use crate::issues::{self, Board, IssueChange, NewIssue, PullRequest};
 use crate::link::{self, DisplayPhase, LinkError};
 use crate::machines::{self, Machine, Machines};
 use crate::pairing::{self, Step};
+use crate::project_secrets::{self, ProjectSecretDraft, ProjectSecretEntry};
 use crate::pull_comments::{PullFeedback, PullFeedbackDelivery, PullFeedbackSelection};
 use crate::readiness::ReadinessOutcome;
 use crate::reply::{Outcome, Replies, ReplyKey};
@@ -209,6 +210,7 @@ struct LiveWork {
     bot_edit_supported: bool,
     connector_login_supported: bool,
     slack_supported: bool,
+    secrets_supported: bool,
     cross_project_read_supported: bool,
     event_triggers_supported: bool,
     effort_supported: bool,
@@ -569,6 +571,10 @@ impl WorkWatch {
         self.set_display(revision, true);
     }
 
+    pub fn supports_project_secrets(&self, generation: String, project: String) -> bool {
+        self.secret_route(&generation, &project).is_some()
+    }
+
     pub fn live_generation(&self) -> Option<String> {
         Some(
             self.state
@@ -666,6 +672,35 @@ impl Phone {
         ))
     }
 
+    fn secret_entries(
+        &self,
+        watch: &WorkWatch,
+        generation: &str,
+        project: &str,
+        ask: Ask,
+    ) -> Result<Vec<ProjectSecretEntry>, PhoneError> {
+        let current = || watch.secret_route(generation, project);
+        let changed = || failed("The project or connection changed");
+        let route = current().ok_or_else(changed)?;
+        let same = || current().is_some_and(|live| Arc::ptr_eq(&live, &route));
+        let answer = self
+            .runtime
+            .block_on(link::direct_ask(&route.remote, &route.identity, ask, same))
+            .map_err(failed)?;
+        if !same() {
+            return Err(changed());
+        }
+        match answer {
+            Answer::ProjectSecrets { entries } => {
+                Ok(entries.into_iter().map(project_secrets::view).collect())
+            }
+            Answer::Failed { text } => Err(failed(text)),
+            _ => Err(failed(
+                "The work machine did not return the project's entries",
+            )),
+        }
+    }
+
     fn read_bot(
         &self,
         watch: &WorkWatch,
@@ -677,9 +712,12 @@ impl Phone {
         let route =
             current().ok_or_else(|| failed("The bot or connection changed before reading"))?;
         self.runtime
-            .block_on(link::read_bot(&route.remote, &route.identity, ask, || {
-                current().is_some_and(|live| Arc::ptr_eq(&live, &route))
-            }))
+            .block_on(link::direct_ask(
+                &route.remote,
+                &route.identity,
+                ask,
+                || current().is_some_and(|live| Arc::ptr_eq(&live, &route)),
+            ))
             .map_err(failed)
     }
 }
@@ -776,6 +814,15 @@ impl WorkWatch {
         let live = state.live.as_ref()?;
         (live.route.generation == generation && live.board.movable(id, to).is_some())
             .then(|| live.route.clone())
+    }
+
+    fn secret_route(&self, generation: &str, project: &str) -> Option<Arc<SelectedRoute>> {
+        let state = self.state.lock().unwrap();
+        let live = state.live.as_ref()?;
+        (live.route.generation == generation
+            && live.secrets_supported
+            && live.board.overview.projects.iter().any(|p| p.id == project))
+        .then(|| live.route.clone())
     }
 
     fn supports_slack(&self, generation: &str) -> bool {
@@ -1380,6 +1427,7 @@ impl Phone {
                                             held_starts: held_starts.clone(),
                                             bot_edit_supported: shown.bot_edit_supported,
                                             slack_supported: shown.slack_supported,
+                                            secrets_supported: shown.secrets_supported,
                                             connector_login_supported: shown
                                                 .connector_login_supported,
                                             cross_project_read_supported: shown
@@ -2183,6 +2231,51 @@ impl Phone {
             live.cross_project_read_supported,
             live.event_triggers_supported,
         ))
+    }
+
+    pub fn list_project_secrets(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+        project: String,
+    ) -> Result<Vec<ProjectSecretEntry>, PhoneError> {
+        self.secret_entries(
+            &watch,
+            &generation,
+            &project,
+            project_secrets::list(project.clone()),
+        )
+    }
+
+    pub fn save_project_secret(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+        project: String,
+        form: ProjectSecretDraft,
+        value: String,
+    ) -> Result<Vec<ProjectSecretEntry>, PhoneError> {
+        let draft = form.draft(value);
+        if !draft.is_ready() {
+            return Err(failed("Complete the form before saving"));
+        }
+        let ask = draft.save(&project).map_err(failed)?;
+        self.secret_entries(&watch, &generation, &project, ask)
+    }
+
+    pub fn delete_project_secret(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+        project: String,
+        name: String,
+    ) -> Result<Vec<ProjectSecretEntry>, PhoneError> {
+        self.secret_entries(
+            &watch,
+            &generation,
+            &project,
+            project_secrets::delete(project.clone(), name),
+        )
     }
 
     pub fn bot_slack(

@@ -720,6 +720,10 @@ repositories shows no section for them. Fold a section
 to keep its summary in view. A session, task or bot opens its conversation,
 task details or Home Chat. Task counts still lead to Issues.
 
+On a work machine that supports [Secrets and Variables](project-secrets.md),
+open a project's details to add, change or delete them. Only Variables
+show their values. Leave an existing Secret's value empty to keep it.
+
 A project that keeps [reports](schedules.md#reports) of its scheduled runs has
 a **Reports** section, the newest first; one without has none. Catch Up lists
 the unread ones above the other activity of their project. Both open the same
@@ -1596,6 +1600,10 @@ calls out requests for your reply without pulsing.
 - a registry answer for a query typed over is dropped, a query under three characters asks nothing, and More asks with the cursor of the query shown only
 - a template from Registry or Other tools opens a form with names and no values, and a registry option that cannot be added is not opened
 - a second tap on a switch, Delete or Save while one is on its way is held, and an answer after the connection changed is dropped
+- older hosts show no Secrets and Variables section
+- only Variables show their values and an empty edit keeps an existing Secret
+- a failed save keeps the typed value until the user saves, cancels or leaves
+- deleting an entry requires confirmation
 - a project without repositories has no Repositories section in its details
 - merge readiness is offered for a session in a repository or a task's folder, and not for a Home Chat outside Git
 - merge readiness is asked only of a work host that explicitly advertises protocol version 58, and an older host is never sent the ask and is said to need an update
