@@ -252,6 +252,7 @@ mod tests {
                 multiple: false,
                 allows_own: true,
             }],
+            secrets: Vec::new(),
         });
         state.question_agent = Some(Agent::Codex);
         let encoded = serde_json::to_value(&state).unwrap();

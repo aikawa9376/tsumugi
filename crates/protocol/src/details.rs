@@ -1074,6 +1074,7 @@ mod tests {
                 multiple: false,
                 allows_own: false,
             }],
+            secrets: Vec::new(),
         };
         let mut work = DetailsWork::default();
         let set = |question| DetailsChange::Question {

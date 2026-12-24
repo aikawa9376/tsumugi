@@ -96,6 +96,7 @@ pub(crate) mod tests {
                     multiple: false,
                     allows_own: false,
                 }],
+                secrets: Vec::new(),
             },
         }
     }

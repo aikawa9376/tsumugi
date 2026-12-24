@@ -504,6 +504,7 @@ fn a_held_start_that_asks_is_a_question_of_its_issues_project() {
         question: tsumugi_protocol::QuestionRead {
             wait: 1,
             questions: Vec::new(),
+            secrets: Vec::new(),
         },
     };
     let work = TreeWork {

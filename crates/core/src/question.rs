@@ -159,7 +159,11 @@ mod tests {
     }
 
     fn read(questions: Vec<ChoiceQuestion>) -> QuestionRead {
-        QuestionRead { wait: 7, questions }
+        QuestionRead {
+            wait: 7,
+            questions,
+            secrets: Vec::new(),
+        }
     }
 
     #[test]

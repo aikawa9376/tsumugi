@@ -658,6 +658,15 @@ pub enum Ask {
         wait: u64,
         replies: Vec<crate::QuestionReply>,
     },
+    /// Save the Secrets that the command of `session` lacks, one value for
+    /// each name in the question's [`crate::QuestionRead::secrets`], and let
+    /// that command run once. Sent only to a host whose question names some.
+    /// Answered [`Answer::Done`] once they are saved.
+    AnswerSecrets {
+        session: String,
+        wait: u64,
+        values: std::collections::BTreeMap<String, crate::Secret>,
+    },
     /// Answer the permission dialog that `session`, whose agent is `agent`,
     /// waits on as the tree's waits number it by `wait`, and whose hook told
     /// the host the request numbered `request`. It is pressed into the

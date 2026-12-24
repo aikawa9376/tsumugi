@@ -789,6 +789,7 @@ pub(crate) fn shown(
         question: QuestionRead {
             wait: key,
             questions: vec![held.question()],
+            secrets: Vec::new(),
         },
     })
 }

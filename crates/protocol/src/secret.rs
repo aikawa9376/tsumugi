@@ -75,6 +75,11 @@ fn project_entries_round_trip_without_journaling() {
             project: "p".into(),
             name: entry.name.clone(),
         },
+        Ask::AnswerSecrets {
+            session: "s".into(),
+            wait: 7,
+            values: [("TOKEN".to_owned(), Secret::new("sensitive"))].into(),
+        },
     ] {
         assert!(!ask.mutates());
         assert!(!format!("{ask:?}").contains("sensitive"));

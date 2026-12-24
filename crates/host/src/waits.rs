@@ -121,6 +121,7 @@ impl Waits {
                     return Some(QuestionRead {
                         wait: *number,
                         questions: question.active.questions.clone(),
+                        secrets: Vec::new(),
                     });
                 }
                 question.shown = true;
@@ -132,6 +133,7 @@ impl Waits {
         Some(QuestionRead {
             wait: *number,
             questions: question.active.questions.clone(),
+            secrets: Vec::new(),
         })
     }
 

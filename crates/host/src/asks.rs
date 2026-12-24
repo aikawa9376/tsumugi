@@ -434,6 +434,7 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
             wait,
             replies,
         } => question::answer_questions(&session, agent, wait, &replies).await,
+        Ask::AnswerSecrets { .. } => Err("no command waits for a Secret".into()),
         Ask::AnswerPermission {
             session,
             agent,

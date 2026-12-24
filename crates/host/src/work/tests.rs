@@ -224,6 +224,7 @@ fn a_console_is_sent_its_session_s_question_and_not_its_transcript() {
         question: Some(tsumugi_protocol::QuestionRead {
             wait: 1,
             questions: Vec::new(),
+            secrets: Vec::new(),
         }),
     };
     let transcript = DetailsChange::Transcript {
@@ -865,6 +866,7 @@ fn a_waiting_question_is_sent_only_to_subscribers_that_speak_question_states() {
             multiple: false,
             allows_own: true,
         }],
+        secrets: Vec::new(),
     };
     let read = |question| DetailsChange::Question {
         session: "a".into(),
@@ -941,6 +943,7 @@ fn a_background_question_read_is_for_the_wait_it_started_in() {
     let question = QuestionRead {
         wait: 6,
         questions: vec![],
+        secrets: Vec::new(),
     };
     let sent = host.record_session_question(&next, || Some(Some(question.clone())));
     let Event::SessionStates {
@@ -2237,6 +2240,7 @@ fn question_details_go_only_to_peers_that_speak_them_and_watch_the_conversation(
         question: Some(QuestionRead {
             wait: 3,
             questions: vec![],
+            secrets: Vec::new(),
         }),
     };
     let sent = host.record([change.clone()]);
@@ -2251,6 +2255,7 @@ fn question_details_go_only_to_peers_that_speak_them_and_watch_the_conversation(
             question: Some(QuestionRead {
                 wait: 3,
                 questions: vec![],
+                secrets: Vec::new(),
             }),
         }
         .into(),
@@ -2467,6 +2472,7 @@ fn a_held_start_is_told_only_to_clients_that_can_read_it() {
         question: QuestionRead {
             wait: 1,
             questions: Vec::new(),
+            secrets: Vec::new(),
         },
     };
     let told = |starts| Change::from(TreeChange::HeldStarts { starts });

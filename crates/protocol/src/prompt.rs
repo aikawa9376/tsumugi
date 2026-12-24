@@ -92,6 +92,12 @@ pub struct QuestionReply {
 pub struct QuestionRead {
     pub wait: u64,
     pub questions: Vec<ChoiceQuestion>,
+    /// The project Secrets the session's command lacks, for the user to type
+    /// and send with [`crate::Ask::AnswerSecrets`]. The one question beside
+    /// them says what runs and has only the option that refuses it, which is
+    /// all a client that does not know this field can offer.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub secrets: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

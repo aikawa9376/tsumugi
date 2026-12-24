@@ -55,6 +55,7 @@ pub(crate) mod tests {
             question: QuestionRead {
                 wait: key,
                 questions: Vec::new(),
+                secrets: Vec::new(),
             },
         }
     }

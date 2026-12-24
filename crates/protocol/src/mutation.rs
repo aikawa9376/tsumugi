@@ -43,6 +43,7 @@ impl Ask {
                 | Self::ReadBotConnectors { .. }
                 | Self::ListProjectSecrets { .. }
                 | Self::SaveProjectSecret { .. }
+                | Self::AnswerSecrets { .. }
                 | Self::DeleteProjectSecret { .. }
                 | Self::ReadBotSlack { .. }
                 | Self::ChangeBotSlack { .. }

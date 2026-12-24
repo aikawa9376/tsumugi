@@ -80,6 +80,29 @@ impl Draft {
     }
 }
 
+/// The answer to a question that names the Secrets `names` a command lacks,
+/// from the value typed for each in the same order.
+pub fn answer(session: &str, wait: u64, names: &[String], typed: &[String]) -> Result<Ask, String> {
+    if names.len() != typed.len() || typed.iter().any(String::is_empty) {
+        return Err("Every key needs a value".into());
+    }
+    if typed.iter().any(|value| value.trim() != value) {
+        return Err("The value starts or ends with a space or a line end".into());
+    }
+    if typed.iter().any(|value| value.len() < 4) {
+        return Err("A Secret needs at least four bytes".into());
+    }
+    Ok(Ask::AnswerSecrets {
+        session: session.to_owned(),
+        wait,
+        values: names
+            .iter()
+            .cloned()
+            .zip(typed.iter().map(|value| Secret::new(value.clone())))
+            .collect(),
+    })
+}
+
 /// The commands `text` holds, one a line; a quote left open at a line's end
 /// goes on in the next.
 fn commands(text: &str) -> Result<Vec<Vec<String>>, String> {
@@ -210,5 +233,23 @@ mod tests {
         );
         assert!(commands("make 'post").is_err());
         assert!(commands("").unwrap().is_empty());
+    }
+
+    #[test]
+    fn missing_secrets_are_answered_only_with_a_usable_value_for_each() {
+        let names = ["FIRST".to_owned(), "SECOND".to_owned()];
+        let typed = |a: &str, b: &str| answer("s", 7, &names, &[a.to_owned(), b.to_owned()]);
+        let Ok(Ask::AnswerSecrets {
+            wait: 7, values, ..
+        }) = typed("abcd", "efgh")
+        else {
+            panic!("not answered");
+        };
+        assert_eq!(values["FIRST"].expose(), "abcd");
+        assert_eq!(values["SECOND"].expose(), "efgh");
+        assert!(typed("abcd", "").is_err());
+        assert!(typed("abc", "efgh").is_err());
+        assert!(typed("abcd ", "efgh").is_err());
+        assert!(answer("s", 7, &names, &["abcd".to_owned()]).is_err());
     }
 }
