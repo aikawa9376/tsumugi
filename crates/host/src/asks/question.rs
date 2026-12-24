@@ -295,7 +295,7 @@ pub(super) async fn answer_question(
     }
 }
 
-/// Read the question again just before a wait can be reserved.
+/// Save the Secrets the session's command waits for and let it run.
 pub(super) async fn answer_secrets(
     session: String,
     wait: u64,
@@ -313,6 +313,7 @@ pub(super) async fn answer_secrets(
     .map_err(|_| "Cannot save project secrets")?
 }
 
+/// Read the question again just before a wait can be reserved.
 async fn ready(session: &str, agent: Option<Agent>) -> Result<(u128, Live), String> {
     let id = sessions::id_of(session).ok_or("invalid session ID")?;
     let listed = daemon::daemon()
