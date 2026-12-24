@@ -1,9 +1,7 @@
 # The agents panel
 
-The left sidebar keeps Tree and Agents visible together. Focusing a section
-gives it most of the room while the other stays available. The Find field
-stays in place above both and searches the focused section. Each section
-keeps its own query, cursor and folds when focus changes.
+Clicking Tree or Agents or pressing Tab gives that panel the sidebar and the keys.
+Each keeps its query, cursor, scroll position and folds. Find searches the active panel.
 
 Tree keeps the view by directory; Agents shows sessions across connected
 machines independently of the tree's folds. Sessions can be opened with
@@ -26,10 +24,8 @@ parent no longer listed remains identifiable above its children, without
 pretending that it is still running. Relationships come from Tsumugi's
 session records; a shared directory does not imply a parent relationship.
 
-The panel summarizes activity across its sessions, counting each as it is
-marked ([how a session is marked](sessions.md#how-a-session-is-marked)): one
-waiting for a reply with those waiting on a dialog, one that sleeps apart, and
-one whose turn ended with a report with the idle. A session that is no longer
+Both tabs summarize agents across environments. Each counts once, with sleeping
+agents and completed turns included in idle. A session that is no longer
 listed is marked by what it was, never as a branch. Filtering finds sessions
 without losing the parents that explain where they came from. Machine
 connection status remains separate from agent status, so a disconnected
@@ -54,6 +50,9 @@ its leaders and their workers summarized in its row, as it does for workers.
 The panel reads the requester from the work host and does not work it out.
 
 ## Tests
+
+- switching tabs keeps both lists mounted and Find in place
+- the summary groups all states once and omits zero failures
 
 - a session waiting for a reply is counted with those waiting on a dialog
 - a session whose turn ended with a report is counted idle
