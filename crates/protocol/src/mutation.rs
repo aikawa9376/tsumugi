@@ -41,6 +41,9 @@ impl Ask {
                 | Self::PastPreview { .. }
                 | Self::ReadBotTidy { .. }
                 | Self::ReadBotConnectors { .. }
+                | Self::ListProjectSecrets { .. }
+                | Self::SaveProjectSecret { .. }
+                | Self::DeleteProjectSecret { .. }
                 | Self::ReadBotSlack { .. }
                 | Self::ChangeBotSlack { .. }
                 | Self::ReadMcpServers

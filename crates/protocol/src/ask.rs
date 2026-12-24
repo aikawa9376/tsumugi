@@ -72,6 +72,21 @@ pub struct ObsidianVault {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Ask {
+    ListProjectSecrets {
+        project: String,
+    },
+    SaveProjectSecret {
+        project: String,
+        name: String,
+        kind: crate::ProjectSecretKind,
+        description: String,
+        allowed_commands: Vec<Vec<String>>,
+        value: Option<crate::Secret>,
+    },
+    DeleteProjectSecret {
+        project: String,
+        name: String,
+    },
     /// Read one snapshot without advancing the shared checkpoint.
     ReadCatchUp,
     /// Acknowledge the upper boundary returned with the snapshot.
@@ -1294,6 +1309,9 @@ fn is_yes(on: &bool) -> bool {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Answer {
+    ProjectSecrets {
+        entries: Vec<crate::ProjectSecret>,
+    },
     CatchUp(tsumugi_model::catch_up::Snapshot),
     CatchUpAcknowledged(tsumugi_model::catch_up::Acknowledged),
     Report(tsumugi_model::ReportRead),
