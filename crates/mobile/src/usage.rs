@@ -156,6 +156,7 @@ pub struct ProfileUsage {
     pub id: String,
     pub name: String,
     pub agent: String,
+    pub agent_key: String,
     pub default: bool,
     pub state: UsageState,
     pub limits: Vec<UsageLimit>,
@@ -289,6 +290,7 @@ pub fn profile_usage(
                 id: p.id,
                 name: p.name,
                 agent: p.agent,
+                agent_key: p.agent_key,
                 default: p.default,
                 state,
                 limits,
@@ -396,6 +398,8 @@ mod tests {
         let rows = profile_usage(profiles, accounts, 0);
         assert_eq!(ids(&rows), ["high", "low", "unread"]);
         assert_eq!(rows[2].state, UsageState::Waiting);
+        let keys: Vec<&str> = rows.iter().map(|r| r.agent_key.as_str()).collect();
+        assert_eq!(keys, ["claude", "claude", "codex"]);
     }
 
     #[test]
