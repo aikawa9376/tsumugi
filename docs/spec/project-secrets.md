@@ -11,6 +11,10 @@ says whether approval will be remembered. Claude Code and Codex allow up
 to ten minutes to answer and fourteen minutes overall, while other agents
 allow 100 seconds to answer and 160 seconds overall.
 
+When keys are missing, the approval asks for their values. Saving them
+as project Secrets approves just this run. If time runs out after saving,
+the host tells the agent to try again. Values stay out of the conversation.
+
 Users can allow repeat uses of an exact command for each entry. A change
 to the working directory or a file named in the command brings the question
 back. Read-only sessions always ask. The host masks known forms of Secrets
@@ -27,7 +31,7 @@ value blank keeps it. The sheet asks for confirmation before deleting an entry.
 - Saving or cancelling clears the value while a failed save keeps it.
 - Project entries round trip without journaling.
 - Private storage keeps values out of replies and diagnostics.
-- Empty selections, foreign names and directory escapes fail.
+- Empty selections, invalid names and directory escapes fail.
 - Only approved commands receive selected values.
 - Reuse needs every allowance and unchanged files.
 - Both streams mask encoded values before truncation.
@@ -38,3 +42,7 @@ value blank keeps it. The sheet asks for confirmation before deleting an entry.
 - Read-only sandboxes and plan mode always ask.
 - The question escapes invisible characters and direction changes.
 - The agent determines the approval and request limits.
+- Supplying missing Secrets approves one masked run even in read-only mode.
+- Invalid answers leave the question open and concurrent additions survive.
+- Denial, withdrawal and expiry save nothing.
+- A save claimed at expiry asks the agent to retry.
