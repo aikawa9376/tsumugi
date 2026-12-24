@@ -16,6 +16,7 @@ use tsumugi_model::{EnvironmentId, InboxItem, LocalIssue, TerminalSession, Tree}
 use super::signals::use_row_focus;
 use super::summary::{WorkSummary, summarize};
 use crate::bridge::AppCtx;
+use crate::bulk_issues::RowSelection;
 use crate::completion::Completions;
 use crate::components::{
     AgentBadge, DraftMark, FileLook, FileRow, Hue, IconButton, ListRow, PlaceMark, SessionMark,
@@ -1189,7 +1190,7 @@ pub(crate) fn TreeRow(
                     spawn(async move {
                         tokio::time::sleep(std::time::Duration::from_millis(500)).await;
                         if press.write().finish(serial) && app.sidebar.peek().panel==tsumugi_core::sidebar::Panel::Tree {
-                            crate::bulk_issues::select_row(app,item,false);
+                            RowSelection::Select.run(app, item);
                         }
                     });
                 }
@@ -1204,8 +1205,8 @@ pub(crate) fn TreeRow(
             onmouseup: move |_| press.write().cancel(),
             onclick: move |e:MouseEvent| {
                 if selectable && press.write().consume(){return;}
-                if selectable && (e.modifiers().ctrl() || e.modifiers().meta()) {
-                    crate::bulk_issues::select_row(app,here.clone(),true);
+                if selectable && let Some(action) = RowSelection::click(e.modifiers().ctrl(), e.modifiers().meta()) {
+                    action.run(app, here.clone());
                 }else{
                     on.onopen.call(here.clone());
                 }

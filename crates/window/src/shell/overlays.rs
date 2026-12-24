@@ -119,7 +119,7 @@ pub(crate) fn ContextMenu() -> Element {
                     div { class:"context-menu-item", role:"menuitem",
                         onclick:move |_| {
                             app.dispatch(Msg::MenuClose);
-                            crate::bulk_issues::select_row(app,item.clone(),false);
+                            crate::bulk_issues::RowSelection::Select.run(app, item.clone());
                         },
                         span {class:"context-menu-icon"}
                         span {class:"context-menu-label","Select"}

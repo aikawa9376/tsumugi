@@ -144,15 +144,31 @@ fn tree_controls(selection: &Selection, group: &Group) -> bool {
     selection.group() == Some(group)
 }
 
-pub(crate) fn select_row(app: AppCtx, item: Item, toggle: bool) {
-    let mut selection = app.bulk_tree;
-    let rows = tree_rows(&app.tree.peek(), &app.hosts.peek(), None);
-    let Some((group, issue)) = rows.items.get(&item) else {
-        return;
-    };
-    app.dispatch(Msg::TreeCursor(item));
-    if toggle || !selection.peek().contains(group, &issue.id) {
-        selection.write().toggle(group, &issue.id);
+#[derive(Clone, Copy)]
+pub(crate) enum RowSelection {
+    Select,
+    Toggle,
+}
+
+impl RowSelection {
+    pub(crate) fn click(ctrl: bool, meta: bool) -> Option<Self> {
+        (ctrl || meta).then_some(Self::Toggle)
+    }
+
+    fn apply(self, selection: &mut Selection, group: &Group, id: &str) {
+        if matches!(self, Self::Toggle) || !selection.contains(group, id) {
+            selection.toggle(group, id);
+        }
+    }
+
+    pub(crate) fn run(self, app: AppCtx, item: Item) {
+        let mut selection = app.bulk_tree;
+        let rows = tree_rows(&app.tree.peek(), &app.hosts.peek(), None);
+        let Some((group, issue)) = rows.items.get(&item) else {
+            return;
+        };
+        app.dispatch(Msg::TreeCursor(item));
+        self.apply(&mut selection.write(), group, &issue.id);
     }
 }
 
@@ -412,6 +428,27 @@ pub(crate) fn sheet_checkbox(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn modified_click_toggles_menu_and_hold_select_and_plain_click_opens() {
+        let group = Group {
+            environment: EnvironmentId::new("local"),
+            scope: Scope::Project("a".into()),
+        };
+        let mut selection = Selection::default();
+        assert!(RowSelection::click(false, false).is_none());
+        for (ctrl, meta) in [(true, false), (false, true)] {
+            let click = RowSelection::click(ctrl, meta).unwrap();
+            click.apply(&mut selection, &group, "1");
+            assert!(selection.contains(&group, "1"));
+            click.apply(&mut selection, &group, "1");
+            assert!(selection.is_empty());
+        }
+        for _ in 0..2 {
+            RowSelection::Select.apply(&mut selection, &group, "1");
+            assert!(selection.contains(&group, "1"));
+        }
+    }
+
     #[test]
     fn tree_controls_follow_only_the_checked_group_and_vanish_on_last_untick_or_clear() {
         let group = Group {

@@ -116,10 +116,10 @@ button.dependency-link:hover:not(:disabled) .local-issue-title, button.dependenc
 .predecessor-change.added { color: var(--done); }
 .predecessor-change.removed { color: var(--fail); }
 .dependency-back { justify-content: flex-start; }
-.sidebar-status .issue-selection-bar { height: 100%; flex-wrap: nowrap; gap: 3px; font-size: var(--ui-font-tiny); }
+.sidebar-status .issue-selection-bar { height: 100%; flex-wrap: nowrap; gap: var(--space-1); font-size: var(--ui-font-tiny); }
 .sidebar-status .issue-selection-bar > span { margin-right: auto; }
-.sidebar-status .issue-selection-bar .button { flex: none; height: 23px; padding: 0 3px; font-size: inherit; }
+.sidebar-status .issue-selection-bar .button { flex: none; height: 23px; padding: 0 var(--space-1); font-size: inherit; }
 @container (max-width: 225px) {
-    .sidebar-status .issue-selection-bar { gap: 1px; font-size: min(11px, 5.4cqw); }
+    .sidebar-status .issue-selection-bar { gap: 1px; font-size: min(var(--ui-font-tiny), 5.4cqw); }
     .sidebar-status .issue-selection-bar .button { padding: 0 1px; }
 }
