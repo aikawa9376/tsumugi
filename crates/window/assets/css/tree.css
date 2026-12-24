@@ -17,9 +17,7 @@
 .list-row.dim { color: var(--text-2); }
 .list-row.mono { font-family: var(--mono); font-size: var(--ui-font-small); }
 .list-rows.sidebar-inbox { flex: none; max-height: 40%; }
-.sidebar-inbox .list-row { height: auto; padding: 7px 10px; align-items: flex-start; }
-.sidebar-inbox-text { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
-.sidebar-inbox-sub { color: var(--text-2); font-size: var(--ui-font-small); overflow: hidden; text-overflow: ellipsis; }
+.sidebar-inbox .list-row { flex: none; }
 .sidebar-divider { height: 0; margin: 6px 16px; flex: none; }
 .state-glyph { flex: none; display: inline-flex; }
 .state-glyph.wait { color: var(--wait); }
@@ -62,10 +60,11 @@
 :is(.standing-pill, .state-badge).fail { background: var(--fail-tint); color: var(--fail); }
 :is(.standing-pill, .state-badge).idle { background: var(--raised); color: var(--text-2); }
 .standing-pill.status-chip { cursor: pointer; }
-.list-row.with-summary { height: auto; min-height: 32px; padding-top: 3px; padding-bottom: 3px; }
-.list-row.project.with-summary { min-height: 36px; }
 .list-row.with-summary .list-row-name { min-width: 4em; }
-.tree-summary { display: inline-flex; flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 3px; max-width: 65%; min-width: 0; }
+/* One line high however narrow the sidebar is: a count with no room left wraps out of sight, whole,
+   the totals before the states, and the name keeps its room. */
+.tree-summary { display: inline-flex; flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 3px; height: 18px; overflow: hidden; max-width: 65%; min-width: 0; }
+.tree-summary .tree-total { order: 1; }
 .tree-count { display: inline-flex; flex: none; align-items: center; gap: 3px; font: 500 var(--ui-font-caption)/18px var(--sans); font-variant-numeric: tabular-nums; }
 .tree-total { color: var(--text-2); background: var(--raised); }
 /* The environments the tree is not at stand back, so the one at hand reads first. */
@@ -133,3 +132,7 @@
 
 /* A hairline under each level's slot, --depth levels in, over the row's whole height. */
 .list-row.nested { background-image: repeating-linear-gradient(to right, var(--divider) 0 1px, transparent 1px 14px), none; background-origin: border-box; background-clip: border-box, padding-box; background-position: 15px 0; background-size: calc(var(--depth) * 14px) 100%; background-repeat: no-repeat; }
+.list-row.group.empty, .list-row.group.empty .place-mark, .list-row.group.empty .list-row-meta { color: var(--text-4); }
+.row-card .work-elapsed { color: var(--text-3); }
+.row-card-head .list-row-name { overflow: hidden; text-overflow: ellipsis; }
+.sidebar-summary .row-dot { background: currentColor; }

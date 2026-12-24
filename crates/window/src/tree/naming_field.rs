@@ -6,7 +6,7 @@ use tsumugi_core::msg::Msg;
 use tsumugi_core::overlay::naming::{Kind, Naming};
 
 use crate::bridge::AppCtx;
-use crate::components::{FILE_INDENT, FileGlyph, InlineField, ListRow};
+use crate::components::{FILE_INDENT, FileGlyph, InlineField, ListRow, RowSlot, SlotMark};
 use crate::file_icons;
 
 #[component]
@@ -28,8 +28,9 @@ pub(crate) fn NamingField(naming: Naming, depth: usize) -> Element {
     };
     rsx! {
         ListRow {
-            kind: "file naming",
-            style: "padding-left:{8 + FILE_INDENT * depth}px",
+            kind: "file naming nested",
+            style: "padding-left:{8 + FILE_INDENT * depth}px; --depth:{depth}",
+            RowSlot { mark: SlotMark::Empty }
             FileGlyph { glyph: icon.glyph, style: colour }
             InlineField {
                 class: "session-rename-input file-naming-input",

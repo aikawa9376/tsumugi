@@ -190,9 +190,7 @@ fn parents(nodes: &[Node]) -> Vec<Option<usize>> {
 /// the same thing listed otherwise, else the nearest row above it that is
 /// still listed, else below.
 pub(super) fn cursor(before: &[Item], after: &[Item], selected: Option<&Item>) -> Option<Item> {
-    let Some(selected) = selected else {
-        return None;
-    };
+    let selected = selected?;
     let Some(at) = before.iter().position(|row| row == selected) else {
         return Some(selected.clone());
     };

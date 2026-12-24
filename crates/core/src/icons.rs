@@ -33,6 +33,7 @@ macro_rules! icons {
 }
 
 icons! {
+    Activity => "activity",
     AdjustmentsHorizontal => "adjustments-horizontal",
     AlertTriangle => "alert-triangle",
     AppWindow => "app-window",

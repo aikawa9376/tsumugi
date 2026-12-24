@@ -261,6 +261,31 @@ mod tests {
     }
 
     #[test]
+    fn what_runs_waits_or_failed_is_to_watch_and_what_rests_is_not() {
+        let waits = asking();
+        for (state, watched) in [
+            (State::Starting, true),
+            (State::Working, true),
+            (State::Background, true),
+            (State::Waiting(Wait::Input), true),
+            (State::Done, true),
+            (State::Failed, true),
+            (State::Idle, false),
+            (State::Awaiting, false),
+        ] {
+            assert_eq!(
+                of(&lone(state.clone()), Some(&waits)).needs_watching(),
+                watched,
+                "{state:?}"
+            );
+        }
+        let exited = session("s").rest(Rest::Exited).build();
+        assert!(of(&exited, None).needs_watching());
+        let asleep = session("s").rest(Rest::Hibernated).build();
+        assert!(!of(&asleep, None).needs_watching());
+    }
+
+    #[test]
     fn a_host_that_does_not_judge_leaves_every_turn_that_ended_waiting() {
         assert_eq!(
             marks(State::Done, None),
