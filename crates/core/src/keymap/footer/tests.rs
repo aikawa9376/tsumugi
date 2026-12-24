@@ -175,6 +175,7 @@ impl Footer<'_> {
             insert: false,
             suggestion: false,
             question: false,
+            secrets: false,
             dialog: false,
             answering: false,
             direct: false,
@@ -294,6 +295,17 @@ fn questions_reading_and_passing_replace_the_normal_hints() {
         assert_eq!(labels[0], first);
         assert!(!labels.iter().any(|l| l.contains("waiting")));
     }
+}
+
+#[test]
+fn a_question_for_secrets_offers_no_number_to_choose() {
+    let labels = hints(Footer {
+        area: Area::Console,
+        question: true,
+        secrets: true,
+        ..Footer::new()
+    });
+    assert_eq!(labels, ["answer", "keys back"]);
 }
 
 #[test]

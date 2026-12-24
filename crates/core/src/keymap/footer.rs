@@ -31,7 +31,7 @@ impl Window<'_> {
         use crate::{details, question, tree};
         let area = self.content.focus;
         let shown = self.content.active();
-        let (agent, question, suggestion, answering) = match shown {
+        let (agent, question, secrets, suggestion, answering) = match shown {
             Some(Tab::Session(environment, id)) => {
                 let session = self.hosts.session(environment, id).map(|(_, s)| s);
                 let work = self.hosts.joined(environment, self.readings);
@@ -41,14 +41,16 @@ impl Window<'_> {
                     .and_then(|s| s.suggestions.as_ref())
                     .is_some_and(|s| s.own.is_some())
                     && self.prompt.images.is_empty();
+                let asked = question::pending(work, id);
                 (
                     session.map(|s| s.agent),
-                    question::pending(work, id).is_some(),
+                    asked.is_some(),
+                    asked.is_some_and(|q| !q.secrets.is_empty()),
                     suggestion,
                     session.is_some_and(|s| s.state.takes_every_key()),
                 )
             }
-            _ => (None, false, false, false),
+            _ => (None, false, false, false, false),
         };
         let item = self.tree.selected.as_ref();
         let (chats, can_end_chat) = match item.map(Item::own) {
@@ -93,6 +95,7 @@ impl Window<'_> {
             insert: self.prompt.mode.0 == "insert",
             suggestion,
             question,
+            secrets,
             dialog: self.console.dialog && matches!(shown, Some(Tab::Session(..))),
             answering,
             direct: self.console.direct,
@@ -125,6 +128,8 @@ struct Footer<'a> {
     insert: bool,
     suggestion: bool,
     question: bool,
+    /// The question takes typed Secrets, so its digits are not picks.
+    secrets: bool,
     dialog: bool,
     answering: bool,
     direct: bool,
@@ -304,7 +309,9 @@ impl Footer<'_> {
             h.add("/", "search");
             h.add("q", "live")
         } else if self.area == Area::Console && self.question && !self.conversation {
-            h.add("1-9", "choose");
+            if !self.secrets {
+                h.add("1-9", "choose");
+            }
             h.add("Enter", "answer");
             h.add("Esc", "keys back")
         } else if matches!(self.area, Area::Console | Area::Prompt)
