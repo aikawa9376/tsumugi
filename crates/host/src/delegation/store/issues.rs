@@ -758,9 +758,7 @@ impl Store {
                     issue.state,
                     LocalIssueState::Starting | LocalIssueState::Running | LocalIssueState::Waiting
                 )
-                && !sessions
-                    .iter()
-                    .any(|session| session.delegation == issue.record && issue.record.is_some())
+                && live_session(issue.record, sessions).is_none()
         }) {
             if self.left(issue.record)? == Left::Ended {
                 ending.push(issue.clone());
@@ -793,9 +791,36 @@ impl Store {
         replies: Option<&BTreeSet<String>>,
         handoffs: Option<&crate::local_issues::pulls::Completions>,
     ) -> Result<()> {
+        self.follow_issues(
+            self.local_issue_records()?.iter(),
+            sessions,
+            replies,
+            handoffs,
+        )
+    }
+
+    /// Once let_go removes the rest, an exit without a screen record
+    /// looks like a deliberate close. Settle just this session first.
+    pub(super) fn follow_exit(&mut self, id: SessionId) -> Result<()> {
+        let issues = self.local_issue_records()?;
+        self.follow_issues(
+            issues.iter().filter(|issue| issue.record == Some(id)),
+            &[],
+            None,
+            None,
+        )
+    }
+
+    fn follow_issues<'a>(
+        &mut self,
+        issues: impl Iterator<Item = &'a LocalIssue>,
+        sessions: &[Session],
+        replies: Option<&BTreeSet<String>>,
+        handoffs: Option<&crate::local_issues::pulls::Completions>,
+    ) -> Result<()> {
         use crate::local_issues::pulls::Completion;
 
-        for issue in self.local_issue_records()?.iter() {
+        for issue in issues {
             if issue.record.is_none() && STARTS.lock().unwrap().contains(&issue.id) {
                 continue;
             }
@@ -836,9 +861,7 @@ impl Store {
                 replies,
             );
             let mut state = if let Some(id) = record
-                && sessions
-                    .iter()
-                    .any(|session| session.delegation == Some(id))
+                && live_session(record, sessions).is_some()
                 && self.budget_stop(id)?.is_some()
             {
                 LocalIssueState::Waiting
@@ -933,10 +956,11 @@ impl Store {
         };
         Ok(match super::session(&self.connection, id)? {
             None => Left::Unrecorded,
-            Some(session) if session.interrupted => Left::Lost,
+            Some(session) if session.interrupted => Left::Interrupted,
             Some(session) => match session.rest {
                 Some(tsumugi_model::Rest::Hibernated) => Left::Not,
                 Some(tsumugi_model::Rest::Exited) => Left::Lost,
+                None if session.exit.is_some() => Left::Lost,
                 None if session.ended => Left::Ended,
                 None => Left::Not,
             },
@@ -1000,7 +1024,9 @@ pub(super) enum Left {
     Not,
     /// It was ended from Tsumugi, by the user or by itself.
     Ended,
-    /// It went with its terminal host, or its program exited on its own.
+    /// Its terminal host stopped. A task can resume with the restored leader.
+    Interrupted,
+    /// Its program exited on its own.
     Lost,
 }
 
@@ -1041,6 +1067,13 @@ pub(super) fn due(connection: &Connection) -> Result<Vec<String>> {
         .collect::<rusqlite::Result<_>>()?)
 }
 
+fn live_session(record: Option<SessionId>, sessions: &[Session]) -> Option<&Session> {
+    let id = record?;
+    sessions
+        .iter()
+        .find(|s| s.delegation == Some(id) && s.rest.is_none())
+}
+
 pub(super) fn followed(
     record: Option<SessionId>,
     sessions: &[Session],
@@ -1050,7 +1083,7 @@ pub(super) fn followed(
     leads_a_task: bool,
     replies: Option<&BTreeSet<String>>,
 ) -> (LocalIssueState, Option<&'static str>, bool) {
-    let found = record.and_then(|id| sessions.iter().find(|s| s.delegation == Some(id)));
+    let found = live_session(record, sessions);
     let working = found.is_some_and(|session| {
         matches!(
             session.state,
@@ -1080,10 +1113,16 @@ pub(super) fn followed(
         None => match left {
             Left::Not => current,
             Left::Ended if worked => LocalIssueState::Done,
-            Left::Ended | Left::Lost | Left::Unrecorded => LocalIssueState::Failed,
+            Left::Interrupted if leads_a_task => current,
+            Left::Interrupted | Left::Ended | Left::Lost | Left::Unrecorded => {
+                LocalIssueState::Failed
+            }
         },
     };
     let error = match found {
+        None if left == Left::Lost => Some(
+            "The session's program exited. Check the work before restarting the session or retrying",
+        ),
         None if state == LocalIssueState::Failed => {
             Some("The session start or execution was interrupted; inspect the work before retrying")
         }
@@ -1871,6 +1910,13 @@ mod tests {
             .unwrap()
             .0;
         store.attach_local_issue(&new.id, record).unwrap();
+        store.attach(record, 42, None).unwrap();
+        store
+            .follow_local_issues(&[tsumugi_model::testing::session("work")
+                .delegation(record)
+                .state(tsumugi_model::State::Working)
+                .build()])
+            .unwrap();
         store
             .exit(
                 record,
@@ -1880,7 +1926,9 @@ mod tests {
                 }),
             )
             .unwrap();
-        store.follow_local_issues(&[]).unwrap();
+        store
+            .follow_local_issues(&crate::restore::resting(&store.rested().unwrap()))
+            .unwrap();
         let (_, failed) = store.local_issue_named(&new.id).unwrap();
         assert_eq!(failed.state, State::Failed);
         let error = failed.error.unwrap();
@@ -1888,6 +1936,100 @@ mod tests {
             error.ends_with("Error: sandbox required but unavailable / Refusing to start"),
             "{error}"
         );
+    }
+
+    fn worked_task(store: &mut Store) -> (NewLocalIssue, SessionId) {
+        store.create_project("p1", "EC", "").unwrap();
+        let task = NewLocalIssue {
+            project: Some("p1".into()),
+            ..issue("/tasks/a", "Improve search")
+        };
+        queue(store, task.clone());
+        store.claim_local_issues().unwrap();
+        let id = store
+            .register(super::super::tests::new(None, "lead"))
+            .unwrap()
+            .0;
+        store.attach(id, 42, None).unwrap();
+        store.attach_local_issue(&task.id, id).unwrap();
+        store
+            .follow_local_issues(&[tsumugi_model::testing::session("lead")
+                .delegation(id)
+                .state(tsumugi_model::State::Working)
+                .build()])
+            .unwrap();
+        (task, id)
+    }
+
+    #[test]
+    fn a_listed_exit_fails_a_worked_task_until_its_leader_restarts() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut store = Store::open(&directory.path().join("state.sqlite3")).unwrap();
+        let (task, id) = worked_task(&mut store);
+        store
+            .exit(
+                id,
+                Some(tsumugi_model::Exit {
+                    at_ms: 2,
+                    tail: "out of memory".into(),
+                }),
+            )
+            .unwrap();
+        store
+            .follow_local_issues(&crate::restore::resting(&store.rested().unwrap()))
+            .unwrap();
+        let failed = store.local_issue_named(&task.id).unwrap().1;
+        assert_eq!(failed.state, State::Failed);
+        let error = failed.error.unwrap();
+        assert!(
+            error.contains("exited") && error.contains("out of memory"),
+            "{error}"
+        );
+        let by = store
+            .register(super::super::tests::new(None, "back"))
+            .unwrap()
+            .0;
+        store.brought_back(id, by).unwrap();
+        let mut back = tsumugi_model::testing::session("back")
+            .delegation(by)
+            .state(tsumugi_model::State::Working)
+            .build();
+        back.cwd = task.dir;
+        store.follow_local_issues(&[back]).unwrap();
+        let resumed = store.local_issue_named(&task.id).unwrap().1;
+        assert_eq!(resumed.state, State::Running);
+        assert_eq!(resumed.record, Some(by));
+        assert!(resumed.error.is_none());
+    }
+
+    #[test]
+    fn a_sleeping_or_interrupted_leader_keeps_its_task_until_restored() {
+        for sleep in [true, false] {
+            let directory = tempfile::tempdir().unwrap();
+            let mut store = Store::open(&directory.path().join("state.sqlite3")).unwrap();
+            let (task, id) = worked_task(&mut store);
+            if sleep {
+                store.hibernate(id).unwrap();
+            } else {
+                store.interrupt(id).unwrap();
+            }
+            store
+                .follow_local_issues(&crate::restore::resting(&store.rested().unwrap()))
+                .unwrap();
+            assert_eq!(
+                store.local_issue_named(&task.id).unwrap().1.state,
+                State::Running
+            );
+            let by = store
+                .register(super::super::tests::new(None, "back"))
+                .unwrap()
+                .0;
+            store.brought_back(id, by).unwrap();
+            store.follow_local_issues(&[]).unwrap();
+            let resumed = store.local_issue_named(&task.id).unwrap().1;
+            assert_eq!(resumed.state, State::Running);
+            assert_eq!(resumed.record, Some(by));
+        }
     }
 
     #[test]

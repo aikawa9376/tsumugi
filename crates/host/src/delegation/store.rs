@@ -960,6 +960,13 @@ impl Store {
                 params![id.to_string(), by.to_string()],
             )?;
         }
+        // Transfer active tasks before the old record can look deliberately ended.
+        self.connection.execute(
+            "UPDATE local_issues SET session = ?2 WHERE session = ?1
+             AND state IN ('starting', 'running', 'waiting')
+             AND id IN (SELECT issue FROM task_projects)",
+            params![id.to_string(), by.to_string()],
+        )?;
         self.update(
             id,
             "UPDATE sessions SET interrupted = 0, brought_back_by = ?2 WHERE id = ?1",
@@ -975,7 +982,10 @@ impl Store {
     /// Records that the interrupted `id`, or the session that exited, is not
     /// to be brought back. How it left is kept for its summary.
     pub fn let_go(&mut self, id: SessionId) -> Result<()> {
-        known(&self.connection, id)?;
+        let record = known(&self.connection, id)?;
+        if record.rest == Some(Rest::Exited) && record.exit.is_none() {
+            self.follow_exit(id)?;
+        }
         self.connection.execute(
             "UPDATE sessions SET interrupted = 0 WHERE id = ?1",
             [id.to_string()],

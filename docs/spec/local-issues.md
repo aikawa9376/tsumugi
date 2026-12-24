@@ -430,6 +430,7 @@ calls out requests for your reply without pulsing.
 - A database from before priorities reads every issue as normal.
 - Attempts are made from one commit and start without waiting for the
   directory's queue.
+- An attempt whose program exits while still listed fails.
 - An attempt whose worktree cannot be made fails while the others start.
 - Attempts are refused outside Git.
 - The issue's state is drawn from all its attempts: worked while any works,

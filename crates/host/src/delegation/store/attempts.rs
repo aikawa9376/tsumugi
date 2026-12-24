@@ -353,6 +353,27 @@ mod tests {
     }
 
     #[test]
+    fn an_attempt_whose_program_exits_while_still_listed_fails() {
+        let (_directory, mut store) = store();
+        let id = saved(&mut store, "/project", "compare");
+        store
+            .begin_attempts(&id, &tries(&["claude"]), "abc")
+            .unwrap();
+        let record = session_in(&mut store, "/project-wt/one");
+        store.attach_attempt(&id, 1, record).unwrap();
+        store
+            .follow_local_issues(&[standing(record, tsumugi_model::State::Working)])
+            .unwrap();
+        store.exit(record, None).unwrap();
+        let mut shown = standing(record, tsumugi_model::State::Idle);
+        shown.rest = Some(tsumugi_model::Rest::Exited);
+        store.follow_local_issues(&[shown]).unwrap();
+        let issue = store.local_issue_named(&id).unwrap().1;
+        assert_eq!(issue.attempts[0].state, State::Failed);
+        assert_eq!(issue.state, State::Failed);
+    }
+
+    #[test]
     fn an_attempt_whose_session_is_ended_after_its_work_is_done() {
         let (_directory, mut store) = store();
         let id = saved(&mut store, "/project", "compare");

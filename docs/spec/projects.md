@@ -159,8 +159,10 @@ A leader starts without asking to trust the task's folder, whichever agent it
 is, as a [session started in a folder Tsumugi keeps](opening-sessions.md#starting-up)
 is. Claude Code keeps it read-only in its sandbox, which on Linux needs
 bubblewrap and socat; without them the task fails naming what to install,
-rather than starting a leader that can write. A task whose leader's program
-exited says what its screen last showed.
+rather than starting a leader that can write. If the leader's program exits on its
+own, the task fails and shows the last screen lines when available. Restarting
+the leader clears the error and resumes the task. A task keeps its state
+while its leader sleeps or awaits restoration.
 
 Two tasks that change the same repository do so on different branches in
 different worktrees.
@@ -432,6 +434,8 @@ again until it is removed from the tree.
 - a read-only session names the sandbox programs missing from its path
 - trusting a folder marks it and keeps the rest of Claude Code's state
 - a work whose program exited says what its screen last showed
+- a listed exit fails a worked task until its leader restarts
+- a sleeping or interrupted leader keeps its task until restored
 - adding to the tree from a named project adds a repository to it
 - a directory outside git added from a project is listed as a project of its own
 - a task's folder and its worktrees are listed under the task alone
