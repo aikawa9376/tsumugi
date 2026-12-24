@@ -15,6 +15,28 @@ The sidebar's Agents tab offers a separate view of session states and the
 parents that started them, without unfolding directories
 ([the agents panel](agents-panel.md)).
 
+## How a row reads
+
+Every row starts with one mark of the same width, after its indent: an arrow
+or the icon of its kind, how its work stands, or a small dot where there is
+nothing to say, fainter for what was never started. Names at one depth start
+together, under hairlines that show what sits under what. A session or a task
+that works, waits for you or failed takes two lines: its name, how long it has
+worked and its state, then what runs it and where, or who started it. Every
+other row stays one line. A heading that holds nothing is faint and folded,
+and the cursor still reaches it.
+
+## Active only
+
+The button beside the filter leaves only what needs watching: the bots, tasks
+and sessions that work, wait for you or failed, each under its project, or
+under the folder it runs in where no project names it. A session or a bot
+that only started such work stays above it. The filter searches what is left,
+and folding there does not change how the whole tree is folded. A row under
+the cursor or in the focused window stays after its work ends, until the
+cursor leaves it. The choice is kept for the next run of the window, and at
+first the whole tree is listed.
+
 ## Projects
 
 A project's row summarizes the project's sessions, terminals and Neovims and
@@ -891,6 +913,18 @@ keeps the selection. A plain click still opens the issue.
 - releasing early or dragging cancels a hold and a completed hold consumes the click
 - clearing or unchecking the last issue restores the summary without moving rows
 
+- only what works, waits or failed is listed while active only, under its
+  project or folder, with no middle headings
+- an idle session or bot is listed above the active work it started
+- a project with nothing active is left out
+- a row that stops being active stays while the cursor or the focused window
+  is on it
+- turning active only off brings back the folds as they were
+- the choice of active only is kept, and an arrangement saved without it loads
+  as off
+- a heading that holds nothing is folded and the fold key goes past it
+- rows at one depth start their names together, marked or not
+- only rows that work, wait or failed take two lines
 - Only working issues pulse, even when queued and starting share their colour.
 - A linked session asking for a reply takes precedence over running.
 
