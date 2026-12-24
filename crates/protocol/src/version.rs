@@ -239,6 +239,8 @@ pub const USAGE_ESTIMATES: Version = Version(85);
 pub const SHELL_ACTIVITY: Version = Version(86);
 /// Ordered fallback lists in the machine settings a phone edits.
 pub const ORDERED_FALLBACKS: Version = Version(87);
+/// The first version with Slack DM settings.
+pub const BOT_SLACK: Version = Version(88);
 
 /// An older host ignores the request to end and may reopen the chat.
 pub const TIDY_AND_END: Version = Version(84);
@@ -304,6 +306,7 @@ pub const SPOKEN: &[Version] = &[
     USAGE_ESTIMATES,
     SHELL_ACTIVITY,
     ORDERED_FALLBACKS,
+    BOT_SLACK,
 ];
 
 /// The version two peers work in: the newest both speak, or none.

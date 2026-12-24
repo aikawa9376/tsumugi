@@ -41,6 +41,8 @@ impl Ask {
                 | Self::PastPreview { .. }
                 | Self::ReadBotTidy { .. }
                 | Self::ReadBotConnectors { .. }
+                | Self::ReadBotSlack { .. }
+                | Self::ChangeBotSlack { .. }
                 | Self::ReadMcpServers
                 | Self::SaveMcpServers { .. }
                 | Self::SearchMcpRegistry { .. }

@@ -2821,3 +2821,52 @@ fn skills_asks_and_answers_cross_the_wire_and_only_changes_are_mutations() {
         assert_eq!(decode::<Answer>(encode(&answer)).unwrap(), answer);
     }
 }
+
+#[cfg(test)]
+#[test]
+fn slack_settings_round_trip_without_recording_or_showing_tokens() {
+    use crate::*;
+    assert_eq!(
+        agree(SPOKEN, &[ORDERED_FALLBACKS, BOT_SLACK]),
+        Some(Version(88))
+    );
+    let read = Ask::ReadBotSlack {
+        project: "p".into(),
+        bot: "b".into(),
+    };
+    for ask in std::iter::once(read).chain(
+        [
+            SlackChange::Connect {
+                app_token: Secret::new("xapp-private"),
+                bot_token: Secret::new("xoxb-private"),
+            },
+            SlackChange::Remove,
+            SlackChange::Enabled(false),
+            SlackChange::Allow("U".into()),
+            SlackChange::Ignore("U".into()),
+            SlackChange::Revoke("U".into()),
+            SlackChange::AutoReply(true),
+        ]
+        .into_iter()
+        .map(|change| Ask::ChangeBotSlack {
+            project: "p".into(),
+            bot: "b".into(),
+            change,
+        }),
+    ) {
+        assert!(!ask.mutates());
+        let req = Request::Ask {
+            asked: 1,
+            ask: Box::new(ask),
+        };
+        assert!(!format!("{req:#?}").contains("private"));
+        assert_eq!(decode::<Request>(encode(&req)).unwrap(), req);
+    }
+    let answer = Answer::BotSlack {
+        state: SlackState {
+            status: SlackStatus::Failed("Offline".into()),
+            ..Default::default()
+        },
+    };
+    assert_eq!(decode::<Answer>(encode(&answer)).unwrap(), answer);
+}
