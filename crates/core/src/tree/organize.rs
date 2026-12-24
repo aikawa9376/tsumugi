@@ -65,6 +65,8 @@ pub struct Organize {
     pinned: BTreeSet<(EnvironmentId, PathBuf)>,
     pub sort: Sort,
     pub hide: Hide,
+    /// Whether only the work that runs, waits or failed is listed.
+    pub active_only: bool,
 }
 
 /// How [`Organize`] is written: environments by their ids.
@@ -74,6 +76,7 @@ struct Written {
     pinned: BTreeMap<String, BTreeSet<PathBuf>>,
     sort: Sort,
     hide: Hide,
+    active_only: bool,
 }
 
 /// When `session` was last written to, or else started, in milliseconds.
@@ -188,6 +191,7 @@ impl Organize {
             pinned,
             sort: self.sort,
             hide: self.hide,
+            active_only: self.active_only,
         })
         .expect("the arrangement is plain data")
     }
@@ -207,6 +211,7 @@ impl Organize {
                 .collect(),
             sort: written.sort,
             hide: written.hide,
+            active_only: written.active_only,
         })
     }
 }
@@ -291,6 +296,7 @@ pub(crate) fn restore(view: &mut super::TreeView, kept: Organize) {
     if now.sort != Sort::Default {
         merged.sort = now.sort;
     }
+    merged.active_only |= now.active_only;
     merged.hide = Hide {
         sleeping: merged.hide.sleeping || now.hide.sleeping,
         idle: merged.hide.idle || now.hide.idle,

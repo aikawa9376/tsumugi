@@ -75,6 +75,12 @@ impl Standing {
         self.asks.is_some()
     }
 
+    /// Whether it is work to keep an eye on: it runs, waits for the user or
+    /// failed. What the tree lists as active and draws on two lines.
+    pub fn needs_watching(&self) -> bool {
+        matches!(self.tone, Tone::Working | Tone::Attention | Tone::Error)
+    }
+
     /// Its mark, the class that colours it, the icon and the tip; none while
     /// it stands as idle.
     pub fn mark(&self) -> Option<(&'static str, Icon, String)> {
