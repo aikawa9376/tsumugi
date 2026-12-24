@@ -64,6 +64,7 @@ import io.github.aikawa9376.tsumugi.core.ProjectStatus
 internal fun OverviewScreen(
     screen: Screen,
     usage: UsageActions,
+    secretActions: SecretActions,
     onOpenSession: (String) -> Unit,
     onProjectBot: (String, String) -> Unit,
     onReport: (ULong) -> Unit,
@@ -80,6 +81,8 @@ internal fun OverviewScreen(
     overview?.projects?.find { it.id == selectedProject }?.let { project ->
         ProjectDetailScreen(
             project, onOpenSession, onOpenIssue,
+            secretSource = screen.secretSource(project.id, secretActions.supported),
+            secretActions = secretActions,
             onBot = { onProjectBot(project.id, it) },
             onReport = onReport,
             canOpenBot = screen.standing == Standing.Live && !screen.openingBot,
