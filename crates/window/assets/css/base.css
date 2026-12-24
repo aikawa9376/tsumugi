@@ -14,7 +14,7 @@ html, body { margin: 0; height: 100%; background: var(--ground); color: var(--te
 #tsumugi-compose span { display: inline-block; flex: none; overflow: hidden; height: calc(var(--cell-h) - 1px); box-shadow: inset 0 -1px 0 currentColor; }
 .app { height: 100%; display: flex; flex-direction: column; }
 /* A state said in text alone, where rows are dense: its colour is its tone, and the word, an icon or a small dot already there says the rest. A state at rest keeps the colour its row gave it. */
-:is(.tone-text, .pull-stage, .agent-state, .local-issue-state, .local-issue-priority, .connector-state).run { color: var(--run); }
-:is(.tone-text, .pull-stage, .agent-state, .local-issue-state, .local-issue-priority, .connector-state).wait { color: var(--wait); }
-:is(.tone-text, .pull-stage, .agent-state, .local-issue-state, .local-issue-priority, .connector-state).done { color: var(--done); }
-:is(.tone-text, .pull-stage, .agent-state, .local-issue-state, .local-issue-priority, .connector-state).fail { color: var(--fail); }
+:is(.tone-text, .pull-stage, .local-issue-state, .local-issue-priority, .connector-state).run { color: var(--run); }
+:is(.tone-text, .pull-stage, .local-issue-state, .local-issue-priority, .connector-state).wait { color: var(--wait); }
+:is(.tone-text, .pull-stage, .local-issue-state, .local-issue-priority, .connector-state).done { color: var(--done); }
+:is(.tone-text, .pull-stage, .local-issue-state, .local-issue-priority, .connector-state).fail { color: var(--fail); }
