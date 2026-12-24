@@ -155,7 +155,9 @@ cannot act as another.
   another session as `target`, it ends that session at once, which is
   allowed for its opener or the requester of a task it leads, including a
   [successor Home Chat](bots.md#switching-a-home-chat). If its program has
-  exited, closing puts away its row. A session that works, waits on a dialog or has
+  exited, closing puts away its row. A task it led stays failed until
+  restarted or explicitly marked done, including when merging its worktree.
+  A session that works, waits on a dialog or has
   uncommitted changes in its directory is refused, naming what would be
   lost, unless `force` is given. With `force`, the opener can also end a
   session before it has a terminal. The ended session is not told to its
@@ -632,7 +634,8 @@ run as the same user and set out to impersonate a session.
 ## Tests
 
 - only the current opener or task requester can close a target, subject to the usual loss checks
-- putting away an exited leader settles a worked task
+- closing a live leader after its work completes the task
+- home handoff requesters put away exited leaders without completing their tasks
 
 - merge cleanup defaults to a real merge only and survives a round trip
 

@@ -3622,8 +3622,46 @@ async fn home_handoff_only_the_successor_can_close_and_direct_inherited_work() {
 }
 
 #[tokio::test]
-async fn home_handoff_requesters_put_away_exited_leaders_and_settle_worked_tasks() {
-    for switch in [false, true] {
+async fn closing_a_live_leader_after_its_work_completes_the_task() {
+    let (dir, context, _, _) = conversation_watch("peer");
+    let (environment, owner) = in_a_home_chat(&context, dir.path());
+    let task = queued_by(&environment, &context, &owner, json!({"issue":"1"})).await;
+    crate::environment::run(Some(environment), async {
+        let leader = registered(&context, None, &task.dir, None).await;
+        {
+            let mut store = context.store.lock().unwrap();
+            store.begin_local_issue(&task.id).unwrap();
+            store.attach_local_issue(&task.id, leader.id).unwrap();
+            store
+                .follow_local_issues(&[tsumugi_model::testing::session("leader")
+                    .delegation(leader.id)
+                    .state(tsumugi_model::State::Working)
+                    .build()])
+                .unwrap();
+        }
+        close(
+            &context,
+            &owner,
+            protocol::CloseSession {
+                force: true,
+                ..target(&leader)
+            },
+        )
+        .await
+        .unwrap();
+        let mut store = context.store.lock().unwrap();
+        store.follow_local_issues(&[]).unwrap();
+        assert_eq!(
+            store.local_issue_named(&task.id).unwrap().1.state,
+            tsumugi_model::LocalIssueState::Done
+        );
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn home_handoff_requesters_put_away_exited_leaders_without_completing_their_tasks() {
+    for (switch, screen) in [(false, false), (false, true), (true, true)] {
         let (dir, context, peer, _) = conversation_watch("peer");
         let (environment, old) = in_a_home_chat(&context, dir.path());
         let task = queued_by(&environment, &context, &old, json!({"issue":"1"})).await;
@@ -3661,7 +3699,19 @@ async fn home_handoff_requesters_put_away_exited_leaders_and_settle_worked_tasks
                 .unwrap()
                 .unwrap();
             assert!(message.contains("requester"), "{message}");
-            context.store.lock().unwrap().exit(leader.id, None).unwrap();
+            let exit = screen.then(|| tsumugi_model::Exit {
+                at_ms: 2,
+                tail: "lost connection".into(),
+            });
+            context.store.lock().unwrap().exit(leader.id, exit).unwrap();
+            if switch {
+                context
+                    .store
+                    .lock()
+                    .unwrap()
+                    .follow_local_issues(&[])
+                    .unwrap();
+            }
             assert!(
                 close(
                     &context,
@@ -3692,6 +3742,12 @@ async fn home_handoff_requesters_put_away_exited_leaders_and_settle_worked_tasks
             );
             let mut store = context.store.lock().unwrap();
             store.follow_local_issues(&[]).unwrap();
+            let failed = store.local_issue_named(&task.id).unwrap().1;
+            assert_eq!(failed.state, tsumugi_model::LocalIssueState::Failed);
+            if screen {
+                assert!(failed.error.unwrap().contains("lost connection"));
+            }
+            store.done_local_issue(&task.id).unwrap();
             assert_eq!(
                 store.local_issue_named(&task.id).unwrap().1.state,
                 tsumugi_model::LocalIssueState::Done
