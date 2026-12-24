@@ -124,7 +124,7 @@ impl Run {
             .map_err(|_| "Project command request timed out")?
     }
 
-    async fn run(
+    pub(super) async fn run(
         &self,
         args: RunWithSecrets,
         changed: impl Fn() + Send + Sync + 'static,
@@ -142,7 +142,7 @@ impl Run {
         };
         let store = self.store.clone();
         let project = self.project.clone();
-        let entries = tokio::task::spawn_blocking(move || {
+        let (mut entries, missing) = tokio::task::spawn_blocking(move || {
             let _lock = store.lock(false)?;
             store.selected(&project, &args.secrets)
         })
@@ -150,7 +150,8 @@ impl Run {
         .map_err(|_| "Cannot read project entries")??;
         let before = inspect().await.map_err(|_| "Cannot inspect command")??;
         let key = serde_json::to_string(&argv).expect("argv");
-        let listed = entries.values().all(|e| e.allowed_commands.contains(&argv));
+        let listed =
+            missing.is_empty() && entries.values().all(|e| e.allowed_commands.contains(&argv));
         let remembered = listed
             && entries
                 .values()
@@ -165,13 +166,15 @@ impl Run {
             } else {
                 ("Run once", "")
             };
-            let question = ChoiceQuestion {
+            let mut keys: Vec<_> = entries.keys().chain(&missing).cloned().collect();
+            keys.sort();
+            let mut question = ChoiceQuestion {
                 header: "Run with project entries".into(),
                 text: format!(
                     "Project {}\nSession {} asks to run outside the agent's sandbox.\nKeys: {}\nCommand: {line}\nDirectory: {}{notice}",
                     quote(&self.project_name),
                     quote(&self.name),
-                    entries.keys().cloned().collect::<Vec<_>>().join(", "),
+                    keys.join(", "),
                     quote(
                         before
                             .cwd
@@ -189,12 +192,27 @@ impl Run {
                 multiple: false,
                 allows_own: false,
             };
-            let (_held, answered) = crate::approvals::hold(&self.session, question, changed);
-            match timeout(patience, answered).await {
-                Ok(Ok(1)) => {}
-                Ok(Ok(_)) => return Err("Run denied".into()),
-                Ok(Err(_)) => return Err("Approval withdrawn".into()),
-                Err(_) => return Err("No approval in time".into()),
+            if missing.is_empty() {
+                let (_held, answered) = crate::approvals::hold(&self.session, question, changed);
+                match timeout(patience, answered).await {
+                    Ok(Ok(1)) => {}
+                    Ok(Ok(_)) => return Err("Run denied".into()),
+                    Ok(Err(_)) => return Err("Approval withdrawn".into()),
+                    Err(_) => return Err("No approval in time".into()),
+                }
+            } else {
+                question.options.remove(0);
+                question.text.push_str(&format!("\nNo value yet for {}. Saving these as project Secrets approves this run once. If no fields appear, add the keys in the project's Secrets & Variables and try again.",missing.join(", ")));
+                let until = Instant::now() + patience;
+                let request = Request {
+                    names: missing.clone(),
+                    until,
+                    store: self.store.clone(),
+                    project: self.project.clone(),
+                };
+                let (guard, rx) =
+                    crate::approvals::hold_secrets(&self.session, question, changed, request);
+                entries.extend(saved(guard, rx, until).await?);
             }
         }
         let mask = Mask::new(&entries)?;
@@ -218,6 +236,11 @@ impl Run {
         if before != inspect().await.map_err(|_| "Cannot inspect command")?? {
             return Err("Command files changed before launch".into());
         }
+        if !missing.is_empty()
+            && deadline.saturating_duration_since(Instant::now()) < Duration::from_secs(10)
+        {
+            return Err(RETRY.into());
+        }
         let duration = Duration::from_secs(args.timeout_seconds.unwrap_or(60).min(150))
             .min(deadline.saturating_duration_since(Instant::now() + Duration::from_secs(1)));
         if duration.is_zero() {
@@ -238,6 +261,29 @@ impl Run {
         drop(lock);
         running.finish(command_deadline, &mask).await
     }
+}
+
+const RETRY: &str = "The missing keys are saved now. Call run_with_secrets again";
+
+pub(super) async fn saved(
+    guard: crate::approvals::Guard,
+    mut rx: tokio::sync::oneshot::Receiver<Result<Entries, String>>,
+    until: Instant,
+) -> Result<Entries, String> {
+    let result = match tokio::time::timeout_at(until, &mut rx).await {
+        Ok(result) => result,
+        Err(_) => {
+            // Withdrawal drops an unclaimed sender. A writer that already claimed it
+            // must tell us whether the Secrets reached disk before we reply.
+            drop(guard);
+            rx.await
+        }
+    };
+    let entries = result.map_err(|_| "No approval in time")??;
+    if Instant::now() >= until {
+        return Err(RETRY.into());
+    }
+    Ok(entries)
 }
 
 struct Running {

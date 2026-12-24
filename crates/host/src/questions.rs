@@ -21,7 +21,7 @@ pub(crate) enum Source {
     AntigravityCall(String),
     /// An approval a connector's proxy waits on, held by the work host; its
     /// answer goes to the proxy and no key is typed.
-    ConnectorProxy(String),
+    ConnectorProxy(String, Vec<String>),
 }
 
 /// Selection can move without changing the question that owns the wait.
@@ -29,6 +29,15 @@ pub(crate) enum Source {
 pub(crate) struct Active {
     pub source: Source,
     pub questions: Vec<ChoiceQuestion>,
+}
+
+impl Active {
+    pub fn secrets(&self) -> Vec<String> {
+        match &self.source {
+            Source::ConnectorProxy(_, names) => names.clone(),
+            _ => vec![],
+        }
+    }
 }
 
 pub(crate) struct Live {
@@ -295,7 +304,7 @@ impl Live {
     /// The number of the option the reply picks in an approval, and the id of
     /// the question that holds it.
     pub(crate) fn approval_pick(&self, replies: &[QuestionReply]) -> Result<(String, u8), String> {
-        let Source::ConnectorProxy(id) = &self.active.source else {
+        let Source::ConnectorProxy(id, _) = &self.active.source else {
             return Err("this is not a connector's approval".into());
         };
         self.validate(replies)?;
@@ -333,7 +342,7 @@ fn typing(live: &Live, replies: &[QuestionReply]) -> Result<Vec<Typing>, String>
         Source::Form
         | Source::ClaudeCall(_)
         | Source::AntigravityCall(_)
-        | Source::ConnectorProxy(_) => Err("this is not a Codex question".into()),
+        | Source::ConnectorProxy(..) => Err("this is not a Codex question".into()),
     }
 }
 

@@ -103,7 +103,7 @@ async fn pick(id: &str, option: u8) {
     loop {
         if let Some(q) = approvals::active(id) {
             assert!(q.questions[0].text.contains("Keys: "));
-            let Source::ConnectorProxy(key) = q.source else {
+            let Source::ConnectorProxy(key, _) = q.source else {
                 panic!()
             };
             approvals::answer(id, &key, option).unwrap();
@@ -122,14 +122,14 @@ async fn asked(run: &Run, args: &RunWithSecrets, option: u8) -> Result<serde_jso
 }
 
 #[tokio::test]
-async fn empty_selections_foreign_names_and_directory_escapes_fail() {
+async fn empty_selections_invalid_names_and_directory_escapes_fail() {
     let (_d, mut run, mut args) = setup("354scope");
     args.secrets.clear();
     assert!(run.execute(args.clone(), || {}).await.is_err());
-    args.secrets = vec!["TOKEN".into(), "OTHER".into()];
+    args.secrets = vec!["TOKEN".into(), "bad".into()];
     run.project = "other".into();
     let e = run.execute(args.clone(), || {}).await.unwrap_err();
-    assert!(e.contains("TOKEN") && e.contains("OTHER"));
+    assert!(e.contains("TOKEN") && e.contains("bad"));
     run.project = "p".into();
     args.secrets.pop();
     symlink("/", run.cwd.join("escape")).unwrap();
@@ -444,4 +444,203 @@ fn custom_read_only_sandboxes_and_plan_mode_always_ask() {
             read_only
         );
     }
+}
+
+async fn missing(session: &str) -> String {
+    tokio::time::timeout(Duration::from_secs(4), async {
+        loop {
+            if let Some(q) = approvals::active(session) {
+                assert_eq!(q.questions[0].options.len(), 1);
+                assert_eq!(q.questions[0].options[0].label, "Deny");
+                let Source::ConnectorProxy(id, names) = q.source else {
+                    panic!()
+                };
+                assert_eq!(names, ["A", "B"]);
+                return id;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap()
+}
+
+fn values(a: &str) -> BTreeMap<String, Secret> {
+    BTreeMap::from([
+        ("A".into(), Secret::new(a)),
+        ("B".into(), Secret::new("private")),
+    ])
+}
+
+#[tokio::test]
+async fn supplying_missing_secrets_approves_one_masked_read_only_run() {
+    let (_d, mut run, mut args) = setup("356save");
+    run.read_only = true;
+    args.secrets.extend(["A".into(), "B".into()]);
+    std::fs::write(
+        run.cwd.join("script"),
+        r#"echo "$TOKEN $A $B" | tee -a result"#,
+    )
+    .unwrap();
+    let answer = async {
+        let id = missing(&run.session).await;
+        let mut wrong = values("hidden");
+        wrong.remove("A");
+        for invalid in [
+            wrong.clone(),
+            {
+                wrong.insert("C".into(), Secret::new("hidden"));
+                wrong
+            },
+            values("abc"),
+            values("hidden\0"),
+            values(&"x".repeat(MAX_VALUE + 1)),
+        ] {
+            let err = approvals::save(&run.session, &id, invalid, || panic!()).unwrap_err();
+            assert!(!err.contains("hidden"));
+            assert!(approvals::holds(&run.session));
+        }
+        approvals::save(&run.session, &id, values("hidden"), || Ok(())).unwrap();
+    };
+    let out = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(run.execute(args, || {}), answer).0
+    })
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(out["stdout"], "*** *** ***\n");
+    assert_eq!(
+        std::fs::read_to_string(run.cwd.join("result"))
+            .unwrap()
+            .lines()
+            .count(),
+        1
+    );
+    let entries = run.store.load("p").unwrap();
+    assert!(!format!("{entries:?}").contains("hidden"));
+    for n in ["A", "B"] {
+        let e = &entries[n];
+        assert_eq!(e.kind, Hidden);
+        assert!(
+            e.description.is_empty() && e.allowed_commands.is_empty() && e.approvals.is_empty()
+        );
+    }
+    assert!(entries["TOKEN"].approvals.is_empty());
+}
+
+#[tokio::test]
+async fn missing_secrets_can_be_denied_withdrawn_or_expire() {
+    let (_d, run, mut args) = setup("356deny");
+    args.secrets.extend(["A".into(), "B".into()]);
+    assert_eq!(asked(&run, &args, 1).await.unwrap_err(), "Run denied");
+    let id =
+        tokio::select! {_=run.execute(args.clone(),||{})=>panic!(),id=missing(&run.session)=>id};
+    assert!(approvals::save(&run.session, &id, values("hidden"), || panic!()).is_err());
+    assert_eq!(
+        run.run(
+            args,
+            || {},
+            Duration::ZERO,
+            tokio::time::Instant::now() + Duration::from_secs(30)
+        )
+        .await
+        .unwrap_err(),
+        "No approval in time"
+    );
+    assert_eq!(run.store.list("p").unwrap().len(), 2);
+    assert!(!run.cwd.join("result").exists());
+    assert!(
+        run.store
+            .selected("p", &(0..9).map(|i| format!("X{i}")).collect::<Vec<_>>())
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn concurrent_additions_survive_and_a_late_save_requires_retry() {
+    for conflict in [true, false] {
+        let (_d, run, mut args) = setup("356late");
+        args.secrets.extend(["A".into(), "B".into()]);
+        let answer = async {
+            let id = missing(&run.session).await;
+            if conflict {
+                save(&run.store, "B", Some("existing"), false).unwrap();
+            }
+            let result = approvals::save(&run.session, &id, values("hidden"), || Ok(()));
+            assert_eq!(result.is_err(), conflict);
+        };
+        let error = tokio::join!(
+            run.run(
+                args,
+                || {},
+                Duration::from_secs(2),
+                tokio::time::Instant::now() + Duration::from_secs(5)
+            ),
+            answer
+        )
+        .0
+        .unwrap_err();
+        assert!(!error.contains("hidden"));
+        let entries = run.store.load("p").unwrap();
+        if conflict {
+            assert!(!entries.contains_key("A"));
+            assert_eq!(entries["B"].value.expose(), "existing");
+        } else {
+            assert!(error.contains("run_with_secrets"));
+            assert!(entries.contains_key("A"));
+        }
+        assert!(!run.cwd.join("result").exists());
+    }
+}
+
+#[tokio::test]
+async fn a_save_claimed_at_expiry_requires_retry() {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let (guard, _) = approvals::hold(
+        "356race",
+        tsumugi_protocol::ChoiceQuestion {
+            header: String::new(),
+            text: String::new(),
+            options: vec![],
+            multiple: false,
+            allows_own: false,
+        },
+        || {},
+    );
+    let wait = run::saved(guard, rx, tokio::time::Instant::now());
+    let finish = async {
+        while approvals::holds("356race") {
+            tokio::task::yield_now().await;
+        }
+        tx.send(Ok(Entries::new())).unwrap();
+    };
+    assert!(
+        tokio::join!(wait, finish)
+            .0
+            .unwrap_err()
+            .contains("run_with_secrets")
+    );
+}
+
+#[tokio::test]
+async fn an_ended_session_withdraws_a_request_even_with_the_socket_open() {
+    let (_d, run, mut args) = setup("356ended");
+    args.secrets.extend(["A".into(), "B".into()]);
+    let end = async {
+        let id = missing(&run.session).await;
+        approvals::withdraw_ended(vec![(run.session.clone(), id.clone())], &[]);
+        assert!(approvals::save(&run.session, &id, values("hidden"), || panic!()).is_err());
+    };
+    let result = tokio::join!(
+        run.run(
+            args,
+            || {},
+            Duration::from_secs(2),
+            tokio::time::Instant::now() + Duration::from_secs(30)
+        ),
+        end
+    )
+    .0;
+    assert_eq!(result.unwrap_err(), "Approval withdrawn");
+    assert_eq!(run.store.list("p").unwrap().len(), 2);
 }

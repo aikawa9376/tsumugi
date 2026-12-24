@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 use tsumugi_protocol::{Answer, Ask, ProjectSecret, ProjectSecretKind, Secret};
 
 mod mask;
@@ -15,10 +15,10 @@ mod tests;
 const OUTPUT_LIMIT: usize = 32 * 1024;
 const MAX_VALUE: usize = 16 * 1024;
 const MAX_COMMAND: usize = 4096;
-type Entries = BTreeMap<String, Entry>;
+pub(crate) type Entries = BTreeMap<String, Entry>;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
-struct Entry {
+pub(crate) struct Entry {
     kind: ProjectSecretKind,
     description: String,
     allowed_commands: Vec<Vec<String>>,
@@ -106,13 +106,7 @@ impl Store {
                 value,
                 ..
             } => {
-                if name.is_empty()
-                    || !name.bytes().enumerate().all(|(i, c)| {
-                        c == b'_' || c.is_ascii_uppercase() || i > 0 && c.is_ascii_digit()
-                    })
-                {
-                    return Err("A name has only the letters A to Z, digits and _, and does not start with a digit".into());
-                }
+                validate_name(&name)?;
                 for argv in &allowed_commands {
                     run::display(argv)?;
                 }
@@ -124,23 +118,14 @@ impl Store {
                             .map(|e| e.value.clone())
                     })
                     .ok_or("A new value is required")?;
-                let text = value.expose();
-                if text.contains('\0')
-                    || text.len() > MAX_VALUE
-                    || kind == ProjectSecretKind::Secret && text.len() < 4
-                {
-                    return Err("Values cannot contain NUL or exceed 16384 bytes. Secrets need at least four bytes".into());
-                }
+                validate_value(kind, &value)?;
                 let approvals = old
                     .filter(|e| {
                         e.value == value && e.kind == kind && e.allowed_commands == allowed_commands
                     })
                     .map(|e| e.approvals)
                     .unwrap_or_default();
-                let updated_ms = SystemTime::now()
-                    .duration_since(SystemTime::UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_millis() as u64;
+                let updated_ms = tsumugi_model::time::now_ms();
                 entries.insert(
                     name,
                     Entry {
@@ -161,21 +146,97 @@ impl Store {
         })
     }
 
-    fn selected(&self, project: &str, names: &[String]) -> Result<Entries, String> {
+    fn selected(&self, project: &str, names: &[String]) -> Result<(Entries, Vec<String>), String> {
         if names.is_empty() {
             return Err("Select at least one Secret or Variable".into());
         }
         let mut entries = self.load(project)?;
-        let missing: Vec<_> = names
+        let mut missing: Vec<_> = names
             .iter()
             .filter(|n| !entries.contains_key(*n))
             .cloned()
             .collect();
-        if !missing.is_empty() {
+        missing.sort();
+        missing.dedup();
+        if missing.len() > 8 || missing.iter().any(|n| validate_name(n).is_err()) {
             return Err(format!("Unknown project entries: {}", missing.join(", ")));
         }
         entries.retain(|name, _| names.contains(name));
-        Ok(entries)
+        Ok((entries, missing))
+    }
+}
+
+fn validate_name(name: &str) -> Result<(), String> {
+    if name.is_empty()
+        || !name
+            .bytes()
+            .enumerate()
+            .all(|(i, c)| c == b'_' || c.is_ascii_uppercase() || i > 0 && c.is_ascii_digit())
+    {
+        return Err(
+            "A name has only the letters A to Z, digits and _, and does not start with a digit"
+                .into(),
+        );
+    }
+    Ok(())
+}
+
+fn validate_value(kind: ProjectSecretKind, value: &Secret) -> Result<(), String> {
+    let text = value.expose();
+    if text.contains('\0')
+        || text.len() > MAX_VALUE
+        || kind == ProjectSecretKind::Secret && text.len() < 4
+    {
+        return Err(
+            "Values cannot contain NUL or exceed 16384 bytes. Secrets need at least four bytes"
+                .into(),
+        );
+    }
+
+    Ok(())
+}
+
+#[derive(Clone)]
+pub(crate) struct Request {
+    pub names: Vec<String>,
+    pub until: tokio::time::Instant,
+    pub store: Store,
+    pub project: String,
+}
+
+impl Request {
+    pub fn prepare(
+        &self,
+        values: BTreeMap<String, Secret>,
+    ) -> Result<(std::fs::File, Entries), String> {
+        if values.keys().ne(self.names.iter()) {
+            return Err("Supply exactly the requested Secrets".into());
+        }
+        let mut added = Entries::new();
+        for (name, value) in values {
+            validate_value(ProjectSecretKind::Secret, &value)?;
+            added.insert(
+                name,
+                Entry {
+                    kind: ProjectSecretKind::Secret,
+                    description: String::new(),
+                    allowed_commands: vec![],
+                    updated_ms: tsumugi_model::time::now_ms(),
+                    value,
+                    approvals: BTreeMap::new(),
+                },
+            );
+        }
+        Ok((self.store.lock(true)?, added))
+    }
+    pub fn save(&self, added: Entries) -> Result<Entries, String> {
+        let mut entries = self.store.load(&self.project)?;
+        if added.keys().any(|n| entries.contains_key(n)) {
+            return Err("A requested key already exists. No Secrets were saved".into());
+        }
+        entries.extend(added.clone());
+        self.store.write(&self.project, &entries)?;
+        Ok(added)
     }
 }
 

@@ -180,7 +180,7 @@ pub(super) async fn answer_questions(
     wait: u64,
     replies: &[QuestionReply],
 ) -> Result<Answer, String> {
-    let (id, live) = ready(session, agent).await?;
+    let (id, live) = ready(session, Some(agent)).await?;
     let mut steps = match live.active.source {
         Source::Form => {
             live.validate(replies)?;
@@ -206,7 +206,7 @@ pub(super) async fn answer_questions(
             antigravity(&replies[0])?
         }
         Source::CodexCall(_) | Source::CodexRateLimit => live.codex_typing(replies)?,
-        Source::ConnectorProxy(_) => {
+        Source::ConnectorProxy(..) => {
             // The waiting proxy is answered; no key is typed.
             let (question, picked) = live.approval_pick(replies)?;
             take(session, wait, &live)?;
@@ -249,7 +249,7 @@ pub(super) async fn answer_question(
     wait: u64,
     answer: &QuestionAnswer,
 ) -> Result<Answer, String> {
-    let (id, live) = ready(session, agent).await?;
+    let (id, live) = ready(session, Some(agent)).await?;
     if live.active.source == Source::Form {
         let QuestionAnswer::Option { number } = answer else {
             return Err("choose one option".into());
@@ -296,7 +296,24 @@ pub(super) async fn answer_question(
 }
 
 /// Read the question again just before a wait can be reserved.
-async fn ready(session: &str, agent: Agent) -> Result<(u128, Live), String> {
+pub(super) async fn answer_secrets(
+    session: String,
+    wait: u64,
+    values: std::collections::BTreeMap<String, tsumugi_protocol::Secret>,
+) -> Result<Answer, String> {
+    let (_, live) = ready(&session, None).await?;
+    tokio::task::spawn_blocking(move || {
+        let Source::ConnectorProxy(id, _) = &live.active.source else {
+            return Err("no command waits for a Secret".into());
+        };
+        crate::approvals::save(&session, id, values, || take(&session, wait, &live))?;
+        Ok(Answer::Done)
+    })
+    .await
+    .map_err(|_| "Cannot save project secrets")?
+}
+
+async fn ready(session: &str, agent: Option<Agent>) -> Result<(u128, Live), String> {
     let id = sessions::id_of(session).ok_or("invalid session ID")?;
     let listed = daemon::daemon()
         .sessions()
@@ -305,7 +322,7 @@ async fn ready(session: &str, agent: Agent) -> Result<(u128, Live), String> {
     let actual = sessions::agents(&listed)
         .find(|s| s.id == session)
         .ok_or("the question's session no longer exists")?;
-    if actual.agent != agent {
+    if agent.is_some_and(|agent| actual.agent != agent) {
         return Err("the answer's agent does not match the session".into());
     }
     let live = questions::confirm(actual, id)

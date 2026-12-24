@@ -17,10 +17,17 @@ use tsumugi_protocol::ChoiceQuestion;
 
 use crate::questions::{Active, Source};
 
+use crate::project_secrets::{Entries, Request};
+
+enum Reply {
+    Pick(oneshot::Sender<u8>),
+    Secrets(Request, oneshot::Sender<Result<Entries, String>>),
+}
+
 struct Held {
     id: String,
     question: ChoiceQuestion,
-    answer: oneshot::Sender<u8>,
+    answer: Reply,
 }
 
 /// The questions each session waits on, by the session's id, oldest first.
@@ -60,22 +67,65 @@ pub(crate) fn hold(
     question: ChoiceQuestion,
     changed: impl Fn() + Send + Sync + 'static,
 ) -> (Guard, oneshot::Receiver<u8>) {
+    let (tx, rx) = oneshot::channel();
+    (register(session, question, changed, Reply::Pick(tx)), rx)
+}
+
+pub(crate) fn hold_secrets(
+    session: &str,
+    question: ChoiceQuestion,
+    changed: impl Fn() + Send + Sync + 'static,
+    request: Request,
+) -> (Guard, oneshot::Receiver<Result<Entries, String>>) {
+    let (tx, rx) = oneshot::channel();
+    (
+        register(session, question, changed, Reply::Secrets(request, tx)),
+        rx,
+    )
+}
+
+fn register(
+    session: &str,
+    question: ChoiceQuestion,
+    changed: impl Fn() + Send + Sync + 'static,
+    answer: Reply,
+) -> Guard {
     let id = format!("connector-{}", NEXT.fetch_add(1, Ordering::Relaxed));
-    let (answer, receiver) = oneshot::channel();
+
     held().entry(session.to_owned()).or_default().push(Held {
         id: id.clone(),
         question,
         answer,
     });
     changed();
-    (
-        Guard {
-            session: session.to_owned(),
-            id,
-            changed: Box::new(changed),
-        },
-        receiver,
-    )
+    Guard {
+        session: session.to_owned(),
+        id,
+        changed: Box::new(changed),
+    }
+}
+
+/// Snapshot before listing so an older listing cannot cancel a new request.
+pub(crate) fn secret_requests() -> Vec<(String, String)> {
+    let mut requests = Vec::new();
+    for (session, questions) in held().iter() {
+        for q in questions {
+            if matches!(q.answer, Reply::Secrets(..)) {
+                requests.push((session.clone(), q.id.clone()));
+            }
+        }
+    }
+    requests
+}
+
+pub(crate) fn withdraw_ended(requests: Vec<(String, String)>, sessions: &[tsumugi_model::Session]) {
+    for (session, id) in requests {
+        if !sessions.iter().any(|s| s.id == session && s.rest.is_none())
+            && let Ok(Reply::Secrets(_, tx)) = claim(&session, &id)
+        {
+            let _ = tx.send(Err("Approval withdrawn".into()));
+        }
+    }
 }
 
 /// Whether `session` waits on a proxy's question.
@@ -102,7 +152,13 @@ pub(crate) fn active(session: &str) -> Option<Active> {
     let held = held();
     let first = held.get(session)?.first()?;
     Some(Active {
-        source: Source::ConnectorProxy(first.id.clone()),
+        source: Source::ConnectorProxy(
+            first.id.clone(),
+            match &first.answer {
+                Reply::Pick(_) => vec![],
+                Reply::Secrets(request, _) => request.names.clone(),
+            },
+        ),
         questions: vec![first.question.clone()],
     })
 }
@@ -110,23 +166,61 @@ pub(crate) fn active(session: &str) -> Option<Active> {
 /// Hand the user's pick to the proxy waiting on the question `id` of
 /// `session`.
 pub(crate) fn answer(session: &str, id: &str, picked: u8) -> Result<(), String> {
+    match claim(session, id)? {
+        Reply::Pick(tx) => tx.send(picked).map_err(|_| WITHDRAWN.to_string()),
+        Reply::Secrets(_, tx) => tx
+            .send(Err("Run denied".into()))
+            .map_err(|_| WITHDRAWN.to_string()),
+    }
+}
+
+const WITHDRAWN: &str = "the proxy no longer waits for an answer";
+
+pub(crate) fn save(
+    session: &str,
+    id: &str,
+    values: BTreeMap<String, tsumugi_protocol::Secret>,
+    take: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    let request = {
+        let held = held();
+        let first = held
+            .get(session)
+            .and_then(|q| q.first())
+            .filter(|q| q.id == id)
+            .ok_or(WITHDRAWN)?;
+        let Reply::Secrets(request, _) = &first.answer else {
+            return Err("no command waits for a Secret".into());
+        };
+        request.clone()
+    };
+    // Acquire the file lock before claiming so a blocked writer can still be withdrawn.
+    let (_lock, added) = request.prepare(values)?;
+    take()?;
+    let Reply::Secrets(_, tx) = claim(session, id)? else {
+        unreachable!()
+    };
+    if tx.is_closed() || tokio::time::Instant::now() >= request.until {
+        return Err(WITHDRAWN.into());
+    }
+    let result = request.save(added);
+    let status = result.as_ref().map(|_| ()).map_err(Clone::clone);
+    let _ = tx.send(result);
+    status
+}
+
+fn claim(session: &str, id: &str) -> Result<Reply, String> {
     let mut held = held();
-    let questions = held
-        .get_mut(session)
-        .ok_or("the proxy no longer waits for an answer")?;
+    let questions = held.get_mut(session).ok_or(WITHDRAWN)?;
     let at = questions
         .iter()
         .position(|question| question.id == id)
-        .ok_or("the proxy no longer waits for an answer")?;
+        .ok_or(WITHDRAWN)?;
     let question = questions.remove(at);
     if questions.is_empty() {
         held.remove(session);
     }
-    // A proxy that went away between the check and the send has withdrawn it.
-    question
-        .answer
-        .send(picked)
-        .map_err(|_| "the proxy no longer waits for an answer".to_owned())
+    Ok(question.answer)
 }
 
 #[cfg(test)]
@@ -161,7 +255,7 @@ mod tests {
         });
         assert!(holds("approval-a"));
         let active = active("approval-a").unwrap();
-        assert!(matches!(active.source, Source::ConnectorProxy(_)));
+        assert!(matches!(active.source, Source::ConnectorProxy(..)));
         assert_eq!(active.questions, [question("Trash it?")]);
         assert_eq!(changes.load(Ordering::SeqCst), 1);
         drop(guard);
@@ -175,7 +269,7 @@ mod tests {
     fn the_answer_reaches_the_waiting_request_once_and_the_question_is_gone() {
         let (guard, mut receiver) = hold("approval-b", question("Trash it?"), || {});
         let Some(Active {
-            source: Source::ConnectorProxy(id),
+            source: Source::ConnectorProxy(id, _),
             ..
         }) = active("approval-b")
         else {
@@ -192,7 +286,7 @@ mod tests {
     fn a_question_the_proxy_withdrew_cannot_be_answered() {
         let (guard, receiver) = hold("approval-c", question("Trash it?"), || {});
         let Some(Active {
-            source: Source::ConnectorProxy(id),
+            source: Source::ConnectorProxy(id, _),
             ..
         }) = active("approval-c")
         else {
