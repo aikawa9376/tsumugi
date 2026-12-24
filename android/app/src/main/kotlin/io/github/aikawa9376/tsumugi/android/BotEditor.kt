@@ -127,11 +127,8 @@ internal fun Screen.botSource(key: BotEditorKey): BotEditorSource? {
 internal data class TidyAction(val action: BotAction, val label: String, val enabled: Boolean)
 
 internal fun tidyActions(settings: BotTidyState, hasChat: Boolean): List<TidyAction> = buildList {
-    fun button(action: BotAction, label: String) =
-        TidyAction(action, if (settings.running) "Tidying…" else label, !settings.running)
-
-    add(button(BotAction.TidyNow, "Tidy now"))
-    if (hasChat) add(button(BotAction.TidyAndEnd, "Tidy & end"))
+    add(TidyAction(BotAction.TidyNow, if (settings.running) "Tidying…" else "Tidy now", !settings.running))
+    if (hasChat) add(TidyAction(BotAction.TidyAndEnd, "Tidy & end", !settings.running))
 }
 
 internal fun lastTidyText(settings: BotTidyState, nowMs: Long): String? {

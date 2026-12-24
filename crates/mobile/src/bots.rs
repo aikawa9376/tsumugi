@@ -355,9 +355,10 @@ pub(crate) fn connectors(answer: Answer) -> Result<Vec<BotConnectorState>, Strin
     }
 }
 
+/// How the last tidy ended, as the desktop says it; no diff follows here.
 fn tidied(last: &tsumugi_protocol::BotTidyLast) -> String {
     let mut text = if last.changed {
-        "The last tidy changed the memory:".to_owned()
+        "The last tidy changed the memory.".to_owned()
     } else {
         "The last tidy changed nothing.".to_owned()
     };
@@ -532,7 +533,7 @@ mod tests {
         last.chat_left = true;
         assert_eq!(
             read(Some(last.clone())).last_summary.unwrap(),
-            "The last tidy changed the memory: It changed SOUL.md, which was put back. The Home Chat was busy, waiting or received input, so it was left as it was."
+            "The last tidy changed the memory. It changed SOUL.md, which was put back. The Home Chat was busy, waiting or received input, so it was left as it was."
         );
         last.chat_left = false;
         last.chat_switched_ms = Some(3);

@@ -28,8 +28,8 @@ class BotEditingTest {
         val both = tidyActions(idle, hasChat = true)
         assertEquals(listOf(alone, TidyAction(BotAction.TidyAndEnd, "Tidy & end", true)), both)
         val running = tidyActions(idle.copy(running = true), hasChat = true)
-        assertEquals(2, running.size)
-        assertTrue(running.all { !it.enabled && it.label == "Tidying…" })
+        assertEquals(listOf("Tidying…", "Tidy & end"), running.map { it.label })
+        assertTrue(running.none { it.enabled })
     }
 
     @Test
