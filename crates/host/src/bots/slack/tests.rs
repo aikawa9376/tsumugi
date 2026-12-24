@@ -1,0 +1,310 @@
+use super::*;
+use futures_util::{SinkExt, StreamExt};
+use serde_json::json;
+use tokio_tungstenite::tungstenite::Message;
+
+fn dm() -> Value {
+    json!({"type":"events_api","envelope_id":"en","payload":{"type":"event_callback","team_id":"T1","api_app_id":"A1","event_id":"Ev1","event":{"type":"message","channel_type":"im","channel":"D1","user":"U1","text":"private","ts":"1.000000"}}})
+}
+
+#[test]
+fn only_bound_human_dms() {
+    let mut v = dm();
+    assert!(message(&v, "T1", "A1").is_some());
+    assert!(message(&v, "T2", "A1").is_none());
+    assert!(message(&v, "T1", "A2").is_none());
+    for key in ["subtype", "bot_id", "app_id"] {
+        let mut bad = dm();
+        bad["payload"]["event"][key] = Value::Null;
+        assert!(message(&bad, "T1", "A1").is_none());
+    }
+    v["payload"]["event"]["channel_type"] = json!("channel");
+    assert!(message(&v, "T1", "A1").is_none());
+}
+
+#[test]
+fn pending_retry_and_revocation() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("db");
+    let mut db = Connection::open(&path).unwrap();
+    db.execute_batch("CREATE TABLE bots(id TEXT PRIMARY KEY,name TEXT); INSERT INTO bots VALUES('b','Bot'),('c','Other');").unwrap();
+    db.execute_batch(SCHEMA).unwrap();
+    register(&db, "b", "T1", "A1", "Team").unwrap();
+    assert!(
+        register(&db, "c", "T1", "A1", "Team")
+            .unwrap_err()
+            .message
+            .contains("Bot")
+    );
+    change(&db, "b", &Action::Enabled(true)).unwrap();
+    let v = dm();
+    let m = message(&v, "T1", "A1").unwrap();
+    receive(&mut db, "b", &m).unwrap();
+    assert_eq!(state(&db, "b").unwrap().pending.len(), 1);
+    assert!(
+        !std::fs::read(&path)
+            .unwrap()
+            .windows(7)
+            .any(|w| w == b"private")
+    );
+    change(&db, "b", &Action::Allow("U1".into())).unwrap();
+    receive(&mut db, "b", &m).unwrap();
+    assert!(jobs(&db, "b").unwrap().is_empty());
+    let m = MessageData { id: "Ev2", ..m };
+    receive(&mut db, "b", &m).unwrap();
+    drop(db);
+    let mut db = Connection::open(path).unwrap();
+    receive(&mut db, "b", &m).unwrap();
+    assert_eq!(jobs(&db, "b").unwrap().len(), 1);
+    assert!(!state(&db, "b").unwrap().automatic_replies);
+    claim(&db, "b", "Ev2", false).unwrap().unwrap();
+    assert!(jobs(&db, "b").unwrap().is_empty());
+    requeue(&db, "b", "Ev2", "private").unwrap();
+    assert_eq!(jobs(&db, "b").unwrap()[0].body.as_deref(), Some("private"));
+    claim(&db, "b", "Ev2", false).unwrap().unwrap();
+    change(&db, "b", &Action::Revoke("U1".into())).unwrap();
+    requeue(&db, "b", "Ev2", "private").unwrap();
+    assert!(jobs(&db, "b").unwrap().is_empty());
+}
+
+#[test]
+fn secrets_stay_private() {
+    let tokens = Tokens::parse("xapp-1-A1-secret\nxoxb-secret").unwrap();
+    assert!(!format!("{tokens:?}").contains("secret"));
+    assert!(Tokens::parse("bad\nxoxb-secret").is_err());
+    for bad in [
+        "ws://slack.com",
+        "wss://evilslack.com",
+        "wss://slack.com@evil.org",
+        "wss://slack.com.evil.org",
+    ] {
+        assert!(!safe_url(bad));
+    }
+    assert!(safe_url("wss://wss-primary.slack.com/link/?ticket=secret"));
+}
+
+#[test]
+fn interrupted_work_is_never_replayed() {
+    let db = Connection::open_in_memory().unwrap();
+    db.execute_batch("CREATE TABLE bots(id TEXT PRIMARY KEY); INSERT INTO bots VALUES('b')")
+        .unwrap();
+    db.execute_batch(SCHEMA).unwrap();
+    db.execute_batch(
+        "INSERT INTO slack_apps(bot,team,app,workspace,enabled) VALUES('b','T','A','team',1);
+ INSERT INTO slack_events(bot,id,status) VALUES('b','1','dispatching'),('b','2','replying');",
+    )
+    .unwrap();
+    recover(&db, "b").unwrap();
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM slack_events WHERE status='uncertain'",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        2
+    );
+}
+
+#[tokio::test]
+async fn fake_socket_acks_after_storage_and_disconnects() {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
+    let stored = Arc::new(AtomicBool::new(false));
+    let flag = stored.clone();
+    let (client, server) = tokio::io::duplex(8192);
+    let server = tokio::spawn(async move {
+        let mut ws = tokio_tungstenite::accept_async(server).await.unwrap();
+        for v in [
+            json!({"type":"hello","connection_info":{"app_id":"A1"}}),
+            dm(),
+        ] {
+            ws.send(Message::text(v.to_string())).await.unwrap();
+        }
+        let ack = ws.next().await.unwrap().unwrap();
+        assert!(flag.load(Ordering::SeqCst));
+        assert_eq!(ack.to_text().unwrap(), r#"{"envelope_id":"en"}"#);
+        ws.send(Message::text(r#"{"type":"disconnect"}"#))
+            .await
+            .unwrap();
+    });
+    let (ws, _) = tokio_tungstenite::client_async("ws://localhost", client)
+        .await
+        .unwrap();
+    assert!(
+        socket(ws, "A1", WAIT, |v| {
+            let stored = stored.clone();
+            async move {
+                if v["type"] == "events_api" {
+                    stored.store(true, Ordering::SeqCst);
+                }
+                Ok(())
+            }
+        })
+        .await
+        .is_ok()
+    );
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn fake_authentication_failure_is_terminal() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let _ = stream.read(&mut [0; 2048]).await.unwrap();
+        stream.write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{\"ok\":false,\"error\":\"invalid_auth\"}").await.unwrap();
+    });
+    assert!(matches!(
+        api(&url, "secret", json!({})).await,
+        Err(Failure::Auth)
+    ));
+}
+
+#[test]
+fn reply_requires_continuous_opt_in_and_is_claimed_once() {
+    let mut db = Connection::open_in_memory().unwrap();
+    db.execute_batch(
+        "CREATE TABLE bots(id TEXT PRIMARY KEY,name TEXT); INSERT INTO bots VALUES('b','Bot')",
+    )
+    .unwrap();
+    db.execute_batch(SCHEMA).unwrap();
+    register(&db, "b", "T1", "A1", "Team").unwrap();
+    for a in [
+        Action::Enabled(true),
+        Action::Allow("U1".into()),
+        Action::AutoReply(true),
+    ] {
+        change(&db, "b", &a).unwrap();
+    }
+    for id in ["Ev1", "Ev2", "Ev3"] {
+        let v = dm();
+        receive(
+            &mut db,
+            "b",
+            &MessageData {
+                id,
+                ..message(&v, "T1", "A1").unwrap()
+            },
+        )
+        .unwrap();
+        assert_eq!(claim(&db, "b", id, false).unwrap(), Some(true));
+        assert_eq!(claim(&db, "b", id, false).unwrap(), None);
+        finish(&db, "b", id, Some(("session".into(), "ref".into()))).unwrap();
+    }
+    assert_eq!(claim(&db, "b", "Ev1", true).unwrap(), Some(true));
+    assert_eq!(claim(&db, "b", "Ev1", true).unwrap(), None);
+    db.execute("UPDATE slack_events SET deadline=0 WHERE id='Ev2'", [])
+        .unwrap();
+    assert_eq!(claim(&db, "b", "Ev2", true).unwrap(), None);
+    change(&db, "b", &Action::AutoReply(false)).unwrap();
+    change(&db, "b", &Action::AutoReply(true)).unwrap();
+    assert_eq!(claim(&db, "b", "Ev3", true).unwrap(), None);
+}
+
+#[tokio::test]
+async fn no_ack_on_storage_failure() {
+    let (client, server) = tokio::io::duplex(8192);
+    let server = tokio::spawn(async move {
+        let mut ws = tokio_tungstenite::accept_async(server).await.unwrap();
+        for v in [
+            json!({"type":"hello","connection_info":{"app_id":"A1"}}),
+            dm(),
+        ] {
+            ws.send(Message::text(v.to_string())).await.unwrap();
+        }
+        assert!(!matches!(ws.next().await, Some(Ok(Message::Text(_)))));
+    });
+    let (ws, _) = tokio_tungstenite::client_async("ws://localhost", client)
+        .await
+        .unwrap();
+    assert!(matches!(
+        socket(ws, "A1", WAIT, |v| async move {
+            if v["type"] == "events_api" {
+                Err(Failure::Storage)
+            } else {
+                Ok(())
+            }
+        })
+        .await,
+        Err(Failure::Storage)
+    ));
+    server.await.unwrap();
+}
+
+#[test]
+fn credentials_are_private_and_forgotten_with_the_bot() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let t = Tokens::parse("xapp-1-A1-secret\nxoxb-secret").unwrap();
+    {
+        let _lock = connectors::locked(dir, "b", KEY).unwrap();
+        connectors::save(dir, "b", KEY, &t).unwrap();
+    }
+    let path = connectors::file(dir, "b", KEY);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(path.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+    }
+    connectors::forget_bot(dir, "b");
+    assert!(!path.exists());
+}
+
+#[test]
+fn pending_is_bounded_and_ignore_does_not_allow() {
+    let mut db = Connection::open_in_memory().unwrap();
+    db.execute_batch(
+        "CREATE TABLE bots(id TEXT PRIMARY KEY,name TEXT); INSERT INTO bots VALUES('b','Bot')",
+    )
+    .unwrap();
+    db.execute_batch(SCHEMA).unwrap();
+    register(&db, "b", "T1", "A1", "Team").unwrap();
+    change(&db, "b", &Action::Enabled(true)).unwrap();
+    let v = dm();
+    for i in 1..=101 {
+        receive(
+            &mut db,
+            "b",
+            &MessageData {
+                id: &format!("Ev{i}"),
+                user: &format!("U{i}"),
+                ..message(&v, "T1", "A1").unwrap()
+            },
+        )
+        .unwrap();
+    }
+    assert_eq!(state(&db, "b").unwrap().pending.len(), 100);
+    change(&db, "b", &Action::Ignore("U101".into())).unwrap();
+    let s = state(&db, "b").unwrap();
+    assert_eq!(s.pending.len(), 99);
+    assert!(s.allowed.is_empty());
+}
+
+#[tokio::test]
+async fn fake_upgrade_detects_a_dead_socket_and_handles_ping() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/?ticket=private", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        let mut ws = tokio_tungstenite::accept_async(stream).await.unwrap();
+        ws.send(Message::text(
+            r#"{"type":"hello","connection_info":{"app_id":"A1"}}"#,
+        ))
+        .await
+        .unwrap();
+        ws.send(Message::Ping(vec![1].into())).await.unwrap();
+        assert!(matches!(ws.next().await,Some(Ok(Message::Pong(bytes))) if bytes.as_ref()==[1]));
+        assert!(matches!(ws.next().await, Some(Ok(Message::Ping(_)))));
+        // Keep the socket open without flushing the automatic pong.
+        tokio::time::sleep(Duration::from_millis(400)).await;
+    });
+    let ws = upgrade(&url).await.unwrap();
+    let result = socket(ws, "A1", Duration::from_millis(150), |_| async { Ok(()) }).await;
+    assert!(matches!(result, Err(Failure::Retry)));
+    server.await.unwrap();
+}

@@ -452,6 +452,9 @@ async fn serve(socket: &Path) -> Result<()> {
     let started = watched.clone();
     crate::environment::spawn(async move {
         crate::terminal_host::start(&judged).await;
+        if crate::bots::slack::start(&started).await.is_err() {
+            tracing::warn!("Cannot start Slack receivers");
+        }
         crate::watch::start(started);
         crate::cleanup::folders::start();
     });

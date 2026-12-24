@@ -28,7 +28,7 @@ impl Drop for LaunchClaim {
     }
 }
 
-const SCHEMA_VERSION: i64 = 51;
+const SCHEMA_VERSION: i64 = 52;
 
 use super::budget::{Budget, Limits};
 use reads::ReadCache;
@@ -53,6 +53,7 @@ mod questions;
 mod reads;
 mod reports;
 mod requesters;
+pub(crate) mod slack;
 pub use bots::BotChange;
 pub(crate) use ended::Kept;
 pub(crate) use lessons::{NewLesson, Settled};
@@ -1525,6 +1526,8 @@ fn migrate(connection: &mut Connection) -> Result<()> {
             transaction.execute_batch(triggers::SCHEMA)?;
         } else if version == 47 {
             transaction.execute_batch(lessons::SCHEMA)?;
+        } else if version == 51 {
+            transaction.execute_batch(slack::SCHEMA)?;
         } else if version == 50 {
             transaction.execute_batch(history::SCHEMA)?;
         } else if version == 48 || version == 49 {
@@ -3529,3 +3532,16 @@ mod budget_tests;
 
 #[cfg(test)]
 mod catch_up_tests;
+
+#[test]
+fn slack_migrates_schema_51() {
+    let mut db = Connection::open_in_memory().unwrap();
+    db.execute_batch("CREATE TABLE bots(id TEXT PRIMARY KEY); PRAGMA user_version=51")
+        .unwrap();
+    migrate(&mut db).unwrap();
+    assert_eq!(schema(&db).unwrap(), 52);
+    db.execute_batch(
+        "SELECT * FROM slack_events; SELECT * FROM slack_members; SELECT * FROM slack_apps",
+    )
+    .unwrap();
+}

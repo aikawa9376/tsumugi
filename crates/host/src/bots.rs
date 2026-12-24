@@ -14,6 +14,7 @@ use crate::watch::Watched;
 
 pub(crate) mod chat;
 mod external;
+pub(crate) mod slack;
 pub(crate) mod tidy;
 pub(crate) use external::{Delivered, MAX_MESSAGE, accepts_external_prompt, draft, prompt};
 
@@ -217,6 +218,7 @@ pub(crate) async fn delete(watched: &Watched, id: String) -> crate::delegation::
     let bot = known(id.clone()).await?;
     with_store(&root(), move |store| store.delete_bot(&id)).await?;
     remove_home(&crate::projects::projects_root(), &bot);
+    watched.slack.stop(&bot.id).await;
     crate::connectors::forget_bot(&crate::connectors::root(), &bot.id);
     published(watched).await?;
     if let Err(error) = crate::schedules::publish(watched).await {

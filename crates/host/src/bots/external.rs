@@ -82,6 +82,21 @@ pub(crate) async fn prompt(
     }
 }
 
+/// Whether the bot's Home Chat is seen at work or waiting for an answer, so
+/// that a prompt would only wait.
+pub(super) fn occupied(watched: &Watched, project: &str, bot: &str) -> bool {
+    let home = tsumugi_model::bot::home(&crate::projects::projects_root(), project, bot);
+    occupies(watched.host().work().tree().sessions(), &home)
+}
+
+fn occupies(sessions: &[Session], home: &std::path::Path) -> bool {
+    sessions.iter().any(|s| {
+        s.rest.is_none()
+            && s.started_in.as_ref().unwrap_or(&s.cwd) == home
+            && !accepts_external_prompt(&s.state)
+    })
+}
+
 pub(crate) fn accepts_external_prompt(state: &State) -> bool {
     matches!(state, State::Idle | State::Done)
 }
@@ -190,6 +205,25 @@ mod tests {
             tool: None,
             at_ms: None,
         }
+    }
+
+    #[test]
+    fn a_home_chat_at_work_or_waiting_is_occupied_and_a_resting_one_is_not() {
+        let home = std::path::Path::new("/bots/b");
+        let chat = |state| {
+            let mut chat = tsumugi_model::testing::session("chat").state(state).build();
+            chat.cwd = home.into();
+            chat
+        };
+        assert!(occupies(&[chat(State::Working)], home));
+        assert!(!occupies(
+            &[chat(State::Working)],
+            std::path::Path::new("/bots/c")
+        ));
+        assert!(!occupies(&[chat(State::Idle), chat(State::Done)], home));
+        let mut asleep = chat(State::Working);
+        asleep.rest = Some(tsumugi_model::Rest::Hibernated);
+        assert!(!occupies(&[asleep], home));
     }
 
     #[test]

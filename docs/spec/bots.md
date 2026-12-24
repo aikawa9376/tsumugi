@@ -431,7 +431,7 @@ cannot switch the Home Chat to a new one.
 A connector lets a bot work in an outside service with tools of its own:
 Slack, to search, read and post in the user's workspace, and Google
 Workspace, to work with the user's Gmail, Calendar, Drive, Docs and Sheets.
-They are the bot's outbound side; [the Slack bridge](#slack) is the inbound
+They are the bot's outbound side; [Slack DM reception](#slack) is the inbound
 one, which carries a Slack message to the bot, and the two are set up
 separately. The words follow Orca's bots: each bot has its own Connectors,
 off until the user turns them on.
@@ -538,6 +538,33 @@ Slack requires an app of the user's own workspace, or one in Slack's
 directory.
 
 ## Slack
+
+The work host can receive DMs directly while running. Give each bot its
+own Socket Mode app, enable messaging on the Messages tab, subscribe to
+`message.im` and install with `im:history`, `users:read` and `chat:write`. Supply the
+app token with `connections:write` and the bot token on separate lines
+of standard input, in that order, on the work machine.
+
+```
+tsumugi bot slack set BOT --project PROJECT < private-token-file
+tsumugi bot slack on BOT --project PROJECT
+tsumugi bot slack status BOT --project PROJECT
+tsumugi bot slack allow BOT MEMBER --project PROJECT
+tsumugi bot slack auto-reply BOT on --project PROJECT
+```
+
+Initially nobody can prompt the bot. A first DM lists the sender as
+pending without keeping the message. After approval the sender must send
+again. Use `ignore` to dismiss a request or `revoke` to withdraw access
+and cancel outstanding answers. The sender gets a delivery receipt in
+the thread. A DM that arrives while the Home Chat works or waits for an
+answer waits up to ten minutes for it, and then the sender is told that it
+was not delivered.
+Only new messages with automatic replies enabled can receive the bot's
+designated final answer. Turn this off with `auto-reply BOT off`.
+Use `off` to stop receiving or `remove` to forget the registration.
+
+### Optional webhook bridge
 
 Run `crates/host/integrations/bot_bridge.py` with Python 3.11 or later on the
 work machine, with the ordinary work host available to its `tsumugi` CLI.
@@ -662,6 +689,14 @@ claiming a review or lost confirmation, check its Home Chat and the
 `pending` output before deciding whether to prompt the bot again.
 
 ## Tests
+
+- Socket Mode acknowledges stored DMs and remembers retries across restarts
+- pending members leave no message and revocation cancels outstanding replies
+- only human DMs for the registered workspace and app enter the queue
+- registration rejects shared apps and keeps secrets out of command debug output
+- interrupted prompts and posts are never repeated
+- a DM waits for a Home Chat at work and is dropped once its sender is revoked
+- Socket Mode reconnects after disconnect and stops on authentication failure
 
 - the new Home Chat receives worker questions, reports and pending stops and sees inherited work
 - only an ended Home Chat passes ownership to its successor

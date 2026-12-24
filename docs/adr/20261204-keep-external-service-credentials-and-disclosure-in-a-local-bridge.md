@@ -10,7 +10,7 @@ on private project context.
 
 ## Decision
 
-A local bridge authenticates and authorizes service messages before handing
+For webhook integrations, a local bridge authenticates and authorizes service messages before handing
 them to the work host. Service credentials stay with the bridge. The bridge
 publishes text a person has approved, or a bot's designated answer to its
 originating request when the operator has opted that destination into
