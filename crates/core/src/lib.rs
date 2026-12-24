@@ -43,6 +43,7 @@ pub mod perform;
 pub mod picker;
 pub mod predecessors;
 pub mod profiles;
+pub mod project_secrets;
 pub mod prompt;
 pub mod pull_change;
 pub mod question;
