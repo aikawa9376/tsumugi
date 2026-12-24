@@ -85,6 +85,8 @@ internal fun agentIcon(agentKey: String): Int? = when (agentKey) {
     "codex" -> R.drawable.ic_agent_codex
     "opencode" -> R.drawable.ic_agent_opencode
     "pi" -> R.drawable.ic_agent_pi
+    "cursor" -> R.drawable.ic_agent_cursor
+    "antigravity" -> R.drawable.ic_agent_antigravity
     else -> null
 }
 
@@ -105,13 +107,13 @@ internal fun sessionFacts(session: SessionEntry, liveModel: String?, liveEffort:
 
 /** An agent's mark: its icon where it has one, else its initial on a rounded square. */
 @Composable
-internal fun AgentGlyph(session: SessionEntry, size: Dp = 16.dp) {
-    val icon = agentIcon(session.agentKey)
+internal fun AgentGlyph(agentKey: String, agentLabel: String, size: Dp = 16.dp) {
+    val icon = agentIcon(agentKey)
     if (icon != null) {
         // Claude's mark keeps its own colour; the others are one colour and follow the text.
         WorkspaceIcon(
-            icon, Modifier.size(size), description = session.agent,
-            tint = if (session.agentKey == "claude") Color.Unspecified else MaterialTheme.colorScheme.onSurfaceVariant,
+            icon, Modifier.size(size), description = agentLabel,
+            tint = if (agentKey == "claude") Color.Unspecified else MaterialTheme.colorScheme.onSurfaceVariant,
         )
     } else {
         Surface(
@@ -121,7 +123,7 @@ internal fun AgentGlyph(session: SessionEntry, size: Dp = 16.dp) {
         ) {
             Box(Modifier.size(size), contentAlignment = Alignment.Center) {
                 Text(
-                    agentInitial(session.agent), Modifier.semantics { contentDescription = session.agent },
+                    agentInitial(agentLabel), Modifier.semantics { contentDescription = agentLabel },
                     // A line as tall as the letter, centred, so the initial sits inside the square and is not cut.
                     style = TextStyle(
                         fontSize = (size.value * 0.62f).sp, lineHeight = (size.value * 0.62f).sp,
@@ -134,6 +136,11 @@ internal fun AgentGlyph(session: SessionEntry, size: Dp = 16.dp) {
             }
         }
     }
+}
+
+@Composable
+internal fun AgentGlyph(session: SessionEntry, size: Dp = 16.dp) {
+    AgentGlyph(session.agentKey, session.agent, size)
 }
 
 /** A session's second line: its agent's mark, its project, the model it runs, the bot it runs as, its code and where it works. */

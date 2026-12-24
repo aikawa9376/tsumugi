@@ -84,6 +84,13 @@ internal fun resourceTone(used: Float): StatusTone = when {
     else -> StatusTone.Working
 }
 
+/** What a row says after the profile's name; its icon already tells the agent of a profile named as the agent is. */
+internal fun usageAgentNote(row: ProfileUsage): String? = when {
+    row.name.equals(row.agent, ignoreCase = true) -> "default".takeIf { row.default }
+    row.default -> "${row.agent} · default"
+    else -> row.agent
+}
+
 internal fun ProfileUsage.runEstimate(): String? = estimate?.takeIf { state == UsageState.LIMITS }
 
 /** What a row says in place of numbers; empty where there are numbers. */

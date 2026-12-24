@@ -15,9 +15,20 @@ class UsageModelTest {
     @Test
     fun an_estimate_is_only_shown_with_current_limits() {
         val line = "~23%/run · ~2 left (astra medium)"
-        val row = ProfileUsage("work", "Work", "Claude", false, UsageState.LIMITS, emptyList(), line)
+        val row = ProfileUsage("work", "Work", "Claude", "claude", false, UsageState.LIMITS, emptyList(), line)
         assertEquals(line, row.runEstimate())
         assertEquals(null, row.copy(state = UsageState.UNAVAILABLE).runEstimate())
+    }
+
+    @Test
+    fun a_usage_row_names_the_agent_only_where_the_profile_is_not_named_as_it() {
+        val note = { name: String, default: Boolean ->
+            usageAgentNote(ProfileUsage("p", name, "Claude Code", "claude", default, UsageState.LIMITS, emptyList(), null))
+        }
+        assertEquals("Claude Code", note("Work", false))
+        assertEquals("Claude Code · default", note("Work", true))
+        assertEquals("default", note("claude code", true))
+        assertEquals(null, note("Claude Code", false))
     }
 
     private fun limit(used: UInt, resets: ULong? = null, reset: Boolean = false, tone: LimitTone = LimitTone.NORMAL) =
