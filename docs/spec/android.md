@@ -93,8 +93,8 @@ as: the bot that leads it when it is a task's leader, and the bot whose Home
 Chat it is. A worker and any other session run as no bot and say none. A Home
 Chat named as its bot already says it in its title, so its line leaves the bot
 out. An agent without an icon of its own is shown as its initial on a
-rounded square. The icons are the agents' marks as Orca draws them, with their
-sources and licences in `android/NOTICE.md`.
+rounded square. The icons are the agents' own marks, with their sources and
+licences in `android/NOTICE.md`.
 
 The conversation's header holds no id. A button at its right opens the
 session's details in a sheet: the directory it works in, its code, its id, its
@@ -767,8 +767,9 @@ section is left out when the work machine does not speak this part of the
 protocol.
 
 Below the projects and issues, **AI usage** lists each agent profile of the machine whose
-agent has usage limits, as the [details panel's profiles](details.md#usage)
-list them: the session limit, the week's and the model limits, each as a bar
+agent has usage limits, each with its agent's icon; a profile named as its
+agent is does not name it twice. Each shows what the
+[details panel's profiles](details.md#usage) do: the session limit, the week's and the model limits, each as a bar
 of what is used with when it resets, the login nearest its limits first. A bar
 is muted under ordinary use, amber once the limit is high and red near it, in
 the light and the dark theme. A login that is signed out, whose usage could not
@@ -1441,6 +1442,7 @@ calls out requests for your reply without pulsing.
 - the host lists the model a session was started with, and the one its conversation reported once it was read
 - a session's second line shows its code, and the start of its id for one without a code
 - an agent is shown by its icon where it has one, and by its initial otherwise
+- Claude Code, Codex, OpenCode, Pi, Cursor CLI and Antigravity each have an icon
 - the details sheet lists the directory, code, id, agent, profile, model and bot of the session, leaving out what is not known
 - the phone names the bot that leads a task's leader session and the bot whose Home Chat a session is, and none for a worker
 - a session's second line says the bot it runs as after the model, and leaves it out where the session is named as the bot
@@ -1533,6 +1535,7 @@ calls out requests for your reply without pulsing.
 - a host that speaks 46 still shows the ordinary pull request links while
   omitting review comments, bot shortcuts for them and their alerts
 - the overview's usage lists each profile with limits, the login nearest its limits first and those without numbers after
+- a usage row carries its agent's key, and names the agent only where the profile is not named as it
 - a profile that is signed out, not polled, unread or whose ask failed says so in place of numbers
 - a limit past its reset is shown as reset, and a limit is toned by its severity and by being high
 - profiles whose agent has no limits are not listed, and logins shared by two profiles show the same limits
