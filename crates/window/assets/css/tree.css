@@ -17,7 +17,6 @@
 .list-row.dim { color: var(--text-2); }
 .list-row.mono { font-family: var(--mono); font-size: var(--ui-font-small); }
 .list-rows.sidebar-inbox { flex: none; max-height: 40%; }
-.sidebar-inbox .list-row { flex: none; }
 .sidebar-divider { height: 0; margin: 6px 16px; flex: none; }
 .state-glyph { flex: none; display: inline-flex; }
 .state-glyph.wait { color: var(--wait); }
