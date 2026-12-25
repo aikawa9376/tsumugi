@@ -113,3 +113,54 @@ fn a_fork_skips_inherited_steps_and_a_parent_notice_can_end_it() {
     append(&path(parent), &format!("{message}\n"));
     assert_eq!(reader.read().agents[0].standing, Standing::Failed);
 }
+
+#[test]
+fn a_late_rollout_is_found_and_parent_tool_results_can_end_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::create_dir(root.join("sessions")).unwrap();
+    let parent = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+    let child = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
+    let path = |id| root.join(format!("sessions/rollout-example-{id}.jsonl"));
+    for (tool, output, expected) in [
+        (
+            "close_agent",
+            json!({"previous_status":"running"}),
+            Standing::Stopped,
+        ),
+        (
+            "wait_agent",
+            json!({"status":{(child):{"completed":"Checked"}}}),
+            Standing::Done,
+        ),
+    ] {
+        let mut reader = Transcript::open(root.into(), parent.into(), root, root);
+        std::fs::write(path(parent), "").unwrap();
+        let response = |payload| {
+            append(
+                &path(parent),
+                &format!("{}\n", json!({"type":"response_item","payload":payload})),
+            )
+        };
+        response(
+            json!({"type":"function_call","name":"spawn_agent","arguments":"{}","call_id":"launch"}),
+        );
+        response(
+            json!({"type":"function_call_output","call_id":"launch","output":json!({"agent_id":child}).to_string()}),
+        );
+        assert!(reader.read().agents.is_empty());
+        let stamp = reader.stamp();
+        let meta = json!({"type":"session_meta","payload":{"id":child,"source":{"subagent":{"thread_spawned_from_id":parent}}}});
+        append(&path(child), &format!("{meta}\n"));
+        assert_ne!(reader.stamp(), stamp);
+        assert_eq!(reader.read().agents[0].standing, Standing::Running);
+        response(
+            json!({"type":"function_call","name":tool,"arguments":json!({"id":child}).to_string(),"call_id":"check"}),
+        );
+        response(
+            json!({"type":"function_call_output","call_id":"check","output":output.to_string()}),
+        );
+        assert_eq!(reader.read().agents[0].standing, expected);
+        std::fs::remove_file(path(child)).unwrap();
+    }
+}
