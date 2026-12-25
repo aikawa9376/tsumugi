@@ -59,9 +59,15 @@ to sessions outside the run. It starts them without a sign-in for `gh` or a way
 for `git` to reach a remote in their environment, and without the bot's
 connectors and the MCP servers kept on the work host. Claude Code is started
 without the servers of its own configuration too; another agent keeps those,
-and Antigravity also the ones kept on the work host. A run has the user's
-rights on the work machine otherwise: this keeps an agent from publishing
-unasked, and is no sandbox against a program that sets out to.
+including those in global plugins.
+
+The launcher for work-host MCP servers refuses a session the host identifies
+as part of a run, even through a global plugin. If the session token is missing
+or the host cannot answer, it refuses only in the restricted environment of
+a run. Ordinary sessions and manual launches still work with an older host.
+
+A run has the user's rights on the work machine otherwise: this keeps an agent
+from publishing unasked, and is no sandbox against a program that sets out to.
 
 This holds for a session of a run as long as it lives, also when you step in or
 resume it. A draft goes on from the pull request's own commits, so take its

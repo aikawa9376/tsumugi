@@ -270,3 +270,39 @@ exit 2
         },
     );
 }
+
+#[tokio::test]
+async fn antigravity_receives_a_single_token_without_a_state_suffix() {
+    let dir = tempfile::tempdir().unwrap();
+    let context = fake(
+        Agent::Antigravity,
+        dir.path(),
+        r#"
+[ "$*" = 'login --status' ] && exit 1
+[ "$*" = 'login --no-browser' ] || exit 2
+printf 'Open this URL in a browser to sign in with Google:\n\n  https://example.org/login\n\nPaste the authorization code (or full callback URL) and press Enter:\n'
+IFS= read -r code && [ "$code" = '4/fake-code' ]
+"#,
+    );
+    let service = Service::default();
+    service
+        .start(FIRST, context, dir.path().into(), Duration::from_secs(10))
+        .unwrap();
+    assert_eq!(
+        until(&service, FIRST, |p| !matches!(p, Progress::Preparing)).await,
+        Progress::PasteCode {
+            url: "https://example.org/login".into()
+        }
+    );
+    for bad in ["", " ", "a b", "a\nb", "code\r", "\tcode", "a\0b"] {
+        assert!(service.submit(FIRST, bad).is_err());
+    }
+    assert_eq!(
+        service.submit(FIRST, "4/fake-code"),
+        Ok(Progress::Verifying)
+    );
+    assert_eq!(
+        until(&service, FIRST, Progress::finished).await,
+        Progress::Succeeded
+    );
+}

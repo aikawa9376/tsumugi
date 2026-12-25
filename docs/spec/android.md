@@ -302,16 +302,17 @@ to here" does, and only for the list it was shown with.
 
 ## Agent sign-in
 
-The selected work machine tells the app which Claude Code and Codex profiles are
-signed out. Open **Agent sign-in** in the top bar's menu to choose one. The work machine runs the
-agent's login in that profile, even when it has no open session.
+The selected work machine tells the app which Claude Code, Codex and
+Antigravity profiles are signed out. Open **Agent sign-in** in the top bar's
+menu to choose one. The work machine runs the agent's login in that profile,
+even when it has no open session.
 
-Open the sign-in page in your browser. For Claude Code, paste the complete
-authorization code from the page into the app. For Codex, enter the one-time
-code shown in the app on the page. The app shows the result when you return.
-You can cancel an attempt from the app. An attempt expires after 15 minutes
-or when the work host exits. A short disconnection leaves time to return
-and continue the same attempt.
+Open the sign-in page in your browser. For Claude Code and Antigravity, paste
+the complete authorization code from the page into the app. For Codex, enter
+the one-time code shown in the app on the page. The app shows the result when
+you return. You can cancel an attempt from the app. An attempt expires after
+15 minutes or when the work host exits. A short disconnection leaves time to
+return and continue the same attempt.
 
 ## Sending
 

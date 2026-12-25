@@ -28,9 +28,12 @@ use crate::pull_request_comments::destination::{self, Checkout};
 use crate::pull_request_comments::{Inbox, Noticed, quote, quoted};
 use crate::watch::Watched;
 
+pub(crate) const CONFINED_ENV: &str = "TSUMUGI_CONFINED";
+
 /// What a session of a run is started with, in place of the user's own. Git
 /// reaches no remote but a path, and `gh` is refused as signed out.
-pub(crate) const CONFINED: [(&str, &str); 6] = [
+pub(crate) const CONFINED: [(&str, &str); 7] = [
+    (CONFINED_ENV, "1"),
     ("GIT_ALLOW_PROTOCOL", "file"),
     ("GIT_TERMINAL_PROMPT", "0"),
     ("GH_TOKEN", "none"),

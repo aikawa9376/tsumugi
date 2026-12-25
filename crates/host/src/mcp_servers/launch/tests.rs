@@ -430,7 +430,13 @@ fn an_antigravity_launch_is_given_no_flag_for_them() {
 
 #[test]
 fn a_bound_session_starts_without_credentials_or_servers() {
-    for agent in [Agent::Claude, Agent::Codex, Agent::OpenCode, Agent::Pi] {
+    for agent in [
+        Agent::Claude,
+        Agent::Codex,
+        Agent::OpenCode,
+        Agent::Pi,
+        Agent::Antigravity,
+    ] {
         let mut bound = request(agent);
         bound.confined = true;
         bound.env = vec![("GH_TOKEN".into(), "real".into())];
@@ -464,6 +470,7 @@ fn a_bound_session_starts_without_credentials_or_servers() {
                 .collect();
             values.join(",")
         };
+        assert_eq!(set("TSUMUGI_CONFINED"), "1");
         assert_eq!(set("GH_TOKEN"), "none");
         assert_eq!(set("GIT_ALLOW_PROTOCOL"), "file");
     }
