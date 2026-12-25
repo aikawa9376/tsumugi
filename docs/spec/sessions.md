@@ -80,8 +80,7 @@ For a Codex session already running when Tsumugi was updated, run
 A Codex session's prompt history is the prompts sent in its directory, as the profile's Codex keeps them. Codex menus, approvals and questions take keys
 directly while they are open. Use Codex's own interface for its commands and
 menus:
-`Ctrl-g i` passes keys through until `Esc`. Renaming in Tsumugi changes the
-Codex session's name in the tree only. A message with a leading `!` is pasted into
+`Ctrl-g i` passes keys through until `Esc`. A message with a leading `!` is pasted into
 Codex as it was written, so what Codex does with it is up to Codex.
 
 Pi sessions use the embedded prompt too, and their output stays in the
@@ -98,8 +97,7 @@ waiting on you, and shows Pi's login dialog as waiting on a login.
 Pi sessions list their conversation's links and files in the details panel, and
 follow the conversation the session moves to with `/new` or `/resume`. Their
 prompt history is the prompts sent in the session's directory, as Pi keeps
-them. Renaming in Tsumugi renames the Pi session with `/name`, and a message
-with a leading `!` runs as a shell line in Pi.
+them. A message with a leading `!` runs as a shell line in Pi.
 
 OpenCode sessions use the embedded prompt too. Tsumugi runs OpenCode 2.1 or
 later, the `@opencode/cli` package, and refuses to start a session of an older
@@ -130,7 +128,7 @@ read-only session runs in its sandbox, in agent mode, so it can still use
 Tsumugi's tools; within its directory it is not kept from editing. Cursor has
 no account usage to show. Its conversation's links and files are listed in
 the details panel, and its conversations are listed and resumed like the
-others ([resuming](#resuming-a-past-conversation)), but cannot be forked. Its
+others ([resuming](#resuming-a-past-conversation)). Its
 prompt history is the prompts sent in the session's directory's Cursor
 conversations.
 
@@ -152,8 +150,7 @@ profile always uses the terminal's login. Tsumugi can override its model,
 reasoning effort, execution mode and sandbox; a read-only session runs in `plan`
 mode with `--sandbox`. Its conversations, live transcript, token usage and
 prompt history are read from `~/.gemini/antigravity-cli/`, and its conversations
-are listed and resumed like the others ([resuming](#resuming-a-past-conversation)),
-but cannot be forked.
+are listed and resumed like the others ([resuming](#resuming-a-past-conversation)).
 
 Antigravity loads MCP servers and lifecycle hooks from plugins, so before an
 Antigravity session starts, once `agy` is found, Tsumugi writes its own plugin
@@ -443,8 +440,18 @@ resumed a second time: choosing it shows that session.
 `Ctrl+Shift+F` forks the conversation under the cursor instead: a new session
 continues a copy of it through its agent's own fork, in the directory and
 login it ran in, and the conversation itself is not changed, even while a
-session holds it. The copy is a session of its own, with its own code. Claude
-Code, Codex and Pi fork; for the other agents the fork is refused, saying so.
+session holds it. The copy is a session of its own, with its own code. Tsumugi
+tells you when it cannot fork. The table also shows when [renaming a
+session](#renaming-a-session) in Tsumugi renames the conversation in the agent.
+
+| Agent | Rename in agent | Fork in Tsumugi |
+| --- | --- | --- |
+| Claude Code | Yes | Yes |
+| Codex | Yes, for names that fit in one short paste | Yes |
+| Pi | Yes | Yes |
+| Antigravity | Yes | No launch option in `agy` |
+| OpenCode | No, before the first prompt the command can become a message | No, Tsumugi cannot identify the copy made by `--fork` |
+| Cursor CLI | One-line rename unconfirmed | Launch option unconfirmed |
 
 Conversations no one wrote a prompt in, and those Codex ran without its own
 interface, are not listed.
