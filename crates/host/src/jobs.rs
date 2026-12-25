@@ -375,6 +375,17 @@ async fn rename(
     }
     watched.relist();
     if let Some(command) = tsumugi_agents::adapter(agent).rename_command(&name) {
+        // Its Enter would answer a dialog, not name the conversation.
+        let screen = daemon.visible(terminal).await.map_err(|e| e.to_string());
+        if !screen.is_ok_and(|screen| takes_command(agent, &screen)) {
+            watched.tell(
+                window,
+                notice(format!(
+                    "Renamed {was} in Tsumugi only: its agent is asking something"
+                )),
+            );
+            return Ok(());
+        }
         if crate::remote::active() {
             return crate::asks::type_prompt(terminal, &typing_of(command)).await;
         }
@@ -387,6 +398,11 @@ async fn rename(
         );
     }
     Ok(())
+}
+
+/// Whether a command typed on `screen` reaches the agent's input.
+fn takes_command(agent: Agent, screen: &[String]) -> bool {
+    !tsumugi_agents::adapter(agent).dialog_open(screen)
 }
 
 /// Let the agent of the session `id` name it again. Its name stays as it is
@@ -427,6 +443,20 @@ fn failure(text: String) -> Event {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_rename_is_not_typed_into_a_dialog() {
+        let screen = |name: &str| -> Vec<String> {
+            let path = format!(
+                "{}/../agents/tests/screens/{name}.txt",
+                env!("CARGO_MANIFEST_DIR")
+            );
+            let text = std::fs::read_to_string(path).unwrap();
+            text.lines().map(str::to_owned).collect()
+        };
+        assert!(!takes_command(Agent::Claude, &screen("model")));
+        assert!(takes_command(Agent::Claude, &screen("input")));
+    }
 
     #[test]
     fn a_command_is_pasted_and_entered_after_a_moment() {

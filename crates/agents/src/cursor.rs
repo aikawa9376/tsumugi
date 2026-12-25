@@ -402,6 +402,10 @@ mod tests {
         assert!(!capabilities.usage_limits);
         assert!(!capabilities.shell_bang);
         assert_eq!(Cursor.usage_url(), None);
+    }
+
+    #[test]
+    fn cursor_rename_requires_a_confirmed_one_line_command() {
         assert!(Cursor.rename_command("fix").is_none());
     }
 }
