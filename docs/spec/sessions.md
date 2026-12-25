@@ -144,8 +144,9 @@ the server too, but it offers them no tools.
 
 Antigravity sessions run `agy` in its own terminal interface and stand as its
 screen rules say. Tsumugi asks `agy models` for available models and
-`agy usage --json` for account quota and login standing, and opens
-`agy acp --login` in the login terminal. Because `agy` keeps its login under
+`agy usage --json` for account quota. It checks sign-in with
+`agy login --status` and opens `agy login` in the login terminal.
+Because `agy` keeps its login under
 `$HOME/.gemini/` with no separate state directory variable, an Antigravity
 profile always uses the terminal's login. Tsumugi can override its model,
 reasoning effort, execution mode and sandbox; a read-only session runs in `plan`

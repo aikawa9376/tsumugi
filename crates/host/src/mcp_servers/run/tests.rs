@@ -296,3 +296,41 @@ fn a_remote_server_that_refuses_the_headers_is_answered_with_an_error_that_names
     );
     assert!(!text.contains(SECRET));
 }
+
+#[test]
+fn a_bound_run_is_refused_before_resolving_either_transport_even_without_the_marker() {
+    use crate::delegation::{Code, Error};
+    let dir = new_dir();
+    save_confirmed(
+        dir.path(),
+        vec![
+            edit(stdio("a", "files", true), Some(SECRET)),
+            edit(remote("b", "api", true), Some(SECRET)),
+        ],
+    );
+    for name in ["files", "api"] {
+        let refused = Error::new(Code::Refused, "has no connectors");
+        assert_eq!(
+            guarded(Some(Err(refused)), false, || {
+                let _ = crate::mcp_servers::resolved_in(dir.path(), Key::Name(name), &|_| None);
+                panic!("resolved {name} in a trigger run")
+            }),
+            1
+        );
+    }
+}
+
+#[test]
+fn ordinary_sessions_and_manual_launches_survive_a_missing_or_older_host() {
+    use crate::delegation::{Code, Error, protocol::Scope};
+    assert_eq!(guarded(Some(Ok(Scope::default())), false, || 7), 7);
+    for confined in [false, true] {
+        for scope in [
+            None,
+            Some(Err(Error::new(Code::Storage, "unreachable"))),
+            Some(Err(Error::new(Code::Unsupported, "older host"))),
+        ] {
+            assert_eq!(guarded(scope, confined, || 7), if confined { 1 } else { 7 });
+        }
+    }
+}

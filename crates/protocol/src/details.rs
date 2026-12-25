@@ -256,8 +256,8 @@ pub struct ConversationRead {
 pub struct TranscriptRead {
     pub id: String,
     pub messages: Vec<tsumugi_model::conversation::Message>,
-    /// The pictures the user's messages carried, as image files the work
-    /// host keeps. Left out when there are none, which is all an older
+    /// User attachments and local images in replies on the work host.
+    /// Left out when there are none, which is all an older
     /// reader knows of a conversation.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pictures: Vec<MessagePictures>,

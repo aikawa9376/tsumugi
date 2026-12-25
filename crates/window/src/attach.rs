@@ -230,7 +230,7 @@ pub(crate) fn AttachButton(input: Input, #[props(default)] disabled: bool) -> El
     }
 }
 
-/// The thumbnails of the images among `paths`, which the work host of
+/// The thumbnails of the images in `paths`, which the work host of
 /// `environment` draws small, by path; none yet for one asked.
 pub(crate) fn use_thumbs(
     environment: EnvironmentId,
@@ -241,7 +241,7 @@ pub(crate) fn use_thumbs(
     use_effect(use_reactive(
         (&paths, &environment),
         move |(paths, environment)| {
-            for path in paths.into_iter().filter(|p| is_picture(p)) {
+            for path in paths {
                 if thumbs.peek().contains_key(&path) {
                     continue;
                 }
@@ -274,7 +274,8 @@ pub(crate) fn FormAttachments(
     disabled: bool,
 ) -> Element {
     let app = use_context::<AppCtx>();
-    let thumbs = use_thumbs(environment, paths.clone());
+    let images = paths.iter().filter(|p| is_picture(p)).cloned().collect();
+    let thumbs = use_thumbs(environment, images);
     let ui = use_context::<crate::shell::Ui>();
     rsx! {
         div { class: "form-attachments", role: "group", aria_label: "Attachments",

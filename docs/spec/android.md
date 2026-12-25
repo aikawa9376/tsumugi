@@ -213,15 +213,8 @@ Code wrote before a call is not folded into a line: it stands between the runs
 as a dimmed note headed *Progress (summary)*. A plan is a checklist. The
 light and the dark theme each have colours of their own for them.
 
-Across agents, user messages show available work-host image attachments as
-thumbnails on desktop and phone. Missing files remain text.
-
-Tests
-
-- only_managed_user_images_become_previews
-
-A message of yours that carried pictures shows them as small thumbnails in
-its bubble, in place of the `[Image #7]` words the agent wrote for them.
+[Conversation pictures](content.md#reading-a-conversation) appear below an agent's reply.
+In your bubble they replace the `[Image #7]` words the agent wrote for them.
 Tapping one opens it over the whole screen, where pinching zooms and a double
 tap zooms in and out. Pictures show only from a work machine that sends them;
 an older one leaves the words.
@@ -309,16 +302,17 @@ to here" does, and only for the list it was shown with.
 
 ## Agent sign-in
 
-The selected work machine tells the app which Claude Code and Codex profiles are
-signed out. Open **Agent sign-in** in the top bar's menu to choose one. The work machine runs the
-agent's login in that profile, even when it has no open session.
+The selected work machine tells the app which Claude Code, Codex and
+Antigravity profiles are signed out. Open **Agent sign-in** in the top bar's
+menu to choose one. The work machine runs the agent's login in that profile,
+even when it has no open session.
 
-Open the sign-in page in your browser. For Claude Code, paste the complete
-authorization code from the page into the app. For Codex, enter the one-time
-code shown in the app on the page. The app shows the result when you return.
-You can cancel an attempt from the app. An attempt expires after 15 minutes
-or when the work host exits. A short disconnection leaves time to return
-and continue the same attempt.
+Open the sign-in page in your browser. For Claude Code and Antigravity, paste
+the complete authorization code from the page into the app. For Codex, enter
+the one-time code shown in the app on the page. The app shows the result when
+you return. You can cancel an attempt from the app. An attempt expires after
+15 minutes or when the work host exits. A short disconnection leaves time to
+return and continue the same attempt.
 
 ## Sending
 
@@ -1262,6 +1256,8 @@ calls out requests for your reply without pulsing.
 - the pins are numbered in placement order, including after removal, undo and redo
 - a second finger cancels the pending mark and keeps the gesture in Move until all fingers lift
 - the prompt and issue routes replace only the target attachment
+- assistant_pictures_follow_the_said_message
+- assistantRepliesKeepMarkdownAndPictures
 - a message's pictures, and the queued messages, come with the session's detail; the queue only while the session works
 - queued messages are listed a line each and sent now only while connected and once at a time
 - a picture's bytes are kept until they outgrow the cache, and a zoomed picture moves only to its edges

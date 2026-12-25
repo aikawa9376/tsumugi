@@ -12,7 +12,13 @@ fn a_turn_error_folds_escaped_text_and_copies_the_original() {
 
 /// The conversation of a session whose turn ended.
 fn drawn(messages: &[Message]) -> String {
-    conversation_fragment(messages, false, &KnownCodes::default())
+    conversation_fragment(
+        messages,
+        false,
+        &KnownCodes::default(),
+        &[],
+        &Default::default(),
+    )
 }
 
 fn said(role: Role, text: &str, thinking: bool) -> Message {
@@ -132,7 +138,13 @@ fn the_latest_run_says_what_it_is_doing_while_a_call_runs_and_an_old_one_does_no
         called("Read", "{\"file_path\":\"/a.rs\"}", Some("x"), false),
         called("Bash", "{\"command\":\"cargo test\"}", None, false),
     ];
-    let html = conversation_fragment(&running, true, &KnownCodes::default());
+    let html = conversation_fragment(
+        &running,
+        true,
+        &KnownCodes::default(),
+        &[],
+        &Default::default(),
+    );
     assert!(html.contains("conversation-run running"));
     assert!(
         !drawn(&running).contains("running"),
@@ -351,7 +363,13 @@ fn a_turn_that_ended_tells_how_long_it_worked() {
     assert!(html.contains("Worked for 2m 13s"));
     assert!(html.contains("Worked for 9s"));
     assert!(html.find("Worked for 2m 13s").unwrap() < html.find("Again").unwrap());
-    let html = conversation_fragment(&turns, true, &KnownCodes::default());
+    let html = conversation_fragment(
+        &turns,
+        true,
+        &KnownCodes::default(),
+        &[],
+        &Default::default(),
+    );
     assert!(html.contains("Worked for 2m 13s"));
     assert!(
         !html.contains("Worked for 9s"),
@@ -384,6 +402,8 @@ fn a_question_is_a_card_of_numbered_options_that_waits_for_a_number() {
         &[said(Role::User, "Go", false), asked(None, false)],
         true,
         &KnownCodes::default(),
+        &[],
+        &Default::default(),
     );
     assert!(html.contains("conversation-question waiting"));
     assert!(html.contains("Which way?"));
@@ -453,7 +473,13 @@ fn a_question_codex_and_antigravity_ask_is_the_same_card_with_the_option_picked(
             false,
         )
     };
-    let html = conversation_fragment(&[agy(None)], true, &KnownCodes::default());
+    let html = conversation_fragment(
+        &[agy(None)],
+        true,
+        &KnownCodes::default(),
+        &[],
+        &Default::default(),
+    );
     assert!(html.contains("conversation-question waiting"));
     let html = drawn(&[agy(Some("Duration: 3s\nA1: A, B"))]);
     assert_eq!(html.matches("<li class=\"picked\"").count(), 2);
@@ -501,4 +527,47 @@ fn a_summary_of_progress_shows_dimmed_and_unfolded_between_the_runs_it_divides()
     assert!(html.contains("conversation-thought"));
     assert_eq!(html.matches("conversation-progress\"").count(), 1);
     assert!(html.find("Fix it").unwrap() < note);
+}
+
+#[test]
+fn conversation_thumbnails_replace_broken_local_images() {
+    let messages = [
+        said(
+            Role::Assistant,
+            "![chart](/a.png) [chart](file:///a.png) ![missing](missing.png) ![file](file:///lost.png)",
+            false,
+        ),
+        said(Role::User, "Here", false),
+    ];
+    let pictures = [
+        tsumugi_protocol::MessagePictures {
+            message: 0,
+            paths: vec!["/a.png".into(), "/lost.png".into()],
+        },
+        tsumugi_protocol::MessagePictures {
+            message: 1,
+            paths: vec!["/b&c.png".into()],
+        },
+    ];
+    let thumbs = std::collections::HashMap::from([
+        ("/a.png".into(), Some("data:image/png;base64,AA".into())),
+        ("/lost.png".into(), None),
+        ("/b&c.png".into(), Some("data:image/png;base64,BB".into())),
+    ]);
+    let html = conversation_fragment(&messages, false, &KnownCodes::default(), &pictures, &thumbs);
+    assert_eq!(html.matches("<img").count(), 2, "{html}");
+    assert_eq!(
+        html.matches("data-conversation-picture=\"/a.png\"").count(),
+        1
+    );
+    assert!(html.contains("data-conversation-picture=\"/b&amp;c.png\""));
+    assert!(html.contains("missing file</p>"), "{html}");
+    assert!(
+        drawn(&[said(
+            Role::Assistant,
+            "![remote](https://example.org/a.png)",
+            false
+        )])
+        .contains("<img")
+    );
 }

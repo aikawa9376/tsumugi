@@ -47,6 +47,7 @@ struct State {
 }
 
 struct Attempt {
+    agent: Agent,
     key: String,
     profile: ProfileId,
     progress: Progress,
@@ -163,6 +164,7 @@ impl Service {
         let (code, codes) = mpsc::channel(1);
         let (cancel, cancelled) = watch::channel(false);
         state.active = Some(Attempt {
+            agent: context.agent(),
             key: key.into(),
             profile: context.profile.clone(),
             progress: Progress::Preparing,
@@ -194,19 +196,6 @@ impl Service {
     }
 
     fn submit(&self, key: &str, code: &str) -> Result<Progress, &'static str> {
-        let trimmed = code.trim();
-        if code.len() > 2048 || trimmed.chars().any(char::is_control) {
-            return Err("Paste the complete authorization code on one line");
-        }
-        let code = trimmed;
-        if !code.split_once('#').is_some_and(|(value, state)| {
-            !value.is_empty()
-                && !state.is_empty()
-                && !state.contains('#')
-                && !code.chars().any(char::is_whitespace)
-        }) {
-            return Err("Paste the full authorization code, including the # in the middle");
-        }
         let mut state = self.state.lock().unwrap();
         let active = state
             .active
@@ -216,9 +205,31 @@ impl Service {
         if !matches!(active.progress, Progress::PasteCode { .. }) {
             return Err("This sign-in is no longer waiting for a pasted code");
         }
+        let token = if active.agent == Agent::Claude {
+            code.trim()
+        } else {
+            code
+        };
+        if code.len() > 2048
+            || token.chars().any(char::is_control)
+            || (active.agent == Agent::Antigravity
+                && (token.is_empty() || token.chars().any(char::is_whitespace)))
+        {
+            return Err("Paste the complete authorization code on one line");
+        }
+        if active.agent == Agent::Claude
+            && !token.split_once('#').is_some_and(|(value, state)| {
+                !value.is_empty()
+                    && !state.is_empty()
+                    && !state.contains('#')
+                    && !token.chars().any(char::is_whitespace)
+            })
+        {
+            return Err("Paste the full authorization code, including the # in the middle");
+        }
         active
             .code
-            .try_send(code.into())
+            .try_send(token.into())
             .map_err(|_| "The login program has stopped accepting input")?;
         active.progress = Progress::Verifying;
         Ok(Progress::Verifying)

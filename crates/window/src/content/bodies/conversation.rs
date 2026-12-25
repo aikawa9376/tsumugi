@@ -54,6 +54,14 @@ pub(crate) fn ConversationScreen(
             .cloned()
         }
     });
+    let paths = read
+        .read()
+        .iter()
+        .flat_map(|r| &r.pictures)
+        .flat_map(|p| &p.paths)
+        .cloned()
+        .collect::<BTreeSet<_>>();
+    let thumbs = crate::attach::use_thumbs(tab.environment().clone(), paths.into_iter().collect());
     let issue_numbers = use_memo({
         let environment = tab.environment().clone();
         move || {
@@ -96,14 +104,22 @@ pub(crate) fn ConversationScreen(
     use_effect({
         let (media_id, nonce) = (media_id.clone(), nonce.clone());
         move || {
-            let read = read();
+            let read = read.read();
             let working = working();
             let conversation = read.as_ref().map(|r| r.id.as_str()).unwrap_or_default();
             let messages = read
                 .as_ref()
                 .map(|r| r.messages.as_slice())
                 .unwrap_or_default();
-            let fragment = viewers::conversation_fragment(messages, working, &known.read());
+            let fragment = viewers::conversation_fragment(
+                messages,
+                working,
+                &known.read(),
+                read.as_ref()
+                    .map(|r| r.pictures.as_slice())
+                    .unwrap_or_default(),
+                &thumbs.read(),
+            );
             let libraries = Libraries::for_fragment(&fragment);
             let issue_numbers = issue_numbers();
             if frame_doc.peek().is_none() {
@@ -142,7 +158,7 @@ pub(crate) fn ConversationScreen(
                     const f=document.getElementById({media_id:?});
                     if(!f || e.source!==f.contentWindow)return;
                     const m=e.data;
-                    if(m && (m.tsumugiConversationCopy===1 || m.tsumugiViewerOpen===1 || m.tsumugiConversationFocus===1 || typeof m.tsumugiLocalIssue==='string' || typeof m.tsumugiSessionCode==='string'))dioxus.send(m);
+                    if(m && (m.tsumugiConversationCopy===1 || m.tsumugiViewerOpen===1 || m.tsumugiConversationFocus===1 || typeof m.tsumugiLocalIssue==='string' || typeof m.tsumugiConversationPicture==='string' || typeof m.tsumugiSessionCode==='string'))dioxus.send(m);
                 }}); await new Promise(() => {{}});"
             ));
                 while let Ok(m) = heard.recv::<serde_json::Value>().await {
@@ -152,6 +168,11 @@ pub(crate) fn ConversationScreen(
                     } else if m["tsumugiConversationCopy"] == 1 {
                         if let Some(text) = m["text"].as_str() {
                             let _ = crate::clipboard::copy_to_clipboard(text);
+                        }
+                    } else if let Some(path) = m["tsumugiConversationPicture"].as_str() {
+                        if let Some(path) = read.peek().as_ref().and_then(|r| picture_path(r, path))
+                        {
+                            app.dispatch(Msg::LightboxOpen(Tab::Viewer(environment.clone(), path)));
                         }
                     } else if let Some(number) = m["tsumugiLocalIssue"].as_str()
                         && let Ok(number) = number.parse()
@@ -242,4 +263,25 @@ pub(crate) fn ConversationScreen(
             }
         }
     }
+}
+
+fn picture_path(read: &tsumugi_protocol::TranscriptRead, path: &str) -> Option<std::path::PathBuf> {
+    read.pictures
+        .iter()
+        .flat_map(|p| &p.paths)
+        .find(|p| p.to_str() == Some(path))
+        .cloned()
+}
+
+#[test]
+fn conversation_picture_must_belong_to_this_transcript() {
+    let read = tsumugi_protocol::TranscriptRead {
+        pictures: vec![tsumugi_protocol::MessagePictures {
+            message: 0,
+            paths: vec!["/chart.png".into()],
+        }],
+        ..Default::default()
+    };
+    assert!(picture_path(&read, "/chart.png").is_some());
+    assert!(picture_path(&read, "/other.png").is_none());
 }

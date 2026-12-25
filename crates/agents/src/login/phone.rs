@@ -47,13 +47,18 @@ impl PhonePrompt {
             {
                 self.step = Step::Url
             }
+            (Step::Heading, Agent::Antigravity)
+                if line == "Open this URL in a browser to sign in with Google:" =>
+            {
+                self.step = Step::Url
+            }
             (Step::Heading, Agent::Codex)
                 if line.starts_with("1. Open this link in your browser") =>
             {
                 self.step = Step::Url
             }
             (Step::Url, agent) if line.len() <= 4096 && HTTPS.is_match(line) => {
-                if agent == Agent::Claude {
+                if matches!(agent, Agent::Claude | Agent::Antigravity) {
                     self.step = Step::Done;
                     return Some(PhoneChallenge::PasteCode {
                         url: line.to_owned(),
@@ -80,4 +85,17 @@ impl PhonePrompt {
         }
         None
     }
+}
+
+#[test]
+fn antigravity_offers_the_google_url_before_asking_for_a_code() {
+    let mut prompt = PhonePrompt::default();
+    let mut read = |line: &str| prompt.read(Agent::Antigravity, line.as_bytes());
+    assert!(read("https://unrelated.example/").is_none());
+    assert!(read("Open this URL in a browser to sign in with Google:\n").is_none());
+    assert!(read("\n").is_none());
+    assert!(
+        matches!(read("  https://example.org/login?test=1\n"), Some(PhoneChallenge::PasteCode { url }) if url == "https://example.org/login?test=1")
+    );
+    assert!(read("https://example.org/again").is_none());
 }

@@ -26,7 +26,9 @@ pub fn login(context: &AgentContext) -> Started {
 pub fn supports_phone(agent: tsumugi_model::Agent) -> bool {
     matches!(
         agent,
-        tsumugi_model::Agent::Claude | tsumugi_model::Agent::Codex
+        tsumugi_model::Agent::Claude
+            | tsumugi_model::Agent::Codex
+            | tsumugi_model::Agent::Antigravity
     )
 }
 
@@ -35,6 +37,9 @@ pub fn from_phone(context: &AgentContext) -> Option<Started> {
     use tsumugi_model::Agent;
     let mut started = match context.agent() {
         Agent::Claude => login(context),
+        Agent::Antigravity => {
+            crate::launch_in(context, vec!["login".into(), "--no-browser".into()], vec![])
+        }
         Agent::Codex => crate::launch_in(
             context,
             vec!["login".into(), "--device-auth".into()],

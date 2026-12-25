@@ -290,14 +290,34 @@ impl Host {
 
     /// What the work host says of the connectors of this session.
     pub(crate) fn scope(&self) -> Result<crate::delegation::protocol::Scope, String> {
-        crate::cli::block_on(crate::delegation::protocol::ask_for(
+        crate::cli::block_on(self.connector_scope())
+            .map_err(|error| error.to_string())?
+            .map_err(|error| error.message)
+    }
+
+    /// A server launch must not wait for a replacement host.
+    pub(crate) fn mcp_scope(
+        &self,
+    ) -> Option<crate::delegation::Result<crate::delegation::protocol::Scope>> {
+        crate::cli::block_on(async {
+            tokio::time::timeout(Duration::from_millis(300), self.connector_scope())
+                .await
+                .ok()
+        })
+        .ok()
+        .flatten()
+    }
+
+    async fn connector_scope(
+        &self,
+    ) -> crate::delegation::Result<crate::delegation::protocol::Scope> {
+        crate::delegation::protocol::ask_for(
             &self.root,
             &self.credential,
             crate::delegation::protocol::Command::ConnectorScope,
             None,
-        ))
-        .map_err(|error| error.to_string())?
-        .map_err(|error| error.message)
+        )
+        .await
     }
 }
 
@@ -340,6 +360,18 @@ impl Approver for Nobody {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn checking_mcp_access_does_not_wait_for_a_replacement_host() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = Host {
+            root: dir.path().into(),
+            credential: "test".into(),
+        };
+        let start = std::time::Instant::now();
+        assert!(host.mcp_scope().is_none());
+        assert!(start.elapsed() < Duration::from_secs(2));
+    }
 
     fn required(properties: Value, message: &str) -> Value {
         json!({

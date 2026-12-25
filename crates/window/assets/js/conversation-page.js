@@ -126,6 +126,13 @@ document.addEventListener('click',function(e){
   e.stopImmediatePropagation();
   parent.postMessage({tsumugiLocalIssue:link.tsumugiLocalIssue},'*');
 },true);
+document.addEventListener('click',function(e){
+  var button=e.target&&e.target.closest&&e.target.closest('button[data-conversation-picture]');
+  if(!button)return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  parent.postMessage({tsumugiConversationPicture:button.getAttribute('data-conversation-picture')},'*');
+},true);
 // The codes of sessions are linked before the page is given them.
 document.addEventListener('click',function(e){
   var link=e.target&&e.target.closest&&e.target.closest('a[data-session-code]');

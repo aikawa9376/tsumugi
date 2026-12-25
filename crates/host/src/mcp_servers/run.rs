@@ -86,6 +86,36 @@ pub fn cli(args: &[String]) -> i32 {
         eprintln!("{USAGE}");
         return 2;
     };
+    let host = approval::Host::of_session();
+    let scope = host.as_ref().and_then(approval::Host::mcp_scope);
+    let confined =
+        std::env::var_os(crate::triggers::CONFINED_ENV).is_some_and(|value| value == "1");
+    guarded(scope, confined, || run(asked, host.as_ref()))
+}
+
+fn guarded(
+    scope: Option<crate::delegation::Result<crate::delegation::protocol::Scope>>,
+    confined: bool,
+    start: impl FnOnce() -> i32,
+) -> i32 {
+    use crate::delegation::{Code, protocol::UNKNOWN_CREDENTIAL};
+    // ConnectorScope is refused for every session bound to a trigger run.
+    // Missing credentials and unavailable hosts leave only the launch marker.
+    let refused = match scope {
+        Some(Ok(_)) => false,
+        Some(Err(error)) if error.code == Code::Refused && error.message != UNKNOWN_CREDENTIAL => {
+            true
+        }
+        _ => confined,
+    };
+    if refused {
+        eprintln!("tsumugi: event trigger runs cannot start managed MCP servers.");
+        return 1;
+    }
+    start()
+}
+
+fn run(asked: Asked<'_>, host: Option<&approval::Host>) -> i32 {
     let dir = asked.root.unwrap_or_else(super::root);
     let server = match super::resolved_in(&dir, Key::Name(asked.name), &|name| {
         std::env::var(name).ok()
@@ -122,8 +152,7 @@ pub fn cli(args: &[String]) -> i32 {
             }
         }
         ResolvedTransport::Remote { url, headers } => {
-            let host = approval::Host::of_session();
-            let approver: &dyn Approver = match &host {
+            let approver: &dyn Approver = match host {
                 Some(host) => host,
                 None => &approval::Nobody,
             };
