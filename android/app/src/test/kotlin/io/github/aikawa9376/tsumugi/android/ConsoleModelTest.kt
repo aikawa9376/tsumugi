@@ -14,6 +14,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ConsoleModelTest {
+    @Test
+    fun only_new_console_lines_reset_the_wait() {
+        val before = ConsoleView(screen(1uL, "one"))
+        assertFalse(before.linesChanged(ConsoleReadOutcome.Screen(screen(2uL, "one"))))
+        assertFalse(before.linesChanged(ConsoleReadOutcome.Failed("offline")))
+        assertTrue(before.linesChanged(ConsoleReadOutcome.Screen(screen(3uL, "two"))))
+    }
+
     private fun button(
         supported: Boolean = true,
         live: Boolean = true,

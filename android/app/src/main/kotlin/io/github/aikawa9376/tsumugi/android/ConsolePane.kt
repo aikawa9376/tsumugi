@@ -133,10 +133,13 @@ internal fun ConsoleDialog(session: SessionEntry, onClose: () -> Unit) {
     LaunchedEffect(source, available, refresh) {
         if (!available || actions == null) return@LaunchedEffect
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            val backoff = consoleBackoff()
             while (true) {
                 view = view.reading()
-                view = view.read(actions.read(source))
-                delay(CONSOLE_REFRESH_MS)
+                val outcome = actions.read(source)
+                val changed = view.linesChanged(outcome)
+                view = view.read(outcome)
+                delay(backoff.next(changed))
             }
         }
     }
