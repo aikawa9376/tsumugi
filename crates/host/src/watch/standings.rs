@@ -4,9 +4,10 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use super::repository::{REFRESH, Snapshot, listed};
 use tsumugi_model::repository::Standing;
 use tsumugi_protocol::TreeChange;
-use tsumugi_vcs::{RepositoryStamp, branch, repository_stamp};
+use tsumugi_vcs::branch;
 
 use super::Watched;
 
@@ -33,8 +34,7 @@ pub(super) async fn watch(mut watched: Watched) {
 }
 
 pub(super) struct Reading {
-    stamp: Option<RepositoryStamp>,
-    at: Instant,
+    snapshot: Snapshot,
     edits: Instant,
     standing: Option<Standing>,
 }
@@ -45,14 +45,13 @@ pub(super) async fn read(
     working: bool,
     now: Instant,
 ) -> Option<Standing> {
-    let stamp = repository_stamp(path);
+    let snapshot = Snapshot::new(path, now);
     // The base's loose ref and included Git configuration can move independently.
     if let Some(last) = cache.get_mut(path)
-        && last.stamp == stamp
-        && now.duration_since(last.at) < Duration::from_secs(30)
+        && last.snapshot.fresh(&snapshot, false)
     {
         let standing = last.standing.as_mut()?;
-        if working && now.duration_since(last.edits) >= Duration::from_secs(10) {
+        if working && now.duration_since(last.edits) >= REFRESH {
             branch::refresh_totals(path, standing).await?;
             last.edits = now;
         }
@@ -62,23 +61,10 @@ pub(super) async fn read(
     cache.insert(
         path.to_owned(),
         Reading {
-            stamp,
-            at: now,
+            snapshot,
             edits: now,
             standing: standing.clone(),
         },
     );
     standing
-}
-
-fn listed(watched: &Watched) -> BTreeMap<PathBuf, bool> {
-    let host = watched.host();
-    let mut paths = BTreeMap::new();
-    if let Some(listed) = host.work().tree().listed.as_ref() {
-        for node in listed.tree.worktrees() {
-            let working = node.sessions.iter().any(|s| s.working_since_ms.is_some());
-            *paths.entry(node.worktree.path.clone()).or_default() |= working;
-        }
-    }
-    paths
 }

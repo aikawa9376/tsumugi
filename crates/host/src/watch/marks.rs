@@ -1,22 +1,42 @@
 //! What Git says of the files of each worktree whose files the tree
-//! lists, read again every two seconds so the marks follow the disk.
+//! lists.
 
-use std::time::Duration;
+use super::repository::{Snapshot, listed};
+use std::time::{Duration, Instant};
 
 use tsumugi_protocol::TreeChange;
 use tsumugi_vcs::Repo;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 
 use super::Watched;
 use crate::work::Seen;
 
 pub(super) async fn watch(mut watched: Watched) {
+    let mut cache = HashMap::<PathBuf, (Snapshot, tsumugi_model::repository::Marks)>::new();
+    let mut request = watched.read_request();
     loop {
+        let current = watched.read_request();
+        if request != current {
+            cache.clear();
+            request = current;
+        }
+        let active = listed(&watched);
+        let paths = marked(&watched.seen());
+        cache.retain(|path, _| paths.contains(path));
         let mut read = Vec::new();
-        for worktree in marked(&watched.seen()) {
-            let marks = Repo::open(&worktree).marks().await;
+        for worktree in paths {
+            let snapshot = Snapshot::new(&worktree, Instant::now());
+            let working = active.get(&worktree).copied().unwrap_or(false);
+            let marks = match cache.get(&worktree) {
+                Some((last, marks)) if last.fresh(&snapshot, working) => marks.clone(),
+                _ => {
+                    let marks = Repo::open(&worktree).marks().await;
+                    cache.insert(worktree.clone(), (snapshot, marks.clone()));
+                    marks
+                }
+            };
             read.push(TreeChange::Marks { worktree, marks });
         }
         watched.record(read);

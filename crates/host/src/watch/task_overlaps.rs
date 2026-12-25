@@ -1,9 +1,10 @@
 //! One work-host reading of concurrent task edits, shared by Details and notices.
 
+use super::repository::{Snapshot, listed};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tsumugi_model::{LocalIssue, SessionId};
 use tsumugi_protocol::{TaskOverlap, TaskOverlapLevel, TaskOverlapReason, TaskOverlapSide};
@@ -21,10 +22,17 @@ const PATCHES_PER_SCAN: usize = 128;
 
 type ByFolder = BTreeMap<PathBuf, Vec<TaskOverlap>>;
 
-pub(super) async fn watch(watched: Watched) {
+pub(super) async fn watch(mut watched: Watched) {
     let state = Arc::new(Mutex::new(State::default()));
     let mut scanner = Scanner::default();
+    let mut request = watched.read_request();
     loop {
+        let current = watched.read_request();
+        if request != current {
+            scanner.inventories.clear();
+            request = current;
+        }
+        scanner.working = listed(&watched);
         match with_store(&root(), |store| store.local_issue_records()).await {
             Ok(issues) => {
                 let observation = scan_with(&issues, &mut scanner, PATCHES_PER_SCAN).await;
@@ -54,7 +62,7 @@ pub(super) async fn watch(watched: Watched) {
                 tracing::warn!(%error, "cannot read active tasks for shared changes");
             }
         }
-        tokio::time::sleep(BEAT).await;
+        watched.wait(BEAT, |_| ()).await;
     }
 }
 
@@ -105,7 +113,7 @@ impl TaskRead {
 
 struct Reading {
     worktree: PathBuf,
-    inventory: Inventory,
+    inventory: Arc<Inventory>,
 }
 
 type Location = (PathBuf, String);
@@ -118,8 +126,17 @@ struct PatchKey {
     worktree: PathBuf,
 }
 
+struct CachedInventory {
+    snapshot: Snapshot,
+    repository: PathBuf,
+    base: Option<(bool, String)>,
+    inventory: Arc<Inventory>,
+}
+
 #[derive(Default)]
 struct Scanner {
+    working: BTreeMap<PathBuf, bool>,
+    inventories: BTreeMap<PathBuf, CachedInventory>,
     after: Option<PatchKey>,
     edits: BTreeMap<PatchKey, TextEdit>,
 }
@@ -127,6 +144,7 @@ struct Scanner {
 async fn scan_with(issues: &[LocalIssue], scanner: &mut Scanner, budget: usize) -> Observation {
     let mut observed = Observation::default();
     let active = active_issues(issues);
+    let mut previous = std::mem::take(&mut scanner.inventories);
     if active.len() < 2 {
         scanner.after = None;
         scanner.edits.clear();
@@ -179,16 +197,42 @@ async fn scan_with(issues: &[LocalIssue], scanner: &mut Scanner, budget: usize) 
                 .filter(|bases| bases.len() == 1)
                 .and_then(BTreeSet::first)
                 .copied();
-            let baseline = match (member_bases.get(worktree.as_path()), inherited) {
-                (Some(base), _) => Baseline::Recorded(base),
-                (None, Some(base)) => Baseline::Inherited(base),
-                _ => Baseline::Unknown,
+            let recorded = member_bases.get(worktree.as_path()).copied();
+            let base = recorded
+                .or(inherited)
+                .map(|oid| (recorded.is_some(), oid.to_owned()));
+            let snapshot = Snapshot::new(&worktree, Instant::now());
+            let working = scanner.working.get(&worktree).copied().unwrap_or(false);
+            let cached = match previous.remove(&worktree) {
+                Some(last)
+                    if last.repository == repo
+                        && last.base == base
+                        && last.snapshot.fresh(&snapshot, working) =>
+                {
+                    last
+                }
+                _ => {
+                    let baseline = match &base {
+                        Some((true, oid)) => Baseline::Recorded(oid),
+                        Some((false, oid)) => Baseline::Inherited(oid),
+                        None => Baseline::Unknown,
+                    };
+                    let Some(inventory) =
+                        tsumugi_vcs::overlap::inventory(&worktree, &repo, baseline).await
+                    else {
+                        read.unread_repos.insert(repo);
+                        continue;
+                    };
+                    CachedInventory {
+                        snapshot,
+                        repository: repo.clone(),
+                        base,
+                        inventory: Arc::new(inventory),
+                    }
+                }
             };
-            let Some(inventory) = tsumugi_vcs::overlap::inventory(&worktree, &repo, baseline).await
-            else {
-                read.unread_repos.insert(repo);
-                continue;
-            };
+            let inventory = cached.inventory.clone();
+            scanner.inventories.insert(worktree.clone(), cached);
             if !inventory.complete {
                 read.unread_repos.insert(repo.clone());
             }
