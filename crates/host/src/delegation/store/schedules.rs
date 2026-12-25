@@ -1451,8 +1451,120 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn archived_projects_refuse_bot_ticks_and_resume_at_the_next_due_time() {
+        let (_directory, mut store) = store();
+        make_bot(&mut store);
+        let (_, chat) = ticking(&mut store, 0);
+        let home = bot_schedule(&mut store, tsumugi_model::BotScheduleMode::Chat);
+        let tidy = tidying(&mut store, "b1", 0);
+        let due = 30 * MINUTE;
+        for id in [&home, &tidy] {
+            store.hold_tick(id, MINUTE).unwrap();
+        }
+        store.archive_project("p1", true).unwrap();
+        for now in [due, due + 1] {
+            store
+                .settle_bot_chat(&home, Some(due), now, Some(chat))
+                .unwrap();
+            store.settle_tidy(&tidy, Some(due), now, &free).unwrap();
+        }
+        assert!(pending(&mut store, chat).is_empty());
+        for id in [&home, &tidy] {
+            let runs = store.schedule_runs(id, 10).unwrap();
+            assert_eq!(runs.len(), 1);
+            assert_eq!(runs[0].due_ms, due);
+            assert_eq!(runs[0].outcome, RunOutcome::Failed);
+            assert_eq!(store.schedule_named(id).unwrap().1.held_ms, None);
+            assert!(
+                store
+                    .hold_tick(id, due + 2)
+                    .is_err_and(|e| e.code == Code::Refused)
+            );
+        }
+        store.archive_project("p1", false).unwrap();
+        assert_eq!(
+            store
+                .settle_bot_chat(&home, Some(due), due + 3, Some(chat))
+                .unwrap(),
+            (None, None)
+        );
+        assert_eq!(
+            store.settle_tidy(&tidy, Some(due), due + 3, &free).unwrap(),
+            None
+        );
+        let next = due * 2;
+        assert_eq!(
+            store
+                .settle_bot_chat(&home, Some(next), next, Some(chat))
+                .unwrap()
+                .0
+                .unwrap()
+                .outcome,
+            RunOutcome::Delivered
+        );
+        assert_eq!(
+            store
+                .settle_tidy(&tidy, Some(next), next, &free)
+                .unwrap()
+                .unwrap()
+                .outcome,
+            RunOutcome::Delivered
+        );
+    }
+
+    #[test]
+    fn a_held_tick_expires_before_delivery() {
+        check_expiry(None);
+    }
+
+    #[test]
+    fn a_missed_time_replaces_an_older_held_tick() {
+        check_expiry(Some(60 * MINUTE));
+    }
+
+    fn check_expiry(next: Option<u64>) {
+        let (_directory, mut store) = store();
+        let (id, session) = ticking(&mut store, 0);
+        let first = 30 * MINUTE;
+        store
+            .settle_tick(&id, Some(first), first, &working)
+            .unwrap();
+        let due = next.unwrap_or(first);
+        let late = due + u64::from(DEFAULT_GRACE_MINUTES) * MINUTE + 1;
+        let run = store
+            .settle_tick(&id, next, late, &waiting)
+            .unwrap()
+            .unwrap();
+        assert_eq!(run.outcome, RunOutcome::SkippedMissed);
+        assert_eq!(run.due_ms, due);
+        assert_eq!(store.schedule_runs(&id, 10).unwrap().len(), 1);
+        assert_eq!(store.schedule_named(&id).unwrap().1.held_ms, None);
+        assert!(pending(&mut store, session).is_empty());
+    }
+
+    #[test]
+    fn a_failed_tidy_replaces_its_delivery() {
+        let (_directory, mut store) = store();
+        make_bot(&mut store);
+        let id = tidying(&mut store, "b1", 0);
+        let due = 30 * MINUTE;
+        let run = store
+            .settle_tidy(&id, Some(due), due + 1, &free)
+            .unwrap()
+            .unwrap();
+        store
+            .fail_schedule_run(&id, &run, due + 2, "Cannot start".into())
+            .unwrap();
+        let runs = store.schedule_runs(&id, 10).unwrap();
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0].outcome, RunOutcome::Failed);
+        assert_eq!(runs[0].due_ms, due);
+    }
+
+    #[test]
     fn a_tidy_that_finds_a_busy_chat_at_start_returns_to_hold_until_free() {
         let (_directory, mut store) = store();
+        make_bot(&mut store);
         let id = tidying(&mut store, "b1", 0);
         let due = 30 * MINUTE;
         let run = store
@@ -1476,6 +1588,7 @@ pub(super) mod tests {
     #[test]
     fn a_tidy_due_while_its_bot_is_free_is_started_once_and_queues_nothing() {
         let (_directory, mut store) = store();
+        make_bot(&mut store);
         let id = tidying(&mut store, "b1", 0);
         let run = store
             .settle_tidy(&id, Some(30 * MINUTE), 30 * MINUTE, &free)
@@ -1499,6 +1612,7 @@ pub(super) mod tests {
     #[test]
     fn a_tidy_due_while_its_bot_is_busy_is_held_as_one_until_the_bot_is_free() {
         let (_directory, mut store) = store();
+        make_bot(&mut store);
         let id = tidying(&mut store, "b1", 0);
         for step in 1..=3 {
             let at = step * 30 * MINUTE;
@@ -1521,6 +1635,7 @@ pub(super) mod tests {
     #[test]
     fn a_tidy_missed_past_the_grace_is_skipped_and_a_gone_bot_pauses_the_schedule() {
         let (_directory, mut store) = store();
+        make_bot(&mut store);
         let id = tidying(&mut store, "b1", 0);
         let late = 30 * MINUTE + u64::from(DEFAULT_GRACE_MINUTES) * MINUTE + MINUTE;
         let run = store
@@ -1541,6 +1656,7 @@ pub(super) mod tests {
     #[test]
     fn a_tidy_schedule_is_never_queued_as_an_issue() {
         let (_directory, mut store) = store();
+        make_bot(&mut store);
         let id = tidying(&mut store, "b1", 0);
         assert!(
             store
