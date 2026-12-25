@@ -1,11 +1,15 @@
 # How Antigravity CLI's screen tells how it stands while it reports no status:
-# the permission prompt it asks before running a tool, the dialogs and pickers
-# that take the keys, the interrupt hint shown while a turn runs, and its
-# composer prompt when idle.
+# the input box between two rules at the foot of the screen, the permission
+# prompt it asks before running a tool, the dialogs and pickers that take the
+# keys in place of the input box, and the footer hint while a turn runs or
+# waits at the prompt.
 
 agent = "antigravity"
 
 [lines]
+rule = '^\s*─{4,}\s*$'
+box_prompt = '^\s*[❯›>!]'
+input_top = { regex = '^\s*─{4,}\s*$', next = "box_prompt" }
 permission = '(?i)allow once|always allow|do you want to allow'
 # "esc to cancel" is left out: agy's footer shows it on the normal screen while
 # a turn runs (`esc to cancel    auto · <model> · high`), so it does not mean a
@@ -22,6 +26,15 @@ interrupt = '(?i)esc to (interrupt|cancel)|ctrl\+c to (stop|cancel)'
 prompt = '(?i)^\s*[❯›>!]\s|^\s*[❯›>]\s*$|type a message|/ for commands'
 
 [regions]
+lowest_rule = { last = "rule" }
+above_lowest_rule = { before = "lowest_rule" }
+upper_rule = { within = "above_lowest_rule", last = "rule" }
+input = { within = "upper_rule", last = "input_top" }
+input_on = { after = "input" }
+prompt_row = { within = "input_on", head = 1 }
+below_input = { after = "lowest_rule" }
+below_foot = { within = "below_input", tail_non_empty = 6 }
+below_recent = { within = "below_input", tail_non_empty = 12 }
 foot = { tail_non_empty = 6 }
 recent = { tail_non_empty = 12 }
 
@@ -29,23 +42,35 @@ recent = { tail_non_empty = 12 }
 id = "permission_asked"
 state = "waiting-permission"
 dialog = true
-when = { in = "recent", has = "permission" }
+when = { any = [
+  { absent = "input", in = "recent", has = "permission" },
+  { in = "below_recent", has = "permission" },
+] }
 
 [[rules]]
 id = "dialog_open"
 state = "waiting-input"
 dialog = true
-when = { in = "foot", has = "dialog_hint" }
+when = { any = [
+  { absent = "input", in = "foot", has = "dialog_hint" },
+  { in = "below_foot", has = "dialog_hint" },
+] }
 
 [[rules]]
 id = "interrupt_hint"
 state = "working"
-when = { in = "foot", has = "interrupt" }
+when = { any = [
+  { present = "input", in = "below_foot", has = "interrupt" },
+  { absent = "input", in = "foot", has = "interrupt" },
+] }
 
 [[rules]]
 id = "prompt_idle"
 state = "idle"
-when = { in = "foot", has = "prompt" }
+when = { any = [
+  { in = "prompt_row", has = "box_prompt" },
+  { absent = "input", in = "foot", has = "prompt" },
+] }
 
 [[rules]]
 id = "nothing_yet"

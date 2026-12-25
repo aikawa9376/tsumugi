@@ -493,6 +493,67 @@ mod tests {
     }
 
     #[test]
+    fn conversation_words_above_the_input_box_do_not_open_a_dialog() {
+        use crate::testing::screen;
+        use tsumugi_model::{State, Wait};
+        let gap = " ".repeat(40);
+        let wide = "─".repeat(80);
+        let conversation = [
+            "● Checked the dialog rules:",
+            "  Do you want to allow this command?",
+            "  Allow once  Always allow  Deny",
+            "  ↑/↓ Navigate · enter Select · esc Skip",
+            "  enter Submit · esc Back · enter Confirm",
+            "  Enter to select · Esc to cancel",
+            "  Thinking... (esc to interrupt)",
+        ]
+        .join("\n");
+        for (rule, input) in [
+            ("────", ">"),
+            (wide.as_str(), "> first line\n  second line"),
+        ] {
+            let idle = format!(
+                "{conversation}\n{rule}\n{input}\n{rule}\n? for shortcuts{gap}auto · Gemini 4 Neon · high"
+            );
+            assert!(!Antigravity.dialog_open(&screen(&idle)), "{idle}");
+            assert_eq!(
+                Antigravity.screen_state(&screen(&idle)),
+                Some(State::Idle),
+                "{idle}"
+            );
+
+            let working = format!(
+                "{conversation}\n{rule}\n{input}\n{rule}\nesc to cancel{gap}auto · Gemini 4 Neon · high"
+            );
+            assert!(!Antigravity.dialog_open(&screen(&working)), "{working}");
+            assert_eq!(
+                Antigravity.screen_state(&screen(&working)),
+                Some(State::Working),
+                "{working}"
+            );
+        }
+
+        // Real dialogs drawn in place of the input box below conversation still win.
+        let permission = format!(
+            "● Need approval\n────\nDo you want to allow `cargo test`?\n> Yes, allow once\n  Always allow\n  No, deny access\nesc to cancel{gap}auto · Gemini 4 Neon · high"
+        );
+        assert!(Antigravity.dialog_open(&screen(&permission)));
+        assert_eq!(
+            Antigravity.screen_state(&screen(&permission)),
+            Some(State::Waiting(Wait::Permission))
+        );
+
+        let question = format!(
+            "● Asking a question\n────\nQuestion 1/1: Pick one\n\n> 1. Red\n  2. Green\n\n  ↑/↓ Navigate · enter Select · esc Skip\nesc to cancel{gap}auto · Gemini 4 Hydrogen · low"
+        );
+        assert!(Antigravity.dialog_open(&screen(&question)));
+        assert_eq!(
+            Antigravity.screen_state(&screen(&question)),
+            Some(State::Waiting(Wait::Input))
+        );
+    }
+
+    #[test]
     fn capabilities_login_and_rename_match_agy() {
         let capabilities = Antigravity.capabilities();
         assert!(capabilities.command_probe);
