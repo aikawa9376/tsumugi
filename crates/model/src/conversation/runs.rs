@@ -6,6 +6,7 @@ use super::{Message, Tool};
 
 /// What a conversation is drawn as, one after another.
 pub enum Part<'a> {
+    Incoming(usize, Card<'a>),
     TurnError(usize, &'a Message),
     Said(usize, &'a Message),
     Plan(usize, &'a Tool, Vec<(Step, String)>),
@@ -15,6 +16,14 @@ pub enum Part<'a> {
     Progress(usize, &'a Message),
     /// The thinking and the calls between two things said.
     Work(Vec<(usize, &'a Message)>),
+}
+
+pub struct Card<'a> {
+    pub source: &'a super::incoming::Incoming,
+    pub summary: &'a str,
+    pub body: &'a str,
+    pub preview: Option<&'a str>,
+    pub at_ms: Option<u64>,
 }
 
 /// Keep a long server response out of the collapsed view.
@@ -31,7 +40,24 @@ pub fn error_preview(text: &str) -> String {
 pub fn parts(messages: &[Message]) -> Vec<Part<'_>> {
     let mut out: Vec<Part> = Vec::new();
     for (i, m) in messages.iter().enumerate() {
-        if m.turn_error {
+        if let (Some(source), Some(tool)) = (&m.incoming, &m.tool) {
+            let body = tool.output.as_deref().unwrap_or_default();
+            let preview = body
+                .match_indices('\n')
+                .nth(11)
+                .filter(|(at, _)| at + 1 < body.len())
+                .map(|(at, _)| &body[..at]);
+            out.push(Part::Incoming(
+                i,
+                Card {
+                    source,
+                    summary: &tool.summary,
+                    body,
+                    preview,
+                    at_ms: m.at_ms,
+                },
+            ));
+        } else if m.turn_error {
             if !m.text.trim().is_empty() {
                 out.push(Part::TurnError(i, m));
             }
@@ -175,6 +201,24 @@ mod tests {
     use crate::conversation::Role;
 
     #[test]
+    fn incoming_cards_hold_twelve_lines_before_show_more() {
+        use crate::conversation::incoming::{parse, slack};
+        for n in [12, 13] {
+            let body = "one\n".repeat(n);
+            let messages = [call(), parse(&slack("U", &body), None).unwrap(), call()];
+            let parts = parts(&messages);
+            let [Part::Work(_), Part::Incoming(1, card), Part::Work(_)] = parts.as_slice() else {
+                panic!("the card should divide work")
+            };
+            assert_eq!(card.body, body);
+            assert_eq!(
+                card.preview.map(|p| p.lines().count()),
+                (n > 12).then_some(12)
+            );
+        }
+    }
+
+    #[test]
     fn a_turn_error_survives_the_wire_and_divides_work() {
         let mut m = message("failed", false, false);
         let old = serde_json::to_value(&m).unwrap();
@@ -198,6 +242,7 @@ mod tests {
             text: text.into(),
             at_ms: None,
             thinking,
+            incoming: None,
             turn_error: false,
             narration,
             tool: None,

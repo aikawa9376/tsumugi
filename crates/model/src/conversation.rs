@@ -1,5 +1,6 @@
 //! The human conversation, apart from the tools and instructions it ran with.
 
+pub mod incoming;
 pub mod reply;
 pub mod runs;
 pub mod tools;
@@ -29,10 +30,28 @@ pub struct Message {
     /// The text is the diagnostic that ended the turn.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub turn_error: bool,
+    /// Sender of a notice. Its tool holds the summary and the full body.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub incoming: Option<incoming::Incoming>,
     /// The tool the assistant called, when this message is that call rather
     /// than words: `text` is then empty.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool: Option<Tool>,
+}
+
+impl Message {
+    /// Session references shown as inline code, including an incoming card's sender.
+    pub fn quoted_codes(&self) -> impl Iterator<Item = crate::SessionCode> {
+        let incoming = self.incoming.as_ref();
+        let sender = incoming
+            .and_then(|source| source.code.as_ref())
+            .and_then(|code| code.parse().ok());
+        let text = incoming
+            .and(self.tool.as_ref())
+            .and_then(|tool| tool.output.as_deref())
+            .unwrap_or(&self.text);
+        sender.into_iter().chain(crate::quoted_codes(text))
+    }
 }
 
 /// One tool call and what it returned, as the provider recorded them.
@@ -453,6 +472,7 @@ mod tests {
             text: String::new(),
             at_ms: None,
             thinking: false,
+            incoming: None,
             turn_error: false,
             narration: false,
             tool: Some(tool),
@@ -467,6 +487,7 @@ mod tests {
             text: "done".into(),
             at_ms: None,
             thinking: false,
+            incoming: None,
             turn_error: false,
             narration: false,
             tool: None,
