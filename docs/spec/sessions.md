@@ -321,6 +321,10 @@ A session ends when it is ended from Tsumugi, and is then listed no more. A
 session whose program exits on its own is not ended
 ([below](#when-a-program-exits)).
 
+If one session or terminal fails to respond, Tsumugi keeps checking the
+others and delivering their messages. A delay alone never marks a session
+as ended or interrupted.
+
 ### When a program exits
 
 A session whose agent's program exits on its own, cleanly or not, stays in the
@@ -330,7 +334,9 @@ same directory, from the same profile and under the same code, continuing its
 conversation, and the new session takes the row's tabs in place; a session
 that never told its conversation starts afresh. The console says how soon
 after it started the program exited and shows the last lines it wrote, since
-the terminal host reports no exit code. A session that exited is
+the terminal host reports no exit code. If reading the final screen times
+out, Tsumugi tries once more on the next check and records the exit without
+those lines if the screen is still unavailable. A session that exited is
 told to its supervisor as a failure, as any end without a report is. It
 survives the work host starting again. Ending it, as for any session, lists it
 no more; its conversation can still be resumed
