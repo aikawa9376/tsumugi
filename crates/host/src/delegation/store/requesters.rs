@@ -697,8 +697,26 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn only_an_unreadable_requester_blocks_the_issue_list() {
+        let (dir, mut store) = store();
+        let owner = plain(&mut store, "owner");
+        let other = plain(&mut store, "other");
+        let id = queue(&dir, &mut store, Some(&asker(owner, None)));
+        let damage = |session: SessionId| {
+            store.connection.execute(
+                "UPDATE sessions SET agent = 'unknown' WHERE id = ?1",
+                [session.to_string()],
+            ).unwrap();
+        };
+        damage(other);
+        assert_eq!(requester(&store, &id).unwrap().name, "owner");
+        damage(owner);
+        assert!(store.local_issues().is_err());
+    }
+
+    #[test]
     fn issue_batches_keep_task_and_notice_order() {
-        use super::super::{attempts, projects};
+        use super::super::{attempts, issues, projects};
         for count in [5, 40] {
             let (dir, mut store) = store();
             let owner = home_chat(&mut store, "owner");
@@ -717,7 +735,11 @@ pub(super) mod tests {
             store.connection.flush_prepared_statement_cache();
             let issues = store.local_issues().unwrap();
             assert_eq!(issues.len(), count);
+            let sessions = format!("SELECT {} FROM sessions ORDER BY rowid", super::super::SESSION_COLUMNS);
             for sql in [
+                issues::ALL_ISSUES,
+                sessions.as_str(),
+                "SELECT id, project FROM bots",
                 attempts::ALL_ATTEMPTS,
                 projects::ALL_TASK_MEMBERS,
                 DESCRIBED,
