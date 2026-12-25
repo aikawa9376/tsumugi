@@ -237,6 +237,7 @@ pub(crate) fn FocusedBody(
                     cell_width: cw,
                     focused: area == Area::Prompt,
                     target,
+                    tab: active_tab.clone(),
                     composer_height,
                     prompt_width,
                     onpick: move |_| {

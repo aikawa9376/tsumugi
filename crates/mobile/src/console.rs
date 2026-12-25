@@ -64,20 +64,11 @@ pub struct QueuePanelWords {
 /// The panel of the queue of a session of the agent `agent_key`.
 #[uniffi::export]
 pub fn queue_panel(agent_key: String) -> QueuePanelWords {
-    let agent = Agent::parse(&agent_key);
-    let send_now = agent.is_some_and(|agent| agent.interrupt_key().is_some());
-    let name = agent.map_or("the agent", Agent::label);
-    let note = if agent == Some(Agent::Claude) {
-        format!("{name} takes these in at its next step.")
-    } else {
-        format!("These are sent to {name} one a turn, as its turns end.")
-    };
-    let note = if send_now {
-        format!("{note} Send now stops what it is doing and sends all of them.")
-    } else {
-        note
-    };
-    QueuePanelWords { send_now, note }
+    let words = tsumugi_model::queue_words(Agent::parse(&agent_key));
+    QueuePanelWords {
+        send_now: words.send_now,
+        note: words.note,
+    }
 }
 
 /// A run of equally styled text in a row of the console. A colour is `0xRRGGBB`

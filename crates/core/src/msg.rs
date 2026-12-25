@@ -707,6 +707,13 @@ pub enum Msg {
     },
     /// A send ended while its original text stayed in the prompt.
     PromptRetained,
+    /// Send what waits in the queue of the session this tab shows now.
+    SendQueuedNow(Tab),
+    /// The host answered that: nothing, or why it failed.
+    QueuedNowAnswered {
+        tab: Tab,
+        failed: Option<String>,
+    },
     /// The host has been asked long enough to compose the prompt numbered so.
     ComposeLapsed(u64),
 

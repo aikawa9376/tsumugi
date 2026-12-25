@@ -863,15 +863,6 @@ fn timeline_cards(timeline: &Timeline) -> TimelineCards {
     }
 }
 
-/// Whether the session is at its turn, whose last calls may still run.
-fn at_turn(session: &Session) -> bool {
-    session.rest.is_none()
-        && matches!(
-            session.state,
-            State::Working | State::Waiting(_) | State::Starting
-        )
-}
-
 /// The prompts suggested for the turn of `session` that last ended, the
 /// agent's own first, none twice. They are of the conversation as it stands:
 /// a session that went on since, or is not at the end of a turn, has none.
@@ -929,17 +920,14 @@ pub(crate) fn detail(work: &WorkSnapshot, id: &str) -> Option<SessionDetail> {
         ports: preview_ports(work, id),
         session: id.into(),
         conversation: transcript(work, session).map(|read| {
-            let mut parts = conversation::read(&read.messages, at_turn(session));
+            let mut parts = conversation::read(&read.messages, session.at_turn());
             conversation::with_pictures(&mut parts, &read.pictures);
             Conversation {
                 id: read.id.clone(),
                 parts,
             }
         }),
-        // Claude Code's queue is read from its transcript, which can tell of
-        // one already taken in once the turn is over. The host's is current
-        // whenever it holds something.
-        queued: if at_turn(session) || (session.rest.is_none() && session.agent != Agent::Claude) {
+        queued: if session.lists_queue() {
             transcript(work, session)
                 .map(|read| read.queued.clone())
                 .unwrap_or_default()
@@ -1272,6 +1260,7 @@ mod tests {
                 }),
                 ..Default::default()
             },
+            queued: Vec::new(),
         };
         assert!(changed(report.clone()).is_none());
         report.id = "now".into();
@@ -1376,6 +1365,7 @@ mod tests {
                         effort: Some("high".into()),
                         ..Default::default()
                     },
+                    queued: Vec::new(),
                 }),
                 ..Default::default()
             },

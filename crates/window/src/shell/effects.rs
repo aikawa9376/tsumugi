@@ -65,6 +65,11 @@ impl Ui {
             } => self.keep_panes(&environment, &sessions, &terminals),
             Effect::EndShell { environment, id } => self.end_shell(&environment, id),
             Effect::AskInput(tab) => self.ask_input(tab),
+            Effect::SendQueuedNow {
+                tab,
+                session,
+                agent,
+            } => self.send_queued_now(tab, session, agent),
             Effect::TakePrompt => self.take_prompt(),
             Effect::Annotation(action) => crate::annotation::action(self, action),
             Effect::SendPrompt(taken) => self.send_prompt(*taken),

@@ -677,6 +677,8 @@ pub fn update(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
         | Msg::GitHubFixRead { .. }
         | Msg::GitHubWritten { .. }
         | Msg::PromptRetained
+        | Msg::SendQueuedNow(_)
+        | Msg::QueuedNowAnswered { .. }
         | Msg::ComposeLapsed(_)) => prompt::update(state, msg),
 
         Msg::Perform { action, key, probe } => crate::perform::perform(state, action, key, &probe),

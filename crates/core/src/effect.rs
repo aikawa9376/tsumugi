@@ -545,6 +545,13 @@ pub enum Effect {
     KeepImageFiles(Vec<PathBuf>),
     /// Run `action`, which `key` ran, where the keys are now.
     PerformKey(Action, Key),
+    /// Ask the host of `tab` to send what waits for its session now, and
+    /// tell the update with [`crate::msg::Msg::QueuedNowAnswered`].
+    SendQueuedNow {
+        tab: Tab,
+        session: String,
+        agent: tsumugi_model::Agent,
+    },
     /// Ask the session in this tab for its input with `Ctrl-g`.
     AskInput(Tab),
     /// Tell the window with [`crate::msg::Msg::AskInput`] after this long.

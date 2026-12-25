@@ -2813,6 +2813,7 @@ mod tests {
                     context_used,
                     ..Default::default()
                 },
+                queued: Vec::new(),
             },
         };
         shown.take(patch(6).change(report(Some(98_500))).into());

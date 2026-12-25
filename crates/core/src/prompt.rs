@@ -10,6 +10,7 @@ pub mod fix_request;
 pub mod github_write;
 pub mod images;
 pub mod pull_request;
+pub mod queue;
 pub mod send;
 pub mod tab;
 #[cfg(test)]
@@ -50,6 +51,8 @@ pub struct PromptView {
     shown_for: Option<Tab>,
     /// The prompt on its way, while one is.
     pub(crate) sending: Option<send::Sending>,
+    /// The queues being sent now, and why one could not be.
+    pub(crate) queues: queue::Sends,
     /// A step through the prompts sent, waiting on the history the host
     /// reads for it.
     recall: Option<Recall>,
@@ -99,6 +102,7 @@ impl Default for PromptView {
             images_seen: Vec::new(),
             shown_for: None,
             sending: None,
+            queues: Default::default(),
             recall: None,
             asked: 0,
             offered: None,
@@ -277,6 +281,8 @@ pub(crate) fn update(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
             number,
         } => github_write::written(state, environment, repository, listing, number),
         Msg::PromptRetained => send::retained(state),
+        Msg::SendQueuedNow(tab) => queue::send_now(state, tab),
+        Msg::QueuedNowAnswered { tab, failed } => queue::answered(state, tab, failed),
         Msg::ComposeLapsed(asked) => send::lapsed(state, asked),
         Msg::ImageSelect(path) => {
             let effects = step(state, Msg::Focus(Area::Prompt));

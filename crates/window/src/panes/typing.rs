@@ -11,11 +11,12 @@ use tsumugi_core::console::reader;
 use tsumugi_core::console::route::passes_enter;
 use tsumugi_core::content::Tab;
 use tsumugi_core::msg::Msg;
+use tsumugi_core::prompt::queue::goes_to_host_queue;
 use tsumugi_core::prompt::send::Taken;
 use tsumugi_core::prompt::tab::{PromptTab, TabGoes};
-use tsumugi_model::Key;
+use tsumugi_model::{Agent, Key};
 use tsumugi_nvim::notation;
-use tsumugi_protocol::Typing;
+use tsumugi_protocol::{Answer, Ask, Typing};
 use tsumugi_term::{Pane, Screen};
 
 use super::{ATTACH_WAIT_STEPS, pane_for};
@@ -77,6 +78,16 @@ async fn type_prompt_into(pane: &Pane, taken: &Taken) {
         }
     }
     type_into(pane, rest).await;
+}
+
+/// Why the host did not take what was asked of it; none when it did.
+fn unsent(answer: Answer) -> Option<String> {
+    match answer {
+        Answer::Done => None,
+        Answer::Failed { text } => Some(text),
+        Answer::Unconfirmed { text } => Some(format!("Could not confirm it went: {text}")),
+        other => Some(format!("The host answered unexpectedly: {other:?}")),
+    }
 }
 
 /// Where a prompt sent through a remote connection goes.
@@ -264,7 +275,7 @@ impl Ui {
                 let answer = app
                     .ask_prompt(
                         &environment,
-                        tsumugi_protocol::Ask::SubmitPrompt {
+                        Ask::SubmitPrompt {
                             session,
                             agent: taken.agent,
                             text: taken.sent_text(),
@@ -292,6 +303,26 @@ impl Ui {
                 app.dispatch(Msg::PromptWent(false));
                 return;
             };
+            // The host queues it behind the turn under way, as it does a
+            // phone's.
+            if let Tab::Session(_, session) = &tab
+                && goes_to_host_queue(&app.hosts.peek(), &app.readings.peek(), &tab, taken.agent)
+            {
+                let ask = Ask::SubmitPrompt {
+                    session: session.clone(),
+                    agent: taken.agent,
+                    text: taken.sent_text(),
+                    images: taken.pictures(),
+                    wait: None,
+                };
+                let failed = unsent(app.ask_in(&environment, ask).await);
+                let sent = failed.is_none();
+                if let Some(why) = failed {
+                    app.status(Some(why));
+                }
+                app.dispatch(Msg::PromptWent(sent));
+                return;
+            }
             let size = ui.local.console_size_for(&tab);
             let sent = match pane_for(app, &ui.hub, &tab, size).await {
                 Some(p) => {
@@ -317,6 +348,19 @@ impl Ui {
                 }
             };
             app.dispatch(Msg::PromptWent(sent));
+        });
+    }
+
+    /// Ask the host of `tab` to send what waits for its session now.
+    pub(crate) fn send_queued_now(&self, tab: Tab, session: String, agent: Agent) {
+        let app = self.app;
+        spawn(async move {
+            let ask = Ask::SendQueuedNow { session, agent };
+            let answer = app.ask_in(tab.environment(), ask).await;
+            app.dispatch(Msg::QueuedNowAnswered {
+                tab,
+                failed: unsent(answer),
+            });
         });
     }
 
@@ -406,6 +450,19 @@ impl Ui {
 mod tests {
     use super::*;
     use tsumugi_model::EnvironmentId;
+
+    #[test]
+    fn only_a_done_answer_counts_as_taken() {
+        assert_eq!(unsent(Answer::Done), None);
+        let why = |answer| unsent(answer).unwrap();
+        assert_eq!(why(Answer::Failed { text: "no".into() }), "no");
+        assert!(
+            why(Answer::Unconfirmed {
+                text: "lost".into()
+            })
+            .contains("lost")
+        );
+    }
 
     #[test]
     fn a_remote_prompt_goes_to_the_session_or_draft_it_was_written_for() {
