@@ -245,8 +245,13 @@ to trust the folder. One that has drawn its input box is no longer starting,
 even when what its program reported was lost.
 The mouse wheel scrolls the console back in either case, and what is sent to
 it shows the bottom again.
-A key the `console` area does not bind, in a session's console, starts
-reading it: what the console holds, scrolled off and on screen, colours kept,
+
+In a session's console all four arrows go to the agent by default.
+Ctrl+p and Ctrl+n recall sent prompts. Unbound Vim motion, paging, search
+and selection keys start reading. The reader receives the whole sequence
+when its first key starts reading. Other unbound keys do nothing.
+
+What the console holds, scrolled off and on screen, colours kept,
 is read in Neovim, with your own Vim keys for moving, scrolling, searching and
 selecting, and a yank copies to the clipboard. It follows what the session
 writes meanwhile. `q`, `Esc` or `G` in normal mode goes back to the console live,
