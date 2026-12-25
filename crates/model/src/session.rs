@@ -126,7 +126,9 @@ impl Agent {
 /// Whether a prompt the user sends to a session of `agent` in `state` waits in
 /// the work host's queue rather than being typed now. `queue_pending` says
 /// that earlier prompts of the session are still to be taken in, which a later
-/// one must not overtake. One that answers a wait is typed at once.
+/// one must not overtake. One that answers a wait is typed at once, and so is
+/// one to a session whose turn failed: those waiting stay until a turn ends
+/// well, and it is what starts one.
 ///
 /// Claude Code keeps a queue of its own, which Tsumugi reads. Nothing is known
 /// of the turns of a command session.
@@ -138,6 +140,7 @@ pub fn host_queues_prompt(
 ) -> bool {
     !answers_wait
         && !matches!(agent, Agent::Claude | Agent::Generic)
+        && *state != State::Failed
         && (*state == State::Working || queue_pending)
 }
 
@@ -498,10 +501,16 @@ mod tests {
 
     #[test]
     fn a_prompt_is_queued_behind_those_still_waiting_and_never_when_it_answers_a_wait() {
-        for state in [State::Idle, State::Done, State::Failed] {
+        for state in [State::Idle, State::Done, State::Background] {
             assert!(!host_queues_prompt(Agent::Codex, &state, false, false));
             assert!(host_queues_prompt(Agent::Codex, &state, false, true));
         }
+        assert!(!host_queues_prompt(
+            Agent::Codex,
+            &State::Failed,
+            false,
+            true
+        ));
         assert!(!host_queues_prompt(
             Agent::Codex,
             &State::Working,

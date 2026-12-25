@@ -19,8 +19,10 @@ messages and review feedback. A command session has no queue.
 ## Delivery
 
 The host sends the waiting prompts first in, first out, one a turn, only
-once the session's turn has ended and its screen shows an idle prompt. A
-question, a permission or any other dialog holds them back.
+once the session's turn has ended and its screen shows an idle prompt, even
+with work still running behind it. A question, a permission or any other
+dialog holds them back. So does a turn that failed: a new message then goes
+to the agent at once, and the rest follow when its turn ends.
 
 The queue outlasts a restart of the work host and is dropped when its session
 ends. A prompt whose typing could not be confirmed is not typed again.

@@ -954,9 +954,8 @@ pub(crate) async fn submit_at_prompt(
     agent: tsumugi_model::Agent,
     text: &str,
     images: &[PathBuf],
-    external: bool,
 ) -> Result<Answer, String> {
-    submit_checked_prompt(session, agent, text, images, None, external, true, None).await
+    submit_checked_prompt(session, agent, text, images, None, false, true, None).await
 }
 
 pub(crate) async fn submit_feedback_prompt(

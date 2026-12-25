@@ -146,8 +146,7 @@ impl Queues {
             self.keep_or_warn();
         }
         self.typed.retain(|id, at| {
-            found(id).is_some_and(|s| matches!(s.state, State::Idle | State::Done))
-                && now.duration_since(*at) < TURN_START
+            found(id).is_some_and(|s| turn_ended(&s.state)) && now.duration_since(*at) < TURN_START
         });
     }
 
@@ -158,7 +157,7 @@ impl Queues {
             .iter()
             .filter(|s| {
                 s.rest.is_none()
-                    && matches!(s.state, State::Idle | State::Done)
+                    && turn_ended(&s.state)
                     && self.waiting.contains_key(&s.id)
                     && !self.claimed.contains(&s.id)
                     && !self.typed.contains_key(&s.id)
@@ -226,6 +225,12 @@ impl Queues {
     fn typed(&mut self, session: &str, now: Instant) {
         self.typed.insert(session.into(), now);
     }
+}
+
+/// Whether a session in `state` ended its turn well. Work left running behind
+/// it, as a server, may never end and holds nothing back.
+fn turn_ended(state: &State) -> bool {
+    matches!(state, State::Idle | State::Done | State::Background)
 }
 
 /// The words and images of `prompts` as one prompt.
@@ -344,22 +349,17 @@ async fn deliver(session: &str, agent: Agent) -> Result<(), String> {
         return Ok(());
     }
     let taken = with(|queues| queues.take_head(session));
-    type_taken(session, agent, taken, true).await.map(drop)
+    type_taken(session, agent, taken).await.map(drop)
 }
 
 /// Type `taken` as one prompt: put back if refused before anything was
 /// typed, and never typed again once it may have been.
-async fn type_taken(
-    session: &str,
-    agent: Agent,
-    taken: Vec<Prompt>,
-    external: bool,
-) -> Result<Answer, String> {
+async fn type_taken(session: &str, agent: Agent, taken: Vec<Prompt>) -> Result<Answer, String> {
     if taken.is_empty() {
         return Err("no message waits in the queue any more".into());
     }
     let (text, images) = joined(&taken);
-    match crate::asks::submit_at_prompt(session, agent, &text, &images, external).await {
+    match crate::asks::submit_at_prompt(session, agent, &text, &images).await {
         Ok(answer) => {
             if let Answer::Unconfirmed { text } = &answer {
                 tracing::warn!(error = %text, %session, "a queued prompt may not have been typed");
@@ -431,7 +431,7 @@ async fn stop_and_type(
         }
     }
     let taken = with(|queues| queues.take_batch(session));
-    type_taken(session, agent, taken, false).await
+    type_taken(session, agent, taken).await
 }
 
 #[cfg(test)]
@@ -512,12 +512,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut queues = queues(dir.path(), &["one"]);
 
-        for state in [
-            State::Working,
-            State::Background,
-            State::Waiting(Wait::Input),
-            State::Failed,
-        ] {
+        for state in [State::Working, State::Waiting(Wait::Input), State::Failed] {
             assert!(queues.claim_due(&[codex(state)]).is_empty());
         }
         let resting = session("a")
@@ -526,10 +521,14 @@ mod tests {
             .rest(Rest::Hibernated)
             .build();
         assert!(queues.claim_due(&[resting]).is_empty());
-        assert_eq!(
-            queues.claim_due(&[codex(State::Done)]),
-            [("a".to_string(), Agent::Codex)]
-        );
+        for state in [State::Background, State::Done] {
+            assert_eq!(
+                queues.claim_due(&[codex(state)]),
+                [("a".to_string(), Agent::Codex)]
+            );
+            queues.release("a");
+        }
+        queues.claim("a");
         assert!(queues.claim_due(&[codex(State::Done)]).is_empty());
     }
 
