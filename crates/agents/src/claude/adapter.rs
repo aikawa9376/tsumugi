@@ -243,6 +243,344 @@ impl AgentAdapter for Claude {
 struct ClaudeConversation(super::transcript::Transcript);
 
 #[cfg(test)]
+mod reply_boundary_tests {
+    use super::*;
+    use crate::testing::append;
+    use serde_json::{Value, json};
+    use tsumugi_model::conversation::reply::awaits_reply;
+
+    fn reader(dir: &Path) -> (ClaudeConversation, PathBuf) {
+        let path = dir.join("conversation.jsonl");
+        let conv = ClaudeConversation(super::super::transcript::Transcript::new(&path, dir, dir));
+        (conv, path)
+    }
+
+    fn write_lines(path: &Path, lines: &[Value]) {
+        for line in lines {
+            append(path, &format!("{line}\n"));
+        }
+    }
+
+    fn judged(reader: &mut ClaudeConversation) -> bool {
+        reader.read();
+        let messages = reader.messages();
+        let start = reader.turn_start().min(messages.len());
+        awaits_reply(&messages[start..])
+    }
+
+    fn user(text: &str) -> Value {
+        json!({"type": "user", "message": {"role": "user", "content": text}})
+    }
+
+    fn assistant_call(id: &str, name: &str) -> Value {
+        json!({
+            "type": "assistant",
+            "message": {
+                "role": "assistant",
+                "stop_reason": "tool_use",
+                "content": [{"type": "tool_use", "id": id, "name": name, "input": {}}]
+            }
+        })
+    }
+
+    fn tool_result(id: &str, text: &str) -> Value {
+        json!({
+            "type": "user",
+            "message": {
+                "role": "user",
+                "content": [{"type": "tool_result", "tool_use_id": id, "content": text}]
+            }
+        })
+    }
+
+    fn assistant_end(text: &str) -> Value {
+        json!({
+            "type": "assistant",
+            "message": {
+                "role": "assistant",
+                "stop_reason": "end_turn",
+                "content": [{"type": "text", "text": text}]
+            }
+        })
+    }
+
+    fn turn_duration() -> Value {
+        json!({"type": "system", "subtype": "turn_duration", "isMeta": false})
+    }
+
+    fn channel(body: &str) -> Value {
+        json!({
+            "type": "user",
+            "isMeta": true,
+            "origin": {"kind": "channel", "server": "tsumugi"},
+            "message": {
+                "role": "user",
+                "content": format!("<channel source=\"tsumugi\" message_id=\"m1\" from=\"s1\">{body}</channel>")
+            }
+        })
+    }
+
+    #[test]
+    fn a_channel_turn_after_await_reply_judges_only_the_new_turn_once_it_answers_and_hides_meta() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut r, path) = reader(dir.path());
+        write_lines(
+            &path,
+            &[
+                user("Start"),
+                assistant_call("c1", "mcp__tsumugi__await_reply"),
+                tool_result("c1", "Noted"),
+                assistant_end("Tell me which option to take."),
+                json!({"type": "system", "subtype": "stop_hook_summary"}),
+                turn_duration(),
+            ],
+        );
+        assert!(judged(&mut r));
+
+        // A boundary with nothing after it keeps the finished turn's wait.
+        write_lines(
+            &path,
+            &[channel(
+                "[schedule]\nheld_start_started\n\"worker\" has started",
+            )],
+        );
+        assert!(judged(&mut r));
+
+        // Once the notification turn reports without asking, the earlier wait clears.
+        write_lines(
+            &path,
+            &[
+                assistant_end("The held worker started and completed."),
+                turn_duration(),
+            ],
+        );
+        assert!(!judged(&mut r));
+
+        // Two notification turns in a row: the next asks again, and the third settles it.
+        write_lines(
+            &path,
+            &[channel(
+                "[message] from worker (w1) working in /w:\nworker_done\noutcome: failed\nsummary: conflict",
+            )],
+        );
+        assert!(!judged(&mut r));
+        write_lines(
+            &path,
+            &[
+                assistant_end("The worker hit a conflict. Should I rebase?"),
+                turn_duration(),
+            ],
+        );
+        assert!(judged(&mut r));
+
+        write_lines(
+            &path,
+            &[channel(
+                "[message] from worker (w1) working in /w:\nresolved",
+            )],
+        );
+        assert!(judged(&mut r));
+        write_lines(
+            &path,
+            &[assistant_end("Conflict is resolved now."), turn_duration()],
+        );
+        assert!(!judged(&mut r));
+
+        // A notification turn that calls await_reply itself waits again.
+        write_lines(
+            &path,
+            &[channel(
+                "[message] from peer (p1) working in /w:\ncheck config",
+            )],
+        );
+        write_lines(
+            &path,
+            &[
+                assistant_call("c2", "mcp__tsumugi__await_reply"),
+                tool_result("c2", "Noted"),
+                assistant_end("Pick staging or production."),
+                turn_duration(),
+            ],
+        );
+        assert!(judged(&mut r));
+
+        for m in r.messages() {
+            assert!(
+                !m.text.contains("<channel") && !m.text.contains("[message] from "),
+                "{m:?}"
+            );
+        }
+
+        // Re-reading a replaced transcript resets turn_start cleanly.
+        std::fs::write(
+            &path,
+            format!("{}\n{}\n", user("Fresh"), assistant_end("Done.")),
+        )
+        .unwrap();
+        assert!(!judged(&mut r));
+        assert_eq!(r.turn_start(), 0);
+    }
+
+    #[test]
+    fn peer_task_notification_stop_hook_and_earlier_ask_opener_do_not_leak_across_turns() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut r, path) = reader(dir.path());
+        // Words before await_reply in Turn 1 still wait, then peer turn clears it.
+        write_lines(
+            &path,
+            &[
+                user("Go"),
+                json!({
+                    "type": "assistant",
+                    "message": {
+                        "role": "assistant",
+                        "stop_reason": "tool_use",
+                        "content": [
+                            {"type": "text", "text": "Choose A or B."},
+                            {"type": "tool_use", "id": "c1", "name": "mcp__tsumugi__await_reply", "input": {}}
+                        ]
+                    }
+                }),
+                tool_result("c1", "Noted"),
+                json!({"type": "assistant", "message": {"role": "assistant", "stop_reason": "end_turn", "content": []}}),
+                turn_duration(),
+            ],
+        );
+        assert!(judged(&mut r));
+
+        write_lines(
+            &path,
+            &[
+                json!({"type": "user", "origin": {"kind": "peer", "name": "helper"}, "message": {"role": "user", "content": "Peer update"}}),
+            ],
+        );
+        assert!(judged(&mut r), "peer boundary alone keeps wait");
+        write_lines(&path, &[assistant_end("Peer handled it."), turn_duration()]);
+        assert!(!judged(&mut r));
+
+        // Turn calls await_reply, then a task-notification turn clears it.
+        write_lines(
+            &path,
+            &[
+                user("Run background"),
+                assistant_call("c2", "mcp__tsumugi__await_reply"),
+                tool_result("c2", "Noted"),
+                assistant_end("Waiting on you while background runs."),
+                turn_duration(),
+                json!({
+                    "type": "user",
+                    "promptSource": "system",
+                    "origin": {"kind": "task-notification"},
+                    "message": {"role": "user", "content": "<task-notification>\n<task-id>k1</task-id>\n<status>completed</status>\n</task-notification>"}
+                }),
+            ],
+        );
+        assert!(judged(&mut r), "task-notification notice alone keeps wait");
+        write_lines(
+            &path,
+            &[
+                assistant_end("Background task k1 finished."),
+                turn_duration(),
+            ],
+        );
+        assert!(!judged(&mut r));
+
+        // Plain task-notification without isMeta or XML tags is also a turn boundary.
+        write_lines(
+            &path,
+            &[
+                user("Another background"),
+                assistant_call("c2b", "mcp__tsumugi__await_reply"),
+                tool_result("c2b", "Noted"),
+                assistant_end("Waiting again."),
+                turn_duration(),
+                json!({
+                    "type": "user",
+                    "origin": {"kind": "task-notification"},
+                    "message": {"role": "user", "content": "Task finished"}
+                }),
+            ],
+        );
+        assert!(judged(&mut r), "plain task-notification alone keeps wait");
+        write_lines(
+            &path,
+            &[assistant_end("Handled task result."), turn_duration()],
+        );
+        assert!(!judged(&mut r));
+
+        // Stop hook continuation after end_turn (without turn_duration) clears earlier await_reply.
+        write_lines(
+            &path,
+            &[
+                user("Ask then get held at stop"),
+                assistant_call("c3", "mcp__tsumugi__await_reply"),
+                tool_result("c3", "Noted"),
+                assistant_end("Choose one."),
+                json!({
+                    "type": "user",
+                    "isMeta": true,
+                    "message": {"role": "user", "content": "Stop hook feedback:\n[/bin/tsumugi mcp hook]: [message] from lead (l1) working in /w:\nuse the default"}
+                }),
+            ],
+        );
+        assert!(judged(&mut r), "stop hook feedback alone keeps wait");
+        write_lines(
+            &path,
+            &[
+                assistant_end("Lead answered; used the default."),
+                turn_duration(),
+            ],
+        );
+        assert!(!judged(&mut r));
+
+        // Earlier ask_opener does not suppress a question asked of the user in the next channel turn.
+        write_lines(
+            &path,
+            &[
+                user("Consult lead"),
+                assistant_call("c4", "mcp__tsumugi__ask_opener"),
+                tool_result("c4", "Sent"),
+                assistant_end("Asked the lead."),
+                turn_duration(),
+            ],
+        );
+        assert!(!judged(&mut r));
+        write_lines(
+            &path,
+            &[
+                channel("[message] from lead (l1) working in /w:\nask the user directly"),
+                assistant_end("Lead asked me to check with you: should we ship this?"),
+                turn_duration(),
+            ],
+        );
+        assert!(judged(&mut r));
+    }
+
+    #[test]
+    fn mid_turn_meta_reminders_and_image_notes_after_await_reply_keep_the_wait() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut r, path) = reader(dir.path());
+        write_lines(
+            &path,
+            &[
+                user("Inspect screenshot and ask me"),
+                assistant_call("c1", "mcp__tsumugi__await_reply"),
+                tool_result("c1", "Noted"),
+                assistant_call("c2", "Read"),
+                tool_result("c2", "image bytes"),
+                json!({"type": "user", "isMeta": true, "message": {"role": "user", "content": "[Image: original 1920x1080, displayed at 1000x562]"}}),
+                json!({"type": "user", "isMeta": true, "message": {"role": "user", "content": "<system-reminder>Stay concise.</system-reminder>"}}),
+                json!({"type": "user", "origin": {"kind": "task-notification"}, "message": {"role": "user", "content": "mid-turn task finished"}}),
+                assistant_end("Pick layout A or layout B."),
+                turn_duration(),
+            ],
+        );
+        assert!(judged(&mut r));
+        assert_eq!(r.turn_start(), 0);
+    }
+}
+
+#[cfg(test)]
 #[test]
 fn a_claude_conversation_stamp_changes_when_its_transcript_grows() {
     let dir = tempfile::tempdir().unwrap();
@@ -266,6 +604,9 @@ impl ConversationReader for ClaudeConversation {
     }
     fn messages(&self) -> Vec<tsumugi_model::conversation::Message> {
         self.0.messages()
+    }
+    fn turn_start(&self) -> usize {
+        self.0.turn_start()
     }
     fn stats(&self) -> tsumugi_model::ConversationStats {
         self.0.stats()

@@ -169,6 +169,9 @@ impl Follow for Transcript {
                 };
                 let text = super::past::unwrap_request(content);
                 if text.is_empty() {
+                    if content.contains("<SYSTEM_MESSAGE>") {
+                        self.found.note_turn_boundary();
+                    }
                     return;
                 }
                 self.stats.user_turns += 1;
@@ -268,6 +271,10 @@ impl Follow for Transcript {
 impl ConversationReader for Transcript {
     fn messages(&self) -> Vec<tsumugi_model::conversation::Message> {
         self.found.messages()
+    }
+
+    fn turn_start(&self) -> usize {
+        self.found.turn_start()
     }
 
     fn plans(&self) -> Vec<crate::links::PlanCall> {
@@ -654,5 +661,103 @@ mod tests {
         assert_eq!(calls[5].summary, "/r/src");
         assert_eq!(calls[6].name, "mcp__tsumugi__resources");
         assert_eq!(calls[6].summary, "1");
+    }
+
+    #[test]
+    fn a_turn_begun_by_a_tsumugi_message_clears_earlier_await_reply_once_it_answers() {
+        use tsumugi_model::conversation::reply::awaits_reply;
+        let root = tempfile::tempdir().unwrap();
+        let path = kept(
+            root.path(),
+            "c1",
+            &[
+                line(json!({
+                    "type": "USER_INPUT",
+                    "content": "<USER_REQUEST>\nStart\n</USER_REQUEST>"
+                })),
+                line(json!({
+                    "type": "PLANNER_RESPONSE",
+                    "content": "Choose A or B.",
+                    "tool_calls": [{"name": "call_mcp_tool", "args": {
+                        "ServerName": "\"tsumugi\"",
+                        "ToolName": "\"await_reply\"",
+                        "Arguments": "{}"
+                    }}]
+                })),
+                line(json!({"type": "GENERIC", "status": "DONE", "content": "Noted"})),
+            ],
+        );
+        let mut reader =
+            Transcript::open(root.path().into(), "c1".into(), root.path(), root.path());
+        let judged = |reader: &mut Transcript| {
+            reader.read();
+            let ms = reader.messages();
+            awaits_reply(&ms[reader.turn_start().min(ms.len())..])
+        };
+        assert!(judged(&mut reader));
+
+        append(
+            &path,
+            &line(json!({
+                "type": "USER_INPUT",
+                "content": "<USER_REQUEST>\n[message] from worker (w1) working in /w:\nworker_done\noutcome: succeeded\nsummary: done\n</USER_REQUEST>"
+            })),
+        );
+        assert!(judged(&mut reader), "boundary alone keeps wait");
+
+        append(
+            &path,
+            &line(json!({
+                "type": "PLANNER_RESPONSE",
+                "content": "The worker finished cleanly."
+            })),
+        );
+        assert!(!judged(&mut reader));
+        assert!(
+            reader
+                .messages()
+                .iter()
+                .all(|m| !m.text.contains("[message] from "))
+        );
+
+        append(
+            &path,
+            &line(json!({
+                "type": "USER_INPUT",
+                "content": "<USER_REQUEST>\n</USER_REQUEST>\n<SYSTEM_MESSAGE>\n[message] from peer (p1):\nask\n</SYSTEM_MESSAGE>"
+            })),
+        );
+        append(
+            &path,
+            &line(json!({
+                "type": "PLANNER_RESPONSE",
+                "content": "Shall I close the worktree?"
+            })),
+        );
+        assert!(judged(&mut reader));
+
+        // Switching from compact transcript.jsonl to transcript_full.jsonl recomputes turn_start.
+        let full = path.with_file_name("transcript_full.jsonl");
+        std::fs::write(
+            &full,
+            [
+                line(json!({"type": "USER_INPUT", "content": "<USER_REQUEST>\nStart\n</USER_REQUEST>"})),
+                line(json!({
+                    "type": "PLANNER_RESPONSE",
+                    "content": "Choose A or B.",
+                    "tool_calls": [{"name": "call_mcp_tool", "args": {
+                        "ServerName": "tsumugi",
+                        "ToolName": "await_reply",
+                        "Arguments": {}
+                    }}]
+                })),
+                line(json!({"type": "GENERIC", "status": "DONE", "content": "Noted"})),
+                line(json!({"type": "USER_INPUT", "content": "<USER_REQUEST>\n[message] from worker (w1) working in /w:\ndone\n</USER_REQUEST>"})),
+                line(json!({"type": "PLANNER_RESPONSE", "content": "All settled."})),
+            ]
+            .concat(),
+        )
+        .unwrap();
+        assert!(!judged(&mut reader));
     }
 }
