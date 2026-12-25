@@ -136,6 +136,36 @@ pub fn issue_count_rows(counts: IssueCounts) -> Vec<StatusCount> {
     ])
 }
 
+#[derive(Default, uniffi::Record)]
+pub struct CatchUpCounts {
+    pub questions: u32,
+    pub failed_tasks: u32,
+    pub failed_sessions: u32,
+    pub failed_checks: u32,
+    pub completed: u32,
+    pub pulls_ready: u32,
+    pub reports: u32,
+    pub new_tasks: u32,
+    pub lessons: u32,
+    pub new_issues: u32,
+}
+
+#[uniffi::export]
+pub fn catch_up_count_rows(counts: CatchUpCounts) -> Vec<StatusCount> {
+    rows([
+        ("Questions", counts.questions, Tone::Attention),
+        ("Failed tasks", counts.failed_tasks, Tone::Error),
+        ("Failed sessions", counts.failed_sessions, Tone::Error),
+        ("Failed checks", counts.failed_checks, Tone::Error),
+        ("Completed", counts.completed, Tone::Done),
+        ("Pulls ready", counts.pulls_ready, Tone::Done),
+        ("Reports", counts.reports, Tone::Working),
+        ("New tasks", counts.new_tasks, Tone::Working),
+        ("Lessons", counts.lessons, Tone::Idle),
+        ("New issues", counts.new_issues, Tone::Idle),
+    ])
+}
+
 /// The rows of a rollup's summary, in the order the standings read, with
 /// what is zero left out.
 #[uniffi::export]
@@ -301,6 +331,38 @@ mod tests {
             ..IssueCounts::default()
         };
         assert_eq!(issue_count_rows(only_open).len(), 1);
+    }
+
+    #[test]
+    fn catch_up_rows_skip_zeros_and_keep_the_review_order_and_tones() {
+        assert!(catch_up_count_rows(CatchUpCounts::default()).is_empty());
+        let counts = CatchUpCounts {
+            questions: 1,
+            failed_tasks: 2,
+            failed_sessions: 3,
+            failed_checks: 4,
+            completed: 5,
+            pulls_ready: 6,
+            reports: 7,
+            new_tasks: 8,
+            lessons: 9,
+            new_issues: 10,
+        };
+        assert_eq!(
+            catch_up_count_rows(counts),
+            [
+                row("Questions", 1, MobileStatusTone::Attention),
+                row("Failed tasks", 2, MobileStatusTone::Error),
+                row("Failed sessions", 3, MobileStatusTone::Error),
+                row("Failed checks", 4, MobileStatusTone::Error),
+                row("Completed", 5, MobileStatusTone::Done),
+                row("Pulls ready", 6, MobileStatusTone::Done),
+                row("Reports", 7, MobileStatusTone::Working),
+                row("New tasks", 8, MobileStatusTone::Working),
+                row("Lessons", 9, MobileStatusTone::Idle),
+                row("New issues", 10, MobileStatusTone::Idle),
+            ]
+        );
     }
 
     #[test]
