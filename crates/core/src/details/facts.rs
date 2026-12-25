@@ -622,11 +622,7 @@ pub(super) fn file_link(path: &str, touch: Touch) -> Link {
 /// What a subagent shows: what it is called now, and how it
 /// stands, how long it ran told at `now_ms`.
 pub fn shown_agent(a: &Agent, now_ms: u64) -> (String, String) {
-    let label = match (&a.title, a.description.as_str()) {
-        (Some(title), _) => title.clone(),
-        (None, "") => "subagent".to_string(),
-        (None, description) => description.to_string(),
-    };
+    let label = agent_title(a);
     let took = a
         .started_ms
         .map(|start| lasted(a.ended_ms.unwrap_or(now_ms).saturating_sub(start)));
@@ -640,7 +636,15 @@ pub fn shown_agent(a: &Agent, now_ms: u64) -> (String, String) {
     (label, tag)
 }
 
-fn standing_word(s: Standing) -> &'static str {
+pub fn agent_title(a: &Agent) -> String {
+    match (&a.title, a.description.as_str()) {
+        (Some(title), _) => title.clone(),
+        (None, "") => "subagent".to_string(),
+        (None, description) => description.to_string(),
+    }
+}
+
+pub fn standing_word(s: Standing) -> &'static str {
     match s {
         Standing::Running => "running",
         Standing::Done => "done",
