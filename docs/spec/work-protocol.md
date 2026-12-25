@@ -64,6 +64,14 @@ whole each time; the first it is sent, one that shrank or was rewritten, and
 one of another conversation are sent whole, and so is every conversation to a
 window that speaks an older version.
 
+A client can name, for a conversation it shows, how many of its last messages
+it wants at least. It is then sent the end of the conversation, from the start
+of a turn where one begins not far before, and how many messages came before
+that; what the conversation gains follows as above. To read further back it
+names a larger number, and is sent the longer end whole. The phone does so,
+as a long conversation is several megabytes and it is sent anew each time the
+phone connects. A host too old to know of it sends the conversation whole.
+
 A client that speaks work protocol 33 or newer can ask for the suggested
 prompts of the sessions it names in what it shows
 ([suggested prompts](settings.md#prompt-suggestions)), and is told them with
@@ -127,6 +135,9 @@ when the session stops waiting for input.
 - a message changed after it was sent is sent again with what follows it
 - a transcript that shrank, was rewritten or is of another conversation is sent whole
 - a window that does not read appends is sent every transcript whole
+- a window that wants the end of a conversation is sent it from the start of a turn, then what it gains, and more of it when it wants more
+- a window that names no end for a conversation is sent all of it
+- the end of a conversation keeps each picture with its message
 - a transcript append goes on from the messages it keeps
 - a transcript append that does not follow on from what is held is not taken in
 - clients without transcript appends can still speak to the work host

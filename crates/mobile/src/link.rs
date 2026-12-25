@@ -388,6 +388,9 @@ pub struct Shown {
     work: WorkSnapshot,
     session_states: Option<Vec<SessionState>>,
     session: Option<String>,
+    /// How many of its last messages are wanted of a conversation scrolled
+    /// back in, by its session, while that is open.
+    earlier: Option<(String, usize)>,
     asked: Option<Sight>,
     /// Whether the Overview is in sight, with its usage and linked pull requests.
     usage: bool,
@@ -537,6 +540,19 @@ impl Shown {
         self.update_sight()
     }
 
+    /// Read a conversation from further back: how many of its last messages
+    /// are wanted, with its session.
+    fn show_earlier(&mut self, earlier: Option<(String, usize)>) -> Next {
+        if self.earlier == earlier {
+            return Next::Nothing;
+        }
+        self.earlier = earlier;
+        if self.syncing {
+            return Next::Nothing;
+        }
+        self.update_sight()
+    }
+
     fn show_task_usage(&mut self, task: Option<String>) -> Next {
         if !self.reads_task_usage || self.task_usage == task {
             return Next::Nothing;
@@ -587,6 +603,12 @@ impl Shown {
             wanted.all_ports = true;
             wanted.details = true;
             wanted.system.get_or_insert(UsageSettings::NONE);
+        }
+        if let Some((session, messages)) = &self.earlier
+            && let Some(tail) = wanted.tails.get_mut(session)
+            && self.session.as_ref() == Some(session)
+        {
+            *tail = *messages.max(tail);
         }
         wanted.commands = self.selected_session().map(sessions::command_sight);
         if self.reads_task_usage {
@@ -652,6 +674,9 @@ impl Shown {
     }
 }
 
+/// How many of the last messages of a conversation the phone first reads.
+pub(crate) const TAIL: usize = 200;
+
 fn sight(session: Option<String>, mut conversations: BTreeSet<String>, usage: bool) -> Sight {
     conversations.extend(session.iter().cloned());
     // Suggested prompts are asked for the sessions whose conversation is read;
@@ -664,6 +689,7 @@ fn sight(session: Option<String>, mut conversations: BTreeSet<String>, usage: bo
         details,
         ports: session.is_some(),
         session,
+        tails: conversations.iter().map(|id| (id.clone(), TAIL)).collect(),
         conversations,
         suggestions,
         agents: usage,
@@ -753,6 +779,7 @@ pub async fn watch(
             session_usage,
             machine_ports: None,
             task_usage: None,
+            earlier: None,
             issue_pulls: None,
             display: None,
         },
@@ -768,6 +795,7 @@ pub(crate) struct Views {
     pub session_usage: Receiver<bool>,
     pub machine_ports: Option<Receiver<bool>>,
     pub task_usage: Option<Receiver<Option<String>>>,
+    pub earlier: Option<Receiver<Option<(String, usize)>>>,
     pub issue_pulls: Option<Receiver<BTreeSet<String>>>,
     pub display: Option<Receiver<DisplayPhase>>,
 }
@@ -821,6 +849,7 @@ async fn watch_patches(
         mut session_usage,
         mut machine_ports,
         mut task_usage,
+        mut earlier,
         mut issue_pulls,
         mut display,
     } = views;
@@ -868,6 +897,9 @@ async fn watch_patches(
             .as_mut()
             .and_then(|wanted| wanted.borrow_and_update().clone()),
         reads_task_usage: work.version >= tsumugi_protocol::SESSION_USAGE,
+        earlier: earlier
+            .as_mut()
+            .and_then(|wanted| wanted.borrow_and_update().clone()),
         reads_linked_pulls: work.version >= tsumugi_protocol::PULL_REQUEST_HANDOFF,
         reads_pull_feedback: work.version >= tsumugi_protocol::PULL_REQUEST_COMMENTS,
         // The rule of `Hello::supports_issue_after_edit`: 61 is advertised
@@ -914,6 +946,7 @@ async fn watch_patches(
                     shown.machine_ports = machine_ports.as_mut().is_some_and(|v| *v.borrow_and_update());
                     shown.session_usage = *session_usage.borrow_and_update();
                     shown.task_usage = task_usage.as_mut().and_then(|wanted| wanted.borrow_and_update().clone());
+                    shown.earlier = earlier.as_mut().and_then(|wanted| wanted.borrow_and_update().clone());
                     shown.issue_pulls = issue_pulls.as_mut().map(|wanted| wanted.borrow_and_update().clone()).unwrap_or_default();
                 }
                 if !shown.syncing {
@@ -961,6 +994,17 @@ async fn watch_patches(
                     return LinkError::Lost("the phone stopped watching".into());
                 }
                 shown.show_task_usage(task_usage.as_mut().and_then(|wanted| wanted.borrow_and_update().clone()))
+            }
+            shown_earlier = async {
+                match earlier.as_mut() {
+                    Some(wanted) => wanted.changed().await,
+                    None => std::future::pending().await,
+                }
+            } => {
+                if shown_earlier.is_err() {
+                    return LinkError::Lost("the phone stopped watching".into());
+                }
+                shown.show_earlier(earlier.as_mut().and_then(|wanted| wanted.borrow_and_update().clone()))
             }
             shown_issues = async {
                 match issue_pulls.as_mut() {
@@ -1963,6 +2007,7 @@ mod tests {
                         session_usage,
                         machine_ports: None,
                         task_usage: None,
+                        earlier: None,
                         issue_pulls: None,
                         display: Some(phase),
                     },
@@ -2128,6 +2173,7 @@ mod tests {
                     session_usage,
                     machine_ports: None,
                     task_usage: None,
+                    earlier: None,
                     issue_pulls: None,
                     display: None,
                 },
@@ -2475,6 +2521,29 @@ mod tests {
         assert_eq!(sight.pulls, BTreeSet::from([key]));
         assert!(!sight.overview);
         assert!(wanted(shown.show_issue_pulls(BTreeSet::new())).is_empty());
+    }
+
+    #[test]
+    fn reading_further_back_is_asked_of_the_open_session_alone() {
+        let tails = |next| match next {
+            Next::Ask(request) => match *request {
+                Request::Watch(sight) => sight.tails,
+                other => panic!("{other:?}"),
+            },
+            other => panic!("{other:?}"),
+        };
+        let ends = |a, b| BTreeMap::from([("a".to_string(), a), ("b".to_string(), b)]);
+        let mut shown = Shown::default();
+        shown.take(Event::Snapshot(Box::new(work_with(&[("a", 1), ("b", 1)]))));
+
+        assert_eq!(tails(shown.select(Some("a".into()))), ends(TAIL, TAIL));
+        let back = Some(("a".to_string(), 2 * TAIL));
+        assert_eq!(
+            tails(shown.show_earlier(back.clone())),
+            ends(2 * TAIL, TAIL)
+        );
+        assert_eq!(shown.show_earlier(back), Next::Nothing);
+        assert_eq!(tails(shown.select(Some("b".into()))), ends(TAIL, TAIL));
     }
 
     #[test]

@@ -31,11 +31,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -90,6 +92,12 @@ internal fun planProgress(steps: List<PlanStep>): String =
 internal fun editCounts(added: UInt, removed: UInt): Pair<String, String>? =
     if (added == 0u && removed == 0u) null else "+$added" to "−$removed"
 
+/** How near the first part shown the reader comes before what precedes it is asked for. */
+private const val NEAR_START = 8
+
+/** Asks for the open conversation from further back, by how many of its last messages to read. */
+internal val LocalShowEarlier = staticCompositionLocalOf<(UInt) -> Unit> { {} }
+
 @Composable
 internal fun ConversationContent(conversation: Conversation?, agent: String, loading: Boolean) {
     if (conversation == null || conversation.parts.isEmpty()) {
@@ -106,6 +114,12 @@ internal fun ConversationContent(conversation: Conversation?, agent: String, loa
             derivedStateOf {
                 list.layoutInfo.visibleItemsInfo.lastOrNull()?.index?.let { it < parts.lastIndex } ?: false
             }
+        }
+        // The parts keep their keys as more come before them, so the place read stays.
+        val nearStart by remember(list) { derivedStateOf { list.firstVisibleItemIndex < NEAR_START } }
+        val showEarlier = LocalShowEarlier.current
+        LaunchedEffect(nearStart, conversation.earlier) {
+            if (nearStart) conversation.earlier?.let(showEarlier)
         }
         Box(Modifier.fillMaxSize()) {
             LazyColumn(

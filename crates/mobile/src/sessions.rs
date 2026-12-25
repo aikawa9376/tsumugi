@@ -704,6 +704,16 @@ pub(crate) fn command_sight(session: &Session) -> CommandsSight {
     }
 }
 
+/// How many messages to ask for to read further back than the last `held`: in
+/// steps, so that a conversation going on meanwhile asks for the same.
+fn further_back(held: usize) -> usize {
+    let mut wanted = crate::link::TAIL;
+    while wanted * 2 < held * 3 {
+        wanted *= 2;
+    }
+    wanted
+}
+
 fn transcript<'a>(work: &'a WorkSnapshot, session: &Session) -> Option<&'a TranscriptRead> {
     work.details
         .sessions
@@ -886,7 +896,7 @@ fn suggestions(work: &WorkSnapshot, session: &Session) -> Vec<String> {
     else {
         return Vec::new();
     };
-    let held = transcript(work, session).map_or(0, |t| t.messages.len());
+    let held = transcript(work, session).map_or(0, TranscriptRead::total);
     if session.rest.is_some()
         || read.conversation != session.session_id
         || read.turn != held
@@ -952,9 +962,11 @@ pub(crate) fn detail(
         conversation: transcript(work, session).map(|read| {
             let mut parts = conversation::read(&read.messages, session.at_turn());
             conversation::with_pictures(&mut parts, &read.pictures);
+            conversation::placed(&mut parts, read.before);
             Conversation {
                 id: read.id.clone(),
                 parts,
+                earlier: (read.before > 0).then(|| further_back(read.messages.len()) as u32),
             }
         }),
         offers_side_chat,
@@ -1389,6 +1401,59 @@ mod tests {
         assert_eq!(detail(&work, "a", false).unwrap().ports.len(), 1);
     }
     #[test]
+    fn a_conversation_read_from_its_end_names_its_parts_by_their_place_in_the_whole() {
+        let mut work = snapshot()
+            .listed(listed().sessions([session("a").session_id("now")]))
+            .build();
+        let mut read = |before| {
+            let say = |text: &str, role| Message {
+                role,
+                text: text.into(),
+                at_ms: None,
+                thinking: false,
+                incoming: None,
+                turn_error: false,
+                narration: false,
+                tool: None,
+            };
+            work.details.sessions.insert(
+                "a".into(),
+                SessionRead {
+                    transcript: Some(TranscriptRead {
+                        id: "now".into(),
+                        before,
+                        messages: vec![say("look", Role::User), say("done", Role::Assistant)],
+                        pictures: vec![tsumugi_protocol::MessagePictures {
+                            message: 1,
+                            paths: vec!["/p.png".into()],
+                        }],
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                },
+            );
+            let read = detail(&work, "a", false).unwrap().conversation.unwrap();
+            let places: Vec<_> = read
+                .parts
+                .iter()
+                .map(|part| match part {
+                    ConversationPart::Said {
+                        index, pictures, ..
+                    } => (*index, pictures.len()),
+                    other => panic!("{other:?}"),
+                })
+                .collect();
+            (places, read.earlier)
+        };
+        assert_eq!(read(0), (vec![(0, 0), (1, 1)], None));
+        assert_eq!(read(40), (vec![(40, 0), (41, 1)], Some(200)));
+        assert_eq!(
+            [200, 201, 266, 267, 400].map(further_back),
+            [400, 400, 400, 800, 800]
+        );
+    }
+
+    #[test]
     fn the_session_detail_carries_the_model_its_conversation_reports() {
         let mut work = snapshot()
             .listed(listed().sessions([session("a").session_id("now").model("opus").effort("low")]))
@@ -1781,6 +1846,7 @@ mod tests {
                 "a".into(),
                 SessionRead {
                     transcript: Some(TranscriptRead {
+                        before: 0,
                         id: "now".into(),
                         messages: vec![Message {
                             role: Role::User,
@@ -1843,6 +1909,7 @@ mod tests {
             "a".into(),
             SessionRead {
                 transcript: Some(TranscriptRead {
+                    before: 0,
                     id: "now".into(),
                     messages: vec![
                         Message {

@@ -351,6 +351,7 @@ mod tests {
             machine_ports_shown: watch::channel(false).0,
             session_usage_shown: watch::channel(false).0,
             task_usage_shown: watch::channel(None).0,
+            earlier_shown: watch::channel(None).0,
             issue_pulls_shown: watch::channel(BTreeSet::new()).0,
             update_routes,
             state: Arc::default(),

@@ -2135,6 +2135,90 @@ fn a_transcript_that_shrank_was_rewritten_or_is_of_another_conversation_is_sent_
     assert_eq!(changes(to(A, sent).pop()), vec![next]);
 }
 
+/// `n` turns of ten messages each, the first of each the user's, with a
+/// picture on every message whose place ends in 5.
+fn turns(n: usize) -> DetailsChange {
+    let texts: Vec<String> = (0..n * 10).map(|at| at.to_string()).collect();
+    let mut change = transcript("c", &texts.iter().map(String::as_str).collect::<Vec<_>>());
+    if let DetailsChange::Transcript { transcript, .. } = &mut change {
+        for at in (0..n * 10).step_by(10) {
+            transcript.messages[at].role = tsumugi_model::conversation::Role::User;
+            transcript.pictures.push(tsumugi_protocol::MessagePictures {
+                message: at + 5,
+                paths: vec![(at + 5).to_string().into()],
+            });
+        }
+    }
+    change
+}
+
+fn wanting(host: &mut Host, tails: &[(&str, usize)]) {
+    host.handle(
+        A,
+        Request::Watch(Box::new(Sight {
+            conversations: ["a".into()].into(),
+            tails: tails.iter().map(|(id, n)| (id.to_string(), *n)).collect(),
+            ..Default::default()
+        })),
+    );
+}
+
+/// How many messages came before what the window was sent, the first of it
+/// and how many there are, each picture checked to be with its message.
+fn end_of(sent: Vec<Sent>) -> (usize, String, usize) {
+    match changes(to(A, sent).pop()).as_slice() {
+        [DetailsChange::Transcript { transcript: t, .. }] => {
+            for p in &t.pictures {
+                assert_eq!(
+                    p.paths[0].to_string_lossy(),
+                    t.messages[p.message].text,
+                    "a picture stays with its message"
+                );
+            }
+            (t.before, t.messages[0].text.clone(), t.messages.len())
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_window_that_wants_the_end_of_a_conversation_is_sent_it_and_then_what_it_gains() {
+    let mut host = Host::default();
+    host.handle(A, hello(&[SPOKEN[0].0, SPOKEN.last().unwrap().0]));
+    wanting(&mut host, &[("a", 15)]);
+
+    // Fifteen from the end is within the turn that begins at 80.
+    let sent = host.record([turns(10)]);
+    assert_eq!(end_of(sent), (80, "80".into(), 20));
+    assert_eq!(
+        host.work().details().sessions["a"]
+            .transcript
+            .as_ref()
+            .unwrap()
+            .messages
+            .len(),
+        100,
+        "the host itself keeps the whole"
+    );
+    assert!(host.record([turns(10)]).is_empty());
+
+    let (keep, gained) = append_of(host.record([turns(11)]));
+    assert_eq!((keep, gained.len(), gained[0].as_str()), (20, 10, "100"));
+
+    wanting(&mut host, &[("a", 60)]);
+    assert_eq!(end_of(host.record([turns(11)])), (50, "50".into(), 60));
+    wanting(&mut host, &[("a", 500)]);
+    assert_eq!(end_of(host.record([turns(11)])), (0, "0".into(), 110));
+}
+
+#[test]
+fn a_window_that_names_no_end_for_a_conversation_is_sent_all_of_it() {
+    let mut host = Host::default();
+    host.handle(A, hello(&[SPOKEN[0].0, SPOKEN.last().unwrap().0]));
+    wanting(&mut host, &[("another", 5)]);
+    assert_eq!(end_of(host.record([turns(3)])), (0, "0".into(), 30));
+}
+
 #[test]
 fn a_window_that_does_not_read_appends_is_sent_every_transcript_whole() {
     let mut host = reading_a(SPOKEN[0].0, &["one", "two"]);

@@ -452,6 +452,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         watching?.showMachinePorts(machinePortsShown)
         watching?.showSessionUsage(sessionUsageShown)
         watching?.showTaskUsage(taskUsageShown)
+        earlierShown?.let { (session, messages) -> watching?.showEarlier(session, messages) }
         watching?.showIssuePulls(issuePullsShown)
     }
 
@@ -497,6 +498,16 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     fun showSessionUsage(shown: Boolean) {
         sessionUsageShown = shown
         watching?.showSessionUsage(shown)
+    }
+
+    /** How far back the open conversation is read, which a new watch declares again. */
+    private var earlierShown: Pair<String, UInt>? = null
+
+    /** Read the open conversation's last [messages], once it is scrolled back to where it begins. */
+    fun showEarlier(messages: UInt) {
+        val session = state.value.session ?: return
+        earlierShown = session to messages
+        watching?.showEarlier(session, messages)
     }
 
     private var taskUsageShown: String? = null

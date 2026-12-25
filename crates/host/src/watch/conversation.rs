@@ -298,6 +298,7 @@ pub(super) async fn watch(mut watched: Watched) {
                     changes.push(DetailsChange::Transcript {
                         session: s.id.clone(),
                         transcript: TranscriptRead {
+                            before: 0,
                             id: s.session_id.clone(),
                             messages,
                             pictures,
