@@ -108,7 +108,7 @@ pub(crate) struct Explained {
     pub agent: Agent,
     pub reported: Option<Reported>,
     /// How the screen reads; none when the screen was not read, as while the
-    /// program reports a state its screen is not read past.
+    /// program reports a failure.
     pub screen: Option<Judgement<State>>,
     /// What the screen was last shown as by the reads that list sessions.
     pub shown: Option<Shown>,
@@ -117,8 +117,8 @@ pub(crate) struct Explained {
     /// Whether its transcript tells of a question it asked of you that
     /// still has no answer.
     pub question_asked: bool,
-    /// How long its screen has read idle under a report of working, once
-    /// the report is taken as lost.
+    /// How long its screen has contradicted a report of working or waiting,
+    /// once the report is taken as lost.
     pub lost: Option<Duration>,
     /// How its agent's hooks say it stands, over what it reports.
     pub hooked: Option<crate::hooked::Hooked>,
@@ -220,10 +220,25 @@ impl Explained {
                     .into(),
             );
         }
-        if let Some(idle) = self.lost {
+        if let Some(elapsed) = self.lost {
+            let lost = self
+                .hooked
+                .as_ref()
+                .map(|h| h.state.word())
+                .or_else(|| {
+                    self.reported
+                        .as_ref()
+                        .map(|r| State::reported(&r.state, r.kind.as_deref()).word())
+                })
+                .unwrap_or("working");
+            let shown = self
+                .screen
+                .as_ref()
+                .and_then(|s| s.value.as_ref())
+                .map_or("idle", State::word);
             out.push(format!(
-                "lost: the report of working is taken as lost, as the screen has read idle under it for {}s",
-                idle.as_secs()
+                "lost: the report of {lost} is taken as lost, as the screen has read {shown} under it for {}s",
+                elapsed.as_secs()
             ));
         }
         if let Some(hooked) = &self.hooked {
@@ -434,20 +449,22 @@ async fn of_session(asked: &str) -> Result<Explained, String> {
         .status
         .as_ref()
         .map(|s| State::reported(&s.state, s.kind.as_deref()));
-    let read = reported.as_ref().is_none_or(sessions::reads_past);
+    let read = reported.as_ref().is_none_or(sessions::reads_screen);
     let judged = read.then(|| adapter.judge_state(&screen));
-    let lost = reported.as_ref().and_then(|reported| {
-        let seen = judged.as_ref().and_then(|j| j.value.as_ref());
-        crate::watch::stuck::working_report_lost(native.id, reported, seen)
-    });
+    let dialog = read && adapter.dialog_open(&screen);
     let hooked = reported.as_ref().and_then(|reported| {
         let seen = judged.as_ref().and_then(|j| j.value.as_ref());
         crate::hooked::peek(&c.id, reported, seen)
     });
-    let followed = match reported.as_ref().is_some_and(sessions::reads_past) {
+    let effective = hooked.as_ref().map(|h| &h.state).or(reported.as_ref());
+    let followed = match effective.is_some_and(sessions::reads_screen) {
         true => crate::watch::behind::follow(native.id, &c).await,
         false => Followed::default(),
     };
+    let lost = effective.and_then(|reported| {
+        let seen = judged.as_ref().and_then(|j| j.value.as_ref());
+        crate::watch::stuck::report_lost(native.id, reported, seen, dialog || followed.asking)
+    });
     let start = match c.delegation {
         Some(id) => crate::delegation::app::sessions(&crate::delegation::app::root())
             .await
@@ -717,6 +734,40 @@ mod tests {
         );
         assert_eq!(e.json()["state"], "done");
         assert_eq!(e.json()["report_lost_secs"], 23);
+    }
+
+    #[test]
+    fn a_report_of_waiting_taken_as_lost_names_the_waiting_report_and_what_the_screen_read() {
+        let mut e = explained(
+            Some(Reported {
+                state: "blocked".into(),
+                kind: Some("permission".into()),
+                msg: Some("Bash(rm)".into()),
+            }),
+            None,
+        );
+        e.screen = of_screen(Agent::Claude, &recorded("input")).screen;
+        e.lost = Some(Duration::from_secs(23));
+        assert_eq!(e.state(), (State::Done, Source::Screen));
+        let text = e.text();
+        assert!(text.contains("\nstate: done (from screen)\n"), "{text}");
+        assert!(
+            text.contains(
+                "\nlost: the report of waiting is taken as lost, as the screen has read idle under it for 23s\n"
+            ),
+            "{text}"
+        );
+
+        e.screen = of_screen(Agent::Claude, &recorded("working")).screen;
+        assert_eq!(e.state(), (State::Working, Source::Screen));
+        let text = e.text();
+        assert!(text.contains("\nstate: working (from screen)\n"), "{text}");
+        assert!(
+            text.contains(
+                "\nlost: the report of waiting is taken as lost, as the screen has read working under it for 23s\n"
+            ),
+            "{text}"
+        );
     }
 
     #[test]
