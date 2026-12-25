@@ -450,6 +450,7 @@ mod tests {
             model: Some("gpt-5".into()),
             effort: Some("high".into()),
             connectors: Vec::new(),
+            mcp_servers: Vec::new(),
             cross_project_read: false,
             home: PathBuf::new(),
         };
@@ -511,6 +512,7 @@ mod tests {
             model: None,
             effort: None,
             connectors: Vec::new(),
+            mcp_servers: Vec::new(),
             cross_project_read: false,
             home: "/data/projects/p1/bots/b1".into(),
         };

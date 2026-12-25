@@ -2,13 +2,15 @@
 
 The user keeps their MCP servers once, on the work host. Every new session of
 an agent that takes MCP servers (Claude, Codex, OpenCode, Pi and Antigravity)
-is started with the enabled ones. The servers of a bot's connectors are a separate catalog
+is started with the enabled ones, unless a server is kept for selected bots
+([scope](#scope)). The servers of a bot's connectors are a separate catalog
 Tsumugi ships and are not listed here.
 
 Tsumugi never writes an agent's own configuration, nor the user's: an agent
 is given servers by its launch or by a file of Tsumugi's own. What it keeps is its own
 list, on the work host: a definition has a name, whether it is enabled, the
-agents it is limited to (none: every agent that takes MCP servers), and either
+agents it is limited to (none: every agent that takes MCP servers), its
+[scope](#scope), and either
 a remote server (an address and headers) or a command (program, arguments and
 environment). A definition also says where it came from: written by the user,
 or added from the official registry. The name is what the agent calls the
@@ -33,6 +35,19 @@ its input; none is left behind.
 A bot's connector is never replaced by a server of the same name: such a name
 is refused when saved. The agents' own configuration is left as it is.
 
+### Scope
+
+A server is for all sessions, the default and what a definition that says
+nothing means, or for selected bots only. A server for selected bots is given
+to no session but those of a bot it is turned on for
+([bots](bots.md#mcp-servers-for-selected-bots)): that bot's Home Chat, the
+tasks led as it and the sessions an agent starts as it, also when they are
+brought back. A run held to the work machine, such as an event trigger's, is
+given neither kind. A scope a newer Tsumugi wrote that this one does not know
+is read as selected bots, never as all sessions. A save that says nothing of a
+server's scope, as one from a client that does not know scopes, keeps the
+scope the work host holds.
+
 Claude, Codex and OpenCode are given them in their launch. Pi is given them
 by the extension Tsumugi loads into each of its runs, which registers them
 again in each conversation Pi moves to (`/new`, `/resume`) with the same
@@ -46,6 +61,13 @@ that is disabled, removed, or limited to other agents is no longer declared
 from the next such start, and until then the wrapper refuses it. Antigravity
 declares them to every session it runs, also one the user starts by hand, and
 a session already running may see the plugin change, which Tsumugi has no way to tell.
+
+Antigravity's plugin also declares the servers for selected bots, as it is
+shared by every session. The wrapper decides when the agent starts one: it
+asks the work host which bot it runs for and starts the server only if it is
+turned on for that bot. It refuses, saying why, for a session of no bot or of
+another bot, for a run held to the work machine, outside a session of Tsumugi,
+and when the work host does not answer.
 
 Cursor and agents run as commands are not given the servers. Cursor takes
 servers only from the user's `~/.cursor/mcp.json` and a project's
@@ -126,6 +148,8 @@ remote address is https, or http to this machine, with no credentials in it.
 
 ## Confirmation
 
+Changing only the scope asks for no new confirmation.
+
 The work host, not the window, makes the user confirm what runs. Saving an
 entry as enabled is refused unless it was confirmed as it is: a new entry, or
 one whose address, command, arguments, headers, environment or origin
@@ -198,6 +222,10 @@ is written.
 
 ## Work protocol
 
+Hosts that advertise version 91 keep a server's scope and can turn a server on
+or off for a bot with `SetBotMcpServer`. A client hides or disables these for
+an older host.
+
 Clients that negotiate version 64, and whose host advertises it, can use
 `ReadMcpServers`, `SaveMcpServers`, `SearchMcpRegistry`, `ProbeMcpServer` and
 `DiscoverMcpServers`. None of them is
@@ -216,7 +244,17 @@ server controls available.
   nothing; setting a secret changes the revision.
 - An enabled entry that is new or whose fingerprint changed is refused with a
   review; the fingerprint a client writes into a definition is ignored.
-- Renaming, enabling and limiting the agents of an entry do not ask again.
+- Renaming, enabling, limiting the agents and changing the scope of an entry
+  do not ask again.
+- A definition with no scope is for all sessions, and one with an unknown
+  scope is for selected bots.
+- A save that carries no scope keeps the one held.
+- A server for selected bots is launched only into a session of a bot it is
+  turned on for, and never into a run held to the work machine.
+- The wrapper starts a server for selected bots only for a session of a bot it
+  is turned on for.
+- A host that does not speak version 91 is sent no scope and offered no
+  switch.
 - A new address keeps the secrets held and the review says they are kept.
 - A launch is given only the enabled, confirmed, valid servers of its agent,
   with secrets and inherited variables resolved, and none for an agent that

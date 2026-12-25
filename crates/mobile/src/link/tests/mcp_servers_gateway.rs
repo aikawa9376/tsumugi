@@ -42,6 +42,7 @@ fn save() -> Ask {
                 name: "files".into(),
                 enabled: false,
                 agents: Vec::new(),
+                scope: None,
                 transport: McpTransport::Remote {
                     url: "https://example.com/mcp".into(),
                     headers: Vec::new(),

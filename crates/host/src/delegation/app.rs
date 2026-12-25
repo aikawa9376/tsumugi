@@ -351,7 +351,7 @@ pub async fn prepare(
             program,
             &crate::mcp_servers::launch::antigravity_servers(
                 &crate::mcp_servers::root(),
-                &crate::mcp_servers::enabled_for(Agent::Antigravity),
+                &crate::mcp_servers::declared_for(Agent::Antigravity),
             ),
         )
     {

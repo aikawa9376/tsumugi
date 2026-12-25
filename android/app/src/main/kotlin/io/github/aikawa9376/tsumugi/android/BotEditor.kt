@@ -56,6 +56,7 @@ import io.github.aikawa9376.tsumugi.core.BotEditOutcome
 import io.github.aikawa9376.tsumugi.core.BotSlackView
 import io.github.aikawa9376.tsumugi.core.ConnectorLoginOutcome
 import io.github.aikawa9376.tsumugi.core.BotFields
+import io.github.aikawa9376.tsumugi.core.BotMcpServer
 import io.github.aikawa9376.tsumugi.core.BotProject
 import io.github.aikawa9376.tsumugi.core.BotTidyState
 import io.github.aikawa9376.tsumugi.core.BotTrigger
@@ -86,6 +87,10 @@ internal fun crossProjectRead(choices: BotChoices?, projects: List<BotProject>, 
     if (choices?.crossProjectRead != true) return null
     return projects.firstOrNull { it.id == address.project }?.bots?.firstOrNull { it.id == address.bot }?.crossProjectRead
 }
+
+/** The ids of the MCP servers the bot has on. */
+internal fun botMcpServers(projects: List<BotProject>, address: BotAddress): Set<String> =
+    projects.firstOrNull { it.id == address.project }?.bots?.firstOrNull { it.id == address.bot }?.mcpServers.orEmpty().toSet()
 
 /** The events the bot can be started on; none where the work machine starts none. */
 internal fun botTriggers(choices: BotChoices?, projects: List<BotProject>, address: BotAddress): List<BotTrigger> {
@@ -123,6 +128,8 @@ internal class BotEditorActions(
     val changeSlack: suspend (BotEditorSource, SlackAction, String, String) -> Result<SlackOutcome>,
     val connectors: suspend (BotEditorSource) -> Result<List<BotConnectorState>>,
     val tidy: suspend (BotEditorSource) -> Result<BotTidyState>,
+    /** None where the work machine does not keep which bot has which. */
+    val mcpServers: suspend (BotEditorSource) -> Result<List<BotMcpServer>?>,
     val hasChat: suspend (BotEditorSource) -> Result<Boolean>,
     val change: suspend (BotEditorSource, BotAction) -> BotEditOutcome,
     val switches: StateFlow<Map<BotEditorKey, BotSwitch>>,
@@ -171,6 +178,7 @@ internal fun BotEditor(
     var catalogError by remember(target) { mutableStateOf<String?>(null) }
     var connectors by remember(target) { mutableStateOf<List<BotConnectorState>?>(null) }
     var tidy by remember(source) { mutableStateOf<BotTidyState?>(null) }
+    var mcpServers by remember(target) { mutableStateOf<List<BotMcpServer>?>(null) }
     var detailsError by remember(target) { mutableStateOf<String?>(null) }
     var note by remember(target) { mutableStateOf<String?>(null) }
     var problem by remember(target) { mutableStateOf<String?>(null) }
@@ -201,12 +209,17 @@ internal fun BotEditor(
         coroutineScope {
             val readConnectors = async { actions.connectors(source) }
             val readTidy = async { actions.tidy(source) }
+            val readMcpServers = async { actions.mcpServers(source) }
             readConnectors.await().fold(
                 onSuccess = { connectors = it },
                 onFailure = { detailsError = it.message },
             )
             readTidy.await().fold(
                 onSuccess = { tidy = it },
+                onFailure = { if (detailsError == null) detailsError = it.message },
+            )
+            readMcpServers.await().fold(
+                onSuccess = { mcpServers = it },
                 onFailure = { if (detailsError == null) detailsError = it.message },
             )
         }
@@ -447,6 +460,24 @@ internal fun BotEditor(
                             ) { Text(connectorActionLabel(action)) }
                         }
                     }
+                }
+            }
+
+            mcpServers?.let { servers ->
+                HorizontalDivider()
+                SectionHeading("MCP servers")
+                if (servers.isEmpty()) {
+                    Text("Servers set to Selected bots only in Settings show here.")
+                }
+                val on = botMcpServers(screen.botProjects, target.key.address)
+                for (server in servers) {
+                    BotToggle(
+                        label = server.name,
+                        detail = server.holds.joinToString(", ").ifEmpty { null },
+                        checked = server.id in on,
+                        enabled = enabled,
+                        onChange = { update(BotAction.McpServer(server.id, it)) },
+                    )
                 }
             }
 

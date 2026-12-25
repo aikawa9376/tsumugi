@@ -278,6 +278,12 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
                 .map(|_| Answer::Done)
                 .map_err(|error| error.message)
         }
+        Ask::SetBotMcpServer { id, server, on } => {
+            crate::bots::set_mcp_server(watched, id, server, on)
+                .await
+                .map(|_| Answer::Done)
+                .map_err(|error| error.message)
+        }
         Ask::SetBotCrossProjectRead { id, on } => crate::bots::change(
             watched,
             id,

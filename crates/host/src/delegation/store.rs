@@ -28,7 +28,7 @@ impl Drop for LaunchClaim {
     }
 }
 
-const SCHEMA_VERSION: i64 = 52;
+const SCHEMA_VERSION: i64 = 53;
 
 use super::budget::{Budget, Limits};
 use reads::ReadCache;
@@ -143,6 +143,14 @@ const BOTS: &str = "CREATE TABLE IF NOT EXISTS bots (
          bot TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
          connector TEXT NOT NULL,
          PRIMARY KEY (bot, connector)
+     );";
+
+/// The MCP servers for selected bots turned on for each bot, by id. A server
+/// is kept in a file of its own, so no key reaches it.
+const BOT_MCP_SERVERS: &str = "CREATE TABLE IF NOT EXISTS bot_mcp_servers (
+         bot TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+         server TEXT NOT NULL,
+         PRIMARY KEY (bot, server)
      );";
 
 /// The session that queued a task, and what its requester was told of how the
@@ -1526,6 +1534,8 @@ fn migrate(connection: &mut Connection) -> Result<()> {
             transaction.execute_batch(triggers::SCHEMA)?;
         } else if version == 47 {
             transaction.execute_batch(lessons::SCHEMA)?;
+        } else if version == 52 {
+            transaction.execute_batch(BOT_MCP_SERVERS)?;
         } else if version == 51 {
             transaction.execute_batch(slack::SCHEMA)?;
         } else if version == 50 {
@@ -3539,9 +3549,20 @@ fn slack_migrates_schema_51() {
     db.execute_batch("CREATE TABLE bots(id TEXT PRIMARY KEY); PRAGMA user_version=51")
         .unwrap();
     migrate(&mut db).unwrap();
-    assert_eq!(schema(&db).unwrap(), 52);
+    assert_eq!(schema(&db).unwrap(), SCHEMA_VERSION);
     db.execute_batch(
         "SELECT * FROM slack_events; SELECT * FROM slack_members; SELECT * FROM slack_apps",
     )
     .unwrap();
+}
+
+#[test]
+fn schema_52_gains_the_table_of_the_mcp_servers_of_bots() {
+    let mut db = Connection::open_in_memory().unwrap();
+    db.execute_batch("CREATE TABLE bots(id TEXT PRIMARY KEY); PRAGMA user_version=52")
+        .unwrap();
+    migrate(&mut db).unwrap();
+    assert_eq!(schema(&db).unwrap(), SCHEMA_VERSION);
+    db.execute_batch("SELECT bot, server FROM bot_mcp_servers")
+        .unwrap();
 }

@@ -949,6 +949,9 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         tidy = { source ->
             readBotEditor(source) { phone.botTidy(it, source.generation, source.key.address) }
         },
+        mcpServers = { source ->
+            readBotEditor(source) { phone.botMcpServers(it, source.generation, source.key.address) }
+        },
         hasChat = { source ->
             readBotEditor(source) { phone.botHasHomeChat(it, source.generation, source.key.address) }
         },

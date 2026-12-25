@@ -89,6 +89,10 @@ pub struct Bot {
     /// lists them; none until the user enables one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub connectors: Vec<String>,
+    /// The ids of the user's MCP servers for selected bots turned on for it.
+    /// A server deleted since is named to no effect.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mcp_servers: Vec<String>,
     /// Whether it may read how every project stands, and not its own alone;
     /// off until the user turns it on.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -422,6 +426,7 @@ mod tests {
             model: None,
             effort: None,
             connectors: Vec::new(),
+            mcp_servers: Vec::new(),
             cross_project_read: false,
             home: "/data/projects/p1/bots/b1".into(),
         }

@@ -213,7 +213,11 @@ impl Phone {
     /// The MCP servers the work machine keeps, with no secret value.
     pub fn read_mcp_servers(&self, watch: Arc<WorkWatch>, generation: String) -> McpReadOutcome {
         let reached = self.read_via(&watch, &generation, Family::Mcp, mcp::read_ask());
-        watch.manage(&generation, |m| m.mcp.finish_read(reached))
+        let scopes = watch.supports_bot_mcp(&generation);
+        watch.manage(&generation, |m| {
+            m.mcp.offer_scopes(scopes);
+            m.mcp.finish_read(reached)
+        })
     }
 
     /// Make `change` to the list last read and save it whole. A stale list is
@@ -361,6 +365,7 @@ mod tests {
             name: "files".into(),
             enabled: false,
             agents: Vec::new(),
+            bots_only: None,
             origin: crate::mcp_servers::McpOriginInput::Custom,
             transport: crate::mcp_servers::McpTransportInput::Remote {
                 url: "https://example.com/mcp".into(),

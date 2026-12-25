@@ -450,6 +450,15 @@ async fn resume_request(record: &Session) -> Result<crate::execution::StartReque
         ..Default::default()
     };
     let Some(id) = record.home_chat.as_ref().or(record.started_as.as_ref()) else {
+        // A task's leader is led as a bot by its task, not by its record.
+        let record = record.clone();
+        request.mcp_servers =
+            crate::delegation::app::with_store(&crate::delegation::app::root(), move |store| {
+                Ok(store.bot_running(&record)?.map(|bot| bot.mcp_servers))
+            })
+            .await
+            .map_err(|e| e.to_string())?
+            .unwrap_or_default();
         return Ok(request);
     };
     let bot = match crate::bots::known(id.clone()).await {
@@ -887,6 +896,11 @@ mod tests {
                 ),
                 None
             );
+
+            with_store(&root, |store| store.set_bot_mcp_server("b", "s1", true))
+                .await
+                .unwrap();
+            assert_eq!(resume_request(&worker).await.unwrap().mcp_servers, ["s1"]);
 
             with_store(&root, |store| store.set_bot_connector("b", "slack", false))
                 .await

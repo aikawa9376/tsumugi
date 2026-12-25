@@ -347,6 +347,42 @@ impl Store {
         Ok(None)
     }
 
+    /// The bot the session `caller` runs as: the one it was started as, else
+    /// the one that leads the task it is the leader of, else the one whose
+    /// Home Chat it is. A bot of an archived project is none.
+    pub fn bot_running(&self, caller: &Session) -> Result<Option<tsumugi_model::bot::Bot>> {
+        let bot = |id: &str| -> Result<Option<tsumugi_model::bot::Bot>> {
+            Ok(self
+                .projects()?
+                .into_iter()
+                .filter(|project| !project.archived)
+                .flat_map(|project| project.bots)
+                .find(|bot| bot.id == id))
+        };
+        if let Some(id) = &caller.started_as {
+            return bot(id);
+        }
+        // A leader brought back keeps its code, and its task names the record
+        // it was brought back from until after its program has started, or
+        // for good once the task is over.
+        let same: Vec<SessionId> = self
+            .sessions()?
+            .iter()
+            .filter(|record| record.code == caller.code)
+            .map(|record| record.id)
+            .chain(std::iter::once(caller.id))
+            .collect();
+        let led = self
+            .local_issue_records()?
+            .iter()
+            .find(|issue| issue.record.is_some_and(|id| same.contains(&id)))
+            .and_then(|issue| issue.bot.clone());
+        match led {
+            Some(id) => bot(&id),
+            None => self.bot_of_home_chat(caller),
+        }
+    }
+
     /// Tells the requester of each task that ended, once for each end: that
     /// it is done, failed or cancelled, and that it left worktrees behind.
     /// A requester that has ended is replaced by its bot's current Home
@@ -607,6 +643,54 @@ pub(super) mod tests {
 
     fn requester(store: &Store, id: &str) -> Option<Requester> {
         store.local_issue_named(id).unwrap().1.requester
+    }
+
+    #[test]
+    fn a_leader_brought_back_runs_as_its_tasks_bot_before_the_task_names_it() {
+        let (_dir, mut store) = store();
+        let old = plain(&mut store, "leader");
+        let code = store.known(old).unwrap().code;
+        let task = SessionId::new().to_string();
+        store
+            .add_project_task(
+                NewLocalIssue {
+                    dir: "/repo".into(),
+                    id: task.clone(),
+                    title: "T".into(),
+                    body: "B".into(),
+                    project: Some("p1".into()),
+                    priority: Default::default(),
+                    after: Vec::new(),
+                    bot: Some("b1".into()),
+                },
+                TryAs::default(),
+                TryAs::default(),
+                None,
+            )
+            .unwrap();
+        store
+            .connection
+            .execute(
+                "UPDATE local_issues SET state = 'running', session = ?1 WHERE id = ?2",
+                [old.to_string(), task],
+            )
+            .unwrap();
+        let runs = |store: &Store, id| {
+            let caller = store.known(id).unwrap();
+            store.bot_running(&caller).unwrap().map(|bot| bot.id)
+        };
+        assert_eq!(runs(&store, old), Some("b1".into()));
+
+        let back = store
+            .register(NewSession {
+                code: Some(code),
+                ..crate::delegation::store::tests::new(None, "leader")
+            })
+            .unwrap()
+            .0;
+        assert_eq!(runs(&store, back), Some("b1".into()));
+        let other = plain(&mut store, "other");
+        assert_eq!(runs(&store, other), None);
     }
 
     #[test]

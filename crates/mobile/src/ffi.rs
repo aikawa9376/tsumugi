@@ -212,6 +212,7 @@ struct LiveWork {
     slack_supported: bool,
     secrets_supported: bool,
     cross_project_read_supported: bool,
+    bot_mcp_supported: bool,
     event_triggers_supported: bool,
     effort_supported: bool,
     console_supported: bool,
@@ -846,6 +847,14 @@ impl WorkWatch {
             .then(|| live.route.clone())
     }
 
+    fn supports_bot_mcp(&self, generation: &str) -> bool {
+        let state = self.state.lock().unwrap();
+        state
+            .live
+            .as_ref()
+            .is_some_and(|live| live.route.generation == generation && live.bot_mcp_supported)
+    }
+
     /// The route a sign-in to a connector of the bot goes by: the bot and the
     /// connection as shown, and a work host that takes the asks.
     fn route_for_connector_login(
@@ -1432,6 +1441,7 @@ impl Phone {
                                                 .connector_login_supported,
                                             cross_project_read_supported: shown
                                                 .cross_project_read_supported,
+                                            bot_mcp_supported: shown.bot_mcp_supported,
                                             event_triggers_supported: shown
                                                 .event_triggers_supported,
                                             effort_supported: shown.effort_supported,
@@ -2332,6 +2342,35 @@ impl Phone {
             bot: target.bot.clone(),
         };
         bots::connectors(self.read_bot(&watch, &generation, &target, ask)?).map_err(failed)
+    }
+
+    /// The servers for selected bots, offered to the bot; none where the work
+    /// host does not keep which bot has which.
+    pub fn bot_mcp_servers(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+        target: BotAddress,
+    ) -> Result<Option<Vec<bots::BotMcpServer>>, PhoneError> {
+        if !watch.supports_bot_mcp(&generation) {
+            return Ok(None);
+        }
+        let answer = self.read_bot(&watch, &generation, &target, Ask::ReadMcpServers)?;
+        let state = watch.state.lock().unwrap();
+        let live = state
+            .live
+            .as_ref()
+            .filter(|live| live.route.generation == generation)
+            .ok_or_else(|| failed("The connection changed before reading bot settings"))?;
+        let profile = live
+            .projects
+            .iter()
+            .find(|row| row.id == target.project)
+            .and_then(|row| row.bots.iter().find(|bot| bot.id == target.bot))
+            .and_then(|bot| bot.fields.profile.as_deref());
+        bots::mcp_servers(answer, &live.config, profile)
+            .map(Some)
+            .map_err(failed)
     }
 
     pub fn bot_tidy(

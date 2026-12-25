@@ -371,6 +371,7 @@ pub struct Shown {
     pub(crate) slack_supported: bool,
     pub(crate) secrets_supported: bool,
     pub(crate) cross_project_read_supported: bool,
+    pub(crate) bot_mcp_supported: bool,
     pub(crate) event_triggers_supported: bool,
     pub(crate) effort_supported: bool,
     pub(crate) console_supported: bool,
@@ -827,6 +828,10 @@ async fn watch_patches(
         // advertised explicitly.
         cross_project_read_supported: work.version >= tsumugi_protocol::BOT_CROSS_PROJECT_READ
             && speaks.contains(&tsumugi_protocol::BOT_CROSS_PROJECT_READ),
+        // The rule of `Hello::supports_bot_mcp_servers`: 91 is advertised
+        // explicitly.
+        bot_mcp_supported: work.version >= tsumugi_protocol::BOT_MCP_SERVERS
+            && speaks.contains(&tsumugi_protocol::BOT_MCP_SERVERS),
         // The rule of `Hello::supports_event_triggers`: 78 is advertised
         // explicitly.
         event_triggers_supported: work.version >= tsumugi_protocol::EVENT_TRIGGERS
@@ -1539,6 +1544,13 @@ pub(crate) async fn change_bot(
         {
             return Err(not_sent(
                 "Update Tsumugi on the work machine to let a bot read all projects",
+            ));
+        }
+        if matches!(ask, Ask::SetBotMcpServer { .. })
+            && !hello.supports_bot_mcp_servers(work.version)
+        {
+            return Err(not_sent(
+                "Update Tsumugi on the work machine to choose a bot's MCP servers",
             ));
         }
         if matches!(ask, Ask::TidyBot { end_chat: true, .. })

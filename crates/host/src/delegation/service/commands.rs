@@ -1365,15 +1365,25 @@ pub(super) async fn connector_approval(
 /// on.
 pub(super) async fn connector_scope(context: &Context, caller: &Session) -> Result<Value> {
     let caller = caller.clone();
-    let bot = context
-        .call(move |store| store.bot_of_home_chat(&caller))
+    let (bot, running) = context
+        .call(move |store| {
+            Ok((
+                store.bot_of_home_chat(&caller)?,
+                store.bot_running(&caller)?,
+            ))
+        })
         .await?;
+    let mcp_servers = running.map(|bot| bot.mcp_servers).unwrap_or_default();
     answer(match bot {
         Some(bot) => protocol::Scope {
             connectors: bot.connectors,
             bot: Some(bot.id),
+            mcp_servers,
         },
-        None => protocol::Scope::default(),
+        None => protocol::Scope {
+            mcp_servers,
+            ..Default::default()
+        },
     })
 }
 

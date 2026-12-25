@@ -3,6 +3,7 @@ use tsumugi_protocol::{
 };
 
 use super::*;
+use tsumugi_model::mcp::McpScope;
 
 const TYPED: &str = "hunter2-typed-secret";
 const HELD: &str = "sk-held-secret-value";
@@ -14,6 +15,7 @@ fn remote(name: &str, enabled: bool, reviewed: Option<&str>) -> McpServerView {
             name: name.into(),
             enabled,
             agents: vec![Agent::Codex],
+            scope: None,
             transport: McpTransport::Remote {
                 url: format!("https://{name}.example/mcp"),
                 headers: vec![
@@ -58,6 +60,7 @@ fn loaded() -> McpState {
 
 fn definition(name: &str, secret: &str) -> McpDefinitionInput {
     McpDefinitionInput {
+        bots_only: None,
         id: String::new(),
         name: name.into(),
         enabled: true,
@@ -840,4 +843,29 @@ fn oauth_reports_reauthentication() {
         panic!()
     };
     assert_eq!(label, "Sign in again");
+}
+
+#[test]
+fn a_form_says_the_scope_it_was_given_and_says_nothing_where_none_is_offered() {
+    let mut state = loaded();
+    let mut chosen = definition("gamma", "");
+    let scope_of = |input: &McpDefinitionInput| edit_of(input).unwrap().server.scope;
+    assert_eq!(scope_of(&chosen), None);
+    chosen.bots_only = Some(true);
+    assert_eq!(scope_of(&chosen), Some(McpScope::Bots));
+    chosen.bots_only = Some(false);
+    assert_eq!(scope_of(&chosen), Some(McpScope::All));
+
+    let mut kept = list("r2");
+    kept.servers[0].server.scope = Some(McpScope::Bots);
+    state.offer_scopes(true);
+    let McpReadOutcome::Loaded { page } =
+        state.finish_read(Reached::Answer(Answer::McpServers(Box::new(kept))))
+    else {
+        panic!("not loaded")
+    };
+    assert!(page.scopes_supported);
+    let rows: Vec<_> = page.servers.iter().map(|row| row.bots_only).collect();
+    assert_eq!(rows, [true, false]);
+    assert_eq!(page.servers[0].form.bots_only, Some(true));
 }

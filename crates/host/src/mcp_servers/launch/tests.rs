@@ -20,6 +20,7 @@ fn files() -> ResolvedServer {
             env: vec![("API_KEY".into(), SECRET.into())],
         },
         inherited: vec!["HOME_TOKEN".into()],
+        bots_only: false,
     }
 }
 
@@ -32,6 +33,7 @@ fn api() -> ResolvedServer {
             headers: vec![("Authorization".into(), SECRET.into())],
         },
         inherited: vec![],
+        bots_only: false,
     }
 }
 
@@ -189,7 +191,7 @@ fn launched(agent: Agent, servers: Vec<ResolvedServer>) -> crate::execution::Res
         &Settings::default(),
         request(agent),
         Path::new("/bin/tsumugi"),
-        &move |_| servers.clone(),
+        &move |_, _| servers.clone(),
     )
     .unwrap()
 }
@@ -232,7 +234,7 @@ fn claude_keeps_its_own_limit_on_a_call_when_only_commands_are_given() {
         &Settings::default(),
         plain,
         Path::new("/bin/tsumugi"),
-        &|_| vec![files()],
+        &|_, _| vec![files()],
     )
     .unwrap();
     assert!(
@@ -312,7 +314,7 @@ fn an_agent_that_takes_none_is_started_without_them() {
                 ..Default::default()
             },
             Path::new("/bin/tsumugi"),
-            &|agent| {
+            &|agent, _| {
                 if tsumugi_model::mcp::taken_by(agent) {
                     vec![files()]
                 } else {
@@ -328,6 +330,43 @@ fn an_agent_that_takes_none_is_started_without_them() {
                 !launch.spawn.args.join("\n").contains("mcp-server"),
                 "{agent:?}"
             );
+        }
+    }
+}
+
+#[test]
+fn only_the_bot_a_server_is_on_for_is_launched_with_it_and_a_run_with_none() {
+    use crate::mcp_servers::fixture::{self, new_dir, save_confirmed};
+    let dir = new_dir();
+    let mut server = fixture::stdio("s1", "selected", true);
+    server.scope = Some(tsumugi_model::mcp::McpScope::Bots);
+    save_confirmed(dir.path(), vec![fixture::edit(server, Some(SECRET))]);
+    let kept = |agent, granted: &[String]| {
+        crate::mcp_servers::enabled_in(dir.path(), agent, &|_| None, &|s| s.given_to(granted))
+    };
+    for agent in [Agent::Claude, Agent::Codex, Agent::OpenCode, Agent::Pi] {
+        for (granted, confined, given) in [
+            (vec![], false, false),
+            (vec!["s1".to_owned()], false, true),
+            (vec!["s1".to_owned()], true, false),
+        ] {
+            let mut asked = request(agent);
+            asked.connectors = None;
+            asked.mcp_servers = granted;
+            asked.confined = confined;
+            let Ok(launch) = resolve_with(
+                &Settings::default(),
+                asked,
+                Path::new("/bin/tsumugi"),
+                &kept,
+            ) else {
+                continue;
+            };
+            let mut said = launch.spawn.args.join("\n");
+            for (_, value) in &launch.spawn.env {
+                said.push_str(value);
+            }
+            assert_eq!(said.contains("selected"), given, "{agent:?} {confined}");
         }
     }
 }
@@ -444,7 +483,7 @@ fn a_bound_session_starts_without_credentials_or_servers() {
             &Settings::default(),
             bound,
             Path::new("/bin/tsumugi"),
-            &|_| files_and_api(),
+            &|_, _| files_and_api(),
         ) else {
             continue;
         };

@@ -33,6 +33,9 @@ pub struct BotEntry {
     /// Whether the user lets it read how every project stands.
     #[uniffi(default = false)]
     pub cross_project_read: bool,
+    /// The ids of the MCP servers for selected bots turned on for it.
+    #[uniffi(default = [])]
+    pub mcp_servers: Vec<String>,
     /// The events from outside it can be started on.
     #[uniffi(default = [])]
     pub triggers: Vec<crate::bots::BotTrigger>,
@@ -57,6 +60,7 @@ pub fn bot_projects(work: &WorkSnapshot) -> Vec<BotProject> {
                     name: bot.name.clone(),
                     fields: BotFields::from(bot),
                     cross_project_read: bot.cross_project_read,
+                    mcp_servers: bot.mcp_servers.clone(),
                     triggers: crate::bots::triggers(project, &bot.id),
                     schedules: crate::bots::schedules::schedules(&work.tree.schedules, &bot.id),
                     role: bot
