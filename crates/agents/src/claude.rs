@@ -160,6 +160,11 @@ fn session_stamp(home: &Path) -> Option<SessionStamp> {
         if pid == 0 || pid > i32::MAX as u32 || !tsumugi_sys::process::alive(pid) {
             continue;
         }
+        // Short-lived resume probes register a PID without reporting a turn.
+        let record: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).ok()?).ok()?;
+        if record.get("status").and_then(|s| s.as_str()).is_none() {
+            continue;
+        }
         let metadata = entry.metadata().ok()?;
         files.insert(
             entry.file_name(),
