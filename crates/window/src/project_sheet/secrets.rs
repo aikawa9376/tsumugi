@@ -27,7 +27,7 @@ fn summary(entry: &ProjectSecret, now: u64) -> String {
 
 #[derive(Default)]
 struct Form {
-    entries: Vec<ProjectSecret>,
+    entries: Option<Vec<ProjectSecret>>,
     draft: Draft,
     editing: bool,
     deleting: Option<String>,
@@ -36,6 +36,25 @@ struct Form {
 }
 
 impl Form {
+    fn can_retry(&self) -> bool {
+        self.entries.is_none() && !self.busy && !self.error.is_empty()
+    }
+
+    fn can_add(&self) -> bool {
+        self.entries.is_some() && !self.editing && self.deleting.is_none()
+    }
+
+    fn edit(&mut self, draft: Draft) {
+        self.error.clear();
+        self.draft = draft;
+        self.editing = true;
+    }
+
+    fn delete(&mut self, name: String) {
+        self.error.clear();
+        self.deleting = Some(name);
+    }
+
     fn cancel(&mut self) {
         self.draft = Draft::default();
         self.editing = false;
@@ -48,7 +67,7 @@ impl Form {
         match answer {
             Answer::ProjectSecrets { entries } => {
                 self.cancel();
-                self.entries = entries;
+                self.entries = Some(entries);
             }
             Answer::Failed { text } | Answer::Unconfirmed { text } => self.error = text,
             _ => self.error = "The work host did not confirm it".into(),
@@ -81,14 +100,15 @@ pub(super) fn Secrets(environment: EnvironmentId, project: String) -> Element {
             form.write().answer(answer);
         });
     });
-    use_effect({
+    let load = use_callback({
         let project = project.clone();
-        move || {
+        move |()| {
             ask.call(Ask::ListProjectSecrets {
                 project: project.clone(),
             })
         }
     });
+    use_effect(move || load.call(()));
     let save = {
         let project = project.clone();
         move |_| {
@@ -100,6 +120,7 @@ pub(super) fn Secrets(environment: EnvironmentId, project: String) -> Element {
         }
     };
     let state = form.read();
+    let entries = state.entries.as_deref().unwrap_or_default();
     let draft = &state.draft;
     let busy = state.busy;
     let locked = busy || state.editing || state.deleting.is_some();
@@ -108,27 +129,27 @@ pub(super) fn Secrets(environment: EnvironmentId, project: String) -> Element {
     rsx! {
         section { class: "sheet-part",
             h3 { class: "sheet-heading", "Secrets & Variables" }
-            if state.entries.is_empty() && !busy && state.error.is_empty() { p { class: "adding-note", "No entry yet." } }
+            if state.entries.is_none() && !state.can_retry() {
+                p { class: "adding-note", "Loading…" }
+            } else if state.entries.is_some() && entries.is_empty() && !busy && state.error.is_empty() {
+                p { class: "adding-note", "No entry yet." }
+            }
             div { class: "local-issues-list",
-                for entry in &state.entries {
+                for entry in entries {
                     div { class: "local-issue", key: "{entry.name}",
                         div { class: "schedule-head",
                             span { class: "local-issue-title", "{entry.name}" }
                             button { r#type: "button", class: "icon-button", title: "Edit {entry.name}", disabled: locked,
                                 onclick: {
                                     let entry = entry.clone();
-                                    move |_| {
-                                        let mut state = form.write();
-                                        state.draft = Draft::of(&entry);
-                                        state.editing = true;
-                                    }
+                                    move |_| form.write().edit(Draft::of(&entry))
                                 },
                                 IconView { icon: Icon::Pencil, size: 12 }
                             }
                             button { r#type: "button", class: "icon-button", title: "Delete {entry.name}", disabled: locked,
                                 onclick: {
                                     let name = entry.name.clone();
-                                    move |_| form.write().deleting = Some(name.clone())
+                                    move |_| form.write().delete(name.clone())
                                 },
                                 IconView { icon: Icon::Trash, size: 12 }
                             }
@@ -197,12 +218,17 @@ pub(super) fn Secrets(environment: EnvironmentId, project: String) -> Element {
                         Button { kind: "primary", disabled: busy || !draft.is_ready(), onclick: save, "Save" }
                     }
                 }
-            } else if state.deleting.is_none() {
+            } else if state.can_add() {
                 div { class: "form-actions",
-                    Button { disabled: busy, onclick: move |_| form.write().editing = true, "Add entry" }
+                    Button { disabled: busy, onclick: move |_| form.write().edit(Draft::default()), "Add entry" }
                 }
             }
             if !state.error.is_empty() { p { class: "adding-error", role: "alert", "{state.error}" } }
+            if state.can_retry() {
+                div { class: "form-actions",
+                    Button { onclick: move |_| load.call(()), "Retry" }
+                }
+            }
         }
     }
 }
