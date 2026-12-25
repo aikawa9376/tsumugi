@@ -23,7 +23,11 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.foundation.layout.offset
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -65,6 +69,7 @@ internal fun OverviewScreen(
     screen: Screen,
     usage: UsageActions,
     secretActions: SecretActions,
+    refreshCatchUp: (String) -> Unit,
     onOpenSession: (String) -> Unit,
     onProjectBot: (String, String) -> Unit,
     onReport: (ULong) -> Unit,
@@ -95,6 +100,16 @@ internal fun OverviewScreen(
         onDispose { usage.show(false) }
     }
     val live = screen.standing == Standing.Live
+    val machine = screen.machine
+    val source = machine?.let(screen::catchUpSource)
+    val review = (screen.catchUp[machine] ?: CatchUpState()).connection(source)
+    val latestReview by rememberUpdatedState(review)
+    ForegroundPolling(source, screen.workGeneration) {
+        if (source != null && latestReview.shouldRead(source, System.currentTimeMillis(), overview = true)) {
+            refreshCatchUp(source.machine)
+        }
+    }
+    val badge = review.items(source, screen, LocalPullFeedbackLinks.current?.inbox.orEmpty()).badge
     ForegroundPolling(live, screen.workGeneration) {
         while (live) {
             usage.refresh()
@@ -115,12 +130,27 @@ internal fun OverviewScreen(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            FilledTonalButton(
-                onClick = onCatchUp, Modifier.weight(1f),
-                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+            BadgedBox(
+                modifier = Modifier.weight(1f),
+                badge = {
+                    if (badge != null) {
+                        val colors = MaterialTheme.colorScheme
+                        Box(Modifier.offset(x = (-16).dp, y = 6.dp).clearAndSetSemantics {}) {
+                            CountBadge(badge.label, if (badge.urgent) colors.error else colors.primary)
+                        }
+                    }
+                },
             ) {
-                WorkspaceIcon(R.drawable.ic_timeline_event, Modifier.size(18.dp))
-                Text("Catch Up", Modifier.padding(start = 4.dp), maxLines = 1, softWrap = false)
+                FilledTonalButton(
+                    onClick = onCatchUp,
+                    modifier = Modifier.fillMaxWidth().semantics {
+                        if (badge != null) contentDescription = "Catch Up, ${badge.count} to catch up on"
+                    },
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+                ) {
+                    WorkspaceIcon(R.drawable.ic_timeline_event, Modifier.size(18.dp))
+                    Text("Catch Up", Modifier.padding(start = 4.dp), maxLines = 1, softWrap = false)
+                }
             }
             FilledTonalButton(
                 onClick = onBots, Modifier.weight(1f),

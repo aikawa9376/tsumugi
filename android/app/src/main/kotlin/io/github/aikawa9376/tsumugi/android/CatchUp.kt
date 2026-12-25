@@ -31,6 +31,8 @@ import io.github.aikawa9376.tsumugi.core.CatchUpPullFreshness
 import io.github.aikawa9376.tsumugi.core.CatchUpQuestion
 import io.github.aikawa9376.tsumugi.core.CatchUpSnapshot
 import io.github.aikawa9376.tsumugi.core.CatchUpTrigger
+import io.github.aikawa9376.tsumugi.core.HeldStartEntry
+import io.github.aikawa9376.tsumugi.core.PullFeedbackSummary
 import io.github.aikawa9376.tsumugi.core.LessonEdit
 import io.github.aikawa9376.tsumugi.core.LessonEntry
 import io.github.aikawa9376.tsumugi.core.LessonOutcome
@@ -192,6 +194,50 @@ internal fun CatchUpGroup.withLiveQuestions(sessions: Map<String, SessionEntry>)
     },
 )
 
+internal fun CatchUpState.shouldRead(source: CatchUpSource?, nowMs: Long, overview: Boolean): Boolean {
+    if (source == null || !canRefresh() || status == CatchUpStatus.Unsupported) return false
+    if (!overview && status is CatchUpStatus.Confirmed) return false
+    val minimumAgeMs = if (overview) 60_000L else 30_000L
+    return lastFetchMs == null || nowMs - lastFetchMs >= minimumAgeMs
+}
+
+internal data class CatchUpBadge(val count: Int, val urgent: Boolean) {
+    val label get() = if (count > 99) "99+" else count.toString()
+}
+
+internal class CatchUpItems(
+    val sessions: Map<String, SessionEntry>,
+    val groups: List<CatchUpGroup>,
+    val held: List<HeldStartEntry>,
+    val failedPulls: List<PullFeedbackSummary>,
+) {
+    val events = groups.flatMap { it.events }.groupingBy { it.kind }.eachCount()
+    val questions = groups.sumOf { it.questions.size } + held.size
+    val reports = groups.sumOf { it.reports.size }
+    val lessons = groups.sumOf { it.lessons.size }
+    private val count = questions + reports + lessons + events.values.sum() + failedPulls.size
+    val badge = if (count == 0) null else CatchUpBadge(
+        count, urgent = questions > 0 || failedPulls.isNotEmpty() ||
+            CatchUpEventKind.TASK_FAILED in events || CatchUpEventKind.SESSION_FAILED in events,
+    )
+}
+
+internal fun CatchUpState.items(
+    source: CatchUpSource?,
+    screen: Screen,
+    inbox: List<PullFeedbackSummary>,
+): CatchUpItems {
+    val sessions = screen.sessions.associateBy { it.session }
+    val groups = snapshot?.groups.orEmpty().map { group ->
+        if (source == null) group else group.withLiveQuestions(sessions)
+    }.filter { it.questions.isNotEmpty() || it.lessons.isNotEmpty() || it.reports.isNotEmpty() || it.events.isNotEmpty() }
+    return CatchUpItems(
+        sessions, groups,
+        if (source == null) emptyList() else screen.heldStarts.asking(),
+        if (source == null) emptyList() else inbox.filter { it.failedChecks.isNotEmpty() },
+    )
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun CatchUpScreen(
@@ -204,19 +250,14 @@ internal fun CatchUpScreen(
     val source = screen.catchUpSource(machine.key)
     val review = (screen.catchUp[machine.key] ?: CatchUpState()).connection(source)
     LaunchedEffect(source) {
-        if (source != null && review.status == CatchUpStatus.Initial) actions.refresh(machine.key)
+        if (review.shouldRead(source, System.currentTimeMillis(), overview = false)) actions.refresh(machine.key)
     }
     val snapshot = review.snapshot
-    val sessions = screen.sessions.associateBy { it.session }
-    val groups = snapshot?.groups.orEmpty().map { group ->
-        if (source == null) group else group.withLiveQuestions(sessions)
-    }.filter { it.questions.isNotEmpty() || it.lessons.isNotEmpty() || it.reports.isNotEmpty() || it.events.isNotEmpty() }
-    val events = groups.flatMap { it.events }.groupingBy { it.kind }.eachCount()
-    val held = if (source == null) emptyList() else screen.heldStarts.asking()
-    val questions = groups.sumOf { it.questions.size } + held.size
-    val reports = groups.sumOf { it.reports.size }
-    val lessons = groups.sumOf { it.lessons.size }
     val feedback = LocalPullFeedbackLinks.current
+    val shown = review.items(source, screen, feedback?.inbox.orEmpty())
+    val groups = shown.groups
+    val held = shown.held
+    val events = shown.events
     Column(modifier.fillMaxWidth()) {
         PageHeading("Catch Up")
         LazyColumn(
@@ -225,7 +266,7 @@ internal fun CatchUpScreen(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             feedback?.let { links ->
-                for (row in links.inbox.filter { it.failedChecks.isNotEmpty() }) {
+                for (row in shown.failedPulls) {
                     item { androidx.compose.material3.TextButton(onClick = { links.open(row.pull) }) {
                         Text("${row.pull.repository}#${row.pull.number} · ${links.label(row.pull)}")
                     } }
@@ -250,7 +291,7 @@ internal fun CatchUpScreen(
                             else "Activity acknowledged."
                         ) to StatusTone.Done
                         is CatchUpStatus.Failed -> status.message to StatusTone.Error
-                        CatchUpStatus.Ready -> if (groups.isEmpty() && held.isEmpty() && snapshot?.lostThrough == null) {
+                        CatchUpStatus.Ready -> if (groups.isEmpty() && held.isEmpty() && shown.failedPulls.isEmpty() && snapshot?.lostThrough == null) {
                             "No current questions or activity in this period." to StatusTone.Idle
                         } else null
                     }
@@ -269,7 +310,7 @@ internal fun CatchUpScreen(
                             Quiet("Missing activity #${snapshot.checkpoint + 1uL}–#$lost$date")
                         }
                         Text(
-                            "$questions questions · $lessons lessons · $reports reports · ${events[CatchUpEventKind.ISSUE_CREATED] ?: 0} new issues · " +
+                            "${shown.questions} questions · ${shown.lessons} lessons · ${shown.reports} reports · ${events[CatchUpEventKind.ISSUE_CREATED] ?: 0} new issues · " +
                                 "${events[CatchUpEventKind.TASK_CREATED] ?: 0} new tasks · " +
                                 "${events[CatchUpEventKind.TASK_COMPLETED] ?: 0} completed tasks · " +
                                 "${events[CatchUpEventKind.TASK_FAILED] ?: 0} failed tasks · " +
@@ -306,7 +347,7 @@ internal fun CatchUpScreen(
                 }
                 items(group.questions, key = { "question/${it.session}" }) { question ->
                     val target = question.destination(machine.key)
-                    val modifier = if (sessions.containsKey(question.session)) Modifier.clickable { onOpen(target) } else Modifier
+                    val modifier = if (shown.sessions.containsKey(question.session)) Modifier.clickable { onOpen(target) } else Modifier
                     ListItem(
                         modifier = modifier,
                         supportingContent = { Text(question.reason) },

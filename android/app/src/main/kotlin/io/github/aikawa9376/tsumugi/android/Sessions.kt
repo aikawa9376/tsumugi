@@ -618,7 +618,7 @@ private fun WorkContent(
                     WorkView.Overview -> Box(Modifier.weight(1f).fillMaxWidth()) {
                         paneState.SaveableStateProvider("overview/${machine.key}") {
                             OverviewScreen(
-                                screen, usageActions, secretActions, onOpenSessionFromOverview, onProjectBot,
+                                screen, usageActions, secretActions, catchUpActions.refresh, onOpenSessionFromOverview, onProjectBot,
                                 { onCatchUpDestination(CatchUpDestination.Report(it)) }, onCatchUp, onBots, onOpenSessions,
                                 onOpenIssues, onOpenIssue = issueNavigation.show, onAgentLogin, Modifier.fillMaxSize(),
                             )

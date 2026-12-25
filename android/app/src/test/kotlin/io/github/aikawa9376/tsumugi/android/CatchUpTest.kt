@@ -13,6 +13,11 @@ import io.github.aikawa9376.tsumugi.core.LessonPlace
 import io.github.aikawa9376.tsumugi.core.LessonPlaceChoice
 import io.github.aikawa9376.tsumugi.core.MobileStatusTone
 import io.github.aikawa9376.tsumugi.core.ReportEntry
+import io.github.aikawa9376.tsumugi.core.HeldStartEntry
+import io.github.aikawa9376.tsumugi.core.PendingQuestion
+import io.github.aikawa9376.tsumugi.core.Prompt
+import io.github.aikawa9376.tsumugi.core.PullFeedbackSummary
+import io.github.aikawa9376.tsumugi.core.PullRequest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -126,5 +131,56 @@ class CatchUpTest {
         val trigger = CatchUpTrigger("Failed check · o/r#2 · build", "https://example.org/pull/2", "Investigate only", "A missing import")
         assertEquals(CatchUpDestination.Issue("hidden-issue"), event.copy(trigger = trigger).destination(emptyList()))
         assertEquals(CatchUpDestination.Pull("https://example.org/pull/2"), trigger.destination())
+    }
+
+    @Test fun badgeCountsOnlyTheItemsStillShown() {
+        val group = snapshot.groups.single().copy(lessons = listOf(lesson(1uL)))
+        val review = ready.copy(snapshot = snapshot.copy(groups = listOf(group)))
+        val held = HeldStartEntry(
+            id = "held", name = "Build", profile = "Main", agentKey = "claude",
+            reading = "Low", resetsMs = 100uL, paused = false, issue = null, opener = null,
+            wait = 1uL, questions = listOf(PendingQuestion("", "Wait?", emptyList(), false, true, secrets = emptyList())),
+        )
+        val pull = PullRequest("org/repo", 1uL, "Build", "url", "Open", MobileStatusTone.IDLE)
+        val failed = PullFeedbackSummary(listOf("a", "b"), pull, 0uL, false)
+        val screen = Screen(
+            sessions = listOf(testSession(question.session, prompt = Prompt.Question(1uL, emptyList()))),
+            heldStarts = listOf(held, held.copy(paused = true)),
+        )
+        val inbox = listOf(failed, failed.copy(failedChecks = emptyList()))
+        assertEquals(CatchUpBadge(6, true), review.items(source, screen, inbox).badge)
+        assertEquals(CatchUpBadge(4, true), review.items(null, screen, inbox).badge)
+        assertEquals(CatchUpBadge(1, true), CatchUpState().items(source, screen, emptyList()).badge)
+        assertEquals(CatchUpBadge(1, true), CatchUpState().items(source, Screen(), inbox).badge)
+        assertEquals(CatchUpBadge(3, true), review.items(source, Screen(), emptyList()).badge)
+        val ack = review.beginAck(source, 7uL).acknowledged(7uL, 7uL)
+        assertEquals(CatchUpBadge(1, false), ack.items(source, Screen(), emptyList()).badge)
+        val settled = ack.lessonSettled(1uL)
+        assertNull(settled.items(source, Screen(), emptyList()).badge)
+        assertEquals(CatchUpBadge(1, true), settled.items(source, screen.copy(heldStarts = emptyList()), emptyList()).badge)
+    }
+
+    @Test fun onlyTheVisibleLabelIsCapped() {
+        assertNull(CatchUpState().items(source, Screen(), emptyList()).badge)
+        for (count in listOf(1, 99, 100, 101)) {
+            val group = snapshot.groups.single().copy(events = List(count - 1) { event.copy(kind = CatchUpEventKind.TASK_COMPLETED) })
+            val badge = ready.copy(snapshot = snapshot.copy(groups = listOf(group))).items(source, Screen(), emptyList()).badge
+            assertEquals(CatchUpBadge(count, false), badge)
+            assertEquals(if (count > 99) "99+" else count.toString(), badge?.label)
+        }
+    }
+
+    @Test fun automaticReadsRespectFreshnessAndAcknowledgment() {
+        assertEquals(true, CatchUpState().shouldRead(source, 0, overview = true))
+        assertEquals(false, ready.shouldRead(null, 60100, overview = true))
+        assertEquals(false, ready.shouldRead(source, 60099, overview = true))
+        assertEquals(true, ready.shouldRead(source, 60100, overview = true))
+        assertEquals(false, ready.shouldRead(source, 30099, overview = false))
+        assertEquals(true, ready.shouldRead(source, 30100, overview = false))
+        for (status in listOf(CatchUpStatus.Loading, CatchUpStatus.Unsupported, CatchUpStatus.Confirming, CatchUpStatus.Confirmed(true))) {
+            val review = ready.copy(status = status)
+            assertEquals(false, review.shouldRead(source, 60100, overview = false))
+            assertEquals(status is CatchUpStatus.Confirmed, review.shouldRead(source, 60100, overview = true))
+        }
     }
 }
