@@ -33,6 +33,7 @@ pub mod rollup;
 pub mod sessions;
 mod settings;
 mod skills;
+pub mod subagents;
 pub mod tone;
 pub mod usage;
 mod voice_input;
