@@ -2,11 +2,11 @@
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::SystemTime;
 
 use serde_json::Value;
 
-use super::transcript::{find, thread_id};
+use super::transcript::{find, inside, thread_id};
 use crate::subagents::*;
 use crate::tail::{Tail, Tailed, file_stamp};
 use crate::time::timestamp_ms;
@@ -15,27 +15,66 @@ use crate::{Followed, WorkBehind};
 #[derive(Default)]
 struct Rollout {
     path: Option<PathBuf>,
-    tried: Option<Instant>,
+    missing: Vec<(PathBuf, Option<SystemTime>)>,
     tail: Tail,
 }
 
 impl Rollout {
     fn read(&mut self, root: &Path, id: &str) -> Tailed {
-        if self.path.is_none() && self.due() {
-            self.path = find(root, id);
-            self.tried = Some(Instant::now());
+        if self.path.is_none() {
+            if self.missing.is_empty() {
+                self.missing = directories(root, id)
+                    .into_iter()
+                    .map(|dir| {
+                        let at = modified(&dir);
+                        (dir, at)
+                    })
+                    .collect();
+                self.path = self
+                    .missing
+                    .iter()
+                    .find_map(|(dir, _)| inside(dir, &format!("-{id}.jsonl"), 0))
+                    .or_else(|| find(root, id));
+            } else {
+                for (dir, at) in &mut self.missing {
+                    let now = modified(dir);
+                    if *at != now {
+                        *at = now;
+                        self.path = inside(dir, &format!("-{id}.jsonl"), 0);
+                        if self.path.is_some() {
+                            break;
+                        }
+                    }
+                }
+            }
         }
         let lines = self.tail.read_at(self.path.as_deref());
-        if matches!(lines, Tailed::Missing) {
-            self.path = None;
+        if matches!(lines, Tailed::Missing) && self.path.take().is_some() {
+            self.missing.clear();
         }
         lines
     }
+}
 
-    fn due(&self) -> bool {
-        self.tried
-            .is_none_or(|at| at.elapsed() >= Duration::from_secs(30))
+fn modified(dir: &Path) -> Option<SystemTime> {
+    dir.metadata().ok()?.modified().ok()
+}
+
+// After the first search, watch only the likely creation directories. A
+// UUIDv7 dates the launch in UTC, but Codex files it by local calendar day.
+fn directories(root: &Path, id: &str) -> Vec<PathBuf> {
+    let sessions = root.join("sessions");
+    let mut dirs = vec![sessions.clone(), root.join("archived_sessions")];
+    if let Ok(uuid) = uuid::Uuid::parse_str(id)
+        && uuid.get_version_num() == 7
+    {
+        let day = (uuid.as_u128() >> 80) as i64 / 86_400_000;
+        for d in [day, day - 1, day + 1] {
+            let (y, m, d) = crate::time::civil_from_days(d);
+            dirs.push(sessions.join(format!("{y:04}/{m:02}/{d:02}")));
+        }
     }
+    dirs
 }
 
 pub(super) struct Behind {
@@ -59,7 +98,10 @@ impl Behind {
 impl WorkBehind for Behind {
     fn follow(&mut self) -> Followed {
         match self.file.read(&self.root, &self.parent) {
-            Tailed::Missing => return Followed::default(),
+            Tailed::Missing => {
+                self.children = Children::default();
+                return Followed::default();
+            }
             Tailed::Lines {
                 restarted, values, ..
             } => {
@@ -95,7 +137,12 @@ impl Child {
         let agent = &mut self.held.agent;
         let id = agent.id.as_deref().unwrap();
         match self.file.read(root, id) {
-            Tailed::Missing => self.valid = false,
+            Tailed::Missing => {
+                self.valid = false;
+                self.ended = None;
+                self.outcome = Standing::Running;
+                agent.steps.clear();
+            }
             Tailed::Unreadable => {}
             Tailed::Lines {
                 restarted, values, ..
@@ -183,6 +230,8 @@ fn texts(payload: &Value) -> impl Iterator<Item = &str> {
 #[derive(Default)]
 pub(super) struct Children {
     launches: HashMap<String, Value>,
+    closing: HashMap<String, String>,
+    waiting: std::collections::HashSet<String>,
     children: Vec<Child>,
 }
 
@@ -212,6 +261,22 @@ impl Children {
         let item = &p["item"];
         let call = p["call_id"].as_str().unwrap_or_default();
         let (id, call, name) = match (v["type"].as_str(), p["type"].as_str()) {
+            (Some("response_item"), Some("function_call"))
+                if matches!(p["name"].as_str(), Some("wait" | "wait_agent")) =>
+            {
+                self.waiting.insert(call.into());
+                return;
+            }
+            (Some("response_item"), Some("function_call")) if p["name"] == "close_agent" => {
+                if let Some(args) = p["arguments"]
+                    .as_str()
+                    .and_then(|s| serde_json::from_str::<Value>(s).ok())
+                    && let Some(id) = args["id"].as_str()
+                {
+                    self.closing.insert(call.into(), id.into());
+                }
+                return;
+            }
             (Some("response_item"), Some("function_call")) if p["name"] == "spawn_agent" => {
                 if let Some(args) = p["arguments"]
                     .as_str()
@@ -222,7 +287,9 @@ impl Children {
                 return;
             }
             (Some("response_item"), Some("function_call_output"))
-                if self.launches.contains_key(call) =>
+                if self.launches.contains_key(call)
+                    || self.closing.contains_key(call)
+                    || self.waiting.contains(call) =>
             {
                 let Some(output) = p["output"]
                     .as_str()
@@ -230,6 +297,23 @@ impl Children {
                 else {
                     return;
                 };
+                if self.waiting.remove(call) {
+                    if let Some(statuses) = output["status"].as_object() {
+                        for (id, status) in statuses {
+                            self.notice(id, status);
+                        }
+                    }
+                    return;
+                }
+                if let Some(id) = self.closing.remove(call) {
+                    let status = &output["previous_status"];
+                    if matches!(status.as_str(), Some("running" | "pending_init")) {
+                        self.notice(&id, &Value::String("stopped".into()));
+                    } else {
+                        self.notice(&id, status);
+                    }
+                    return;
+                }
                 let Some(id) = output["agent_id"].as_str() else {
                     return;
                 };
@@ -321,14 +405,7 @@ impl Children {
 
     pub(super) fn agents(&mut self, root: &Path, parent: &str) -> Vec<Agent> {
         self.refresh(root, parent, true);
-        latest(
-            &self
-                .children
-                .iter()
-                .filter(|c| c.valid)
-                .map(|c| c.held.clone())
-                .collect::<Vec<_>>(),
-        )
+        latest(self.children.iter().filter(|c| c.valid).map(|c| &c.held))
     }
 
     pub(super) fn stamp(&self, path: &Path) -> Option<u64> {
@@ -339,7 +416,9 @@ impl Children {
             path.and_then(file_stamp).hash(&mut hash);
             recent(path.and_then(written)).hash(&mut hash);
             if path.is_none() {
-                child.file.due().hash(&mut hash);
+                for (dir, _) in &child.file.missing {
+                    modified(dir).hash(&mut hash);
+                }
             }
         }
         Some(hash.finish())

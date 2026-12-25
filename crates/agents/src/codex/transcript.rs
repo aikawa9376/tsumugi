@@ -20,31 +20,31 @@ pub(super) fn thread_id(id: &str) -> bool {
         })
 }
 
+pub(super) fn inside(dir: &Path, suffix: &str, depth: usize) -> Option<PathBuf> {
+    for entry in std::fs::read_dir(dir).ok()?.flatten() {
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        if kind.is_file()
+            && entry
+                .file_name()
+                .to_str()
+                .is_some_and(|n| n.starts_with("rollout-") && n.ends_with(suffix))
+        {
+            return Some(entry.path());
+        }
+        if kind.is_dir()
+            && depth > 0
+            && let Some(path) = inside(&entry.path(), suffix, depth - 1)
+        {
+            return Some(path);
+        }
+    }
+    None
+}
 pub(super) fn find(root: &Path, id: &str) -> Option<PathBuf> {
     if !thread_id(id) {
         return None;
-    }
-    fn inside(dir: &Path, suffix: &str, depth: usize) -> Option<PathBuf> {
-        for entry in std::fs::read_dir(dir).ok()?.flatten() {
-            let Ok(kind) = entry.file_type() else {
-                continue;
-            };
-            if kind.is_file()
-                && entry
-                    .file_name()
-                    .to_str()
-                    .is_some_and(|n| n.starts_with("rollout-") && n.ends_with(suffix))
-            {
-                return Some(entry.path());
-            }
-            if kind.is_dir()
-                && depth > 0
-                && let Some(path) = inside(&entry.path(), suffix, depth - 1)
-            {
-                return Some(path);
-            }
-        }
-        None
     }
     let suffix = format!("-{id}.jsonl");
     inside(&root.join("sessions"), &suffix, 3)

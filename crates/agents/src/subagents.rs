@@ -19,17 +19,14 @@ pub(crate) struct Held {
     pub ended: u64,
 }
 
-pub(crate) fn latest(held: &[Held]) -> Vec<Agent> {
-    let running = held
-        .iter()
-        .rev()
-        .filter(|h| h.agent.standing == Standing::Running);
-    let mut ended: Vec<&Held> = held
-        .iter()
-        .filter(|h| h.agent.standing != Standing::Running)
-        .collect();
+pub(crate) fn latest<'a>(held: impl IntoIterator<Item = &'a Held>) -> Vec<Agent> {
+    let (running, mut ended): (Vec<_>, Vec<_>) = held
+        .into_iter()
+        .partition(|h| h.agent.standing == Standing::Running);
     ended.sort_by_key(|h| std::cmp::Reverse(h.ended));
     running
+        .into_iter()
+        .rev()
         .chain(ended.into_iter().take(KEPT_ENDED))
         .map(|h| h.agent.clone())
         .collect()
