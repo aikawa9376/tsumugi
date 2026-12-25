@@ -212,6 +212,75 @@ mod tests {
     use super::*;
     use tsumugi_protocol::Version;
 
+    fn variable() -> ProjectSecret {
+        ProjectSecret {
+            name: "ZONE".into(),
+            kind: ProjectSecretKind::Variable,
+            description: String::new(),
+            allowed_commands: vec![vec!["deploy".into()]],
+            updated_ms: 1000,
+            set: true,
+            value: Some("west".into()),
+        }
+    }
+
+    #[test]
+    fn a_failed_first_read_offers_retry_until_even_an_empty_list_loads() {
+        let mut form = Form::default();
+        assert!(form.entries.is_none());
+        assert!(!form.can_add());
+        form.busy = true;
+        assert!(!form.can_retry());
+        form.answer(Answer::Failed {
+            text: "Offline".into(),
+        });
+        assert!(form.entries.is_none());
+        assert_eq!(form.error, "Offline");
+        assert!(form.can_retry());
+        assert!(!form.can_add());
+        form.answer(Answer::ProjectSecrets { entries: vec![] });
+        assert!(matches!(form.entries.as_deref(), Some([])));
+        assert!(form.error.is_empty());
+        assert!(!form.can_retry());
+        assert!(form.can_add());
+    }
+
+    #[test]
+    fn a_failed_refresh_keeps_the_last_entries_visible() {
+        let mut form = Form::default();
+        form.answer(Answer::ProjectSecrets {
+            entries: vec![variable()],
+        });
+        form.answer(Answer::Failed {
+            text: "Offline".into(),
+        });
+        assert!(form.entries.as_ref().is_some_and(|rows| rows.len() == 1));
+        assert!(!form.can_retry());
+    }
+
+    #[test]
+    fn starting_an_edit_deletion_or_addition_clears_the_previous_error() {
+        let mut form = Form::default();
+        let entry = variable();
+        form.answer(Answer::ProjectSecrets {
+            entries: vec![entry.clone()],
+        });
+        form.error = "Offline".into();
+        form.edit(Draft::of(&entry));
+        assert!(form.error.is_empty());
+        assert!(!form.can_add());
+        form.cancel();
+        form.error = "Offline".into();
+        form.delete(entry.name);
+        assert!(form.error.is_empty());
+        assert!(!form.can_add());
+        form.cancel();
+        form.error = "Offline".into();
+        form.edit(Draft::default());
+        assert!(form.error.is_empty());
+        assert!(!form.can_add());
+    }
+
     #[test]
     fn the_sheet_requires_a_connected_host_with_project_secrets() {
         assert!(!speaks(None));
@@ -225,15 +294,7 @@ mod tests {
 
     #[test]
     fn rows_show_a_variables_value_and_a_secrets_update_time() {
-        let mut entry = ProjectSecret {
-            name: "ZONE".into(),
-            kind: ProjectSecretKind::Variable,
-            description: String::new(),
-            allowed_commands: vec![vec!["deploy".into()]],
-            updated_ms: 1000,
-            set: true,
-            value: Some("west".into()),
-        };
+        let mut entry = variable();
         assert_eq!(
             summary(&entry, 61000),
             "Variable · west · 1 allowed command"
