@@ -4,20 +4,27 @@
 use dioxus::prelude::*;
 
 use crate::bridge::AppCtx;
-use crate::components::Spacer;
+use crate::components::{Hint, KeyHint, Spacer};
+
+pub(super) fn status_view(
+    status: &tsumugi_core::chrome::StatusLine,
+) -> (Option<String>, Option<tsumugi_core::content::Tab>) {
+    (status.line.clone(), status.open.clone())
+}
 
 /// The bar with the mode chip, worded `mode` and styled by `class`, over the
-/// status line the chrome holds; `children` are the keys it lists, at its
+/// status line the chrome holds; `hints` are the keys it lists, at its
 /// end. `dialog` while the session in the console shows a dialog of its own.
 #[component]
 pub(crate) fn StatusBar(
     mode: String,
     class: &'static str,
     dialog: bool,
-    children: Element,
+    hints: Vec<(Option<String>, String)>,
 ) -> Element {
     let app = use_context::<AppCtx>();
-    let status = app.chrome.read().status.clone();
+    let status = use_memo(move || status_view(&app.chrome.read().status));
+    let (line, open) = status();
     let band = match mode.as_str() {
         "CONSOLE" | "READ" | "VISUAL" => "footer operating",
         "DIRECT" | "PASS" => "footer passing",
@@ -26,10 +33,10 @@ pub(crate) fn StatusBar(
     rsx! {
         div { class: band,
             span { class: "mode-chip {class}", title: "{mode_tip(&mode, dialog)}", "{mode}" }
-            if let Some(msg) = status.line {
+            if let Some(msg) = line {
                 span { class: "footer-status", title: "{msg}", "{msg}" }
             }
-            if let Some(tsumugi_core::content::Tab::Session(env, id)) = status.open {
+            if let Some(tsumugi_core::content::Tab::Session(env, id)) = open {
                 crate::components::Button {
                     kind: "compact",
                     onclick: move |_| app.dispatch(tsumugi_core::msg::Msg::ShowSession(env.clone(), id.clone())),
@@ -37,7 +44,13 @@ pub(crate) fn StatusBar(
                 }
             }
             Spacer {}
-            {children}
+            for (keys,label) in hints {
+                if let Some(keys)=keys {
+                    KeyHint { keys, does: label }
+                } else {
+                    Hint { "{label}" }
+                }
+            }
         }
     }
 }

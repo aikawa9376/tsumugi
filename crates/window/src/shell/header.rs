@@ -10,6 +10,51 @@ use crate::components::{Spacer, StateGlyph};
 use crate::icons::{Icon, IconView};
 use crate::layout::Side;
 
+#[derive(Clone, PartialEq)]
+struct HeaderView {
+    environment: tsumugi_model::EnvironmentId,
+    name: String,
+    crumbs: Option<(tree::Crumbs, String)>,
+    waiting: usize,
+    working: usize,
+    sidebar: bool,
+    details: bool,
+}
+
+fn header_view(
+    hosts: &tsumugi_core::host::Hosts,
+    showing: &tsumugi_core::content::Showing,
+    waiting: usize,
+    sidebar: bool,
+    details: bool,
+) -> HeaderView {
+    let environment = hosts.environment_of(showing.tab.as_ref());
+    let crumbs = tree::crumbs(
+        showing,
+        hosts.work(environment),
+        tree::listed_issues(hosts.own().work.as_ref()),
+    )
+    .map(|c| {
+        let path = c
+            .named
+            .clone()
+            .unwrap_or_else(|| crate::content::short(&c.worktree));
+        (c, path)
+    });
+    HeaderView {
+        environment: environment.clone(),
+        name: hosts.name(environment),
+        crumbs,
+        waiting,
+        sidebar,
+        details,
+        working: hosts
+            .each()
+            .map(|(_, host)| tree::working(host.work.as_ref()))
+            .sum(),
+    }
+}
+
 /// A click on a panel's switch goes to `ontoggle`, which also moves the keys
 /// out of a panel it hides.
 #[component]
@@ -23,36 +68,34 @@ pub(crate) fn Header(ontoggle: EventHandler<Side>) -> Element {
         move |_: Event<MouseData>| ui.perform(action.clone(), None)
     };
     let keep_press = |e: Event<MouseData>| e.stop_propagation();
-    let layout = app.chrome.read().panels.layout;
-    let (environment, name, crumbs, waiting, working) = {
-        let view = app.tree.read();
-        let hosts = app.hosts.read();
-        let showing = app.content.read().showing();
-        let environment = hosts.environment_of(showing.tab.as_ref()).clone();
-        let work = hosts.work(&environment);
-        (
-            environment.clone(),
-            hosts.name(&environment),
-            tree::crumbs(
-                &showing,
-                work,
-                tree::listed_issues(hosts.own().work.as_ref()),
-            )
-            .map(|c| {
-                let path = c
-                    .named
-                    .clone()
-                    .unwrap_or_else(|| crate::content::short(&c.worktree));
-                (c, path)
-            }),
-            view.waiting().len(),
-            hosts
-                .each()
-                .map(|(_, host)| tree::working(host.work.as_ref()))
-                .sum::<usize>(),
+    let waiting = use_memo(move || app.tree.read().waiting().len());
+    let switches = use_memo(move || {
+        let layout = app.chrome.read().panels.layout;
+        (layout.show_sidebar, layout.show_details)
+    });
+    let showing = use_memo(move || app.content.read().showing());
+    let header = use_memo(move || {
+        let (sidebar, details) = switches();
+        header_view(
+            &app.hosts.read(),
+            &showing.read(),
+            waiting(),
+            sidebar,
+            details,
         )
-    };
-    let kind = crate::connection::standing_of(&app, &environment).kind;
+    });
+    let kind =
+        use_memo(move || crate::connection::standing_of(&app, &header.read().environment).kind);
+    let kind = kind();
+    let HeaderView {
+        name,
+        crumbs,
+        waiting,
+        working,
+        sidebar,
+        details,
+        ..
+    } = header();
     rsx! {
         div { class: if cfg!(target_os = "linux") { "header desktop-header" } else { "header" },
             if cfg!(target_os = "linux") {
@@ -68,7 +111,7 @@ pub(crate) fn Header(ontoggle: EventHandler<Side>) -> Element {
                 span { class: "desktop-divider" }
             }
             span {
-                class: if layout.show_sidebar { "pane-toggle on" } else { "pane-toggle" },
+                class: if sidebar { "pane-toggle on" } else { "pane-toggle" },
                 title: "Show or hide the tree",
                 onclick: move |_| ontoggle.call(Side::Sidebar),
                 IconView { icon: Icon::LayoutSidebar, size: 16 }
@@ -122,7 +165,7 @@ pub(crate) fn Header(ontoggle: EventHandler<Side>) -> Element {
                 span { class: "header-chip", StateGlyph { class: "state-glyph run", icon: Icon::Loader, size: 12 } "{working} working" }
             }
             span {
-                class: if layout.show_details { "pane-toggle on" } else { "pane-toggle" },
+                class: if details { "pane-toggle on" } else { "pane-toggle" },
                 title: "Show or hide the details panel",
                 onclick: move |_| ontoggle.call(Side::Details),
                 IconView { icon: Icon::LayoutSidebarRight, size: 16 }
@@ -193,4 +236,26 @@ pub(crate) fn ResizeEdges() -> Element {
             }
         }
     }
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn header_redraws_ignore_selection_and_toasts() {
+    use crate::input::redraw::{check, select, toast};
+    check(
+        |s| {
+            header_view(
+                &s.hosts,
+                &s.content.showing(),
+                s.tree.waiting().len(),
+                s.chrome.panels.layout.show_sidebar,
+                s.chrome.panels.layout.show_details,
+            )
+        },
+        &[
+            (select, 0),
+            (toast, 0),
+            (|s| s.chrome.panels.layout.show_details ^= true, 1),
+        ],
+    );
 }
