@@ -93,7 +93,8 @@ schemas that retain field guidance and the same argument constraints.
   resolved or sent ([review](review.md#notes-from-agents)).
 - **`annotate`** leaves a note on a side and lines of a file of a change in
   the caller's worktree, or changes or deletes a note the caller left. Lines
-  that are not in the change's line diff are refused.
+  that are not in the change's line diff are refused. The answer gives only
+  the note added or edited, or the id deleted. Use `review` for all notes.
 - **`send`** sends a message to another session by its code or its id. Any session Tsumugi
   started, running or not yet ready, can be sent to; one that has ended
   cannot. A session that sleeps ([hibernation](sessions.md#hibernation)) is
@@ -214,6 +215,9 @@ schemas that retain field guidance and the same argument constraints.
   `network`, `capture start|stop`, `set device` and `tab list|create|switch` do
   the same from a terminal inside the session, and are refused anywhere else.
   A screenshot or a PDF is saved on the work machine and its path returned.
+  Long snapshots show the first complete lines and suggest how to narrow
+  the request. Long console and network answers keep the newest entries
+  and say how many were shown.
 - **`models`** lists, for each profile a session can start from, its agent,
   the folder of its own its login is kept in, if any, and the models its
   provider reports there, each with the reasoning efforts it takes and the
@@ -635,6 +639,8 @@ run as the same user and set out to impersonate a session.
 ## Tests
 
 - session and client schemas omit redundant metadata and preserve argument names and meaningful defaults
+- snapshots and logs that fit stay intact, and longer answers count whole lines or entries
+- annotating among other notes returns only the affected note or deleted id
 
 - only the current opener or task requester can close a target, subject to the usual loss checks
 - closing a live leader after its work completes the task
