@@ -201,7 +201,9 @@ left plain, whole. While its formatting is being prepared, the text stays plain.
 when tapped, and the text of a message can be selected and copied. The
 [code of a session](sessions.md#a-sessions-code) is a link too, as in the
 window: tapping a running one's opens that session, and an ended one's its
-summary. The thinking
+summary. The same links work in incoming cards. Messages from sessions
+and Slack start open. Tap a worker report or scheduled prompt to read it,
+and *Show more* to read the rest of a long message. The thinking
 and the tool calls between two things said fold into one line that tells what
 they did, such as the files read and the commands run, with the lines the edits
 changed and the calls that failed; while the latest runs, the line tells what it
@@ -369,11 +371,12 @@ upload limit on the device and sends a fresh copy without the original image
 metadata, including location. The work host passes them to the agent as it
 passes images attached in the window.
 
-When the session is working and Claude Code holds messages you sent to take
-in at its next step, a line above the input field tells how many are queued.
-Tapping it lists them, a line each. **Send now** stops what Claude is doing
-and sends every queued message at once, as Claude Code's own key for it does;
-it cannot send one alone. A work machine too old to do it says so.
+When messages you sent wait for the agent to take them in (see
+[queued messages](queued-messages.md)), a line above the input field tells how
+many are queued. Tapping it lists them, a line each, and says when the agent
+takes them in. **Send now** sends every one of them at once; it cannot send
+one alone, and is not offered for an agent that cannot be interrupted. A work
+machine too old to do it says so.
 
 The app keeps a draft for each session on each machine until the host confirms
 it was typed. The send button shows that it is sending, and a check for a
@@ -1277,7 +1280,8 @@ calls out requests for your reply without pulsing.
 - the prompt and issue routes replace only the target attachment
 - assistant_pictures_follow_the_said_message
 - assistantRepliesKeepMarkdownAndPictures
-- a message's pictures, and the queued messages, come with the session's detail; the queue only while the session works
+- a message's pictures, and the queued messages, come with the session's detail; Claude Code's queue only while the session works, a queue the host keeps whenever it holds something
+- the queue panel names the session's agent, says when it takes the messages in, and offers Send now only for an agent with a key that stops a turn
 - queued messages are listed a line each and sent now only while connected and once at a time
 - a picture's bytes are kept until they outgrow the cache, and a zoomed picture moves only to its edges
 - uploads fit the work host's mutation limit and their kept paths are

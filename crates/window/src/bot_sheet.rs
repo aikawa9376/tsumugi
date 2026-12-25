@@ -16,6 +16,7 @@ use crate::components::{
 };
 use crate::shell::Ui;
 
+mod mcp;
 mod sign_in;
 mod slack;
 
@@ -363,6 +364,26 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
             ask(Ask::SetTrigger { trigger }, None);
         })
     };
+    let set_server = {
+        let ask = ask.clone();
+        EventHandler::new(move |(server, on): (String, bool)| {
+            let mut ask = ask.clone();
+            ask(
+                Ask::SetBotMcpServer {
+                    id: id(),
+                    server,
+                    on,
+                },
+                None,
+            );
+        })
+    };
+    // The saved agent's, not the one being edited: it is what a session gets.
+    let saved_agent = profiles
+        .iter()
+        .find(|p| kept.as_ref().and_then(|b| b.profile.as_deref()) == Some(p.id.as_str()))
+        .unwrap_or(&*default)
+        .agent();
     let nightly_toggle = {
         let mut ask = ask.clone();
         move |event: Event<FormData>| {
@@ -574,6 +595,16 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
                         div { class: "form-actions",
                             Button { onclick: move |_| reload += 1, "Refresh" }
                         }
+                    }
+                }
+                if made && mcp::speaks(hosts.get(&environment).map(|host| &host.link)) {
+                    mcp::Servers {
+                        environment: environment.clone(),
+                        agent: saved_agent,
+                        on: kept.as_ref().map(|b| b.mcp_servers.clone()).unwrap_or_default(),
+                        disabled: busy(),
+                        reload,
+                        onset: set_server,
                     }
                 }
                 if let Some(saved) = kept.as_ref() && slack::speaks(hosts.get(&environment).map(|host| &host.link)) {

@@ -278,6 +278,12 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
                 .map(|_| Answer::Done)
                 .map_err(|error| error.message)
         }
+        Ask::SetBotMcpServer { id, server, on } => {
+            crate::bots::set_mcp_server(watched, id, server, on)
+                .await
+                .map(|_| Answer::Done)
+                .map_err(|error| error.message)
+        }
         Ask::SetBotCrossProjectRead { id, on } => crate::bots::change(
             watched,
             id,
@@ -408,7 +414,7 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
             text,
             images,
             wait,
-        } => submit_prompt(&session, agent, &text, &images, wait, false).await,
+        } => crate::queue::submit(&session, agent, &text, &images, wait).await,
         Ask::SendQueuedNow { session, agent } => send_queued_now(&session, agent).await,
         Ask::AnswerQuestion {
             session,
@@ -945,7 +951,17 @@ pub(crate) async fn submit_prompt(
     wait: Option<u64>,
     external: bool,
 ) -> Result<Answer, String> {
-    submit_checked_prompt(session, agent, text, images, wait, external, None).await
+    submit_checked_prompt(session, agent, text, images, wait, external, false, None).await
+}
+
+/// [`submit_prompt`], only while the screen shows the agent at its prompt.
+pub(crate) async fn submit_at_prompt(
+    session: &str,
+    agent: tsumugi_model::Agent,
+    text: &str,
+    images: &[PathBuf],
+) -> Result<Answer, String> {
+    submit_checked_prompt(session, agent, text, images, None, false, true, None).await
 }
 
 pub(crate) async fn submit_feedback_prompt(
@@ -954,9 +970,10 @@ pub(crate) async fn submit_feedback_prompt(
     text: &str,
     worktree: &std::path::Path,
 ) -> Result<Answer, String> {
-    submit_checked_prompt(session, agent, text, &[], None, true, Some(worktree)).await
+    submit_checked_prompt(session, agent, text, &[], None, true, true, Some(worktree)).await
 }
 
+#[expect(clippy::too_many_arguments)]
 async fn submit_checked_prompt(
     session: &str,
     agent: tsumugi_model::Agent,
@@ -964,6 +981,7 @@ async fn submit_checked_prompt(
     images: &[PathBuf],
     wait: Option<u64>,
     external: bool,
+    at_prompt: bool,
     worktree: Option<&std::path::Path>,
 ) -> Result<Answer, String> {
     let id = sessions::id_of(session).ok_or("invalid session ID")?;
@@ -988,13 +1006,13 @@ async fn submit_checked_prompt(
     }
     let screen = daemon.visible(id).await.map_err(|e| e.to_string())?;
     check_prompt(agent, &actual.state, &screen, external)?;
-    if worktree.is_some()
+    if at_prompt
         && !tsumugi_agents::adapter(agent)
             .screen_state(&screen)
             .as_ref()
             .is_some_and(crate::bots::accepts_external_prompt)
     {
-        return Err("the pull request feedback must wait for an idle prompt".into());
+        return Err("the prompt must wait for the agent's idle prompt".into());
     }
     let composed = crate::compose::compose(0, agent, text, images);
     if composed.image_missing {
@@ -1033,13 +1051,14 @@ async fn submit_checked_prompt(
     }
 }
 
-/// Send every message in `session`'s queue with the shortcut Claude Code shows.
+/// Send every message in `session`'s queue: with the shortcut Claude Code
+/// shows, or from the host's queue for another agent.
 async fn send_queued_now(session: &str, agent: tsumugi_model::Agent) -> Result<Answer, String> {
     use compose::QueueSendNow;
     use tsumugi_term::{Input, Key};
 
     if agent != tsumugi_model::Agent::Claude {
-        return Err("only Claude Code has a queue to send from".into());
+        return crate::queue::send_now(session, agent).await;
     }
     let id = sessions::id_of(session).ok_or("invalid session ID")?;
     let daemon = daemon::daemon();

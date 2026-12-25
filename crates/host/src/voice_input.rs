@@ -264,6 +264,7 @@ mod tests {
             at_ms: None,
             thinking: false,
             narration: false,
+            incoming: None,
             turn_error: false,
             tool: None,
         }

@@ -9,6 +9,7 @@
 use std::collections::BTreeMap;
 
 use dioxus::prelude::*;
+use tsumugi_model::mcp::McpScope;
 use tsumugi_protocol::{Answer, Ask, McpProbeStatus, McpReview, McpReviewed, McpServerList};
 
 use crate::components::{Button, ConfirmInline, SettingGroup, SettingsError, Toggle};
@@ -21,6 +22,7 @@ mod found;
 mod oauth;
 mod ops;
 pub(super) use ops::oauth as oauth_supported;
+pub(super) use ops::scopes_supported;
 mod registry;
 mod search;
 
@@ -67,6 +69,8 @@ enum Scan {
 #[derive(Clone, Copy)]
 struct State {
     oauth: bool,
+    /// Whether the host keeps a server's scope.
+    scopes: bool,
     auth: Signal<BTreeMap<String, tsumugi_protocol::McpOAuthStatus>>,
     login: Signal<Option<String>>,
     setup: Signal<bool>,
@@ -95,10 +99,11 @@ fn scroll_to_top() {
 }
 
 impl State {
-    fn new(link: Link, oauth: bool) -> Self {
+    fn new(link: Link, oauth: bool, scopes: bool) -> Self {
         Self {
             link: Signal::new(link),
             oauth,
+            scopes,
             auth: Signal::new(BTreeMap::new()),
             login: Signal::new(None),
             setup: Signal::new(false),
@@ -308,9 +313,9 @@ impl State {
 
 /// The page, or why it cannot be used now.
 #[component]
-pub(super) fn McpPane(gate: Gate, oauth: bool) -> Element {
+pub(super) fn McpPane(gate: Gate, oauth: bool, scopes: bool) -> Element {
     match gate {
-        Gate::Ready => rsx! { Ready {key:"{oauth}",oauth} },
+        Gate::Ready => rsx! { Ready {key:"{oauth}{scopes}",oauth, scopes} },
         Gate::Offline => rsx! {
             SettingGroup {
                 div { class: "settings-row",
@@ -332,10 +337,10 @@ pub(super) fn McpPane(gate: Gate, oauth: bool) -> Element {
 }
 
 #[component]
-fn Ready(oauth: bool) -> Element {
+fn Ready(oauth: bool, scopes: bool) -> Element {
     let link = use_context::<Link>();
     let state = use_hook(|| {
-        let state = State::new(link, oauth);
+        let state = State::new(link, oauth, scopes);
         provide_context(state);
         state
     });
@@ -515,6 +520,11 @@ fn Row(view: tsumugi_protocol::McpServerView) -> Element {
         let names: Vec<&str> = view.server.agents.iter().map(|a| a.label()).collect();
         format!(" · only {}", names.join(", "))
     };
+    let selected = if view.server.scope() == McpScope::Bots {
+        " · Selected bots only"
+    } else {
+        ""
+    };
     let chip = match standing {
         Standing::Off => "login-standing",
         Standing::On => "login-standing in",
@@ -530,7 +540,7 @@ fn Row(view: tsumugi_protocol::McpServerView) -> Element {
                         span { class: chip, "{standing.text()}" }
                     }
                     div { class: "settings-hint mcp-target", "{summary}" }
-                    div { class: "settings-hint", "{ops::origin_text(&view.server.origin)}{limited}" }
+                    div { class: "settings-hint", "{ops::origin_text(&view.server.origin)}{limited}{selected}" }
                 }
                 div { class: "settings-row-control",
                     Toggle {

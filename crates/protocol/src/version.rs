@@ -243,6 +243,9 @@ pub const ORDERED_FALLBACKS: Version = Version(87);
 pub const BOT_SLACK: Version = Version(88);
 /// The first version with per-project Secrets and Variables.
 pub const PROJECT_SECRETS: Version = Version(89);
+/// The first version that keeps a server's scope and turns a server on or off
+/// for a bot. An older host drops the scope a save carries.
+pub const BOT_MCP_SERVERS: Version = Version(91);
 
 /// An older host ignores the request to end and may reopen the chat.
 pub const TIDY_AND_END: Version = Version(84);
@@ -310,6 +313,7 @@ pub const SPOKEN: &[Version] = &[
     ORDERED_FALLBACKS,
     BOT_SLACK,
     PROJECT_SECRETS,
+    BOT_MCP_SERVERS,
 ];
 
 /// The version two peers work in: the newest both speak, or none.
@@ -333,6 +337,10 @@ pub struct Hello {
 }
 
 impl Hello {
+    pub fn supports_bot_mcp_servers(&self, negotiated: Version) -> bool {
+        negotiated >= BOT_MCP_SERVERS && self.speaks.contains(&BOT_MCP_SERVERS)
+    }
+
     pub fn supports_tidy_and_end(&self, negotiated: Version) -> bool {
         negotiated >= TIDY_AND_END && self.speaks.contains(&TIDY_AND_END)
     }
@@ -1214,4 +1222,20 @@ fn shell_activity_is_agreed_only_with_a_capable_peer() {
         Some(SHELL_ACTIVITY)
     );
     assert_eq!(agree(SPOKEN, &[USAGE_ESTIMATES]), Some(USAGE_ESTIMATES));
+}
+
+#[test]
+fn the_mcp_servers_of_a_bot_need_version_91_advertised_and_negotiated() {
+    let mut host = Hello {
+        speaks: SPOKEN.to_vec(),
+        build: "x".into(),
+        endpoint: None,
+        terminal: None,
+        mutation_epoch: None,
+    };
+    assert_eq!(BOT_MCP_SERVERS, Version(91));
+    assert!(host.supports_bot_mcp_servers(BOT_MCP_SERVERS));
+    assert!(!host.supports_bot_mcp_servers(PROJECT_SECRETS));
+    host.speaks.retain(|v| *v != BOT_MCP_SERVERS);
+    assert!(!host.supports_bot_mcp_servers(BOT_MCP_SERVERS));
 }

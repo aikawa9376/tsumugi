@@ -77,6 +77,7 @@ pub fn conversation_fragment(
             *end = part_at(messages, part).or(*end);
         }
         match part {
+            Part::Incoming(i, card) => out.push_str(&incoming(*i, card, known)),
             Part::TurnError(i, m) => out.push_str(&format!(
                 "<section class=\"conversation-message conversation-error\" data-message=\"{i}\">\
                 <details><summary>Turn error: {}</summary><pre>{}</pre></details>{}</section>",
@@ -105,7 +106,8 @@ pub fn conversation_fragment(
 /// When the latest of a part's messages was recorded.
 fn part_at(messages: &[Message], part: &Part) -> Option<u64> {
     match part {
-        Part::TurnError(i, _)
+        Part::Incoming(i, _)
+        | Part::TurnError(i, _)
         | Part::Said(i, _)
         | Part::Progress(i, _)
         | Part::Plan(i, ..)
@@ -180,6 +182,55 @@ fn post(markdown: &str, known: &KnownCodes) -> String {
     )
     .unwrap_or_else(|_| escape(markdown));
     link_codes(html, known)
+}
+
+fn incoming(index: usize, card: &runs::Card<'_>, known: &KnownCodes) -> String {
+    use tsumugi_model::conversation::incoming::Kind;
+    let source = card.source;
+    let glyph = icon(match source.kind {
+        Kind::Schedule => Icon::Clock,
+        Kind::Slack => Icon::World,
+        Kind::Message | Kind::Report => Icon::Message,
+    });
+    let sender = escape(&source.sender);
+    let role = source
+        .role
+        .as_ref()
+        .map(|s| format!(" · {}", escape(s)))
+        .unwrap_or_default();
+    let code = source
+        .code
+        .as_ref()
+        .map(|s| link_codes(format!("<code>{}</code>", escape(s)), known))
+        .unwrap_or_default();
+    let time = card
+        .at_ms
+        .map(|ms| format!("<time data-at=\"{ms}\"></time>"))
+        .unwrap_or_default();
+    let open = if source.kind.open() {
+        r#" open data-default="open""#
+    } else {
+        ""
+    };
+    let summary = escape(card.summary);
+    let markdown = |s: &str| {
+        format!(
+            "<div class=\"conversation-text markdown-body\">{}</div>",
+            post(s, known)
+        )
+    };
+    let body = match &card.preview {
+        Some(short) => format!(
+            r#"{}<details data-progress="more-{index}"><summary>Show more</summary>{}</details>"#,
+            markdown(short),
+            markdown(&card.body)
+        ),
+        None => markdown(&card.body),
+    };
+    format!(
+        r#"<details class="conversation-incoming" data-message="{index}" data-progress="incoming-{index}"{open}><summary>{glyph}<strong>{sender}{role}</strong>{code}<span class="conversation-run-heading">{summary}</span>{time}{}</summary>{body}</details>"#,
+        icon(Icon::ChevronRight)
+    )
 }
 
 fn said(m: &Message, index: usize, known: &KnownCodes, buttons: &str) -> String {

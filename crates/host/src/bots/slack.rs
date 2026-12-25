@@ -437,10 +437,7 @@ async fn deliver(w: &Watched, project: &str, b: &str, t: &Tokens, wake: &Notify)
                 else {
                     continue;
                 };
-                let text = format!(
-                    "Message from Slack member {} in the bound direct conversation.\n\n{body}",
-                    j.user
-                );
+                let text = tsumugi_model::conversation::incoming::slack(&j.user, body);
                 let delivery =
                     super::external::prompt(w, project.into(), b.into(), &text, auto).await;
                 let busy = matches!(&delivery, Err(e) if e.starts_with("Answer the Home Chat")

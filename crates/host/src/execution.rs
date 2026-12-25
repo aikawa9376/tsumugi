@@ -96,6 +96,9 @@ pub struct StartRequest {
     pub started_as: Option<String>,
     /// The connectors of the bot it starts as, whose servers it is given.
     pub connectors: Option<BotConnectors>,
+    /// The ids of the user's MCP servers for selected bots turned on for the
+    /// bot it starts as.
+    pub mcp_servers: Vec<String>,
     /// Whether it is held to the work machine: it is given no server beside
     /// Tsumugi's own and no credential to reach a remote with.
     pub confined: bool,
@@ -106,6 +109,7 @@ impl StartRequest {
         self.started_as = Some(bot.id.clone());
         self.persona = Some(persona);
         self.connectors = crate::bots::connectors(bot);
+        self.mcp_servers = bot.mcp_servers.clone();
         self.writable = vec![bot.home.clone()];
     }
 }
@@ -318,12 +322,13 @@ pub fn resolve(
     )
 }
 
-/// [`resolve`], given the MCP servers the user keeps for an agent by `kept`.
+/// [`resolve`], given by `kept` the MCP servers the user keeps for an agent
+/// and the ids of those for selected bots that the bot has on.
 pub(crate) fn resolve_with(
     settings: &Settings,
     mut request: StartRequest,
     tsumugi_program: &Path,
-    kept: &dyn Fn(Agent) -> Vec<crate::mcp_servers::ResolvedServer>,
+    kept: &dyn Fn(Agent, &[String]) -> Vec<crate::mcp_servers::ResolvedServer>,
 ) -> Result<ResolvedLaunch, String> {
     let (mut context, target) = configured(settings, &request)?;
     let effort = if request.delegation.is_some() {
@@ -404,7 +409,7 @@ pub(crate) fn resolve_with(
         }
         Vec::new()
     } else {
-        kept(request.agent)
+        kept(request.agent, &request.mcp_servers)
     };
     // Claude Code limits a tool call by its environment, not its launch.
     let longer_calls = request.agent == Agent::Claude

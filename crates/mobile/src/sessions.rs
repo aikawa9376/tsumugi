@@ -33,6 +33,9 @@ pub struct BotEntry {
     /// Whether the user lets it read how every project stands.
     #[uniffi(default = false)]
     pub cross_project_read: bool,
+    /// The ids of the MCP servers for selected bots turned on for it.
+    #[uniffi(default = [])]
+    pub mcp_servers: Vec<String>,
     /// The events from outside it can be started on.
     #[uniffi(default = [])]
     pub triggers: Vec<crate::bots::BotTrigger>,
@@ -57,6 +60,7 @@ pub fn bot_projects(work: &WorkSnapshot) -> Vec<BotProject> {
                     name: bot.name.clone(),
                     fields: BotFields::from(bot),
                     cross_project_read: bot.cross_project_read,
+                    mcp_servers: bot.mcp_servers.clone(),
                     triggers: crate::bots::triggers(project, &bot.id),
                     schedules: crate::bots::schedules::schedules(&work.tree.schedules, &bot.id),
                     role: bot
@@ -863,15 +867,6 @@ fn timeline_cards(timeline: &Timeline) -> TimelineCards {
     }
 }
 
-/// Whether the session is at its turn, whose last calls may still run.
-fn at_turn(session: &Session) -> bool {
-    session.rest.is_none()
-        && matches!(
-            session.state,
-            State::Working | State::Waiting(_) | State::Starting
-        )
-}
-
 /// The prompts suggested for the turn of `session` that last ended, the
 /// agent's own first, none twice. They are of the conversation as it stands:
 /// a session that went on since, or is not at the end of a turn, has none.
@@ -929,14 +924,14 @@ pub(crate) fn detail(work: &WorkSnapshot, id: &str) -> Option<SessionDetail> {
         ports: preview_ports(work, id),
         session: id.into(),
         conversation: transcript(work, session).map(|read| {
-            let mut parts = conversation::read(&read.messages, at_turn(session));
+            let mut parts = conversation::read(&read.messages, session.at_turn());
             conversation::with_pictures(&mut parts, &read.pictures);
             Conversation {
                 id: read.id.clone(),
                 parts,
             }
         }),
-        queued: if at_turn(session) {
+        queued: if session.lists_queue() {
             transcript(work, session)
                 .map(|read| read.queued.clone())
                 .unwrap_or_default()
@@ -1269,6 +1264,7 @@ mod tests {
                 }),
                 ..Default::default()
             },
+            queued: Vec::new(),
         };
         assert!(changed(report.clone()).is_none());
         report.id = "now".into();
@@ -1373,6 +1369,7 @@ mod tests {
                         effort: Some("high".into()),
                         ..Default::default()
                     },
+                    queued: Vec::new(),
                 }),
                 ..Default::default()
             },
@@ -1685,6 +1682,7 @@ mod tests {
             role: Role::Assistant,
             text: text.into(),
             thinking: false,
+            incoming: None,
             turn_error: false,
             narration: false,
             tool: None,
@@ -1730,9 +1728,11 @@ mod tests {
 
     #[test]
     fn the_pictures_a_message_carried_and_the_waiting_queue_come_with_the_detail() {
-        let read = |state: State| {
+        let read = |agent: Agent, state: State| {
             let mut work = snapshot()
-                .listed(listed().sessions([session("a").session_id("now").state(state)]))
+                .listed(
+                    listed().sessions([session("a").agent(agent).session_id("now").state(state)]),
+                )
                 .build();
             work.details.sessions.insert(
                 "a".into(),
@@ -1743,6 +1743,7 @@ mod tests {
                             role: Role::User,
                             text: "[Image #1] look".into(),
                             thinking: false,
+                            incoming: None,
                             turn_error: false,
                             narration: false,
                             tool: None,
@@ -1759,14 +1760,16 @@ mod tests {
             );
             detail(&work, "a").unwrap()
         };
-        let working = read(State::Working);
+        let working = read(Agent::Claude, State::Working);
         assert!(matches!(
             &working.conversation.unwrap().parts[0],
             ConversationPart::Said { pictures, .. } if pictures == &["/p/a.png"]
         ));
         assert_eq!(working.queued, ["next"]);
         // Once the turn is over what waited was taken in, whatever was read.
-        assert!(read(State::Done).queued.is_empty());
+        assert!(read(Agent::Claude, State::Done).queued.is_empty());
+        // What the host holds back waits still, whatever its session's state.
+        assert_eq!(read(Agent::Codex, State::Failed).queued, ["next"]);
     }
 
     #[test]
@@ -1787,6 +1790,7 @@ mod tests {
                             role: Role::User,
                             text: "fix   the\nbuild".into(),
                             thinking: false,
+                            incoming: None,
                             turn_error: false,
                             narration: false,
                             tool: None,
@@ -1796,6 +1800,7 @@ mod tests {
                             role: Role::Assistant,
                             text: "hello".into(),
                             thinking: false,
+                            incoming: None,
                             turn_error: false,
                             narration: false,
                             tool: None,
@@ -1805,6 +1810,7 @@ mod tests {
                             role: Role::Assistant,
                             text: "pondering".into(),
                             thinking: true,
+                            incoming: None,
                             turn_error: false,
                             narration: false,
                             tool: None,
@@ -1989,6 +1995,7 @@ mod tests {
             text,
             at_ms: Some(1),
             thinking: false,
+            incoming: None,
             turn_error: false,
             narration: false,
             tool: None,
@@ -2080,6 +2087,7 @@ mod tests {
             role: Role::Assistant,
             text: String::new(),
             thinking: false,
+            incoming: None,
             turn_error: false,
             narration: false,
             at_ms: None,

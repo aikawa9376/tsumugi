@@ -51,7 +51,8 @@ internal fun toggledDay(days: String, day: String): String {
 }
 
 internal fun BotScheduleDraft.ready(): Boolean =
-    name.isNotBlank() && prompt.isNotBlank() && (trigger != "weekly" || days.isNotEmpty())
+    name.isNotBlank() && prompt.isNotBlank() && (trigger != "weekly" || days.isNotEmpty()) &&
+        (trigger != "every" || every.isNotBlank())
 
 internal fun nextRunText(schedule: BotSchedule, nowMs: Long): String? =
     schedule.nextMs?.let { "Next ${until((it.toLong() - nowMs).coerceAtLeast(0))}" }
@@ -184,11 +185,13 @@ private fun ScheduleForm(
 ) {
     val name = remember { TextFieldState(draft.name) }
     val prompt = remember { TextFieldState(draft.prompt) }
+    val every = remember { TextFieldState(draft.every) }
     val at = remember { TextFieldState(draft.at) }
     val zone = remember { TextFieldState(draft.zone) }
     val typed = draft.copy(
         name = name.text.toString().trim(),
         prompt = prompt.text.toString(),
+        every = every.text.toString(),
         at = at.text.toString(),
         zone = zone.text.toString(),
     )
@@ -220,24 +223,35 @@ private fun ScheduleForm(
             }
         }
     }
-    OutlinedTextField(
-        state = at,
-        label = { Text("Time (HH:MM)") },
-        supportingText = if (draft.trigger == "hourly") {
-            { Text("Runs every hour at these minutes.") }
-        } else null,
-        modifier = Modifier.fillMaxWidth(),
-        enabled = enabled,
-        lineLimits = TextFieldLineLimits.SingleLine,
-    )
-    OutlinedTextField(
-        state = zone,
-        label = { Text("Time zone") },
-        placeholder = { Text("The work machine's zone") },
-        modifier = Modifier.fillMaxWidth(),
-        enabled = enabled,
-        lineLimits = TextFieldLineLimits.SingleLine,
-    )
+    if (draft.trigger == "every") {
+        OutlinedTextField(
+            state = every,
+            label = { Text("Interval") },
+            supportingText = { Text("5 minutes to 24 hours, e.g. 30, 30m or 2h") },
+            modifier = Modifier.fillMaxWidth(),
+            enabled = enabled,
+            lineLimits = TextFieldLineLimits.SingleLine,
+        )
+    } else {
+        OutlinedTextField(
+            state = at,
+            label = { Text("Time (HH:MM)") },
+            supportingText = if (draft.trigger == "hourly") {
+                { Text("Runs every hour at these minutes.") }
+            } else null,
+            modifier = Modifier.fillMaxWidth(),
+            enabled = enabled,
+            lineLimits = TextFieldLineLimits.SingleLine,
+        )
+        OutlinedTextField(
+            state = zone,
+            label = { Text("Time zone") },
+            placeholder = { Text("The work machine's zone") },
+            modifier = Modifier.fillMaxWidth(),
+            enabled = enabled,
+            lineLimits = TextFieldLineLimits.SingleLine,
+        )
+    }
     problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Button(onClick = { onSave(typed) }, enabled = enabled && typed.ready()) {

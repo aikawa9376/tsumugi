@@ -1169,6 +1169,13 @@ mod tests {
             connector: "slack".into(),
             on: true,
         });
+        let grant = Ask::SetBotMcpServer {
+            id: "b1".into(),
+            server: "s1".into(),
+            on: true,
+        };
+        assert!(grant.mutates());
+        round_trips(grant);
         let reads = Ask::SetBotCrossProjectRead {
             id: "b1".into(),
             on: true,

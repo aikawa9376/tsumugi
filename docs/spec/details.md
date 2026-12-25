@@ -923,6 +923,8 @@ of Status.
 - every resource some window shows is sampled, and the host's own settings
   stand for a window that does not say
 - the machine is not looked at every beat while nothing is sampled
+- the times shown are told again every 2 seconds while one is told in
+  seconds, and every 30 seconds otherwise
 - no session is asked its context while no window has the details open, and
   a session whose agent cannot be asked is never asked
 - a context that has not changed is not told again, and one whose value or

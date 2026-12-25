@@ -116,7 +116,7 @@ fn parse(args: &[String]) -> Option<Asked> {
                 );
             }
             "--every-minutes" if writes && fields.every.is_none() => {
-                fields.every = Some(value()?.parse().ok()?);
+                fields.every = Some(Cadence::interval_minutes(&value()?)?);
             }
             "--session" if verb == "create" && fields.session.is_none() => {
                 fields.session = Some(value()?.to_ascii_lowercase());
@@ -628,7 +628,10 @@ fn detail(schedule: &Schedule, bot_name: Option<&str>) -> String {
         schedule.cadence.describe(),
         schedule.timezone,
     );
-    if !matches!(schedule.target, ScheduleTarget::Bot { .. }) {
+    if !matches!(
+        schedule.target,
+        ScheduleTarget::Bot { .. } | ScheduleTarget::Session { .. }
+    ) {
         text.push_str(&format!("\ndir: {}", schedule.dir.display()));
     }
     text.push_str(&format!("\nid: {}", schedule.id));
@@ -872,6 +875,10 @@ mod tests {
             cadence(&fields, kept)
         };
         assert!(make(&["--trigger", "every"], None).is_err(), "how often?");
+        assert_eq!(
+            make(&["--trigger", "every", "--every-minutes", "2h"], None).unwrap(),
+            Some(Cadence::Every { minutes: 120 })
+        );
         assert!(make(&["--trigger", "daily", "--every-minutes", "30"], None).is_err());
         assert_eq!(
             make(
@@ -897,6 +904,7 @@ mod tests {
         assert!(shown.contains("held: 1970-01-01 09:00"), "{shown}");
         assert!(shown.contains("when: every 30 min"), "{shown}");
         assert!(!shown.contains("profile:"), "{shown}");
+        assert!(!shown.contains("dir:"), "{shown}");
         let listed = Shown::Schedules(vec![schedule.clone()]).render(false, &[]);
         assert!(
             listed.contains("-> ab12") && listed.contains("held"),

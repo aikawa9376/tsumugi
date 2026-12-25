@@ -109,6 +109,7 @@ pub(super) async fn watch(mut watched: Watched) {
                         watched.budgets()
                     }
                 };
+                crate::queue::tick(&sessions);
                 crate::bots::tidy::settle(&watched, &sessions).await;
                 crate::bots::chat::follow(&watched, &sessions).await;
                 if let Err(error) = crate::schedules::wake(&watched, &sessions).await {
@@ -729,6 +730,7 @@ mod tests {
         let mut messages = vec![Message {
             role: Role::Assistant,
             text: "HTTP 400\ndetails".into(),
+            incoming: None,
             turn_error: true,
             thinking: false,
             narration: false,
@@ -738,6 +740,7 @@ mod tests {
         assert_eq!(turn_error(&messages).as_deref(), Some("HTTP 400…"));
         messages.push(Message {
             role: Role::User,
+            incoming: None,
             turn_error: false,
             ..messages[0].clone()
         });

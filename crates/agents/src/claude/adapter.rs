@@ -321,6 +321,62 @@ mod reply_boundary_tests {
     }
 
     #[test]
+    fn incoming_envelopes() {
+        crate::links::check_incoming(|raw| {
+            let root = tempfile::tempdir().unwrap();
+            let (mut r, path) = reader(root.path());
+            let result = json!({"message":{"id":"m1","content":raw}});
+            write_lines(
+                &path,
+                &[
+                    channel(raw),
+                    user(&format!(
+                        "<task-notification><result>{result}</result></task-notification>"
+                    )),
+                    channel(raw),
+                ],
+            );
+            r.read();
+            r.messages()
+        });
+    }
+
+    #[test]
+    fn incoming_task_without_an_id_only_matches_the_adjacent_channel() {
+        let root = tempfile::tempdir().unwrap();
+        let (mut r, path) = reader(root.path());
+        let raw = "[schedule]\ndaily";
+        let task = user(&format!(
+            "<task-notification><result>{raw}</result></task-notification>"
+        ));
+        write_lines(
+            &path,
+            &[task.clone(), channel(raw), assistant_end("done"), task],
+        );
+        r.read();
+        let ms = r.messages();
+        assert_eq!(ms.iter().filter(|m| m.incoming.is_some()).count(), 2);
+        assert!(ms[0].incoming.is_some());
+        assert!(ms[2].incoming.is_some());
+    }
+
+    #[test]
+    fn incoming_stop_hook_keeps_the_message_without_the_hook_command() {
+        crate::links::check_incoming(|raw| {
+            let root = tempfile::tempdir().unwrap();
+            let (mut r, path) = reader(root.path());
+            write_lines(
+                &path,
+                &[
+                    json!({"type":"user","isMeta":true,"message":{"content":format!("Stop hook feedback:\n[/bin/tsumugi mcp hook]: {raw}")}}),
+                ],
+            );
+            r.read();
+            r.messages()
+        });
+    }
+
+    #[test]
     fn a_channel_turn_after_await_reply_judges_only_the_new_turn_once_it_answers_and_hides_meta() {
         let dir = tempfile::tempdir().unwrap();
         let (mut r, path) = reader(dir.path());

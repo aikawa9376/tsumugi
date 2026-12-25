@@ -31,6 +31,11 @@ pub struct McpServer {
     /// The agents it is given to; none is every agent that takes MCP servers.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub agents: Vec<Agent>,
+    /// Who is given it; see [`McpServer::scope`]. None is what a definition
+    /// or a save that says nothing carries, so that such a save does not
+    /// widen the scope the host holds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<McpScope>,
     pub transport: McpTransport,
     #[serde(default)]
     pub origin: McpOrigin,
@@ -38,6 +43,40 @@ pub struct McpServer {
     /// client sends in it is ignored.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reviewed: Option<String>,
+}
+
+/// Which sessions are given a server.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", from = "String")]
+pub enum McpScope {
+    /// Every session of an agent it is for.
+    #[default]
+    All,
+    /// Only the sessions of a bot it is turned on for.
+    Bots,
+}
+
+impl From<String> for McpScope {
+    /// A scope this build does not know must not read as `All`.
+    fn from(value: String) -> Self {
+        if value == "all" {
+            Self::All
+        } else {
+            Self::Bots
+        }
+    }
+}
+
+impl McpServer {
+    pub fn scope(&self) -> McpScope {
+        self.scope.unwrap_or_default()
+    }
+
+    /// Whether its scope gives it to a session whose bot has the servers of
+    /// the ids `granted` turned on; a session of no bot has none.
+    pub fn given_to(&self, granted: &[String]) -> bool {
+        self.scope() == McpScope::All || granted.contains(&self.id)
+    }
 }
 
 /// How a server is reached.
@@ -321,6 +360,7 @@ mod tests {
             name: name.into(),
             enabled: false,
             agents: vec![],
+            scope: None,
             transport: McpTransport::Stdio {
                 command: "npx".into(),
                 args: vec!["-y".into(), "pkg@1".into()],
@@ -498,6 +538,37 @@ mod tests {
         .unwrap();
         assert_eq!(plain.origin, McpOrigin::Custom);
         assert!(plain.agents.is_empty());
+    }
+
+    #[test]
+    fn a_scope_is_all_unless_said_and_an_unknown_one_is_never_all() {
+        let read = |extra: &str| -> McpServer {
+            serde_json::from_str(&format!(
+                r#"{{"id":"a","name":"n","enabled":true,"transport":{{"kind":"stdio","command":"x"}}{extra}}}"#
+            ))
+            .unwrap()
+        };
+        assert_eq!(read("").scope, None);
+        assert_eq!(read("").scope(), McpScope::All);
+        assert_eq!(read(r#","scope":"all""#).scope(), McpScope::All);
+        assert_eq!(read(r#","scope":"bots""#).scope(), McpScope::Bots);
+        assert_eq!(read(r#","scope":"projects""#).scope(), McpScope::Bots);
+        assert!(!serde_json::to_string(&read("")).unwrap().contains("scope"));
+        assert!(
+            serde_json::to_string(&read(r#","scope":"bots""#))
+                .unwrap()
+                .contains(r#""scope":"bots""#)
+        );
+    }
+
+    #[test]
+    fn a_server_for_selected_bots_is_given_only_to_a_bot_it_is_on_for() {
+        let mut server = stdio("files");
+        assert!(server.given_to(&[]));
+        server.scope = Some(McpScope::Bots);
+        assert!(!server.given_to(&[]));
+        assert!(!server.given_to(&["other".into()]));
+        assert!(server.given_to(&["other".into(), "a1".into()]));
     }
 
     #[test]

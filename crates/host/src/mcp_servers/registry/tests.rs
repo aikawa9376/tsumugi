@@ -299,6 +299,7 @@ fn every_draft_is_a_definition_that_can_be_saved() {
                 name: draft.name.clone(),
                 enabled: false,
                 agents: vec![],
+                scope: None,
                 transport: draft.transport.clone(),
                 origin: draft.origin.clone(),
                 reviewed: None,

@@ -90,7 +90,21 @@ pub fn cli(args: &[String]) -> i32 {
     let scope = host.as_ref().and_then(approval::Host::mcp_scope);
     let confined =
         std::env::var_os(crate::triggers::CONFINED_ENV).is_some_and(|value| value == "1");
-    guarded(scope, confined, || run(asked, host.as_ref()))
+    let answered = match &scope {
+        Some(Ok(scope)) => Some(scope.clone()),
+        _ => None,
+    };
+    guarded(scope, confined, || {
+        // A server for selected bots waits for the host's word, which the
+        // short wait of an ordinary launch may have cut off.
+        let granted = || {
+            answered
+                .or_else(|| host.as_ref().and_then(|host| host.scope().ok()))
+                .map(|scope| scope.mcp_servers)
+                .unwrap_or_default()
+        };
+        run(asked, host.as_ref(), granted)
+    })
 }
 
 fn guarded(
@@ -115,7 +129,11 @@ fn guarded(
     start()
 }
 
-fn run(asked: Asked<'_>, host: Option<&approval::Host>) -> i32 {
+fn run(
+    asked: Asked<'_>,
+    host: Option<&approval::Host>,
+    granted: impl FnOnce() -> Vec<String>,
+) -> i32 {
     let dir = asked.root.unwrap_or_else(super::root);
     let server = match super::resolved_in(&dir, Key::Name(asked.name), &|name| {
         std::env::var(name).ok()
@@ -129,6 +147,15 @@ fn run(asked: Asked<'_>, host: Option<&approval::Host>) -> i32 {
             return 1;
         }
     };
+    // No answer grants nothing: a launch by hand, outside Tsumugi or of a
+    // session of no bot is refused.
+    if server.bots_only && !granted().contains(&server.id) {
+        eprintln!(
+            "tsumugi: the MCP server {} is not started: it is for selected bots, and it is not turned on for the bot of this session",
+            asked.name
+        );
+        return 1;
+    }
     match server.transport {
         ResolvedTransport::Stdio { command, args, env } => {
             let mut command = command_for(&command, &args, &env, std::env::vars_os());

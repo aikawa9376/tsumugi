@@ -40,6 +40,8 @@ struct Sample {
     question: Option<(String, serde_json::Value)>,
     notes: Option<(SessionId, [Option<pictures::Stamp>; 2])>,
     budget: Option<(SessionId, State)>,
+    /// What waits in the host's queue, which no transcript tells of.
+    queued: Vec<String>,
 }
 
 fn usage_sample(s: &Session, stats: ConversationStats) -> (ConversationStats, Option<String>) {
@@ -170,6 +172,7 @@ pub(super) async fn watch(mut watched: Watched) {
                     None
                 },
                 budget: budget.map(|id| (id, s.state.clone())),
+                queued: crate::queue::listed(&s.id),
             };
             if !needs_read(held.last.as_ref(), &sample)
                 && !held
@@ -192,11 +195,14 @@ pub(super) async fn watch(mut watched: Watched) {
 
             // Keep the input stamp from before the read, so an append during
             // the read still calls for the next one.
+            let host_queued = sample.queued.clone();
             held.last = Some(sample);
             let mut kept = std::mem::take(&mut thumbs);
             let read = crate::environment::spawn_blocking(move || {
                 let reader = &mut held.reader;
                 let (links, stats) = sample_conversation(&mut **reader, overview, asks);
+                let mut queued = reader.queued();
+                queued.extend(host_queued);
                 let messages = transcript.then(|| {
                     let mut messages = reader.messages();
                     let mut pictures = crate::transcript_pictures::kept(
@@ -218,7 +224,7 @@ pub(super) async fn watch(mut watched: Watched) {
                         .iter()
                         .flat_map(|p| p.paths.iter().cloned())
                         .collect();
-                    (messages, pictures, reader.queued())
+                    (messages, pictures)
                 });
                 let links = links.map(|mut links| {
                     held.images = links
@@ -233,10 +239,10 @@ pub(super) async fn watch(mut watched: Watched) {
                     held.images.clear();
                 }
                 let asked = (asks && !transcript).then(|| reader.messages());
-                (held, links, stats, kept, messages, asked)
+                (held, links, stats, kept, messages, asked, queued)
             })
             .await;
-            if let Ok((mut held, links, stats, kept, messages, asked)) = read {
+            if let Ok((mut held, links, stats, kept, messages, asked, queued)) = read {
                 if budget.is_some()
                     && let Err(error) = super::budget::observe(
                         &watched,
@@ -262,10 +268,7 @@ pub(super) async fn watch(mut watched: Watched) {
                 super::models::note(&s.id, stats.model.as_deref());
                 thumbs = kept;
                 if let Some((messages, ..)) = &messages {
-                    held.quoted = messages
-                        .iter()
-                        .flat_map(|m| tsumugi_model::quoted_codes(&m.text))
-                        .collect();
+                    held.quoted = messages.iter().flat_map(|m| m.quoted_codes()).collect();
                 }
                 let quoted = held.quoted.clone();
                 readers.insert(s.id.clone(), held);
@@ -274,6 +277,7 @@ pub(super) async fn watch(mut watched: Watched) {
                     conversation: ConversationRead {
                         id: s.session_id.clone(),
                         stats,
+                        queued: queued.clone(),
                     },
                 }];
                 if let Some(asked) = asked
@@ -281,7 +285,7 @@ pub(super) async fn watch(mut watched: Watched) {
                 {
                     changes.push(question_change(&s, asked).await);
                 }
-                if let Some((mut messages, pictures, queued)) = messages {
+                if let Some((mut messages, pictures)) = messages {
                     if reads_question {
                         changes.push(question_change(&s, messages.clone()).await);
                     }
@@ -667,6 +671,7 @@ fn assistant_markdown_previews_local_images_once() {
         at_ms: None,
         thinking: false,
         narration: false,
+        incoming: None,
         turn_error: false,
         tool: None,
     }];
@@ -701,6 +706,7 @@ fn only_managed_user_images_become_previews() {
         at_ms: None,
         thinking: false,
         narration: false,
+        incoming: None,
         turn_error: false,
         tool: None,
     };

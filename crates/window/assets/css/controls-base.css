@@ -35,11 +35,11 @@ textarea.form-field { height: auto; min-height: 60px; padding: var(--space-3) va
 .form-check { display: flex; align-items: center; gap: var(--space-4); }
 input[type=checkbox], input[type=radio] { flex: none; margin: 0; accent-color: var(--accent); }
 /* The chevron of what folds is drawn, not typed: a font or an encoding cannot turn it into something else. */
-:is(.local-issue > details, .local-issue-try-form, details.settings-advanced) > summary { list-style: none; cursor: pointer; }
-:is(.local-issue > details, .local-issue-try-form, details.settings-advanced) > summary::-webkit-details-marker { display: none; }
-:is(.local-issue > details, .local-issue-try-form, details.settings-advanced) > summary::before { content: ""; flex: none; align-self: center; width: 6px; height: 6px; margin: 0 var(--space-1);
+:is(.local-issue > details, .local-issue-try-form, details.settings-advanced, details.prompt-queue-list) > summary { list-style: none; cursor: pointer; }
+:is(.local-issue > details, .local-issue-try-form, details.settings-advanced, details.prompt-queue-list) > summary::-webkit-details-marker { display: none; }
+:is(.local-issue > details, .local-issue-try-form, details.settings-advanced, details.prompt-queue-list) > summary::before { content: ""; flex: none; align-self: center; width: 6px; height: 6px; margin: 0 var(--space-1);
   border-right: 1.5px solid var(--text-3); border-bottom: 1.5px solid var(--text-3); transform: rotate(-45deg); }
-:is(.local-issue > details, .local-issue-try-form, details.settings-advanced)[open] > summary::before { transform: rotate(45deg); }
+:is(.local-issue > details, .local-issue-try-form, details.settings-advanced, details.prompt-queue-list)[open] > summary::before { transform: rotate(45deg); }
 /* What came of reading the settings, told over a window. */
 .settings-banner { flex: none; max-height: 30vh; overflow: auto; padding: var(--space-5); white-space: pre-wrap; user-select: text; }
 .settings-banner.wait { color: var(--wait); }

@@ -107,6 +107,7 @@ impl Store {
         let mut bots: Vec<Bot> = rows.collect::<std::result::Result<_, _>>()?;
         for bot in &mut bots {
             bot.connectors = self.connectors_of(&bot.id)?;
+            bot.mcp_servers = self.mcp_servers_of(&bot.id)?;
         }
         Ok(bots)
     }
@@ -123,6 +124,7 @@ impl Store {
             .optional()?
             .ok_or_else(|| Error::new(Code::NotFound, format!("No bot has the id {id}")))?;
         bot.connectors = self.connectors_of(id)?;
+        bot.mcp_servers = self.mcp_servers_of(id)?;
         Ok(bot)
     }
 
@@ -137,6 +139,30 @@ impl Store {
         on.retain(|id| connector::find(id).is_some());
         on.sort_by_key(|id| connector::CATALOG.iter().position(|c| c.id == id));
         Ok(on)
+    }
+
+    fn mcp_servers_of(&self, id: &str) -> Result<Vec<String>> {
+        let mut query = self
+            .connection
+            .prepare("SELECT server FROM bot_mcp_servers WHERE bot = ?1 ORDER BY server")?;
+        let servers = query
+            .query_map([id], |row| row.get(0))?
+            .collect::<std::result::Result<_, _>>()?;
+        Ok(servers)
+    }
+
+    /// Turn the MCP server of id `server` on or off for the bot of `id`;
+    /// either is a no-op when it is so already. Whether the server can be
+    /// turned on is for the caller, which holds the servers, to say.
+    pub fn set_bot_mcp_server(&mut self, id: &str, server: &str, on: bool) -> Result<Bot> {
+        self.bot(id)?;
+        let sql = if on {
+            "INSERT OR IGNORE INTO bot_mcp_servers (bot, server) VALUES (?1, ?2)"
+        } else {
+            "DELETE FROM bot_mcp_servers WHERE bot = ?1 AND server = ?2"
+        };
+        self.connection.execute(sql, params![id, server])?;
+        self.bot(id)
     }
 
     /// Turn the connector `connector` on or off for the bot of `id`; either
@@ -278,6 +304,7 @@ impl Store {
         )?;
         // Foreign keys may be off on this connection; do not rely on a cascade.
         transaction.execute("DELETE FROM bot_connectors WHERE bot = ?1", [id])?;
+        transaction.execute("DELETE FROM bot_mcp_servers WHERE bot = ?1", [id])?;
         transaction.execute("DELETE FROM event_triggers WHERE bot = ?1", [id])?;
         transaction.execute("DELETE FROM bots WHERE id = ?1", [id])?;
         transaction.commit()?;
@@ -368,6 +395,7 @@ fn read(row: &rusqlite::Row<'_>) -> rusqlite::Result<Bot> {
         role: row.get(6)?,
         effort: row.get(7)?,
         connectors: Vec::new(),
+        mcp_servers: Vec::new(),
         cross_project_read: row.get(8)?,
         home: Default::default(),
     })
@@ -670,6 +698,32 @@ mod tests {
             )
             .unwrap();
         assert_eq!(cleared.role, None);
+    }
+
+    #[test]
+    fn a_bot_has_no_mcp_server_until_one_is_turned_on_and_deleting_it_forgets_them() {
+        let (_dir, mut store) = store();
+        project(&mut store, "p1");
+        let made = store.create_bot("b1", "p1", "R", "", None, None).unwrap();
+        assert!(made.mcp_servers.is_empty());
+        store.set_bot_mcp_server("b1", "s2", true).unwrap();
+        store.set_bot_mcp_server("b1", "s1", true).unwrap();
+        let on = store.set_bot_mcp_server("b1", "s1", true).unwrap();
+        assert_eq!(on.mcp_servers, ["s1", "s2"]);
+        assert_eq!(store.bots("p1").unwrap()[0].mcp_servers, ["s1", "s2"]);
+        store.set_bot_mcp_server("b1", "s1", false).unwrap();
+        let off = store.set_bot_mcp_server("b1", "s1", false).unwrap();
+        assert_eq!(off.mcp_servers, ["s2"]);
+        assert_eq!(
+            store.set_bot_mcp_server("no", "s1", true).unwrap_err().code,
+            Code::NotFound
+        );
+        store.delete_bot("b1").unwrap();
+        let left: i64 = store
+            .connection
+            .query_row("SELECT COUNT(*) FROM bot_mcp_servers", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(left, 0);
     }
 
     #[test]

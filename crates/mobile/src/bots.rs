@@ -248,6 +248,10 @@ pub enum BotAction {
     CrossProjectRead {
         on: bool,
     },
+    McpServer {
+        server: String,
+        on: bool,
+    },
     /// Keep what the event `source` starts, each by the id it is offered under.
     Trigger {
         source: String,
@@ -298,6 +302,7 @@ impl BotAction {
             Self::Nightly { on } => Ask::SetBotTidy { id, on },
             Self::SwitchAfterTidy { on } => Ask::SetBotNewChat { id, on },
             Self::CrossProjectRead { on } => Ask::SetBotCrossProjectRead { id, on },
+            Self::McpServer { server, on } => Ask::SetBotMcpServer { id, server, on },
             Self::Trigger {
                 source,
                 enabled,
@@ -357,6 +362,49 @@ pub struct BotConnectorState {
     /// Whether the OAuth client's id and secret are kept.
     pub client: bool,
     pub signed_in: bool,
+}
+
+/// A server for selected bots, as the bot editor offers it. Whether the bot
+/// has it on is in the bot's own entry.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct BotMcpServer {
+    pub id: String,
+    pub name: String,
+    /// Why it would not be given to a session of the bot now; none is none.
+    pub holds: Vec<String>,
+}
+
+/// The servers for selected bots, with what keeps each from a bot that starts
+/// with `profile`, the default's when none.
+pub(crate) fn mcp_servers(
+    answer: Answer,
+    config: &tsumugi_protocol::ConfigWork,
+    profile: Option<&str>,
+) -> Result<Vec<BotMcpServer>, String> {
+    let list = match answer {
+        Answer::McpServers(list) => list,
+        answer => return Err(read_failed(answer)),
+    };
+    let settings = tsumugi_core::config::Config::of_work(config).settings;
+    let default = settings.profile_of(settings.default_agent());
+    let agent = tsumugi_core::profiles::startable(&settings)
+        .iter()
+        .find(|p| Some(p.id.as_str()) == profile)
+        .map_or_else(|| default.agent(), |p| p.agent());
+    Ok(list
+        .servers
+        .into_iter()
+        .filter(|view| view.server.scope() == tsumugi_model::mcp::McpScope::Bots)
+        .map(|view| BotMcpServer {
+            holds: view
+                .holds(Some(agent))
+                .into_iter()
+                .map(|hold| hold.label().into())
+                .collect(),
+            id: view.server.id,
+            name: view.server.name,
+        })
+        .collect())
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -624,5 +672,75 @@ mod tests {
         };
         assert_eq!(effort, None, "an effort cleared on the phone names none");
         assert_eq!(was.unwrap().effort.as_deref(), Some("high"));
+    }
+}
+
+#[cfg(test)]
+mod mcp_tests {
+    use super::*;
+    use tsumugi_model::mcp::{McpOrigin, McpScope, McpServer, McpTransport};
+    use tsumugi_protocol::{McpServerList, McpServerView};
+
+    #[test]
+    fn the_editor_offers_the_servers_for_selected_bots_with_what_holds_each() {
+        let view = |id: &str, scope, enabled| McpServerView {
+            server: McpServer {
+                id: id.into(),
+                name: id.into(),
+                enabled,
+                agents: vec![],
+                scope,
+                transport: McpTransport::Remote {
+                    url: "https://example.com".into(),
+                    headers: vec![],
+                },
+                origin: McpOrigin::Custom,
+                reviewed: Some("f".into()),
+            },
+            fingerprint: "f".into(),
+            secrets_set: vec![],
+        };
+        let answer = Answer::McpServers(Box::new(McpServerList {
+            revision: "r".into(),
+            servers: vec![
+                view("all", None, true),
+                view("on", Some(McpScope::Bots), true),
+                view("off", Some(McpScope::Bots), false),
+            ],
+            reserved: vec![],
+            agents: vec![],
+        }));
+        let config = tsumugi_protocol::testing::snapshot().build().config;
+        let offered = mcp_servers(answer, &config, None).unwrap();
+        assert_eq!(
+            offered
+                .iter()
+                .map(|s| (s.id.as_str(), s.holds.join(", ")))
+                .collect::<Vec<_>>(),
+            [("on", String::new()), ("off", "disabled".to_owned())]
+        );
+        assert!(mcp_servers(Answer::Done, &config, None).is_err());
+    }
+
+    #[test]
+    fn switching_a_server_asks_for_the_bot() {
+        let target = BotAddress {
+            project: "p".into(),
+            bot: "b".into(),
+        };
+        let asked = BotAction::McpServer {
+            server: "s".into(),
+            on: true,
+        }
+        .ask(&target)
+        .unwrap();
+        assert_eq!(
+            asked,
+            Ask::SetBotMcpServer {
+                id: "b".into(),
+                server: "s".into(),
+                on: true,
+            }
+        );
     }
 }

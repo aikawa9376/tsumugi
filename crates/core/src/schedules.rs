@@ -8,6 +8,8 @@ use tsumugi_model::{BotScheduleMode, Cadence, NewSchedule, Schedule, ScheduleTar
 pub enum Owner {
     /// The local issues of this working directory.
     Directory(String),
+    /// Keep the selection even if the session disappears from the listing.
+    Session { code: String, running: bool },
     /// The bot of this id.
     Bot(String),
 }
@@ -19,6 +21,7 @@ pub struct Draft {
     pub name: String,
     pub prompt: String,
     pub trigger: String,
+    pub every: String,
     pub at: String,
     pub days: String,
     pub zone: String,
@@ -32,6 +35,7 @@ impl Default for Draft {
             name: String::new(),
             prompt: String::new(),
             trigger: "daily".to_owned(),
+            every: "30m".into(),
             at: "09:00".to_owned(),
             days: String::new(),
             zone: String::new(),
@@ -54,15 +58,29 @@ impl Draft {
     pub fn is_ready(&self, owner: &Owner) -> bool {
         let placed = match owner {
             Owner::Directory(dir) => !dir.trim().is_empty(),
+            Owner::Session { code, .. } => !code.trim().is_empty(),
             Owner::Bot(_) => true,
         };
         placed && !self.name.trim().is_empty() && !self.prompt.trim().is_empty()
     }
 
     pub fn schedule(&self, owner: &Owner) -> Result<NewSchedule, String> {
-        // A bot schedule gets its location from the bot.
         let (dir, target) = match owner {
             Owner::Directory(dir) => (dir.clone(), ScheduleTarget::Queue),
+            Owner::Session { code, running } => {
+                if code.trim().is_empty() {
+                    return Err("Choose a running session".into());
+                }
+                if !running {
+                    return Err(format!(
+                        "Session {code} is no longer running. Choose another destination."
+                    ));
+                }
+                (
+                    String::new(),
+                    ScheduleTarget::Session { code: code.clone() },
+                )
+            }
             Owner::Bot(bot) => (
                 String::new(),
                 ScheduleTarget::Bot {
@@ -71,6 +89,11 @@ impl Draft {
                 },
             ),
         };
+        let time = if self.trigger == "every" {
+            &self.every
+        } else {
+            &self.at
+        };
         Ok(NewSchedule {
             id: self.id.clone(),
             name: self.name.clone(),
@@ -78,7 +101,7 @@ impl Draft {
             dir: dir.into(),
             profile: None,
             timezone: self.zone.trim().to_owned(),
-            cadence: Cadence::compose(&self.trigger, &self.at, &self.days)?,
+            cadence: Cadence::compose(&self.trigger, time, &self.days)?,
             target,
             grace_minutes: tsumugi_model::DEFAULT_GRACE_MINUTES,
         })
@@ -87,7 +110,7 @@ impl Draft {
 
 /// How often a form offers to run a schedule, in the words
 /// [`Cadence::compose`] reads.
-pub const TRIGGERS: [&str; 4] = ["hourly", "daily", "weekdays", "weekly"];
+pub const TRIGGERS: [&str; 5] = ["hourly", "daily", "weekdays", "weekly", "every"];
 
 /// Where a form offers a bot to do the work, the usual first.
 pub const MODES: [BotScheduleMode; 2] = [BotScheduleMode::Chat, BotScheduleMode::Task];
@@ -140,6 +163,36 @@ mod tests {
             last: None,
             held_ms: None,
         }
+    }
+
+    #[test]
+    fn an_interval_can_wake_only_a_running_session_without_a_directory() {
+        let form = Draft {
+            trigger: "every".into(),
+            at: "invalid".into(),
+            days: "invalid".into(),
+            ..draft()
+        };
+        let owner = |code: &str, running| Owner::Session {
+            code: code.into(),
+            running,
+        };
+        let new = form.schedule(&owner("abcd", true)).unwrap();
+        assert_eq!(new.cadence, Cadence::Every { minutes: 30 });
+        assert_eq!(
+            new.target,
+            ScheduleTarget::Session {
+                code: "abcd".into()
+            }
+        );
+        assert_eq!(tsumugi_model::refuse_schedule(&new), None);
+        assert!(new.dir.as_os_str().is_empty() && new.profile.is_none());
+        assert!(form.schedule(&owner(" ", true)).is_err());
+        assert!(
+            form.schedule(&owner("abcd", false))
+                .unwrap_err()
+                .contains("no longer running")
+        );
     }
 
     #[test]

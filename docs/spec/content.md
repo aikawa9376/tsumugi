@@ -130,11 +130,12 @@ failed. The commands and searches of OpenCode and Pi are among the calls too,
 though what they print is not searched for links. An edit or a file written
 too long to keep whole opens to the start of its diff, which says it was cut,
 and its changed lines are counted from the whole of it. A plan the assistant writes shows as a checklist.
-A notice the agent's program puts in the user's turn, as Claude Code does when
-a task it ran in the background ends, is not the user's words: it folds in
-with the calls as a line of its own, saying which task ended or, for a
-worker's report that came through Tsumugi, whose report it is, and opens to
-what it said.
+Messages from other sessions and Slack appear in their own cards, with the
+sender and the message in view. A sender's session code opens the session
+or its summary. Worker reports and scheduled prompts open from a one-line
+summary. Choose *Show more* to read the rest of a long message. Older
+windows and phones show these cards as notices folded with the calls.
+Other background task notices still fold with the calls.
 What the user typed while a turn ran, which Claude Code takes in once the
 turn reaches a point to, is the user's own message as well: it shows as a
 bubble where it was taken in, in order with the rest.

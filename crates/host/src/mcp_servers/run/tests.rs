@@ -321,6 +321,22 @@ fn a_bound_run_is_refused_before_resolving_either_transport_even_without_the_mar
 }
 
 #[test]
+fn a_server_for_selected_bots_starts_only_when_the_host_grants_it() {
+    let dir = new_dir();
+    let mut server = stdio("s1", "files", true);
+    server.scope = Some(tsumugi_model::mcp::McpScope::Bots);
+    save_confirmed(dir.path(), vec![edit(server, Some(SENTINEL))]);
+    let asked = || Asked {
+        name: "files",
+        root: Some(dir.path().to_path_buf()),
+        patience: None,
+    };
+    for granted in [Vec::new(), vec!["other".to_owned()]] {
+        assert_eq!(run(asked(), None, || granted), 1);
+    }
+}
+
+#[test]
 fn ordinary_sessions_and_manual_launches_survive_a_missing_or_older_host() {
     use crate::delegation::{Code, Error, protocol::Scope};
     assert_eq!(guarded(Some(Ok(Scope::default())), false, || 7), 7);

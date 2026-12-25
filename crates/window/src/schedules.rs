@@ -35,11 +35,18 @@ pub(crate) fn Schedules(
         section { class: "sheet-part",
             h3 { class: "sheet-heading", "Schedules" }
             p { class: "adding-note",
-                "Schedules are saved paused. Make a bot's in the bot's own sheet, and a session's with `tsumugi schedule create --session`."
+                "Schedules are saved paused. Choose the directory queue or a running session. Make bot schedules in the bot's sheet."
             }
             ScheduleEditor { environment: environment.clone(), schedules, owner: Owner::Directory(dir) }
         }
     }
+}
+
+fn destinations(tree: &tsumugi_model::Tree) -> Vec<(String, String)> {
+    tree.sessions()
+        .filter(|(_, session)| session.rest.is_none())
+        .filter_map(|(_, session)| Some((session.code.as_ref()?.to_string(), session.name.clone())))
+        .collect()
 }
 
 /// The rows of `schedules`, each with where it does its work, and the form
@@ -52,6 +59,12 @@ pub(crate) fn ScheduleEditor(
 ) -> Element {
     let app = use_context::<crate::bridge::AppCtx>();
     let folds = matches!(owner, Owner::Bot(_));
+    let sessions: Vec<_> = if folds {
+        Vec::new()
+    } else {
+        let hosts = app.hosts.read();
+        destinations(tsumugi_core::tree::listed(hosts.work(&environment)))
+    };
     let mut open = use_signal(|| !folds);
     let mut draft = use_signal(Draft::default);
     let mut busy = use_signal(|| false);
@@ -89,7 +102,7 @@ pub(crate) fn ScheduleEditor(
             }
         }
         if open() {
-            ScheduleForm { owner, draft, busy: busy(), error,
+            ScheduleForm { owner, sessions, draft, busy: busy(), error,
                 oncancel: folds.then(|| EventHandler::new(move |()| {
                     error.set(None);
                     open.set(false);
@@ -108,15 +121,27 @@ pub(crate) fn ScheduleEditor(
 #[component]
 fn ScheduleForm(
     owner: Owner,
+    sessions: Vec<(String, String)>,
     draft: Signal<Draft>,
     busy: bool,
     error: Signal<Option<String>>,
     oncancel: Option<EventHandler<()>>,
     onsave: EventHandler<NewSchedule>,
 ) -> Element {
+    let mut selected_code = use_signal(String::new);
+    let selected = selected_code();
+    let running = sessions.iter().any(|(code, _)| code == &selected);
+    let owner = if matches!(owner, Owner::Directory(_)) && !selected.is_empty() {
+        Owner::Session {
+            code: selected.clone(),
+            running,
+        }
+    } else {
+        owner
+    };
     // The issue sheet can stay open below a bot's: their fields differ in id.
     let prefix = match owner {
-        Owner::Directory(_) => "schedule",
+        Owner::Directory(_) | Owner::Session { .. } => "schedule",
         Owner::Bot(_) => "bot-schedule",
     };
     let field_key = move |event: Event<KeyboardData>| {
@@ -147,6 +172,21 @@ fn ScheduleForm(
                         option { key: "{mode.word()}", value: "{mode.word()}", selected: typed.mode == mode, "{mode_label(mode)}" }
                     }
                 }
+            } else {
+                label { r#for: "{prefix}-target", "Runs in" }
+                select { id: "{prefix}-target", class: "form-field", value: "{selected}", disabled: busy,
+                    onchange: move |e| {
+                        selected_code.set(e.value());
+                        error.set(None);
+                    },
+                    option { value: "", selected: selected.is_empty(), "Directory queue" }
+                    if !selected.is_empty() && !running {
+                        option { value: "{selected}", selected: true, disabled: true, "{selected} (no longer running)" }
+                    }
+                    for (code, name) in sessions {
+                        option { key: "{code}", value: "{code}", selected: selected == code, "{name} ({code})" }
+                    }
+                }
             }
             div { class: "schedule-when",
                 select { class: "form-field", aria_label: "Trigger", value: "{typed.trigger}", disabled: busy,
@@ -155,14 +195,19 @@ fn ScheduleForm(
                         option { value: word, selected: typed.trigger == word, "{word}" }
                     }
                 }
-                input { class: "form-field", aria_label: "Time (HH:MM; minutes only when hourly)", placeholder: "09:00",
-                    value: "{typed.at}", disabled: busy, oninput: move |e| draft.write().at = e.value() }
-                if typed.trigger == "weekly" {
-                    input { class: "form-field", aria_label: "Days", placeholder: "mon,thu",
-                        value: "{typed.days}", disabled: busy, oninput: move |e| draft.write().days = e.value() }
+                if typed.trigger == "every" {
+                    input { class: "form-field", aria_label: "Interval in minutes or hours", placeholder: "30, 30m or 2h",
+                        value: "{typed.every}", disabled: busy, oninput: move |e| draft.write().every = e.value() }
+                } else {
+                    input { class: "form-field", aria_label: "Time (HH:MM; minutes only when hourly)", placeholder: "09:00",
+                        value: "{typed.at}", disabled: busy, oninput: move |e| draft.write().at = e.value() }
+                    if typed.trigger == "weekly" {
+                        input { class: "form-field", aria_label: "Days", placeholder: "mon,thu",
+                            value: "{typed.days}", disabled: busy, oninput: move |e| draft.write().days = e.value() }
+                    }
+                    input { class: "form-field", aria_label: "Time zone", placeholder: "this machine's zone",
+                        value: "{typed.zone}", disabled: busy, oninput: move |e| draft.write().zone = e.value() }
                 }
-                input { class: "form-field", aria_label: "Time zone", placeholder: "this machine's zone",
-                    value: "{typed.zone}", disabled: busy, oninput: move |e| draft.write().zone = e.value() }
             }
             if let Some(text) = error() { p { class: "adding-error", role: "alert", "{text}" } }
             div { class: "form-actions",
@@ -273,6 +318,25 @@ fn timing(schedule: &Schedule, now: u64) -> Element {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_running_sessions_with_codes_are_destinations() {
+        use tsumugi_model::testing::{session, tree};
+        let listed = tree()
+            .session(session("Supervisor").cwd("/r").code("k7f3"))
+            .session(session("Old").cwd("/r"))
+            .session(
+                session("Stopped")
+                    .cwd("/r")
+                    .code("f9vu")
+                    .rest(tsumugi_model::Rest::Exited),
+            )
+            .build();
+        assert_eq!(
+            destinations(&listed),
+            vec![("k7f3".into(), "Supervisor".into())]
+        );
+    }
 
     #[test]
     fn bot_schedules_are_offered_only_where_the_work_host_reads_their_target() {

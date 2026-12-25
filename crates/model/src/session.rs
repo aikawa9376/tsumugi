@@ -123,6 +123,55 @@ impl Agent {
     }
 }
 
+/// Whether a prompt the user sends to a session of `agent` in `state` waits in
+/// the work host's queue rather than being typed now. `queue_pending` says
+/// that earlier prompts of the session are still to be taken in, which a later
+/// one must not overtake. One that answers a wait is typed at once, and so is
+/// one to a session whose turn failed: those waiting stay until a turn ends
+/// well, and it is what starts one.
+///
+/// Claude Code keeps a queue of its own, which Tsumugi reads. Nothing is known
+/// of the turns of a command session.
+pub fn host_queues_prompt(
+    agent: Agent,
+    state: &State,
+    answers_wait: bool,
+    queue_pending: bool,
+) -> bool {
+    !answers_wait
+        && !matches!(agent, Agent::Claude | Agent::Generic)
+        && *state != State::Failed
+        && (*state == State::Working || queue_pending)
+}
+
+/// What the list of a session's queued messages says and offers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QueueWords {
+    /// Whether **Send now** is offered: the agent has a key that stops a turn
+    /// and nothing more.
+    pub send_now: bool,
+    /// When the agent takes the messages in.
+    pub note: String,
+}
+
+/// The words of the queue of a session of `agent`; none for an agent not
+/// known, which is offered nothing.
+pub fn queue_words(agent: Option<Agent>) -> QueueWords {
+    let send_now = agent.is_some_and(|agent| agent.interrupt_key().is_some());
+    let name = agent.map_or("the agent", Agent::label);
+    let note = if agent == Some(Agent::Claude) {
+        format!("{name} takes these in at its next step.")
+    } else {
+        format!("These are sent to {name} one a turn, as its turns end.")
+    };
+    let note = if send_now {
+        format!("{note} Send now stops what it is doing and sends all of them.")
+    } else {
+        note
+    };
+    QueueWords { send_now, note }
+}
+
 /// An agent session tsumugi runs.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Session {
@@ -296,6 +345,23 @@ pub fn work_elapsed(since_ms: u64, now_ms: u64) -> String {
 }
 
 impl Session {
+    /// Whether a turn of it is under way, at work or waiting on an answer.
+    pub fn at_turn(&self) -> bool {
+        self.rest.is_none()
+            && matches!(
+                self.state,
+                State::Working | State::Waiting(_) | State::Starting
+            )
+    }
+
+    /// Whether what is read as queued for it is to be listed. Claude Code's
+    /// queue is read from its transcript, which can tell of one already taken
+    /// in once the turn is over. The host's is current whenever it holds
+    /// something.
+    pub fn lists_queue(&self) -> bool {
+        self.at_turn() || (self.rest.is_none() && self.agent != Agent::Claude)
+    }
+
     /// The launch choice only applies until the conversation switches models.
     pub fn launch_effort(&self, stats: Option<&crate::ConversationStats>) -> Option<&str> {
         self.effort
@@ -452,6 +518,43 @@ mod tests {
     use super::*;
 
     #[test]
+    fn claude_s_queue_is_listed_only_at_its_turn_and_the_host_s_whenever_it_runs() {
+        let listed = |agent, state: State| {
+            let session = Session {
+                agent,
+                state,
+                ..Default::default()
+            };
+            session.lists_queue()
+        };
+        for state in [State::Working, State::Waiting(Wait::Input), State::Starting] {
+            assert!(listed(Agent::Claude, state.clone()), "{state:?}");
+        }
+        for state in [State::Idle, State::Done, State::Failed] {
+            assert!(!listed(Agent::Claude, state.clone()), "{state:?}");
+            assert!(listed(Agent::Codex, state.clone()), "{state:?}");
+        }
+    }
+
+    #[test]
+    fn the_queue_s_words_name_the_agent_and_offer_send_now_only_where_it_can_stop_a_turn() {
+        let claude = queue_words(Some(Agent::Claude));
+        assert!(claude.send_now);
+        assert_eq!(
+            claude.note,
+            "Claude Code takes these in at its next step. \
+             Send now stops what it is doing and sends all of them."
+        );
+        let cursor = queue_words(Some(Agent::Cursor));
+        assert!(!cursor.send_now);
+        assert_eq!(
+            cursor.note,
+            "These are sent to Cursor CLI one a turn, as its turns end."
+        );
+        assert!(!queue_words(None).send_now);
+    }
+
+    #[test]
     fn the_agents_that_stop_a_turn_on_escape_name_it_and_the_others_name_no_key() {
         for agent in [
             Agent::Claude,
@@ -465,6 +568,37 @@ mod tests {
         // Cursor stops a turn on Ctrl+C alone, which can end the agent.
         assert_eq!(Agent::Cursor.interrupt_key(), None);
         assert_eq!(Agent::Generic.interrupt_key(), None);
+    }
+
+    #[test]
+    fn the_host_queues_a_prompt_for_a_working_agent_whose_own_queue_it_cannot_read() {
+        use Agent::*;
+        for agent in [Codex, Antigravity, Cursor, OpenCode, Pi] {
+            assert!(host_queues_prompt(agent, &State::Working, false, false));
+        }
+        for agent in [Claude, Generic] {
+            assert!(!host_queues_prompt(agent, &State::Working, false, true));
+        }
+    }
+
+    #[test]
+    fn a_prompt_is_queued_behind_those_still_waiting_and_never_when_it_answers_a_wait() {
+        for state in [State::Idle, State::Done, State::Background] {
+            assert!(!host_queues_prompt(Agent::Codex, &state, false, false));
+            assert!(host_queues_prompt(Agent::Codex, &state, false, true));
+        }
+        assert!(!host_queues_prompt(
+            Agent::Codex,
+            &State::Failed,
+            false,
+            true
+        ));
+        assert!(!host_queues_prompt(
+            Agent::Codex,
+            &State::Working,
+            true,
+            true
+        ));
     }
 
     #[test]

@@ -589,6 +589,7 @@ fn label(request: &tsumugi_protocol::Request) -> String {
             Ask::KeepMemo { title, .. } => format!("Make memo: {title}"),
             Ask::CreateBot { name, .. } => format!("Make bot: {name}"),
             Ask::SetBotConnector { .. } => "Change a bot's connectors".into(),
+            Ask::SetBotMcpServer { .. } => "Change a bot's MCP servers".into(),
             Ask::SetBotCrossProjectRead { .. } => {
                 "Change whether a bot reads all projects' progress".into()
             }

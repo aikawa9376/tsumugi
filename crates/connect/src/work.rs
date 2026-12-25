@@ -6,7 +6,8 @@ use std::sync::Arc;
 use std::time::Duration;
 use tsumugi_protocol::client::Connection;
 use tsumugi_protocol::{
-    Answer, Ask, Event, MutationStamp, MutationState, RemoteInfo, Request, SPOKEN, Version, agree,
+    Answer, Ask, Event, MutationStamp, MutationState, QUEUE_NOW, RemoteInfo, Request, SPOKEN,
+    Version, agree,
 };
 
 const REPLY: Duration = Duration::from_secs(30);
@@ -178,6 +179,11 @@ impl Work {
             && !link.hello.supports_review_resume(version)
         {
             return Err("The work host cannot resume a review".into());
+        }
+        if matches!(&request, Request::Ask { ask, .. } if matches!(ask.as_ref(), Ask::SendQueuedNow { .. }))
+            && version < QUEUE_NOW
+        {
+            return Err("Update the work host to send queued messages now".into());
         }
         let epoch = match Self::ask(&mut link, Ask::MutationEpoch).await? {
             Answer::MutationEpoch { epoch } => epoch,

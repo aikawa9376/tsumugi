@@ -43,6 +43,7 @@ pub(crate) fn stdio(id: &str, name: &str, enabled: bool) -> McpServer {
         name: name.into(),
         enabled,
         agents: vec![],
+        scope: None,
         transport: McpTransport::Stdio {
             command: "npx".into(),
             args: vec!["-y".into(), "pkg@1".into()],

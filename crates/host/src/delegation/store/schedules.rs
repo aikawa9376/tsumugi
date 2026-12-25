@@ -59,6 +59,14 @@ impl Store {
                 ))
             };
         }
+        if let ScheduleTarget::Session { code } = &new.target
+            && live_session(&self.connection, code)?.is_none()
+        {
+            return Err(Error::new(
+                Code::Invalid,
+                format!("Session {code} is no longer running"),
+            ));
+        }
         let bot = match &new.target {
             ScheduleTarget::Bot { bot, .. } => Some(bot.as_str()),
             _ => None,
@@ -1392,6 +1400,8 @@ pub(super) mod tests {
             .code
             .as_str()
             .to_owned();
+        schedule.dir.clear();
+        schedule.profile = None;
         schedule.target = ScheduleTarget::Session { code };
         let id = schedule.id.clone();
         store.add_schedule(schedule).unwrap();
@@ -1907,6 +1917,25 @@ pub(super) mod tests {
         assert_eq!(run.outcome, RunOutcome::SkippedMissed);
         assert!(pending(&mut store, session).is_empty());
         assert_eq!(store.schedule_named(&id).unwrap().1.held_ms, None);
+    }
+
+    #[test]
+    fn saving_a_schedule_after_the_selected_session_ends_is_refused() {
+        let (_directory, mut store) = store();
+        let (id, session) = ticking(&mut store, 0);
+        let (_, kept) = store.schedule_named(&id).unwrap();
+        store.end(session).unwrap();
+        let mut schedule = new("Wake");
+        schedule.dir.clear();
+        schedule.profile = None;
+        schedule.target = kept.target;
+        assert!(
+            store
+                .add_schedule(schedule)
+                .unwrap_err()
+                .message
+                .contains("no longer running")
+        );
     }
 
     #[test]

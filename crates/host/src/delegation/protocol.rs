@@ -825,11 +825,16 @@ pub struct Approved {
 
 /// The answer to [`Command::ConnectorScope`]: the bot the caller is a Home
 /// Chat of, and the ids of the connectors it has turned on; none of either
-/// for a session of no bot.
+/// for a session of no bot. The MCP servers reach further, to the sessions of
+/// a bot that are not its Home Chat.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Scope {
     pub bot: Option<String>,
     pub connectors: Vec<String>,
+    /// The MCP servers for selected bots turned on for the bot the caller
+    /// runs as, however it was started.
+    #[serde(default)]
+    pub mcp_servers: Vec<String>,
 }
 
 /// Send a message to another session.

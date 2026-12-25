@@ -102,6 +102,8 @@ internal data class McpDraft(
     /** One argument to a line. */
     val args: String = "",
     val env: List<McpEntryDraft> = emptyList(),
+    /** Whether only selected bots are given it; null while the form has not said, which keeps what is held. */
+    val botsOnly: Boolean? = null,
     /** Incremented when entries are structurally shifted, never on user typing. */
     val externalRevision: Long = 0L,
 ) {
@@ -128,6 +130,7 @@ internal data class McpDraft(
         name = name,
         enabled = enabled,
         agents = agents.sorted(),
+        botsOnly = botsOnly,
         origin = origin,
         transport = when (kind) {
             McpKind.Remote -> McpTransportInput.Remote(url, headers.map { it.input() })
@@ -158,6 +161,7 @@ internal data class McpDraft(
                 name = definition.name,
                 enabled = definition.enabled,
                 agents = definition.agents.toSet(),
+                botsOnly = definition.botsOnly,
                 origin = definition.origin,
             )
             return when (val transport = definition.transport) {

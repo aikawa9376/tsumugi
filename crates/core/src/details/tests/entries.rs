@@ -490,9 +490,11 @@ fn a_subagent_shows_its_description_and_how_long_it_ran() {
         shown_agent(&a, start + 3 * 60_000 + 5_000),
         ("Survey".to_string(), "running 3 min".to_string())
     );
+    assert_eq!(Entry::Agent(a.clone()).counts_from(), Some(start));
     a.standing = Standing::Done;
     a.ended_ms = Some(start + 75 * 60_000);
     assert_eq!(shown_agent(&a, 0).1, "done in 1 h 15 min");
+    assert_eq!(Entry::Agent(a.clone()).counts_from(), None);
     a.standing = Standing::Failed;
     a.ended_ms = Some(start + 40_000);
     assert_eq!(shown_agent(&a, 0).1, "failed after 40 s");

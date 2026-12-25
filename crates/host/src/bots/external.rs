@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use tsumugi_model::conversation::incoming::{self, marker, slack_marker};
 use tsumugi_model::conversation::{Message, Role};
 use tsumugi_model::{Session, SessionId, State};
 use tsumugi_protocol::Answer;
@@ -17,14 +18,6 @@ pub(crate) struct Delivered {
     pub(crate) reference: String,
 }
 
-fn marker(reference: &str) -> String {
-    format!("External message [{reference}]")
-}
-
-fn slack_marker(reference: &str) -> String {
-    format!("Slack reply [{reference}]")
-}
-
 fn external_prompt(reference: &str, text: &str, slack_reply: bool) -> Result<String, String> {
     let text = text.replace("\r\n", "\n");
     if text.len() > MAX_MESSAGE || text.trim().is_empty() {
@@ -36,18 +29,7 @@ fn external_prompt(reference: &str, text: &str, slack_reply: bool) -> Result<Str
     {
         return Err("The external message contains control characters".into());
     }
-    let origin = marker(reference);
-    let text = text.trim();
-    if slack_reply {
-        let destination = slack_marker(reference);
-        return Ok(format!(
-            "{origin}\n\nTo send your final answer to the authorized Slack DM, begin its text with this exact line:\n\
-             {destination}\n\
-             Include only the answer you intend that Slack audience to read. Keep credentials, private context, \
-             and unrelated conversation in Tsumugi. Omit the line if no answer is safe to share.\n\n{text}"
-        ));
-    }
-    Ok(format!("{origin}\n\n{text}"))
+    Ok(incoming::external(reference, text.trim(), slack_reply))
 }
 
 pub(crate) async fn prompt(
@@ -170,11 +152,19 @@ fn readable(chat: &Session, slack_reply: bool) -> bool {
 fn reply_text(messages: &[Message], reference: &str, slack_reply: bool) -> Option<String> {
     let marker = marker(reference);
     let prompt = messages.iter().rposition(|message| {
-        message.role == Role::User && message.text.lines().next() == Some(marker.as_str())
+        (message.role == Role::User && message.text.lines().next() == Some(marker.as_str()))
+            || (message
+                .incoming
+                .as_ref()
+                .is_some_and(|source| source.kind == incoming::Kind::Slack)
+                && message
+                    .tool
+                    .as_ref()
+                    .is_some_and(|tool| tool.id == reference))
     })?;
     let prose = messages[prompt + 1..]
         .iter()
-        .take_while(|message| message.role != Role::User)
+        .take_while(|message| message.role != Role::User && message.incoming.is_none())
         .filter(|message| {
             message.role == Role::Assistant && !message.thinking && message.tool.is_none()
         })
@@ -200,6 +190,7 @@ mod tests {
             role,
             text: text.into(),
             thinking: false,
+            incoming: None,
             turn_error: false,
             narration: false,
             tool: None,
@@ -266,6 +257,32 @@ mod tests {
             Some("the first paragraph\n\nthe second paragraph")
         );
         assert_eq!(reply_text(&messages, "absent", false), None);
+    }
+
+    #[test]
+    fn incoming_slack_preserves_the_draft_reference_and_hides_instructions() {
+        use tsumugi_model::conversation::incoming::{parse, slack};
+        for auto in [false, true] {
+            let raw = external_prompt("example", &slack("U123", "hello"), auto).unwrap();
+            let m = parse(&raw, None).unwrap();
+            assert_eq!(m.tool.as_ref().unwrap().output.as_deref(), Some("hello"));
+            let answer = if auto {
+                "Slack reply [example]\nok"
+            } else {
+                "ok"
+            };
+            let messages = [
+                m,
+                message(Role::Assistant, answer),
+                parse(&slack("U456", "next"), None).unwrap(),
+                message(Role::Assistant, "later"),
+            ];
+            assert_eq!(
+                reply_text(&messages, "example", auto).as_deref(),
+                Some("ok")
+            );
+            assert_eq!(reply_text(&messages, "other", auto), None);
+        }
     }
 
     #[test]

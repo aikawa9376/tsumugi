@@ -20,6 +20,12 @@ minutes, from 5 minutes to 24 hours, counted from the Unix epoch so that the
 times are the same in every zone. Cron expressions, RRULEs, retries and checks
 before a run are not read.
 
+In the Local Issues sheet, choose the directory queue or a running session
+in the same environment. If the chosen session ends before saving, choose
+another destination. Make bot schedules in the bot's sheet on desktop or
+Android. Both sheets accept intervals in minutes or hours, such as `30`,
+`30m` or `2h`, in place of a clock time and zone.
+
 A schedule is always made paused, except the nightly tidy made with a bot
 ([bots](bots.md#tidying-the-memory)). Enabling it allows its times from that moment
 on; a time that passed before it was enabled, or while it was paused, never

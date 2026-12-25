@@ -229,7 +229,7 @@ async fn hand_prompt(
     else {
         return Ok(());
     };
-    let text = format!("[schedule]\n{}", message.body);
+    let text = tsumugi_model::conversation::incoming::schedule(&message.body);
     match crate::asks::submit_prompt(terminal, agent, &text, &[], None, true).await {
         Ok(Answer::Done) => {}
         Err(error) => {
@@ -298,7 +298,10 @@ pub(crate) async fn save(watched: &Watched, mut new: NewSchedule) -> Result<Answ
         new.timezone = crate::schedule_time::system_zone();
     }
     crate::schedule_time::zone(&new.timezone)?;
-    if matches!(new.target, ScheduleTarget::Bot { .. }) {
+    if matches!(
+        new.target,
+        ScheduleTarget::Bot { .. } | ScheduleTarget::Session { .. }
+    ) {
         new.dir.clear();
     } else {
         new.dir = tsumugi_sys::fs::canonicalize(&new.dir)

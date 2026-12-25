@@ -230,10 +230,12 @@ class BotEditingTest {
 
     @Test
     fun aScheduleNeedsANameAPromptAndADayWhenWeekly() {
-        val draft = BotScheduleDraft("s", "Triage", "Look", "chat", "daily", "09:00", "", "")
+        val draft = BotScheduleDraft("s", "Triage", "Look", "chat", "daily", "09:00", "", "", "30")
         assertTrue(draft.ready())
         assertFalse(draft.copy(name = " ").ready())
         assertFalse(draft.copy(prompt = "").ready())
+        assertFalse(draft.copy(trigger = "every", every = " ").ready())
+        assertTrue(draft.copy(trigger = "every", every = "2h", at = "").ready())
         assertFalse(draft.copy(trigger = "weekly").ready())
         assertTrue(draft.copy(trigger = "weekly", days = "mon").ready())
         assertEquals("mon", toggledDay("", "mon"))
@@ -244,11 +246,20 @@ class BotEditingTest {
 
     @Test
     fun onlyASaveThatWasNotConfirmedInvitesSendingItAgain() {
-        val create = BotAction.CreateSchedule(BotScheduleDraft("s", "Triage", "Look", "chat", "daily", "09:00", "", ""))
+        val create = BotAction.CreateSchedule(BotScheduleDraft("s", "Triage", "Look", "chat", "daily", "09:00", "", "", "30"))
         val run = BotAction.RunSchedule("s")
         assertEquals(null, scheduleProblem(create, BotEditOutcome.Done))
         assertEquals("Write the time", scheduleProblem(create, BotEditOutcome.Failed("Write the time")))
         assertTrue(scheduleProblem(create, BotEditOutcome.Unknown("Lost."))!!.contains("does not make a second one"))
         assertTrue(scheduleProblem(run, BotEditOutcome.Unknown("Lost."))!!.contains("Check the schedule"))
+    }
+
+    @Test
+    fun a_bot_has_on_the_servers_its_entry_names() {
+        val projects = listOf(
+            BotProject("home", "Home", listOf(BotEntry("a", "Ops", null, bot(), mcpServers = listOf("s1")))),
+        )
+        assertEquals(setOf("s1"), botMcpServers(projects, BotAddress("home", "a")))
+        assertEquals(emptySet<String>(), botMcpServers(projects, BotAddress("home", "b")))
     }
 }

@@ -21,10 +21,12 @@ use crate::style::use_cell_height;
 use crate::view::{ScreenCaret, ScreenView};
 
 mod prompt;
+mod queue;
 mod reader;
 mod restart;
 
 pub(crate) use prompt::*;
+pub(crate) use queue::SessionQueue;
 pub(crate) use reader::*;
 
 /// How many completions the menu shows at a time.
@@ -421,6 +423,9 @@ pub fn Composer(
     cell_width: f64,
     focused: bool,
     target: String,
+    /// The tab written to, whose session's queue is listed.
+    #[props(default)]
+    tab: Option<Tab>,
     composer_height: Signal<f64>,
     prompt_width: Signal<f64>,
     /// Told when the card is pressed, to take the keys.
@@ -493,6 +498,10 @@ pub fn Composer(
                     composer_height.set(sz.height);
                 }
             },
+            // Keyed, so one session's list is not left open over another's.
+            for tab in tab.clone() {
+                SessionQueue { key: "{tab:?}", tab }
+            }
             if let Some((_, _, Some(cmd), _)) = &prompt {
                 div { class: "vim-cmdline", "{cmd.firstc}{cmd.text}" }
             }

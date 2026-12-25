@@ -1,0 +1,650 @@
+//! The prompts the user sent to sessions that were working, for agents whose
+//! own queue Tsumugi cannot read: kept here until each session's turn ends,
+//! then typed one a turn, or all at once when the user asks.
+//!
+//! They are kept in a file of the instance's state, not the database, so that
+//! a restart of the host loses none of the user's words.
+
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+use tsumugi_model::{Agent, Session, State, host_queues_prompt};
+use tsumugi_protocol::Answer;
+use tsumugi_term::Input;
+
+use crate::{daemon, sessions};
+
+const FILE: &str = "queued-prompts.json";
+
+/// How many prompts one session may have waiting.
+const LIMIT: usize = 50;
+
+/// How long a session is given to be seen working after a queued prompt was
+/// typed, before the next one is: a command may start no turn at all, and a
+/// short turn may end between two looks.
+const TURN_START: Duration = Duration::from_secs(30);
+
+/// How long an interrupted agent is given to show its prompt again.
+const STOP_WAIT: Duration = Duration::from_secs(3);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Prompt {
+    text: String,
+    images: Vec<PathBuf>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Waiting {
+    agent: Agent,
+    prompts: VecDeque<Prompt>,
+}
+
+#[derive(Debug, Default)]
+struct Queues {
+    path: PathBuf,
+    /// By the session's id in the terminal host.
+    waiting: BTreeMap<String, Waiting>,
+    /// The sessions a prompt is being typed into.
+    claimed: HashSet<String>,
+    /// The sessions a queued prompt was typed into whose turn has not been
+    /// seen yet, with when.
+    typed: HashMap<String, Instant>,
+}
+
+impl Queues {
+    fn open(directory: &Path) -> Self {
+        let path = directory.join(FILE);
+        let waiting = match std::fs::read(&path) {
+            Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|error| {
+                tracing::warn!(%error, "cannot read the queued prompts; setting the file aside");
+                if let Err(error) = std::fs::rename(&path, path.with_extension("json.bad")) {
+                    tracing::warn!(%error, "cannot set the queued prompts aside");
+                }
+                BTreeMap::new()
+            }),
+            Err(error) => {
+                if error.kind() != std::io::ErrorKind::NotFound {
+                    tracing::warn!(%error, "cannot read the queued prompts");
+                }
+                BTreeMap::new()
+            }
+        };
+        Self {
+            path,
+            waiting,
+            ..Self::default()
+        }
+    }
+
+    fn keep(&self) -> Result<(), String> {
+        let bytes = serde_json::to_vec(&self.waiting).map_err(|error| error.to_string())?;
+        if let Some(directory) = self.path.parent() {
+            std::fs::create_dir_all(directory).map_err(|error| error.to_string())?;
+        }
+        tsumugi_sys::fs::replace(&self.path, bytes, 0o600)
+            .map_err(|error| format!("cannot keep the queued prompts: {error}"))
+    }
+
+    fn keep_or_warn(&self) {
+        if let Err(error) = self.keep() {
+            tracing::warn!(%error);
+        }
+    }
+
+    /// Whether a new prompt of `session` would overtake an earlier one.
+    fn pending(&self, session: &str) -> bool {
+        self.waiting.contains_key(session)
+            || self.claimed.contains(session)
+            || self.typed.contains_key(session)
+    }
+
+    fn push(&mut self, session: &str, agent: Agent, prompt: Prompt) -> Result<(), String> {
+        let waiting = self
+            .waiting
+            .entry(session.into())
+            .or_insert_with(|| Waiting {
+                agent,
+                prompts: VecDeque::new(),
+            });
+        if waiting.prompts.len() >= LIMIT {
+            return Err(format!("{LIMIT} messages already wait for this session"));
+        }
+        waiting.prompts.push_back(prompt);
+        // Words that cannot be stored are refused, so that the sender keeps
+        // them.
+        self.keep().inspect_err(|_| {
+            if let Some(waiting) = self.waiting.get_mut(session) {
+                waiting.prompts.pop_back();
+            }
+            self.waiting.retain(|_, w| !w.prompts.is_empty());
+        })
+    }
+
+    fn listed(&self, session: &str) -> Vec<String> {
+        self.waiting
+            .get(session)
+            .into_iter()
+            .flat_map(|waiting| &waiting.prompts)
+            .map(|prompt| match prompt.text.trim() {
+                "" => vec!["[Image]"; prompt.images.len()].join(" "),
+                _ => prompt.text.clone(),
+            })
+            .collect()
+    }
+
+    /// Drop what waits for sessions that ended, and see which typed prompts
+    /// started a turn, as `sessions`, all there are, stand at `now`.
+    fn observe(&mut self, sessions: &[Session], now: Instant) {
+        let found = |id: &str| sessions.iter().find(|s| s.id == id);
+        let before = self.waiting.len();
+        self.waiting
+            .retain(|id, waiting| found(id).is_some_and(|s| s.agent == waiting.agent));
+        if self.waiting.len() != before {
+            self.keep_or_warn();
+        }
+        self.typed.retain(|id, at| {
+            found(id).is_some_and(|s| turn_ended(&s.state)) && now.duration_since(*at) < TURN_START
+        });
+    }
+
+    /// Claim each session of `sessions` whose turn ended with a prompt
+    /// waiting.
+    fn claim_due(&mut self, sessions: &[Session]) -> Vec<(String, Agent)> {
+        let due: Vec<_> = sessions
+            .iter()
+            .filter(|s| {
+                s.rest.is_none()
+                    && turn_ended(&s.state)
+                    && self.waiting.contains_key(&s.id)
+                    && !self.claimed.contains(&s.id)
+                    && !self.typed.contains_key(&s.id)
+            })
+            .map(|s| (s.id.clone(), s.agent))
+            .collect();
+        self.claimed.extend(due.iter().map(|(id, _)| id.clone()));
+        due
+    }
+
+    fn claim(&mut self, session: &str) -> bool {
+        self.claimed.insert(session.into())
+    }
+
+    fn release(&mut self, session: &str) {
+        self.claimed.remove(session);
+    }
+
+    fn take_head(&mut self, session: &str) -> Vec<Prompt> {
+        self.take(session, |_| 1)
+    }
+
+    /// The prompts to send at once: all up to the first shell or slash
+    /// command, or that command alone, as words typed beside one would run
+    /// with it.
+    fn take_batch(&mut self, session: &str) -> Vec<Prompt> {
+        self.take(session, |prompts| {
+            prompts
+                .iter()
+                .position(|p| p.text.starts_with(['!', '/']))
+                .map_or(prompts.len(), |at| at.max(1))
+        })
+    }
+
+    fn take(
+        &mut self,
+        session: &str,
+        count: impl FnOnce(&VecDeque<Prompt>) -> usize,
+    ) -> Vec<Prompt> {
+        let Some(waiting) = self.waiting.get_mut(session) else {
+            return Vec::new();
+        };
+        let count = count(&waiting.prompts).min(waiting.prompts.len());
+        let taken = waiting.prompts.drain(..count).collect();
+        self.waiting.retain(|_, w| !w.prompts.is_empty());
+        self.keep_or_warn();
+        taken
+    }
+
+    /// Put back at the head what was taken and then refused.
+    fn restore(&mut self, session: &str, agent: Agent, taken: Vec<Prompt>) {
+        let waiting = self
+            .waiting
+            .entry(session.into())
+            .or_insert_with(|| Waiting {
+                agent,
+                prompts: VecDeque::new(),
+            });
+        for prompt in taken.into_iter().rev() {
+            waiting.prompts.push_front(prompt);
+        }
+        self.keep_or_warn();
+    }
+
+    fn typed(&mut self, session: &str, now: Instant) {
+        self.typed.insert(session.into(), now);
+    }
+}
+
+/// Whether a session in `state` ended its turn well. Work left running behind
+/// it, as a server, may never end and holds nothing back.
+fn turn_ended(state: &State) -> bool {
+    matches!(state, State::Idle | State::Done | State::Background)
+}
+
+/// The words and images of `prompts` as one prompt.
+fn joined(prompts: &[Prompt]) -> (String, Vec<PathBuf>) {
+    let text: Vec<&str> = prompts
+        .iter()
+        .map(|p| p.text.as_str())
+        .filter(|t| !t.trim().is_empty())
+        .collect();
+    let images = prompts.iter().flat_map(|p| p.images.clone()).collect();
+    (text.join("\n\n"), images)
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Step {
+    Type,
+    Interrupt,
+    Refuse(&'static str),
+}
+
+/// What sending now does for a session reported in `reported` whose screen
+/// reads `seen`, with `dialog` holding it. An agent already at its prompt is
+/// sent no key: a second Escape clears or rewinds some.
+fn step(reported: &State, seen: Option<&State>, dialog: bool) -> Step {
+    if dialog || matches!(reported, State::Waiting(_)) {
+        Step::Refuse("a dialog of the agent holds the keys; answer it first")
+    } else if at_prompt(seen, dialog) {
+        Step::Type
+    } else if *reported == State::Working || seen == Some(&State::Working) {
+        Step::Interrupt
+    } else {
+        Step::Refuse("the session is not ready for a prompt")
+    }
+}
+
+fn at_prompt(seen: Option<&State>, dialog: bool) -> bool {
+    !dialog && seen.is_some_and(crate::bots::accepts_external_prompt)
+}
+
+fn read_screen(agent: Agent, screen: &[String]) -> (Option<State>, bool) {
+    let adapter = tsumugi_agents::adapter(agent);
+    (adapter.screen_state(screen), adapter.dialog_open(screen))
+}
+
+static QUEUES: Mutex<Option<Queues>> = Mutex::new(None);
+
+fn with<T>(work: impl FnOnce(&mut Queues) -> T) -> T {
+    let mut held = QUEUES
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    work(held.get_or_insert_with(|| Queues::open(&crate::paths::instance_state())))
+}
+
+/// What waits here for `session`, oldest first.
+pub(crate) fn listed(session: &str) -> Vec<String> {
+    with(|queues| queues.listed(session))
+}
+
+/// Take a prompt the user sends: queued while the session works, typed at
+/// once otherwise.
+pub(crate) async fn submit(
+    session: &str,
+    agent: Agent,
+    text: &str,
+    images: &[PathBuf],
+    wait: Option<u64>,
+) -> Result<Answer, String> {
+    let listed = daemon::daemon()
+        .sessions()
+        .await
+        .map_err(|e| e.to_string())?;
+    let queues_it = sessions::agents(&listed)
+        .find(|s| s.id == session && s.agent == agent && s.rest.is_none())
+        .is_some_and(|s| {
+            with(|q| host_queues_prompt(agent, &s.state, wait.is_some(), q.pending(session)))
+        });
+    if !queues_it {
+        return crate::asks::submit_prompt(session, agent, text, images, wait, false).await;
+    }
+    if images.iter().any(|path| !path.is_file()) {
+        return Err("a prompt attachment is missing on the work machine".into());
+    }
+    let prompt = Prompt {
+        text: text.into(),
+        images: images.to_vec(),
+    };
+    with(|queues| queues.push(session, agent, prompt))?;
+    Ok(Answer::Done)
+}
+
+/// Type the next queued prompt into each session whose turn ended, as
+/// `sessions`, all there are, were just listed.
+pub(crate) fn tick(sessions: &[Session]) {
+    let due = with(|queues| {
+        queues.observe(sessions, Instant::now());
+        queues.claim_due(sessions)
+    });
+    for (session, agent) in due {
+        crate::environment::spawn(async move {
+            if let Err(error) = deliver(&session, agent).await {
+                tracing::debug!(%error, %session, "a queued prompt is still waiting");
+            }
+            with(|queues| queues.release(&session));
+        });
+    }
+}
+
+async fn deliver(session: &str, agent: Agent) -> Result<(), String> {
+    let id = sessions::id_of(session).ok_or("invalid session ID")?;
+    let screen = daemon::daemon()
+        .visible(id)
+        .await
+        .map_err(|e| e.to_string())?;
+    let (seen, dialog) = read_screen(agent, &screen);
+    if !at_prompt(seen.as_ref(), dialog) {
+        return Ok(());
+    }
+    let taken = with(|queues| queues.take_head(session));
+    type_taken(session, agent, taken).await.map(drop)
+}
+
+/// Type `taken` as one prompt: put back if refused before anything was
+/// typed, and never typed again once it may have been.
+async fn type_taken(session: &str, agent: Agent, taken: Vec<Prompt>) -> Result<Answer, String> {
+    if taken.is_empty() {
+        return Err("no message waits in the queue any more".into());
+    }
+    let (text, images) = joined(&taken);
+    match crate::asks::submit_at_prompt(session, agent, &text, &images).await {
+        Ok(answer) => {
+            if let Answer::Unconfirmed { text } = &answer {
+                tracing::warn!(error = %text, %session, "a queued prompt may not have been typed");
+            }
+            with(|queues| queues.typed(session, Instant::now()));
+            Ok(answer)
+        }
+        Err(error) => {
+            with(|queues| queues.restore(session, agent, taken));
+            Err(error)
+        }
+    }
+}
+
+/// Make `session` leave what it is doing and take in all that waits for it.
+pub(crate) async fn send_now(session: &str, agent: Agent) -> Result<Answer, String> {
+    if with(|queues| queues.listed(session)).is_empty() {
+        return Err("no message waits in the queue any more".into());
+    }
+    let Some(key) = agent.interrupt_key() else {
+        return Err(format!(
+            "{} has no key that only stops a turn; the messages are sent as its turns end",
+            agent.label()
+        ));
+    };
+    if !with(|queues| queues.claim(session)) {
+        return Err("a queued message is being typed now; try again".into());
+    }
+    let sent = stop_and_type(session, agent, key).await;
+    with(|queues| queues.release(session));
+    sent
+}
+
+async fn stop_and_type(
+    session: &str,
+    agent: Agent,
+    key: tsumugi_model::Key,
+) -> Result<Answer, String> {
+    let id = sessions::id_of(session).ok_or("invalid session ID")?;
+    let daemon = daemon::daemon();
+    let listed = daemon.sessions().await.map_err(|e| e.to_string())?;
+    let actual = sessions::agents(&listed)
+        .find(|s| s.id == session && s.rest.is_none())
+        .ok_or("the session no longer exists")?;
+    if actual.agent != agent {
+        return Err("the session's agent does not match".into());
+    }
+    let visible = || async { daemon.visible(id).await.map_err(|e| e.to_string()) };
+    let (seen, dialog) = read_screen(agent, &visible().await?);
+    match step(&actual.state, seen.as_ref(), dialog) {
+        Step::Refuse(reason) => return Err(reason.into()),
+        Step::Type => {}
+        Step::Interrupt => {
+            daemon
+                .input(id, &[Input::Key(key)])
+                .await
+                .map_err(|e| format!("could not stop the agent: {e}"))?;
+            let until = Instant::now() + STOP_WAIT;
+            loop {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                let (seen, dialog) = read_screen(agent, &visible().await?);
+                if at_prompt(seen.as_ref(), dialog) {
+                    break;
+                }
+                if Instant::now() >= until {
+                    return Err("the agent did not stop in time; the messages stay queued".into());
+                }
+            }
+        }
+    }
+    let taken = with(|queues| queues.take_batch(session));
+    type_taken(session, agent, taken).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tsumugi_model::testing::session;
+    use tsumugi_model::{Rest, Wait};
+
+    fn prompt(text: &str) -> Prompt {
+        Prompt {
+            text: text.into(),
+            images: Vec::new(),
+        }
+    }
+
+    fn queues(directory: &Path, texts: &[&str]) -> Queues {
+        let mut queues = Queues::open(directory);
+        for text in texts {
+            queues.push("a", Agent::Codex, prompt(text)).unwrap();
+        }
+        queues
+    }
+
+    fn codex(state: State) -> Session {
+        session("a").agent(Agent::Codex).state(state).build()
+    }
+
+    #[test]
+    fn queued_prompts_outlast_a_restart_in_a_private_file() {
+        let dir = tempfile::tempdir().unwrap();
+        queues(dir.path(), &["one", "two"]);
+
+        assert_eq!(Queues::open(dir.path()).listed("a"), ["one", "two"]);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(dir.path().join(FILE))
+                .unwrap()
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+    }
+
+    #[test]
+    fn an_unreadable_queue_file_is_set_aside_rather_than_written_over() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(FILE), "{").unwrap();
+
+        assert!(Queues::open(dir.path()).listed("a").is_empty());
+        assert!(dir.path().join("queued-prompts.json.bad").exists());
+    }
+
+    #[test]
+    fn a_prompt_of_images_alone_is_listed_by_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut queues = Queues::open(dir.path());
+        let images = vec!["/a.png".into(), "/b.png".into()];
+        let text = String::new();
+        queues
+            .push("a", Agent::Codex, Prompt { text, images })
+            .unwrap();
+
+        assert_eq!(queues.listed("a"), ["[Image] [Image]"]);
+    }
+
+    #[test]
+    fn a_session_takes_only_so_many_prompts() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut queues = queues(dir.path(), &["x"; LIMIT]);
+
+        assert!(queues.push("a", Agent::Codex, prompt("more")).is_err());
+        assert_eq!(queues.listed("a").len(), LIMIT);
+    }
+
+    #[test]
+    fn a_session_is_due_only_once_its_turn_ended_and_it_is_not_at_rest() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut queues = queues(dir.path(), &["one"]);
+
+        for state in [State::Working, State::Waiting(Wait::Input), State::Failed] {
+            assert!(queues.claim_due(&[codex(state)]).is_empty());
+        }
+        let resting = session("a")
+            .agent(Agent::Codex)
+            .state(State::Done)
+            .rest(Rest::Hibernated)
+            .build();
+        assert!(queues.claim_due(&[resting]).is_empty());
+        for state in [State::Background, State::Done] {
+            assert_eq!(
+                queues.claim_due(&[codex(state)]),
+                [("a".to_string(), Agent::Codex)]
+            );
+            queues.release("a");
+        }
+        queues.claim("a");
+        assert!(queues.claim_due(&[codex(State::Done)]).is_empty());
+    }
+
+    #[test]
+    fn prompts_go_first_in_first_out_one_a_turn() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut queues = queues(dir.path(), &["one", "two"]);
+        let start = Instant::now();
+        let done = [codex(State::Done)];
+
+        assert_eq!(queues.claim_due(&done).len(), 1);
+        assert_eq!(queues.take_head("a"), [prompt("one")]);
+        queues.typed("a", start);
+        queues.release("a");
+
+        queues.observe(&done, start + Duration::from_secs(2));
+        assert!(queues.claim_due(&done).is_empty(), "no turn seen yet");
+
+        queues.observe(&[codex(State::Working)], start + Duration::from_secs(4));
+        assert_eq!(queues.claim_due(&done).len(), 1);
+        assert_eq!(queues.take_head("a"), [prompt("two")]);
+        assert!(queues.listed("a").is_empty());
+    }
+
+    #[test]
+    fn a_prompt_that_started_no_turn_holds_the_next_back_only_so_long() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut queues = queues(dir.path(), &["two"]);
+        let start = Instant::now();
+        queues.typed("a", start);
+
+        queues.observe(&[codex(State::Done)], start + TURN_START);
+
+        assert_eq!(queues.claim_due(&[codex(State::Done)]).len(), 1);
+    }
+
+    #[test]
+    fn a_new_prompt_does_not_overtake_one_being_taken_in() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut queues = queues(dir.path(), &["one"]);
+        assert!(queues.pending("a"));
+        queues.claim("a");
+        queues.take_head("a");
+        assert!(queues.pending("a"));
+        queues.typed("a", Instant::now());
+        queues.release("a");
+        assert!(queues.pending("a"));
+        assert!(!queues.pending("b"));
+    }
+
+    #[test]
+    fn what_was_refused_goes_back_to_the_head() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut queues = queues(dir.path(), &["one", "two", "three"]);
+        let taken = queues.take_batch("a");
+        queues.push("a", Agent::Codex, prompt("four")).unwrap();
+
+        queues.restore("a", Agent::Codex, taken);
+
+        assert_eq!(queues.listed("a"), ["one", "two", "three", "four"]);
+    }
+
+    #[test]
+    fn what_waits_for_a_session_that_ended_is_dropped() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut queues = queues(dir.path(), &["one"]);
+
+        queues.observe(&[], Instant::now());
+
+        assert!(Queues::open(dir.path()).listed("a").is_empty());
+    }
+
+    #[test]
+    fn sending_now_takes_all_but_sends_a_command_on_its_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut queues = queues(dir.path(), &["one", "two", "!ls", "/compact", "three"]);
+
+        assert_eq!(queues.take_batch("a"), [prompt("one"), prompt("two")]);
+        assert_eq!(queues.take_batch("a"), [prompt("!ls")]);
+        assert_eq!(queues.take_batch("a"), [prompt("/compact")]);
+        assert_eq!(queues.take_batch("a"), [prompt("three")]);
+    }
+
+    #[test]
+    fn prompts_sent_at_once_are_parted_by_a_blank_line_with_every_image() {
+        let image = |text: &str, path: &str| Prompt {
+            text: text.into(),
+            images: vec![path.into()],
+        };
+
+        let (text, images) = joined(&[image("one", "/a.png"), image("", "/b.png"), prompt("two")]);
+
+        assert_eq!(text, "one\n\ntwo");
+        assert_eq!(images, [PathBuf::from("/a.png"), PathBuf::from("/b.png")]);
+    }
+
+    #[test]
+    fn an_agent_at_its_prompt_is_sent_no_key_and_a_dialog_takes_none() {
+        assert_eq!(
+            step(&State::Working, Some(&State::Idle), false),
+            Step::Type,
+            "a second Escape clears or rewinds"
+        );
+        assert_eq!(
+            step(&State::Working, Some(&State::Working), false),
+            Step::Interrupt
+        );
+        assert_eq!(step(&State::Working, None, false), Step::Interrupt);
+        assert!(matches!(
+            step(&State::Working, Some(&State::Working), true),
+            Step::Refuse(_)
+        ));
+        assert!(matches!(
+            step(&State::Waiting(Wait::Permission), None, false),
+            Step::Refuse(_)
+        ));
+        assert!(matches!(step(&State::Done, None, false), Step::Refuse(_)));
+    }
+}

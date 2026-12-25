@@ -385,6 +385,14 @@ pub enum Ask {
         connector: String,
         on: bool,
     },
+    /// Turn the user's MCP server of id `server` on or off for the bot of
+    /// `id`. Only a server for selected bots can be turned on. A host that
+    /// advertises [`crate::BOT_MCP_SERVERS`] is asked.
+    SetBotMcpServer {
+        id: String,
+        server: String,
+        on: bool,
+    },
     /// Let the bot of `id` read how every project stands, or its own alone. A
     /// host that advertises [`crate::BOT_CROSS_PROJECT_READ`] is asked.
     SetBotCrossProjectRead {

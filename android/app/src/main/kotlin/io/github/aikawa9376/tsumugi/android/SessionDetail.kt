@@ -87,6 +87,7 @@ import androidx.compose.ui.unit.dp
 import io.github.aikawa9376.tsumugi.core.QuestionChoice
 import io.github.aikawa9376.tsumugi.core.Conversation
 import io.github.aikawa9376.tsumugi.core.canInterruptSession
+import io.github.aikawa9376.tsumugi.core.queuePanel
 import io.github.aikawa9376.tsumugi.core.Prompt
 import io.github.aikawa9376.tsumugi.core.PromptCommand
 import io.github.aikawa9376.tsumugi.core.SessionEntry
@@ -283,6 +284,7 @@ internal fun SessionPane(
                     val sendQueuedNow = LocalSendQueuedNow.current
                     QueuePanel(
                         queued = queued,
+                        words = remember(session.agentKey) { queuePanel(session.agentKey) },
                         send = screen.queueSends[selection],
                         canSend = screen.queueSends.canSend(selection, queued, screen.standing == Standing.Live),
                         onSendNow = { sendQueuedNow(selection) },

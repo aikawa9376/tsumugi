@@ -115,3 +115,14 @@ details[open]>summary>.conversation-icon:last-child{transform:rotate(90deg)}
 .markdown-body a.session-code{color:var(--fgColor-accent);text-decoration:underline solid;text-underline-offset:2px}
 .markdown-body a.session-code.ended{color:var(--fgColor-muted);text-decoration:underline dotted}
 .markdown-body a.session-code.ended:hover{color:var(--fgColor-default)}
+
+.conversation-incoming{margin:0 0 16px;padding:8px 12px;border:1px solid var(--borderColor-default);border-radius:8px;background:var(--bgColor-muted);overflow-wrap:anywhere}
+.conversation-incoming summary{cursor:pointer;color:var(--fgColor-muted);font-size:.8125rem}
+.conversation-incoming>summary{display:flex;align-items:center;gap:8px;list-style:none}
+.conversation-incoming>summary strong{max-width:45%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.conversation-incoming>summary code{flex:none;white-space:nowrap}
+.conversation-incoming>details:last-child{margin:8px 0 0}
+.conversation-incoming time{margin-left:auto;white-space:nowrap}
+.conversation-incoming[open]>summary .conversation-run-heading,.conversation-incoming:has(>details[open])>.conversation-text{display:none}
+.conversation-incoming .conversation-text{margin-top:8px;background:transparent}
+.conversation-incoming>details[open]>summary{display:none}

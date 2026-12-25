@@ -1,5 +1,5 @@
 (function(){
-var opened=new Set(),following=true,top=0,conversation=null;
+var opened=new Map(),following=true,top=0,conversation=null;
 var issueNumbers='[]';
 function bottom(){scrollTo(0,document.documentElement.scrollHeight);}
 // When each message was said, in the reader's own time: the hour alone for
@@ -117,7 +117,7 @@ addEventListener('message',function(e){
 document.addEventListener('toggle',function(e){
   var d=e.target;if(!d.matches||!d.matches('details[data-progress]'))return;
   var id=d.getAttribute('data-progress');
-  if(d.open)opened.add(id);else opened.delete(id);
+  opened.set(id,d.open);
 },true);
 document.addEventListener('click',function(e){
   var link=e.target&&e.target.closest&&e.target.closest('a[data-local-issue]');
@@ -159,7 +159,7 @@ document.addEventListener('DOMContentLoaded',function(){
   new MutationObserver(function(){
     times(thread);
     thread.querySelectorAll('details[data-progress]').forEach(function(d){
-      d.open=opened.has(d.getAttribute('data-progress'));
+      d.open=opened.get(d.getAttribute('data-progress'))??(d.getAttribute('data-default')==='open');
     });
     if(following)requestAnimationFrame(bottom);else scrollTo(0,top);
   }).observe(thread,{childList:true});

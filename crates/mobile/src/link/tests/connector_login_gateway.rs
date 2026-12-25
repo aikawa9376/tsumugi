@@ -3,8 +3,8 @@ use super::*;
 use crate::connector_login::{self as login, ConnectorLoginOutcome};
 use tokio::io::{AsyncWriteExt, BufReader};
 use tsumugi_protocol::{
-    BOT_CONNECTOR_LOGIN, BOT_CROSS_PROJECT_READ, CATCH_UP, CI_FAILURES, EVENT_TRIGGERS,
-    MOBILE_EFFORT, MOBILE_READINESS, REVIEW_RESUME, Secret, TASK_OVERLAPS,
+    BOT_CONNECTOR_LOGIN, BOT_CROSS_PROJECT_READ, BOT_MCP_SERVERS, CATCH_UP, CI_FAILURES,
+    EVENT_TRIGGERS, MOBILE_EFFORT, MOBILE_READINESS, REVIEW_RESUME, Secret, TASK_OVERLAPS,
 };
 
 fn start() -> Ask {
@@ -200,6 +200,37 @@ async fn letting_a_bot_read_every_project_is_offered_and_sent_only_to_a_host_tha
     );
     let done = through_gateway_mutations_at(
         BOT_CROSS_PROJECT_READ,
+        vec![(ask(), Answer::Done)],
+        |remote, identity| async move { change_bot(&remote, &identity, ask(), || true).await },
+    )
+    .await;
+    assert_eq!(done, crate::BotEditOutcome::Done);
+}
+
+#[tokio::test]
+async fn a_bots_mcp_servers_are_offered_and_sent_only_to_a_host_that_advertises_91() {
+    let read = |shown: &Shown| shown.bot_mcp_supported;
+    assert!(!watched(&[EVENT_TRIGGERS], read).await);
+    assert!(watched(&[EVENT_TRIGGERS, BOT_MCP_SERVERS], read).await);
+
+    let ask = || Ask::SetBotMcpServer {
+        id: "b".into(),
+        server: "s".into(),
+        on: true,
+    };
+    let refused =
+        through_gateway_mutations_at(EVENT_TRIGGERS, Vec::new(), |remote, identity| async move {
+            change_bot(&remote, &identity, ask(), || true).await
+        })
+        .await;
+    assert_eq!(
+        refused,
+        crate::BotEditOutcome::Failed {
+            why: "Update Tsumugi on the work machine to choose a bot's MCP servers".into()
+        }
+    );
+    let done = through_gateway_mutations_at(
+        BOT_MCP_SERVERS,
         vec![(ask(), Answer::Done)],
         |remote, identity| async move { change_bot(&remote, &identity, ask(), || true).await },
     )

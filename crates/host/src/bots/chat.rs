@@ -474,6 +474,7 @@ mod tests {
             effort: None,
             role: None,
             connectors: Vec::new(),
+            mcp_servers: Vec::new(),
             cross_project_read: false,
             home: home.to_path_buf(),
         }

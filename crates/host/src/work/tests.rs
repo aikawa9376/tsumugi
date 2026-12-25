@@ -1953,6 +1953,7 @@ fn said(text: &str) -> tsumugi_model::conversation::Message {
         text: text.into(),
         at_ms: None,
         thinking: false,
+        incoming: None,
         turn_error: false,
         narration: false,
         tool: None,
@@ -2308,6 +2309,7 @@ fn consumption_patches_keep_the_old_conversation_shape_and_show_tasks_only_in_si
                 }),
                 ..Default::default()
             },
+            queued: Vec::new(),
         },
     };
     let sent = host.record([task.clone(), conversation.clone()]);
