@@ -13,7 +13,7 @@ use tsumugi_model::github::{Listing, Standing};
 use tsumugi_model::project::Project;
 use tsumugi_model::{EnvironmentId, InboxItem, LocalIssue, TerminalSession, Tree};
 
-use super::signals::use_row_focus;
+use super::signals::{use_row_content, use_row_focus};
 use super::summary::{WorkSummary, summarize};
 use crate::bridge::AppCtx;
 use crate::bulk_issues::RowSelection;
@@ -542,9 +542,14 @@ pub(crate) fn TreeRow(
     let t = tree::listed(work);
     let terminals = tree::terminals(work);
     let marks = work.map(|w| &w.tree.marks);
-    let content = app.content.read();
-    let content_now = &content.windows;
-    let shows = content_now.focused().cloned();
+    let content = use_row_content(app.content, app.hosts, item.clone());
+    let content = content.read();
+    let chips = content
+        .chips
+        .iter()
+        .map(usize::to_string)
+        .collect::<Vec<_>>()
+        .join(" ");
     let it = item;
     let own = it.own().clone();
     let review_comments = match &own {
@@ -559,7 +564,7 @@ pub(crate) fn TreeRow(
     let elsewhere = false;
     // A task's files are listed under it, wrapped as its rows are.
     if let Item::File {
-        environment,
+        environment: _,
         worktree,
         path,
         dir,
@@ -573,28 +578,13 @@ pub(crate) fn TreeRow(
         let look = FileLook {
             dir: *dir,
             back,
-            shown: !*dir && shows_file(shows.as_ref(), terminals, path),
+            shown: content.shown,
             editing: nav::edited(&own, terminals),
             elsewhere,
         };
         let status = marks
             .and_then(|m| m.get(worktree))
             .and_then(|m| m.of(path, *dir));
-        // A file stands in its viewer's tabs and its Neovim's.
-        let chips = if *dir {
-            String::new()
-        } else {
-            let mut at = content_now.tabs_showing(&Tab::Viewer(environment.clone(), path.clone()));
-            for t in terminals.iter().filter(|t| t.file.as_ref() == Some(path)) {
-                at.extend(content_now.tabs_showing(&Tab::Terminal(environment.clone(), t.id)));
-            }
-            at.sort_unstable();
-            at.dedup();
-            at.iter()
-                .map(usize::to_string)
-                .collect::<Vec<_>>()
-                .join(" ")
-        };
         let here = it.clone();
         return rsx! {
             FileRow {
@@ -1029,25 +1019,6 @@ pub(crate) fn TreeRow(
     let glyph_class: Option<(&'static str, Icon, String)> = standing_mark
         .or_else(|| glyph_class.map(|(class, icon, tip)| (class, icon, tip.to_owned())));
     let indent = 14 * view.depth(&it);
-    // The tabs of the content that show it.
-    let chips = match sown {
-        Item::Session(environment, id) => {
-            content_now.tabs_showing(&Tab::Session(environment.clone(), id.clone()))
-        }
-        Item::Terminal(environment, id) => {
-            content_now.tabs_showing(&Tab::Terminal(environment.clone(), *id))
-        }
-        Item::Browser(environment, worktree, id) => content_now.tabs_showing(&Tab::Browser {
-            environment: environment.clone(),
-            worktree: worktree.clone(),
-            id: *id,
-        }),
-        _ => Vec::new(),
-    }
-    .iter()
-    .map(usize::to_string)
-    .collect::<Vec<_>>()
-    .join(" ");
     let row_title = task_tip.unwrap_or_else(|| row_tip(&it).to_owned());
     let terminal = match &own {
         Item::Terminal(_, id) => Some(runs_of(terminals, *id)),
@@ -1077,28 +1048,10 @@ pub(crate) fn TreeRow(
         _ => None,
     });
     // What the console shows stands out wherever the selection is.
-    let kind = match sown {
-        Item::Browser(environment, worktree, id)
-            if shows
-                == Some(Tab::Browser {
-                    environment: environment.clone(),
-                    worktree: worktree.clone(),
-                    id: *id,
-                }) =>
-        {
-            format!("{kind} shown")
-        }
-        Item::Session(environment, id)
-            if shows == Some(Tab::Session(environment.clone(), id.clone())) =>
-        {
-            format!("{kind} shown")
-        }
-        Item::Terminal(environment, id)
-            if shows == Some(Tab::Terminal(environment.clone(), *id)) =>
-        {
-            format!("{kind} shown")
-        }
-        _ => kind.to_string(),
+    let kind = if content.shown {
+        format!("{kind} shown")
+    } else {
+        kind.to_string()
     };
     let kind = if elsewhere {
         format!("{kind} elsewhere")
@@ -1591,16 +1544,14 @@ fn IssueMarksView(marks: IssueMarks) -> Element {
 pub(crate) fn WaitingRow(environment: EnvironmentId, waiting: InboxItem, on: RowEvents) -> Element {
     let app = use_context::<AppCtx>();
     let item = Item::Waiting(environment.clone(), waiting.session.id.clone());
-    let selected = use_memo({
-        let item = item.clone();
-        move || app.tree.read().selected.as_ref() == Some(&item)
-    });
+    let selected = use_memo(use_reactive((&item,), move |(item,)| {
+        app.tree.read().selected.as_ref() == Some(&item)
+    }));
     let is_sel = selected();
-    let shown = app.content.read().active()
-        == Some(&Tab::Session(
-            environment.clone(),
-            waiting.session.id.clone(),
-        ));
+    let tab = Tab::Session(environment.clone(), waiting.session.id.clone());
+    let shown = use_memo(use_reactive((&tab,), move |(tab,)| {
+        app.content.read().active() == Some(&tab)
+    }))();
     let agent = {
         let hosts = app.hosts.read();
         row_agent(

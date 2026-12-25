@@ -33,10 +33,10 @@ pub(crate) fn machine_gauges(
     meters: &UsageSettings,
 ) -> Vec<tsumugi_core::details::SystemGauge> {
     let at = app.tree.read().environment_at(shown);
-    app.readings
+    app.system_usage
         .read()
         .get(&at)
-        .and_then(|d| d.system.as_ref())
+        .and_then(Option::as_ref)
         .map(|s| system_gauges(s, meters))
         .unwrap_or_default()
 }
@@ -53,6 +53,16 @@ pub(crate) fn tab_title(title: &str, keys: Option<&str>) -> String {
 /// The action that shows the tab at `at`, counting from 0.
 pub(crate) fn tab_action(at: usize) -> Action {
     Action::DetailsTab(u8::try_from(at + 1).unwrap_or(u8::MAX))
+}
+
+fn scroll_target(
+    details: &tsumugi_core::details::Details,
+) -> (bool, tsumugi_core::details::Drill, Option<crate::nav::Item>) {
+    (
+        details.shown.open,
+        details.drill.clone(),
+        details.shown.selected.clone(),
+    )
 }
 
 #[component]
@@ -93,8 +103,11 @@ pub(crate) fn DetailsPanel(
         }
     });
     // Keep the row selected, and the tab shown, in view after they are drawn.
+    let target = use_memo(move || scroll_target(&app.details.read()));
     use_effect(move || {
-        let _ = (app.details.read(), app.hosts.read(), app.readings.read());
+        if !target.read().0 {
+            return;
+        }
         document::eval(
             "requestAnimationFrame(() => {
                document.querySelectorAll('.details-scroll .selected')
@@ -104,6 +117,11 @@ pub(crate) fn DetailsPanel(
              });",
         );
     });
+    // Removing the hidden subtree would discard local folds and snapshot selections.
+    let last = use_hook(|| Rc::new(std::cell::RefCell::new(None::<Element>)));
+    if !target.read().0 {
+        return last.borrow().clone().unwrap_or_else(|| rsx! {});
+    }
     let details = app.details.read().clone();
     let environment = app.shown_environment();
     let hosts = app.hosts.read();
@@ -146,7 +164,7 @@ pub(crate) fn DetailsPanel(
             .iter()
             .any(|p| matches!(p.component, Component::Changes | Component::Log))
     }) && shown_kind == Worktree::Repository;
-    rsx! {
+    let panel = rsx! {
         if tabs.len() > 1 {
             div { class: "panel-tabs",
                 for (at , tab) in tabs.into_iter().enumerate() {
@@ -225,12 +243,21 @@ pub(crate) fn DetailsPanel(
                 }
             }
         }
-    }
+    };
+    *last.borrow_mut() = Some(panel.clone());
+    panel
 }
 
 #[cfg(test)]
 mod tests {
     use super::tab_title;
+    #[test]
+    fn scroll_target_follows_the_tab_without_host_or_reading_dependencies() {
+        let mut details = tsumugi_core::details::Details::default();
+        let before = super::scroll_target(&details);
+        details.drill = tsumugi_core::details::Drill::new(1);
+        assert_ne!(before, super::scroll_target(&details));
+    }
 
     #[test]
     fn a_tab_is_named_on_hover_with_the_keys_that_show_it() {

@@ -19,6 +19,26 @@ use crate::layout::Side;
 use crate::nav::Item;
 use crate::tree::{RowContext, RowEvents, TreePanel};
 
+fn use_row_events(dispatch: impl Fn(Msg) + Copy + 'static) -> RowEvents {
+    RowEvents {
+        onopen: use_callback(move |item| {
+            dispatch(Msg::SidebarPanel(tsumugi_core::sidebar::Panel::Tree));
+            dispatch(Msg::RowClicked(item));
+        }),
+        onclose: use_callback(move |item: Item| {
+            let action = match item {
+                Item::Worktree(..) => Action::WorktreeClose,
+                Item::Pending(..) => Action::CursorClose,
+                _ => Action::WorkspaceRemove,
+            };
+            dispatch(Msg::MenuRun {
+                target: Target::Row(item),
+                action,
+            });
+        }),
+    }
+}
+
 #[component]
 pub(crate) fn Body() -> Element {
     let ui = use_context::<Ui>();
@@ -29,34 +49,40 @@ pub(crate) fn Body() -> Element {
     let completions = use_memo(move || app.tree.read().completions.clone());
     let structure = crate::tree::use_structure(app.tree);
     let drafted = use_memo(move || app.prompt.read().drafted.clone());
-    let area = app.content.read().focus;
-    let layout = app.chrome.read().panels.layout;
-    let (waiting_prev, waiting_next) = {
-        let chrome = app.chrome.read();
-        let km = &chrome.keymap;
-        (
-            km.keys_for(Context::Tree, &Action::WaitingPrev),
-            km.keys_for(Context::Tree, &Action::WaitingNext),
-        )
-    };
+    let events = use_row_events(move |msg| app.dispatch(msg));
+    let frame = use_memo(move || {
+        let area = app.content.read().focus;
+        let layout = app.chrome.read().panels.layout;
+        let (waiting_prev, waiting_next) = {
+            let chrome = app.chrome.read();
+            let km = &chrome.keymap;
+            (
+                km.keys_for(Context::Tree, &Action::WaitingPrev),
+                km.keys_for(Context::Tree, &Action::WaitingNext),
+            )
+        };
+
+        let class = match (
+            app.chrome.read().panels.drag.is_some(),
+            app.content.read().drag.as_ref().map(|d| d.border.axis),
+        ) {
+            (_, Some(Axis::Column)) => "app-body dragging rows",
+            (true, _) | (_, Some(Axis::Row)) => "app-body dragging",
+            _ if app
+                .content
+                .read()
+                .moving
+                .as_ref()
+                .is_some_and(|m| m.dragging) =>
+            {
+                "app-body moving"
+            }
+            _ => "app-body",
+        };
+        (area, layout, waiting_prev, waiting_next, class)
+    });
+    let (area, layout, waiting_prev, waiting_next, class) = frame();
     let background = ui.hub.palette.read().background.hex();
-    let class = match (
-        app.chrome.read().panels.drag.is_some(),
-        app.content.read().drag.as_ref().map(|d| d.border.axis),
-    ) {
-        (_, Some(Axis::Column)) => "app-body dragging rows",
-        (true, _) | (_, Some(Axis::Row)) => "app-body dragging",
-        _ if app
-            .content
-            .read()
-            .moving
-            .as_ref()
-            .is_some_and(|m| m.dragging) =>
-        {
-            "app-body moving"
-        }
-        _ => "app-body",
-    };
     rsx! {
         div { class,
             onresize: move |e: Event<ResizeData>| {
@@ -105,20 +131,7 @@ pub(crate) fn Body() -> Element {
                     completions: completions.into(),
                     drafted: drafted.into(),
                 },
-                on: RowEvents {
-                    onopen: EventHandler::new(move |item| {
-                        app.dispatch(Msg::SidebarPanel(tsumugi_core::sidebar::Panel::Tree));
-                        app.dispatch(Msg::RowClicked(item));
-                    }),
-                    onclose: EventHandler::new(move |item: Item| {
-                        let action = match item {
-                            Item::Worktree(..) => Action::WorktreeClose,
-                            Item::Pending(..) => Action::CursorClose,
-                            _ => Action::WorkspaceRemove,
-                        };
-                        app.dispatch(Msg::MenuRun { target: Target::Row(item), action });
-                    }),
-                },
+                on: events,
                 waiting_keys: (waiting_prev, waiting_next),
               }
             }
@@ -152,73 +165,118 @@ pub(crate) fn Body() -> Element {
 fn DetailsSide(focused: bool, shown: bool) -> Element {
     let ui = use_context::<Ui>();
     let app = ui.app;
-    // Read, so the last input shown follows a pane started.
-    let _ = (ui.local.attached)();
-    // The middle's worktree, which the panel describes even with no window
-    // open in it.
-    let current = app.content.read().place.clone();
-    let active = app.content.read().active().cloned();
-    let outside_git = {
-        let environment = app.shown_environment();
-        let hosts = app.hosts.read();
-        let tree = tsumugi_core::tree::listed(hosts.work(&environment));
-        let workspace = current
-            .as_ref()
-            .and_then(|p| tree.workspace_of(&p.worktree));
-        workspace.is_some_and(|w| !w.git)
+    // Keep the mounted children, including open folds and snapshot selections.
+    let last = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<Element>)));
+    let panel = if shown {
+        // Read, so the last input shown follows a pane started.
+        let _ = (ui.local.attached)();
+        // The middle's worktree, which the panel describes even with no window
+        // open in it.
+        let current = app.content.read().place.clone();
+        let active = app.content.read().active().cloned();
+        let outside_git = {
+            let environment = app.shown_environment();
+            let hosts = app.hosts.read();
+            let tree = tsumugi_core::tree::listed(hosts.work(&environment));
+            let workspace = current
+                .as_ref()
+                .and_then(|p| tree.workspace_of(&p.worktree));
+            workspace.is_some_and(|w| !w.git)
+        };
+        let live_input_ms = active.as_ref().and_then(|tab| {
+            ui.hub
+                .panes
+                .borrow()
+                .get(tab)
+                .and_then(|pane| pane.last_input_ms())
+        });
+        let agent = app.agent_of(active.as_ref());
+        let (tab_keys, back_keys) = {
+            let chrome = app.chrome.read();
+            let km = &chrome.keymap;
+            let tab_keys = (0..9)
+                .map(|at| {
+                    km.keys_in(
+                        &[Context::Details, Context::Global],
+                        &details::tab_action(at),
+                    )
+                    .unwrap_or_default()
+                })
+                .collect::<Vec<_>>();
+            let back_keys = km
+                .keys_in(&[Context::Details, Context::Tree], &Action::CursorFold)
+                .unwrap_or_default();
+            (tab_keys, back_keys)
+        };
+        let panel = rsx! {
+                details::DetailsPanel {
+                        worktree: current.as_ref().map(|p| p.worktree.clone()),
+                        kind: if outside_git { details::Worktree::OutsideGit } else { details::Worktree::Repository },
+                        live_input_ms,
+                        agent,
+                        tab_keys,
+                        back_keys,
+                        on_kill: move |(session, process): (Session, Process)| {
+                            if let Some(ask) = Ask::kill_process(&app.shown_environment(), Some(&session), Some(&Entry::Process(process))) {
+                                app.dispatch(Msg::Confirm(Box::new(ask)));
+                            }
+                        },
+                        on_menu: move |m: details::LinkMenu| {
+                            let target = if m.pinned {
+                                Target::Pinned { at: m.at, file: m.file }
+                            } else {
+                                Target::Link { at: m.at, file: m.file }
+                            };
+                            app.dispatch(Msg::MenuOpen { x: m.x, y: m.y, target, reach: Reach::Here });
+                        },
+                    }
+        };
+        *last.borrow_mut() = Some(panel.clone());
+        Some(panel)
+    } else {
+        last.borrow().clone()
     };
-    let live_input_ms = active.as_ref().and_then(|tab| {
-        ui.hub
-            .panes
-            .borrow()
-            .get(tab)
-            .and_then(|pane| pane.last_input_ms())
-    });
-    let agent = app.agent_of(active.as_ref());
-    let (tab_keys, back_keys) = {
-        let chrome = app.chrome.read();
-        let km = &chrome.keymap;
-        let tab_keys = (0..9)
-            .map(|at| {
-                km.keys_in(
-                    &[Context::Details, Context::Global],
-                    &details::tab_action(at),
-                )
-                .unwrap_or_default()
-            })
-            .collect::<Vec<_>>();
-        let back_keys = km
-            .keys_in(&[Context::Details, Context::Tree], &Action::CursorFold)
-            .unwrap_or_default();
-        (tab_keys, back_keys)
-    };
-    let width = app.chrome.read().panels.drawn().1;
+    let width = use_memo(move || app.chrome.read().panels.drawn().1)();
     rsx! {
         div { class: if focused { "app-panel details focused" } else { "app-panel details" },
             hidden: !shown,
             style: "width:{width}px",
             onmousedown: move |_| app.dispatch(Msg::Focus(Area::Details)),
-            details::DetailsPanel {
-                    worktree: current.as_ref().map(|p| p.worktree.clone()),
-                    kind: if outside_git { details::Worktree::OutsideGit } else { details::Worktree::Repository },
-                    live_input_ms,
-                    agent,
-                    tab_keys,
-                    back_keys,
-                    on_kill: move |(session, process): (Session, Process)| {
-                        if let Some(ask) = Ask::kill_process(&app.shown_environment(), Some(&session), Some(&Entry::Process(process))) {
-                            app.dispatch(Msg::Confirm(Box::new(ask)));
-                        }
-                    },
-                    on_menu: move |m: details::LinkMenu| {
-                        let target = if m.pinned {
-                            Target::Pinned { at: m.at, file: m.file }
-                        } else {
-                            Target::Link { at: m.at, file: m.file }
-                        };
-                        app.dispatch(Msg::MenuOpen { x: m.x, y: m.y, target, reach: Reach::Here });
-                    },
-                }
+            {panel}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{cell::Cell, rc::Rc};
+
+    #[tokio::test]
+    async fn row_events_survive_parent_redraws() {
+        #[derive(Default)]
+        struct Parent {
+            redraw: Cell<Option<Signal<bool>>>,
+            events: Cell<Option<RowEvents>>,
+            compared: Cell<bool>,
+        }
+        #[component]
+        fn Frame() -> Element {
+            let parent = use_context::<Rc<Parent>>();
+            let redraw = use_signal(|| false);
+            parent.redraw.set(Some(redraw));
+            let events = use_row_events(|_| {});
+            if let Some(before) = parent.events.replace(Some(events)) {
+                assert!(before == events);
+                parent.compared.set(true);
+            }
+            rsx! {div {"{redraw()}"}}
+        }
+        let parent = Rc::new(Parent::default());
+        let mut dom = VirtualDom::new(Frame).with_root_context(parent.clone());
+        dom.rebuild_in_place();
+        dom.in_runtime(|| parent.redraw.get().unwrap().set(true));
+        dom.render_immediate(&mut dioxus::core::NoOpMutations);
+        assert!(parent.compared.get());
     }
 }

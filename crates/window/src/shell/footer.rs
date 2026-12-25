@@ -8,67 +8,133 @@ use tsumugi_core::keymap::footer::Window;
 
 use super::Ui;
 use super::status_bar::StatusBar;
-use crate::components::{Hint, KeyHint};
 use crate::input::{Answering, answering};
+
+#[derive(Clone, PartialEq)]
+struct FooterView {
+    mode: String,
+    class: &'static str,
+    in_dialog: bool,
+    hints: Vec<(Option<String>, String)>,
+}
+
+fn footer_view(
+    window: Window<'_>,
+    keymap: &tsumugi_core::keymap::Keymap,
+    picking: bool,
+    answer: Answering,
+    reader_mode: Option<String>,
+) -> FooterView {
+    let area = window.content.focus;
+    let (mut mode, class) = Footing {
+        picking,
+        area,
+        shown: window.content.active(),
+        direct: window.console.direct,
+        answering: answer.answering,
+        reading: reader_mode.as_deref(),
+        prompt: window.prompt.mode,
+        repeating: window.console.repeat.is_some(),
+    }
+    .mode();
+    if area == Area::Sidebar
+        && window.sidebar.panel == tsumugi_core::sidebar::Panel::Agents
+        && mode == "TREE"
+    {
+        mode = "AGENTS".into();
+    }
+    FooterView {
+        mode,
+        class,
+        in_dialog: answer.in_dialog,
+        hints: window
+            .hints(keymap)
+            .into_iter()
+            .map(|hint| (hint.keys, hint.label))
+            .collect(),
+    }
+}
 
 #[component]
 pub(crate) fn Footer() -> Element {
     let ui = use_context::<Ui>();
     let app = ui.app;
-    let area = app.content.read().focus;
-    let Answering {
-        session_shown: _,
-        in_dialog,
-        answering,
-    } = answering(app);
-    let (reading, passing, repeating) = {
-        let console = app.console.read();
-        (console.reading, console.direct, console.repeat.is_some())
-    };
-    let reader_mode = reading.then(|| {
-        let _ = (ui.consoles.reader_frame)();
-        (ui.consoles.reader)()
-            .map(|r| r.state().mode().to_string())
-            .unwrap_or_default()
+    let footer = use_memo(move || {
+        let reader_mode = app.console.read().reading.then(|| {
+            let _ = (ui.consoles.reader_frame)();
+            (ui.consoles.reader)()
+                .map(|r| r.state().mode().to_string())
+                .unwrap_or_default()
+        });
+        footer_view(
+            Window {
+                content: &app.content.read(),
+                sidebar: &app.sidebar.read(),
+                tree: &app.tree.read(),
+                console: &app.console.read(),
+                prompt: &app.prompt.read(),
+                details: &app.details.read(),
+                hosts: &app.hosts.read(),
+                readings: &app.readings.read(),
+            },
+            &app.chrome.read().keymap,
+            app.picker.read().open.is_some(),
+            answering(app),
+            reader_mode,
+        )
     });
-    let active = app.content.read().active().cloned();
-    // The picker holds every key while it is open, the console's too.
-    let (mut mode, class) = Footing {
-        picking: app.picker.read().open.is_some(),
-        area,
-        shown: active.as_ref(),
-        direct: passing,
-        answering,
-        reading: reader_mode.as_deref(),
-        prompt: app.prompt.read().mode,
-        repeating,
-    }
-    .mode();
-    let agents =
-        area == Area::Sidebar && app.sidebar.read().panel == tsumugi_core::sidebar::Panel::Agents;
-    if agents && mode == "TREE" {
-        mode = "AGENTS".into();
-    }
-    let hints = Window {
-        content: &app.content.read(),
-        sidebar: &app.sidebar.read(),
-        tree: &app.tree.read(),
-        console: &app.console.read(),
-        prompt: &app.prompt.read(),
-        details: &app.details.read(),
-        hosts: &app.hosts.read(),
-        readings: &app.readings.read(),
-    }
-    .hints(&app.chrome.read().keymap);
-    rsx! {
-        StatusBar { mode, class, dialog: in_dialog,
-            for hint in hints {
-                if let Some(keys)=hint.keys {
-                    KeyHint { keys, does: hint.label }
-                } else {
-                    Hint { "{hint.label}" }
-                }
-            }
-        }
-    }
+    let FooterView {
+        mode,
+        class,
+        in_dialog,
+        hints,
+    } = footer();
+    rsx! { StatusBar { mode, class, dialog: in_dialog, hints } }
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn footer_redraws_ignore_tree_moves_in_console() {
+    use crate::input::redraw::{check, select};
+    check(
+        |s| {
+            let window = Window {
+                content: &s.content,
+                sidebar: &s.sidebar,
+                tree: &s.tree,
+                console: &s.console,
+                prompt: &s.prompt,
+                details: &s.details,
+                hosts: &s.hosts,
+                readings: &s.hosts.readings(),
+            };
+            (
+                footer_view(
+                    window,
+                    &s.chrome.keymap,
+                    false,
+                    Answering {
+                        session_shown: false,
+                        in_dialog: false,
+                        answering: false,
+                    },
+                    None,
+                ),
+                super::status_bar::status_view(&s.chrome.status),
+            )
+        },
+        &[
+            (|s| s.content.focus = Area::Console, 1),
+            (select, 0),
+            (
+                |s| {
+                    s.chrome.status.open = Some(tsumugi_core::content::Tab::Session(
+                        s.hosts.environment.clone(),
+                        "open".into(),
+                    ))
+                },
+                1,
+            ),
+        ],
+    );
 }

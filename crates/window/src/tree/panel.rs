@@ -21,7 +21,7 @@ pub(crate) fn TreePanel(
 ) -> Element {
     let app = use_context::<AppCtx>();
     let (rows, waiting, bulk) = {
-        let view = app.tree.read();
+        let view = context.structure.read();
         (
             view.rows().to_vec(),
             view.narrowed_waiting().to_vec(),
@@ -29,9 +29,10 @@ pub(crate) fn TreePanel(
         )
     };
     // A new entry's name is typed first among the entries of its directory.
-    let naming = app.overlays.read().naming.clone().map(|naming| {
+    let naming = use_memo(move || app.overlays.read().naming.clone());
+    let naming = naming().map(|naming| {
         let under = naming.under();
-        let depth = app.tree.read().depth(&under) + 1;
+        let depth = context.structure.read().depth(&under) + 1;
         (under, naming, depth)
     });
     let empty = {
@@ -41,7 +42,7 @@ pub(crate) fn TreePanel(
             .all(|(_, host)| tree::listed(host.work.as_ref()).workspaces.is_empty())
     };
     let idle = !empty && {
-        let view = app.tree.read();
+        let view = context.structure.read();
         view.active_only()
             && view
                 .rows()

@@ -683,31 +683,39 @@ pub(crate) fn answering(app: AppCtx) -> Answering {
     }
 }
 
+fn takes_text(
+    area: Area,
+    prompt: &tsumugi_core::prompt::PromptView,
+    passing: bool,
+    answer: Answering,
+    held: &[overlay::Holder],
+) -> bool {
+    match area {
+        _ if overlay::takes_text_away(held) => false,
+        Area::Console => passing || answer.answering || !answer.session_shown,
+        Area::Prompt => {
+            answer.answering
+                || (prompt.selected.is_none() && matches!(prompt.mode.0, "insert" | "cmd"))
+        }
+        Area::Sidebar | Area::Details => false,
+    }
+}
+
 /// The hidden text area that has the keys, which takes text, as an input
 /// method composes it, only while what has the keys takes text.
 #[component]
 pub(crate) fn KeysField() -> Element {
     let app = use_context::<AppCtx>();
-    let Answering {
-        session_shown,
-        answering,
-        ..
-    } = answering(app);
-    let passing = app.console.read().direct;
-    let (mode, selected_image) = {
-        let prompt = app.prompt.read();
-        (prompt.mode, prompt.selected.clone())
-    };
-    let held = overlay::holding(&app.overlays.read(), &app.picker.read(), &app.chrome.read());
-    let takes_text = match app.content.read().focus {
-        // A dialog's text is typed in its own field.
-        _ if overlay::takes_text_away(&held) => false,
-        Area::Console => passing || answering || !session_shown,
-        Area::Prompt => {
-            answering || (selected_image.is_none() && matches!(mode.0, "insert" | "cmd"))
-        }
-        Area::Sidebar | Area::Details => false,
-    };
+    let takes_text = use_memo(move || {
+        takes_text(
+            app.content.read().focus,
+            &app.prompt.read(),
+            app.console.read().direct,
+            answering(app),
+            &overlay::holding(&app.overlays.read(), &app.picker.read(), &app.chrome.read()),
+        )
+    });
+    let takes_text = takes_text();
     rsx! {
         // The script makes it read-only, once no composition is open.
         textarea {
@@ -715,5 +723,80 @@ pub(crate) fn KeysField() -> Element {
             autofocus: true,
             "data-takes-text": if takes_text { "yes" } else { "no" },
         }
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod redraw {
+    use super::*;
+    use tsumugi_core::state::ViewState;
+
+    type Change = fn(&mut ViewState);
+    struct Probe<T> {
+        state: Cell<Option<Signal<ViewState>>>,
+        draws: Cell<usize>,
+        project: fn(&ViewState) -> T,
+    }
+
+    fn frame<T: PartialEq + 'static>() -> Element {
+        let probe = use_context::<Rc<Probe<T>>>();
+        let state = use_signal(ViewState::default);
+        probe.state.set(Some(state));
+        let project = probe.project;
+        let view = use_memo(move || project(&state.read()));
+        let _ = view.read();
+        probe.draws.set(probe.draws.get() + 1);
+        rsx! { div {} }
+    }
+
+    pub(crate) fn check<T: PartialEq + 'static>(
+        project: fn(&ViewState) -> T,
+        changes: &[(Change, usize)],
+    ) {
+        let probe = Rc::new(Probe {
+            state: Cell::new(None),
+            draws: Cell::new(0),
+            project,
+        });
+        let mut dom = VirtualDom::new(frame::<T>).with_root_context(probe.clone());
+        dom.rebuild_in_place();
+        let mut state = probe.state.get().unwrap();
+        for (index, (change, expected)) in changes.iter().enumerate() {
+            probe.draws.set(0);
+            dom.in_runtime(|| change(&mut state.write()));
+            dom.render_immediate(&mut dioxus::core::NoOpMutations);
+            assert_eq!(probe.draws.get(), *expected, "change {index}");
+        }
+    }
+
+    pub(crate) fn select(state: &mut ViewState) {
+        state.tree.selected = Some(nav::Item::Session(
+            state.hosts.environment.clone(),
+            "other".into(),
+        ));
+    }
+
+    pub(crate) fn toast(state: &mut ViewState) {
+        state.chrome.status.line = Some("Saved".into());
+    }
+
+    #[tokio::test]
+    async fn keys_field_redraws_only_when_text_input_changes() {
+        check(
+            |s| {
+                takes_text(
+                    s.content.focus,
+                    &s.prompt,
+                    s.console.direct,
+                    Answering {
+                        session_shown: false,
+                        in_dialog: false,
+                        answering: false,
+                    },
+                    &overlay::holding(&s.overlays, &s.picker, &s.chrome),
+                )
+            },
+            &[(toast, 0), (|s| s.content.focus = Area::Console, 1)],
+        );
     }
 }
