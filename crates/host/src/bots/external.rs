@@ -257,9 +257,8 @@ async fn read_draft(
             },
         );
     };
-    if automatic && chat.rest.is_some() {
-        return Ok(Draft::Settled);
-    }
+    // It can have answered just before its program left.
+    let ended = automatic && chat.rest.is_some();
     if !readable(&chat, slack_reply) {
         return Ok(Draft::Pending);
     }
@@ -296,6 +295,10 @@ async fn read_draft(
         answer
     })
     .await
+    .map(|draft| match draft {
+        Draft::Pending if ended => Draft::Settled,
+        draft => draft,
+    })
     .map_err(|error| error.to_string())
 }
 

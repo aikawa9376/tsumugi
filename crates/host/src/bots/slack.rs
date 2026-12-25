@@ -468,6 +468,7 @@ impl Pass {
 }
 
 async fn deliver(w: &Watched, project: &str, b: &str, t: &Tokens, wake: &Notify) -> Delivery<()> {
+    let mut silent = std::collections::HashSet::new();
     loop {
         let mut pass = Pass::default();
         for j in database(b, |db, b| jobs(db, b)).await.map_err(storage)? {
@@ -542,6 +543,13 @@ async fn deliver(w: &Watched, project: &str, b: &str, t: &Tokens, wake: &Notify)
                     }
                 };
                 if parts.is_empty() {
+                    // The state can lag the transcript, which then ends in
+                    // what the bot said before its first tool.
+                    if silent.insert(id.clone()) {
+                        pass.pending = true;
+                        continue;
+                    }
+                    silent.remove(&id);
                     database(b, move |db, b| settle(db, b, &id))
                         .await
                         .map_err(storage)?;
