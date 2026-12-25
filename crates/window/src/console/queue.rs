@@ -1,12 +1,39 @@
 //! The band on the prompt's card that lists what waits for its session.
 
 use dioxus::prelude::*;
-use tsumugi_core::prompt::queue::QueueCard;
+use tsumugi_core::content::Tab;
+use tsumugi_core::msg::Msg;
+use tsumugi_core::prompt::queue::{QueueCard, card};
 
+use crate::bridge::AppCtx;
 use crate::components::Button;
 
+/// The band for the session `tab` shows, while something waits for it.
 #[component]
-pub(crate) fn QueueBand(queue: QueueCard, onsend: EventHandler<()>) -> Element {
+pub(crate) fn SessionQueue(tab: Tab) -> Element {
+    let app = use_context::<AppCtx>();
+    // Drawn anew only when the queue changes, not with all that is read.
+    let of = tab.clone();
+    let shown = use_memo(move || {
+        card(
+            &app.hosts.read(),
+            &app.readings.read(),
+            &app.prompt.read(),
+            &of,
+        )
+    });
+    rsx! {
+        if let Some(queue) = shown() {
+            QueueBand {
+                queue,
+                onsend: move |()| app.dispatch(Msg::SendQueuedNow(tab.clone())),
+            }
+        }
+    }
+}
+
+#[component]
+fn QueueBand(queue: QueueCard, onsend: EventHandler<()>) -> Element {
     let count = queue.queued.len();
     let send = if queue.sending {
         "Sending…"

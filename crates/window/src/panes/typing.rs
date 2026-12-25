@@ -306,7 +306,7 @@ impl Ui {
             // The host queues it behind the turn under way, as it does a
             // phone's.
             if let Tab::Session(_, session) = &tab
-                && goes_to_host_queue(&app.hosts.peek(), &tab, taken.agent)
+                && goes_to_host_queue(&app.hosts.peek(), &app.readings.peek(), &tab, taken.agent)
             {
                 let ask = Ask::SubmitPrompt {
                     session: session.clone(),

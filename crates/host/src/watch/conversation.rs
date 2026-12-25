@@ -201,6 +201,8 @@ pub(super) async fn watch(mut watched: Watched) {
             let read = crate::environment::spawn_blocking(move || {
                 let reader = &mut held.reader;
                 let (links, stats) = sample_conversation(&mut **reader, overview, asks);
+                let mut queued = reader.queued();
+                queued.extend(host_queued);
                 let messages = transcript.then(|| {
                     let mut messages = reader.messages();
                     let mut pictures = crate::transcript_pictures::kept(
@@ -222,9 +224,7 @@ pub(super) async fn watch(mut watched: Watched) {
                         .iter()
                         .flat_map(|p| p.paths.iter().cloned())
                         .collect();
-                    let mut queued = reader.queued();
-                    queued.extend(host_queued);
-                    (messages, pictures, queued)
+                    (messages, pictures)
                 });
                 let links = links.map(|mut links| {
                     held.images = links
@@ -239,10 +239,10 @@ pub(super) async fn watch(mut watched: Watched) {
                     held.images.clear();
                 }
                 let asked = (asks && !transcript).then(|| reader.messages());
-                (held, links, stats, kept, messages, asked)
+                (held, links, stats, kept, messages, asked, queued)
             })
             .await;
-            if let Ok((mut held, links, stats, kept, messages, asked)) = read {
+            if let Ok((mut held, links, stats, kept, messages, asked, queued)) = read {
                 if budget.is_some()
                     && let Err(error) = super::budget::observe(
                         &watched,
@@ -277,6 +277,7 @@ pub(super) async fn watch(mut watched: Watched) {
                     conversation: ConversationRead {
                         id: s.session_id.clone(),
                         stats,
+                        queued: queued.clone(),
                     },
                 }];
                 if let Some(asked) = asked
@@ -284,7 +285,7 @@ pub(super) async fn watch(mut watched: Watched) {
                 {
                     changes.push(question_change(&s, asked).await);
                 }
-                if let Some((mut messages, pictures, queued)) = messages {
+                if let Some((mut messages, pictures)) = messages {
                     if reads_question {
                         changes.push(question_change(&s, messages.clone()).await);
                     }

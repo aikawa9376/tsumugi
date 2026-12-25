@@ -863,7 +863,6 @@ fn timeline_cards(timeline: &Timeline) -> TimelineCards {
     }
 }
 
-/// Whether the session is at its turn, whose last calls may still run.
 /// The prompts suggested for the turn of `session` that last ended, the
 /// agent's own first, none twice. They are of the conversation as it stands:
 /// a session that went on since, or is not at the end of a turn, has none.
@@ -1261,6 +1260,7 @@ mod tests {
                 }),
                 ..Default::default()
             },
+            queued: Vec::new(),
         };
         assert!(changed(report.clone()).is_none());
         report.id = "now".into();
@@ -1365,6 +1365,7 @@ mod tests {
                         effort: Some("high".into()),
                         ..Default::default()
                     },
+                    queued: Vec::new(),
                 }),
                 ..Default::default()
             },

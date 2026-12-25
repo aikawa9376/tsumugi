@@ -36,7 +36,7 @@ pub struct Sight {
     pub conversations: BTreeSet<String>,
     /// The sessions shown in a console, not as a conversation, whose
     /// questions and permission requests are read for the card above their
-    /// prompt; this alone sends no transcript.
+    /// prompt; their transcript is not sent.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub questions: BTreeSet<String>,
     /// Whether the details panel is on a sheet that lists the shown
@@ -248,6 +248,10 @@ pub struct SuggestionsRead {
 pub struct ConversationRead {
     pub id: String,
     pub stats: ConversationStats,
+    /// What waits for the session to take it in, as in
+    /// [`TranscriptRead::queued`], for a window that reads no transcript.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub queued: Vec<String>,
 }
 
 /// The human conversation, kept with the provider's id so a resumed or
@@ -623,6 +627,7 @@ mod tests {
                 user_turns: turns,
                 ..Default::default()
             },
+            queued: Vec::new(),
         }
     }
 

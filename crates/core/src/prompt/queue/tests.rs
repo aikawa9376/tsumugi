@@ -1,5 +1,5 @@
 use tsumugi_model::{Agent, State};
-use tsumugi_protocol::{DetailsChange, TranscriptRead};
+use tsumugi_protocol::{ConversationRead, DetailsChange};
 
 use super::*;
 use crate::msg::Msg;
@@ -7,9 +7,9 @@ use crate::scenario::Scenario;
 use crate::testing::{here, listing, session, session_tab, show};
 
 fn read(queued: &[&str]) -> DetailsChange {
-    DetailsChange::Transcript {
+    DetailsChange::Conversation {
         session: "a".into(),
-        transcript: TranscriptRead {
+        conversation: ConversationRead {
             id: "c".into(),
             queued: queued.iter().map(|q| q.to_string()).collect(),
             ..Default::default()
@@ -30,8 +30,14 @@ fn shown(agent: Agent, state: State, queued: &[&str]) -> Scenario {
 }
 
 fn card_of(run: &Scenario) -> Option<QueueCard> {
-    let state = run.state();
-    card(&state.hosts, &state.prompt, &session_tab("a"))
+    // Held apart, as the window holds them.
+    let hosts = &run.state().hosts;
+    card(
+        &hosts.without_details(),
+        &hosts.readings(),
+        &run.state().prompt,
+        &session_tab("a"),
+    )
 }
 
 #[test]
@@ -104,7 +110,13 @@ fn a_send_that_fails_says_why_until_it_is_tried_again_or_what_waited_has_gone() 
 fn a_prompt_to_a_working_session_the_host_queues_for_is_asked_of_the_host() {
     let goes = |agent, state, queued: &[&str]| {
         let run = shown(agent, state, queued);
-        goes_to_host_queue(&run.state().hosts, &session_tab("a"), agent)
+        let hosts = &run.state().hosts;
+        goes_to_host_queue(
+            &hosts.without_details(),
+            &hosts.readings(),
+            &session_tab("a"),
+            agent,
+        )
     };
     assert!(goes(Agent::Codex, State::Working, &[]));
     assert!(!goes(Agent::Codex, State::Done, &[]));
@@ -114,23 +126,18 @@ fn a_prompt_to_a_working_session_the_host_queues_for_is_asked_of_the_host() {
     let run = shown(Agent::Codex, State::Working, &[]);
     assert!(!goes_to_host_queue(
         &run.state().hosts,
+        &run.state().hosts.readings(),
         &crate::content::Tab::draft(here(), std::path::PathBuf::from("/r")),
         Agent::Codex
     ));
 }
 
-fn conversations(run: &Scenario) -> Vec<String> {
-    crate::settle::sight(run.state(), &here())
-        .conversations
-        .into_iter()
-        .collect()
-}
-
 #[test]
-fn a_console_under_a_prompt_has_its_session_read_for_the_queue() {
-    for agent in [Agent::Claude, Agent::Codex] {
-        assert_eq!(conversations(&shown(agent, State::Done, &[])), ["a"]);
-    }
-    // A shell's window shows no prompt.
-    assert!(conversations(&shown(Agent::Generic, State::Done, &[])).is_empty());
+fn a_console_is_not_read_as_a_conversation_for_its_queue() {
+    let sight = crate::settle::sight(
+        shown(Agent::Codex, State::Working, &["next"]).state(),
+        &here(),
+    );
+    assert!(sight.conversations.is_empty());
+    assert!(sight.questions.contains("a"));
 }

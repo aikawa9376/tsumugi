@@ -562,17 +562,6 @@ fn watched(state: &mut ViewState, effects: &mut Vec<Effect>) {
     }
 }
 
-/// The session of `environment` the prompt under the focused window's console
-/// writes to; none for a shell, which shows no prompt.
-fn prompted_session(state: &ViewState, environment: &EnvironmentId) -> Option<String> {
-    let Some(Tab::Session(e, id)) = state.content.active() else {
-        return None;
-    };
-    let (_, session) = state.hosts.session(e, id)?;
-    (e == environment && session.rest.is_none() && session.agent != tsumugi_model::Agent::Generic)
-        .then(|| id.clone())
-}
-
 /// What the window shows that the host of `environment` keeps read.
 pub(crate) fn sight(state: &ViewState, environment: &EnvironmentId) -> Sight {
     let shown = content::shown_environment(state) == *environment;
@@ -697,9 +686,6 @@ pub(crate) fn sight(state: &ViewState, environment: &EnvironmentId) -> Sight {
                 Tab::Session(e, id) if e == environment => Some(id.clone()),
                 _ => None,
             })
-            // The prompt under the focused console lists what waits for its
-            // session, which is read with the conversation.
-            .chain(prompted_session(state, environment))
             // The cards of a board that is shown say what was last said.
             .chain(
                 state

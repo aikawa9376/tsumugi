@@ -2309,6 +2309,7 @@ fn consumption_patches_keep_the_old_conversation_shape_and_show_tasks_only_in_si
                 }),
                 ..Default::default()
             },
+            queued: Vec::new(),
         },
     };
     let sent = host.record([task.clone(), conversation.clone()]);
