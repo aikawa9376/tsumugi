@@ -6805,6 +6805,8 @@ dependencies = [
  "image",
  "jiff",
  "libc",
+ "percent-encoding",
+ "pulldown-cmark",
  "regex",
  "reqwest",
  "resvg",

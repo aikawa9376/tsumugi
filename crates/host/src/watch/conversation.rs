@@ -26,6 +26,7 @@ struct Held {
     last: Option<Sample>,
     images: Vec<(String, Option<pictures::Stamp>)>,
     cached: Vec<PathBuf>,
+    headers: Headers,
     had_permission: bool,
     /// The codes the messages last read quote.
     quoted: BTreeSet<SessionCode>,
@@ -130,6 +131,7 @@ pub(super) async fn watch(mut watched: Watched) {
                         last: None,
                         images: Vec::new(),
                         cached: Vec::new(),
+                        headers: Headers::new(),
                         had_permission: false,
                         quoted: BTreeSet::new(),
                     }
@@ -209,6 +211,8 @@ pub(super) async fn watch(mut watched: Watched) {
                             crate::attachments::dir(),
                             crate::transcript_pictures::dir(),
                         ],
+                        &held.session.cwd,
+                        &mut held.headers,
                     );
                     held.cached = pictures
                         .iter()
@@ -635,6 +639,49 @@ mod tests {
 }
 
 #[test]
+fn assistant_markdown_previews_local_images_once() {
+    use tsumugi_model::conversation::{Message, Role};
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    for name in ["a.png", "b b.png", "c.png", "d.png", "code.png", "e.png"] {
+        image::RgbImage::new(1, 1).save(root.join(name)).unwrap();
+    }
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(root.join("code.png"), root.join("link.png")).unwrap();
+    std::fs::write(root.join("bad.png"), b"bad").unwrap();
+    std::fs::copy(root.join("a.png"), root.join("a.txt")).unwrap();
+    let text = format!(
+        r#"![a]({0}/a.png) [a](file://{0}/a.png) ![b](<b b.png> "title")
+[b](file://{0}/b%20b.png) ![c](file://{0}/c.png) [d](file://{0}/d.png) [e](./e.png)
+![x](missing.png) ![x](bad.png) [x](a.txt) ![x](link.png) [x](https://host/code.png)
+`![code](code.png)`
+
+```
+![code](code.png)
+```"#,
+        root.display()
+    );
+    let mut messages = [Message {
+        role: Role::Assistant,
+        text: text.clone(),
+        at_ms: None,
+        thinking: false,
+        narration: false,
+        turn_error: false,
+        tool: None,
+    }];
+    let mut pictures = vec![];
+    references(&mut messages, &mut pictures, &[], root, &mut HashMap::new());
+    assert_eq!(messages[0].text, text);
+    assert_eq!(pictures.len(), 1);
+    assert_eq!(
+        pictures[0].paths,
+        ["a.png", "b b.png", "c.png", "d.png", "e.png"]
+            .map(|n| root.join(n).canonicalize().unwrap())
+    );
+}
+
+#[test]
 fn only_managed_user_images_become_previews() {
     use tsumugi_model::conversation::{Message, Role};
     let temp = tempfile::tempdir().unwrap();
@@ -659,7 +706,13 @@ fn only_managed_user_images_become_previews() {
     };
     let mut messages = [message(Role::Assistant), message(Role::User)];
     let mut pictures = vec![];
-    references(&mut messages, &mut pictures, &[root.to_owned()]);
+    references(
+        &mut messages,
+        &mut pictures,
+        &[root.to_owned()],
+        root,
+        &mut Headers::new(),
+    );
     assert_eq!(messages[0].text, text);
     assert!(messages[1].text.contains("fake.png"));
     assert!(messages[1].text.contains("missing.png"));
@@ -673,41 +726,128 @@ fn references(
     messages: &mut [tsumugi_model::conversation::Message],
     pictures: &mut Vec<tsumugi_protocol::MessagePictures>,
     roots: &[PathBuf],
+    cwd: &Path,
+    headers: &mut Headers,
 ) {
+    use tsumugi_model::conversation::Role;
     use tsumugi_protocol::MessagePictures;
     for (message, m) in messages.iter_mut().enumerate() {
-        if m.role != tsumugi_model::conversation::Role::User || !m.text.contains('/') {
-            continue;
-        }
-        let mut paths = Vec::new();
-        let mut text = String::new();
-        for piece in m.text.split_inclusive(char::is_whitespace) {
-            let token = piece.trim_end();
-            let path = Path::new(token.strip_prefix('@').unwrap_or(token));
-            if roots
-                .iter()
-                .any(|root| path.parent() == Some(root.as_path()))
-                && image::ImageFormat::from_path(path).is_ok()
-                && path.symlink_metadata().is_ok_and(|m| m.is_file())
-                && image::image_dimensions(path).is_ok()
+        let paths = match m.role {
+            Role::Assistant
+                if !m.thinking && m.tool.is_none() && !m.turn_error && m.text.contains("](") =>
             {
-                if !paths.iter().any(|p| p == path) {
-                    paths.push(path.to_owned());
-                }
-                text.push_str(&piece[token.len()..]);
-            } else {
-                text.push_str(piece)
+                reply_images(&m.text, cwd, headers)
             }
-        }
+            Role::User if m.text.contains('/') => managed_images(&mut m.text, roots),
+            _ => continue,
+        };
         if paths.is_empty() {
             continue;
         }
-        m.text = text.trim().to_string();
         if let Some(existing) = pictures.iter_mut().find(|p| p.message == message) {
-            existing.paths.extend(paths);
+            for path in paths {
+                if m.role == Role::User || !existing.paths.contains(&path) {
+                    existing.paths.push(path);
+                }
+            }
         } else {
             pictures.push(MessagePictures { message, paths })
         }
     }
     pictures.sort_by_key(|p| p.message);
+}
+
+fn managed_images(words: &mut String, roots: &[PathBuf]) -> Vec<PathBuf> {
+    let mut paths = Vec::new();
+    let mut text = String::new();
+    for piece in words.split_inclusive(char::is_whitespace) {
+        let token = piece.trim_end();
+        let path = Path::new(token.strip_prefix('@').unwrap_or(token));
+        if roots
+            .iter()
+            .any(|root| path.parent() == Some(root.as_path()))
+            && image::ImageFormat::from_path(path).is_ok()
+            && path.symlink_metadata().is_ok_and(|m| m.is_file())
+            && image::image_dimensions(path).is_ok()
+        {
+            if !paths.iter().any(|p| p == path) {
+                paths.push(path.to_owned());
+            }
+            text.push_str(&piece[token.len()..]);
+        } else {
+            text.push_str(piece)
+        }
+    }
+    if !paths.is_empty() {
+        *words = text.trim().to_owned();
+    }
+    paths
+}
+
+type Headers = HashMap<PathBuf, (pictures::Stamp, bool)>;
+
+fn local_image(cwd: &Path, target: &str, headers: &mut Headers) -> Option<PathBuf> {
+    let raw = if let Some(uri) = target.strip_prefix("file://") {
+        let local = uri.strip_prefix("localhost").unwrap_or(uri);
+        if !local.starts_with('/') {
+            return None;
+        }
+        local
+    } else {
+        if target.split('/').next()?.contains(':') {
+            return None;
+        }
+        target
+    };
+    if raw.starts_with("//") {
+        return None;
+    }
+    let decoded = percent_encoding::percent_decode_str(raw)
+        .decode_utf8()
+        .ok()?;
+    let path = cwd.join(decoded.as_ref());
+    image::ImageFormat::from_path(&path).ok()?;
+    let meta = path.symlink_metadata().ok()?;
+    if !meta.is_file() {
+        return None;
+    }
+    let path = path.canonicalize().ok()?;
+    let stamp = (meta.modified().ok(), meta.len());
+    if let Some((was, valid)) = headers.get(&path)
+        && stamp.0.is_some()
+        && *was == stamp
+    {
+        return valid.then_some(path);
+    }
+    let valid = image::image_dimensions(&path).is_ok();
+    if headers.len() >= 512 {
+        headers.clear();
+    }
+    headers.insert(path.clone(), (stamp, valid));
+    valid.then_some(path)
+}
+
+fn reply_images(text: &str, cwd: &Path, headers: &mut Headers) -> Vec<PathBuf> {
+    use pulldown_cmark::{Event, LinkType, Parser, Tag};
+    let mut paths = Vec::new();
+    for event in Parser::new(text) {
+        if let Event::Start(
+            Tag::Image {
+                dest_url,
+                link_type: LinkType::Inline,
+                ..
+            }
+            | Tag::Link {
+                dest_url,
+                link_type: LinkType::Inline,
+                ..
+            },
+        ) = event
+            && let Some(path) = local_image(cwd, &dest_url, headers)
+            && !paths.contains(&path)
+        {
+            paths.push(path);
+        }
+    }
+    paths
 }
