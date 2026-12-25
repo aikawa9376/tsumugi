@@ -3,6 +3,54 @@ use futures_util::{SinkExt, StreamExt};
 use serde_json::json;
 use tokio_tungstenite::tungstenite::Message;
 
+#[test]
+fn long_slack_replies_preserve_unicode_and_normalize_line_endings() {
+    let text = format!("first\r\n{}\rlast", "猫".repeat(3000));
+    let parts = reply_parts(&text);
+    assert!(parts.len() >= 3);
+    assert!(parts.iter().all(|part| plain(part, 4000)));
+    assert_eq!(parts.concat(), text.replace("\r\n", "\n").replace('\r', "\n"));
+}
+
+#[test]
+fn refused_slack_credentials_stop_the_worker() {
+    assert!(matches!(startup_failure(refused("invalid")), Failure::Auth));
+}
+
+#[test]
+fn a_delivery_pass_dispatches_only_one_dm() {
+    let mut pass = Pass::default();
+    assert!(pass.can_dispatch());
+    pass.delivered(false);
+    assert!(!pass.can_dispatch());
+    assert!(pass.pending);
+}
+
+#[tokio::test(start_paused = true)]
+async fn socket_traffic_defers_idle_pings_but_cannot_replace_a_pong() {
+    let (client, server) = tokio::io::duplex(8192);
+    let peer = tokio::spawn(async move {
+        let mut ws = tokio_tungstenite::accept_async(server).await.unwrap();
+        let hello = Message::text(r#"{"type":"hello","connection_info":{"app_id":"A1"}}"#);
+        ws.send(hello.clone()).await.unwrap();
+        tokio::time::sleep(Duration::from_secs(40)).await;
+        ws.send(hello).await.unwrap();
+        tokio::time::sleep(Duration::from_secs(40)).await;
+        ws.send(Message::Ping(vec![1].into())).await.unwrap();
+        assert!(matches!(ws.next().await, Some(Ok(Message::Pong(_)))));
+        let start = tokio::time::Instant::now();
+        assert!(matches!(ws.next().await, Some(Ok(Message::Ping(_)))));
+        assert!(start.elapsed() >= Duration::from_secs(60));
+        tokio::time::sleep(Duration::from_secs(30)).await;
+    });
+    let (ws, _) = tokio_tungstenite::client_async("ws://localhost", client).await.unwrap();
+    let start = tokio::time::Instant::now();
+    let result = socket(ws, "A1", Duration::from_secs(60), WAIT, |_| async { Ok(()) }).await;
+    assert!(matches!(result, Err(Failure::Retry)));
+    assert!((155..157).contains(&start.elapsed().as_secs()));
+    peer.await.unwrap();
+}
+
 fn dm() -> Value {
     json!({"type":"events_api","envelope_id":"en","payload":{"type":"event_callback","team_id":"T1","api_app_id":"A1","event_id":"Ev1","event":{"type":"message","channel_type":"im","channel":"D1","user":"U1","text":"private","ts":"1.000000"}}})
 }
@@ -186,7 +234,7 @@ fn reply_requires_continuous_opt_in_and_is_claimed_once() {
     ] {
         change(&db, "b", &a).unwrap();
     }
-    for id in ["Ev1", "Ev2", "Ev3"] {
+    for id in ["Ev1", "Ev2", "Ev3", "Ev4", "Ev5"] {
         let v = dm();
         receive(
             &mut db,
@@ -201,6 +249,10 @@ fn reply_requires_continuous_opt_in_and_is_claimed_once() {
         assert_eq!(claim(&db, "b", id, false).unwrap(), None);
         finish(&db, "b", id, Some(("session".into(), "ref".into()))).unwrap();
     }
+    settle(&db, "b", "Ev4").unwrap();
+    assert_eq!(claim(&db, "b", "Ev5", true).unwrap(), Some(true));
+    posted(&db, "b", "Ev5", false).unwrap();
+    assert_eq!(jobs(&db, "b").unwrap().len(), 3);
     assert_eq!(claim(&db, "b", "Ev1", true).unwrap(), Some(true));
     assert_eq!(claim(&db, "b", "Ev1", true).unwrap(), None);
     db.execute("UPDATE slack_events SET deadline=0 WHERE id='Ev2'", [])

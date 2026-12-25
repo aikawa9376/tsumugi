@@ -311,6 +311,23 @@ mod tests {
     use tsumugi_agents::AgentContext;
     use tsumugi_model::Agent;
 
+    #[test]
+    fn only_an_answered_slack_turn_can_settle_without_a_designated_reply() {
+        let mut chat = tsumugi_model::testing::session("chat").session_id("saved").build();
+        chat.state = State::Working;
+        assert!(!readable(&chat, true));
+        let prompt = external_prompt("example", "hello", true).unwrap();
+        let mut messages = vec![message(Role::User, &prompt)];
+        assert!(matches!(classify(&messages, "example", true), Draft::Pending));
+        messages.push(message(Role::Assistant, "private"));
+        for state in [State::Idle, State::Done] {
+            chat.state = state;
+            assert!(readable(&chat, true));
+            assert!(matches!(classify(&messages, "example", true), Draft::Settled));
+        }
+        assert!(matches!(classify(&messages, "missing", true), Draft::Pending));
+    }
+
     fn saved_draft(slack: bool, answer: &str) -> Option<String> {
         let dir = tempfile::tempdir().unwrap();
         let home = dir.path();
