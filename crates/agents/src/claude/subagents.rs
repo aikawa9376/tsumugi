@@ -12,24 +12,12 @@ use crate::time::epoch_ms;
 
 pub use tsumugi_model::subagents::*;
 
-/// The most subagents that ended kept: the latest to end.
-pub const KEPT_ENDED: usize = 5;
+#[cfg(test)]
+use crate::subagents::STEP_TEXT;
+use crate::subagents::{Held, clip, latest, trim};
+pub use crate::subagents::{KEPT_ENDED, STEPS};
 
-/// The most steps of a subagent kept: the latest.
-pub const STEPS: usize = 20;
-
-/// The most of a subagent's transcript read for its steps, from its end.
 const TAIL: u64 = 256 * 1024;
-
-/// The most of a step's text kept.
-const STEP_TEXT: usize = 4096;
-
-#[derive(Debug, Clone)]
-struct Held {
-    agent: Agent,
-    /// The order it last ended in, among the others.
-    ended: u64,
-}
 
 /// What the lines of a session's transcript tell of its subagents, taken in
 /// a line at a time.
@@ -91,21 +79,7 @@ impl Collector {
     /// The subagents running, the latest started first, then the
     /// [`KEPT_ENDED`] latest to end, the latest first.
     pub fn agents(&self) -> Vec<Agent> {
-        let running = self
-            .held
-            .iter()
-            .rev()
-            .filter(|h| h.agent.standing == Standing::Running);
-        let mut ended: Vec<&Held> = self
-            .held
-            .iter()
-            .filter(|h| h.agent.standing != Standing::Running)
-            .collect();
-        ended.sort_by_key(|h| std::cmp::Reverse(h.ended));
-        running
-            .chain(ended.into_iter().take(KEPT_ENDED))
-            .map(|h| h.agent.clone())
-            .collect()
+        latest(&self.held)
     }
 
     fn started(&mut self, item: &Value, at: Option<u64>) {
@@ -457,8 +431,7 @@ pub fn steps<'a>(lines: impl IntoIterator<Item = &'a str>) -> Vec<Step> {
             }
         }
     }
-    let drop = out.len().saturating_sub(STEPS);
-    out.drain(..drop);
+    trim(&mut out);
     out
 }
 
@@ -493,18 +466,6 @@ fn tool_step(item: &Value) -> Step {
         name: name.to_string(),
         about,
     }
-}
-
-/// The first [`STEP_TEXT`] bytes of `text`, cut at a character.
-fn clip(text: &str) -> String {
-    if text.len() <= STEP_TEXT {
-        return text.to_string();
-    }
-    let mut end = STEP_TEXT;
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    format!("{}…", &text[..end])
 }
 
 #[cfg(test)]
