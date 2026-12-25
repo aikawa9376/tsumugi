@@ -114,10 +114,10 @@ window or such a row is described.
 - **messages** — the messages it sent and received through Tsumugi, newest
   first, each with who sent it to whom; opening one shows it whole. A message
   stays listed after the sessions on both ends have ended.
-- **subagents** — the subagents the session set to work through Claude Code:
+- **subagents** — the direct children of a Claude Code, Codex or Antigravity session,
   those still at work, the latest first, then the few that ended last, each
-  named by what it was last asked about, marked with what kind it is, and
-  saying how it stands and for how long it has run or ran.
+  showing its standing and, where recorded, its assignment, kind and duration.
+  OpenCode, Pi and Cursor sessions do not list subagents.
 - **artifacts**, **images**, **links** and **files** — what the session's
   conversation brought up, newest first, for Claude Code, Codex, Pi and
   OpenCode alike: the claude.ai artifacts, the images, the other web
@@ -455,9 +455,9 @@ Each group shows its newest few, five unless the settings say otherwise
 opened, it shows them all until the group is folded or Tsumugi runs again.
 
 A subagent is named as the session last summed up a message it sent it, or
-by the description it was started with before any. Opening one shows what it
+by its description or name when there is no summary. Opening one shows what it
 was started as, what it was asked, the latest steps it took, and, once it
-ended, what it reported. Copying one copies what it was asked.
+ended, what it reported, where available. Copying one copies what it was asked.
 
 An image of **images**, opened or clicked, is looked at in the lightbox among
 the others ([images in the console](content.md#images-in-the-console)).
@@ -886,6 +886,7 @@ layouts with a separate Profiles tab show those accounts in a foldable section
 of Status.
 
 ## Tests
+- Codex and Antigravity list direct children and refresh their steps between parent turns
 - legacy profiles tabs merge into Status once
 - profiles toggle from their configured fold
 - a login that stands is a check alone and any other says so in words

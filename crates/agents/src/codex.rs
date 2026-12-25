@@ -1,5 +1,7 @@
 use super::*;
 
+#[cfg(test)]
+mod child_tests;
 mod commands;
 mod discover;
 mod history;
@@ -8,6 +10,7 @@ mod metrics;
 mod models;
 mod past;
 mod rpc;
+mod subagents;
 mod transcript;
 mod trusted;
 mod usage;
@@ -199,6 +202,21 @@ impl AgentAdapter for Codex {
             .find(|s| transcript::thread_id(s))
             .map(str::to_string)
     }
+    fn work_behind(
+        &self,
+        context: &AgentContext,
+        home: &Path,
+        session: &tsumugi_model::Session,
+    ) -> Option<Box<dyn crate::WorkBehind>> {
+        if session.rest.is_some() || !transcript::thread_id(&session.session_id) {
+            return None;
+        }
+        Some(Box::new(subagents::Behind::new(
+            root(context, home),
+            session.session_id.clone(),
+        )))
+    }
+
     fn transcript(
         &self,
         context: &AgentContext,

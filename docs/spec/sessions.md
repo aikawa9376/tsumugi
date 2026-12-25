@@ -489,7 +489,9 @@ prompt, in the background when work still runs behind it, or working when a
 turn runs on its screen.
 Work it started, such as subagents or shells, still running after a report
 that its turn ended, as its screen or its transcript tells, shows it as in the
-background, not done, until that work ends. A session waiting in Tsumugi's
+background, not done, until that work ends. For Codex and Antigravity,
+a child counts only while the parent program runs. It stops counting when
+it ends or shows no activity for 30 minutes. A session waiting in Tsumugi's
 `wait` for a message ([opening sessions](opening-sessions.md)), as a leader
 waits for its workers' reports, shows as awaiting rather than working or in
 the background, in its turn or after the wait was moved behind it: it is
@@ -712,6 +714,8 @@ When a session fails without a reason from its program, its status shows a
 short summary of the error that ended the turn.
 
 ## Tests
+- a Codex or Antigravity child keeps an idle turn in the background until the last child ends
+- a stale child record cannot keep a session busy or waiting
 
 - A failed turn uses its transcript error when the program gives no reason.
 - A subsequent turn starts without the previous failure summary.

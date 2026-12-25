@@ -681,6 +681,47 @@ where
 mod tests {
     use tsumugi_model::Agent;
     use tsumugi_model::testing::{session, shell, tree};
+    #[test]
+    fn codex_child_keeps_an_idle_turn_in_the_background_until_it_ends() {
+        use std::io::Write;
+        let home = tempfile::tempdir().unwrap();
+        let root = home.path().join("sessions");
+        std::fs::create_dir(&root).unwrap();
+        let mut context = tsumugi_agents::AgentContext::builtin(Agent::Codex);
+        context.home = Some(home.path().into());
+        let mut parent = session("parent").state(State::Idle).build();
+        parent.agent = Agent::Codex;
+        parent.rest = Some(tsumugi_model::Rest::Exited);
+        parent.session_id = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa".into();
+        let child = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
+        let rollout = |id: &str| root.join(format!("rollout-test-{id}.jsonl"));
+        use serde_json::json;
+        let spawn = json!({"type":"event_msg","payload":{"type":"item_completed","item":{"type":"SubAgentActivity","kind":"started","agent_thread_id":child}}});
+        std::fs::write(rollout(&parent.session_id), format!("{spawn}\n")).unwrap();
+        let mut file = std::fs::File::create(rollout(child)).unwrap();
+        writeln!(file,"{}",json!({"type":"session_meta","payload":{"id":child,"source":{"subagent":{"thread_spawn":{"parent_thread_id":parent.session_id}}}}})).unwrap();
+        assert!(
+            tsumugi_agents::adapter(parent.agent)
+                .work_behind(&context, home.path(), &parent)
+                .is_none()
+        );
+        parent.rest = None;
+        let mut follower = tsumugi_agents::adapter(parent.agent)
+            .work_behind(&context, home.path(), &parent)
+            .unwrap();
+        let mut state = || {
+            standing(&parent.state, Some(State::Idle), None, follower.follow())
+                .map_or(parent.state.clone(), |s| s.0)
+        };
+        assert_eq!(state(), State::Background);
+        writeln!(
+            file,
+            "{}",
+            json!({"type":"event_msg","payload":{"type":"task_complete"}})
+        )
+        .unwrap();
+        assert_eq!(state(), State::Idle);
+    }
 
     #[test]
     fn a_new_user_message_ends_the_previous_errors_relevance() {
