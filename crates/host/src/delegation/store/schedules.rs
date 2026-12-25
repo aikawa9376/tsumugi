@@ -481,16 +481,19 @@ impl Store {
                     return Err(Error::new(Code::Invalid, gone(&schedule, code)));
                 }
             }
-            ScheduleTarget::Tidy { .. } => {}
-            ScheduleTarget::Bot {
+            ScheduleTarget::Tidy { bot }
+            | ScheduleTarget::Bot {
                 bot,
                 mode: BotScheduleMode::Chat,
             } => {
-                if bot_project(&transaction, bot)?.is_none() {
+                let Some((_, archived)) = bot_project(&transaction, bot)? else {
                     let note = bot_gone(&schedule);
                     pause_gone(&transaction, id, now_ms, note.clone())?;
                     transaction.commit()?;
                     return Err(Error::new(Code::NotFound, note));
+                };
+                if archived {
+                    return Err(Error::new(Code::Refused, ARCHIVED));
                 }
             }
             _ => {
@@ -590,7 +593,7 @@ impl Store {
             return Ok((None, None));
         };
         let ScheduleTarget::Bot {
-            bot,
+            bot: _,
             mode: BotScheduleMode::Chat,
         } = &schedule.target
         else {
@@ -598,11 +601,6 @@ impl Store {
         };
         if !schedule.enabled && schedule.held_ms.is_none() {
             return Ok((None, None));
-        }
-        if bot_project(&transaction, bot)?.is_none() {
-            let run = pause_gone(&transaction, id, now_ms, bot_gone(&schedule))?;
-            transaction.commit()?;
-            return Ok((Some(run), None));
         }
         let recipient = match recipient {
             Some(id) if !tick_waits(&transaction, id)? => {
@@ -701,19 +699,25 @@ impl Store {
 
     /// Record that the time the schedule `id` just handed over could not be
     /// carried out, and why.
-    pub fn fail_schedule_run(&mut self, id: &str, now_ms: u64, note: String) -> Result<()> {
-        let transaction = self
-            .connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let run = ScheduleRun {
-            due_ms: now_ms,
-            at_ms: now_ms,
-            outcome: RunOutcome::Failed,
-            issue: None,
-            note: Some(note),
-        };
-        record(&transaction, id, &run)?;
-        transaction.commit()?;
+    pub fn fail_schedule_run(
+        &mut self,
+        id: &str,
+        run: &ScheduleRun,
+        now_ms: u64,
+        note: String,
+    ) -> Result<()> {
+        self.connection.execute(
+            "UPDATE schedule_runs SET outcome=?4, at_ms=?5, note=?6
+             WHERE schedule=?1 AND due_ms=?2 AND at_ms=?3 AND outcome='delivered'",
+            params![
+                id,
+                run.due_ms as i64,
+                run.at_ms as i64,
+                RunOutcome::Failed.word(),
+                now_ms as i64,
+                note
+            ],
+        )?;
         Ok(())
     }
 
@@ -816,6 +820,8 @@ fn pause_gone(
     Ok(run)
 }
 
+const ARCHIVED: &str = "This project is archived and takes no scheduled bot work";
+
 /// The held-tick rule schedules that wait for their target
 /// follow: a time that comes due is held as the one tick in place of any
 /// held before it, handed over by `deliver` once `ready`, and a time missed
@@ -829,6 +835,16 @@ fn settle_held(
     deliver: impl FnOnce(&rusqlite::Transaction<'_>) -> Result<()>,
 ) -> Result<(Option<ScheduleRun>, Option<u64>)> {
     let id = schedule.id.as_str();
+    let archived = match &schedule.target {
+        ScheduleTarget::Bot { bot, .. } | ScheduleTarget::Tidy { bot } => {
+            let Some((_, archived)) = bot_project(transaction, bot)? else {
+                let run = pause_gone(transaction, id, now_ms, bot_gone(schedule))?;
+                return Ok((Some(run), None));
+            };
+            archived
+        }
+        _ => false,
+    };
     let mut held = schedule.held_ms;
     let mut settled = None;
     if let Some(due) = due_ms.filter(|due| schedule.enabled && cursor < *due) {
@@ -836,40 +852,41 @@ fn settle_held(
             "UPDATE schedules SET cursor_ms = ?2 WHERE id = ?1",
             params![id, due as i64],
         )?;
+        held = Some(due);
+    }
+    if let Some(due) = held {
         let late = now_ms.saturating_sub(due);
-        if late > u64::from(schedule.grace_minutes) * 60_000 {
+        let minutes = late / 60_000;
+        let expired = late > u64::from(schedule.grace_minutes) * 60_000;
+        if archived || expired || ready {
+            let (outcome, note) = if archived {
+                (RunOutcome::Failed, Some(ARCHIVED.into()))
+            } else if expired {
+                (
+                    RunOutcome::SkippedMissed,
+                    Some(format!(
+                        "Due {minutes} min ago, past the grace of {} min",
+                        schedule.grace_minutes
+                    )),
+                )
+            } else {
+                deliver(transaction)?;
+                (
+                    RunOutcome::Delivered,
+                    (minutes > 0).then(|| format!("Held {minutes} min until its target was free")),
+                )
+            };
             let run = ScheduleRun {
                 due_ms: due,
                 at_ms: now_ms,
-                outcome: RunOutcome::SkippedMissed,
+                outcome,
                 issue: None,
-                note: Some(format!(
-                    "Due {} min before the host saw it; a schedule runs a missed time only within {} min",
-                    late / 60_000,
-                    schedule.grace_minutes
-                )),
+                note,
             };
             record(transaction, id, &run)?;
             settled = Some(run);
-        } else {
-            held = Some(due);
+            held = None;
         }
-    }
-    if let Some(due) = held
-        && ready
-    {
-        deliver(transaction)?;
-        let held_for = now_ms.saturating_sub(due) / 60_000;
-        let run = ScheduleRun {
-            due_ms: due,
-            at_ms: now_ms,
-            outcome: RunOutcome::Delivered,
-            issue: None,
-            note: (held_for > 0).then(|| format!("Held {held_for} min until its target was free")),
-        };
-        record(transaction, id, &run)?;
-        settled = Some(run);
-        held = None;
     }
     if held != schedule.held_ms {
         match held {
