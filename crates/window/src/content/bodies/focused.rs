@@ -145,6 +145,10 @@ pub(crate) fn FocusedBody(
         .and_then(|tab| content.drafts.options.get(tab).cloned())
         .unwrap_or_default();
     let next_options = content.drafts.next.clone().unwrap_or_default();
+    let queue = active_tab.as_ref().and_then(|tab| {
+        let card = tsumugi_core::prompt::queue::card(&hosts, &app.prompt.read(), tab)?;
+        Some((tab.clone(), card))
+    });
     drop((content, hosts));
     let prompt_shown = shows_prompt(active_tab.as_ref());
     let composer_room = if prompt_shown {
@@ -237,6 +241,7 @@ pub(crate) fn FocusedBody(
                     cell_width: cw,
                     focused: area == Area::Prompt,
                     target,
+                    queue,
                     composer_height,
                     prompt_width,
                     onpick: move |_| {

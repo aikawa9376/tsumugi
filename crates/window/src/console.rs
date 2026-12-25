@@ -21,10 +21,12 @@ use crate::style::use_cell_height;
 use crate::view::{ScreenCaret, ScreenView};
 
 mod prompt;
+mod queue;
 mod reader;
 mod restart;
 
 pub(crate) use prompt::*;
+pub(crate) use queue::QueueBand;
 pub(crate) use reader::*;
 
 /// How many completions the menu shows at a time.
@@ -421,6 +423,10 @@ pub fn Composer(
     cell_width: f64,
     focused: bool,
     target: String,
+    /// What waits for the session written to, with its tab, while something
+    /// does.
+    #[props(default)]
+    queue: Option<(Tab, tsumugi_core::prompt::queue::QueueCard)>,
     composer_height: Signal<f64>,
     prompt_width: Signal<f64>,
     /// Told when the card is pressed, to take the keys.
@@ -493,6 +499,14 @@ pub fn Composer(
                     composer_height.set(sz.height);
                 }
             },
+            // Keyed, so one session's list is not left open over another's.
+            for (tab , card) in queue.clone() {
+                QueueBand {
+                    key: "{tab:?}",
+                    queue: card,
+                    onsend: move |()| app.dispatch(Msg::SendQueuedNow(tab.clone())),
+                }
+            }
             if let Some((_, _, Some(cmd), _)) = &prompt {
                 div { class: "vim-cmdline", "{cmd.firstc}{cmd.text}" }
             }
