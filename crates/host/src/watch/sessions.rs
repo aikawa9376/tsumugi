@@ -891,6 +891,15 @@ mod tests {
         read(&mut standings, repo.path(), false, now).await;
         let initial = starts();
         assert!(initial > 0);
+        let trace = std::fs::read_to_string(std::env::var_os(TRACE).unwrap()).unwrap();
+        assert!(!trace.contains("--name-status"));
+        assert_eq!(
+            trace
+                .lines()
+                .filter(|line| line.contains(r#""event":"start""#) && line.contains("--numstat"))
+                .count(),
+            1
+        );
         inspect(&sessions, &[], &[], &mut cache).await;
         read(
             &mut standings,
