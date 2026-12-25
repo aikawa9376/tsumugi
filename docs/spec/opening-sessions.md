@@ -23,7 +23,8 @@ talk as peers; none of them reports to another unless A supervises B.
 
 Each session Tsumugi starts has these as tools of its agent, through an MCP
 server named `tsumugi`. The tools act as the session that calls them; a session
-cannot act as another.
+cannot act as another. Session and external MCP clients receive compact input
+schemas that retain field guidance and the same argument constraints.
 
 - **`start_session`** opens a session with a first prompt. It takes the
   directory to work in (the caller's own when omitted), whether to work in a
@@ -632,6 +633,8 @@ from being mistaken for one another; it does not protect against programs that
 run as the same user and set out to impersonate a session.
 
 ## Tests
+
+- session and client schemas omit redundant metadata and preserve argument names and meaningful defaults
 
 - only the current opener or task requester can close a target, subject to the usual loss checks
 - closing a live leader after its work completes the task
