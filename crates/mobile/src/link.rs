@@ -1521,6 +1521,35 @@ pub(crate) fn check_direct(version: Version, ask: &Ask) -> Result<(), String> {
     Ok(())
 }
 
+pub(crate) async fn change_project(
+    remote: &Remote,
+    identity: &RemoteInfo,
+    change: crate::projects::ProjectChange,
+    still_current: impl FnOnce() -> bool,
+) -> crate::projects::ProjectOutcome {
+    let applied = async {
+        let ask = change.ask().map_err(not_sent)?;
+        let (mut work, epoch) = open_mutation(remote, identity).await?;
+        check_current(still_current)?;
+        apply(
+            &mut work,
+            stamp(identity, epoch),
+            Request::Ask {
+                asked: 1,
+                ask: Box::new(ask),
+            },
+        )
+        .await
+        .map_err(unknown)
+    }
+    .await;
+    match applied {
+        Ok(status) => settled(status),
+        Err(outcome) => outcome,
+    }
+    .into()
+}
+
 pub(crate) async fn change_bot(
     remote: &Remote,
     identity: &RemoteInfo,
@@ -2091,6 +2120,8 @@ mod tests {
     mod lessons_gateway;
     #[cfg(unix)]
     mod mcp_servers_gateway;
+    #[cfg(unix)]
+    mod projects_gateway;
     mod readiness_gateway;
     mod reports_gateway;
     #[cfg(unix)]
