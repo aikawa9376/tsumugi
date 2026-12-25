@@ -195,6 +195,13 @@ impl Children {
             files: HashMap::new(),
         }
     }
+
+    pub(super) fn restart(&mut self) {
+        // Only the assignments came from the parent. Its absence must not
+        // invalidate the database stamp or the children's read offsets.
+        self.prompts.clear();
+    }
+
     pub(super) fn take(&mut self, record: &Value) {
         for call in calls(record).filter(|c| c["name"] == "invoke_subagent") {
             let arg = |key: &str| {
@@ -207,6 +214,7 @@ impl Children {
             }
         }
     }
+
     pub(super) fn agents(&mut self) -> Vec<Agent> {
         self.behind.refresh();
         let mut held = Vec::new();

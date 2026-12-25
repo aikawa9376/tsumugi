@@ -154,7 +154,7 @@ fn moved(map: &mut Map<String, Value>, from: &str, to: &str) {
 
 impl Follow for Transcript {
     fn restart(&mut self) {
-        self.children = super::subagents::Children::new(self.root.clone(), self.id.clone());
+        self.children.restart();
         self.found.clear();
         self.stats = ConversationStats::default();
         self.calls = 0;

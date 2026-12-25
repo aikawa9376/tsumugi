@@ -150,6 +150,8 @@ fn a_late_rollout_is_found_and_parent_tool_results_can_end_it() {
         );
         assert!(reader.read().agents.is_empty());
         let stamp = reader.stamp();
+        // Some file systems timestamp both creations in the same tick.
+        std::thread::sleep(std::time::Duration::from_millis(10));
         let meta = json!({"type":"session_meta","payload":{"id":child,"source":{"subagent":{"thread_spawned_from_id":parent}}}});
         append(&path(child), &format!("{meta}\n"));
         assert_ne!(reader.stamp(), stamp);
