@@ -2083,6 +2083,7 @@ fn side_chat_queue_identity_changes_reach_a_window_even_when_text_is_unchanged()
 fn a_window_that_reads_appends_is_sent_only_what_a_transcript_gained() {
     let mut host = reading_a(tsumugi_protocol::TRANSCRIPT_APPEND.0, &["one", "two"]);
 
+    assert!(host.record([transcript("c", &["one", "two"])]).is_empty());
     let sent = host.record([transcript("c", &["one", "two", "three"])]);
 
     assert_eq!(append_of(sent), (2, vec!["three".to_string()]));
@@ -2682,4 +2683,53 @@ fn only_a_connected_capable_window_needs_shell_samples() {
     assert!(seen.borrow()[0].shells.is_empty());
     host.leave(A);
     assert!(seen.borrow().is_empty());
+}
+
+#[test]
+fn machine_readings_follow_visible_meters_and_arrive_when_opened() {
+    use crate::settings::UsageSettings;
+    let reading = |cpu| DetailsChange::System {
+        usage: tsumugi_protocol::SystemUsage {
+            cpu: Some(cpu),
+            ..Default::default()
+        },
+    };
+    let mut host = Host::default();
+    host.record([reading(23.0)]);
+    let welcome = host.handle(A, hello(&[SPOKEN[0].0]));
+    assert!(
+        matches!(to(A, welcome).pop(), Some(Event::Snapshot(work)) if work.details.system.is_none())
+    );
+    for system in [None, Some(UsageSettings::default())] {
+        host.watch(A, Sight::default());
+        assert!(host.record([reading(24.0)]).is_empty());
+        host.watch(
+            A,
+            Sight {
+                details: true,
+                system: Some(UsageSettings::NONE),
+                ..Default::default()
+            },
+        );
+        assert!(host.record([reading(25.0)]).is_empty());
+        let visible = Sight {
+            details: true,
+            system,
+            ..Default::default()
+        };
+        assert_eq!(
+            changes(to(A, host.watch(A, visible.clone())).pop()),
+            vec![reading(25.0)]
+        );
+        assert!(host.watch(A, visible.clone()).is_empty());
+        host.watch(A, Sight::default());
+        assert_eq!(
+            changes(to(A, host.watch(A, visible)).pop()),
+            vec![reading(25.0)]
+        );
+        assert_eq!(
+            changes(to(A, host.record([reading(26.0)])).pop()),
+            vec![reading(26.0)]
+        );
+    }
 }

@@ -4,8 +4,24 @@ use crate::settings::UsageSettings;
 
 pub use tsumugi_protocol::SystemUsage as Snapshot;
 
+fn rounded(value: f32) -> Option<f32> {
+    if !value.is_finite() {
+        return None;
+    }
+    let value = value.clamp(0.0, 100.0);
+    let whole = value.round();
+    // Both clients choose warning colors with strict comparisons before rounding.
+    if (whole == 90.0 || whole == 95.0) && value > whole {
+        return Some(value);
+    }
+    Some(whole)
+}
+
 fn percent(used: u64, total: u64) -> Option<f32> {
-    (total > 0).then(|| (used as f64 / total as f64 * 100.0).clamp(0.0, 100.0) as f32)
+    if total == 0 {
+        return None;
+    }
+    rounded((used as f64 / total as f64 * 100.0) as f32)
 }
 
 fn capacity_note(used: u64, total: u64) -> String {
@@ -61,7 +77,11 @@ impl Sampler {
         let cpu = if settings.cpu {
             self.system.refresh_cpu_usage();
             let ready = std::mem::replace(&mut self.cpu_ready, true);
-            ready.then(|| self.system.global_cpu_usage().clamp(0.0, 100.0))
+            if ready {
+                rounded(self.system.global_cpu_usage())
+            } else {
+                None
+            }
         } else {
             self.cpu_ready = false;
             None
@@ -280,6 +300,14 @@ mod tests {
 
     #[test]
     fn percentages_require_a_capacity_and_stay_within_the_gauge() {
+        assert_eq!(percent(251, 1000), Some(25.0));
+        assert_eq!(percent(254, 1000), Some(25.0));
+        assert_eq!(rounded(f32::NAN), None);
+        assert_eq!(rounded(f32::INFINITY), None);
+        for limit in [90.0, 95.0] {
+            assert_eq!(rounded(limit), Some(limit));
+            assert!(rounded(limit + 0.01).unwrap() > limit);
+        }
         assert_eq!(percent(25, 100), Some(25.0));
         assert_eq!(percent(1, 0), None);
         assert_eq!(percent(110, 100), Some(100.0));
