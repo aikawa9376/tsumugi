@@ -127,7 +127,8 @@ struct Child {
     file: Rollout,
     valid: bool,
     start: u64,
-    notice: Option<Standing>,
+    notice: Option<(Standing, Option<u64>)>,
+    turn: Option<u64>,
     outcome: Standing,
     ended: Option<u64>,
 }
@@ -140,6 +141,7 @@ impl Child {
             Tailed::Missing => {
                 self.valid = false;
                 self.ended = None;
+                self.turn = None;
                 self.outcome = Standing::Running;
                 agent.steps.clear();
             }
@@ -150,6 +152,7 @@ impl Child {
                 if restarted {
                     self.valid = false;
                     self.start = 0;
+                    self.turn = None;
                     self.outcome = Standing::Running;
                     self.ended = None;
                     agent.steps.clear();
@@ -170,7 +173,10 @@ impl Child {
                     }
                     if v["type"] == "event_msg" {
                         self.outcome = match p["type"].as_str() {
-                            Some("task_started" | "turn_started") => Standing::Running,
+                            Some("task_started" | "turn_started") => {
+                                self.turn = timestamp_ms(&v["timestamp"]);
+                                Standing::Running
+                            }
                             Some("task_complete" | "turn_complete") => Standing::Done,
                             Some("error" | "task_failed") => Standing::Failed,
                             Some("turn_aborted" | "shutdown_complete") => Standing::Stopped,
@@ -204,7 +210,13 @@ impl Child {
             }
         }
         let modified = self.file.path.as_deref().and_then(written);
-        agent.standing = self.notice.unwrap_or(self.outcome);
+        // Parent and child files can be flushed in either order.
+        if let (Some((_, Some(at))), Some(start)) = (self.notice, self.turn)
+            && start > at
+        {
+            self.notice = None;
+        }
+        agent.standing = self.notice.map_or(self.outcome, |(standing, _)| standing);
         if agent.standing == Standing::Running && !recent(modified) {
             agent.standing = Standing::Stopped;
         }
@@ -236,7 +248,7 @@ pub(super) struct Children {
 }
 
 impl Children {
-    fn notice(&mut self, id: &str, status: &Value) {
+    fn notice(&mut self, id: &str, status: &Value, at: Option<u64>) {
         let state = match status
             .as_str()
             .or_else(|| status.as_object()?.keys().next().map(String::as_str))
@@ -252,13 +264,14 @@ impl Children {
             .iter_mut()
             .find(|c| c.held.agent.id.as_deref() == Some(id))
         {
-            child.notice = (state != Standing::Running).then_some(state);
+            child.notice = (state != Standing::Running).then_some((state, at));
         }
     }
 
     pub(super) fn take(&mut self, v: &Value) {
         let p = &v["payload"];
         let item = &p["item"];
+        let at = timestamp_ms(&v["timestamp"]);
         let call = p["call_id"].as_str().unwrap_or_default();
         let (id, call, name) = match (v["type"].as_str(), p["type"].as_str()) {
             (Some("response_item"), Some("function_call"))
@@ -300,7 +313,7 @@ impl Children {
                 if self.waiting.remove(call) {
                     if let Some(statuses) = output["status"].as_object() {
                         for (id, status) in statuses {
-                            self.notice(id, status);
+                            self.notice(id, status, at);
                         }
                     }
                     return;
@@ -308,9 +321,9 @@ impl Children {
                 if let Some(id) = self.closing.remove(call) {
                     let status = &output["previous_status"];
                     if matches!(status.as_str(), Some("running" | "pending_init")) {
-                        self.notice(&id, &Value::String("stopped".into()));
+                        self.notice(&id, &Value::String("stopped".into()), at);
                     } else {
-                        self.notice(&id, status);
+                        self.notice(&id, status, at);
                     }
                     return;
                 }
@@ -328,7 +341,7 @@ impl Children {
                     return;
                 };
                 if item["kind"] != "started" {
-                    self.notice(id, &item["kind"]);
+                    self.notice(id, &item["kind"], at);
                     return;
                 }
                 (
@@ -345,7 +358,7 @@ impl Children {
                         && let Ok(data) = serde_json::from_str::<Value>(inner)
                         && let Some(id) = data["agent_id"].as_str()
                     {
-                        self.notice(id, &data["status"]);
+                        self.notice(id, &data["status"], at);
                     }
                 }
                 return;
@@ -361,7 +374,7 @@ impl Children {
             .iter()
             .any(|c| c.held.agent.id.as_ref() == Some(&id))
         {
-            self.notice(&id, &Value::String("started".into()));
+            self.notice(&id, &Value::String("started".into()), at);
             return;
         }
         let prompt = args["message"]
@@ -379,7 +392,7 @@ impl Children {
                     title: None,
                     prompt,
                     standing: Standing::Running,
-                    started_ms: timestamp_ms(&v["timestamp"]),
+                    started_ms: at,
                     ended_ms: None,
                     steps: Vec::new(),
                 },
@@ -389,6 +402,7 @@ impl Children {
             valid: false,
             start: 0,
             notice: None,
+            turn: None,
             outcome: Standing::Running,
             ended: None,
         });
