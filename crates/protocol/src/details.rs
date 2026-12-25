@@ -628,6 +628,7 @@ mod tests {
                 ..Default::default()
             },
             queued: Vec::new(),
+            queued_ids: vec![],
         }
     }
 
@@ -694,6 +695,7 @@ mod tests {
             messages: texts.iter().map(|t| said(t)).collect(),
             pictures: Vec::new(),
             queued: Vec::new(),
+            queued_ids: vec![],
         }
     }
 
@@ -736,6 +738,7 @@ mod tests {
             messages: vec![],
             pictures: vec![],
             queued: vec!["next".into()],
+            queued_ids: vec![Some(1)],
         }));
         assert_eq!(
             work.sessions["a"].transcript.as_ref().unwrap().queued,
@@ -785,11 +788,61 @@ mod tests {
                 paths: vec!["/p/a.png".into()],
             }],
             queued: vec!["next".into()],
+            queued_ids: vec![Some(1)],
             ..plain
         };
         let back: TranscriptRead =
             serde_json::from_str(&serde_json::to_string(&with).unwrap()).unwrap();
         assert_eq!(back, with);
+    }
+
+    #[test]
+    fn side_chat_ids_round_trip_and_default_on_older_hosts() {
+        let mut work = DetailsWork::default();
+        for id in [1, 2] {
+            let mut change = append("c", 0, &[]);
+            if let DetailsChange::TranscriptAppend {
+                queued, queued_ids, ..
+            } = &mut change
+            {
+                *queued = vec!["same".into()];
+                *queued_ids = vec![Some(id)];
+            }
+            let mut wire = serde_json::to_value(&change).unwrap();
+            assert_eq!(
+                serde_json::from_value::<DetailsChange>(wire.clone()).unwrap(),
+                change
+            );
+            wire.as_object_mut().unwrap().remove("queued_ids");
+            assert!(
+                matches!(serde_json::from_value::<DetailsChange>(wire).unwrap(), DetailsChange::TranscriptAppend { queued_ids, .. } if queued_ids.is_empty())
+            );
+            if id == 1 {
+                work.apply(DetailsChange::Transcript {
+                    session: "a".into(),
+                    transcript: TranscriptRead {
+                        id: "c".into(),
+                        ..Default::default()
+                    },
+                });
+            }
+            assert!(work.apply(change));
+        }
+        let mut read = conversation("c", 1);
+        read.queued = vec!["native".into(), "host".into()];
+        read.queued_ids = vec![None, Some(2)];
+        let mut wire = serde_json::to_value(&read).unwrap();
+        assert_eq!(
+            serde_json::from_value::<ConversationRead>(wire.clone()).unwrap(),
+            read
+        );
+        wire.as_object_mut().unwrap().remove("queued_ids");
+        assert!(
+            serde_json::from_value::<ConversationRead>(wire)
+                .unwrap()
+                .queued_ids
+                .is_empty()
+        );
     }
 
     #[test]

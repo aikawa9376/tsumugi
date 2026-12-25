@@ -1279,6 +1279,23 @@ mod tests {
             project: "p1".into(),
             bot: "b1".into(),
         });
+        for ask in [
+            Ask::StartBotSideChat {
+                session: "a".into(),
+                text: "idea".into(),
+                images: vec!["a.png".into()],
+            },
+            Ask::StartBotSideChatFromQueued {
+                session: "a".into(),
+                item: 42,
+            },
+        ] {
+            assert!(ask.mutates());
+            round_trips(ask);
+        }
+        round_trips(crate::Answer::BotChat {
+            session: "b".into(),
+        });
         round_trips(Ask::PromptBot {
             project: "p1".into(),
             bot: "b1".into(),

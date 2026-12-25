@@ -571,6 +571,13 @@ mod tests {
     }
 
     #[test]
+    fn side_chats_are_offered_only_to_working_bot_sessions() {
+        assert!(offers_bot_side_chat(&State::Working, true));
+        assert!(!offers_bot_side_chat(&State::Working, false));
+        assert!(!offers_bot_side_chat(&State::Starting, true));
+    }
+
+    #[test]
     fn the_host_queues_a_prompt_for_a_working_agent_whose_own_queue_it_cannot_read() {
         use Agent::*;
         for agent in [Codex, Antigravity, Cursor, OpenCode, Pi] {

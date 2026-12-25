@@ -1258,6 +1258,12 @@ fn talking_to_a_bot_needs_an_explicit_advertisement() {
         terminal: None,
         mutation_epoch: None,
     };
+    let mut peer = host.clone();
+    assert_eq!(BOT_SIDE_CHAT, Version(93));
+    assert!(peer.supports_bot_side_chat(BOT_SIDE_CHAT));
+    assert!(!peer.supports_bot_side_chat(BOT_WIDGET));
+    peer.speaks.retain(|v| *v != BOT_SIDE_CHAT);
+    assert!(!peer.supports_bot_side_chat(BOT_SIDE_CHAT));
     assert_eq!(BOT_WIDGET, Version(92));
     assert!(host.supports_bot_widget(BOT_WIDGET));
     assert!(!host.supports_bot_widget(PROJECT_SECRETS));

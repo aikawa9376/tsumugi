@@ -251,7 +251,9 @@ mod tests {
         let old = old_session_state();
         let mut state: SessionState = serde_json::from_value(old.clone()).unwrap();
         assert_eq!(state.home_chat, None);
+        assert_eq!(state.started_as, None);
         assert_eq!(serde_json::to_value(&state).unwrap(), old);
+        state.started_as = Some("b1".into());
         state.home_chat = Some(HomeChatAddress {
             project: "p1".into(),
             bot: "b1".into(),
