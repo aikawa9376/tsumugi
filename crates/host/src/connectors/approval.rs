@@ -341,6 +341,18 @@ impl Approver for Nobody {
 mod tests {
     use super::*;
 
+    #[test]
+    fn checking_mcp_access_does_not_wait_for_a_replacement_host() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = Host {
+            root: dir.path().into(),
+            credential: "test".into(),
+        };
+        let start = std::time::Instant::now();
+        assert!(host.mcp_scope().is_none());
+        assert!(start.elapsed() < Duration::from_secs(2));
+    }
+
     fn required(properties: Value, message: &str) -> Value {
         json!({
             "resultType": "input_required",
