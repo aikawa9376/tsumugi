@@ -105,6 +105,17 @@ fn a_server_for_selected_bots_reaches_only_a_bot_it_is_on_for_and_a_shared_decla
             .collect::<Vec<_>>(),
         [("open", false), ("kept", true)]
     );
+    assert!(grantable(dir.path(), "b").is_ok());
+    assert!(grantable(dir.path(), "a").is_err());
+    assert!(grantable(dir.path(), "gone").is_err());
+    let offered = for_selected_bots(dir.path()).unwrap();
+    assert_eq!(
+        offered
+            .iter()
+            .map(|view| view.server.id.as_str())
+            .collect::<Vec<_>>(),
+        ["b"]
+    );
 }
 
 #[test]

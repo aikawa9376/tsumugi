@@ -85,6 +85,57 @@ pub struct McpServerView {
     pub secrets_set: Vec<String>,
 }
 
+/// Why a kept server would not be given to a session now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum McpHold {
+    Disabled,
+    NotConfirmed,
+    SecretMissing,
+    /// It is not for the agent asked about.
+    OtherAgent,
+}
+
+impl McpHold {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Disabled => "disabled",
+            Self::NotConfirmed => "not confirmed",
+            Self::SecretMissing => "secret not set",
+            Self::OtherAgent => "not for this agent",
+        }
+    }
+}
+
+impl McpServerView {
+    /// What keeps it from a session of `agent`; none of the agent's when it is
+    /// not known.
+    pub fn holds(&self, agent: Option<Agent>) -> Vec<McpHold> {
+        let server = &self.server;
+        let other = agent.is_some_and(|agent| {
+            !tsumugi_model::mcp::taken_by(agent)
+                || (!server.agents.is_empty() && !server.agents.contains(&agent))
+        });
+        [
+            (!server.enabled, McpHold::Disabled),
+            (
+                server.enabled && server.reviewed.as_deref() != Some(&self.fingerprint),
+                McpHold::NotConfirmed,
+            ),
+            (
+                server
+                    .transport
+                    .secret_names()
+                    .any(|name| !self.secrets_set.iter().any(|set| set == name)),
+                McpHold::SecretMissing,
+            ),
+            (other, McpHold::OtherAgent),
+        ]
+        .into_iter()
+        .filter_map(|(holds, why)| holds.then_some(why))
+        .collect()
+    }
+}
+
 /// The servers the work host keeps.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct McpServerList {
@@ -411,6 +462,31 @@ mod tests {
             origin: McpOrigin::Custom,
             reviewed: None,
         }
+    }
+
+    #[test]
+    fn a_server_says_what_keeps_it_from_a_session() {
+        let mut view = McpServerView {
+            server: server(),
+            fingerprint: "f".into(),
+            secrets_set: vec!["Authorization".into()],
+        };
+        view.server.reviewed = Some("f".into());
+        assert_eq!(view.holds(Some(Agent::Codex)), []);
+        assert_eq!(view.holds(None), []);
+        assert_eq!(view.holds(Some(Agent::Claude)), [McpHold::OtherAgent]);
+        assert_eq!(view.holds(Some(Agent::Cursor)), [McpHold::OtherAgent]);
+        view.secrets_set.clear();
+        view.server.reviewed = None;
+        assert_eq!(
+            view.holds(None),
+            [McpHold::NotConfirmed, McpHold::SecretMissing]
+        );
+        view.server.enabled = false;
+        assert_eq!(
+            view.holds(None),
+            [McpHold::Disabled, McpHold::SecretMissing]
+        );
     }
 
     fn list() -> McpServerList {

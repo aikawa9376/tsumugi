@@ -669,6 +669,31 @@ pub(crate) async fn set_connector(
     known(changed.id).await
 }
 
+/// Turn the user's MCP server `server` on or off for the bot of `id`. Only a
+/// server for selected bots can be turned on; turning one off always works.
+pub(crate) async fn set_mcp_server(
+    watched: &Watched,
+    id: String,
+    server: String,
+    on: bool,
+) -> crate::delegation::Result<Bot> {
+    if on {
+        let server = server.clone();
+        tokio::task::spawn_blocking(move || {
+            crate::mcp_servers::grantable(&crate::mcp_servers::root(), &server)
+        })
+        .await
+        .map_err(Error::storage)?
+        .map_err(|why| Error::new(Code::Invalid, why))?;
+    }
+    let changed = with_store(&root(), move |store| {
+        store.set_bot_mcp_server(&id, &server, on)
+    })
+    .await?;
+    published(watched).await?;
+    known(changed.id).await
+}
+
 /// Turn the nightly tidy of the bot of `id` on or off, and show the change.
 pub(crate) async fn set_nightly_tidy(
     watched: &Watched,
@@ -711,6 +736,9 @@ pub(crate) fn view(bot: &Bot) -> serde_json::Value {
 /// [`view`], with the sign-ins kept in `dir`.
 fn view_in(bot: &Bot, dir: &Path) -> serde_json::Value {
     let mut view = view_of(bot);
+    if !bot.mcp_servers.is_empty() {
+        view["mcp_servers"] = bot.mcp_servers.clone().into();
+    }
     if !bot.connectors.is_empty() {
         view["connectors"] = bot
             .connectors

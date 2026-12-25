@@ -6,13 +6,15 @@ use std::io::Read;
 use serde_json::json;
 use tsumugi_model::bot::Bot;
 
+use tsumugi_protocol::McpServerView;
+
 use crate::bots::slack::{Action as Slack, Tokens};
 use crate::command::Output;
 use crate::delegation::Error;
 use crate::delegation::store::BotChange;
 use crate::watch::Watched;
 
-const USAGE: &str = "usage: tsumugi bot <list | roles | show <bot> | create --name <name> [--description <text>] [--role <role>] [--profile <profile>] [--model <model>] [--effort <effort>] | edit <bot> [--name <name>] [--description <text>] [--role <role> | --no-role] [--profile <profile> | --default-profile] [--model <model> | --default-model] [--effort <effort> | --default-effort] [--cross-project-read | --no-cross-project-read] | delete <bot> | chat <bot> [--new] | tidy <bot> [--last | --on | --off | --new-chat | --keep-chat] | prompt <bot-id> [--slack-reply] | reply-draft <bot-id> --session <session-id> --reference <reference> [--slack-reply] | refresh-pull-request <bot-id> --url <pull-request-url> | slack <status|set|remove|on|off|allow|ignore|revoke|auto-reply> <bot> [member|on|off] | connector …> --project <project> [--json] [--instance <name>]";
+const USAGE: &str = "usage: tsumugi bot <list | roles | show <bot> | create --name <name> [--description <text>] [--role <role>] [--profile <profile>] [--model <model>] [--effort <effort>] | edit <bot> [--name <name>] [--description <text>] [--role <role> | --no-role] [--profile <profile> | --default-profile] [--model <model> | --default-model] [--effort <effort> | --default-effort] [--cross-project-read | --no-cross-project-read] | delete <bot> | chat <bot> [--new] | tidy <bot> [--last | --on | --off | --new-chat | --keep-chat] | prompt <bot-id> [--slack-reply] | reply-draft <bot-id> --session <session-id> --reference <reference> [--slack-reply] | refresh-pull-request <bot-id> --url <pull-request-url> | slack <status|set|remove|on|off|allow|ignore|revoke|auto-reply> <bot> [member|on|off] | connector … | mcp <list <bot> | on <bot> <server> | off <bot> <server>>> --project <project> [--json] [--instance <name>]";
 
 #[derive(Debug, PartialEq, Eq)]
 struct Asked {
@@ -27,6 +29,13 @@ enum What {
     List,
     Roles,
     Show(String),
+    /// The user's MCP servers for selected bots, and which the bot has on.
+    Mcp(String),
+    SetMcp {
+        bot: String,
+        server: String,
+        on: bool,
+    },
     Create {
         name: String,
         description: Option<String>,
@@ -181,6 +190,16 @@ fn parse(args: &[String]) -> Option<Asked> {
         ("list", []) => What::List,
         ("roles", []) => What::Roles,
         ("show", [bot]) => What::Show(bot.clone()),
+        ("mcp", [verb, bot]) if verb == "list" => What::Mcp(bot.clone()),
+        ("mcp", [verb, bot, server]) => What::SetMcp {
+            bot: bot.clone(),
+            server: server.clone(),
+            on: match verb.as_str() {
+                "on" | "enable" => true,
+                "off" | "disable" => false,
+                _ => return None,
+            },
+        },
         ("create", []) => What::Create {
             name: name?,
             description,
@@ -361,6 +380,7 @@ pub(crate) async fn run(watched: &Watched, args: &[String], input: Option<String
             | What::Slack(_, SlackCommand::Apply(Slack::Status))
             | What::Roles
             | What::Show(_)
+            | What::Mcp(_)
             | What::ReplyDraft { .. }
             | What::Tidy {
                 mode: Tidying::Last,
@@ -395,7 +415,11 @@ enum Shown {
     All(Vec<Bot>),
     Roles,
     One(Bot),
-    Detail(Bot, Vec<tsumugi_model::Schedule>),
+    /// A bot with its schedules and the names of its MCP servers that are
+    /// still kept for selected bots.
+    Detail(Bot, Vec<tsumugi_model::Schedule>, Vec<String>),
+    /// The servers for selected bots, with the bot that may have them on.
+    Mcp(Bot, Vec<McpServerView>),
     Gone(Bot),
     Chat(Bot, crate::bots::Chat),
     /// A new Home Chat is reserved for the end of the one running's turn.
@@ -468,7 +492,38 @@ async fn carry_out(
                     .collect())
             })
             .await?;
-            Shown::Detail(bot, schedules)
+            let granted = selected_bots_servers()
+                .await?
+                .into_iter()
+                .filter(|view| bot.mcp_servers.contains(&view.server.id))
+                .map(|view| view.server.name)
+                .collect();
+            Shown::Detail(bot, schedules, granted)
+        }
+        What::Mcp(bot) => {
+            let bot = bots::named(project, bot).await?;
+            Shown::Mcp(bot, selected_bots_servers().await?)
+        }
+        What::SetMcp { bot, server, on } => {
+            let found = bots::named(project, bot).await?;
+            let servers = selected_bots_servers().await?;
+            // By name or id; turning off an id that is gone still works.
+            let id = servers
+                .iter()
+                .find(|view| view.server.name == server || view.server.id == server)
+                .map(|view| view.server.id.clone());
+            let id = match id {
+                Some(id) => id,
+                None if !on => server,
+                None => {
+                    return Err(Error::new(
+                        Code::Invalid,
+                        format!("No server for selected bots is called {server}"),
+                    ));
+                }
+            };
+            let changed = bots::set_mcp_server(watched, found.id, id, on).await?;
+            Shown::Mcp(changed, servers)
         }
         What::Create {
             name,
@@ -572,6 +627,57 @@ async fn carry_out(
     })
 }
 
+async fn selected_bots_servers() -> Result<Vec<McpServerView>, Error> {
+    tokio::task::spawn_blocking(|| {
+        crate::mcp_servers::for_selected_bots(&crate::mcp_servers::root())
+    })
+    .await
+    .map_err(Error::storage)?
+    .map_err(Error::storage)
+}
+
+fn mcp_rows(bot: &Bot, servers: &[McpServerView]) -> Vec<serde_json::Value> {
+    let agent = crate::bots::agent_of(bot);
+    servers
+        .iter()
+        .map(|view| {
+            json!({
+                "id": view.server.id,
+                "name": view.server.name,
+                "enabled": bot.mcp_servers.contains(&view.server.id),
+                "holds": view.holds(agent).iter().map(|hold| hold.label()).collect::<Vec<_>>(),
+            })
+        })
+        .collect()
+}
+
+fn mcp_text(bot: &Bot, servers: &[McpServerView]) -> String {
+    if servers.is_empty() {
+        return "No MCP server is kept for selected bots".into();
+    }
+    let agent = crate::bots::agent_of(bot);
+    servers
+        .iter()
+        .map(|view| {
+            let holds: Vec<_> = view.holds(agent).iter().map(|hold| hold.label()).collect();
+            let on = if bot.mcp_servers.contains(&view.server.id) {
+                "on"
+            } else {
+                "off"
+            };
+            let note = if holds.is_empty() {
+                String::new()
+            } else {
+                format!("  ({})", holds.join(", "))
+            };
+            format!("{:<32} {on:<3}{note}", view.server.name)
+                .trim_end()
+                .to_owned()
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 fn render(shown: &Shown, json: bool) -> String {
     use crate::bots::{Chat, view};
     if json {
@@ -579,10 +685,12 @@ fn render(shown: &Shown, json: bool) -> String {
             Shown::All(all) => json!({"bots": all.iter().map(view).collect::<Vec<_>>()}),
             Shown::Roles => json!({"roles": roles_view()}),
             Shown::One(bot) => json!({"bot": view(bot)}),
-            Shown::Detail(bot, schedules) => json!({
+            Shown::Detail(bot, schedules, servers) => json!({
                 "bot": view(bot),
                 "schedules": schedules.iter().map(crate::schedules::view).collect::<Vec<_>>(),
+                "mcp_servers": servers,
             }),
+            Shown::Mcp(bot, servers) => json!({"servers": mcp_rows(bot, servers)}),
             Shown::Gone(bot) => json!({"deleted": view(bot)}),
             Shown::Chat(bot, chat) => json!({"bot": view(bot), "chat": chat.word()}),
             Shown::Reserved(bot) => json!({"bot": view(bot), "chat": "reserved"}),
@@ -617,8 +725,12 @@ fn render(shown: &Shown, json: bool) -> String {
             .collect::<Vec<_>>()
             .join("\n"),
         Shown::One(bot) => detail(bot),
-        Shown::Detail(bot, schedules) => {
+        Shown::Mcp(bot, servers) => mcp_text(bot, servers),
+        Shown::Detail(bot, schedules, servers) => {
             let mut text = detail(bot);
+            if !servers.is_empty() {
+                text.push_str(&format!("\nMCP servers: {}", servers.join(", ")));
+            }
             if !schedules.is_empty() {
                 text.push_str("\n\nSchedules");
                 for schedule in schedules {
@@ -742,6 +854,25 @@ mod tests {
     fn asked(words: &[&str]) -> Option<What> {
         let args: Vec<String> = words.iter().map(|w| w.to_string()).collect();
         parse(&args).map(|asked| asked.what)
+    }
+
+    #[test]
+    fn the_mcp_verbs_take_a_bot_and_for_a_switch_a_server() {
+        let of = |words: &[&str]| asked(&[words, &["--project", "p"]].concat());
+        assert_eq!(of(&["mcp", "list", "rev"]), Some(What::Mcp("rev".into())));
+        for (verb, on) in [("on", true), ("enable", true), ("off", false)] {
+            assert_eq!(
+                of(&["mcp", verb, "rev", "linear"]),
+                Some(What::SetMcp {
+                    bot: "rev".into(),
+                    server: "linear".into(),
+                    on,
+                })
+            );
+        }
+        assert_eq!(of(&["mcp", "toggle", "rev", "linear"]), None);
+        assert_eq!(of(&["mcp", "on", "rev"]), None);
+        assert_eq!(asked(&["mcp", "list", "rev"]), None);
     }
 
     #[test]
@@ -1085,7 +1216,7 @@ mod tests {
             last: None,
             held_ms: None,
         };
-        let shown = Shown::Detail(bot, vec![schedule]);
+        let shown = Shown::Detail(bot, vec![schedule], vec!["linear".into()]);
         let text = render(&shown, false);
         assert!(
             text.contains("Reviewer") && text.contains("#7  enabled"),
@@ -1097,6 +1228,8 @@ mod tests {
         );
         let json: serde_json::Value = serde_json::from_str(&render(&shown, true)).unwrap();
         assert_eq!(json["result"]["schedules"][0]["number"], 7);
+        assert!(text.contains("MCP servers: linear"), "{text}");
+        assert_eq!(json["result"]["mcp_servers"][0], "linear");
     }
 
     #[test]

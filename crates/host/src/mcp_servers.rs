@@ -584,6 +584,25 @@ pub(crate) fn declared_for(agent: Agent) -> Vec<ResolvedServer> {
     enabled_in(&root(), agent, &|name| std::env::var(name).ok(), &|_| true)
 }
 
+/// Why the server `id` of `dir` cannot be turned on for a bot.
+pub(crate) fn grantable(dir: &Path, id: &str) -> Result<(), String> {
+    let _lock = locked(dir, false)?;
+    match definition(dir, id)?.scope() {
+        McpScope::Bots => Ok(()),
+        McpScope::All => Err("The server is for all sessions already".into()),
+    }
+}
+
+/// The servers of `dir` for selected bots, as a client would be shown them.
+pub(crate) fn for_selected_bots(dir: &Path) -> Result<Vec<McpServerView>, String> {
+    let _lock = locked(dir, false)?;
+    Ok(list(&load(dir)?)
+        .servers
+        .into_iter()
+        .filter(|view| view.server.scope() == McpScope::Bots)
+        .collect())
+}
+
 pub(crate) fn enabled_in(
     dir: &Path,
     agent: Agent,
