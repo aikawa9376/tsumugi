@@ -30,7 +30,8 @@ pub(super) async fn watch(mut watched: Watched) {
             let snapshot = Snapshot::new(&worktree, Instant::now());
             let working = active.get(&worktree).copied().unwrap_or(false);
             let marks = match cache.get(&worktree) {
-                Some((last, marks)) if last.fresh(&snapshot, working) => marks.clone(),
+                // The stamp does not move with an edit, and these files are looked at.
+                Some((last, marks)) if !working && last.fresh(&snapshot, true) => marks.clone(),
                 _ => {
                     let marks = Repo::open(&worktree).marks().await;
                     cache.insert(worktree.clone(), (snapshot, marks.clone()));
