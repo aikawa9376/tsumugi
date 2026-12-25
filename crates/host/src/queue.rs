@@ -621,6 +621,18 @@ async fn stop_and_type(
 #[cfg(test)]
 mod tests {
     #[test]
+    fn a_working_screen_can_steer_before_the_first_status_report() {
+        let home = tempfile::tempdir().unwrap();
+        let prompts = VecDeque::from([prompt("hello")]);
+        let screen = ["────", ">", "────", "esc to cancel    auto · Gemini"].map(String::from);
+        let key = steer(Agent::Antigravity, Some(home.path()), &screen, &prompts);
+        assert_eq!(
+            step(&State::Starting, Some(&State::Working), false, key),
+            Step::Steer(Key::new("m").alt())
+        );
+    }
+
+    #[test]
     fn ordinary_text_steers_only_at_a_working_input() {
         use tsumugi_model::Key;
         let enter = Key::new("Enter");
