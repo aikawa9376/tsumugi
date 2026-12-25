@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use serde_json::Value;
 use tokio::io::{AsyncRead, AsyncReadExt, BufReader};
+use tsumugi_model::conversation::incoming;
 use tsumugi_model::timeline::Timeline;
 use tsumugi_model::{Agent, LocalIssueAction, SessionId};
 
@@ -386,10 +387,8 @@ pub(super) fn delivery(
         None => None,
     };
     let content = match role {
-        Some(Owner::Successor) => {
-            labelled(message, sender, ", the successor Home Chat of your opener,")
-        }
-        Some(Owner::Requester) => labelled(message, sender, ", your task requester,"),
+        Some(Owner::Successor) => labelled(message, sender, incoming::SUCCESSOR),
+        Some(Owner::Requester) => labelled(message, sender, incoming::REQUESTER),
         _ => envelope(message, sender, role.and(message.sender)),
     };
     Ok(protocol::Delivery {
@@ -404,7 +403,7 @@ pub(super) fn delivery(
 /// that session is marked as one.
 pub fn envelope(message: &Message, sender: Option<&Session>, opener: Option<SessionId>) -> String {
     let label = if sender.is_some_and(|s| Some(s.id) == opener) {
-        ", the session that opened you,"
+        incoming::OPENER
     } else {
         ""
     };
@@ -413,16 +412,16 @@ pub fn envelope(message: &Message, sender: Option<&Session>, opener: Option<Sess
 
 fn labelled(message: &Message, sender: Option<&Session>, label: &str) -> String {
     match sender {
-        Some(sender) => format!(
-            "[message] from {} ({}){label} working in {}:\n{}",
-            sender.name,
-            sender.code,
+        Some(sender) => incoming::message(
+            &sender.name,
+            sender.code.as_str(),
+            label,
             sender.cwd.display(),
-            message.body
+            &message.body,
         ),
         None => match message.sender {
-            Some(sender) => format!("[message] from {sender}:\n{}", message.body),
-            None => format!("[schedule]\n{}", message.body),
+            Some(id) => incoming::anonymous(id, &message.body),
+            None => incoming::schedule(&message.body),
         },
     }
 }
