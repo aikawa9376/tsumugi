@@ -78,7 +78,7 @@ what no report told.
   over when its turn ends; no tick is added while the last has not reached the
   session. A session is never given two ticks to answer.
 - A held tick is kept by the work host: it survives the host restarting and the
-  windows closing, and is handed over once.
+  windows closing. It expires when the grace for its due time runs out.
 - A schedule that wakes a session needs no directory or profile, and none of
   its times is queued as an issue.
 - When the session ends, the schedule pauses itself and says why. A session
@@ -107,6 +107,10 @@ remains unfinished. An optional profile chooses the workers' launch.
 
 Bot schedules get their location from the bot. If the bot is missing, the
 schedule pauses itself and says why. Deleting a bot removes its schedules.
+While the project is archived, Home Chat and tidy schedules refuse manual
+runs and fail due ticks. They discard held ticks and resume at the next
+due time after the project returns. A tidy that fails to start shows a
+single failed run.
 The Local Issues sheet and schedule listing show the bot and mode.
 
 The bot's sheet lists the schedules that wake the bot or queue its tasks, and
@@ -175,6 +179,11 @@ project task according to the mode, even while the schedule is paused.
 A failed command exits 1 and a command not understood exits 2.
 
 ## Tests
+
+- archived projects refuse bot ticks and resume at the next due time
+- a held tick expires before delivery
+- a missed time replaces an older held tick
+- a failed tidy replaces its delivery
 
 - a bot chat tick is delivered once and names the schedule and its journal
 - a busy bot chat holds one tick across a restart

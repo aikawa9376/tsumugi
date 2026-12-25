@@ -1136,6 +1136,10 @@ mod tests {
             crate::delegation::store::Store::open(&dir.path().join("state.sqlite3")).unwrap();
         let bot = bot(dir.path());
         schedule_nightly(&mut store, &bot, 1).unwrap();
+        store.create_project(&bot.project, "Project", "").unwrap();
+        store
+            .create_bot(&bot.id, &bot.project, &bot.name, "", None, None)
+            .unwrap();
         let id = store.tidy_schedules(&bot.id).unwrap().remove(0).id;
         let old = tsumugi_model::ScheduleEdit {
             grace_minutes: Some(240),

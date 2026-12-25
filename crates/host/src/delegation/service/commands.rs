@@ -511,7 +511,10 @@ pub(super) async fn local_issues_in(
     listed.sort_by_key(|(_, issue)| issue.priority);
     let issues: Vec<Value> = listed
         .into_iter()
-        .map(|(number, issue)| issue_with_pulls(&scope, *number, issue, &all, links.get(&issue.id)))
+        .map(|(number, issue)| {
+            let view = crate::local_issues::summary_view(*number, issue, &all);
+            issue_with_pulls(&scope, issue, view, links.get(&issue.id))
+        })
         .collect();
     Ok(serde_json::json!({"issues": issues}))
 }
@@ -546,17 +549,16 @@ pub(super) async fn local_issue(
         })
         .await?;
     let pulls = links.remove(&issue.id);
-    Ok(serde_json::json!({"issue": issue_with_pulls(&scope,number, &issue, &all, pulls.as_ref())}))
+    let view = crate::local_issues::view(number, &issue, &all);
+    Ok(serde_json::json!({"issue": issue_with_pulls(&scope, &issue, view, pulls.as_ref())}))
 }
 
 fn issue_with_pulls(
     scope: &IssueScope,
-    number: u64,
     issue: &tsumugi_model::LocalIssue,
-    all: &[(u64, tsumugi_model::LocalIssue)],
+    mut view: Value,
     pulls: Option<&Vec<tsumugi_model::github::LinkedPull>>,
 ) -> Value {
-    let mut view = crate::local_issues::view(number, issue, all);
     if scope.own.is_some() && scope.own != issue.project {
         view["foreign"] = Value::Bool(true);
         view["project_name"] =

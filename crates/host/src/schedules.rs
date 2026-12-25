@@ -209,7 +209,9 @@ pub(crate) async fn wake(
             };
             with_store(&root(), move |store| match failure {
                 None => store.hold_tidy(&id, &run),
-                Some(note) => store.fail_schedule_run(&id, tsumugi_model::time::now_ms(), note),
+                Some(note) => {
+                    store.fail_schedule_run(&id, &run, tsumugi_model::time::now_ms(), note)
+                }
             })
             .await
             .map_err(|e| e.to_string())?;

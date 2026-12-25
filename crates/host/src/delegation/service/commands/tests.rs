@@ -765,6 +765,64 @@ fn named(issue: &str) -> protocol::LocalIssueName {
 }
 
 #[tokio::test]
+async fn local_issues_list_summaries_with_dependencies_and_linked_pulls() {
+    use tsumugi_model::github::{LinkedPull, PullKey};
+
+    let (dir, context, caller, _) = conversation_watch("summary");
+    let id = saved(&context, &caller, "first", dir.path()).await;
+    let pull = LinkedPull {
+        key: PullKey {
+            repository: "org/repo".into(),
+            number: 17,
+        },
+        title: "Review this".into(),
+        url: "https://github.com/org/repo/pull/17".into(),
+        stage: None,
+        stale: false,
+    };
+    context
+        .store
+        .lock()
+        .unwrap()
+        .keep_linked_pull(&id, dir.path(), "topic", "head", &pull)
+        .unwrap();
+    let listed = local_issues(&context, &caller, Default::default())
+        .await
+        .unwrap();
+    let summary = &listed["issues"][0];
+    let read = local_issue(&context, None, read_issue("1")).await.unwrap();
+    let detail = &read["issue"];
+    assert_eq!(detail["body"], "About first");
+    assert_eq!(summary["linked_pulls"], json!([pull]));
+    for key in [
+        "number",
+        "id",
+        "title",
+        "state",
+        "priority",
+        "dir",
+        "after",
+        "waiting_on",
+    ] {
+        assert_eq!(summary.get(key), Some(&detail[key]), "{key}");
+    }
+    for key in [
+        "body",
+        "session",
+        "error",
+        "schedule",
+        "attempts",
+        "project",
+        "bot",
+        "requester",
+        "hidden",
+    ] {
+        assert!(summary.get(key).is_none(), "{key}");
+        assert!(detail.get(key).is_some(), "{key}");
+    }
+}
+
+#[tokio::test]
 async fn an_agent_lists_the_environments_issues_by_state_and_reads_one_by_number() {
     let (dir, context, caller, _) = conversation_watch("listing");
     saved(&context, &caller, "first", dir.path()).await;
@@ -776,6 +834,9 @@ async fn an_agent_lists_the_environments_issues_by_state_and_reads_one_by_number
         .await
         .unwrap();
     assert_eq!(all["issues"].as_array().unwrap().len(), 2);
+    for issue in all["issues"].as_array().unwrap() {
+        assert!(issue.get("body").is_none());
+    }
     let closed = local_issues(
         &context,
         &caller,
