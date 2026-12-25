@@ -18,8 +18,13 @@ pub(crate) fn StatusBar(
 ) -> Element {
     let app = use_context::<AppCtx>();
     let line = app.chrome.read().status.line.clone();
+    let band = match mode.as_str() {
+        "CONSOLE" | "READ" | "VISUAL" => "footer operating",
+        "DIRECT" | "PASS" => "footer passing",
+        _ => "footer",
+    };
     rsx! {
-        div { class: "footer",
+        div { class: band,
             span { class: "mode-chip {class}", title: "{mode_tip(&mode, dialog)}", "{mode}" }
             if let Some(msg) = line {
                 span { class: "footer-status", title: "{msg}", "{msg}" }
@@ -44,9 +49,7 @@ pub(crate) fn mode_tip(mode: &str, dialog: bool) -> &'static str {
         "REPEAT" => {
             "The last key pressed steps again alone, as do the keys beside it; any other key does what it does"
         }
-        "CONSOLE" => {
-            "The console has the keys: Vim's moves read it, i writes a prompt below, Ctrl+q h goes back to the tree"
-        }
+        "CONSOLE" => "By default, arrows go to the agent, j and k read, and i writes a prompt",
         "VIEWER" => {
             "The viewer has the keys: j and k scroll, + and - zoom, q closes it. Ctrl+q h goes back to the tree"
         }
@@ -54,7 +57,7 @@ pub(crate) fn mode_tip(mode: &str, dialog: bool) -> &'static str {
             "Vim's keys move, search, select and yank in the console; q, Esc or G goes back to it live, i writes a prompt"
         }
         "PASS" => "Every key goes to the console's program, but Ctrl+q sequences",
-        "DIRECT" => "Every key goes to the session until Esc",
+        "DIRECT" => "Every key goes to the session until Esc. Ctrl+c sends Esc",
         "PICK" => "Choosing where a session works: type to narrow, Enter chooses, Esc closes",
         "INSERT" => "Writing a prompt: Ctrl+Enter or Ctrl+s sends it, Esc stops writing",
         "NORMAL" => "The prompt takes Vim commands: i writes again, Ctrl+q k goes up",
@@ -65,6 +68,11 @@ pub(crate) fn mode_tip(mode: &str, dialog: bool) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_console_tip_explains_the_arrow_keys() {
+        assert!(mode_tip("CONSOLE", false).contains("arrows"));
+    }
 
     #[test]
     fn passing_keys_to_a_dialog_of_claude_code_s_says_so_in_the_mode_tip() {

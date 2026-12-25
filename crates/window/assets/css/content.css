@@ -135,3 +135,4 @@
 .resume-flag { padding: 0 6px; border: 1px solid var(--line); border-radius: var(--radius-lg); color: var(--text-2); font-size: var(--ui-font-caption); }
 .resume-comment { display: grid; gap: 4px; padding: 6px 0; border-top: 1px solid var(--line); }
 .resume-said { overflow-wrap: anywhere; white-space: pre-wrap; }
+.win.focused:has(.prompt.dimmed) .win-bar, .console-screen.reading { outline: 2px solid var(--run); outline-offset: -2px; }

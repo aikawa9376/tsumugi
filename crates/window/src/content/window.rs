@@ -164,7 +164,11 @@ pub(super) fn ContentWindow(
         div {
             class: if marked { "win focused" } else { "win" },
             style: "{style}",
-            onmousedown: move |_| app.dispatch(Msg::WindowFocus(id)),
+            onmousedown: move |e: Event<MouseData>| {
+                // The panel would give the keys back to the console.
+                e.stop_propagation();
+                app.dispatch(Msg::WindowFocus(id));
+            },
             WindowStrip { id, strip }
             {body}
         }
