@@ -293,6 +293,14 @@ pub(crate) fn finish(
     )? == 1)
 }
 
+pub(crate) fn settle(db: &Connection, b: &str, id: &str) -> Result<()> {
+    db.execute(
+        "UPDATE slack_events SET automatic=0 WHERE bot=? AND id=? AND status='sent'",
+        [b, id],
+    )?;
+    Ok(())
+}
+
 pub(crate) fn posted(db: &Connection, b: &str, id: &str, ok: bool) -> Result<()> {
     db.execute(
         "UPDATE slack_events SET status=? WHERE bot=? AND id=? AND status='replying'",

@@ -9,7 +9,10 @@ fn long_slack_replies_preserve_unicode_and_normalize_line_endings() {
     let parts = reply_parts(&text);
     assert!(parts.len() >= 3);
     assert!(parts.iter().all(|part| plain(part, 4000)));
-    assert_eq!(parts.concat(), text.replace("\r\n", "\n").replace('\r', "\n"));
+    assert_eq!(
+        parts.concat(),
+        text.replace("\r\n", "\n").replace('\r', "\n")
+    );
 }
 
 #[test]
@@ -43,9 +46,14 @@ async fn socket_traffic_defers_idle_pings_but_cannot_replace_a_pong() {
         assert!(start.elapsed() >= Duration::from_secs(60));
         tokio::time::sleep(Duration::from_secs(30)).await;
     });
-    let (ws, _) = tokio_tungstenite::client_async("ws://localhost", client).await.unwrap();
+    let (ws, _) = tokio_tungstenite::client_async("ws://localhost", client)
+        .await
+        .unwrap();
     let start = tokio::time::Instant::now();
-    let result = socket(ws, "A1", Duration::from_secs(60), WAIT, |_| async { Ok(()) }).await;
+    let result = socket(ws, "A1", Duration::from_secs(60), WAIT, |_| async {
+        Ok(())
+    })
+    .await;
     assert!(matches!(result, Err(Failure::Retry)));
     assert!((155..157).contains(&start.elapsed().as_secs()));
     peer.await.unwrap();
@@ -187,7 +195,7 @@ async fn fake_socket_acks_after_storage_and_disconnects() {
         .await
         .unwrap();
     assert!(
-        socket(ws, "A1", WAIT, |v| {
+        socket(ws, "A1", WAIT, WAIT, |v| {
             let stored = stored.clone();
             async move {
                 if v["type"] == "events_api" {
@@ -280,7 +288,7 @@ async fn no_ack_on_storage_failure() {
         .await
         .unwrap();
     assert!(matches!(
-        socket(ws, "A1", WAIT, |v| async move {
+        socket(ws, "A1", WAIT, WAIT, |v| async move {
             if v["type"] == "events_api" {
                 Err(Failure::Storage)
             } else {
@@ -361,7 +369,14 @@ async fn fake_upgrade_detects_a_dead_socket_and_handles_ping() {
         tokio::time::sleep(Duration::from_millis(400)).await;
     });
     let ws = upgrade(&url).await.unwrap();
-    let result = socket(ws, "A1", Duration::from_millis(150), |_| async { Ok(()) }).await;
+    let result = socket(
+        ws,
+        "A1",
+        Duration::from_millis(150),
+        Duration::from_millis(150),
+        |_| async { Ok(()) },
+    )
+    .await;
     assert!(matches!(result, Err(Failure::Retry)));
     server.await.unwrap();
 }

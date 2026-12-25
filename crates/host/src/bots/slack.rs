@@ -306,6 +306,13 @@ fn storage(_: Error) -> Failure {
     Failure::Storage
 }
 
+fn startup_failure(error: Error) -> Failure {
+    match error.code {
+        Code::Refused => Failure::Auth,
+        _ => Failure::Storage,
+    }
+}
+
 async fn run(w: &Watched, project: &str, b: &str, status: &watch::Sender<Status>) -> Delivery<()> {
     let (team, app, tokens) = database(b, |db, b| {
         recover(db, b)?;
@@ -327,7 +334,7 @@ async fn run(w: &Watched, project: &str, b: &str, status: &watch::Sender<Status>
         Ok((team, app, tokens))
     })
     .await
-    .map_err(storage)?;
+    .map_err(startup_failure)?;
     let wake = Notify::new();
     let names = Notify::new();
     tokio::select! {
@@ -367,7 +374,7 @@ async fn listen(
         let started = tokio::time::Instant::now();
         let result = match open(t).await {
             Ok(ws) => {
-                socket(ws, app, WAIT, |v| async move {
+                socket(ws, app, Duration::from_secs(60), WAIT, |v| async move {
                     if v["type"] == "hello" {
                         status.send_replace(Status::Connected);
                     } else if message(&v, team, app).is_some() {
@@ -420,15 +427,58 @@ async fn post(t: &Tokens, j: &Job, text: &str) -> Delivery<()> {
     .map(drop)
 }
 
+fn reply_parts(answer: &str) -> Vec<String> {
+    let normalized = answer.replace("\r\n", "\n").replace('\r', "\n");
+    let mut rest = normalized.as_str();
+    if !plain(rest, usize::MAX) {
+        return Vec::new();
+    }
+    let mut parts = Vec::new();
+    while rest.len() > 4000 {
+        let prefix = &rest[..rest.floor_char_boundary(3900)];
+        let end = prefix.rfind('\n').map_or(prefix.len(), |i| i + 1);
+        let (part, tail) = rest.split_at(end);
+        if !part.trim().is_empty() {
+            parts.push(part.to_owned());
+        }
+        rest = tail;
+    }
+    if !rest.trim().is_empty() {
+        parts.push(rest.to_owned());
+    }
+    parts
+}
+
+#[derive(Default)]
+struct Pass {
+    dispatched: bool,
+    pending: bool,
+}
+
+impl Pass {
+    fn can_dispatch(&mut self) -> bool {
+        self.pending |= self.dispatched;
+        !self.dispatched
+    }
+
+    fn delivered(&mut self, automatic: bool) {
+        self.dispatched = true;
+        self.pending |= automatic;
+    }
+}
+
 async fn deliver(w: &Watched, project: &str, b: &str, t: &Tokens, wake: &Notify) -> Delivery<()> {
     loop {
-        let mut pending = false;
+        let mut pass = Pass::default();
         for j in database(b, |db, b| jobs(db, b)).await.map_err(storage)? {
             let id = j.id.clone();
             if let Some(body) = &j.body {
+                if !pass.can_dispatch() {
+                    continue;
+                }
                 let patient = (tsumugi_model::time::now_ms() as i64) < j.created + PATIENCE_MS;
                 if patient && super::external::occupied(w, project, b) {
-                    pending = true;
+                    pass.pending = true;
                     continue;
                 }
                 let Some(auto) = database(b, move |db, b| claim(db, b, &id, false))
@@ -448,7 +498,7 @@ async fn deliver(w: &Watched, project: &str, b: &str, t: &Tokens, wake: &Notify)
                     database(b, move |db, b| requeue(db, b, &id, &body))
                         .await
                         .map_err(storage)?;
-                    pending = true;
+                    pass.pending = true;
                     continue;
                 }
                 let receipt = match &delivery {
@@ -461,7 +511,9 @@ async fn deliver(w: &Watched, project: &str, b: &str, t: &Tokens, wake: &Notify)
                     }
                     Err(_) => "Tsumugi could not confirm delivery of your message.",
                 };
-                pending |= auto && delivery.is_ok();
+                if delivery.is_ok() {
+                    pass.delivered(auto);
+                }
                 let result = delivery.ok().map(|d| (d.session, d.reference));
                 let id = j.id.clone();
                 if database(b, move |db, b| finish(db, b, &id, result))
@@ -472,28 +524,44 @@ async fn deliver(w: &Watched, project: &str, b: &str, t: &Tokens, wake: &Notify)
                     return Err(Failure::Auth);
                 }
             } else if let (Some(session), Some(reference)) = (&j.session, &j.reference) {
-                pending = true;
-                let Ok(Some(answer)) = super::external::draft(
+                use super::external::Draft;
+                let parts = match super::external::automatic_draft(
                     w,
                     project.into(),
                     b.into(),
                     session,
                     reference.clone(),
-                    true,
                 )
                 .await
-                else {
-                    continue;
+                {
+                    Ok(Draft::Ready(answer)) => reply_parts(&answer),
+                    Ok(Draft::Settled) => Vec::new(),
+                    Ok(Draft::Pending) | Err(_) => {
+                        pass.pending = true;
+                        continue;
+                    }
                 };
-                if !plain(&answer, 4000)
-                    || database(b, move |db, b| claim(db, b, &id, true))
+                if parts.is_empty() {
+                    database(b, move |db, b| settle(db, b, &id))
                         .await
-                        .map_err(storage)?
-                        != Some(true)
+                        .map_err(storage)?;
+                    continue;
+                }
+                if database(b, move |db, b| claim(db, b, &id, true))
+                    .await
+                    .map_err(storage)?
+                    != Some(true)
                 {
                     continue;
                 }
-                let sent = post(t, &j, &answer).await;
+                // The store claims the entire answer. A partial post has no safe retry point.
+                let mut sent = Ok(());
+                for part in parts {
+                    sent = post(t, &j, &part).await;
+                    if sent.is_err() {
+                        break;
+                    }
+                }
                 let ok = sent.is_ok();
                 let id = j.id;
                 database(b, move |db, b| posted(db, b, &id, ok))
@@ -504,9 +572,15 @@ async fn deliver(w: &Watched, project: &str, b: &str, t: &Tokens, wake: &Notify)
                 }
             }
         }
+        // A notification for a second DM can already be waiting while
+        // the first turn has yet to appear in the watch tree.
+        if pass.dispatched {
+            tokio::time::sleep(Duration::from_secs(3)).await;
+            continue;
+        }
         tokio::select! {
             _ = wake.notified() => {},
-            _ = tokio::time::sleep(Duration::from_secs(3)), if pending => {}
+            _ = tokio::time::sleep(Duration::from_secs(3)), if pass.pending => {}
         }
     }
 }
