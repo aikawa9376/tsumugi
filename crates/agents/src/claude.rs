@@ -129,6 +129,88 @@ async fn output(program: &str, mut cmd: Command) -> Result<String, Error> {
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
+#[derive(Default)]
+pub struct ListingCache(Option<Listed>);
+
+struct Listed {
+    at: std::time::Instant,
+    stamp: SessionStamp,
+    sessions: Vec<Running>,
+}
+
+#[derive(PartialEq)]
+struct SessionStamp {
+    directory: PathBuf,
+    files: std::collections::BTreeMap<std::ffi::OsString, (std::time::SystemTime, u64, bool)>,
+}
+
+fn session_stamp(home: &Path) -> Option<SessionStamp> {
+    let directory = home.join("sessions");
+    let mut files = std::collections::BTreeMap::new();
+    for entry in std::fs::read_dir(&directory).ok()? {
+        let entry = entry.ok()?;
+        let path = entry.path();
+        if path.extension().is_none_or(|ext| ext != "json") {
+            continue;
+        }
+        let metadata = entry.metadata().ok()?;
+        let alive = path
+            .file_stem()?
+            .to_str()?
+            .parse::<u32>()
+            .ok()
+            .is_some_and(tsumugi_sys::process::alive);
+        files.insert(
+            entry.file_name(),
+            (metadata.modified().ok()?, metadata.len(), alive),
+        );
+    }
+    Some(SessionStamp { directory, files })
+}
+
+impl ListingCache {
+    pub async fn list(&mut self, context: &crate::AgentContext) -> Result<Vec<Running>, Error> {
+        let start = |args| adapter::asked(context, args);
+        let home =
+            places::config_dir(context).or_else(|| std::env::home_dir().map(|p| p.join(".claude")));
+        match home {
+            Some(home) => self.read(&home, start).await,
+            None => {
+                self.0 = None;
+                list_sessions(start).await
+            }
+        }
+    }
+
+    async fn read(
+        &mut self,
+        home: &Path,
+        start: impl FnOnce(Vec<String>) -> Started,
+    ) -> Result<Vec<Running>, Error> {
+        // A change during the command must still invalidate its answer.
+        let stamp = session_stamp(home);
+        if let Some(previous) = &self.0
+            && previous.at.elapsed() < std::time::Duration::from_secs(30)
+            && stamp.as_ref() == Some(&previous.stamp)
+            && previous
+                .sessions
+                .iter()
+                .all(|s| tsumugi_sys::process::alive(s.pid))
+        {
+            return Ok(previous.sessions.clone());
+        }
+        self.0 = None;
+        let at = std::time::Instant::now();
+        let sessions = list_sessions(start).await?;
+        self.0 = stamp.map(|stamp| Listed {
+            at,
+            stamp,
+            sessions: sessions.clone(),
+        });
+        Ok(sessions)
+    }
+}
+
 /// The conversations running in a terminal of their own, tsumugi's sessions
 /// among them, which Claude Code, started by `start`, lists.
 pub async fn list_sessions(
@@ -629,5 +711,76 @@ mod tests {
 
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].session_id, "abc");
+    }
+}
+
+#[cfg(all(test, unix))]
+mod listing_tests {
+    use super::*;
+    use std::fs;
+
+    #[tokio::test]
+    async fn unchanged_sessions_skip_the_cli_until_expiry_or_refresh() {
+        let home = tempfile::tempdir().unwrap();
+        let dir = home.path().join("sessions");
+        let count = home.path().join("starts");
+        let starts = || fs::read_to_string(&count).unwrap().len();
+        let mut cache = ListingCache::default();
+        let run = |out: &str| {
+            let script = format!("printf x >> \"$1\"; echo '{out}'");
+            let path = count.to_str().unwrap().to_owned();
+            move |_| {
+                (
+                    "sh".into(),
+                    vec!["-c".into(), script, "_".into(), path],
+                    vec![],
+                )
+            }
+        };
+        for _ in 0..2 {
+            cache.read(home.path(), run("[]")).await.unwrap();
+        }
+        assert_eq!(starts(), 2);
+        fs::create_dir(&dir).unwrap();
+        for _ in 0..2 {
+            cache.read(home.path(), run("[]")).await.unwrap();
+        }
+        assert_eq!(starts(), 3);
+        let file = dir.join(format!("{}.json", std::process::id()));
+        fs::write(&file, "{}").unwrap();
+        cache.read(home.path(), run("[]")).await.unwrap();
+        fs::write(&file, "changed").unwrap();
+        assert!(cache.read(home.path(), run("invalid")).await.is_err());
+        cache.read(home.path(), run("[]")).await.unwrap();
+        assert_eq!(starts(), 6);
+        cache.0.as_mut().unwrap().at -= std::time::Duration::from_secs(30);
+        cache.read(home.path(), run("[]")).await.unwrap();
+        cache = ListingCache::default();
+        cache.read(home.path(), run("[]")).await.unwrap();
+        assert_eq!(starts(), 8);
+    }
+
+    #[tokio::test]
+    async fn a_process_exit_invalidates_even_an_empty_listing_with_an_unchanged_file() {
+        use std::process::{Command, Stdio};
+        let home = tempfile::tempdir().unwrap();
+        let dir = home.path().join("sessions");
+        fs::create_dir(&dir).unwrap();
+        let mut child = Command::new("cat").stdin(Stdio::piped()).spawn().unwrap();
+        fs::write(dir.join(format!("{}.json", child.id())), "{}").unwrap();
+        let mut cache = ListingCache::default();
+        let run = |_| ("sh".into(), vec!["-c".into(), "echo '[]'".into()], vec![]);
+        cache.read(home.path(), run).await.unwrap();
+        cache
+            .read(home.path(), |_| panic!("unexpected listing"))
+            .await
+            .unwrap();
+        child.wait().unwrap();
+        assert!(
+            cache
+                .read(home.path(), |_| ("false".into(), vec![], vec![]))
+                .await
+                .is_err()
+        );
     }
 }

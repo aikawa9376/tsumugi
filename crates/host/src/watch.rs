@@ -399,6 +399,7 @@ impl Watched {
             _ = tokio::time::sleep(every) => false,
             _ = Self::sight_changes(&mut self.seen, None, &part) => false,
             _ = Self::raised(&mut self.relist) => true,
+            _ = Self::raised(&mut self.again) => true,
         }
     }
 

@@ -50,7 +50,8 @@ pub(super) async fn watch(mut watched: Watched) {
     let daemon = crate::daemon::daemon();
     // What git said of each directory a session runs in, and of each
     // repository's worktrees, with when it said it.
-    let mut cache: HashMap<PathBuf, (Instant, Option<Worktree>)> = HashMap::new();
+    let mut cache = HashMap::new();
+    let mut claude = Listings::new();
     let mut lists: HashMap<PathBuf, (Instant, Vec<Worktree>)> = HashMap::new();
     let mut ran = Ran::default();
     let mut turns = crate::turn_snapshots::Observed::default();
@@ -64,7 +65,7 @@ pub(super) async fn watch(mut watched: Watched) {
             tracing::warn!(%error, "cannot run the schedules");
         }
         let requests = crate::approvals::secret_requests();
-        match read_sessions(&daemon, &watched.inputs()).await {
+        match read_cached(&daemon, &watched.inputs(), &mut claude).await {
             Ok((mut sessions, terminals)) => {
                 crate::approvals::withdraw_ended(requests, &sessions);
                 let mut current = HashMap::new();
@@ -198,6 +199,8 @@ pub(super) async fn watch(mut watched: Watched) {
                 if every_worktree(&watched.seen()) {
                     let listed = worktrees(&found, &mut lists).await;
                     watched.record_to([listing(&listed)], |s| s.tree.every_worktree);
+                } else {
+                    lists.clear();
                 }
                 failures.save().await;
             }
@@ -210,6 +213,7 @@ pub(super) async fn watch(mut watched: Watched) {
         if asked {
             cache.clear();
             lists.clear();
+            claude.clear();
         }
     }
 }
@@ -267,47 +271,56 @@ impl Ran {
     }
 }
 
-/// What git says of each directory a session or a terminal runs in, and of
-/// each workspace kept, asked again of those it said nothing of lately.
+struct Inspection {
+    stamp: Option<tsumugi_vcs::RepositoryStamp>,
+    at: Instant,
+    worktree: Option<Worktree>,
+}
+
 async fn inspect(
     sessions: &[Session],
     terminals: &[TerminalSession],
     kept: &[PathBuf],
-    cache: &mut HashMap<PathBuf, (Instant, Option<Worktree>)>,
+    cache: &mut HashMap<PathBuf, Inspection>,
 ) -> HashMap<PathBuf, Option<Worktree>> {
-    let dirs = || {
-        sessions
-            .iter()
-            .map(|s| &s.cwd)
-            .chain(terminals.iter().map(|s| &s.cwd))
-            .chain(kept)
-    };
-    // Asked of git all at once: one by one, every directory would hold the
-    // list back by its calls.
-    let mut unread: Vec<PathBuf> = dirs()
-        .filter(|d| {
-            cache
-                .get(*d)
-                .is_none_or(|(at, _)| at.elapsed() > WORKTREE_TTL)
-        })
-        .cloned()
+    let dirs: HashSet<_> = sessions
+        .iter()
+        .map(|s| &s.cwd)
+        .chain(terminals.iter().map(|s| &s.cwd))
+        .chain(kept)
         .collect();
-    unread.sort();
-    unread.dedup();
+    cache.retain(|dir, _| dirs.contains(dir));
     let mut asking = tokio::task::JoinSet::new();
-    for dir in unread {
+    for dir in dirs {
+        let stamp = tsumugi_vcs::repository_stamp(dir);
+        if cache
+            .get(dir)
+            .is_some_and(|last| last.stamp == stamp && last.at.elapsed() < Duration::from_secs(30))
+        {
+            continue;
+        }
+        let dir = dir.clone();
         asking.spawn(async move {
-            let w = tsumugi_vcs::inspect(&dir).await;
-            (dir, w)
+            let at = Instant::now();
+            let worktree = tsumugi_vcs::inspect(&dir).await;
+            (
+                dir,
+                Inspection {
+                    stamp,
+                    at,
+                    worktree,
+                },
+            )
         });
     }
     while let Some(answered) = asking.join_next().await {
-        if let Ok((dir, w)) = answered {
-            cache.insert(dir, (Instant::now(), w));
+        if let Ok((dir, inspection)) = answered {
+            cache.insert(dir, inspection);
         }
     }
-    dirs()
-        .filter_map(|d| cache.get(d).map(|(_, w)| (d.clone(), w.clone())))
+    cache
+        .iter()
+        .map(|(dir, last)| (dir.clone(), last.worktree.clone()))
         .collect()
 }
 
@@ -320,6 +333,7 @@ async fn worktrees(
     let mut repos: Vec<PathBuf> = found.values().flatten().map(|w| w.repo.clone()).collect();
     repos.sort();
     repos.dedup();
+    lists.retain(|repo, _| repos.binary_search(repo).is_ok());
     // Asked all at once, as the directories are.
     let mut asking = tokio::task::JoinSet::new();
     for repo in repos.iter().filter(|r| {
@@ -350,6 +364,19 @@ async fn worktrees(
 pub async fn read_sessions(
     daemon: &Daemon,
     inputs: &BTreeMap<u128, u64>,
+) -> Result<(Vec<Session>, Vec<TerminalSession>), String> {
+    read_cached(daemon, inputs, &mut Listings::new()).await
+}
+
+type Listings = HashMap<
+    (tsumugi_model::profile::ProfileId, Option<PathBuf>),
+    tsumugi_agents::claude::ListingCache,
+>;
+
+async fn read_cached(
+    daemon: &Daemon,
+    inputs: &BTreeMap<u128, u64>,
+    claude: &mut Listings,
 ) -> Result<(Vec<Session>, Vec<TerminalSession>), String> {
     let kept = daemon.sessions().await.map_err(|e| e.to_string())?;
     let (mut own, mut kept_shells) = (Vec::new(), Vec::new());
@@ -458,6 +485,7 @@ pub async fn read_sessions(
     // learned; the sessions are listed all the same.
     // Each login lists the sessions running in it alone, so each is asked as
     // a session of it was started and read against those.
+    let mut previous = std::mem::take(claude);
     for (agent, home, context) in
         logins_of(
             &own,
@@ -466,7 +494,15 @@ pub async fn read_sessions(
         .await
     {
         let adapter = tsumugi_agents::adapter(agent);
-        let listed = adapter.list_sessions(context).await.unwrap_or_default();
+        let listed = if agent == tsumugi_model::Agent::Claude {
+            let key = (context.profile.clone(), context.home.clone());
+            let mut cache = previous.remove(&key).unwrap_or_default();
+            let result = cache.list(&context).await.unwrap_or_default();
+            claude.insert(key, cache);
+            result
+        } else {
+            adapter.list_sessions(context).await.unwrap_or_default()
+        };
         let ours = |s: &Session| s.agent == agent && s.home == home;
         let mut these: Vec<Session> = own.iter().filter(|s| ours(s)).cloned().collect();
         let tags = adapter.follow(&mut these, listed);
@@ -787,8 +823,30 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_expired_worktree_read_follows_branch_switches_and_detached_head() {
+    async fn a_worktree_read_immediately_follows_branch_switches_and_detached_head() {
         use std::process::Command;
+
+        const TRACE: &str = "TSUMUGI_TEST_WATCH_GIT";
+        if std::env::var_os(TRACE).is_none() {
+            let trace = tempfile::tempdir().unwrap();
+            let path = trace.path().join("trace");
+            let status = Command::new(std::env::current_exe().unwrap())
+                .arg("a_worktree_read_immediately_follows")
+                .env(TRACE, &path)
+                .env("GIT_TRACE2_EVENT", &path)
+                .status()
+                .unwrap();
+            assert!(status.success());
+            assert!(path.exists());
+            return;
+        }
+        let starts = || {
+            std::fs::read_to_string(std::env::var_os(TRACE).unwrap())
+                .unwrap()
+                .lines()
+                .filter(|line| line.contains(r#""event":"start""#))
+                .count()
+        };
 
         fn git(dir: &std::path::Path, args: &[&str]) {
             let result = Command::new("git")
@@ -814,6 +872,8 @@ mod tests {
         std::fs::write(repo.path().join("file"), "one").unwrap();
         git(repo.path(), &["add", "file"]);
         git(repo.path(), &["commit", "--quiet", "-m", "initial"]);
+        git(repo.path(), &["branch", "base"]);
+        git(repo.path(), &["config", "branch.first.tsumugiBase", "base"]);
 
         let sessions = [session("s").cwd(repo.path()).build()];
         let mut cache = HashMap::new();
@@ -825,8 +885,46 @@ mod tests {
             Some("first")
         );
 
+        let mut standings = HashMap::new();
+        let now = Instant::now();
+        let read = super::super::standings::read;
+        read(&mut standings, repo.path(), false, now).await;
+        let initial = starts();
+        assert!(initial > 0);
+        inspect(&sessions, &[], &[], &mut cache).await;
+        read(
+            &mut standings,
+            repo.path(),
+            false,
+            now + Duration::from_secs(15),
+        )
+        .await;
+        assert_eq!(starts(), initial);
+        std::fs::write(repo.path().join("file"), "two").unwrap();
+        let edited = read(
+            &mut standings,
+            repo.path(),
+            true,
+            now + Duration::from_secs(16),
+        )
+        .await
+        .unwrap();
+        assert_eq!(edited.added, 1);
+        assert_eq!(starts(), initial + 1);
+        read(
+            &mut standings,
+            repo.path(),
+            false,
+            now + Duration::from_secs(30),
+        )
+        .await;
+        assert!(starts() > initial + 1);
+        let expired = starts();
+        cache.clear();
+        inspect(&sessions, &[], &[], &mut cache).await;
+        assert!(starts() > expired);
+
         git(repo.path(), &["switch", "--quiet", "-c", "next"]);
-        cache.get_mut(repo.path()).unwrap().0 = Instant::now() - WORKTREE_TTL;
         let next = inspect(&sessions, &[], &[], &mut cache).await;
         assert_eq!(
             next[repo.path()]
@@ -836,7 +934,6 @@ mod tests {
         );
 
         git(repo.path(), &["switch", "--quiet", "--detach"]);
-        cache.get_mut(repo.path()).unwrap().0 = Instant::now() - WORKTREE_TTL;
         let detached = inspect(&sessions, &[], &[], &mut cache).await;
         assert_eq!(
             detached[repo.path()]
