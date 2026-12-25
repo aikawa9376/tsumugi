@@ -8,7 +8,10 @@ pub(crate) use tsumugi_core::schedules::{Owner, of_bot};
 use tsumugi_model::{NewSchedule, Schedule, ScheduleTarget, time};
 use tsumugi_protocol::{Answer, Ask, BOT_SCHEDULE};
 
-use crate::components::Button;
+use crate::components::{Button, ConfirmInline};
+
+/// What an interval schedule takes, as [`Draft::schedule`] holds it to.
+const INTERVAL_RANGE: &str = "5 minutes to 24 hours";
 
 /// Whether the work host of `link` takes schedules that address a bot.
 pub(crate) fn addresses_bots(link: Option<&Link>) -> bool {
@@ -49,6 +52,54 @@ fn destinations(tree: &tsumugi_model::Tree) -> Vec<(String, String)> {
         .collect()
 }
 
+/// What the listed schedules have under way, apart from the form's.
+#[derive(Debug, Default)]
+struct Rows {
+    /// The schedule whose deletion is being asked about.
+    asking: Option<String>,
+    changing: bool,
+    /// The schedule whose change failed, and why.
+    failed: Option<(String, String)>,
+}
+
+impl Rows {
+    fn ask_delete(&mut self, id: String) {
+        self.failed = None;
+        self.asking = Some(id);
+    }
+
+    fn keep(&mut self) {
+        self.asking = None;
+    }
+
+    /// Whether a change may be sent: one at a time.
+    fn start(&mut self) -> bool {
+        if self.changing {
+            return false;
+        }
+        self.changing = true;
+        self.failed = None;
+        true
+    }
+
+    fn finish(&mut self, id: String, failed: Option<String>) {
+        self.changing = false;
+        if self.asking.as_ref() == Some(&id) {
+            self.asking = None;
+        }
+        self.failed = failed.map(|text| (id, text));
+    }
+}
+
+/// Why `answer` says a change was not made.
+fn refusal(answer: Answer) -> Option<String> {
+    match answer {
+        Answer::Done => None,
+        Answer::Failed { text } | Answer::Unconfirmed { text } => Some(text),
+        _ => Some("The work host did not confirm the schedule change".into()),
+    }
+}
+
 /// The rows of `schedules`, each with where it does its work, and the form
 /// that makes another for `owner`. In a bot's sheet the form opens on demand.
 #[component]
@@ -67,52 +118,83 @@ pub(crate) fn ScheduleEditor(
     };
     let mut open = use_signal(|| !folds);
     let mut draft = use_signal(Draft::default);
-    let mut busy = use_signal(|| false);
+    let mut saving = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
-    let mutate = EventHandler::new(move |(ask, created): (Ask, bool)| {
-        if busy() {
-            return;
-        }
-        busy.set(true);
-        error.set(None);
-        let answer = app.ask_in(&environment, ask);
-        spawn(async move {
-            match answer.await {
-                Answer::Done => {
-                    if created {
+    let mut rows = use_signal(Rows::default);
+    let save = {
+        let environment = environment.clone();
+        EventHandler::new(move |new: NewSchedule| {
+            if saving() {
+                return;
+            }
+            saving.set(true);
+            error.set(None);
+            let answer = app.ask_in(&environment, Ask::SaveSchedule(new));
+            spawn(async move {
+                match refusal(answer.await) {
+                    None => {
                         let next = draft.peek().clone().next();
                         draft.set(next);
                         open.set(!folds);
                     }
+                    text => error.set(text),
                 }
-                Answer::Failed { text } | Answer::Unconfirmed { text } => error.set(Some(text)),
-                _ => error.set(Some(
-                    "The work host did not confirm the schedule change".into(),
-                )),
-            }
-            busy.set(false);
+                saving.set(false);
+            });
+        })
+    };
+    let change = EventHandler::new(move |(id, ask): (String, Ask)| {
+        if !rows.write().start() {
+            return;
+        }
+        let answer = app.ask_in(&environment, ask);
+        spawn(async move {
+            let failed = refusal(answer.await);
+            rows.write().finish(id, failed);
         });
     });
+    rsx! {
+        EditorBody {
+            schedules, owner, sessions, open, draft, saving: saving(), error, rows,
+            onsave: save,
+            onchange: change,
+        }
+    }
+}
+
+#[component]
+fn EditorBody(
+    schedules: Vec<(Schedule, String)>,
+    owner: Owner,
+    sessions: Vec<(String, String)>,
+    mut open: Signal<bool>,
+    draft: Signal<Draft>,
+    saving: bool,
+    mut error: Signal<Option<String>>,
+    rows: Signal<Rows>,
+    onsave: EventHandler<NewSchedule>,
+    onchange: EventHandler<(String, Ask)>,
+) -> Element {
+    let folds = matches!(owner, Owner::Bot(_));
     let now = time::now_ms();
     rsx! {
         div { class: "local-issues-list",
             if schedules.is_empty() { p { class: "adding-note", "No schedules yet." } }
             for (schedule , place) in schedules {
-                ScheduleRow { key: "{schedule.id}", place, schedule, now, busy: busy(), mutate }
+                ScheduleRow { key: "{schedule.id}", place, schedule, now, rows, onchange }
             }
         }
         if open() {
-            ScheduleForm { owner, sessions, draft, busy: busy(), error,
+            ScheduleForm { owner, sessions, draft, busy: saving, error,
                 oncancel: folds.then(|| EventHandler::new(move |()| {
                     error.set(None);
                     open.set(false);
                 })),
-                onsave: move |new| mutate.call((Ask::SaveSchedule(new), true)),
+                onsave,
             }
         } else {
-            if let Some(text) = error() { p { class: "adding-error", role: "alert", "{text}" } }
             div { class: "form-actions",
-                Button { disabled: busy(), onclick: move |_| { error.set(None); open.set(true); }, "New schedule…" }
+                Button { disabled: saving, onclick: move |_| { error.set(None); open.set(true); }, "New schedule…" }
             }
         }
     }
@@ -150,6 +232,7 @@ fn ScheduleForm(
         }
     };
     let typed = draft();
+    let save = if busy { "Saving…" } else { "Save schedule" };
     let ready = typed.is_ready(&owner);
     rsx! {
         div { class: "form", onkeydown: field_key,
@@ -209,6 +292,7 @@ fn ScheduleForm(
                         value: "{typed.zone}", disabled: busy, oninput: move |e| draft.write().zone = e.value() }
                 }
             }
+            if typed.trigger == "every" { p { class: "adding-note", "{INTERVAL_RANGE}" } }
             if let Some(text) = error() { p { class: "adding-error", role: "alert", "{text}" } }
             div { class: "form-actions",
                 if let Some(cancel) = oncancel {
@@ -219,7 +303,7 @@ fn ScheduleForm(
                         Ok(new) => onsave.call(new),
                         Err(text) => error.set(Some(text)),
                     },
-                    if busy { "Saving…" } else { "Save schedule" }
+                    "{save}"
                 }
             }
         }
@@ -231,16 +315,28 @@ fn ScheduleRow(
     schedule: Schedule,
     place: String,
     now: u64,
-    busy: bool,
-    mutate: EventHandler<(Ask, bool)>,
+    mut rows: Signal<Rows>,
+    onchange: EventHandler<(String, Ask)>,
 ) -> Element {
     let (state, tone) = state(&schedule);
-    let (toggle_id, run_id, delete_id) = (
+    let (toggle_id, run_id, ask_id, delete_id) = (
+        schedule.id.clone(),
         schedule.id.clone(),
         schedule.id.clone(),
         schedule.id.clone(),
     );
     let enable = !schedule.enabled;
+    let (busy, asking, failed) = {
+        let rows = rows.read();
+        (
+            rows.changing,
+            rows.asking.as_ref() == Some(&schedule.id),
+            rows.failed
+                .as_ref()
+                .filter(|(id, _)| *id == schedule.id)
+                .map(|(_, text)| text.clone()),
+        )
+    };
     rsx! {
         div { class: "local-issue schedule",
             div { class: "schedule-head",
@@ -254,12 +350,27 @@ fn ScheduleRow(
             div { class: "form-actions",
                 Button { kind: "compact", disabled: busy,
                     title: if enable { "Allow the times from now on" } else { "Pause; times that pass are not run" },
-                    onclick: move |_| mutate.call((Ask::SetScheduleEnabled { id: toggle_id.clone(), enabled: enable }, false)),
+                    onclick: move |_| onchange.call((toggle_id.clone(), Ask::SetScheduleEnabled { id: toggle_id.clone(), enabled: enable })),
                     if enable { "Enable" } else { "Pause" }
                 }
-                Button { kind: "compact", disabled: busy, onclick: move |_| mutate.call((Ask::RunSchedule { id: run_id.clone() }, false)), "Run now" }
+                Button { kind: "compact", disabled: busy,
+                    onclick: move |_| onchange.call((run_id.clone(), Ask::RunSchedule { id: run_id.clone() })), "Run now" }
                 Button { kind: "danger compact", disabled: busy,
-                    onclick: move |_| mutate.call((Ask::DeleteSchedule { id: delete_id.clone() }, false)), "Delete schedule" }
+                    onclick: move |_| rows.write().ask_delete(ask_id.clone()), "Delete schedule" }
+            }
+            if let Some(text) = failed { p { class: "adding-error", role: "alert", "{text}" } }
+            if asking {
+                ConfirmInline {
+                    question: "Delete {schedule.name}?",
+                    confirm: "Delete",
+                    keep: "Cancel",
+                    busy,
+                    onconfirm: move |()| onchange.call((delete_id.clone(), Ask::DeleteSchedule { id: delete_id.clone() })),
+                    onkeep: move |()| rows.write().keep(),
+                    p { class: "settings-agent-note",
+                        "Its times are no longer run. Issues it already queued are left alone."
+                    }
+                }
             }
         }
     }
@@ -346,5 +457,131 @@ mod tests {
             tsumugi_protocol::REVIEW_MOBILE
         ))));
         assert!(!addresses_bots(None));
+    }
+
+    #[derive(Clone, PartialEq, Props)]
+    struct Shown {
+        trigger: &'static str,
+        asking: Option<&'static str>,
+        changing: bool,
+        failed: Option<(&'static str, &'static str)>,
+    }
+
+    const RESTING: Shown = Shown {
+        trigger: "daily",
+        asking: None,
+        changing: false,
+        failed: None,
+    };
+
+    fn listed(id: &str, name: &str) -> (Schedule, String) {
+        let schedule = Schedule {
+            id: id.into(),
+            number: 1,
+            name: name.into(),
+            prompt: String::new(),
+            dir: "/r".into(),
+            profile: None,
+            timezone: "UTC".into(),
+            cadence: tsumugi_model::Cadence::Daily { hour: 9, minute: 0 },
+            target: ScheduleTarget::Queue,
+            enabled: false,
+            grace_minutes: 0,
+            next_ms: None,
+            last: None,
+            held_ms: None,
+        };
+        (schedule, "/r".into())
+    }
+
+    fn frame(shown: Shown) -> Element {
+        let open = use_signal(|| true);
+        let draft = use_signal(|| Draft {
+            trigger: shown.trigger.into(),
+            ..Draft::default()
+        });
+        let error = use_signal(|| None);
+        let rows = use_signal(|| Rows {
+            asking: shown.asking.map(str::to_owned),
+            changing: shown.changing,
+            failed: shown.failed.map(|(id, text)| (id.into(), text.into())),
+        });
+        rsx! {
+            EditorBody {
+                schedules: vec![listed("s1", "Triage"), listed("s2", "Sweep")],
+                owner: Owner::Directory("/r".into()),
+                sessions: Vec::new(),
+                open, draft, saving: false, error, rows,
+                onsave: |_| {},
+                onchange: |_| {},
+            }
+        }
+    }
+
+    /// The text the editor draws that its template does not fix.
+    fn drawn(shown: Shown) -> String {
+        let mut dom = VirtualDom::new_with_props(frame, shown);
+        let mut edits = dioxus::core::Mutations::default();
+        dom.rebuild(&mut edits);
+        format!("{:?}", edits.edits)
+    }
+
+    #[test]
+    fn deleting_a_schedule_asks_first_and_only_one_row_asks_at_a_time() {
+        let mut rows = Rows::default();
+        rows.ask_delete("s1".into());
+        assert!(!rows.changing, "nothing is sent yet");
+        rows.ask_delete("s2".into());
+        assert_eq!(rows.asking.as_deref(), Some("s2"));
+        rows.keep();
+        assert_eq!(rows.asking, None);
+
+        assert!(!drawn(RESTING).contains("Delete Triage?"));
+        let asked = drawn(Shown {
+            asking: Some("s1"),
+            ..RESTING
+        });
+        assert!(asked.contains("Delete Triage?"), "{asked}");
+        assert!(!asked.contains("Delete Sweep?"), "{asked}");
+    }
+
+    #[test]
+    fn a_rows_change_under_way_leaves_the_forms_button_as_it_was() {
+        let mut rows = Rows::default();
+        assert!(rows.start());
+        assert!(!rows.start(), "one change at a time");
+        let drawn = drawn(Shown {
+            changing: true,
+            ..RESTING
+        });
+        assert!(drawn.contains("Save schedule"), "{drawn}");
+        assert!(!drawn.contains("Saving…"), "{drawn}");
+    }
+
+    #[test]
+    fn a_rows_failure_is_told_on_the_row_and_not_by_the_form() {
+        let mut rows = Rows::default();
+        rows.ask_delete("s1".into());
+        assert!(rows.start());
+        rows.finish("s1".into(), Some("no such schedule".into()));
+        assert!(!rows.changing);
+        assert_eq!(rows.asking, None);
+        assert_eq!(rows.failed, Some(("s1".into(), "no such schedule".into())));
+
+        let drawn = drawn(Shown {
+            failed: Some(("s1", "no such schedule")),
+            ..RESTING
+        });
+        assert_eq!(drawn.matches("no such schedule").count(), 1, "{drawn}");
+    }
+
+    #[test]
+    fn the_interval_field_says_the_range_it_takes() {
+        assert!(!drawn(RESTING).contains(INTERVAL_RANGE));
+        let every = drawn(Shown {
+            trigger: "every",
+            ..RESTING
+        });
+        assert!(every.contains(INTERVAL_RANGE), "{every}");
     }
 }

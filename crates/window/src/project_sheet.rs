@@ -7,7 +7,7 @@ use tsumugi_model::{EnvironmentId, SessionId};
 use tsumugi_protocol::{Answer, Ask};
 
 use crate::bridge::AppCtx;
-use crate::components::{Button, Dialog, Hue, PlaceMark};
+use crate::components::{Button, ConfirmInline, Dialog, Hue, PlaceMark};
 use crate::icons::{Icon, IconView};
 
 mod secrets;
@@ -61,6 +61,9 @@ fn Sheet(asked: tsumugi_core::overlay::ProjectSheet) -> Element {
     let mut busy = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
     let made = kept.is_some();
+    let archived = kept.as_ref().is_some_and(|p| p.archived);
+    let kept_name = kept.as_ref().map(|p| p.name.clone()).unwrap_or_default();
+    let asking = use_signal(|| false);
     let close = move || app.dispatch(Msg::ProjectSheetClose);
     let ask = {
         let environment = environment.clone();
@@ -165,14 +168,14 @@ fn Sheet(asked: tsumugi_core::overlay::ProjectSheet) -> Element {
     };
     let archive = {
         let mut ask = ask.clone();
-        move |_| {
-            ask(
-                vec![Ask::ArchiveProject {
-                    id: id(),
-                    archived: true,
-                }],
-                Some(Box::new(move || app.dispatch(Msg::ProjectSheetClose))),
-            );
+        move |archived: bool| {
+            // A project brought back stays open, to be worked on.
+            let then: Option<Box<dyn FnOnce()>> = if archived {
+                Some(Box::new(move || app.dispatch(Msg::ProjectSheetClose)))
+            } else {
+                None
+            };
+            ask(vec![Ask::ArchiveProject { id: id(), archived }], then);
         }
     };
     let field_key = move |event: Event<KeyboardData>| {
@@ -257,12 +260,130 @@ fn Sheet(asked: tsumugi_core::overlay::ProjectSheet) -> Element {
                 }
                 if let Some(text) = error() { p { class: "adding-error", role: "alert", "{text}" } }
                 if made {
-                    div { class: "form-actions",
-                        Button { onclick: archive, disabled: busy(), "Archive project" }
-                        Button { onclick: move |_| close(), "Close" }
+                    Footer {
+                        name: kept_name,
+                        archived,
+                        asking,
+                        busy: busy(),
+                        onarchive: archive,
+                        onclose: move |()| close(),
                     }
                 }
             }
         }
+    }
+}
+
+/// What pressing the sheet's archive button does.
+#[derive(Debug, PartialEq, Eq)]
+enum Press {
+    /// Ask before archiving.
+    Ask,
+    /// Send this as whether the project is archived.
+    Send(bool),
+}
+
+fn press(archived: bool) -> Press {
+    if archived {
+        Press::Send(false)
+    } else {
+        Press::Ask
+    }
+}
+
+/// The foot of a made project's sheet: its archive and Close.
+#[component]
+fn Footer(
+    name: String,
+    archived: bool,
+    mut asking: Signal<bool>,
+    busy: bool,
+    onarchive: EventHandler<bool>,
+    onclose: EventHandler<()>,
+) -> Element {
+    let label = if archived {
+        "Unarchive project"
+    } else {
+        "Archive project"
+    };
+    rsx! {
+        if asking() && !archived {
+            ConfirmInline {
+                question: "Archive {name}?",
+                confirm: "Archive",
+                keep: "Cancel",
+                busy,
+                onconfirm: move |()| onarchive.call(true),
+                onkeep: move |()| asking.set(false),
+                p { class: "settings-agent-note",
+                    "Its sessions keep running. It leaves the project tree and takes no new tasks."
+                }
+            }
+        }
+        div { class: "form-actions",
+            Button { disabled: busy,
+                onclick: move |_| match press(archived) {
+                    Press::Ask => asking.set(true),
+                    Press::Send(archived) => {
+                        asking.set(false);
+                        onarchive.call(archived);
+                    }
+                },
+                "{label}"
+            }
+            Button { onclick: move |_| onclose.call(()), "Close" }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Clone, Copy, PartialEq, Props)]
+    struct Shown {
+        archived: bool,
+        asking: bool,
+    }
+
+    fn frame(shown: Shown) -> Element {
+        let asking = use_signal(|| shown.asking);
+        rsx! {
+            Footer {
+                name: "Shop",
+                archived: shown.archived,
+                asking,
+                busy: false,
+                onarchive: |_| {},
+                onclose: |()| {},
+            }
+        }
+    }
+
+    /// The text the foot draws that its template does not fix.
+    fn drawn(archived: bool, asking: bool) -> String {
+        let mut dom = VirtualDom::new_with_props(frame, Shown { archived, asking });
+        let mut edits = dioxus::core::Mutations::default();
+        dom.rebuild(&mut edits);
+        format!("{:?}", edits.edits)
+    }
+
+    #[test]
+    fn archiving_from_the_sheet_asks_first_and_can_be_taken_back() {
+        assert_eq!(press(false), Press::Ask);
+        let resting = drawn(false, false);
+        assert!(resting.contains("Archive project"), "{resting}");
+        assert!(!resting.contains("Archive Shop?"), "{resting}");
+        let asked = drawn(false, true);
+        assert!(asked.contains("Archive Shop?"), "{asked}");
+        assert!(asked.contains("Cancel"), "{asked}");
+    }
+
+    #[test]
+    fn an_archived_projects_sheet_brings_it_back_without_asking() {
+        assert_eq!(press(true), Press::Send(false));
+        let drawn = drawn(true, true);
+        assert!(drawn.contains("Unarchive project"), "{drawn}");
+        assert!(!drawn.contains("Archive Shop?"), "{drawn}");
     }
 }

@@ -31,8 +31,9 @@ In the window, Add Project below the tree, or `project.open`
 sheet making a new project. On a project's row, or a row under it, it opens
 the project's sheet: its name and description, its repositories, each added
 by any directory of it on the machine chosen (`~` is that machine's home) and
-taken out by its ×, and its archive. On a project of one repository no
-project names, it opens the sheet making a new project holding that
+taken out by its ×, and its archive. Archiving from the sheet asks first;
+the sheet of an archived project brings it back instead, without asking. On a
+project of one repository no project names, it opens the sheet making a new project holding that
 repository. A repository is also added from the project's `+`
 ([adding a repository](tree.md#adding-a-repository)), which can pair with a
 new work machine on the way. The same is done
@@ -356,6 +357,8 @@ again until it is removed from the tree.
 - renaming a project keeps its id and repositories
 - removing a repository takes out only its reference
 - an archived project is kept and takes no new repository
+- archiving from the sheet asks first and can be taken back
+- an archived project's sheet brings it back without asking
 - a task keeps its project and an archived or missing project takes none
 - a task's title is at most twenty-five characters however many bytes
 - an issue an agent of a task saves is a task of its project
