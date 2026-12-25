@@ -2,6 +2,8 @@
 
 The marks here name the agent a session or a profile runs. Each is one SVG
 with no filters, drawn in the text's colour but Claude's, which keeps its own.
+OpenCode's and Pi's view boxes are cut closer than their sources', whose wide
+margins leave the shapes too small to tell at a row's size.
 
 | Mark | Source |
 | --- | --- |
