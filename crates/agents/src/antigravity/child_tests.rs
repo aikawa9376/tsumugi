@@ -69,3 +69,25 @@ fn a_child_can_wait_and_finish_between_parent_turns_and_stale_records_expire() {
     db.execute_batch("DROP TABLE conversation_summaries; CREATE TABLE conversation_summaries(conversation_id TEXT)").unwrap();
     assert!(reader.read().agents.is_empty());
 }
+
+#[test]
+fn missing_files_do_not_create_a_database_and_a_busy_database_is_retried() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let mut behind = Behind::new(root.into(), "parent".into());
+    let path = root.join("conversation_summaries.db");
+    assert_eq!(behind.follow(), Followed::default());
+    assert!(!path.exists());
+    let db = Connection::open(path).unwrap();
+    db.execute_batch(
+        "CREATE TABLE conversation_summaries AS SELECT
+        'child' AS conversation_id,'parent' AS parent_conversation_id,'' AS spawner_conversation_id,
+        'Read' AS agent_name,'CASCADE_RUN_STATUS_BUSY' AS status,0 AS killed,0 AS not_fully_idle,
+        0 AS has_waiting_steps,CURRENT_TIMESTAMP AS last_modified_time;
+        BEGIN EXCLUSIVE;",
+    )
+    .unwrap();
+    assert_eq!(behind.follow(), Followed::default());
+    db.execute_batch("ROLLBACK").unwrap();
+    assert!(behind.follow().running);
+}
