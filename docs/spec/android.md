@@ -927,6 +927,48 @@ The private alert identifies the pull request and opens its **Review
 comments** view on that machine. The background connection receives the
 host's summary. The phone reads the feedback itself when you open the view.
 
+## Bot widget
+
+A home screen widget talks to one bot. When you place it you choose a work
+machine, a project and one of its bots; each widget keeps its own choice, and
+**Reconfigure** changes it. It shows the bot and project, how the bot's Home
+Chat stands (Working, Waiting, Idle, Error or Offline, in the app's status
+colours), the start of the latest reply, and the buttons **Talk** and
+**Listen**. Tapping the reply opens the bot's Home Chat in the app. The reply is
+on your home screen for anyone who can see it.
+
+The widget never polls. It changes while the app is open and connected, when
+[background notifications](#notifications) see the bot's Home Chat change, and
+when you tap **↻**. Without either of the last two it shows what it last heard.
+A work machine older than [work protocol 92](work-protocol.md#talking-to-a-bot-from-a-widget)
+cannot answer the widget, which says so.
+
+### Talking to a bot
+
+**Talk** opens a sheet over the home screen and starts
+[dictation](#dictation) at once. Nothing is recorded without the sheet on
+screen, and leaving it stops listening. **Done** puts the words in a field, where
+the work machine corrects them as dictation is corrected while the bot has a
+running Home Chat; you can edit them and tap **Send**. Sending starts or resumes
+the Home Chat when it is not running. The sheet closes once the work machine
+confirms the message; otherwise it says why and keeps the words. A message is
+never sent again by itself. A Home Chat that waits for your answer to a dialog
+takes no message.
+
+You can switch on a **trigger phrase** in the widget's settings and write your
+own; it is off to begin with. When the dictated words end with the phrase after
+at least one other word, the phrase is removed and the message is sent after a
+cancellable countdown of about one and a half seconds, which starts once any
+correction is done. The phrase inside a sentence, or with nothing before it,
+sends nothing. **Cancel** leaves the words in the field.
+
+### Listening to a reply
+
+**Listen** reads the bot's latest reply aloud with the device's text-to-speech,
+and shows **Stop** while it plays. Code blocks, long addresses and Markdown marks
+are not read out. A reply is read only when you tap, never by itself. Starting
+another reply stops the one playing.
+
 ## Settings
 
 Open **Settings** from the drawer to view and change work machine settings and
