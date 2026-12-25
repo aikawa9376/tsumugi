@@ -48,6 +48,18 @@ pub fn launch(build: crate::Build) {
     dioxus::LaunchBuilder::desktop().with_cfg(cfg).launch(App);
 }
 
+/// Let what plays without end stand still while the window is behind another
+/// (`motion.css`).
+fn use_rest_while_away(app: AppCtx) {
+    let front = use_memo(move || app.chrome.read().focused);
+    use_effect(move || {
+        document::eval(&format!(
+            "document.documentElement.toggleAttribute('data-away', {});",
+            !front()
+        ));
+    });
+}
+
 #[component]
 fn App() -> Element {
     crate::sidebar::use_minute_clock();
@@ -58,6 +70,7 @@ fn App() -> Element {
     });
     crate::viewers::use_arto_assets();
     let app = use_app();
+    use_rest_while_away(app);
     let user_zoom = use_memo(move || app.chrome.read().zoom);
     let auto_scale = use_memo(move || app.config.read().settings.auto_scale);
     crate::scaling::use_scaling(user_zoom, auto_scale);

@@ -897,7 +897,9 @@ into a heading or a workspace goes to its first row, as in a directory.
 ## Live status
 
 In the tree, tabs and agents panel, running work breathes: the dot fades and
-returns with a ripple around it, unless you prefer reduced motion. Waiting
+returns with a ripple around it, unless you prefer reduced motion. It moves in
+four steps a second, and stands still while another window has the keys, as
+each step paints the whole window where WebKit has no GPU. Waiting
 sessions keep their amber and do not pulse. Session rows show how long the
 current work has run when known.
 
@@ -933,6 +935,7 @@ keeps the selection. A plain click still opens the issue.
 - A linked session asking for a reply takes precedence over running.
 
 - running dots breathe and ripple together unless reduced motion is preferred
+- every mark that plays without end stands still behind another window
 - worktrees in open or hidden issues stay beside the repository
 - a worker started as a bot shows that bot even outside its home
 - GitHub's terminal states take precedence over draft and review fields,

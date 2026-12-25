@@ -102,6 +102,31 @@ fn what_plays_without_end_moves_in_steps() {
 }
 
 #[test]
+fn what_plays_without_end_stands_still_behind_another_window() {
+    let resting: String = CSS
+        .split('}')
+        .filter(|rule| rule.contains(":root[data-away]"))
+        .collect();
+    assert!(resting.contains("animation: none !important"));
+    for rule in CSS.split('}').filter(|rule| rule.contains("infinite")) {
+        let selector = rule.rsplit("*/").next().unwrap().split('{').next().unwrap();
+        let class = [
+            "state-glyph",
+            "standing-dot",
+            "adding-spinner",
+            "sidebar-tool",
+            "screen-cursor",
+        ]
+        .into_iter()
+        .find(|class| selector.contains(class));
+        assert!(
+            class.is_some_and(|class| resting.contains(class)),
+            "{selector} plays on behind another window"
+        );
+    }
+}
+
+#[test]
 fn marks_that_play_without_end_share_ticks_and_a_box_of_their_own() {
     // A spinner on another beat than the dots draws the window between them.
     assert!(!CSS.contains("animation: spin 1.2s"));

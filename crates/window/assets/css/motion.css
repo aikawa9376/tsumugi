@@ -29,3 +29,9 @@ details[open]::details-content { opacity: 1; transform: none; }
 @keyframes work-breathe {
   50% { opacity: .3; }
 }
+
+/* Behind another window what plays without end stands still: every step of it
+   paints the whole window. What arrives or leaves still plays to its end. */
+:root[data-away] :is(.state-glyph, .state-glyph .icon svg, .standing-dot.busy, .adding-spinner, .sidebar-tool.looking .icon, .screen-cursor.blink),
+:root[data-away] .state-glyph::before,
+:root[data-away] .state-glyph::after { animation: none !important; }
