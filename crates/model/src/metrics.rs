@@ -81,6 +81,9 @@ pub struct ConversationStats {
     pub tool_calls: u64,
     /// Current context tokens and the reported context window.
     pub context: Option<(u64, u64)>,
+    /// Latest single call’s input, including cache reads and writes, without a reported window.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_used: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -157,6 +160,18 @@ impl TaskUsage {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn latest_context_is_optional_on_the_wire() {
+        let mut stats = super::ConversationStats::default();
+        let old = serde_json::to_value(&stats).unwrap();
+        assert!(old.get("context_used").is_none());
+        assert_eq!(
+            serde_json::from_value::<super::ConversationStats>(old).unwrap(),
+            stats
+        );
+        stats.context_used = Some(42);
+        assert_eq!(serde_json::to_value(stats).unwrap()["context_used"], 42);
+    }
     use super::*;
 
     #[test]
