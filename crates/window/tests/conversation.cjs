@@ -197,3 +197,14 @@ assert.deepEqual(links().map(link => link.textContent), ['#12', '#19']);
 fire('message', { source: parent, data: { tsumugiViewer: 1, markdown: '<p>a</p>', issueNumbers: [] } });
 context.tsumugiPatch(thread, '<p>a</p>');
 assert.equal(links().length, 0, 'existing links follow the synced numbers even when the transcript does not change');
+
+fire('click', {
+  target: { closest: selector => selector === 'button[data-conversation-picture]' ? { getAttribute: () => '/chart.png' } : null },
+  preventDefault() {}, stopImmediatePropagation() {},
+});
+assert.equal(sent.at(-1).tsumugiConversationPicture, '/chart.png');
+
+vm.runInNewContext(fs.readFileSync(`${__dirname}/../assets/js/viewer-page.js`, 'utf8'), context);
+const beforeEnter = sent.length;
+fire('keydown', { target: { tagName: 'BUTTON', hasAttribute: name => name === 'data-conversation-picture' }, key: 'Enter' });
+assert.equal(sent.length, beforeEnter, 'Enter activates the picture button without forwarding a reading key');

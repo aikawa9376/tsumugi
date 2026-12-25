@@ -397,3 +397,26 @@ fn a_long_edit_shows_the_start_of_its_diff_says_it_was_cut_and_counts_the_whole(
     let last = lines.last().unwrap();
     assert_eq!((last.kind, last.text.as_str()), (DiffKind::Gap, CUT));
 }
+
+#[test]
+fn assistant_pictures_follow_the_said_message() {
+    let mut parts = read(
+        &[
+            said(Role::User, "show"),
+            said(Role::Assistant, "![plot](plot.png)"),
+        ],
+        false,
+    );
+    with_pictures(
+        &mut parts,
+        &[tsumugi_protocol::MessagePictures {
+            message: 1,
+            paths: vec!["/plot.png".into()],
+        }],
+    );
+    assert!(matches!(
+        &parts[1],
+        ConversationPart::Said { user: false, text, pictures, .. }
+            if text == "![plot](plot.png)" && pictures == &["/plot.png"]
+    ));
+}

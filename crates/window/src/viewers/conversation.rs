@@ -1,11 +1,13 @@
 //! A conversation read in order: the user's words in bubbles, the replies as
 //! prose, and the work between them folded into one line a run.
 
+use std::{collections::HashMap, path::PathBuf, sync::Arc};
 use tsumugi_core::icons::Icon;
 use tsumugi_model::KnownCodes;
 use tsumugi_model::conversation::runs::{self, Item, Part, RunState};
 use tsumugi_model::conversation::tools::{self, Change, Kind, Phase, Question, Step};
 use tsumugi_model::conversation::{CUT, Message, Role, Tool};
+use tsumugi_protocol::MessagePictures;
 
 use super::session_codes::link_codes;
 use super::{escape, render_post};
@@ -34,9 +36,30 @@ fn kind_icon(kind: Kind) -> Icon {
 /// The conversation as the page draws it. `working`: the session is still
 /// at its turn, whose last calls may still run and whose time is not yet
 /// known. The codes of the sessions `known` link to them.
-pub fn conversation_fragment(messages: &[Message], working: bool, known: &KnownCodes) -> String {
+pub fn conversation_fragment(
+    messages: &[Message],
+    working: bool,
+    known: &KnownCodes,
+    pictures: &[MessagePictures],
+    thumbs: &HashMap<PathBuf, Option<Arc<str>>>,
+) -> String {
     if messages.is_empty() {
         return "<p class=\"conversation-empty\">No conversation yet.</p>".into();
+    }
+    let mut buttons = HashMap::<usize, String>::new();
+    for picture in pictures {
+        for path in &picture.paths {
+            if let Some(Some(url)) = thumbs.get(path)
+                && let Some(path) = path.to_str()
+            {
+                let path = escape(path);
+                buttons.entry(picture.message).or_default().push_str(&format!(
+                    "<button type=\"button\" class=\"conversation-picture\" data-conversation-picture=\"{path}\" \
+                     title=\"Enlarge picture\"><img src=\"{}\" alt=\"{path}\"></button>",
+                    escape(url)
+                ));
+            }
+        }
     }
     let parts = runs::parts(messages);
     let last = parts.len().saturating_sub(1);
@@ -61,7 +84,12 @@ pub fn conversation_fragment(messages: &[Message], working: bool, known: &KnownC
                 escape(&m.text),
                 foot(m)
             )),
-            Part::Said(i, m) => out.push_str(&said(m, *i, known)),
+            Part::Said(i, m) => out.push_str(&said(
+                m,
+                *i,
+                known,
+                buttons.get(i).map_or("", String::as_str),
+            )),
             Part::Plan(i, tool, steps) => out.push_str(&plan(tool, steps, *i)),
             Part::Asked(i, tool, asked) => out.push_str(&question(tool, asked, *i, live)),
             Part::Progress(i, m) => out.push_str(&progress(m, *i, known)),
@@ -122,20 +150,49 @@ fn foot(m: &Message) -> String {
 
 /// What is written in `markdown`, with the sessions it names linked.
 fn post(markdown: &str, known: &KnownCodes) -> String {
-    link_codes(render_post(markdown), known)
+    use lol_html::{RewriteStrSettings, element, html_content::ContentType, rewrite_str};
+    let html = render_post(markdown);
+    if !html.contains("<img") {
+        return link_codes(html, known);
+    }
+    // Local files belong to the work host. Only its thumbnails can display them.
+    let html = rewrite_str(
+        &html,
+        RewriteStrSettings::new().append_element_content_handler(element!("img", |img| {
+            let src = img
+                .get_attribute("src")
+                .unwrap_or_default()
+                .to_ascii_lowercase();
+            if !["https://", "data:"]
+                .iter()
+                .any(|prefix| src.starts_with(prefix))
+            {
+                // Attribute entities are already escaped. Keep literal tags inert too.
+                let alt = img
+                    .get_attribute("alt")
+                    .unwrap_or_default()
+                    .replace('<', "&lt;")
+                    .replace('>', "&gt;");
+                img.replace(&alt, ContentType::Html);
+            }
+            Ok(())
+        })),
+    )
+    .unwrap_or_else(|_| escape(markdown));
+    link_codes(html, known)
 }
 
-fn said(m: &Message, index: usize, known: &KnownCodes) -> String {
+fn said(m: &Message, index: usize, known: &KnownCodes, buttons: &str) -> String {
     match m.role {
         Role::User => format!(
             "<section class=\"conversation-message user\" data-message=\"{index}\">\
-            <div class=\"conversation-bubble markdown-body\">{}</div>{}</section>",
+            <div class=\"conversation-bubble markdown-body\">{}{buttons}</div>{}</section>",
             post(&m.text, known),
             foot(m)
         ),
         Role::Assistant => format!(
             "<section class=\"conversation-message assistant\" data-message=\"{index}\">\
-            <div class=\"conversation-text markdown-body\">{}</div>{}</section>",
+            <div class=\"conversation-text markdown-body\">{}{buttons}</div>{}</section>",
             post(&m.text, known),
             foot(m)
         ),

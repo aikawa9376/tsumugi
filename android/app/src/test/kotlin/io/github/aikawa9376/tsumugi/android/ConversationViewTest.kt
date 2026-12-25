@@ -14,6 +14,15 @@ import org.junit.Test
 
 class ConversationViewTest {
     @Test
+    fun assistantRepliesKeepMarkdownAndPictures() {
+        val text = "[Image #7] ![chart](plot.png)"
+        val reply = ConversationPart.Said(1u, false, text, null, listOf("/plot.png"))
+        val drawn = mutableListOf<String>()
+        reply.drawReply({ drawn.add(it) }, { drawn.addAll(it) })
+        assertEquals(listOf(text, "/plot.png"), drawn)
+    }
+
+    @Test
     fun a_turn_error_keeps_its_message_key() {
         assertEquals(9L, partKey(ConversationPart.TurnError(9u, "bad…", "bad\nbody")))
     }

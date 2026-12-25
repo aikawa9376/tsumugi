@@ -11,6 +11,7 @@ addEventListener('message',function(e){
 });
 addEventListener('keydown',function(e){
   var t=e.target;
+  if(t&&t.tagName==='BUTTON'&&t.hasAttribute('data-conversation-picture')&&(e.key==='Enter'||e.key===' '))return;
   if(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))return;
   parent.postMessage({tsumugiViewerKey:1,key:e.key,code:e.code,ctrlKey:e.ctrlKey,
     metaKey:e.metaKey,altKey:e.altKey,shiftKey:e.shiftKey},'*');

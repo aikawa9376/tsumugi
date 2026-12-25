@@ -167,11 +167,19 @@ agent's interface is answered by switching back to the console.
 A [session's code](sessions.md#a-sessions-code) in what is said links to that
 session, and a [local issue's number](local-issues.md) to that issue.
 
+On desktop and phone, open a thumbnail to enlarge a picture. Your messages
+show managed attachments. Agent replies show each available local image
+linked or embedded in Markdown once per message. Relative paths start in the
+session directory. Missing images leave the words in place.
+
 The host can discard old cached conversation images. Images embedded in the
 transcript are restored when the conversation is reopened.
 
 ### Tests
 
+- `only_managed_user_images_become_previews`
+- `assistant_markdown_previews_local_images_once`
+- `conversation_thumbnails_replace_broken_local_images`
 - Open conversations keep their pictures during cache cleanup.
 - Cleanup removes expired images and then the oldest excess images.
 - `a_long_input_is_cut_in_each_of_its_strings_and_stays_json`
