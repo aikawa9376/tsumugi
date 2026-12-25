@@ -342,7 +342,17 @@ impl Store {
         if kept.is_empty() {
             return Ok(result);
         }
-        let records = self.session_records()?;
+        let records = self.session_records().or_else(|_| {
+            // An unrelated damaged session must not make the task list unreadable.
+            let mut query = self.connection.prepare_cached(&format!(
+                "SELECT {} FROM sessions WHERE id IN (SELECT session FROM task_requesters)",
+                super::SESSION_COLUMNS
+            ))?;
+            query
+                .query_map([], super::read_session)?
+                .map(|row| row?)
+                .collect::<Result<Arc<[Session]>>>()
+        })?;
         let sessions: HashMap<_, _> = records.iter().map(|s| (s.id, s)).collect();
         let mut bots = self
             .connection
@@ -703,10 +713,13 @@ pub(super) mod tests {
         let other = plain(&mut store, "other");
         let id = queue(&dir, &mut store, Some(&asker(owner, None)));
         let damage = |session: SessionId| {
-            store.connection.execute(
-                "UPDATE sessions SET agent = 'unknown' WHERE id = ?1",
-                [session.to_string()],
-            ).unwrap();
+            store
+                .connection
+                .execute(
+                    "UPDATE sessions SET agent = 'unknown' WHERE id = ?1",
+                    [session.to_string()],
+                )
+                .unwrap();
         };
         damage(other);
         assert_eq!(requester(&store, &id).unwrap().name, "owner");
@@ -735,7 +748,10 @@ pub(super) mod tests {
             store.connection.flush_prepared_statement_cache();
             let issues = store.local_issues().unwrap();
             assert_eq!(issues.len(), count);
-            let sessions = format!("SELECT {} FROM sessions ORDER BY rowid", super::super::SESSION_COLUMNS);
+            let sessions = format!(
+                "SELECT {} FROM sessions ORDER BY rowid",
+                super::super::SESSION_COLUMNS
+            );
             for sql in [
                 issues::ALL_ISSUES,
                 sessions.as_str(),

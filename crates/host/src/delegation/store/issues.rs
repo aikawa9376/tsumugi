@@ -11,6 +11,12 @@ use tsumugi_model::{
 
 use super::{Asker, Code, Error, Result, Store};
 
+pub(super) const ALL_ISSUES: &str = "SELECT i.id, i.dir, i.title, i.body, i.state, i.session, s.terminal, i.error, i.seq, o.schedule, t.project, i.priority, b.bot, i.hidden
+             FROM local_issues i LEFT JOIN sessions s ON s.id = i.session
+             LEFT JOIN task_projects t ON t.issue = i.id
+             LEFT JOIN task_bots b ON b.issue = i.id
+             LEFT JOIN schedule_issues o ON o.issue = i.id ORDER BY i.seq";
+
 // Only the live host knows that an unattached start is still underway.
 // After a restart, reconciliation must again fail any abandoned claim.
 static STARTS: std::sync::Mutex<BTreeSet<String>> = std::sync::Mutex::new(BTreeSet::new());
@@ -324,13 +330,7 @@ impl Store {
     }
 
     fn read_local_issues(&self, projects: &Path) -> Result<std::sync::Arc<[LocalIssue]>> {
-        let mut query = self.connection.prepare_cached(
-            "SELECT i.id, i.dir, i.title, i.body, i.state, i.session, s.terminal, i.error, i.seq, o.schedule, t.project, i.priority, b.bot, i.hidden
-             FROM local_issues i LEFT JOIN sessions s ON s.id = i.session
-             LEFT JOIN task_projects t ON t.issue = i.id
-             LEFT JOIN task_bots b ON b.issue = i.id
-             LEFT JOIN schedule_issues o ON o.issue = i.id ORDER BY i.seq",
-        )?;
+        let mut query = self.connection.prepare_cached(ALL_ISSUES)?;
         let rows = query.query_map([], |row| {
             let state: String = row.get(4)?;
             let record: Option<String> = row.get(5)?;
