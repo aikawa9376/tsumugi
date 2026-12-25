@@ -1,9 +1,70 @@
 //! The models each configured profile's agent offers, asked again as the
 //! profiles change and while they go unanswered.
-use std::{collections::HashMap, time::Duration};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+    time::{Duration, SystemTime},
+};
 use tsumugi_protocol::Change;
 
 use super::Context;
+
+use crate::settings::Settings;
+
+#[derive(PartialEq, Eq)]
+struct FileStamp {
+    modified: SystemTime,
+    len: u64,
+    #[cfg(unix)]
+    identity: (u64, u64, i64, i64),
+    #[cfg(not(unix))]
+    created: SystemTime,
+}
+
+fn stamp(path: &Path) -> std::io::Result<Option<FileStamp>> {
+    #[cfg(unix)]
+    use std::os::unix::fs::MetadataExt;
+    let meta = match path.metadata() {
+        Ok(meta) => meta,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    Ok(Some(FileStamp {
+        modified: meta.modified()?,
+        len: meta.len(),
+        #[cfg(unix)]
+        identity: (meta.dev(), meta.ino(), meta.ctime(), meta.ctime_nsec()),
+        #[cfg(not(unix))]
+        created: meta.created()?,
+    }))
+}
+
+#[derive(Default)]
+struct ModelSettings(Option<(PathBuf, Option<FileStamp>, std::sync::Arc<Settings>)>);
+
+impl ModelSettings {
+    fn get<E>(
+        &mut self,
+        path: &Path,
+        load: impl FnOnce() -> Result<Settings, E>,
+    ) -> Result<std::sync::Arc<Settings>, E> {
+        let before = stamp(path);
+        if let (Ok(current), Some((source, previous, settings))) = (&before, &self.0)
+            && source == path
+            && current == previous
+        {
+            return Ok(settings.clone());
+        }
+        self.0 = None;
+        let settings = std::sync::Arc::new(load()?);
+        if let Ok(before) = before
+            && stamp(path).is_ok_and(|after| after == before)
+        {
+            self.0 = Some((path.into(), before, settings.clone()));
+        }
+        Ok(settings)
+    }
+}
 
 pub(super) async fn watch_models(context: Context) {
     let mut interval = tokio::time::interval(Duration::from_secs(1));
@@ -11,6 +72,7 @@ pub(super) async fn watch_models(context: Context) {
     // By the generation each profile is asked as, so a profile configured
     // anew is asked at once and an answer is learned for the one asked.
     let mut next: HashMap<u64, tokio::time::Instant> = HashMap::new();
+    let mut cache = ModelSettings::default();
     let mut asking = tokio::task::JoinSet::new();
     loop {
         tokio::select! {
@@ -30,7 +92,7 @@ pub(super) async fn watch_models(context: Context) {
                 continue;
             }
         }
-        let Ok(settings) = context.settings() else {
+        let Ok(settings) = cache.get(&crate::settings::path(), || context.settings()) else {
             continue;
         };
         let profiles = crate::programs::profiles(&settings);
@@ -79,13 +141,19 @@ fn model_settings_follow_creation_replacement_errors_and_removal() {
     let mut cache = ModelSettings::default();
     let load = || crate::settings::read(&crate::config::file(&path));
     assert_eq!(
-        cache.get(&path, load).unwrap(),
+        *cache.get(&path, load).unwrap(),
         crate::settings::Settings::default()
     );
     std::fs::write(&path, "zoom = 1.2").unwrap();
     assert_eq!(cache.get(&path, load).unwrap().zoom, 1.2);
     #[cfg(unix)]
-    assert_eq!(cache.get(&path, || panic!("unchanged")).unwrap().zoom, 1.2);
+    assert_eq!(
+        cache
+            .get::<String>(&path, || panic!("unchanged"))
+            .unwrap()
+            .zoom,
+        1.2
+    );
     let replacement = dir.path().join("replacement");
     std::fs::write(&replacement, "zoom = ???").unwrap();
     std::fs::rename(replacement, &path).unwrap();
@@ -93,7 +161,7 @@ fn model_settings_follow_creation_replacement_errors_and_removal() {
     assert!(cache.get(&path, load).is_err());
     std::fs::remove_file(&path).unwrap();
     assert_eq!(
-        cache.get(&path, load).unwrap(),
+        *cache.get(&path, load).unwrap(),
         crate::settings::Settings::default()
     );
 }

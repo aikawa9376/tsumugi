@@ -122,6 +122,20 @@ async fn dispatch(context: &Context, request: Request) -> Result<Value> {
         return super::client::dispatch(context, grant, request.command).await;
     }
     let credential = request.credential;
+    if matches!(request.command, Command::Next) {
+        return context
+            .call(move |store| {
+                let id = store.authenticate(&credential)?;
+                if !store.has_waiting_message(id)? {
+                    return Ok(Value::Null);
+                }
+                match next_message(store, id)? {
+                    Some((message, sender)) => answer(delivery(store, &message, sender.as_ref())?),
+                    None => Ok(Value::Null),
+                }
+            })
+            .await;
+    }
     let caller = context
         .call(move |store| {
             let id = store.authenticate(&credential)?;
@@ -310,20 +324,7 @@ async fn dispatch(context: &Context, request: Request) -> Result<Value> {
             "Only an external MCP client asks for that; a session reads it elsewhere",
         )),
         Command::Antigravity(asked) => super::antigravity::hook(context, &caller, asked).await,
-        Command::Next => {
-            let id = caller.id;
-            let next = context
-                .call(move |store| {
-                    next_message(store, id)?
-                        .map(|(message, sender)| delivery(store, &message, sender.as_ref()))
-                        .transpose()
-                })
-                .await?;
-            match next {
-                Some(delivery) => answer(delivery),
-                None => Ok(Value::Null),
-            }
-        }
+        Command::Next => unreachable!("handled with authentication"),
         Command::Delivered { id } => {
             let recipient = caller.id;
             context

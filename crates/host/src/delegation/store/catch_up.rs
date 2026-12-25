@@ -288,7 +288,9 @@ impl Store {
                 "The work host has not listed live sessions yet",
             ));
         }
-        let tx = self.connection.transaction()?;
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Deferred)?;
         let (checkpoint, through, coverage_started_at_ms, lost_sequence, lost_at_ms, acknowledged_at_ms): (
             i64,
             i64,

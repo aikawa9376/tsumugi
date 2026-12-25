@@ -113,16 +113,22 @@ impl Watcher {
         let now = context.daemon.generation();
         // Ask once after the listing, and only if something appears to have ended.
         let draining = async { bounded(draining).await.ok() }.shared();
-        let mut interrupted = self
-            .terminals(context, native, now.as_deref(), draining.clone())
-            .await?;
         let antigravity = context.antigravity.clone();
-        let records = context
+        let (terminals, records, waiting, budgets) = context
             .call(move |store| {
+                let terminals = store.terminals()?;
                 let records = store.watched_records()?;
                 antigravity.discard_ended(&records);
-                Ok(records)
+                Ok((
+                    terminals,
+                    records,
+                    store.waiting_recipients()?,
+                    store.guarded_sessions()?,
+                ))
             })
+            .await?;
+        let mut interrupted = self
+            .terminals(context, terminals, native, now.as_deref(), draining.clone())
             .await?;
         // Each check owns its state so a silent screen costs one timeout
         // across the listing, while other sessions keep making progress.
@@ -133,14 +139,19 @@ impl Watcher {
             .filter_map(|record| Some((record, record.terminal?)))
         {
             let mut watch = self.sessions.remove(&record.id).unwrap_or_default();
-            let listed = native.iter().find(|n| n.id == terminal);
+            let budget = budgets.get(&record.id);
+            let listing = Listing {
+                native: native.iter().find(|n| n.id == terminal),
+                generation: now.as_deref(),
+                waiting: waiting.contains(&record.id) && !matches!(budget, Some(Some(_))),
+                guarded: budget.is_some(),
+            };
             let draining = draining.clone();
-            let now = now.as_deref();
             let visible = &visible;
             checks.push(async move {
                 watch.collect();
                 let result = watch
-                    .check(context, record.clone(), listed, now, visible, draining)
+                    .check(context, record.clone(), listing, visible, draining)
                     .await;
                 let interrupted = matches!(result, Ok(true));
                 if should_warn(&mut watch.last_error, &result.map(drop)) {
@@ -161,10 +172,13 @@ impl Watcher {
             interrupted |= lost;
             self.sessions.insert(id, watch);
         }
+        if !interrupted {
+            return Ok(());
+        }
         let restore = context
             .settings()
             .map_or(RestoreSessions::Ask, |settings| settings.restore_sessions);
-        if interrupted && restore != RestoreSessions::Ask {
+        if restore != RestoreSessions::Ask {
             let waiting = context
                 .call(|store| {
                     Ok(crate::restore::listed(
@@ -192,11 +206,11 @@ impl Watcher {
     async fn terminals(
         &mut self,
         context: &Context,
+        kept: Vec<crate::delegation::store::KeptTerminal>,
         native: &[tsumugi_term::Session],
         now: Option<&str>,
         draining: impl Future<Output = Option<bool>> + Clone,
     ) -> Result<bool> {
-        let kept = context.call(|store| store.terminals()).await?;
         let mut interrupted = false;
         let mut errors = HashMap::new();
         for kept in kept {
@@ -228,17 +242,25 @@ impl Watcher {
     }
 }
 
+struct Listing<'a> {
+    native: Option<&'a tsumugi_term::Session>,
+    generation: Option<&'a str>,
+    waiting: bool,
+    guarded: bool,
+}
+
 impl SessionWatch {
     /// Whether this session was interrupted and needs a restore decision.
     async fn check<F: Future<Output = tsumugi_term::Result<Vec<String>>>>(
         &mut self,
         context: &Context,
         mut record: Session,
-        listed: Option<&tsumugi_term::Session>,
-        now: Option<&str>,
+        listing: Listing<'_>,
         visible: impl Fn(u128) -> F,
         draining: impl Future<Output = Option<bool>>,
     ) -> Result<bool> {
+        let listed = listing.native;
+        let now = listing.generation;
         let terminal = record.terminal.expect("watched terminal");
 
         if listed.is_none_or(|native| native.exited) {
@@ -284,8 +306,11 @@ impl SessionWatch {
             let current = self
                 .follow_conversation(context, &mut record, native)
                 .await?;
+            if !listing.waiting {
+                return Ok(false);
+            }
             if record.agent == Agent::Codex && current && record.readiness == Readiness::Ready {
-                self.deliver(context, &record).await?;
+                self.deliver(context, &record, listing.guarded).await?;
             }
             if record.agent == Agent::Antigravity && record.readiness == Readiness::Ready {
                 self.hand_over(context, &record, terminal).await?;
@@ -491,7 +516,7 @@ impl SessionWatch {
     }
 
     /// Hands a Codex session its oldest waiting message through Codex's own queue.
-    async fn deliver(&mut self, context: &Context, record: &Session) -> Result<()> {
+    async fn deliver(&mut self, context: &Context, record: &Session, guarded: bool) -> Result<()> {
         let Some(conversation) = record.conversation.clone() else {
             return Ok(());
         };
@@ -499,9 +524,7 @@ impl SessionWatch {
             return Ok(());
         }
         let id = record.id;
-        if context.call(move |store| store.has_budget(id)).await?
-            && let Some(terminal) = record.terminal
-        {
+        if guarded && let Some(terminal) = record.terminal {
             let screen = bounded(context.daemon.visible(terminal)).await?;
             let adapter = tsumugi_agents::adapter(record.agent);
             // A guarded Codex uses its stop hook to take messages during a
