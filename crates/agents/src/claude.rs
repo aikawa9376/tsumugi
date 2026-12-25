@@ -141,7 +141,7 @@ struct Listed {
 #[derive(PartialEq)]
 struct SessionStamp {
     directory: PathBuf,
-    files: std::collections::BTreeMap<std::ffi::OsString, (std::time::SystemTime, u64, bool)>,
+    files: std::collections::BTreeMap<std::ffi::OsString, (std::time::SystemTime, u64)>,
 }
 
 fn session_stamp(home: &Path) -> Option<SessionStamp> {
@@ -153,16 +153,17 @@ fn session_stamp(home: &Path) -> Option<SessionStamp> {
         if path.extension().is_none_or(|ext| ext != "json") {
             continue;
         }
+        // The listing command itself can leave a file after it exits.
+        let Some(pid) = path.file_stem()?.to_str()?.parse::<u32>().ok() else {
+            continue;
+        };
+        if pid == 0 || pid > i32::MAX as u32 || !tsumugi_sys::process::alive(pid) {
+            continue;
+        }
         let metadata = entry.metadata().ok()?;
-        let alive = path
-            .file_stem()?
-            .to_str()?
-            .parse::<u32>()
-            .ok()
-            .is_some_and(tsumugi_sys::process::alive);
         files.insert(
             entry.file_name(),
-            (metadata.modified().ok()?, metadata.len(), alive),
+            (metadata.modified().ok()?, metadata.len()),
         );
     }
     Some(SessionStamp { directory, files })
