@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Map, Value, json};
 use tsumugi_model::{ConversationStats, Tokens};
 
+use super::subagents::Assignment;
 use crate::ConversationReader;
 use crate::links::{Collector, Links};
 use crate::tail::{Follow, Tail};
@@ -22,7 +23,7 @@ pub(super) struct Transcript {
     /// How many calls were taken in, which names the next.
     calls: usize,
     /// Tool call ids waiting for their `GENERIC` result records, oldest first.
-    open: VecDeque<String>,
+    open: VecDeque<(String, Option<Assignment>)>,
 }
 
 impl Transcript {
@@ -61,7 +62,7 @@ impl Transcript {
     /// Close any tool calls that did not receive a `GENERIC` result before the
     /// next turn so none are left stuck running.
     fn close_open(&mut self) {
-        while let Some(id) = self.open.pop_front() {
+        while let Some((id, _)) = self.open.pop_front() {
             self.found.returned(&id, &json!(""), false);
         }
     }
@@ -162,7 +163,6 @@ impl Follow for Transcript {
     }
 
     fn take(&mut self, record: &Value) {
-        self.children.take(record);
         let timestamp = &record["created_at"];
         let at_ms = timestamp.as_str().and_then(crate::time::epoch_ms);
         match record["type"].as_str() {
@@ -239,7 +239,9 @@ impl Follow for Transcript {
                         let id = format!("antigravity-{}", self.calls);
                         let (name, input) =
                             normalize_tool(raw_name, &call["args"], self.encoded_args);
-                        self.open.push_back(id.clone());
+                        let assignment =
+                            (raw_name == "invoke_subagent").then(|| Assignment::new(&input));
+                        self.open.push_back((id.clone(), assignment));
                         parts.push(json!({
                             "type": "tool_use",
                             "id": id,
@@ -257,12 +259,15 @@ impl Follow for Transcript {
                 }
             }
             Some("GENERIC") => {
-                if let Some(id) = self.open.pop_front() {
+                if let Some((id, assignment)) = self.open.pop_front() {
                     let content = record["content"].as_str().unwrap_or_default();
                     let failed = matches!(
                         record["status"].as_str(),
                         Some("ERROR" | "FAILED" | "CANCELLED")
                     );
+                    if !failed && let Some(assignment) = assignment {
+                        self.children.created(assignment, content, at_ms);
+                    }
                     self.found
                         .returned(&id, &Value::String(content.to_string()), failed);
                 }

@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use rusqlite::{Connection, OpenFlags};
+use serde::Deserialize;
 use serde_json::Value;
 
 use super::past::transcript_path;
@@ -181,9 +182,28 @@ fn calls(record: &Value) -> impl Iterator<Item = &Value> {
     record["tool_calls"].as_array().into_iter().flatten()
 }
 
+pub(super) struct Assignment {
+    role: Option<String>,
+    kind: Option<String>,
+    prompt: String,
+    started_ms: Option<u64>,
+}
+
+impl Assignment {
+    pub(super) fn new(input: &Value) -> Self {
+        let text = |key: &str| input[key].as_str().map(str::to_owned);
+        Self {
+            role: text("Role"),
+            kind: text("TypeName"),
+            prompt: text("Prompt").unwrap_or_default(),
+            started_ms: None,
+        }
+    }
+}
+
 pub(super) struct Children {
     behind: Behind,
-    prompts: HashMap<String, Vec<String>>,
+    assignments: HashMap<String, Assignment>,
     files: HashMap<String, Steps>,
 }
 
@@ -191,7 +211,7 @@ impl Children {
     pub(super) fn new(root: PathBuf, id: String) -> Self {
         Self {
             behind: Behind::new(root, id),
-            prompts: HashMap::new(),
+            assignments: HashMap::new(),
             files: HashMap::new(),
         }
     }
@@ -199,19 +219,19 @@ impl Children {
     pub(super) fn restart(&mut self) {
         // Only the assignments came from the parent. Its absence must not
         // invalidate the database stamp or the children's read offsets.
-        self.prompts.clear();
+        self.assignments.clear();
     }
 
-    pub(super) fn take(&mut self, record: &Value) {
-        for call in calls(record).filter(|c| c["name"] == "invoke_subagent") {
-            let arg = |key: &str| {
-                call["args"][key]
-                    .as_str()
-                    .map(|s| serde_json::from_str::<String>(s).unwrap_or_else(|_| s.into()))
-            };
-            if let (Some(name), Some(prompt)) = (arg("agent_name"), arg("prompt")) {
-                self.prompts.entry(name).or_default().push(prompt);
-            }
+    pub(super) fn created(&mut self, mut assignment: Assignment, content: &str, at: Option<u64>) {
+        // The result embeds a JSON object between two blocks of prose.
+        let Some((_, body)) = content.split_once("Created the following subagent:") else {
+            return;
+        };
+        if let Ok(value) = Value::deserialize(&mut serde_json::Deserializer::from_str(body))
+            && let Some(id) = value["conversationId"].as_str()
+        {
+            assignment.started_ms = at;
+            self.assignments.insert(id.into(), assignment);
         }
     }
 
@@ -220,24 +240,19 @@ impl Children {
         let mut held = Vec::new();
         for row in &self.behind.rows {
             let standing = self.behind.standing(row);
-            let prompt = self
-                .prompts
-                .get(&row.name)
-                .and_then(|v| match v.as_slice() {
-                    [one] => Some(one.clone()),
-                    _ => None,
-                })
-                .unwrap_or_default();
+            let assignment = self.assignments.get(&row.id);
             held.push(Held {
                 agent: Agent {
                     call: row.id.clone(),
                     id: Some(row.id.clone()),
-                    description: row.name.clone(),
-                    kind: None,
+                    description: assignment
+                        .and_then(|a| a.role.clone())
+                        .unwrap_or_else(|| row.name.clone()),
+                    kind: assignment.and_then(|a| a.kind.clone()),
                     title: None,
-                    prompt,
+                    prompt: assignment.map(|a| a.prompt.clone()).unwrap_or_default(),
                     standing,
-                    started_ms: None,
+                    started_ms: assignment.and_then(|a| a.started_ms),
                     ended_ms: (standing != Standing::Running)
                         .then_some(row.modified)
                         .flatten(),
@@ -246,6 +261,7 @@ impl Children {
                 ended: row.modified.unwrap_or_default(),
             });
         }
+        held.sort_by_key(|h| h.agent.started_ms);
         let mut agents = latest(&held);
         self.files
             .retain(|id, _| agents.iter().any(|a| a.call == *id));
