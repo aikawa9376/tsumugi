@@ -454,6 +454,8 @@ Each group shows its newest few, five unless the settings say otherwise
 ([settings](settings.md#settingstoml)), and a row that shows the rest;
 opened, it shows them all until the group is folded or Tsumugi runs again.
 
+Running and the opened view identify each subagent even when its kind is
+unknown. When known, its kind appears alongside the label.
 A subagent is named as the session last summed up a message it sent it, or
 by its description or name when there is no summary. Opening one shows what it
 was started as, what it was asked, the latest steps it took, and, once it
