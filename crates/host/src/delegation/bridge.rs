@@ -132,12 +132,45 @@ impl Drop for Background {
     }
 }
 
+fn compact_schema(mut schema: schemars::Schema, keep_description: bool) -> Value {
+    fn compact(node: &mut schemars::Schema) {
+        if node.get("default").is_some_and(|value| match value {
+            Value::Null | Value::Bool(false) => true,
+            Value::String(s) => s.is_empty(),
+            Value::Array(a) => a.is_empty(),
+            Value::Object(o) => o.is_empty(),
+            _ => false,
+        }) {
+            node.remove("default");
+        }
+        if matches!(
+            node.get("format").and_then(Value::as_str),
+            Some("uint" | "uint32" | "uint64" | "double")
+        ) {
+            node.remove("format");
+        }
+        schemars::transform::transform_subschemas(&mut compact, node);
+    }
+
+    schema.remove("$schema");
+    schema.remove("title");
+    if !keep_description {
+        schema.remove("description");
+    }
+    compact(&mut schema);
+    schema.to_value()
+}
+
 /// The tools every session has, whoever started it.
 fn tools() -> Vec<Value> {
     use super::protocol::{
         AskOpener, CloseSession, Ports, Rename, ReportDone, Send, Sessions, Start, Wait,
     };
-    let tool = |name: &str, description: &str, schema: schemars::Schema| json!({"name": name, "description": description, "inputSchema": schema});
+    let tool = |name: &str, description: &str, schema: schemars::Schema| {
+        // Only this summary adds where a task's leader and workers save by default.
+        let input = compact_schema(schema, name == "create_local_issue");
+        json!({"name": name, "description": description, "inputSchema": input})
+    };
     vec![
         tool(
             "start_session",
