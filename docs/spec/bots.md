@@ -410,7 +410,8 @@ tsumugi bot reply-draft <bot-id> --project <project-id> --session <session-id> \
 Chat, and waits briefly for its normal prompt. When delivery is confirmed,
 its JSON result names the session, its code, and a reference for the prompt.
 The local `reply-draft` command uses the session and reference to retrieve
-the matching turn's assistant prose once available. Its result is local
+the matching turn's assistant prose from the saved conversation, even on
+the first request after the answer was recorded. Its result is local
 and may contain private information.
 
 The Slack bridge passes `--slack-reply` on the prompt to ask the bot to
@@ -856,6 +857,9 @@ claiming a review or lost confirmation, check its Home Chat and the
 - an external address requires the full ids of a bot and its project
 - external prompt text cannot become a terminal command or carry control keys
 - a message an external MCP client sends a bot arrives as an external message that names its origin, and the client cannot switch the Home Chat
+- a Slack draft reads the designated answer from a saved conversation
+- a local draft reads assistant prose from a saved conversation
+- a draft waits briefly for the first OpenCode export
 - a reply draft stays within the referenced turn and contains only assistant prose
 - an automatic Slack draft contains only the last answer designated for its own request
 - the manifest enables direct messages and the scopes for sender names and replies
