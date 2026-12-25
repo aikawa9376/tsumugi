@@ -508,8 +508,25 @@ pub fn list(details: &Details, work: Option<Work<'_>>) -> Option<Listing> {
 /// the conversation it goes on in.
 pub fn stats(details: &Details, work: Option<Work<'_>>) -> Option<ConversationStats> {
     let shown = shown_session(details, work.map(|w| w.work()))?;
-    let conversation = session_read(details, work)?.conversation.as_ref()?;
-    (conversation.id == shown.session_id).then(|| conversation.stats.clone())
+    current_stats(session_read(details, work)?, &shown.session_id)
+}
+
+/// Combine only readings that belong to the session's current conversation.
+pub fn current_stats(read: &SessionRead, id: &str) -> Option<ConversationStats> {
+    let mut stats = read
+        .conversation
+        .as_ref()
+        .filter(|c| c.id == id)?
+        .stats
+        .clone();
+    if stats.context.is_none() {
+        stats.context = read
+            .context
+            .as_ref()
+            .filter(|c| c.conversation == id)
+            .map(|c| c.context);
+    }
+    Some(stats)
 }
 
 /// The gauges of the agent's usage: how full the shown conversation's
@@ -524,18 +541,7 @@ pub fn usage(details: &Details, work: Option<Work<'_>>, now_ms: u64) -> Vec<Gaug
             .unwrap_or_default(),
         _ => Vec::new(),
     };
-    let context = stats(details, work).and_then(|stats| {
-        let shown = shown_session(details, work.map(|w| w.work()))?;
-        let asked = session_read(details, work)?
-            .context
-            .as_ref()
-            .filter(|c| c.conversation == shown.session_id)
-            .map(|c| c.context);
-        context_gauge(&ConversationStats {
-            context: stats.context.or(asked),
-            ..stats
-        })
-    });
+    let context = stats(details, work).as_ref().and_then(context_gauge);
     if let Some(gauge) = context {
         out.insert(0, gauge);
     }
