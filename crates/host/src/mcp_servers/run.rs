@@ -217,6 +217,12 @@ pub(crate) fn serve_remote(
     );
 }
 
+pub(super) fn can_inherit(name: &str) -> bool {
+    #[cfg(windows)]
+    let name = &name.to_ascii_uppercase();
+    !crate::env::reserved_delegation(name)
+}
+
 /// What a command is run with: this process's environment without the
 /// credential of the session it runs in, and then the server's own entries.
 pub(crate) fn command_for(
@@ -230,9 +236,14 @@ pub(crate) fn command_for(
     command.envs(
         inherited
             .into_iter()
-            .filter(|(name, _)| !name.to_str().is_some_and(crate::env::reserved_delegation)),
+            .filter(|(name, _)| name.to_str().is_none_or(can_inherit)),
     );
-    command.envs(env.iter().map(|(name, value)| (name, value)));
+    // Explicit inheritance resolves into the server entries before launch.
+    command.envs(
+        env.iter()
+            .filter(|(name, _)| can_inherit(name))
+            .map(|(name, value)| (name, value)),
+    );
     #[cfg(unix)]
     in_a_group_of_its_own(&mut command);
     command

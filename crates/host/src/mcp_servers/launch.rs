@@ -20,6 +20,14 @@ fn remote(server: &ResolvedServer) -> bool {
     matches!(server.transport, ResolvedTransport::Remote { .. })
 }
 
+fn inherited(server: &ResolvedServer) -> impl Iterator<Item = &str> {
+    server
+        .inherited
+        .iter()
+        .map(String::as_str)
+        .filter(|name| run::can_inherit(name))
+}
+
 /// The arguments of `tsumugi` that run `server`, whose definitions `dir`
 /// keeps. A remote server may ask the user to approve a call, so the program
 /// is told how long it may wait, `patience` seconds.
@@ -75,8 +83,12 @@ pub(crate) fn pi_env(dir: &Path, servers: &[ResolvedServer]) -> Option<(String, 
                 entry["remote"] = json!(true);
                 entry["timeout"] = json!(TOOL_SECONDS);
             }
-            if !server.inherited.is_empty() {
-                entry["inherit"] = json!(server.inherited);
+            if server.bots_only {
+                entry["bots_only"] = json!(true);
+            }
+            let names: Vec<_> = inherited(server).collect();
+            if !names.is_empty() {
+                entry["inherit"] = json!(names);
             }
             entry
         })
@@ -114,9 +126,8 @@ fn claude(program: &Path, dir: &Path, servers: &[ResolvedServer], delegated: boo
             "command": program,
             "args": wrapper(server, dir),
         });
-        // Claude Code does not pass on the session's credential, which the
-        // approvals of a remote server are asked with.
-        if delegated && remote(server) {
+        // Claude Code does not forward the session credential by default.
+        if delegated && (remote(server) || server.bots_only) {
             entry["env"] = json!({
                 TOKEN_ENV: format!("${{{TOKEN_ENV}}}"),
                 ROOT_ENV: format!("${{{ROOT_ENV}}}"),
@@ -135,11 +146,15 @@ fn codex(program: &Path, dir: &Path, servers: &[ResolvedServer]) -> Vec<String> 
             let name = &server.name;
             // Codex starts a server with an environment cut down to what it is
             // told to keep.
-            let mut kept: Vec<&str> = match remote(server) {
+            let mut kept: Vec<&str> = match remote(server) || server.bots_only {
                 true => CODEX_ENV_VARS.to_vec(),
                 false => Vec::new(),
             };
-            kept.extend(server.inherited.iter().map(String::as_str));
+            for variable in inherited(server) {
+                if !kept.contains(&variable) {
+                    kept.push(variable);
+                }
+            }
             let mut lines = vec![
                 format!("mcp_servers.{name}.command={}", json!(program)),
                 format!("mcp_servers.{name}.args={}", json!(wrapper(server, dir))),

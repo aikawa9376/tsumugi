@@ -75,7 +75,7 @@ export default function (pi) {
 			// A remote server may wait for the user to approve a call, longer
 			// than Pi's own limit on a request, and asks through the session.
 			if (typeof server.timeout === "number") entry.timeout = server.timeout;
-			if (server.remote && delegated) {
+			if ((server.remote || server.bots_only) && delegated) {
 				entry.env = {
 					TSUMUGI_DELEGATION_TOKEN: "${TSUMUGI_DELEGATION_TOKEN}",
 					TSUMUGI_DELEGATION_ROOT: "${TSUMUGI_DELEGATION_ROOT}",

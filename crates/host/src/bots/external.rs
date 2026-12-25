@@ -1,6 +1,10 @@
 //! Local integrations enter a Home Chat through its ordinary prompt.
 
-use std::time::Duration;
+use std::collections::VecDeque;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use tsumugi_agents::ConversationReader;
 
 use tsumugi_model::conversation::incoming::{self, marker, slack_marker};
 use tsumugi_model::conversation::{Message, Role};
@@ -193,16 +197,69 @@ pub(crate) async fn draft(
         return Ok(None);
     }
     let context = crate::programs::of_session(&chat).await?;
-    let reader =
-        tsumugi_agents::adapter(chat.agent).transcript(&context, &crate::paths::home(), &chat);
-    let Some(reader) = reader else {
-        return Ok(None);
-    };
     crate::environment::spawn_blocking(move || {
-        reply_text(&reader.messages(), &reference, slack_reply)
+        let key = (&chat.id, &chat.session_id, &reference);
+        let pending = slack_reply
+            .then(|| {
+                let mut held = PENDING.lock().unwrap_or_else(|e| e.into_inner());
+                held.retain(|p| p.at.elapsed() < Duration::from_secs(60));
+                let index = held
+                    .iter()
+                    .position(|p| (&p.session, &p.conversation, &p.reference) == key)?;
+                held.remove(index).map(|p| p.reader)
+            })
+            .flatten();
+        let mut reader = pending.or_else(|| {
+            tsumugi_agents::adapter(chat.agent).transcript(&context, &crate::paths::home(), &chat)
+        })?;
+        let answer = draft_from_reader(reader.as_mut(), chat.agent, &reference, slack_reply);
+        if slack_reply && answer.is_none() {
+            let mut held = PENDING.lock().unwrap_or_else(|e| e.into_inner());
+            held.truncate(3);
+            held.push_front(Pending {
+                session: chat.id,
+                conversation: chat.session_id,
+                reference,
+                reader,
+                at: Instant::now(),
+            });
+        }
+        answer
     })
     .await
     .map_err(|error| error.to_string())
+}
+
+// Slack retries while the transcript catches up. Keep a few outstanding
+// readers so a retry can resume a tail or collect a slow export.
+static PENDING: Mutex<VecDeque<Pending>> = Mutex::new(VecDeque::new());
+
+struct Pending {
+    session: String,
+    conversation: String,
+    reference: String,
+    reader: Box<dyn ConversationReader>,
+    at: Instant,
+}
+
+fn draft_from_reader(
+    reader: &mut dyn ConversationReader,
+    agent: tsumugi_model::Agent,
+    reference: &str,
+    slack_reply: bool,
+) -> Option<String> {
+    let start = Instant::now();
+    loop {
+        reader.read();
+        let messages = reader.messages();
+        if agent != tsumugi_model::Agent::OpenCode || !messages.is_empty() {
+            return reply_text(&messages, reference, slack_reply);
+        }
+        if start.elapsed() >= Duration::from_secs(3) {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }
 
 fn readable(chat: &Session, slack_reply: bool) -> bool {
@@ -249,6 +306,77 @@ fn reply_text(messages: &[Message], reference: &str, slack_reply: bool) -> Optio
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use serde_json::json;
+    use tsumugi_agents::AgentContext;
+    use tsumugi_model::Agent;
+
+    fn saved_draft(slack: bool, answer: &str) -> Option<String> {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        let mut context = AgentContext::builtin(Agent::Claude);
+        context.home = Some(home.into());
+        let mut chat = tsumugi_model::testing::session("chat")
+            .session_id("saved")
+            .build();
+        chat.cwd = home.into();
+        let path = tsumugi_agents::claude::places::transcript(
+            &context,
+            home,
+            chat.started_dir(),
+            &chat.session_id,
+        );
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let prompt = external_prompt("example", &incoming::slack("U123", "hello"), slack).unwrap();
+        let user = json!({"type":"user","message":{"role":"user","content":prompt}});
+        let reply = json!({"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":answer}]}});
+        std::fs::write(path, format!("{user}\n{reply}\n")).unwrap();
+        let mut reader = tsumugi_agents::adapter(Agent::Claude)
+            .transcript(&context, home, &chat)
+            .unwrap();
+        draft_from_reader(reader.as_mut(), Agent::Claude, "example", slack)
+    }
+
+    #[test]
+    fn a_slack_draft_reads_the_designated_answer_from_a_saved_conversation() {
+        assert_eq!(
+            saved_draft(true, "Slack reply [example]\nhello").as_deref(),
+            Some("hello")
+        );
+    }
+
+    #[test]
+    fn a_local_draft_reads_assistant_prose_from_a_saved_conversation() {
+        assert_eq!(
+            saved_draft(false, "local answer").as_deref(),
+            Some("local answer")
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_draft_waits_briefly_for_the_first_opencode_export() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        let mut context = AgentContext::builtin(Agent::OpenCode);
+        let mut chat = tsumugi_model::testing::session("chat")
+            .session_id("ses_a")
+            .build();
+        chat.cwd = home.into();
+        let export = json!({"messages":[
+            {"type":"user","text":external_prompt("example","hello",false).unwrap()},
+            {"type":"assistant","content":[{"type":"text","text":"exported answer"}]}
+        ]});
+        std::fs::write(home.join("conversation.json"), export.to_string()).unwrap();
+        context.launch.command = vec!["sh".into(), "-c".into(), "cat conversation.json".into()];
+        let mut reader = tsumugi_agents::adapter(Agent::OpenCode)
+            .transcript(&context, home, &chat)
+            .unwrap();
+        assert_eq!(
+            draft_from_reader(reader.as_mut(), Agent::OpenCode, "example", false).as_deref(),
+            Some("exported answer")
+        );
+    }
 
     #[test]
     fn a_home_chat_takes_the_users_words_unless_it_starts_or_waits_for_them() {
