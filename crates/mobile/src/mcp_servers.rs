@@ -14,7 +14,8 @@ use std::collections::BTreeMap;
 
 use tsumugi_model::Agent;
 use tsumugi_model::mcp::{
-    self, McpEntry, McpOrigin, McpServer, McpTransport, McpValue, command_line, split_command_line,
+    self, McpEntry, McpOrigin, McpScope, McpServer, McpTransport, McpValue, command_line,
+    split_command_line,
 };
 use tsumugi_protocol::{
     Answer, Ask, DiscoveredMcpServer, MCP_SEARCH_MIN, McpCandidate, McpDiscoveryProblem, McpDraft,
@@ -109,6 +110,10 @@ pub struct McpDefinitionInput {
     pub agents: Vec<String>,
     pub origin: McpOriginInput,
     pub transport: McpTransportInput,
+    /// Whether only the bots it is turned on for are given it; nothing where
+    /// the form does not offer the choice, so that the kept one stays.
+    #[uniffi(default = None)]
+    pub bots_only: Option<bool>,
 }
 
 /// The one change a save makes to the list the page last read.
@@ -199,6 +204,8 @@ pub struct McpServerRow {
     /// Whether a check can be asked: only an enabled, confirmed server is
     /// started.
     pub can_check: bool,
+    /// Whether only the bots it is turned on for are given it.
+    pub bots_only: bool,
     /// The form of this server, with no secret value.
     pub form: McpDefinitionInput,
 }
@@ -219,6 +226,8 @@ pub struct McpListPage {
     pub agents: Vec<McpAgentView>,
     /// Who is given the servers, and that a change applies afterwards.
     pub agents_note: String,
+    /// Whether the work host keeps a server's scope, so the form offers it.
+    pub scopes_supported: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
@@ -430,6 +439,8 @@ struct Pending {
 /// the registry results shown so far.
 #[derive(Default)]
 pub(crate) struct McpState {
+    /// Whether the work host read from keeps a server's scope.
+    scopes_supported: bool,
     list: Option<McpServerList>,
     pending: Option<Pending>,
     search: Option<(String, Vec<McpCandidate>)>,
@@ -513,6 +524,7 @@ fn definition_of(server: &McpServer) -> McpDefinitionInput {
         agents: server.agents.iter().map(|a| a.key().to_owned()).collect(),
         origin: origin_input(&server.origin),
         transport: transport_input(&server.transport),
+        bots_only: Some(server.scope() == McpScope::Bots),
     }
 }
 
@@ -525,6 +537,7 @@ fn definition_of_draft(draft: &McpDraft) -> McpDefinitionInput {
         agents: Vec::new(),
         origin: origin_input(&draft.origin),
         transport: transport_input(&draft.transport),
+        bots_only: Some(false),
     }
 }
 
@@ -580,6 +593,7 @@ fn definition_of_found(found: &DiscoveredMcpServer) -> McpDefinitionInput {
         agents: Vec::new(),
         origin: McpOriginInput::Custom,
         transport,
+        bots_only: Some(false),
     }
 }
 
@@ -658,7 +672,9 @@ fn edit_of(input: &McpDefinitionInput) -> Result<McpServerEdit, String> {
             name: input.name.trim().to_owned(),
             enabled: input.enabled,
             agents,
-            scope: None,
+            scope: input
+                .bots_only
+                .map(|bots| if bots { McpScope::Bots } else { McpScope::All }),
             transport,
             origin,
             reviewed: None,
@@ -752,6 +768,7 @@ fn row_of(view: &McpServerView) -> McpServerRow {
             .map(str::to_owned)
             .collect(),
         can_check: standing == McpStanding::On,
+        bots_only: server.scope() == McpScope::Bots,
         form: definition_of(server),
     }
 }
@@ -783,8 +800,9 @@ fn agents_note(given: &[Agent]) -> String {
     }
 }
 
-fn page_of(list: &McpServerList) -> McpListPage {
+fn page_of(list: &McpServerList, scopes_supported: bool) -> McpListPage {
     McpListPage {
+        scopes_supported,
         revision: list.revision.clone(),
         servers: list.servers.iter().map(row_of).collect(),
         reserved: list.reserved.clone(),
@@ -1113,7 +1131,13 @@ impl McpState {
     }
 
     fn current_page(&self) -> Option<McpListPage> {
-        self.list.as_ref().map(page_of)
+        self.list
+            .as_ref()
+            .map(|list| page_of(list, self.scopes_supported))
+    }
+
+    pub(crate) fn offer_scopes(&mut self, supported: bool) {
+        self.scopes_supported = supported;
     }
 
     pub(crate) fn finish_read(&mut self, reached: Reached) -> McpReadOutcome {
@@ -1121,7 +1145,7 @@ impl McpState {
             Reached::Unsupported => unsupported(|why| McpReadOutcome::Unsupported { why }),
             Reached::Failed(why) | Reached::Lost(why) => McpReadOutcome::Failed { why },
             Reached::Answer(Answer::McpServers(list)) => {
-                let page = page_of(&list);
+                let page = page_of(&list, self.scopes_supported);
                 self.list = Some(*list);
                 // What waited for the user's yes was made of the list before.
                 self.pending = None;
@@ -1165,7 +1189,7 @@ impl McpState {
                 if let Some(problems) = self.problems_of(&edit.server) {
                     return Err(Box::new(McpSaveOutcome::Invalid {
                         problems,
-                        page: page_of(list),
+                        page: page_of(list, self.scopes_supported),
                     }));
                 }
                 match edits.iter().position(|e| e.server.id == edit.server.id) {
@@ -1276,13 +1300,13 @@ impl McpState {
                 why: format!("{why}. Read the list again to see whether it was saved."),
             },
             Reached::Answer(Answer::McpServersSaved(list)) => {
-                let page = page_of(&list);
+                let page = page_of(&list, self.scopes_supported);
                 self.list = Some(*list);
                 McpSaveOutcome::Saved { page }
             }
             Reached::Answer(Answer::McpServersRefused(refused)) => {
                 let refused = *refused;
-                let page = page_of(&refused.current);
+                let page = page_of(&refused.current, self.scopes_supported);
                 let revision = refused.current.revision.clone();
                 self.list = Some(refused.current);
                 match refused.reason {
