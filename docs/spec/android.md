@@ -953,7 +953,9 @@ it could not read the bot.
 [dictation](#dictation) at once. Nothing is recorded without the sheet on
 screen, and leaving it stops listening. **Done** puts the words in a field, where
 the work machine corrects them as dictation is corrected while the bot has a
-running Home Chat; you can edit them and tap **Send**. Sending starts or resumes
+running Home Chat; you can edit them and tap **Send**. Words you edit or send
+while they are being corrected are left as they are, and the late correction
+says nothing in place of what became of your message. Sending starts or resumes
 the Home Chat when it is not running. The sheet closes once the work machine
 confirms the message; otherwise it says why and keeps the words. A message is
 never sent again by itself. A Home Chat that waits for your answer to a dialog
@@ -1473,6 +1475,8 @@ calls out requests for your reply without pulsing.
 - Done waits for the last words, but not for long
 - Cancel drops the words and what the recognizer still tells
 - leaving hands over the words heard and stops the recognizer
+- a dictation that is over, or paused, leaves no timer waiting
+- a correction that arrives after the sheet's words were edited or sent changes neither them nor what sending said
 - corrected words replace the ones heard only while the draft still holds them
 - the original and the corrected words can be swapped until the draft is edited or sent
 - a failed correction leaves the words heard and says why
