@@ -340,7 +340,8 @@ fn step(reported: &State, seen: Option<&State>, dialog: bool, submit: Option<Key
         Step::Refuse("a dialog of the agent holds the keys; answer it first")
     } else if at_prompt(seen, dialog) {
         Step::Type
-    } else if *reported == State::Working && seen == Some(&State::Working) {
+    } else if matches!(reported, State::Starting | State::Working) && seen == Some(&State::Working)
+    {
         submit.map_or(Step::Interrupt, Step::Steer)
     } else if *reported == State::Working || seen == Some(&State::Working) {
         Step::Interrupt
@@ -379,7 +380,9 @@ fn steer(
         {
             Some(Key::new("Enter"))
         }
-        Agent::OpenCode if foot.any(|row| row == "┃") => Some(Key::new("Enter")),
+        Agent::OpenCode if foot.any(|row| row.starts_with('╹') && row.contains('▀')) => {
+            Some(Key::new("Enter"))
+        }
         Agent::Antigravity if foot.any(|row| row.starts_with(['>', '❯', '›'])) => {
             let home = home.map(Path::to_owned).unwrap_or_else(crate::paths::home);
             tsumugi_agents::antigravity::steer_key(&home)
