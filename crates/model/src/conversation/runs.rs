@@ -21,8 +21,10 @@ pub enum Part<'a> {
 pub struct Card<'a> {
     pub source: &'a super::incoming::Incoming,
     pub summary: &'a str,
-    pub body: &'a str,
-    pub preview: Option<&'a str>,
+    /// What it said, as Markdown.
+    pub body: String,
+    /// The start of a long body, shown until the rest is asked for.
+    pub preview: Option<String>,
     pub at_ms: Option<u64>,
 }
 
@@ -37,16 +39,40 @@ pub fn error_preview(text: &str) -> String {
     preview
 }
 
+/// `text` as Markdown that keeps its line breaks, but for those of a fenced
+/// block, which stand as they are.
+fn line_by_line(text: &str) -> String {
+    let mut fenced = false;
+    let lines: Vec<&str> = text.lines().collect();
+    let mut out = String::with_capacity(text.len());
+    for (at, line) in lines.iter().enumerate() {
+        fenced ^= line.trim_start().starts_with("```");
+        out.push_str(line);
+        if let Some(next) = lines.get(at + 1) {
+            if !fenced && !line.trim().is_empty() && !next.trim().is_empty() {
+                out.push_str("  ");
+            }
+            out.push('\n');
+        }
+    }
+    out
+}
+
 pub fn parts(messages: &[Message]) -> Vec<Part<'_>> {
     let mut out: Vec<Part> = Vec::new();
     for (i, m) in messages.iter().enumerate() {
         if let (Some(source), Some(tool)) = (&m.incoming, &m.tool) {
             let body = tool.output.as_deref().unwrap_or_default();
+            // Sessions write Markdown to each other; the rest is told in lines.
+            let body = match source.kind {
+                super::incoming::Kind::Message => body.to_owned(),
+                _ => line_by_line(body),
+            };
             let preview = body
                 .match_indices('\n')
                 .nth(11)
                 .filter(|(at, _)| at + 1 < body.len())
-                .map(|(at, _)| &body[..at]);
+                .map(|(at, _)| body[..at].to_owned());
             out.push(Part::Incoming(
                 i,
                 Card {
@@ -204,18 +230,26 @@ mod tests {
     fn incoming_cards_hold_twelve_lines_before_show_more() {
         use crate::conversation::incoming::{parse, slack};
         for n in [12, 13] {
-            let body = "one\n".repeat(n);
+            let body = vec!["one"; n].join("\n");
             let messages = [call(), parse(&slack("U", &body), None).unwrap(), call()];
             let parts = parts(&messages);
             let [Part::Work(_), Part::Incoming(1, card), Part::Work(_)] = parts.as_slice() else {
                 panic!("the card should divide work")
             };
-            assert_eq!(card.body, body);
+            assert_eq!(card.body, vec!["one"; n].join("  \n"));
             assert_eq!(
-                card.preview.map(|p| p.lines().count()),
+                card.preview.as_ref().map(|p| p.lines().count()),
                 (n > 12).then_some(12)
             );
         }
+    }
+
+    #[test]
+    fn lines_break_as_written_outside_a_fenced_block() {
+        assert_eq!(
+            line_by_line("worker_done\nsummary: a\n\n```\nx\ny\n```\nend"),
+            "worker_done  \nsummary: a\n\n```\nx\ny\n```  \nend"
+        );
     }
 
     #[test]

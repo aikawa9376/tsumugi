@@ -158,7 +158,7 @@ mod tests {
     fn a_bot_can_repeat_at_a_valid_interval() {
         assert!(triggers().iter().any(|choice| choice.id == "every"));
         let mut form = typed();
-        assert_eq!(form.every, "30");
+        assert_eq!(form.every, "30m");
         form.trigger = "every".into();
         form.every = "2h".into();
         assert_eq!(

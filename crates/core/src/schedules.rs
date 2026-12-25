@@ -35,7 +35,7 @@ impl Default for Draft {
             name: String::new(),
             prompt: String::new(),
             trigger: "daily".to_owned(),
-            every: "30".into(),
+            every: "30m".into(),
             at: "09:00".to_owned(),
             days: String::new(),
             zone: String::new(),

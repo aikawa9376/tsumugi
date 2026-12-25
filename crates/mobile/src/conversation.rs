@@ -221,8 +221,8 @@ pub fn read(messages: &[Message], live: bool) -> Vec<ConversationPart> {
                         Kind::Slack => IncomingKind::Slack,
                     },
                     summary: card.summary.into(),
-                    body: card.body.into(),
-                    preview: card.preview.map(str::to_owned),
+                    body: card.body.clone(),
+                    preview: card.preview.clone(),
                     open: source.kind.open(),
                     at_ms: card.at_ms,
                 }

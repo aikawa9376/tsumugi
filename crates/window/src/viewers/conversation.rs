@@ -213,19 +213,19 @@ fn incoming(index: usize, card: &runs::Card<'_>, known: &KnownCodes) -> String {
         ""
     };
     let summary = escape(card.summary);
-    let markdown = |s| {
+    let markdown = |s: &str| {
         format!(
             "<div class=\"conversation-text markdown-body\">{}</div>",
             post(s, known)
         )
     };
-    let body = match card.preview {
+    let body = match &card.preview {
         Some(short) => format!(
             r#"{}<details data-progress="more-{index}"><summary>Show more</summary>{}</details>"#,
             markdown(short),
-            markdown(card.body)
+            markdown(&card.body)
         ),
-        None => markdown(card.body),
+        None => markdown(&card.body),
     };
     format!(
         r#"<details class="conversation-incoming" data-message="{index}" data-progress="incoming-{index}"{open}><summary>{glyph}<strong>{sender}{role}</strong>{code}<span class="conversation-run-heading">{summary}</span>{time}{}</summary>{body}</details>"#,
