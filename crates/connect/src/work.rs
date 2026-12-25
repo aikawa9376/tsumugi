@@ -12,6 +12,15 @@ use tsumugi_protocol::{
 
 const REPLY: Duration = Duration::from_secs(30);
 
+fn ask_greeting(speaks: &[tsumugi_protocol::Version]) -> Request {
+    let versions = SPOKEN.to_vec();
+    if agree(SPOKEN, speaks).is_some_and(|v| v >= tsumugi_protocol::SESSION_STATES) {
+        Request::HelloSessionStates { versions }
+    } else {
+        Request::Hello { versions }
+    }
+}
+
 pub struct Work {
     socket: PathBuf,
     info: RemoteInfo,
@@ -76,9 +85,7 @@ impl Work {
                 return Err("remote work identity changed before the request".into());
             }
             link.requests
-                .send(&Request::Hello {
-                    versions: SPOKEN.to_vec(),
-                })
+                .send(&ask_greeting(&link.hello.speaks))
                 .await
                 .map_err(|e| e.to_string())?;
             loop {
@@ -289,6 +296,18 @@ mod tests {
     use tokio::io::{AsyncWriteExt, BufReader};
     use tsumugi_protocol::{Hello, RemoteEndpoint, SPOKEN, encode};
 
+    #[test]
+    fn asks_use_the_lean_greeting_from_session_states_onward() {
+        assert!(matches!(
+            ask_greeting(&[Version(24)]),
+            Request::Hello { .. }
+        ));
+        assert!(matches!(
+            ask_greeting(&[tsumugi_protocol::SESSION_STATES]),
+            Request::HelloSessionStates { .. }
+        ));
+    }
+
     fn info() -> RemoteInfo {
         let endpoint = |generation: &str| RemoteEndpoint {
             instance: "a".repeat(32),
@@ -489,10 +508,15 @@ mod tests {
                             .unwrap()
                     )
                     .unwrap(),
-                    Request::Hello { .. }
+                    Request::HelloSessionStates { .. }
                 ));
                 write
-                    .write_all(encode(&Event::Welcome { version: SPOKEN[0] }).as_bytes())
+                    .write_all(
+                        encode(&Event::Welcome {
+                            version: *SPOKEN.last().unwrap(),
+                        })
+                        .as_bytes(),
+                    )
                     .await
                     .unwrap();
                 while let Some(line) = tsumugi_protocol::client::read_line(&mut read)
@@ -615,7 +639,12 @@ mod tests {
                     .await
                     .unwrap();
                 write
-                    .write_all(encode(&Event::Welcome { version: SPOKEN[0] }).as_bytes())
+                    .write_all(
+                        encode(&Event::Welcome {
+                            version: *SPOKEN.last().unwrap(),
+                        })
+                        .as_bytes(),
+                    )
                     .await
                     .unwrap();
                 while let Some(line) = tsumugi_protocol::client::read_line(&mut read)
