@@ -170,6 +170,14 @@ private fun ProgressNote(part: ConversationPart.Progress) {
     }
 }
 
+internal inline fun ConversationPart.Said.drawReply(
+    markdown: (String) -> Unit,
+    thumbnails: (List<String>) -> Unit,
+) {
+    markdown(text)
+    if (pictures.isNotEmpty()) thumbnails(pictures)
+}
+
 /** What the user and the agent said: the user's in a bubble, the agent's as prose. */
 @Composable
 private fun Said(part: ConversationPart.Said, agent: String) {
@@ -198,7 +206,10 @@ private fun Said(part: ConversationPart.Said, agent: String) {
                 Text(agent, style = MaterialTheme.typography.labelLarge)
                 time?.let { Caption(it) }
             }
-            MarkdownText(part.text, color = colors.onSurface)
+            part.drawReply(
+                markdown = { MarkdownText(it, color = colors.onSurface) },
+                thumbnails = { MessagePictures(it) },
+            )
         }
     }
 }
