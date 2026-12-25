@@ -994,7 +994,6 @@ mod tests {
             )
             .is_none()
         );
-        assert!(a.rename_command("fix").is_none());
     }
 
     #[test]

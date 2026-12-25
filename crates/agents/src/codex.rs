@@ -202,6 +202,13 @@ impl AgentAdapter for Codex {
             .find(|s| transcript::thread_id(s))
             .map(str::to_string)
     }
+    /// Codex turns a longer paste into a placeholder, which is no command.
+    fn rename_command(&self, name: &str) -> Option<String> {
+        let name = name.replace(char::is_control, " ");
+        let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+        let command = format!("/rename {name}");
+        (!name.is_empty() && command.chars().count() <= 1000).then_some(command)
+    }
     fn work_behind(
         &self,
         context: &AgentContext,
@@ -663,9 +670,26 @@ mod tests {
     }
 
     #[test]
-    fn shortened_codex_titles_are_hints_and_never_full_conversation_ids() {
-        let id = "01a15b64-d462-7570-8a72-28a490123456";
-        let title = format!("codex | {}...", &id[..29]);
+    fn rename_sends_only_a_single_literal_name_in_a_short_paste() {
+        for name in ["/quit", "!echo hi", "\"quoted name\""] {
+            assert_eq!(
+                Codex.rename_command(&format!(" {name} ")),
+                Some(format!("/rename {name}"))
+            );
+        }
+        assert_eq!(
+            Codex.rename_command("probe\r\nname\x1b"),
+            Some("/rename probe name".into())
+        );
+        assert_eq!(Codex.rename_command(" \t\x00 "), None);
+        assert!(Codex.rename_command(&"あ".repeat(992)).is_some());
+        assert!(Codex.rename_command(&"a".repeat(993)).is_none());
+    }
+
+    #[test]
+    fn after_rename_the_shortened_title_still_identifies_the_original_thread() {
+        let id = "01a2ac8b-7817-79c1-9e9e-0ac318fe9feb";
+        let title = String::from("codex | 01a2ac8b-7817-79c1-9e9e-0ac31...");
         assert_eq!(Codex.conversation_title(&title), None);
         assert!(Codex.conversation_title_needs_lookup(&title));
         assert!(Codex.conversation_matches_title(&title, id));

@@ -387,6 +387,10 @@ fn opencode_offers_no_account_usage_and_runs_shell_lines_typed_after_a_bang() {
     assert!(!capabilities.usage_limits);
     assert!(capabilities.shell_bang);
     assert_eq!(OpenCode.usage_url(), None);
+}
+
+#[test]
+fn opencode_rename_cannot_be_sent_from_the_home_screen() {
     assert_eq!(OpenCode.rename_command("fix"), None);
 }
 

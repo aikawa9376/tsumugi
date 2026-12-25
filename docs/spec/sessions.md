@@ -703,6 +703,9 @@ Enter accepts the name; Escape or leaving the field cancels. An unchanged
 name leaves the session's name as it was; an emptied one keeps the name too,
 but lets the session's agent name it again.
 
+While a dialog of the agent is open, only the name in Tsumugi changes, and
+Tsumugi says so.
+
 A session's agent names its session itself when its name was made for it,
 from the first words of its prompt or by the session that opened it: once it
 has answered the first prompt, it gives a few words saying what the session
