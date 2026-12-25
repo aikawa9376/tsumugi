@@ -28,6 +28,12 @@ internal class DraftFields(
         return screen.drafts[target.session].copy(text = text)
     }
 
+    fun finishSideChat(target: PromptTarget, sent: Draft, success: Boolean) {
+        if (success) update(target.session) { drafts ->
+            if (drafts[target.session] == sent) drafts.settled(target, Delivery.Sent) else drafts
+        }
+    }
+
     /** Queue operations, not their results. Dictation must append to the final IME spelling. */
     fun edit(key: SessionKey, change: (String) -> String) {
         val field = get(key)

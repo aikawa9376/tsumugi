@@ -395,6 +395,7 @@ pub struct Shown {
     reads_task_usage: bool,
     notifications_only: bool,
     reads_questions: bool,
+    side_chat_supported: bool,
     syncing: bool,
     paused: bool,
     detail_changed: bool,
@@ -418,6 +419,9 @@ impl Shown {
             Event::Patch(_) if self.syncing => return Next::Nothing,
             Event::Patch(patch) if patch.seq == self.work.seq.next() => {
                 let before = self.conversation_id().map(str::to_owned);
+                let offered = self
+                    .selected_session()
+                    .is_some_and(sessions::offers_side_chat);
                 let command_context = self.selected_session().map(sessions::command_sight);
                 for change in patch.changes {
                     self.detail_changed |= match &change {
@@ -460,6 +464,10 @@ impl Shown {
                     };
                     self.work.apply(change);
                 }
+                self.detail_changed |= offered
+                    != self
+                        .selected_session()
+                        .is_some_and(sessions::offers_side_chat);
                 self.detail_changed |= before.as_deref() != self.conversation_id();
                 self.detail_changed |=
                     command_context != self.selected_session().map(sessions::command_sight);
@@ -635,7 +643,7 @@ impl Shown {
         std::mem::take(&mut self.detail_changed).then(|| {
             self.session
                 .as_deref()
-                .and_then(|id| sessions::detail(&self.work, id))
+                .and_then(|id| sessions::detail(&self.work, id, self.side_chat_supported))
         })
     }
 }
@@ -867,6 +875,8 @@ async fn watch_patches(
             .map(|wanted| wanted.borrow_and_update().clone())
             .unwrap_or_default(),
         notifications_only,
+        side_chat_supported: work.version >= tsumugi_protocol::BOT_SIDE_CHAT
+            && speaks.contains(&tsumugi_protocol::BOT_SIDE_CHAT),
         reads_questions: work.version >= tsumugi_protocol::QUESTION_DETAILS,
         syncing: true,
         ..Shown::default()
@@ -1090,6 +1100,28 @@ fn submit(
     }
 }
 
+async fn prepare_prompt(
+    work: &mut Work,
+    identity: &RemoteInfo,
+    epoch: u64,
+    prompt: &OutgoingPrompt,
+    mut still_current: impl FnMut() -> bool,
+) -> Result<(String, Vec<PathBuf>), Outcome> {
+    // Every file is checked before anything is uploaded, so a refusal
+    // leaves nothing kept on the work machine.
+    check_files(work.version, &prompt.files)?;
+    let mut paths = Vec::with_capacity(prompt.images.len());
+    for image in &prompt.images {
+        check_current(&mut still_current)?;
+        let path = keep_image(work, stamp(identity, epoch), &image.mime, &image.bytes).await?;
+        paths.push(path);
+    }
+    check_current(&mut still_current)?;
+    let files = keep_files(work, identity, epoch, &prompt.files, false).await?;
+    let text = with_references(&prompt.text, &files);
+    Ok((text, paths))
+}
+
 /// Submit once, to the host whose work the user saw.
 pub async fn send_prompt(
     remote: &Remote,
@@ -1100,19 +1132,8 @@ pub async fn send_prompt(
 ) -> Outcome {
     let applied = async {
         let (mut work, epoch) = open_mutation(remote, identity).await?;
-        // Every file is checked before anything is uploaded, so a refusal
-        // leaves nothing kept on the work machine.
-        check_files(work.version, &prompt.files)?;
-        let mut paths = Vec::with_capacity(prompt.images.len());
-        for image in &prompt.images {
-            check_current(&mut still_current)?;
-            let path =
-                keep_image(&mut work, stamp(identity, epoch), &image.mime, &image.bytes).await?;
-            paths.push(path);
-        }
-        check_current(&mut still_current)?;
-        let files = keep_files(&mut work, identity, epoch, &prompt.files, false).await?;
-        let text = with_references(&prompt.text, &files);
+        let (text, paths) =
+            prepare_prompt(&mut work, identity, epoch, prompt, &mut still_current).await?;
         let request = submit(&prompt.session, agent, prompt.wait, &text, paths);
         check_current(still_current)?;
         apply(&mut work, stamp(identity, epoch), request)
@@ -1453,23 +1474,74 @@ pub async fn open_bot(
     bot: String,
     still_current: impl FnOnce() -> bool,
 ) -> Result<String, String> {
-    let request = Request::Ask {
-        asked: 1,
-        ask: Box::new(Ask::EnterBotChat { project, bot }),
-    };
     let applied = async {
         let (mut work, epoch) = open_mutation(remote, identity).await?;
+        let request = Request::Ask {
+            asked: 1,
+            ask: Box::new(Ask::EnterBotChat { project, bot }),
+        };
         check_current(still_current)?;
         apply(&mut work, stamp(identity, epoch), request)
             .await
             .map_err(unknown)
     }
     .await;
+    chat_result(applied, "the Home Chat opened")
+}
+
+pub async fn start_side_chat(
+    remote: &Remote,
+    identity: &RemoteInfo,
+    prompt: &OutgoingPrompt,
+    item: Option<u64>,
+    mut still_current: impl FnMut() -> bool,
+) -> Result<String, String> {
+    let applied = async {
+        let (mut work, epoch, hello) = open_mutation_hello(remote, identity).await?;
+        if !hello.supports_bot_side_chat(work.version) {
+            return Err(not_sent("The work machine does not support side chats"));
+        }
+        let session = prompt.session.clone();
+        let ask = if let Some(item) = item {
+            Ask::StartBotSideChatFromQueued { session, item }
+        } else {
+            let (text, images) =
+                prepare_prompt(&mut work, identity, epoch, prompt, &mut still_current).await?;
+            Ask::StartBotSideChat {
+                session,
+                text,
+                images,
+            }
+        };
+        check_current(still_current)?;
+        apply(
+            &mut work,
+            stamp(identity, epoch),
+            Request::Ask {
+                asked: 1,
+                ask: Box::new(ask),
+            },
+        )
+        .await
+        .map_err(unknown)
+    }
+    .await;
+    chat_result(applied, "the side chat started")
+}
+
+fn chat_result(
+    applied: Result<MutationState, Outcome>,
+    confirmation: &str,
+) -> Result<String, String> {
     let outcome = match applied {
         Ok(MutationState::Result { answer }) => match *answer {
             Answer::BotChat { session } => return Ok(session),
             Answer::Failed { text } => return Err(text),
-            _ => return Err("The work machine did not confirm that the Home Chat opened".into()),
+            _ => {
+                return Err(format!(
+                    "The work machine did not confirm that {confirmation}"
+                ));
+            }
         },
         Ok(status) => settled(status),
         Err(outcome) => outcome,
@@ -1477,7 +1549,7 @@ pub async fn open_bot(
     Err(match outcome {
         Outcome::NotSent { why } | Outcome::Refused { why } => why,
         Outcome::Sent | Outcome::Unknown { .. } => {
-            "The work machine did not confirm that the Home Chat opened".into()
+            format!("The work machine did not confirm that {confirmation}")
         }
     })
 }
@@ -2662,6 +2734,7 @@ mod tests {
             messages: vec![ask],
             pictures: Vec::new(),
             queued: Vec::new(),
+            queued_ids: Vec::new(),
         };
         shown.take(Event::Patch(patch(6).change(append).build()));
 
@@ -2807,7 +2880,7 @@ mod tests {
         {
             shown.take(event(6 + seq as u64, other));
             assert!(
-                sessions::detail(shown.work(), "a")
+                sessions::detail(shown.work(), "a", false)
                     .unwrap()
                     .commands
                     .is_empty()
@@ -2859,6 +2932,7 @@ mod tests {
                     ..Default::default()
                 },
                 queued: Vec::new(),
+                queued_ids: Vec::new(),
             },
         };
         shown.take(patch(6).change(report(Some(98_500))).into());

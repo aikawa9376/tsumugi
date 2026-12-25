@@ -741,6 +741,8 @@ pub struct SessionDetail {
     /// What the user typed that waits in the agent's queue to be taken in,
     /// oldest first.
     pub queued: Vec<String>,
+    pub queued_ids: Vec<Option<u64>>,
+    pub offers_side_chat: bool,
     /// The model its conversation reports, worded as its name; it can differ
     /// from the one the session was listed with when the user switched.
     pub model: Option<String>,
@@ -915,7 +917,18 @@ fn conversation_stats<'a>(
         .map(|read| &read.stats)
 }
 
-pub(crate) fn detail(work: &WorkSnapshot, id: &str) -> Option<SessionDetail> {
+pub(crate) fn offers_side_chat(session: &Session) -> bool {
+    tsumugi_model::offers_bot_side_chat(
+        &session.state,
+        session.home_chat.is_some() || session.started_as.is_some(),
+    )
+}
+
+pub(crate) fn detail(
+    work: &WorkSnapshot,
+    id: &str,
+    side_chat_supported: bool,
+) -> Option<SessionDetail> {
     let session = find(work, id)?;
     let current = work
         .details
@@ -923,6 +936,8 @@ pub(crate) fn detail(work: &WorkSnapshot, id: &str) -> Option<SessionDetail> {
         .get(id)
         .and_then(|read| tsumugi_core::details::current_stats(read, &session.session_id));
     let stats = current.as_ref();
+    let offers_side_chat = side_chat_supported && offers_side_chat(session);
+    let queue = transcript(work, session).filter(|_| session.lists_queue());
     Some(SessionDetail {
         ports: preview_ports(work, id),
         session: id.into(),
@@ -934,13 +949,21 @@ pub(crate) fn detail(work: &WorkSnapshot, id: &str) -> Option<SessionDetail> {
                 parts,
             }
         }),
-        queued: if session.lists_queue() {
-            transcript(work, session)
-                .map(|read| read.queued.clone())
-                .unwrap_or_default()
-        } else {
-            Vec::new()
-        },
+        offers_side_chat,
+        queued: queue.map(|read| read.queued.clone()).unwrap_or_default(),
+        queued_ids: queue
+            .map(|read| {
+                (0..read.queued.len())
+                    .map(|i| {
+                        read.queued_ids
+                            .get(i)
+                            .copied()
+                            .flatten()
+                            .filter(|_| offers_side_chat)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
         timeline: work
             .details
             .sessions
@@ -1246,14 +1269,14 @@ mod tests {
         let mut work = snapshot()
             .listed(listed().sessions([session("a").session_id("now")]))
             .build();
-        assert!(detail(&work, "a").unwrap().consumption.is_none());
+        assert!(detail(&work, "a", false).unwrap().consumption.is_none());
         let mut changed = |read: tsumugi_protocol::ConversationRead| {
             work.details
                 .sessions
                 .entry("a".into())
                 .or_default()
                 .conversation = Some(read);
-            detail(&work, "a").unwrap().consumption
+            detail(&work, "a", false).unwrap().consumption
         };
         let mut report = tsumugi_protocol::ConversationRead {
             id: "before".into(),
@@ -1268,6 +1291,7 @@ mod tests {
                 ..Default::default()
             },
             queued: Vec::new(),
+            queued_ids: Vec::new(),
         };
         assert!(changed(report.clone()).is_none());
         report.id = "now".into();
@@ -1354,14 +1378,14 @@ mod tests {
                 ..Default::default()
             },
         ]);
-        assert_eq!(detail(&work, "a").unwrap().ports.len(), 1);
+        assert_eq!(detail(&work, "a", false).unwrap().ports.len(), 1);
     }
     #[test]
     fn the_session_detail_carries_the_model_its_conversation_reports() {
         let mut work = snapshot()
             .listed(listed().sessions([session("a").session_id("now").model("opus").effort("low")]))
             .build();
-        assert_eq!(detail(&work, "a").unwrap().model, None);
+        assert_eq!(detail(&work, "a", false).unwrap().model, None);
         work.details.sessions.insert(
             "a".into(),
             SessionRead {
@@ -1373,11 +1397,15 @@ mod tests {
                         ..Default::default()
                     },
                     queued: Vec::new(),
+                    queued_ids: Vec::new(),
                 }),
                 ..Default::default()
             },
         );
-        assert_eq!(detail(&work, "a").unwrap().effort.as_deref(), Some("high"));
+        assert_eq!(
+            detail(&work, "a", false).unwrap().effort.as_deref(),
+            Some("high")
+        );
         let mut changed = work.clone();
         changed
             .details
@@ -1390,9 +1418,9 @@ mod tests {
             .stats
             .note_model("other", None);
         assert_eq!(sessions(&changed)[0].effort, None);
-        assert_eq!(detail(&changed, "a").unwrap().effort, None);
+        assert_eq!(detail(&changed, "a", false).unwrap().effort, None);
         assert_eq!(
-            detail(&work, "a").unwrap().model.as_deref(),
+            detail(&work, "a", false).unwrap().model.as_deref(),
             Some("Sonnet 5.5")
         );
         work.details
@@ -1404,7 +1432,7 @@ mod tests {
             .unwrap()
             .id = "before".into();
         assert_eq!(
-            detail(&work, "a").unwrap().model,
+            detail(&work, "a", false).unwrap().model,
             None,
             "a conversation the session left says nothing of it"
         );
@@ -1639,6 +1667,7 @@ mod tests {
             question: None,
             question_agent: None,
             home_chat: None,
+            started_as: None,
         };
         let entries = notification_sessions(&[state(Some(true)), state(Some(false))]);
         assert_eq!(entries[0].prompt, Prompt::Reply { wait: 1 });
@@ -1665,6 +1694,7 @@ mod tests {
             question: None,
             question_agent: None,
             home_chat: None,
+            started_as: None,
         };
         let entries = notification_sessions(&[
             state("lead", "Leader", None),
@@ -1714,7 +1744,7 @@ mod tests {
                     ..Default::default()
                 },
             );
-            detail(&work, "a").unwrap().suggestions
+            detail(&work, "a", false).unwrap().suggestions
         };
         assert_eq!(read(State::Idle, 2, "now"), ["Run the tests", "Commit it"]);
         assert!(
@@ -1732,7 +1762,7 @@ mod tests {
     }
 
     #[test]
-    fn the_pictures_a_message_carried_and_the_waiting_queue_come_with_the_detail() {
+    fn side_chat_actions_follow_the_working_bot_and_host_queue_ids() {
         let read = |agent: Agent, state: State| {
             let mut work = snapshot()
                 .listed(
@@ -1759,17 +1789,33 @@ mod tests {
                             paths: vec!["/p/a.png".into()],
                         }],
                         queued: vec!["next".into()],
+                        queued_ids: if agent == Agent::Claude {
+                            vec![]
+                        } else {
+                            vec![Some(42)]
+                        },
                     }),
                     ..Default::default()
                 },
             );
-            detail(&work, "a").unwrap()
+            assert!(!detail(&work, "a", true).unwrap().offers_side_chat);
+            work.tree.listed.as_mut().unwrap().sessions[0].started_as = Some("bot".into());
+            let old = detail(&work, "a", false).unwrap();
+            assert!(!old.offers_side_chat);
+            assert_eq!(old.queued_ids, vec![None; old.queued.len()]);
+            detail(&work, "a", true).unwrap()
         };
+        let bot = read(Agent::Codex, State::Working);
+        assert!(bot.offers_side_chat);
+        assert_eq!(bot.queued_ids, [Some(42)]);
+        assert_eq!(read(Agent::Codex, State::Failed).queued_ids, [None]);
         let working = read(Agent::Claude, State::Working);
         assert!(matches!(
             &working.conversation.unwrap().parts[0],
             ConversationPart::Said { pictures, .. } if pictures == &["/p/a.png"]
         ));
+        assert!(working.offers_side_chat);
+        assert_eq!(working.queued_ids, [None]);
         assert_eq!(working.queued, ["next"]);
         // Once the turn is over what waited was taken in, whatever was read.
         assert!(read(Agent::Claude, State::Done).queued.is_empty());
@@ -1943,6 +1989,7 @@ mod tests {
             question: None,
             question_agent: None,
             home_chat: None,
+            started_as: None,
         };
         let entries = notification_sessions(&[
             state("asks", Some(1), Some(true)),
@@ -2054,7 +2101,7 @@ mod tests {
             },
         );
 
-        let detail = detail(&work, "a").unwrap();
+        let detail = detail(&work, "a", false).unwrap();
         let parts = detail.conversation.unwrap().parts;
         assert!(
             matches!(&parts[0], ConversationPart::Said { user: true, text, .. } if *text == full)
@@ -2084,8 +2131,13 @@ mod tests {
             .as_mut()
             .unwrap()
             .id = "previous".into();
-        assert!(super::detail(&work, "a").unwrap().conversation.is_none());
-        assert!(super::detail(&work, "elsewhere").is_none());
+        assert!(
+            super::detail(&work, "a", false)
+                .unwrap()
+                .conversation
+                .is_none()
+        );
+        assert!(super::detail(&work, "elsewhere", false).is_none());
     }
 
     fn asking(input: &str, output: Option<&str>) -> Message {

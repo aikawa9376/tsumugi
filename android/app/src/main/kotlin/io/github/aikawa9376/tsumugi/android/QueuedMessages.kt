@@ -53,6 +53,7 @@ class QueueSends(private val bySession: Map<SessionKey, QueueSend> = emptyMap())
     fun settled(session: SessionKey, note: String?) = QueueSends(bySession + (session to QueueSend(note = note)))
 }
 
+internal val LocalStartSideChat = compositionLocalOf<(SessionKey, ULong?, (Result<String>) -> Unit) -> Unit> { { _, _, _ -> } }
 internal val LocalSendQueuedNow = compositionLocalOf<(SessionKey) -> Unit> { {} }
 
 /**
@@ -61,7 +62,15 @@ internal val LocalSendQueuedNow = compositionLocalOf<(SessionKey) -> Unit> { {} 
  * no agent has a key for one alone.
  */
 @Composable
-internal fun QueuePanel(queued: List<String>, words: QueuePanelWords, send: QueueSend, canSend: Boolean, onSendNow: () -> Unit) {
+internal fun QueuePanel(
+    queued: List<String>,
+    queuedIds: List<ULong?>,
+    words: QueuePanelWords,
+    send: QueueSend,
+    canSend: Boolean,
+    onSendNow: () -> Unit,
+    onSideChat: (ULong) -> Unit,
+) {
     if (queued.isEmpty()) return
     var open by rememberSaveable { mutableStateOf(false) }
     Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceVariant) {
@@ -88,14 +97,19 @@ internal fun QueuePanel(queued: List<String>, words: QueuePanelWords, send: Queu
                 }
             }
             if (open) {
-                for (message in queued) {
-                    Text(
-                        queuedLine(message),
-                        style = MaterialTheme.typography.bodySmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(start = IconIndent, bottom = 2.dp),
-                    )
+                queued.forEachIndexed { index, message ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            queuedLine(message),
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f).padding(start = IconIndent, bottom = 2.dp),
+                        )
+                        queuedIds.getOrNull(index)?.let { id ->
+                            TextButton(onClick = { onSideChat(id) }, enabled = canSend) { Text("Side chat") }
+                        }
+                    }
                 }
                 Text(
                     words.note,
