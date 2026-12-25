@@ -229,7 +229,7 @@ async fn hand_prompt(
     else {
         return Ok(());
     };
-    let text = format!("[schedule]\n{}", message.body);
+    let text = tsumugi_model::conversation::incoming::schedule(&message.body);
     match crate::asks::submit_prompt(terminal, agent, &text, &[], None, true).await {
         Ok(Answer::Done) => {}
         Err(error) => {
