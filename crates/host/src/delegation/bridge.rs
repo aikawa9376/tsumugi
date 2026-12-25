@@ -132,12 +132,45 @@ impl Drop for Background {
     }
 }
 
+fn compact_schema(mut schema: schemars::Schema, keep_description: bool) -> Value {
+    fn compact(node: &mut schemars::Schema) {
+        if node.get("default").is_some_and(|value| match value {
+            Value::Null | Value::Bool(false) => true,
+            Value::String(s) => s.is_empty(),
+            Value::Array(a) => a.is_empty(),
+            Value::Object(o) => o.is_empty(),
+            _ => false,
+        }) {
+            node.remove("default");
+        }
+        if matches!(
+            node.get("format").and_then(Value::as_str),
+            Some("uint" | "uint32" | "uint64" | "double")
+        ) {
+            node.remove("format");
+        }
+        schemars::transform::transform_subschemas(&mut compact, node);
+    }
+
+    schema.remove("$schema");
+    schema.remove("title");
+    if !keep_description {
+        schema.remove("description");
+    }
+    compact(&mut schema);
+    schema.to_value()
+}
+
 /// The tools every session has, whoever started it.
 fn tools() -> Vec<Value> {
     use super::protocol::{
         AskOpener, CloseSession, Ports, Rename, ReportDone, Send, Sessions, Start, Wait,
     };
-    let tool = |name: &str, description: &str, schema: schemars::Schema| json!({"name": name, "description": description, "inputSchema": schema});
+    let tool = |name: &str, description: &str, schema: schemars::Schema| {
+        // Only this summary adds where a task's leader and workers save by default.
+        let input = compact_schema(schema, name == "create_local_issue");
+        json!({"name": name, "description": description, "inputSchema": input})
+    };
     vec![
         tool(
             "start_session",
@@ -1581,6 +1614,65 @@ pub fn cli(args: &[String]) -> i32 {
 mod tests {
     use super::*;
     use std::sync::Mutex as Plain;
+    #[test]
+    fn session_and_client_schemas_omit_redundant_metadata_and_keep_argument_guidance() {
+        fn check(value: &Value) {
+            match value {
+                Value::Object(map) => {
+                    for (key, child) in map {
+                        match key.as_str() {
+                            "default" => assert!(
+                                ![json!(null), json!(false), json!(""), json!([]), json!({})]
+                                    .contains(child)
+                            ),
+                            "format" => assert!(!matches!(
+                                child.as_str(),
+                                Some("uint" | "uint32" | "uint64" | "double")
+                            )),
+                            _ => check(child),
+                        }
+                    }
+                }
+                Value::Array(items) => items.iter().for_each(check),
+                _ => {}
+            }
+        }
+        let all = tools();
+        for tool in all.iter().chain(&client_tools(Grant::Start)) {
+            let schema = &tool["inputSchema"];
+            assert!(schema.get("$schema").is_none() && schema.get("title").is_none());
+            if tool["name"] == "create_local_issue" {
+                assert!(
+                    schema["description"]
+                        .as_str()
+                        .unwrap()
+                        .contains("leader and workers")
+                );
+            } else {
+                assert!(schema.get("description").is_none(), "{tool}");
+            }
+            check(schema);
+        }
+        let properties = |name: &str| {
+            &all.iter().find(|t| t["name"] == name).unwrap()["inputSchema"]["properties"]
+        };
+        assert!(properties("browser_full_screenshot")["format"].is_object());
+        assert_eq!(properties("merge_worktree")["changes"]["default"], "refuse");
+        assert_eq!(properties("start_task")["priority"]["default"], "normal");
+        let bytes = serde_json::to_vec(&all).unwrap().len();
+        assert!(bytes < 65_000, "{bytes} bytes");
+    }
+
+    #[test]
+    fn compaction_treats_names_and_default_data_as_literal() {
+        let mut raw = json!({"$defs":{"format":{"properties":{
+            "default":{"description":"field","format":"double","default":[]},
+            "format":{"format":"date","default":{"default":false}}
+        }}}});
+        let compact = compact_schema(raw.clone().try_into().unwrap(), false);
+        raw["$defs"]["format"]["properties"]["default"] = json!({"description":"field"});
+        assert_eq!(compact, raw);
+    }
 
     #[derive(Clone)]
     struct Fake {

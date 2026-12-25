@@ -130,14 +130,25 @@ pub(super) async fn annotate(caller: &Session, asked: protocol::Annotate) -> Res
             })
         }
     };
-    let kept = worktree.clone();
-    let now = tokio::task::spawn_blocking(move || {
-        crate::review_comments::change(&directory, &kept, change)
-    })
-    .await
-    .map_err(Error::storage)?
-    .map_err(|e| Error::new(Code::Invalid, e))?;
-    answer(now)
+    tokio::task::spawn_blocking(move || change_note(&directory, &worktree, change))
+        .await
+        .map_err(Error::storage)?
+}
+
+fn change_note(directory: &Path, worktree: &Path, change: Change) -> Result<Value> {
+    let apply = |op| crate::review_comments::change(directory, worktree, op).map_err(invalid);
+    let note = match change {
+        // change appends and clones this exact snapshot under the same lock.
+        // Reloading here could give us another writer's addition.
+        Change::Add(_) => apply(change)?.pop(),
+        Change::Edit { id, .. } => apply(change)?.into_iter().find(|note| note.id == id),
+        Change::Remove { id } => {
+            apply(change)?;
+            return answer(serde_json::json!({"deleted": id}));
+        }
+        _ => unreachable!("annotate only adds, edits or removes notes"),
+    };
+    answer(note.ok_or_else(|| invalid("changed note missing from review"))?)
 }
 
 /// The lines of `anchor` as the change `rev` has them, refused where they
@@ -235,6 +246,45 @@ async fn place_of(file: &Path) -> Option<(PathBuf, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn annotating_among_other_notes_returns_only_the_changed_note_or_deleted_id() {
+        let dir = tempfile::tempdir().unwrap();
+        let apply = |change| change_note(dir.path(), dir.path(), change).unwrap();
+        let add = || {
+            apply(Change::Add(NewComment {
+                rev: Rev::WorkingCopy,
+                anchor: Anchor {
+                    path: "file".into(),
+                    side: Side::New,
+                    start: 1,
+                    end: 1,
+                },
+                quoted: vec!["line".into()],
+                text: " same ".into(),
+                author: Some("agent".into()),
+            }))
+        };
+        let first = add();
+        let second = add();
+        let id = first["id"].as_u64().unwrap();
+        assert_ne!(second["id"], id);
+        assert_eq!(second["text"], "same");
+        let edited = apply(Change::Edit {
+            id,
+            text: " edited ".into(),
+        });
+        assert_eq!(edited["id"], id);
+        assert_eq!(edited["text"], "edited");
+        assert_eq!(
+            apply(Change::Remove { id }),
+            serde_json::json!({"deleted":id})
+        );
+        assert_eq!(
+            answer(crate::review_comments::load(dir.path(), dir.path()).unwrap()).unwrap(),
+            serde_json::json!([second])
+        );
+    }
 
     #[test]
     fn a_note_is_on_the_new_side_unless_it_names_the_old() {
