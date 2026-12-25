@@ -10,7 +10,7 @@ async fn the_conversation_another_agent_s_session_is_tagged_with_is_recorded() {
     for agent in [Agent::Claude, Agent::Pi, Agent::OpenCode] {
         let tags = crate::sessions::conversation_tags(next);
         let (_dir, context, mut record, native) = watching(agent, None, tags);
-        Watcher::learn_tagged_conversation(&context, &mut record, &native)
+        SessionWatch::learn_tagged_conversation(&context, &mut record, &native)
             .await
             .unwrap();
         assert_eq!(record.conversation.as_deref(), Some(next), "{agent:?}");
@@ -33,7 +33,7 @@ fn the_conversations_of_codex_cursor_and_antigravity_are_looked_up_and_the_other
 async fn a_session_tagged_with_no_conversation_keeps_the_recorded_one() {
     let (_dir, context, mut record, native) = watching(Agent::Claude, None, Vec::new());
     let known = record.conversation.clone();
-    Watcher::learn_tagged_conversation(&context, &mut record, &native)
+    SessionWatch::learn_tagged_conversation(&context, &mut record, &native)
         .await
         .unwrap();
     assert!(known.is_some());
@@ -48,7 +48,7 @@ async fn a_shortened_codex_title_keeps_its_lookup_path_for_a_conversation_switch
     let (_dir, mut context, mut record, mut native) = conversation_watch("codex | project");
     let _native_dir = terminal_fixture(&mut context, &mut native).await;
     native.title = Some(title.into());
-    let mut watcher = Watcher::default();
+    let mut watcher = SessionWatch::default();
 
     assert!(
         !watcher
@@ -56,11 +56,9 @@ async fn a_shortened_codex_title_keeps_its_lookup_path_for_a_conversation_switch
             .await
             .unwrap()
     );
-    assert!(watcher.looking.contains(&record.id));
+    assert!(!watcher.lookups.is_empty());
 
-    watcher
-        .resolved
-        .insert(record.id, (title.into(), next.into()));
+    watcher.resolved = Some((title.into(), next.into()));
     assert!(
         watcher
             .follow_conversation(&context, &mut record, &native)
@@ -80,7 +78,7 @@ async fn a_recorded_codex_conversation_is_backfilled_for_a_project_only_title() 
     let known = record.conversation.clone().unwrap();
 
     assert!(
-        !Watcher::default()
+        !SessionWatch::default()
             .follow_conversation(&context, &mut record, &native)
             .await
             .unwrap()
@@ -114,7 +112,7 @@ async fn a_resolved_codex_rollout_is_published_as_the_terminal_session_identity(
     ));
     let daemon = context.daemon.clone();
     let known = record.conversation.clone().unwrap();
-    let mut watcher = Watcher::default();
+    let mut watcher = SessionWatch::default();
     assert!(
         watcher
             .follow_conversation(&context, &mut record, &native)
@@ -143,9 +141,7 @@ async fn a_resolved_codex_rollout_is_published_as_the_terminal_session_identity(
         .find(|session| session.id == terminal)
         .unwrap();
     native.title = Some("codex | project".into());
-    watcher
-        .resolved
-        .insert(record.id, (native.title.clone().unwrap(), resolved.into()));
+    watcher.resolved = Some((native.title.clone().unwrap(), resolved.into()));
     assert!(
         watcher
             .follow_conversation(&context, &mut record, &native)
@@ -171,18 +167,16 @@ async fn codex_delivery_waits_for_the_current_title_and_discards_an_old_lookup()
     let title = format!("codex | {}...", &next[..29]);
     let (_dir, mut context, mut record, mut native) = conversation_watch(&title);
     let _native_dir = terminal_fixture(&mut context, &mut native).await;
-    let mut watcher = Watcher::default();
+    let mut watcher = SessionWatch::default();
     // Keep the test independent of an installed provider.
-    watcher.looking.insert(record.id);
+    watcher.lookups.spawn(std::future::pending());
     assert!(
         !watcher
             .follow_conversation(&context, &mut record, &native)
             .await
             .unwrap()
     );
-    watcher
-        .resolved
-        .insert(record.id, ("old title".into(), next.into()));
+    watcher.resolved = Some(("old title".into(), next.into()));
     assert!(
         !watcher
             .follow_conversation(&context, &mut record, &native)
@@ -190,7 +184,7 @@ async fn codex_delivery_waits_for_the_current_title_and_discards_an_old_lookup()
             .unwrap()
     );
     assert_ne!(record.conversation.as_deref(), Some(next));
-    watcher.resolved.insert(record.id, (title, next.into()));
+    watcher.resolved = Some((title, next.into()));
     assert!(
         watcher
             .follow_conversation(&context, &mut record, &native)
@@ -457,4 +451,139 @@ async fn a_watch_tick_ends_an_abandoned_start_without_a_terminal() {
             .unwrap()
             .ended
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn failed_and_silent_screens_leave_other_starts_conversations_and_deliveries_in_the_same_tick()
+ {
+    use crate::delegation::service::fixtures::register;
+    let (dir, context, first, native) = watching(Agent::Claude, None, vec![]);
+    let mut listed = vec![native.clone()];
+    let next = "223e4567-e89b-12d3-a456-426614174000";
+    let (starting, ready) = {
+        let mut store = context.store.lock().unwrap();
+        store.attach(first.id, 1, None).unwrap();
+        for id in 2..=16 {
+            let slow = register(&mut store, Agent::Claude, &format!("slow{id}"), dir.path());
+            store.attach(slow, id, None).unwrap();
+            listed.push(tsumugi_term::Session {
+                id,
+                ..native.clone()
+            });
+        }
+        let starting = register(&mut store, Agent::Codex, "starting", dir.path());
+        // A missing cwd prevents the queued task from invoking an installed Codex.
+        let ready = register(
+            &mut store,
+            Agent::Codex,
+            "ready",
+            &dir.path().join("absent"),
+        );
+        for (id, session) in [(17, starting), (18, ready)] {
+            store.attach(session, id, None).unwrap();
+            listed.push(tsumugi_term::Session {
+                id,
+                title: Some(format!("Codex · {next}")),
+                tags: crate::sessions::conversation_tags(next),
+                ..native.clone()
+            });
+        }
+        store.set_readiness(ready, Readiness::Ready).unwrap();
+        store.send(first.id, ready, "review").unwrap();
+        (starting, ready)
+    };
+    let mut watcher = Watcher::default();
+    let start = tokio::time::Instant::now();
+    watcher
+        .listed(
+            &context,
+            &listed,
+            |id| async move {
+                match id {
+                    1 => Err(tsumugi_term::Error::InputDisabled),
+                    17 => Ok(vec!["› Ask Codex".into(), "? for shortcuts".into()]),
+                    _ => std::future::pending().await,
+                }
+            },
+            std::future::pending(),
+        )
+        .await
+        .unwrap();
+    assert!(start.elapsed() < Duration::from_secs(3));
+    let store = context.store.lock().unwrap();
+    assert_eq!(store.known(starting).unwrap().readiness, Readiness::Ready);
+    assert_eq!(
+        store.known(ready).unwrap().conversation.as_deref(),
+        Some(next)
+    );
+    assert!(!watcher.sessions[&ready].deliveries.is_empty());
+    assert!(watcher.sessions[&first.id].last_error.is_some());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_silent_host_defers_judgement_and_a_missing_final_screen_gets_one_retry() {
+    let (_dir, context, record, mut native) = watching(Agent::Claude, None, vec![]);
+    context
+        .store
+        .lock()
+        .unwrap()
+        .attach(record.id, native.id, None)
+        .unwrap();
+    native.exited = true;
+    let mut watcher = Watcher::default();
+    let known = || context.store.lock().unwrap().known(record.id).unwrap();
+    let listed = &[native];
+    watcher
+        .listed(
+            &context,
+            listed,
+            |_| std::future::pending(),
+            std::future::pending(),
+        )
+        .await
+        .unwrap();
+    assert!(!known().ended && !known().interrupted && known().exit.is_none());
+    for retry in [false, true] {
+        watcher
+            .listed(&context, listed, |_| std::future::pending(), async {
+                Ok(false)
+            })
+            .await
+            .unwrap();
+        assert_eq!(known().exit.is_some(), retry);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_lost_tag_reply_never_presses_even_when_the_tag_is_seen_next_time() {
+    let pressed = std::cell::Cell::new(false);
+    assert!(
+        confirm(std::future::pending(), async {
+            pressed.set(true);
+            Ok(())
+        })
+        .await
+        .is_err()
+    );
+    assert!(!pressed.get());
+    let tags = tags::tagged(CHANNEL_CONFIRMED, "1");
+    assert_eq!(
+        channel_warning_keys(
+            Agent::Claude,
+            true,
+            tags::value(&tags, CHANNEL_CONFIRMED).is_some(),
+            &claude_screen("dev-channels")
+        ),
+        None
+    );
+}
+
+#[test]
+fn a_repeated_session_error_warns_once_until_recovery() {
+    let mut last = None;
+    let failed = Err(Error::storage("unavailable"));
+    assert!(should_warn(&mut last, &failed));
+    assert!(!should_warn(&mut last, &failed));
+    assert!(!should_warn(&mut last, &Ok(())));
+    assert!(should_warn(&mut last, &failed));
 }
