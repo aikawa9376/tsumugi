@@ -646,6 +646,57 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn issue_batches_keep_task_and_notice_order() {
+        use super::super::{attempts, projects};
+        for count in [5, 40] {
+            let (dir, mut store) = store();
+            let owner = home_chat(&mut store, "owner");
+            let mut ids = Vec::new();
+            for _ in 0..count {
+                let id = queue(&dir, &mut store, Some(&asker(owner, Some("b1"))));
+                store
+                    .begin_attempts(&id, &[TryAs::default(), TryAs::default()], "main")
+                    .unwrap();
+                store
+                    .claim_task_member(&id, "api", dir.path(), "branch")
+                    .unwrap();
+                end(&store, &id, "done");
+                ids.push(id);
+            }
+            store.connection.flush_prepared_statement_cache();
+            let issues = store.local_issues().unwrap();
+            assert_eq!(issues.len(), count);
+            for sql in [
+                attempts::ALL_ATTEMPTS,
+                projects::ALL_TASK_MEMBERS,
+                DESCRIBED,
+            ] {
+                assert_eq!(
+                    store
+                        .connection
+                        .prepare_cached(sql)
+                        .unwrap()
+                        .get_status(rusqlite::StatementStatus::Run),
+                    1
+                );
+            }
+            for (issue, id) in issues.iter().zip(ids) {
+                assert_eq!(issue.id, id);
+                assert_eq!(issue.members, store.task_members(&id).unwrap());
+                assert_eq!(issue.attempts, store.attempts_of(&id).unwrap());
+                assert_eq!(issue.requester.as_ref().unwrap().name, "Reviewer");
+            }
+            assert_eq!(store.tell_requesters().unwrap(), count);
+            assert_eq!(store.tell_requesters().unwrap(), 0);
+            let messages = inbox(&mut store, owner);
+            assert_eq!(messages.len(), count);
+            for (message, issue) in messages.iter().zip(issues) {
+                assert_eq!(*message, ended_notice(issue.number, &issue, "done"));
+            }
+        }
+    }
+
+    #[test]
     fn a_leader_brought_back_runs_as_its_tasks_bot_before_the_task_names_it() {
         let (_dir, mut store) = store();
         let old = plain(&mut store, "leader");

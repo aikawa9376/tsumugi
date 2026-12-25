@@ -444,6 +444,68 @@ mod tests {
     }
 
     #[test]
+    fn project_batches_keep_order_and_follow_both_writers() {
+        use std::sync::Arc;
+        use tsumugi_model::{Trigger, TriggerSource, connector};
+        for count in [5, 40] {
+            let (dir, mut store) = store();
+            let mut expected = Vec::new();
+            for n in (0..count).rev() {
+                let id = format!("p{n}");
+                store.create_project(&id, &id, "").unwrap();
+                store
+                    .add_project_repository(&id, "api", dir.path(), None)
+                    .unwrap();
+                for suffix in ["z", "a"] {
+                    let bot = format!("b{n}{suffix}");
+                    store.create_bot(&bot, &id, &bot, "", None, None).unwrap();
+                    store
+                        .set_bot_connector(&bot, connector::CATALOG[0].id, true)
+                        .unwrap();
+                    for server in ["z", "a"] {
+                        store.set_bot_mcp_server(&bot, server, true).unwrap();
+                    }
+                }
+                store
+                    .set_trigger(&Trigger::new(
+                        &id,
+                        TriggerSource::GithubCheckFailed,
+                        &format!("b{n}z"),
+                    ))
+                    .unwrap();
+                expected.push(store.project(&id).unwrap());
+            }
+            store.connection.flush_prepared_statement_cache();
+            assert_eq!(store.projects().unwrap(), expected);
+            for sql in [
+                ALL_PROJECTS,
+                ALL_REPOSITORIES,
+                super::super::bots::ALL_CONNECTORS,
+                super::super::bots::ALL_SERVERS,
+                super::super::triggers::ALL_TRIGGERS,
+            ] {
+                assert_eq!(
+                    store
+                        .connection
+                        .prepare_cached(sql)
+                        .unwrap()
+                        .get_status(rusqlite::StatementStatus::Run),
+                    1
+                );
+            }
+            let first = store.project_records().unwrap();
+            assert!(Arc::ptr_eq(&first, &store.project_records().unwrap()));
+            store.archive_project("p0", true).unwrap();
+            let second = store.project_records().unwrap();
+            assert!(!Arc::ptr_eq(&first, &second));
+            assert!(second.last().unwrap().archived);
+            let mut other = Store::open(&dir.path().join("state.sqlite3")).unwrap();
+            other.archive_project("p0", false).unwrap();
+            assert_eq!(store.projects().unwrap(), expected);
+        }
+    }
+
+    #[test]
     fn a_task_s_worktree_is_made_once_and_handed_back_once_it_is() {
         let (dir, mut store) = store();
         let id = task(&mut store);
