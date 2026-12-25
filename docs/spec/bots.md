@@ -410,9 +410,9 @@ tsumugi bot reply-draft <bot-id> --project <project-id> --session <session-id> \
 Chat, and waits briefly for its normal prompt. When delivery is confirmed,
 its JSON result names the session, its code, and a reference for the prompt.
 The local `reply-draft` command uses the session and reference to retrieve
-the matching turn's assistant prose from the saved conversation, even on
-the first request after the answer was recorded. Its result is local
-and may contain private information.
+the matching turn's assistant prose from the saved conversation. If the
+agent is still exporting the conversation, the command may return no draft
+yet. Its result is local and may contain private information.
 
 The Slack bridge passes `--slack-reply` on the prompt to ask the bot to
 designate its final answer for Slack. The same flag on `reply-draft` reads
