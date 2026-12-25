@@ -247,6 +247,10 @@ pub const PROJECT_SECRETS: Version = Version(89);
 /// for a bot. An older host drops the scope a save carries.
 pub const BOT_MCP_SERVERS: Version = Version(91);
 
+/// The first version whose client asks a bot by its address, for a phone's
+/// home screen widget, and whose session states name a Home Chat's bot.
+pub const BOT_WIDGET: Version = Version(92);
+
 /// An older host ignores the request to end and may reopen the chat.
 pub const TIDY_AND_END: Version = Version(84);
 
@@ -314,6 +318,7 @@ pub const SPOKEN: &[Version] = &[
     BOT_SLACK,
     PROJECT_SECRETS,
     BOT_MCP_SERVERS,
+    BOT_WIDGET,
 ];
 
 /// The version two peers work in: the newest both speak, or none.
@@ -339,6 +344,10 @@ pub struct Hello {
 impl Hello {
     pub fn supports_bot_mcp_servers(&self, negotiated: Version) -> bool {
         negotiated >= BOT_MCP_SERVERS && self.speaks.contains(&BOT_MCP_SERVERS)
+    }
+
+    pub fn supports_bot_widget(&self, negotiated: Version) -> bool {
+        negotiated >= BOT_WIDGET && self.speaks.contains(&BOT_WIDGET)
     }
 
     pub fn supports_tidy_and_end(&self, negotiated: Version) -> bool {
@@ -1238,4 +1247,20 @@ fn the_mcp_servers_of_a_bot_need_version_91_advertised_and_negotiated() {
     assert!(!host.supports_bot_mcp_servers(PROJECT_SECRETS));
     host.speaks.retain(|v| *v != BOT_MCP_SERVERS);
     assert!(!host.supports_bot_mcp_servers(BOT_MCP_SERVERS));
+}
+
+#[test]
+fn talking_to_a_bot_needs_an_explicit_advertisement() {
+    let mut host = Hello {
+        speaks: SPOKEN.to_vec(),
+        build: "x".into(),
+        endpoint: None,
+        terminal: None,
+        mutation_epoch: None,
+    };
+    assert_eq!(BOT_WIDGET, Version(92));
+    assert!(host.supports_bot_widget(BOT_WIDGET));
+    assert!(!host.supports_bot_widget(PROJECT_SECRETS));
+    host.speaks.retain(|v| *v != BOT_WIDGET);
+    assert!(!host.supports_bot_widget(BOT_WIDGET));
 }

@@ -1,0 +1,48 @@
+package io.github.aikawa9376.tsumugi.android
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SpeechTextTest {
+    private fun spoken(markdown: String) = speechText(markdown, code = "code block", link = "link")
+
+    @Test
+    fun a_fenced_block_is_named_and_not_read() {
+        assertEquals("Run this:\ncode block\nThen go.", spoken("Run this:\n```sh\nrm -rf build\n```\nThen go."))
+        assertEquals("code block", spoken("~~~\nx\n~~~"))
+        assertEquals("Open:\ncode block", spoken("Open:\n```\nnever closed"))
+    }
+
+    @Test
+    fun markdown_marks_are_left_out() {
+        assertEquals(
+            "Title\nsee bold and this\nquoted\nfirst\na b",
+            spoken("## Title\n\nsee **bold** and `this`\n> quoted\n- first\n| a | b |\n|---|---|\n---"),
+        )
+        assertEquals("the docs and a picture", spoken("the [docs](https://x.dev/a) and ![a picture](y.png)"))
+        assertEquals("snake_case stays", spoken("*snake_case* stays"))
+    }
+
+    @Test
+    fun long_addresses_and_paths_are_shortened() {
+        assertEquals("see github.com link.", spoken("see https://github.com/a/b/pull/1?x=2."))
+        assertEquals("in WorkModel.kt:12", spoken("in android/app/src/main/WorkModel.kt:12"))
+        assertEquals("and/or", spoken("and/or"))
+    }
+
+    @Test
+    fun nothing_is_read_from_nothing() {
+        assertEquals("", spoken(""))
+        assertEquals("", spoken("\n---\n  "))
+    }
+
+    @Test
+    fun long_text_is_cut_into_pieces_the_engine_takes_without_losing_any() {
+        val text = "One sentence. ".repeat(20).trim()
+        val pieces = speechPieces(text, 40)
+        assertTrue(pieces.all { it.length <= 40 })
+        assertEquals(text.replace(" ", ""), pieces.joinToString("").replace(" ", ""))
+        assertTrue(speechPieces("", 40).isEmpty())
+    }
+}

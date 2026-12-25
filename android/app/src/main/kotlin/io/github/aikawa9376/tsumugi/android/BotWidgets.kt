@@ -1,0 +1,118 @@
+package io.github.aikawa9376.tsumugi.android
+
+import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
+import android.content.Context
+import android.content.Intent
+import android.content.SharedPreferences
+import android.net.Uri
+import android.view.View
+import android.widget.RemoteViews
+import io.github.aikawa9376.tsumugi.core.BotReplyOutcome
+import io.github.aikawa9376.tsumugi.core.SessionEntry
+
+private const val PREFERENCES = "bot_widgets"
+private const val TRIGGER_ON = "trigger.on"
+private const val TRIGGER_PHRASE = "trigger.phrase"
+internal const val DEFAULT_TRIGGER = "送信して"
+
+private class PreferenceValues(private val preferences: SharedPreferences) : KeyValues {
+    override fun get(key: String): String? = preferences.getString(key, null)
+    override fun keys(): Set<String> = preferences.all.keys
+    override fun put(changes: Map<String, String?>) {
+        val editor = preferences.edit()
+        for ((key, value) in changes) if (value == null) editor.remove(key) else editor.putString(key, value)
+        editor.apply()
+    }
+}
+
+/** The widgets on the home screen: what they keep, and drawing them. Main thread only. */
+internal object BotWidgets {
+    private fun preferences(context: Context) = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+
+    fun store(context: Context) = WidgetStore(PreferenceValues(preferences(context)))
+
+    /** The phrase that sends what was dictated; none while it is off, as it is to begin with. */
+    fun trigger(context: Context): String? = preferences(context).takeIf { it.getBoolean(TRIGGER_ON, false) }
+        ?.getString(TRIGGER_PHRASE, DEFAULT_TRIGGER)
+
+    fun triggerPhrase(context: Context): String =
+        preferences(context).getString(TRIGGER_PHRASE, DEFAULT_TRIGGER) ?: DEFAULT_TRIGGER
+
+    fun setTrigger(context: Context, on: Boolean, phrase: String) {
+        preferences(context).edit().putBoolean(TRIGGER_ON, on).putString(TRIGGER_PHRASE, phrase).apply()
+    }
+
+    /** Draw what a machine lists on its widgets, and return those whose bot's reply is to be read. */
+    fun take(context: Context, machine: String, sessions: List<SessionEntry>): List<Int> {
+        val changes = store(context).take(machine, sessions, System.currentTimeMillis())
+        for (change in changes) render(context, change.id)
+        return changes.filter { it.needsReply }.map { it.id }
+    }
+
+    /** Keep and draw what was read of the bot of widget [id]. */
+    fun show(context: Context, id: Int, read: BotReplyOutcome) {
+        when (read) {
+            is BotReplyOutcome.Read -> store(context).read(id, read.chat, read.reply, System.currentTimeMillis())
+            is BotReplyOutcome.Failed -> store(context).offline(id)
+        }
+        render(context, id)
+    }
+
+    fun render(context: Context, id: Int) {
+        val cache = store(context).cache(id) ?: return
+        val views = RemoteViews(context.packageName, R.layout.widget_bot)
+        val config = cache.config
+        views.setTextViewText(R.id.widget_bot, config.botName)
+        views.setTextViewText(R.id.widget_project, config.projectName)
+        val (label, color) = when (cache.state) {
+            WidgetState.Working -> "Working" to R.color.widget_working
+            WidgetState.Waiting -> "Waiting" to R.color.widget_attention
+            WidgetState.Idle -> "Idle" to R.color.widget_idle
+            WidgetState.Error -> "Error" to R.color.widget_error
+            WidgetState.Offline -> "Offline" to R.color.widget_offline
+        }
+        views.setTextViewText(R.id.widget_state, "● $label")
+        views.setTextColor(R.id.widget_state, context.getColor(color))
+        views.setTextViewText(
+            R.id.widget_reply,
+            cache.reply ?: if (cache.state == WidgetState.Offline) "Out of reach. Tap ↻ to try again." else "No reply yet.",
+        )
+        val speaking = BotSpeechService.speaking == id
+        views.setTextViewText(R.id.widget_listen, if (speaking) "⏹ Stop" else "🔊 Listen")
+        views.setOnClickPendingIntent(R.id.widget_reply, openBot(context, id, config))
+        views.setOnClickPendingIntent(R.id.widget_header, openBot(context, id, config))
+        views.setOnClickPendingIntent(R.id.widget_talk, activity(context, id, BotVoiceActivity.intent(context, id)))
+        views.setOnClickPendingIntent(
+            R.id.widget_listen,
+            if (speaking) BotSpeechService.stopping(context, id) else BotSpeechService.playing(context, id),
+        )
+        views.setOnClickPendingIntent(R.id.widget_refresh, BotWidgetProvider.refreshing(context, id))
+        views.setViewVisibility(R.id.widget_refresh, View.VISIBLE)
+        AppWidgetManager.getInstance(context).updateAppWidget(id, views)
+    }
+
+    private fun openBot(context: Context, id: Int, config: WidgetConfig): PendingIntent =
+        activity(context, id, Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .setAction(OPEN_BOT)
+            .setData(botUri(config)))
+
+    private fun activity(context: Context, id: Int, intent: Intent): PendingIntent =
+        PendingIntent.getActivity(context, id, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+}
+
+internal const val OPEN_BOT = "io.github.aikawa9376.tsumugi.OPEN_BOT"
+
+internal data class BotTarget(val machine: String, val project: String, val bot: String)
+
+private fun botUri(config: WidgetConfig): Uri = Uri.Builder().scheme("tsumugi").authority("bot")
+    .appendPath(config.machine).appendPath(config.project).appendPath(config.bot).build()
+
+internal fun Intent.botTarget(): BotTarget? {
+    if (action != OPEN_BOT) return null
+    val uri = data ?: return null
+    if (uri.scheme != "tsumugi" || uri.authority != "bot" || uri.pathSegments.size != 3) return null
+    val (machine, project, bot) = uri.pathSegments
+    return BotTarget(machine, project, bot)
+}

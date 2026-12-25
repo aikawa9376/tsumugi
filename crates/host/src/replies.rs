@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use tsumugi_agents::ConversationReader;
 use tsumugi_model::conversation::reply::awaits_reply;
+use tsumugi_model::conversation::{Message, Role};
 use tsumugi_model::{Session, State};
 
 /// How long after a turn ended its conversation is read again. An agent
@@ -163,9 +164,46 @@ pub(crate) async fn holds_for_feedback(session: &Session) -> bool {
     ended(session) && (awaits(&session.id) || judge(session).await == Some(true))
 }
 
+/// The most of a reply a widget is sent.
+const MOST_SAID: usize = 32 * 1024;
+
+/// The latest thing the agent of `session` said; none where its
+/// conversation cannot be read.
+pub(crate) async fn latest_reply(session: &Session) -> Option<String> {
+    read(session, |reader| last_said(&reader.messages())).await?
+}
+
+fn last_said(messages: &[Message]) -> Option<String> {
+    let text = messages
+        .iter()
+        .rev()
+        .find(|m| {
+            m.role == Role::Assistant
+                && !m.thinking
+                && m.tool.is_none()
+                && !m.turn_error
+                && !m.text.trim().is_empty()
+        })?
+        .text
+        .trim();
+    let mut end = text.len().min(MOST_SAID);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    Some(text[..end].to_owned())
+}
+
 /// Whether the conversation of `session` ends waiting for a reply; none
 /// where it cannot be read, which its agent may write down nowhere.
 async fn judge(session: &Session) -> Option<bool> {
+    read(session, turn_awaits_reply).await
+}
+
+/// What `of` takes from the conversation of `session`, brought up to date.
+async fn read<T: Send + 'static>(
+    session: &Session,
+    of: impl FnOnce(&dyn ConversationReader) -> T + Send + 'static,
+) -> Option<T> {
     if session.session_id.is_empty() {
         return None;
     }
@@ -185,12 +223,12 @@ async fn judge(session: &Session) -> Option<bool> {
             )?
         }
     };
-    let (reader, awaits, model) = crate::environment::spawn_blocking(move || {
+    let (reader, taken, model) = crate::environment::spawn_blocking(move || {
         let mut reader = reader;
         reader.read();
-        let awaits = turn_awaits_reply(reader.as_ref());
+        let taken = of(reader.as_ref());
         let model = reader.stats().model;
-        (reader, awaits, model)
+        (reader, taken, model)
     })
     .await
     .ok()?;
@@ -199,7 +237,7 @@ async fn judge(session: &Session) -> Option<bool> {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .insert(session.id.clone(), (session.session_id.clone(), reader));
-    Some(awaits)
+    Some(taken)
 }
 
 /// Whether the latest turn `reader` read waits for the user's reply. One
@@ -413,5 +451,29 @@ mod tests {
             messages,
             start: 99,
         }));
+    }
+
+    #[test]
+    fn the_latest_reply_is_the_last_thing_said_not_thought_or_done() {
+        let said = |role, text: &str, thinking| Message {
+            role,
+            text: text.into(),
+            thinking,
+            at_ms: None,
+            narration: false,
+            turn_error: false,
+            incoming: None,
+            tool: None,
+        };
+        let messages = [
+            said(Role::Assistant, "first", false),
+            said(Role::Assistant, " done ", false),
+            said(Role::Assistant, "hmm", true),
+            said(Role::User, "thanks", false),
+        ];
+        assert_eq!(last_said(&messages), Some("done".into()));
+        assert_eq!(last_said(&messages[2..]), None);
+        let long = [said(Role::Assistant, &"é".repeat(MOST_SAID), false)];
+        assert!(last_said(&long).unwrap().len() <= MOST_SAID);
     }
 }

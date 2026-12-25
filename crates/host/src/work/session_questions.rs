@@ -190,10 +190,23 @@ impl Host {
                     requester: None,
                     question: Some(held.question.clone()),
                     question_agent: Some(held.agent),
+                    home_chat: None,
                 }),
         );
         states.sort_by(|a, b| a.id.cmp(&b.id));
         Some(readable(states, version))
+    }
+
+    /// How the Home Chat of the bot of `bot` stands, as a notification
+    /// subscriber is told of it; the running one before one at rest.
+    pub(crate) fn home_chat_state(&self, bot: &str) -> Option<SessionState> {
+        let mut chats: Vec<_> = self
+            .session_states(HELD_STARTS)?
+            .into_iter()
+            .filter(|state| state.home_chat.as_ref().is_some_and(|c| c.bot == bot))
+            .collect();
+        chats.sort_by_key(|state| state.rest.is_some());
+        chats.into_iter().next()
     }
 
     /// What each subscriber is told once the states are no longer `before`,

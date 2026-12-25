@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use tsumugi_model::bot::{self, Bot};
 use tsumugi_model::project::Project;
 use tsumugi_model::{AgentPermissions, SessionId};
+use tsumugi_protocol::BotLatestReply;
 
 use crate::delegation::app::{root, with_store};
 use crate::delegation::store::{BotChange, Store};
@@ -16,7 +17,9 @@ pub(crate) mod chat;
 mod external;
 pub(crate) mod slack;
 pub(crate) mod tidy;
-pub(crate) use external::{Delivered, MAX_MESSAGE, accepts_external_prompt, draft, prompt};
+pub(crate) use external::{
+    Delivered, MAX_MESSAGE, accepts_external_prompt, draft, prompt, prompt_user,
+};
 
 /// `project` with each of its bots' homes filled in, under `projects`.
 pub(crate) fn homed(project: &mut Project, projects: &Path) {
@@ -370,6 +373,29 @@ fn addressed(store: &Store, project: &str, id: &str) -> crate::delegation::Resul
         ));
     }
     Ok(bot)
+}
+
+/// How the Home Chat at this address stands, and what its agent said last.
+pub(crate) async fn latest_reply(
+    watched: &Watched,
+    project: String,
+    id: String,
+) -> crate::delegation::Result<BotLatestReply> {
+    let bot = with_store(&root(), move |store| addressed(store, &project, &id)).await?;
+    let (chat, session) = {
+        let host = watched.host();
+        let chat = host.home_chat_state(&bot.id);
+        let session = chat
+            .as_ref()
+            .and_then(|chat| host.work().tree().tree().find(&chat.id))
+            .map(|(_, _, session)| session.clone());
+        (chat, session)
+    };
+    let reply = match &session {
+        Some(session) => crate::replies::latest_reply(session).await,
+        None => None,
+    };
+    Ok(BotLatestReply { chat, reply })
 }
 
 /// Read an exact address from the bot editor.

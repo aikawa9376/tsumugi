@@ -8,13 +8,13 @@ import org.junit.Test
 
 class DictationTest {
     /** A recognizer that hears nothing by itself, a clock that moves when told and the timers set by it. */
-    private class Bench : SpeechEngine {
+    private class Bench(last: String? = null) : SpeechEngine {
         val calls = mutableListOf<String>()
         var now = 0L
         private val timers = mutableListOf<Pair<Long, () -> Unit>>()
         val ends = mutableListOf<Pair<List<String>, Boolean>>()
         val dictation = Dictation(
-            this, { now }, { ms, action -> timers += now + ms to action },
+            this, { now }, { ms, action -> timers += now + ms to action }, { it.lastOrNull() == last },
         ) { heard, refine -> ends += heard to refine }
 
         override fun start() { calls += "start" }
@@ -68,6 +68,17 @@ class DictationTest {
         assertEquals(listOf("一つ目", "二つ目"), bench.dictation.segments)
         assertEquals(DictationPhase.Listening, bench.dictation.phase)
         assertTrue(bench.ends.isEmpty())
+    }
+
+    @Test
+    fun words_that_end_it_finish_it_as_done_does_and_others_do_not() {
+        val bench = Bench(last = "送信して").apply { dictation.listen() }
+        bench.stretch("テストを直して")
+        assertTrue(bench.ends.isEmpty())
+        bench.stretch("送信して")
+        assertEquals(listOf(listOf("テストを直して", "送信して") to true), bench.ends)
+        assertEquals(DictationPhase.Over, bench.dictation.phase)
+        assertEquals(2, bench.starts)
     }
 
     @Test

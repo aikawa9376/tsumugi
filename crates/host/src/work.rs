@@ -8,11 +8,11 @@ use std::path::PathBuf;
 use tokio::sync::{mpsc, watch};
 use tsumugi_model::{Agent, Session, State, TerminalProgram, TerminalSession};
 use tsumugi_protocol::{
-    AgentFacts, AgentsWork, Change, ConfigWork, DetailsChange, DetailsWork, Event, ISSUE_HIDE,
-    PULL_REQUEST_COMMENTS, PastChange, PickChange, PlaceChange, PromptChange, QUESTION_STATES,
-    RepositoryRead, Request, SESSION_STATES, SPOKEN, SUGGESTIONS, SessionState, Sight,
-    TIDY_SCHEDULE, TRANSCRIPT_APPEND, TreeChange, TreeWork, Version, WorkPatch, WorkSnapshot,
-    agree,
+    AgentFacts, AgentsWork, Change, ConfigWork, DetailsChange, DetailsWork, Event, HomeChatAddress,
+    ISSUE_HIDE, PULL_REQUEST_COMMENTS, PastChange, PickChange, PlaceChange, PromptChange,
+    QUESTION_STATES, RepositoryRead, Request, SESSION_STATES, SPOKEN, SUGGESTIONS, SessionState,
+    Sight, TIDY_SCHEDULE, TRANSCRIPT_APPEND, TreeChange, TreeWork, Version, WorkPatch,
+    WorkSnapshot, agree,
 };
 
 mod session_questions;
@@ -90,6 +90,20 @@ impl Work {
             .collect()
     }
 
+    fn home_chat(&self, session: &Session) -> Option<HomeChatAddress> {
+        let bot = session.home_chat.as_deref()?;
+        self.0
+            .tree
+            .projects
+            .iter()
+            .filter(|project| !project.archived)
+            .find(|project| project.bots.iter().any(|b| b.id == bot))
+            .map(|project| HomeChatAddress {
+                project: project.id.clone(),
+                bot: bot.into(),
+            })
+    }
+
     fn session_states(&self) -> Option<Vec<SessionState>> {
         let listed = self.0.tree.listed.as_ref()?;
         let mut sessions: Vec<_> = listed
@@ -119,6 +133,7 @@ impl Work {
                 requester: session.requester.clone(),
                 question: None,
                 question_agent: None,
+                home_chat: self.home_chat(session),
             })
             .collect();
         sessions.sort_by(|a, b| a.id.cmp(&b.id));

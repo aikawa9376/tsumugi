@@ -949,6 +949,29 @@ before 79 sends no `voice_input`, and the phone then offers no such setting.
 - without a choice the suggestions model is used, else the default profile
 - the refiner crosses the wire, is set and cleared by a patch, and a snapshot without it reads with none
 
+## Talking to a bot from a widget
+
+From work protocol 92 a client asks a bot by its address, without watching its
+sessions. `Ask::ReadBotLatestReply { project, bot }` is not a mutation and
+answers `BotLatestReply`: `chat`, the Home Chat as the notification stream tells
+of a session, absent when none is listed, and `reply`, the latest reply of its
+conversation, cut at 32 KiB, absent when none can be read.
+
+`Ask::PromptBot { project, bot, text }` is a mutation. The host starts or
+resumes the Home Chat when it is not running and types `text`, which is the
+user's own words, into its prompt, queueing it while the agent works. It answers
+`BotChat` with the session once the message is typed or queued. A Home Chat
+that waits for the user at a dialog is answered `Failed` and takes nothing.
+
+The session states of the notification stream carry `home_chat`, the `project`
+and `bot` of a session opened as a Home Chat, and leave it out otherwise.
+
+### Tests
+
+- both asks read back as sent and require explicit version 92 advertisement
+- a session state without `home_chat` is written as before and reads with none
+- the latest reply is the last thing the agent said, not its thinking or a tool
+
 ## Reading an ended session
 
 Work protocol 80 adds `Ask::ReadEndedSession { code }`, which reads the

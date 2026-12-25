@@ -18,11 +18,12 @@ use tsumugi_model::{Agent, Session};
 use tsumugi_net::{Channel, Remote};
 use tsumugi_protocol::client::Frames;
 use tsumugi_protocol::{
-    Account, Answer, Ask, Change, CommandsSight, DISPLAY_WATCH_BARRIER, DetailsChange, Event,
-    Hello, KEEP_FILE, MAX_KEPT_FILE_BYTES, MutationStamp, MutationState, PERMISSION_ANSWER,
-    PHONE_LOGIN, PROFILE_USAGE, PermissionAnswer, PhoneLoginAsk, PromptChange, QUESTION_ANSWER,
-    QUESTIONS_ANSWER, QUEUE_NOW, QuestionAnswer, QuestionReply, RemoteInfo, Request,
-    SESSION_STATES, SPOKEN, Seq, SessionState, Sight, Version, WorkSnapshot, agree, decode, encode,
+    Account, Answer, Ask, BotLatestReply, Change, CommandsSight, DISPLAY_WATCH_BARRIER,
+    DetailsChange, Event, Hello, KEEP_FILE, MAX_KEPT_FILE_BYTES, MutationStamp, MutationState,
+    PERMISSION_ANSWER, PHONE_LOGIN, PROFILE_USAGE, PermissionAnswer, PhoneLoginAsk, PromptChange,
+    QUESTION_ANSWER, QUESTIONS_ANSWER, QUEUE_NOW, QuestionAnswer, QuestionReply, RemoteInfo,
+    Request, SESSION_STATES, SPOKEN, Seq, SessionState, Sight, Version, WorkSnapshot, agree,
+    decode, encode,
 };
 
 pub(crate) mod catch_up;
@@ -39,6 +40,7 @@ pub(crate) mod review;
 pub(crate) mod settings;
 pub(crate) mod skills;
 pub(crate) mod voice_input;
+pub(crate) mod widget;
 
 pub use issues::{create_issue, edit_issue, hide_issue, move_issue, order_issue, set_predecessors};
 

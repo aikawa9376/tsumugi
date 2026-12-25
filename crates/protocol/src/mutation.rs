@@ -62,6 +62,7 @@ impl Ask {
                 | Self::SearchSkills { .. }
                 | Self::ResolveExternalSkill { .. }
                 | Self::ReadBotChat { .. }
+                | Self::ReadBotLatestReply { .. }
                 | Self::Drafts
                 | Self::Review { .. }
                 | Self::Readiness { .. }

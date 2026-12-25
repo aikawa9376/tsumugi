@@ -18,14 +18,10 @@ impl Phone {
         raw_text: String,
         existing_text: String,
     ) -> VoiceInputOutcome {
-        let Some(route) = watch.live_route(&generation) else {
+        let Some(route) = watch.any_route(&generation) else {
             return finish(Reached::Failed(manage::DISCONNECTED.into()));
         };
-        let current = || {
-            watch
-                .live_route(&generation)
-                .is_some_and(|live| Arc::ptr_eq(&live, &route))
-        };
+        let current = || watch.is_route(&generation, &route);
         let ask = Ask::RefineVoiceInput {
             session,
             raw_text,

@@ -1,5 +1,7 @@
 package io.github.aikawa9376.tsumugi.android
 
+import io.github.aikawa9376.tsumugi.core.BotReplyOutcome
+import io.github.aikawa9376.tsumugi.core.BotAddress
 import io.github.aikawa9376.tsumugi.core.RemoteAuthResult
 import android.app.Application
 import android.content.Context
@@ -548,6 +550,45 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                 .copy(notificationOpen = navigation, heldOpen = held, pullComments = null)
         }
         if (before.machine == target.machine) watching?.select(session) else restartWatch()
+    }
+
+    /** A widget's bot, to be opened once its machine lists it. */
+    private var widgetBot: BotTarget? = null
+
+    internal fun openBotFromWidget(target: BotTarget) {
+        if (state.value.machines.none { it.key == target.machine }) return
+        widgetBot = target
+        select(target.machine)
+        openWidgetBot()
+    }
+
+    private fun openWidgetBot() {
+        val target = widgetBot ?: return
+        val screen = state.value
+        if (screen.machine != target.machine) {
+            widgetBot = null
+            return
+        }
+        if (screen.standing != Standing.Live || screen.openingBot ||
+            screen.botProjects.none { it.id == target.project && it.bots.any { bot -> bot.id == target.bot } }
+        ) return
+        widgetBot = null
+        openBot(target.project, target.bot, null, null) {
+            state.value.session?.let { openNotification(SessionKey(target.machine, it)) }
+        }
+    }
+
+    /** Read what the bots of these widgets said, where the list did not carry it. */
+    private fun readForWidgets(watch: WorkWatch, generation: String, ids: List<Int>) {
+        for (id in ids) {
+            val config = BotWidgets.store(work).cache(id)?.config ?: continue
+            viewModelScope.launch {
+                val read = withContext(Dispatchers.IO) {
+                    runCatching { phone.readBotReply(watch, generation, BotAddress(config.project, config.bot)) }
+                }.getOrNull()
+                if (read is BotReplyOutcome.Read) BotWidgets.show(work, id, read)
+            }
+        }
     }
 
     internal fun openPullFeedback(pull: PullRequest) {
@@ -1168,6 +1209,9 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                 if (watch.liveGeneration() != generation) return@post
                 val now = System.currentTimeMillis()
                 state.value.machine?.let { heard = it to now }
+                state.value.machine?.let {
+                    readForWidgets(watch, generation, BotWidgets.take(work, it, sessions))
+                }
                 var autoRefreshMachine: String? = null
                 state.update { screen ->
                     val selected = screen.session
@@ -1216,6 +1260,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
                 autoRefreshMachine?.let { refreshMachineSettings(it, replaceDraft = true) }
+                openWidgetBot()
             }
         }
     }

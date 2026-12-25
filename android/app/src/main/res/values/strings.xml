@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Tsumugi</string>
+    <string name="widget_name">Bot</string>
+    <string name="widget_description">Talk to a bot and hear its reply</string>
+    <string name="widget_talk">🎤 Talk</string>
+    <string name="widget_refresh">Refresh</string>
 </resources>

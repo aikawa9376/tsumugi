@@ -712,6 +712,53 @@ fn a_session_subscriber_is_told_whether_each_turn_that_ended_waits_for_a_reply()
 }
 
 #[test]
+fn a_session_subscriber_is_told_which_bot_a_home_chat_is_of() {
+    use tsumugi_protocol::{HomeChatAddress, SessionState};
+
+    let mut host = two_windows("a", "b");
+    host.handle(
+        LONE,
+        Request::HelloSessionStates {
+            versions: SPOKEN.to_vec(),
+        },
+    );
+    let mut chat: Session = session("chat").into();
+    chat.home_chat = Some("b1".into());
+    let project = tsumugi_model::testing::project("p1", "P")
+        .bot("b1", "Lead", "/bots/b1")
+        .build();
+    let sent = host.record([
+        TreeChange::Projects {
+            projects: vec![project],
+        },
+        TreeChange::Listed {
+            listed: Box::new(listed().sessions([chat, session("other").into()]).build()),
+        },
+    ]);
+    let Some(Event::SessionStates {
+        sessions: Some(told),
+    }) = to(LONE, sent).pop()
+    else {
+        panic!("the subscriber was told no states");
+    };
+    let address = |id: &str| {
+        told.iter()
+            .find(|s: &&SessionState| s.id == id)
+            .unwrap()
+            .home_chat
+            .clone()
+    };
+    assert_eq!(
+        address("chat"),
+        Some(HomeChatAddress {
+            project: "p1".into(),
+            bot: "b1".into()
+        })
+    );
+    assert_eq!(address("other"), None);
+}
+
+#[test]
 fn a_session_subscriber_sees_only_changes_to_the_states_that_can_notify() {
     use tsumugi_model::{State, Wait};
     use tsumugi_protocol::SessionState;
@@ -760,6 +807,7 @@ fn a_session_subscriber_sees_only_changes_to_the_states_that_can_notify() {
                 requester: None,
                 question: None,
                 question_agent: None,
+                home_chat: None,
             }]),
         }]
     );
@@ -1071,6 +1119,7 @@ fn a_client_of_the_version_before_requesters_is_agreed_with_and_reads_the_states
         requester: None,
         question: None,
         question_agent: None,
+        home_chat: None,
     };
     // Without a requester the states are written exactly as before, and with
     // one the only addition is a field an older client does not read.
