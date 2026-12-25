@@ -82,7 +82,12 @@ impl BotScheduleDraft {
         };
         let owner = Owner::Bot(bot.to_owned());
         if !draft.is_ready(&owner) {
-            return Err("Write a name and a prompt".into());
+            let unnamed = draft.name.trim().is_empty() || draft.prompt.trim().is_empty();
+            return Err(match unnamed {
+                true => "Write a name and a prompt",
+                false => "Choose when it runs",
+            }
+            .into());
         }
         draft.schedule(&owner)
     }
