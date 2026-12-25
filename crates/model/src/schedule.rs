@@ -115,11 +115,31 @@ impl Cadence {
         None
     }
 
+    /// Read whole minutes (with an optional m) or whole hours.
+    pub fn interval_minutes(input: &str) -> Option<u32> {
+        let input = input.trim();
+        if let Some(hours) = input.strip_suffix('h') {
+            hours.parse::<u32>().ok()?.checked_mul(60)
+        } else {
+            input.strip_suffix('m').unwrap_or(input).parse().ok()
+        }
+    }
+
     /// The cadence a person writes as a preset word, a `HH:MM` time (only
     /// the minutes of it for an hourly one) and, for a weekly one, days such
-    /// as `mon,thu` (Monday when none).
+    /// as `mon,thu` (Monday when none). For every, time is an interval.
     pub fn compose(preset: &str, time: &str, days: &str) -> Result<Self, String> {
         let time = time.trim();
+        let preset = preset.trim().to_ascii_lowercase();
+        if preset == "every" {
+            let minutes =
+                Self::interval_minutes(time).ok_or("Write an interval such as 30, 30m or 2h")?;
+            let cadence = Self::Every { minutes };
+            if let Some(reason) = cadence.refuse() {
+                return Err(format!("{reason}. Write 30, 30m or 2h, for example."));
+            }
+            return Ok(cadence);
+        }
         let (hour, minute) = if time.is_empty() {
             (9, 0)
         } else {
@@ -127,7 +147,7 @@ impl Cadence {
                 .and_then(|(h, m)| Some((h.parse::<u8>().ok()?, m.parse::<u8>().ok()?)))
                 .ok_or("Write the time as HH:MM, such as 09:30")?
         };
-        let cadence = match preset.trim().to_ascii_lowercase().as_str() {
+        let cadence = match preset.as_str() {
             "hourly" => Self::Hourly { minute },
             "daily" => Self::Daily { hour, minute },
             "weekdays" => Self::Weekdays { hour, minute },
@@ -145,7 +165,7 @@ impl Cadence {
             },
             other => {
                 return Err(format!(
-                    "`{other}` is not a trigger; use hourly, daily, weekdays or weekly"
+                    "`{other}` is not a trigger; use hourly, daily, weekdays, weekly or every"
                 ));
             }
         };
@@ -376,7 +396,11 @@ pub fn refuse_schedule(new: &NewSchedule) -> Option<&'static str> {
     refuse_fields(
         Some(&new.name),
         Some(&new.prompt),
-        (!matches!(new.target, ScheduleTarget::Bot { .. })).then_some(&new.dir),
+        (!matches!(
+            new.target,
+            ScheduleTarget::Bot { .. } | ScheduleTarget::Session { .. }
+        ))
+        .then_some(&new.dir),
         Some(&new.cadence),
         Some(new.grace_minutes),
     )
@@ -425,6 +449,19 @@ fn refuse_fields(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn intervals_accept_minutes_or_hours_within_the_daily_limit() {
+        for (input, minutes) in [("5", 5), ("30m", 30), ("2h", 120), ("1440", 1440)] {
+            assert_eq!(
+                Cadence::compose("every", input, ""),
+                Ok(Cadence::Every { minutes })
+            );
+        }
+        for input in ["4", "1441", "soon", "", "4294967295h"] {
+            assert!(Cadence::compose("every", input, "").is_err());
+        }
+    }
 
     #[test]
     fn a_bot_target_defaults_to_chat_when_no_mode_is_stored() {
