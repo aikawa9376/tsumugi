@@ -12,7 +12,7 @@ const EXTENSION: &str = include_str!("../../pi/tsumugi.ts");
 const LOGIN: &str = include_str!("../../pi/login.ts");
 
 /// The environment variable the launch names the user's MCP servers in: a JSON
-/// list of `{name, args, timeout?, remote?, inherit?}`, which holds no secret
+/// list of `{name, args, timeout?, remote?, bots_only?, inherit?}`, which holds no secret
 /// as each server is `tsumugi` run by its name.
 pub const SERVERS_ENV: &str = "TSUMUGI_PI_MCP_SERVERS";
 
