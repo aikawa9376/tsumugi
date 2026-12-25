@@ -123,6 +123,10 @@ impl Agent {
     }
 }
 
+pub fn offers_bot_side_chat(state: &State, belongs_to_bot: bool) -> bool {
+    belongs_to_bot && matches!(state, State::Working)
+}
+
 /// Whether a prompt the user sends to a session of `agent` in `state` waits in
 /// the work host's queue rather than being typed now. `queue_pending` says
 /// that earlier prompts of the session are still to be taken in, which a later

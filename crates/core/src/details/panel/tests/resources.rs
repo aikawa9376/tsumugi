@@ -118,6 +118,7 @@ fn the_foot_shows_the_context_asked_for_only_while_its_conversation_goes_on() {
         id: id.into(),
         stats: ConversationStats::default(),
         queued: Vec::new(),
+        queued_ids: Vec::new(),
     };
     let asked = |id: &str| ContextRead {
         conversation: id.into(),
@@ -221,6 +222,7 @@ fn usage_filters_account_limits_by_the_shown_profile_while_keeping_context() {
                     ..Default::default()
                 },
                 queued: Vec::new(),
+                queued_ids: Vec::new(),
             }),
             ..Default::default()
         },

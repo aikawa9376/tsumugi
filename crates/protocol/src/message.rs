@@ -175,6 +175,8 @@ pub struct SessionState {
     /// The bot whose Home Chat this is; left out for any other session.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub home_chat: Option<HomeChatAddress>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_as: Option<String>,
 }
 
 /// What the work host tells a window.

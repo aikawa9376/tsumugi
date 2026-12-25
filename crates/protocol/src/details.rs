@@ -252,6 +252,9 @@ pub struct ConversationRead {
     /// [`TranscriptRead::queued`], for a window that reads no transcript.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub queued: Vec<String>,
+    /// Parallel to queued. Only prompts held by the host have an id.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub queued_ids: Vec<Option<u64>>,
 }
 
 /// The human conversation, kept with the provider's id so a resumed or
@@ -268,6 +271,9 @@ pub struct TranscriptRead {
     /// What the user typed that waits in the agent's queue, oldest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub queued: Vec<String>,
+    /// Parallel to queued. Only prompts held by the host have an id.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub queued_ids: Vec<Option<u64>>,
 }
 
 /// The pictures one message carried.
@@ -333,6 +339,9 @@ pub enum DetailsChange {
         pictures: Vec<MessagePictures>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         queued: Vec<String>,
+        /// Parallel to queued. Only prompts held by the host have an id.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        queued_ids: Vec<Option<u64>>,
     },
     Conversation {
         session: String,
@@ -452,6 +461,7 @@ impl DetailsWork {
                 messages,
                 pictures,
                 queued,
+                queued_ids,
             } => {
                 let Some(held) = self
                     .sessions
@@ -463,11 +473,13 @@ impl DetailsWork {
                 };
                 let changed = held.messages[keep..] != messages[..]
                     || held.pictures != pictures
-                    || held.queued != queued;
+                    || held.queued != queued
+                    || held.queued_ids != queued_ids;
                 held.messages.truncate(keep);
                 held.messages.extend(messages);
                 held.pictures = pictures;
                 held.queued = queued;
+                held.queued_ids = queued_ids;
                 changed
             }
             DetailsChange::TaskUsage { task, usage } => match usage {
@@ -802,7 +814,9 @@ mod tests {
         for id in [1, 2] {
             let mut change = append("c", 0, &[]);
             if let DetailsChange::TranscriptAppend {
-                queued, queued_ids, ..
+                queued,
+                queued_ids,
+                ..
             } = &mut change
             {
                 *queued = vec!["same".into()];
