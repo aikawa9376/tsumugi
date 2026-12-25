@@ -832,6 +832,47 @@ mod tests {
     }
 
     #[test]
+    fn side_chats_keep_the_bot_configuration_without_taking_its_home_chat() {
+        use tsumugi_model::{Agent::*, profile::ProfileId};
+        let mut bot = bot(Path::new("/home/bot"));
+        bot.model = Some("model".into());
+        bot.effort = Some("high".into());
+        bot.mcp_servers = vec!["server".into()];
+        for agent in [Claude, Codex, Antigravity, Cursor, OpenCode, Pi] {
+            let profile = ProfileId::builtin(agent);
+            let request = side_request(
+                &bot,
+                agent,
+                profile.clone(),
+                "soul".into(),
+                "idea\nmore".into(),
+                vec!["a.png".into()],
+            );
+            assert_eq!(request.started_as.as_ref(), Some(&bot.id));
+            assert_eq!(request.home_chat, None);
+            assert_eq!(request.cwd, bot.home);
+            assert_eq!(request.profile, Some(profile));
+            assert_eq!(request.agent, agent);
+            assert_eq!(request.model, bot.model);
+            assert_eq!(request.effort, bot.effort);
+            assert_eq!(request.mcp_servers, bot.mcp_servers);
+            assert_eq!(request.connectors, connectors(&bot));
+            assert_eq!(request.images, [PathBuf::from("a.png")]);
+            assert_eq!(request.prompt, "idea\nmore");
+            assert_eq!(request.name, "Reviewer · idea");
+            assert!(!request.show);
+            let persona = request.persona.unwrap();
+            assert!(persona.starts_with("soul"));
+            assert!(
+                persona.contains("MEMORY.md") && persona.contains("reset_home_chat_after_turn")
+            );
+            let mut side = record("/home/bot", 2, false, None);
+            side.started_as = request.started_as;
+            assert!(!chat_record(&bot, &side));
+        }
+    }
+
+    #[test]
     fn a_new_bot_s_home_holds_a_soul_and_a_memory_and_keeps_them_when_made_again() {
         let dir = tempfile::tempdir().unwrap();
         let bot = bot(&dir.path().join("p1/bots/b1"));

@@ -460,6 +460,50 @@ mod tests {
     }
 
     #[test]
+    fn side_chat_claim_excludes_delivery_and_restores_the_same_position_on_refusal() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut q = queues(dir.path(), &["one", "two", "three"]);
+        q.waiting.get_mut("a").unwrap().prompts[1]
+            .images
+            .push("a.png".into());
+        let id = q.waiting["a"].prompts[1].id;
+        assert!(q.claim("a"));
+        assert!(q.cut("a", id).is_err());
+        q.release("a");
+        let cut = q.cut("a", id).unwrap();
+        assert_eq!(cut.prompt.images, [PathBuf::from("a.png")]);
+        assert_eq!(cut.prompt.text, "two");
+        assert!(q.claim_due(&[codex(State::Done)]).is_empty());
+        assert_eq!(Queues::open(dir.path()).listed("a"), ["one", "three"]);
+        q.finish("a", cut, false);
+        assert_eq!(
+            Queues::open(dir.path()).listed("a"),
+            ["one", "two", "three"]
+        );
+        let cut = q.cut("a", id).unwrap();
+        q.finish("a", cut, true);
+        assert!(q.cut("a", id).is_err());
+        let first = q.take_head("a");
+        assert!(q.cut("a", first[0].id).is_err());
+        assert_eq!(q.listed("a"), ["three"]);
+    }
+
+    #[test]
+    fn side_chat_ids_survive_migration_of_identical_prompts() {
+        let dir = tempfile::tempdir().unwrap();
+        let q = queues(dir.path(), &["same", "same"]);
+        let mut old = serde_json::to_value(&q.waiting).unwrap();
+        for entry in old["a"]["prompts"].as_array_mut().unwrap() {
+            entry.as_object_mut().unwrap().remove("id");
+        }
+        std::fs::write(dir.path().join(FILE), serde_json::to_vec(&old).unwrap()).unwrap();
+        let ids = || Queues::open(dir.path()).ids("a");
+        let first = ids();
+        assert_ne!(first[0], first[1]);
+        assert_eq!(ids(), first);
+    }
+
+    #[test]
     fn queued_prompts_outlast_a_restart_in_a_private_file() {
         let dir = tempfile::tempdir().unwrap();
         queues(dir.path(), &["one", "two"]);
