@@ -88,41 +88,15 @@ impl AgentAdapter for Antigravity {
     }
 
     fn login_args(&self) -> Vec<String> {
-        vec!["acp".into(), "--login".into()]
+        vec!["login".into()]
     }
 
     fn status_args(&self, _context: &AgentContext) -> Vec<String> {
-        vec!["usage".into(), "--json".into()]
+        vec!["login".into(), "--status".into()]
     }
 
-    fn standing(&self, code: Option<i32>, out: &str) -> LoginStanding {
-        if crate::login::missing(code) {
-            return LoginStanding::Missing;
-        }
-        if let Some(json) = crate::login::first_json(out) {
-            if json["status"].as_str() == Some("SUCCESS") && code == Some(0) {
-                return LoginStanding::LoggedIn;
-            }
-            let lower = out.to_ascii_lowercase();
-            if lower.contains("not logged in")
-                || lower.contains("login")
-                || lower.contains("sign in")
-                || lower.contains("unauthenticated")
-                || lower.contains("auth")
-            {
-                return LoginStanding::LoggedOut;
-            }
-        }
-        let lower = out.to_ascii_lowercase();
-        if code != Some(0)
-            && (lower.contains("not logged in")
-                || lower.contains("please log in")
-                || lower.contains("sign in")
-                || lower.contains("unauthenticated"))
-        {
-            return LoginStanding::LoggedOut;
-        }
-        LoginStanding::Unknown
+    fn standing(&self, code: Option<i32>, _out: &str) -> LoginStanding {
+        crate::login::by_status(code)
     }
 
     fn capabilities(&self) -> Capabilities {

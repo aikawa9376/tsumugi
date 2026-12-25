@@ -47,13 +47,18 @@ impl PhonePrompt {
             {
                 self.step = Step::Url
             }
+            (Step::Heading, Agent::Antigravity)
+                if line == "Open this URL in a browser to sign in with Google:" =>
+            {
+                self.step = Step::Url
+            }
             (Step::Heading, Agent::Codex)
                 if line.starts_with("1. Open this link in your browser") =>
             {
                 self.step = Step::Url
             }
             (Step::Url, agent) if line.len() <= 4096 && HTTPS.is_match(line) => {
-                if agent == Agent::Claude {
+                if matches!(agent, Agent::Claude | Agent::Antigravity) {
                     self.step = Step::Done;
                     return Some(PhoneChallenge::PasteCode {
                         url: line.to_owned(),
