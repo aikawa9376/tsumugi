@@ -514,3 +514,64 @@ fn a_bound_session_starts_without_credentials_or_servers() {
         assert_eq!(set("GIT_ALLOW_PROTOCOL"), "file");
     }
 }
+
+#[test]
+fn only_a_bot_restricted_command_needs_the_session_credential() {
+    for bots_only in [true, false] {
+        let mut server = files();
+        server.bots_only = bots_only;
+        server
+            .inherited
+            .extend([TOKEN_ENV.into(), ROOT_ENV.into(), "XDG_STATE_HOME".into()]);
+        let servers = &[server];
+        let launch = given(Agent::Claude, servers, true);
+        let config: Value =
+            serde_json::from_str(launch[0].strip_prefix("--mcp-config=").unwrap()).unwrap();
+        let env = &config["mcpServers"]["files"]["env"];
+        if bots_only {
+            for name in [TOKEN_ENV, ROOT_ENV] {
+                assert_eq!(env[name], format!("${{{name}}}"));
+            }
+        } else {
+            assert!(env.is_null());
+        }
+
+        let launch = given(Agent::Codex, servers, true);
+        let vars = launch
+            .iter()
+            .find_map(|arg| arg.strip_prefix("mcp_servers.files.env_vars="))
+            .unwrap();
+        let vars: Value = serde_json::from_str(vars).unwrap();
+        let mut expected = vec!["HOME_TOKEN", "XDG_STATE_HOME"];
+        if bots_only {
+            expected.extend(CODEX_ENV_VARS);
+            expected.sort_unstable();
+            expected.dedup();
+        }
+        let mut actual = words(&vars);
+        actual.sort_unstable();
+        assert_eq!(actual, expected);
+        assert!(!launch.iter().any(|arg| arg.contains("tool_timeout_sec")));
+
+        let (_, entries) = pi_list(servers);
+        assert_eq!(
+            entries[0].get("bots_only").and_then(Value::as_bool),
+            bots_only.then_some(true)
+        );
+        assert_eq!(
+            words(&entries[0]["inherit"]),
+            ["HOME_TOKEN", "XDG_STATE_HOME"]
+        );
+        assert!(entries[0]["timeout"].is_null());
+    }
+}
+
+#[test]
+fn a_command_cannot_inherit_the_session_credential_by_name() {
+    let env = [
+        (TOKEN_ENV.into(), SECRET.into()),
+        (ROOT_ENV.into(), DIR.into()),
+    ];
+    let command = run::command_for("files", &[], &env, []);
+    assert_eq!(command.get_envs().count(), 0);
+}
