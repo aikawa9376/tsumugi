@@ -336,6 +336,7 @@ exec sleep 30"#,
     const KEPT: &str = r#"[
         {"name": "files", "args": ["mcp-server", "run", "files", "--root", "/data/mcp"],
          "inherit": ["HOME_TOKEN", "NOT_SET_HERE"]},
+        {"name": "bot", "args": ["mcp-server", "run", "bot"], "bots_only": true},
         {"name": "api", "args": ["mcp-server", "run", "api", "--root", "/data/mcp", "--patience", "840"],
          "remote": true, "timeout": 900},
         {"name": "tsumugi", "args": ["mcp-server", "run", "tsumugi"]},
@@ -355,7 +356,7 @@ exec sleep 30"#,
             .iter()
             .map(|s| s["name"].as_str().unwrap())
             .collect();
-        assert_eq!(names, ["files", "api"]);
+        assert_eq!(names, ["files", "bot", "api"]);
         assert_eq!(servers[0]["command"], program);
         assert_eq!(
             servers[0]["args"],
@@ -363,13 +364,15 @@ exec sleep 30"#,
         );
         assert_eq!(servers[0]["exposure"], "direct");
         assert!(servers[0]["timeout"].is_null());
-        assert_eq!(servers[1]["timeout"], 900);
+        assert!(servers[1]["timeout"].is_null());
+        assert_eq!(servers[2]["timeout"], 900);
+        assert!(servers[2]["env"].is_null());
         assert!(servers[1]["env"].is_null(), "no session, no credential");
     }
 
     #[test]
     #[cfg_attr(windows, ignore = "fakes tsumugi with a shell script")]
-    fn a_remote_server_and_an_inherited_variable_are_given_by_reference_only() {
+    fn remote_and_bot_servers_and_inherited_variables_are_given_by_reference_only() {
         let dir = tempfile::tempdir().unwrap();
         let (_bin, tsumugi) = crate::testing::program(
             "tsumugi",
@@ -391,6 +394,9 @@ exec sleep 30"#,
                 "TSUMUGI_DELEGATION_ROOT": "${TSUMUGI_DELEGATION_ROOT}",
             })
         );
+        let bot = servers.iter().find(|s| s["name"] == "bot").unwrap();
+        assert_eq!(bot["env"], api["env"]);
+        assert!(bot["timeout"].is_null());
         let files = servers.iter().find(|s| s["name"] == "files").unwrap();
         assert_eq!(
             files["env"],
