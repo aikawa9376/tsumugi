@@ -45,7 +45,9 @@ opens another waits up to 10 seconds for that reading and a queued start up to
 
 - `ask` keeps it waiting and asks you. The question names what waits, the
   profile and how much is left. Choose another available profile, start
-  as requested this once, or wait for a reset.
+  as requested this once, or wait for a reset. With nothing left, waiting comes
+  first and the question says that a start would stop at once; one asked while
+  some was left is asked anew.
 - `fallback` starts from the first available alternative. The windows and
   the session timeline show the change and why it happened.
 - `pause` keeps the start waiting until the limit resets.
@@ -123,6 +125,7 @@ the tree where the loss is told
 - `a_fallback_that_is_short_itself_asks_instead_of_going_round`
 - `a_fallback_of_the_same_account_is_not_offered`
 - `each_answer_lets_the_start_go_or_waits`
+- `with_nothing_left_waiting_comes_before_a_start_that_would_stop`
 - `a_held_start_outlives_the_store_being_opened_again`
 - `a_held_issue_keeps_its_place_in_the_queue_and_cancelling_it_withdraws_the_question`
 - `the_queue_clears_a_short_issue_only_as_the_settings_or_the_user_say`
