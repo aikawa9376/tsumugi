@@ -23,6 +23,7 @@ pub mod rules;
 mod search;
 pub mod skills;
 mod suggestion;
+mod subagents;
 mod tail;
 #[cfg(test)]
 mod testing;
