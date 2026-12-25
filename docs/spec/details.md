@@ -486,8 +486,11 @@ row opened names what was opened, and a click on it goes back.
 The limits follow the agent of the focused window, and the account it is
 logged in as: that of the login the session runs in, or, for a draft, that
 of the profile it starts from. Each reported limit is a bar of what is used,
-with what is left and when it resets; **context** is the session's reported
-context utilization. Shell and Neovim windows show no account limits or
+with what is left and when it resets. On desktop and Android, **Context** shows
+the reported usage and percentage when the window size is known. Without a
+reported limit, it shows only the latest model call’s input tokens, including
+cached input. Cursor transcripts report no token counts.
+Shell and Neovim windows show no account limits or
 context utilization.
 
 The usage limits are asked of the session's agent while one of its limits
@@ -495,7 +498,7 @@ is in sight, again every few minutes, without starting a conversation or spendin
 them. Those of a machine's profiles are asked the same way, on that
 machine, only while **profiles** is in sight. An account without such limits, or an agent that does not answer,
 shows none; one that stops answering keeps showing what it last said.
-When the conversation does not record its context window, the context
+For Claude Code, the context
 utilization is asked of the agent the same way, again as the conversation
 moves on, without changing or continuing the conversation, and only while
 a window has the details open on that session. A context that has not changed
