@@ -426,7 +426,8 @@ async fn queued_issue(
     issue: tsumugi_model::LocalIssue,
 ) -> Result<Value> {
     let all = context.call(|store| store.numbered_local_issues()).await?;
-    let mut result = serde_json::json!({"issue": crate::local_issues::view(number, &issue, &all)});
+    let mut result =
+        serde_json::json!({"issue": crate::local_issues::summary_view(number, &issue, &all)});
     if issue.project.is_some()
         && let Ok(settings) = context.settings()
         && let Some(note) = crate::delegation::budget::Limits::default()
@@ -585,7 +586,7 @@ pub(super) async fn order_local_issue(
             Ok((number, issue, store.numbered_local_issues()?))
         })
         .await?;
-    Ok(serde_json::json!({"issue": crate::local_issues::view(number, &issue, &all)}))
+    Ok(serde_json::json!({"issue": crate::local_issues::summary_view(number, &issue, &all)}))
 }
 
 /// Close, mark done, reopen, cancel, hide or unhide a local issue.
@@ -617,7 +618,7 @@ pub(super) async fn change_local_issue(
             Ok((number, issue, store.numbered_local_issues()?))
         })
         .await?;
-    Ok(serde_json::json!({"issue": crate::local_issues::view(number, &issue, &all)}))
+    Ok(serde_json::json!({"issue": crate::local_issues::summary_view(number, &issue, &all)}))
 }
 
 /// The project a command names by `dir`, or else the caller's: the root of
@@ -2328,7 +2329,8 @@ async fn start_attempts(
         .await;
     }
     let all = context.call(|store| store.numbered_local_issues()).await?;
-    let mut result = serde_json::json!({"issue": crate::local_issues::view(number, &issue, &all)});
+    let mut result =
+        serde_json::json!({"issue": crate::local_issues::summary_view(number, &issue, &all)});
     if let Some(note) = usage_note {
         result["usage_note"] = serde_json::Value::String(note);
     }

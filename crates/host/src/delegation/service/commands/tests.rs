@@ -1072,6 +1072,10 @@ async fn an_agent_takes_an_issue_off_the_lists_and_lists_those_taken_off_apart()
         .await
         .unwrap();
     assert_eq!(off["issue"]["hidden"], true);
+    assert!(
+        off["issue"].get("body").is_none(),
+        "the asker is not told the request it can read"
+    );
     assert_eq!(off["issue"]["state"], "open", "only the flag changes");
     assert_eq!((ask(false).await, ask(true).await), (0, 1));
     change_local_issue(&context, &caller, Action::Unhide, named(&id))
