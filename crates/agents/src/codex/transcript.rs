@@ -7,7 +7,7 @@ use crate::links::{Collector, Links};
 use serde_json::{Value, json};
 
 use crate::ConversationReader;
-use crate::tail::{Follow, Tail, file_stamp};
+use crate::tail::{Follow, Tail};
 
 pub(super) fn thread_id(id: &str) -> bool {
     id.len() == 36
@@ -20,7 +20,7 @@ pub(super) fn thread_id(id: &str) -> bool {
         })
 }
 
-fn find(root: &Path, id: &str) -> Option<PathBuf> {
+pub(super) fn find(root: &Path, id: &str) -> Option<PathBuf> {
     if !thread_id(id) {
         return None;
     }
@@ -52,6 +52,7 @@ fn find(root: &Path, id: &str) -> Option<PathBuf> {
 }
 
 pub(super) struct Transcript {
+    children: super::subagents::Children,
     path: PathBuf,
     locate: Option<(PathBuf, String)>,
     cwd: PathBuf,
@@ -71,6 +72,7 @@ impl Transcript {
     fn new(path: PathBuf, cwd: &Path, home: &Path) -> Self {
         Self {
             path,
+            children: Default::default(),
             locate: None,
             cwd: cwd.into(),
             tail: Tail::default(),
@@ -282,6 +284,7 @@ fn local_path(path: &str) -> String {
 
 impl Follow for Transcript {
     fn restart(&mut self) {
+        self.children = Default::default();
         self.found.clear();
         self.results.clear();
         self.scripts.clear();
@@ -290,6 +293,7 @@ impl Follow for Transcript {
     }
 
     fn take(&mut self, record: &Value) {
+        self.children.take(record);
         self.metrics.feed(record);
         let timestamp = &record["timestamp"];
         let payload = &record["payload"];
@@ -472,7 +476,7 @@ impl Follow for Transcript {
 
 impl ConversationReader for Transcript {
     fn stamp(&self) -> Option<u64> {
-        file_stamp(&self.path)
+        self.children.stamp(&self.path)
     }
 
     fn messages(&self) -> Vec<tsumugi_model::conversation::Message> {
@@ -496,7 +500,14 @@ impl ConversationReader for Transcript {
 
     fn read(&mut self) -> Links {
         self.refresh();
-        self.found.links()
+        Links {
+            agents: self
+                .locate
+                .as_ref()
+                .map(|(root, id)| self.children.agents(root, id))
+                .unwrap_or_default(),
+            ..self.found.links()
+        }
     }
 }
 
