@@ -13,7 +13,8 @@ resumed in Tsumugi ([resuming](sessions.md#resuming-a-past-conversation)).
 
 While the tree is quiet, Tsumugi reuses recent Claude Code and Git readings.
 It still checks for changes in session state as often as when work is under
-way. Counts of edited lines update less often in idle worktrees. A manual
+way. In idle worktrees, counts of edited lines, file marks and warnings about
+shared task edits update less often. A manual
 refresh asks for fresh readings.
 
 The sidebar's Agents tab offers a separate view of session states and the

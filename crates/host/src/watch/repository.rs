@@ -1,7 +1,7 @@
 //! A worktree's repository, as the details panel's changes and log list it:
 //! read only while one of those is shown.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -11,22 +11,56 @@ use tsumugi_vcs::{RepositoryStamp, Spot, repository_stamp as stamp};
 use super::Watched;
 
 const TICK: Duration = Duration::from_secs(2);
-const REFRESH: Duration = Duration::from_secs(10);
+pub(super) const REFRESH: Duration = Duration::from_secs(10);
+
+#[derive(Clone)]
+pub(super) struct Snapshot {
+    at: Instant,
+    stamp: Option<RepositoryStamp>,
+}
+
+impl Snapshot {
+    pub(super) fn new(path: &std::path::Path, at: Instant) -> Self {
+        Self {
+            at,
+            stamp: stamp(path),
+        }
+    }
+
+    pub(super) fn fresh(&self, now: &Self, working: bool) -> bool {
+        let limit = if working {
+            REFRESH
+        } else {
+            Duration::from_secs(30)
+        };
+        self.stamp == now.stamp && now.at.duration_since(self.at) < limit
+    }
+}
+
+pub(super) fn listed(watched: &Watched) -> BTreeMap<PathBuf, bool> {
+    let host = watched.host();
+    let mut paths = BTreeMap::new();
+    if let Some(listed) = host.work().tree().listed.as_ref() {
+        for node in listed.tree.worktrees() {
+            let working = node.sessions.iter().any(|s| s.working_since_ms.is_some());
+            *paths.entry(node.worktree.path.clone()).or_default() |= working;
+        }
+    }
+    paths
+}
 
 #[derive(Clone)]
 struct Sample {
-    at: Instant,
-    stamp: Option<RepositoryStamp>,
+    snapshot: Snapshot,
     sights: Vec<u64>,
     again: u64,
 }
 
 fn needs_load(last: Option<&Sample>, now: &Sample) -> bool {
     last.is_none_or(|last| {
-        last.stamp != now.stamp
+        !last.snapshot.fresh(&now.snapshot, true)
             || last.sights != now.sights
             || last.again != now.again
-            || now.at.duration_since(last.at) >= REFRESH
     })
 }
 
@@ -51,11 +85,13 @@ pub(super) async fn watch(mut watched: Watched) {
         for (spot, sights) in spots {
             let (worktree, view) = &spot;
             let mut sample = Sample {
-                at: Instant::now(),
-                stamp: stamps
-                    .entry(worktree.clone())
-                    .or_insert_with(|| stamp(worktree))
-                    .clone(),
+                snapshot: Snapshot {
+                    at: Instant::now(),
+                    stamp: stamps
+                        .entry(worktree.clone())
+                        .or_insert_with(|| stamp(worktree))
+                        .clone(),
+                },
                 sights,
                 again,
             };
@@ -63,7 +99,7 @@ pub(super) async fn watch(mut watched: Watched) {
                 continue;
             }
             let read = crate::details::load(view.clone(), worktree).await;
-            sample.at = Instant::now();
+            sample.snapshot.at = Instant::now();
             watched.record([DetailsChange::Repository {
                 worktree: worktree.clone(),
                 read,
@@ -74,7 +110,7 @@ pub(super) async fn watch(mut watched: Watched) {
         // the beat to be shorter so it need not wait an extra two seconds.
         let wait = loaded
             .values()
-            .map(|sample| REFRESH.saturating_sub(sample.at.elapsed()))
+            .map(|sample| REFRESH.saturating_sub(sample.snapshot.at.elapsed()))
             .fold(TICK, Duration::min);
         watched
             .wait_since(wait, &seen, |seen| {
@@ -95,16 +131,16 @@ mod tests {
     fn a_repository_is_loaded_for_a_changed_stamp_or_sight_and_at_ten_seconds() {
         let start = Instant::now();
         let mut last = Sample {
-            at: start,
-            stamp: None,
+            snapshot: Snapshot {
+                at: start,
+                stamp: None,
+            },
             sights: vec![1],
             again: 0,
         };
         assert!(needs_load(None, &last));
-        let mut now = Sample {
-            at: start + Duration::from_secs(9),
-            ..last.clone()
-        };
+        let mut now = last.clone();
+        now.snapshot.at = start + Duration::from_secs(9);
         assert!(!needs_load(Some(&last), &now));
         now.sights.push(2);
         assert!(needs_load(Some(&last), &now));
@@ -112,19 +148,23 @@ mod tests {
         now.again += 1;
         assert!(needs_load(Some(&last), &now));
         now.again -= 1;
-        now.at = start + Duration::from_secs(10);
+        now.snapshot.at = start + Duration::from_secs(10);
         assert!(needs_load(Some(&last), &now));
+
+        assert!(last.snapshot.fresh(&now.snapshot, false));
+        now.snapshot.at = start + Duration::from_secs(30);
+        assert!(!last.snapshot.fresh(&now.snapshot, false));
 
         let dir = tempfile::tempdir().unwrap();
         let git = dir.path().join(".git");
         std::fs::create_dir(&git).unwrap();
         std::fs::write(git.join("HEAD"), "ref: refs/heads/main\n").unwrap();
-        last.stamp = stamp(dir.path());
-        assert!(last.stamp.is_some());
+        last.snapshot.stamp = stamp(dir.path());
+        assert!(last.snapshot.stamp.is_some());
         std::fs::write(git.join("index"), "staged").unwrap();
-        now.stamp = stamp(dir.path());
-        now.at = start;
-        assert_ne!(last.stamp, now.stamp);
+        now.snapshot.stamp = stamp(dir.path());
+        now.snapshot.at = start;
+        assert_ne!(last.snapshot.stamp, now.snapshot.stamp);
         assert!(needs_load(Some(&last), &now));
     }
 

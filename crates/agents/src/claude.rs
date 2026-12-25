@@ -160,6 +160,11 @@ fn session_stamp(home: &Path) -> Option<SessionStamp> {
         if pid == 0 || pid > i32::MAX as u32 || !tsumugi_sys::process::alive(pid) {
             continue;
         }
+        // Short-lived resume probes register a PID without reporting a turn.
+        let record: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).ok()?).ok()?;
+        if record.get("status").and_then(|s| s.as_str()).is_none() {
+            continue;
+        }
         let metadata = entry.metadata().ok()?;
         files.insert(
             entry.file_name(),
@@ -750,7 +755,10 @@ mod listing_tests {
         let file = dir.join(format!("{}.json", std::process::id()));
         fs::write(&file, "{}").unwrap();
         cache.read(home.path(), run("[]")).await.unwrap();
-        fs::write(&file, "changed").unwrap();
+        assert_eq!(starts(), 3);
+        fs::write(&file, r#"{"status":"busy"}"#).unwrap();
+        cache.read(home.path(), run("[]")).await.unwrap();
+        fs::write(&file, r#"{"status":"waiting"}"#).unwrap();
         assert!(cache.read(home.path(), run("invalid")).await.is_err());
         cache.read(home.path(), run("[]")).await.unwrap();
         assert_eq!(starts(), 6);
@@ -768,14 +776,18 @@ mod listing_tests {
         let dir = home.path().join("sessions");
         fs::create_dir(&dir).unwrap();
         let mut child = Command::new("cat").stdin(Stdio::piped()).spawn().unwrap();
-        fs::write(dir.join(format!("{}.json", child.id())), "{}").unwrap();
+        fs::write(
+            dir.join(format!("{}.json", child.id())),
+            r#"{"status":"idle"}"#,
+        )
+        .unwrap();
         let mut cache = ListingCache::default();
         let run = |_| {
             (
                 "sh".into(),
                 vec![
                     "-c".into(),
-                    r#"echo '{}' > "$1/$$.json"; echo '[]'"#.into(),
+                    r#"echo '{"status":"busy"}' > "$1/$$.json"; echo '[]'"#.into(),
                     "_".into(),
                     dir.to_str().unwrap().into(),
                 ],

@@ -168,15 +168,21 @@ pub(crate) async fn base_ref(path: &Path) -> Option<String> {
         Ok(Head::Branch(name)) => Some(name),
         _ => None,
     };
-    if let Some(name) = &branch {
-        if let Some(base) = chosen(path, name).await {
-            return Some(base);
-        }
-        if let Some(base) = made_from(path, name).await {
-            return Some(base);
-        }
+    if let Some(name) = &branch
+        && let Some(base) = chosen(path, name).await
+    {
+        return Some(base);
     }
-    if let Some(base) = main_branch(path, branch.as_deref()).await {
+    default_base(path, branch.as_deref()).await
+}
+
+async fn default_base(path: &Path, branch: Option<&str>) -> Option<String> {
+    if let Some(name) = branch
+        && let Some(base) = made_from(path, name).await
+    {
+        return Some(base);
+    }
+    if let Some(base) = main_branch(path, branch).await {
         return Some(base);
     }
     found_base(path).await
@@ -272,11 +278,16 @@ pub async fn compare(path: &Path, base: Option<&str>) -> Comparison {
     }
 }
 
-async fn read(path: &Path, base: &str, merge_base: &str) -> Result<Comparison, Error> {
+async fn counts(path: &Path, base: &str) -> Result<(usize, usize), Error> {
     let range = format!("{base}...HEAD");
     let counts = git(path, &["rev-list", "--left-right", "--count", &range]).await?;
     let mut counts = counts.split_whitespace().map(|n| n.parse().unwrap_or(0));
     let (behind, ahead) = (counts.next().unwrap_or(0), counts.next().unwrap_or(0));
+    Ok((ahead, behind))
+}
+
+async fn read(path: &Path, base: &str, merge_base: &str) -> Result<Comparison, Error> {
+    let (ahead, behind) = counts(path, base).await?;
     let files = git(
         path,
         &[
@@ -353,11 +364,28 @@ async fn based(path: &Path) -> Option<Branch> {
 /// How the worktree stands against its branch's base, or nothing where the
 /// branch cannot be compared or is the main checkout with no base chosen.
 pub async fn standing(path: &Path) -> Option<Standing> {
-    let comparison = based(path).await?.comparison;
+    let branch = match head(path).await.ok()? {
+        Head::Branch(name) => Some(name),
+        Head::Detached(_) => None,
+    };
+    let chosen = match &branch {
+        Some(name) => chosen(path, name).await,
+        None => None,
+    };
+    let base = match chosen {
+        Some(base) => base,
+        None if is_main(path).await => return None,
+        None => default_base(path, branch.as_deref()).await?,
+    };
+    if base.starts_with('-') {
+        return None;
+    }
+    let merge_base = git(path, &["merge-base", &base, "HEAD"]).await.ok()?;
+    let (ahead, behind) = counts(path, &base).await.ok()?;
     let mut standing = Standing {
-        merge_base: comparison.merge_base?,
-        ahead: comparison.ahead,
-        behind: comparison.behind,
+        merge_base: merge_base.trim().to_owned(),
+        ahead,
+        behind,
         added: 0,
         removed: 0,
     };

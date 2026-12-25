@@ -11,6 +11,7 @@ use tsumugi_protocol::{Listed, TreeChange};
 use tsumugi_term::Daemon;
 
 use super::Watched;
+use super::repository::Snapshot;
 use crate::sessions::{self, Kept};
 use crate::work::Seen;
 
@@ -272,8 +273,7 @@ impl Ran {
 }
 
 struct Inspection {
-    stamp: Option<tsumugi_vcs::RepositoryStamp>,
-    at: Instant,
+    snapshot: Snapshot,
     worktree: Option<Worktree>,
 }
 
@@ -292,25 +292,17 @@ async fn inspect(
     cache.retain(|dir, _| dirs.contains(dir));
     let mut asking = tokio::task::JoinSet::new();
     for dir in dirs {
-        let stamp = tsumugi_vcs::repository_stamp(dir);
+        let snapshot = Snapshot::new(dir, Instant::now());
         if cache
             .get(dir)
-            .is_some_and(|last| last.stamp == stamp && last.at.elapsed() < Duration::from_secs(30))
+            .is_some_and(|last| last.snapshot.fresh(&snapshot, false))
         {
             continue;
         }
         let dir = dir.clone();
         asking.spawn(async move {
-            let at = Instant::now();
             let worktree = tsumugi_vcs::inspect(&dir).await;
-            (
-                dir,
-                Inspection {
-                    stamp,
-                    at,
-                    worktree,
-                },
-            )
+            (dir, Inspection { snapshot, worktree })
         });
     }
     while let Some(answered) = asking.join_next().await {
@@ -891,6 +883,15 @@ mod tests {
         read(&mut standings, repo.path(), false, now).await;
         let initial = starts();
         assert!(initial > 0);
+        let trace = std::fs::read_to_string(std::env::var_os(TRACE).unwrap()).unwrap();
+        assert!(!trace.contains("--name-status"));
+        assert_eq!(
+            trace
+                .lines()
+                .filter(|line| line.contains(r#""event":"start""#) && line.contains("--numstat"))
+                .count(),
+            1
+        );
         inspect(&sessions, &[], &[], &mut cache).await;
         read(
             &mut standings,

@@ -580,3 +580,30 @@ async fn task_overlap_cached_lines_follow_worktree_attributes() {
     let after = scan_with(&tasks, &mut scanner, 0).await;
     assert_eq!(after.warnings.values().next().unwrap().level, File);
 }
+
+#[tokio::test]
+async fn idle_inventories_are_shared_until_staging_and_dropped_when_tasks_leave() {
+    let root = tempfile::tempdir().unwrap();
+    let repo = repo(root.path());
+    let tasks = [
+        task(&repo, &root.path().join("left"), "left", 1),
+        task(&repo, &root.path().join("right"), "right", 2),
+    ];
+    let path = &tasks[0].members[0].path;
+    let mut scanner = Scanner::default();
+    scan_with(&tasks, &mut scanner, 0).await;
+    let first = scanner.inventories[path].inventory.clone();
+    scan_with(&tasks, &mut scanner, 0).await;
+    assert!(Arc::ptr_eq(&first, &scanner.inventories[path].inventory));
+    std::fs::write(path.join("added"), "new").unwrap();
+    git(path, &["add", "added"]);
+    scan_with(&tasks, &mut scanner, 0).await;
+    assert!(
+        scanner.inventories[path]
+            .inventory
+            .paths
+            .contains_key("added")
+    );
+    scan_with(&tasks[..1], &mut scanner, 0).await;
+    assert!(scanner.inventories.is_empty());
+}
