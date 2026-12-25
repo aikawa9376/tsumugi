@@ -166,3 +166,34 @@ fn a_late_rollout_is_found_and_parent_tool_results_can_end_it() {
         std::fs::remove_file(path(child)).unwrap();
     }
 }
+
+#[test]
+fn a_newer_child_turn_supersedes_a_completion_notice() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::create_dir(root.join("sessions")).unwrap();
+    let parent = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+    let child = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
+    let path = |id| root.join(format!("sessions/rollout-example-{id}.jsonl"));
+    let mut reader = Transcript::open(root.into(), parent.into(), root, root);
+    let mut behind = Behind::new(root.into(), parent.into());
+    let spawn = json!({"type":"event_msg","payload":{"type":"item_completed","item":{"type":"SubAgentActivity","kind":"started","agent_thread_id":child}}});
+    let notice = format!(
+        "<subagent_notification>{}</subagent_notification>",
+        json!({"agent_id":child,"status":{"completed":"Ready"}})
+    );
+    let message = json!({"timestamp":"2025-01-01T00:00:02Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"text":notice}]}});
+    append(&path(parent), &format!("{spawn}\n{message}\n"));
+    let meta = json!({"type":"session_meta","payload":{"id":child,"source":{"subagent":{"thread_spawned_from_id":parent}}}});
+    append(&path(child), &format!("{meta}\n"));
+    for (second, kind, state) in [
+        (1, "task_started", Standing::Done),
+        (3, "task_started", Standing::Running),
+        (4, "task_complete", Standing::Done),
+    ] {
+        let event = json!({"timestamp":format!("2025-01-01T00:00:0{second}Z"),"type":"event_msg","payload":{"type":kind}});
+        append(&path(child), &format!("{event}\n"));
+        assert_eq!(reader.read().agents[0].standing, state);
+        assert_eq!(behind.follow().running, state == Standing::Running);
+    }
+}

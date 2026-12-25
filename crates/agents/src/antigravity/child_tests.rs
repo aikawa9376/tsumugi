@@ -14,8 +14,8 @@ fn a_child_can_wait_and_finish_between_parent_turns_and_stale_records_expire() {
     db.execute_batch("PRAGMA journal_mode=WAL;
         CREATE TABLE conversation_summaries(conversation_id TEXT,parent_conversation_id TEXT,spawner_conversation_id TEXT,agent_name TEXT,status TEXT,killed INTEGER,not_fully_idle INTEGER,has_waiting_steps INTEGER,last_modified_time TEXT);
         INSERT INTO conversation_summaries VALUES
-        ('a','','parent','Survey','CASCADE_RUN_STATUS_RUNNING',0,1,1,CURRENT_TIMESTAMP),
-        ('b','parent','','Draft','CASCADE_RUN_STATUS_ERROR',0,0,0,CURRENT_TIMESTAMP),
+        ('a','','parent','self','CASCADE_RUN_STATUS_IDLE',0,1,1,CURRENT_TIMESTAMP),
+        ('b','parent','','self','CASCADE_RUN_STATUS_ERROR',0,0,0,CURRENT_TIMESTAMP),
         ('c','parent','','Audit','CASCADE_RUN_STATUS_RUNNING',1,1,0,CURRENT_TIMESTAMP),
         ('d','parent','','Old','CASCADE_RUN_STATUS_RUNNING',0,1,1,'2001-01-01'),
         ('e','other','','Extra','CASCADE_RUN_STATUS_BUSY',0,1,0,CURRENT_TIMESTAMP);").unwrap();
@@ -26,7 +26,10 @@ fn a_child_can_wait_and_finish_between_parent_turns_and_stale_records_expire() {
     };
     append(
         &path("parent"),
-        r#"{"type":"PLANNER_RESPONSE","tool_calls":[{"name":"invoke_subagent","args":{"agent_name":"Survey","prompt":"Check totals"}}]}
+        r#"{"type":"PLANNER_RESPONSE","tool_calls":[{"name":"invoke_subagent","args":{"Prompt":"\"Read notes\"","Role":"\"Reviewer\"","TypeName":"\"self\""}},{"name":"read_file","args":{}},{"name":"invoke_subagent","args":{"Prompt":"\"Check totals\"","Role":"\"Accountant\"","TypeName":"\"self\""}}]}
+{"type":"GENERIC","status":"DONE","created_at":"2025-01-01T00:00:01Z","content":"Created At: earlier\nCompleted At: later\nCreated the following subagent:\n{\n  \"conversationId\":  \"b\",\n  \"logAbsoluteUri\": \"example\"\n}\nReport pending"}
+{"type":"GENERIC","status":"DONE","content":"Notes"}
+{"type":"GENERIC","status":"DONE","created_at":"2025-01-01T00:00:02Z","content":"Created the following subagent:\n{\"conversationId\": \"a\"}\nReport pending"}
 "#,
     );
     append(
@@ -44,6 +47,17 @@ fn a_child_can_wait_and_finish_between_parent_turns_and_stale_records_expire() {
     let list = reader.read().agents;
     assert_eq!(list.len(), 4);
     assert_eq!(list[0].prompt, "Check totals");
+    assert_eq!(list[0].description, "Accountant");
+    assert_eq!(list[0].kind.as_deref(), Some("self"));
+    assert_eq!(list[0].started_ms, Some(1735689602000));
+    let b = list.iter().find(|a| a.call == "b").unwrap();
+    assert_eq!(b.description, "Reviewer");
+    assert_eq!(b.prompt, "Read notes");
+    assert_eq!(b.started_ms, Some(1735689601000));
+    assert_eq!(
+        list.iter().find(|a| a.call == "c").unwrap().description,
+        "Audit"
+    );
     assert!(matches!(list[0].steps.as_slice(),[Step::Tool{name,..}] if name=="read_file"));
     for (id, state) in [
         ("a", Standing::Running),
