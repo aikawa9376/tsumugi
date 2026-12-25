@@ -119,7 +119,12 @@ struct WireListed {
 }
 
 impl From<Listed> for WireListed {
-    fn from(listed: Listed) -> Self {
+    fn from(mut listed: Listed) -> Self {
+        for workspace in &mut listed.tree.workspaces {
+            for worktree in &mut workspace.worktrees {
+                worktree.terminals.clear();
+            }
+        }
         WireListed {
             sessions: listed.sessions,
             terminals: listed.terminals,
@@ -367,6 +372,29 @@ mod tests {
 
     use super::*;
     use crate::testing::listed;
+
+    #[test]
+    fn listed_sends_terminals_once_and_restores_their_worktrees() {
+        use tsumugi_model::testing::shell;
+        let original = listed()
+            .terminals([shell(1, "/r/a"), shell(2, "/r/b")])
+            .build();
+        assert_eq!(
+            original
+                .tree
+                .worktrees()
+                .map(|w| w.terminals.len())
+                .sum::<usize>(),
+            2
+        );
+        let wire = serde_json::to_value(&original).unwrap();
+        for workspace in wire["tree"]["workspaces"].as_array().unwrap() {
+            for worktree in workspace["worktrees"].as_array().unwrap() {
+                assert_eq!(worktree["terminals"], serde_json::json!([]));
+            }
+        }
+        assert_eq!(serde_json::from_value::<Listed>(wire).unwrap(), original);
+    }
 
     /// The sessions `ids` listed anew.
     fn listing(ids: &[&str]) -> TreeChange {
