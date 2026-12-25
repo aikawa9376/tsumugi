@@ -199,3 +199,24 @@ fn supervisor(connection: &Connection, id: SessionId) -> Result<Option<(Session,
     let original = super::known(connection, id.parse().map_err(Error::storage)?)?;
     Ok(Some((original, bot)))
 }
+
+#[cfg(test)]
+impl Store {
+    pub(crate) fn poll_reads(&self) -> [i32; 2] {
+        [
+            format!(
+                "SELECT {} FROM sessions WHERE id = ?1",
+                super::SESSION_COLUMNS
+            ),
+            "SELECT r.issue, r.mode FROM trigger_sessions t
+                 JOIN trigger_runs r ON r.issue = t.issue WHERE t.session = ?1"
+                .to_owned(),
+        ]
+        .map(|sql| {
+            self.connection
+                .prepare_cached(&sql)
+                .unwrap()
+                .get_status(rusqlite::StatementStatus::Run)
+        })
+    }
+}

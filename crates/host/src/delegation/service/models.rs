@@ -71,3 +71,29 @@ fn asked_of(started: &tsumugi_agents::AgentContext) -> tsumugi_model::Asked {
         through: format!("{:?}", (&started.home, &started.launch, &started.shell)),
     }
 }
+
+#[test]
+fn model_settings_follow_creation_replacement_errors_and_removal() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
+    let mut cache = ModelSettings::default();
+    let load = || crate::settings::read(&crate::config::file(&path));
+    assert_eq!(
+        cache.get(&path, load).unwrap(),
+        crate::settings::Settings::default()
+    );
+    std::fs::write(&path, "zoom = 1.2").unwrap();
+    assert_eq!(cache.get(&path, load).unwrap().zoom, 1.2);
+    #[cfg(unix)]
+    assert_eq!(cache.get(&path, || panic!("unchanged")).unwrap().zoom, 1.2);
+    let replacement = dir.path().join("replacement");
+    std::fs::write(&replacement, "zoom = ???").unwrap();
+    std::fs::rename(replacement, &path).unwrap();
+    assert!(cache.get(&path, load).is_err());
+    assert!(cache.get(&path, load).is_err());
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(
+        cache.get(&path, load).unwrap(),
+        crate::settings::Settings::default()
+    );
+}

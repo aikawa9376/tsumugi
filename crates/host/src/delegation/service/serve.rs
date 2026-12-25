@@ -451,5 +451,49 @@ pub(super) fn next_message(
     Ok(Some((message, sender)))
 }
 
+#[tokio::test]
+async fn empty_next_authenticates_without_loading_the_session_or_run() {
+    let (_dir, context, _, _) = super::fixtures::conversation_watch("poll");
+    let (id, token) = context
+        .store
+        .lock()
+        .unwrap()
+        .register(crate::delegation::store::NewSession {
+            parent: None,
+            agent: Agent::Claude,
+            profile: tsumugi_model::profile::ProfileId::builtin(Agent::Claude),
+            home: None,
+            name: "poll".into(),
+            cwd: "/repo".into(),
+            launch: Default::default(),
+            model: None,
+            permissions: Default::default(),
+            started_ms: 1,
+            name_given: false,
+            code: None,
+        })
+        .unwrap();
+    let poll = |credential: &str| Request {
+        version: VERSION,
+        credential: credential.into(),
+        command: Command::Next,
+        client: None,
+        thread: None,
+    };
+    let before = context.store.lock().unwrap().poll_reads();
+    assert_eq!(
+        dispatch(&context, poll("wrong")).await.unwrap_err().code,
+        Code::Refused
+    );
+    assert_eq!(dispatch(&context, poll(&token)).await.unwrap(), Value::Null);
+    assert_eq!(context.store.lock().unwrap().poll_reads(), before);
+    let message = context.store.lock().unwrap().notice(id, "hello").unwrap();
+    let first = dispatch(&context, poll(&token)).await.unwrap();
+    assert_ne!(first, Value::Null);
+    assert_eq!(dispatch(&context, poll(&token)).await.unwrap(), first);
+    context.store.lock().unwrap().delivered(message).unwrap();
+    assert_eq!(dispatch(&context, poll(&token)).await.unwrap(), Value::Null);
+}
+
 #[cfg(test)]
 mod tests;

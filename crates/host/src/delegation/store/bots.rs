@@ -112,12 +112,7 @@ impl Store {
 
     pub(super) fn bots_all(&self) -> Result<std::collections::HashMap<String, Vec<Bot>>> {
         use super::projects::grouped;
-        let mut bots = grouped(
-            &self.connection,
-            &all_bots_sql(),
-            1,
-            read,
-        )?;
+        let mut bots = grouped(&self.connection, &all_bots_sql(), 1, read)?;
         let mut connectors = grouped(&self.connection, ALL_CONNECTORS, 1, |row| row.get(0))?;
         let mut servers = grouped(&self.connection, ALL_SERVERS, 1, |row| row.get(0))?;
         for bot in bots.values_mut().flatten() {

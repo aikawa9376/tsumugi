@@ -708,5 +708,17 @@ fn looked_up(agent: Agent) -> bool {
     matches!(agent, Agent::Codex | Agent::Cursor | Agent::Antigravity)
 }
 
+#[tokio::test]
+async fn uninterrupted_listing_never_reads_settings() {
+    let (_dir, mut context, _, _) = super::fixtures::conversation_watch("poll");
+    context.settings = std::sync::Arc::new(|| panic!("unexpected restore settings read"));
+    Watcher::default()
+        .listed(&context, &[], |_| async { Ok(Vec::new()) }, async {
+            Ok(false)
+        })
+        .await
+        .unwrap();
+}
+
 #[cfg(test)]
 mod tests;

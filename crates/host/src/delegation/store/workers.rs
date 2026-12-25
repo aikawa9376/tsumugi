@@ -557,6 +557,26 @@ mod tests {
     }
 
     #[test]
+    fn unchanged_workers_and_catch_up_can_read_beside_a_writer() {
+        let (dir, mut store) = store();
+        let (_, worker) = supervised(&mut store);
+        follow(&mut store, worker, State::Working);
+        store
+            .connection
+            .busy_timeout(std::time::Duration::ZERO)
+            .unwrap();
+        let other = rusqlite::Connection::open(dir.path().join("state.sqlite3")).unwrap();
+        other.execute_batch("BEGIN IMMEDIATE").unwrap();
+        follow(&mut store, worker, State::Working);
+        store
+            .read_catch_up(&tsumugi_protocol::TreeWork {
+                listed: Some(Box::default()),
+                ..Default::default()
+            })
+            .unwrap();
+    }
+
+    #[test]
     fn a_report_is_read_back_as_it_was_made() {
         let files = ["a.rs".to_string(), "b c.rs".to_string()];
         for summary in [
