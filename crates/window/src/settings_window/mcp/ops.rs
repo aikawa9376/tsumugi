@@ -7,8 +7,8 @@ use std::collections::BTreeMap;
 use tsumugi_model::Agent;
 use tsumugi_model::mcp::{McpOrigin, McpTransport, command_line};
 use tsumugi_protocol::{
-    Answer, Ask, MCP_SERVERS, McpEntryKind, McpProbeFailure, McpProbeStatus, McpProblem,
-    McpProvider, McpRefusal, McpRegistryError, McpReview, McpReviewed, McpServerEdit,
+    Answer, Ask, BOT_MCP_SERVERS, MCP_SERVERS, McpEntryKind, McpProbeFailure, McpProbeStatus,
+    McpProblem, McpProvider, McpRefusal, McpRegistryError, McpReview, McpReviewed, McpServerEdit,
     McpServerList, McpServerView, McpTarget,
 };
 
@@ -21,6 +21,11 @@ pub(crate) fn oauth(link: Option<&Link>) -> bool {
 /// Whether the work host keeps MCP servers: it speaks protocol 64.
 pub(super) fn speaks(link: Option<&Link>) -> bool {
     matches!(link, Some(Link::Ready { version }) if *version >= MCP_SERVERS)
+}
+
+/// Whether the work host keeps a server's scope; an older one drops it.
+pub(crate) fn scopes_supported(link: Option<&Link>) -> bool {
+    matches!(link, Some(Link::Ready { version }) if *version >= BOT_MCP_SERVERS)
 }
 
 /// Whether the page can be used.
@@ -484,6 +489,16 @@ mod tests {
             reason,
             current: list(),
         }))
+    }
+
+    #[test]
+    fn only_a_host_speaking_version_91_is_asked_to_keep_a_scope() {
+        let ready = |version| Link::Ready { version };
+        assert!(scopes_supported(Some(&ready(BOT_MCP_SERVERS))));
+        assert!(!scopes_supported(Some(&ready(Version(
+            BOT_MCP_SERVERS.0 - 1
+        )))));
+        assert!(!scopes_supported(None));
     }
 
     #[test]

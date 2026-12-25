@@ -1,7 +1,7 @@
 //! The form a server is added and edited in.
 
 use dioxus::prelude::*;
-use tsumugi_model::mcp::McpOrigin;
+use tsumugi_model::mcp::{McpOrigin, McpScope};
 
 use super::State;
 use super::form::{Form, How, Kind, Line, SecretState};
@@ -180,6 +180,18 @@ pub(super) fn FormPanel() -> Element {
                             onclick: move |_| edit(signal, |f| f.lines_mut().push(Line::new("", How::Plain, ""))),
                             if remote { "Add header" } else { "Add variable" }
                         }
+                    }
+                }
+            }
+            if state.scopes {
+                SettingRow { label: "Scope", hint: "Selected bots only keeps it from every other session; turn it on in a bot's sheet.",
+                    Select {
+                        label: "Scope",
+                        value: if form.scope == McpScope::Bots { "bots" } else { "all" },
+                        choices: choices_of([("all", "All sessions"), ("bots", "Selected bots only")]),
+                        onchange: move |key: String| edit(signal, |f| {
+                            f.scope = if key == "bots" { McpScope::Bots } else { McpScope::All };
+                        }),
                     }
                 }
             }

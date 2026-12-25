@@ -5,7 +5,7 @@
 
 use tsumugi_model::Agent;
 use tsumugi_model::mcp::{
-    self, McpEntry, McpOrigin, McpServer, McpTransport, McpValue, NAME_MAX, command_line,
+    self, McpEntry, McpOrigin, McpScope, McpServer, McpTransport, McpValue, NAME_MAX, command_line,
     split_command_line,
 };
 use tsumugi_protocol::{
@@ -82,6 +82,7 @@ pub(super) struct Form {
     pub enabled: bool,
     /// The agents it is limited to; none is every agent that takes servers.
     pub agents: Vec<Agent>,
+    pub scope: McpScope,
     pub kind: Kind,
     pub url: String,
     pub headers: Vec<Line>,
@@ -102,6 +103,7 @@ impl Form {
             name: String::new(),
             enabled: true,
             agents: Vec::new(),
+            scope: McpScope::All,
             kind: Kind::Remote,
             url: String::new(),
             headers: Vec::new(),
@@ -121,6 +123,7 @@ impl Form {
         form.name = view.server.name.clone();
         form.enabled = view.server.enabled;
         form.agents = view.server.agents.clone();
+        form.scope = view.server.scope();
         form.origin = view.server.origin.clone();
         form.stored = view.secrets_set.clone();
         form.set_transport(&view.server.transport);
@@ -290,7 +293,8 @@ impl Form {
             name: self.name.trim().to_owned(),
             enabled: self.enabled,
             agents: self.agents.clone(),
-            scope: None,
+            // Always said, so that a change back to all sessions reaches the host.
+            scope: Some(self.scope),
             transport,
             origin: self.origin.clone(),
             reviewed: None,
@@ -461,6 +465,18 @@ mod tests {
         assert_eq!(env.len(), 3, "the line nothing was typed in is dropped");
         assert_eq!(env[0].value, McpValue::Inherit);
         assert_eq!(form.command_line(), "npx -y @scope/pkg@1 '--dir=/a b'");
+    }
+
+    #[test]
+    fn the_scope_is_read_from_the_entry_and_always_said_when_saved() {
+        let mut form = remote();
+        assert_eq!(form.server().scope, Some(McpScope::All));
+        form.scope = McpScope::Bots;
+        let kept = Form::of(&view(&form, &[]));
+        assert_eq!(kept.scope, McpScope::Bots);
+        let mut none = view(&form, &[]);
+        none.server.scope = None;
+        assert_eq!(Form::of(&none).scope, McpScope::All);
     }
 
     #[test]
