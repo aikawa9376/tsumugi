@@ -25,7 +25,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 private const val PLAY = "io.github.aikawa9376.tsumugi.PLAY_REPLY"
-private const val STOP = "io.github.aikawa9376.tsumugi.STOP_REPLY"
 private const val CHANNEL = "bot_speech"
 private const val NOTIFICATION = 3
 
@@ -75,7 +74,7 @@ class BotSpeechService : Service() {
                 .setSmallIcon(R.drawable.tsumugi_mark)
                 .setContentTitle(config?.let { "Reading ${it.botName}'s reply" } ?: "Reading a reply")
                 .setVisibility(Notification.VISIBILITY_PRIVATE)
-                .addAction(Notification.Action.Builder(null, "Stop", stopping(this, id)).build())
+                .addAction(Notification.Action.Builder(null, "Stop", BotWidgetProvider.stopping(this, id)).build())
                 .build(),
             ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
         )
@@ -117,16 +116,24 @@ class BotSpeechService : Service() {
                 if (audio.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return@post finished(turn)
                 engine.setAudioAttributes(sound)
                 engine.language = Locale.getDefault()
+                val speech = BotSpeechTurn(turn, pieces.lastIndex)
                 engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                    override fun onStart(utteranceId: String?) = Unit
-                    override fun onDone(utteranceId: String?) {
-                        if (utteranceId == "$turn:${pieces.lastIndex}") main.post { finished(turn) }
+                    private fun progress(event: SpeechEvent, id: String?) {
+                        main.post {
+                            if (speech.ends(reading, event, id)) finished(turn)
+                        }
                     }
 
+                    override fun onStart(utteranceId: String?) = Unit
+                    override fun onDone(utteranceId: String?) = progress(SpeechEvent.Done, utteranceId)
+                    override fun onStop(utteranceId: String?, interrupted: Boolean) =
+                        progress(SpeechEvent.Stop, utteranceId)
+
+                    override fun onError(utteranceId: String?, errorCode: Int) =
+                        progress(SpeechEvent.Error, utteranceId)
+
                     @Deprecated("The older callback, which some engines still call")
-                    override fun onError(utteranceId: String?) {
-                        main.post { finished(turn) }
-                    }
+                    override fun onError(utteranceId: String?) = progress(SpeechEvent.Error, utteranceId)
                 })
                 pieces.forEachIndexed { index, piece ->
                     val spoken = engine.speak(piece, TextToSpeech.QUEUE_ADD, null, "$turn:$index")
@@ -137,7 +144,10 @@ class BotSpeechService : Service() {
     }
 
     private fun finished(turn: Int) {
-        if (turn == reading) stopSelf()
+        if (turn != reading) return
+        // More callbacks can arrive before Android destroys the service.
+        reading++
+        stopSelf()
     }
 
     private fun silence() {
@@ -172,9 +182,12 @@ class BotSpeechService : Service() {
         fun playing(context: Context, id: Int): PendingIntent = PendingIntent.getForegroundService(
             context, id, intent(context, PLAY, id), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-
-        fun stopping(context: Context, id: Int): PendingIntent = PendingIntent.getService(
-            context, id, intent(context, STOP, id), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
     }
+}
+
+internal enum class SpeechEvent { Done, Error, Stop }
+
+internal class BotSpeechTurn(private val turn: Int, private val lastIndex: Int) {
+    fun ends(current: Int, event: SpeechEvent, id: String?): Boolean =
+        current == turn && (event != SpeechEvent.Done || id == "$turn:$lastIndex")
 }
