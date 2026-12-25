@@ -121,6 +121,56 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn snapshots_keep_complete_lines_and_explain_how_to_narrow_the_page() {
+        let command = BrowserCommand::Snapshot {
+            interactive: true,
+            delta: true,
+            selector: Some("main".into()),
+            depth: Some(2),
+        };
+        let page = |tree: &str| render(&command, json!({"title":"頁","url":"url","snapshot":tree}));
+        let header = "Page: 頁\nURL: url\n\n";
+        let exact = "x".repeat(24 * 1024 - header.len());
+        assert_eq!(page(&exact), format!("{header}{exact}"));
+        let tree = format!("一\n{}\n末", "あ".repeat(9000));
+        let result = page(&tree);
+        let text = result.as_str().unwrap();
+        assert!(text.len() <= 24 * 1024);
+        assert!(text.starts_with(&format!("{header}一\n(truncated: showed 1 of 3 lines")));
+        for option in ["selector", "depth", "interactive", "delta"] {
+            assert!(text.contains(option));
+        }
+    }
+
+    #[test]
+    fn logs_keep_the_latest_whole_entries_and_count_against_the_original_total() {
+        for command in [
+            BrowserCommand::Console { limit: Some(3) },
+            BrowserCommand::Network { limit: Some(3) },
+        ] {
+            let entry = |s: &str| json!({"level":"log","text":s,"method":"GET","url":s});
+            let exact = "x".repeat(16 * 1024 - 6);
+            let prefix = if matches!(command, BrowserCommand::Console { .. }) {
+                "[log] "
+            } else {
+                "- GET "
+            };
+            assert_eq!(
+                render(&command, json!({"entries":[entry(&exact)]})),
+                format!("{prefix}{exact}")
+            );
+            let result = render(
+                &command,
+                json!({"total":9,"entries":[entry(&exact),entry("二\n続"),entry("三")]}),
+            );
+            let text = result.as_str().unwrap();
+            assert!(text.len() <= 16 * 1024);
+            assert!(text.starts_with("(the last 2 of 9 entries; truncated to fit"));
+            assert!(text.ends_with(&format!("\n{prefix}二\n続\n{prefix}三")));
+        }
+    }
+
+    #[test]
     fn a_snapshot_is_handed_over_as_text_and_anything_else_as_the_window_said_it() {
         let snapshot = BrowserCommand::Snapshot {
             interactive: false,

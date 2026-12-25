@@ -237,6 +237,45 @@ mod tests {
     use super::*;
 
     #[test]
+    fn annotating_among_other_notes_returns_only_the_changed_note_or_deleted_id() {
+        let dir = tempfile::tempdir().unwrap();
+        let apply = |change| change_note(dir.path(), dir.path(), change).unwrap();
+        let add = || {
+            apply(Change::Add(NewComment {
+                rev: Rev::WorkingCopy,
+                anchor: Anchor {
+                    path: "file".into(),
+                    side: Side::New,
+                    start: 1,
+                    end: 1,
+                },
+                quoted: vec!["line".into()],
+                text: " same ".into(),
+                author: Some("agent".into()),
+            }))
+        };
+        let first = add();
+        let second = add();
+        let id = first["id"].as_u64().unwrap();
+        assert_ne!(second["id"], id);
+        assert_eq!(second["text"], "same");
+        let edited = apply(Change::Edit {
+            id,
+            text: " edited ".into(),
+        });
+        assert_eq!(edited["id"], id);
+        assert_eq!(edited["text"], "edited");
+        assert_eq!(
+            apply(Change::Remove { id }),
+            serde_json::json!({"deleted":id})
+        );
+        assert_eq!(
+            answer(crate::review_comments::load(dir.path(), dir.path()).unwrap()).unwrap(),
+            serde_json::json!([second])
+        );
+    }
+
+    #[test]
     fn a_note_is_on_the_new_side_unless_it_names_the_old() {
         assert_eq!(side_of(None).unwrap(), Side::New);
         assert_eq!(side_of(Some("new")).unwrap(), Side::New);
