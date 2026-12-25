@@ -40,6 +40,8 @@ struct Sample {
     question: Option<(String, serde_json::Value)>,
     notes: Option<(SessionId, [Option<pictures::Stamp>; 2])>,
     budget: Option<(SessionId, State)>,
+    /// What waits in the host's queue, which no transcript tells of.
+    queued: Vec<String>,
 }
 
 fn usage_sample(s: &Session, stats: ConversationStats) -> (ConversationStats, Option<String>) {
@@ -170,6 +172,7 @@ pub(super) async fn watch(mut watched: Watched) {
                     None
                 },
                 budget: budget.map(|id| (id, s.state.clone())),
+                queued: crate::queue::listed(&s.id),
             };
             if !needs_read(held.last.as_ref(), &sample)
                 && !held
@@ -192,6 +195,7 @@ pub(super) async fn watch(mut watched: Watched) {
 
             // Keep the input stamp from before the read, so an append during
             // the read still calls for the next one.
+            let host_queued = sample.queued.clone();
             held.last = Some(sample);
             let mut kept = std::mem::take(&mut thumbs);
             let read = crate::environment::spawn_blocking(move || {
@@ -218,7 +222,9 @@ pub(super) async fn watch(mut watched: Watched) {
                         .iter()
                         .flat_map(|p| p.paths.iter().cloned())
                         .collect();
-                    (messages, pictures, reader.queued())
+                    let mut queued = reader.queued();
+                    queued.extend(host_queued);
+                    (messages, pictures, queued)
                 });
                 let links = links.map(|mut links| {
                     held.images = links
