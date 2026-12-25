@@ -45,6 +45,7 @@ pub struct BotScheduleDraft {
     pub at: String,
     pub days: String,
     pub zone: String,
+    pub every: String,
 }
 
 impl From<Draft> for BotScheduleDraft {
@@ -58,6 +59,7 @@ impl From<Draft> for BotScheduleDraft {
             at: draft.at,
             days: draft.days,
             zone: draft.zone,
+            every: draft.every,
         }
     }
 }
@@ -76,6 +78,7 @@ impl BotScheduleDraft {
             at: self.at,
             days: self.days,
             zone: self.zone,
+            every: self.every,
         };
         let owner = Owner::Bot(bot.to_owned());
         if !draft.is_ready(&owner) {
@@ -149,6 +152,21 @@ mod tests {
             prompt: "Look at the open reviews".into(),
             ..new_bot_schedule()
         }
+    }
+
+    #[test]
+    fn a_bot_can_repeat_at_a_valid_interval() {
+        assert!(triggers().iter().any(|choice| choice.id == "every"));
+        let mut form = typed();
+        assert_eq!(form.every, "30");
+        form.trigger = "every".into();
+        form.every = "2h".into();
+        assert_eq!(
+            form.clone().schedule("b").unwrap().cadence,
+            Cadence::Every { minutes: 120 }
+        );
+        form.every = "4".into();
+        assert!(form.schedule("b").is_err());
     }
 
     #[test]
