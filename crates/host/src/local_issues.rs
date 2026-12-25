@@ -511,6 +511,28 @@ pub(crate) fn view(
     issue: &LocalIssue,
     all: &[(u64, LocalIssue)],
 ) -> serde_json::Value {
+    let mut view = issue_fields(number, issue, all);
+    view["body"] = serde_json::json!(issue.body);
+    view
+}
+
+pub(crate) fn summary_view(
+    number: u64,
+    issue: &LocalIssue,
+    all: &[(u64, LocalIssue)],
+) -> serde_json::Value {
+    let mut view = issue_fields(number, issue, all);
+    if let Some(fields) = view.as_object_mut() {
+        fields.retain(|key, value| match key.as_str() {
+            "hidden" => issue.hidden,
+            "attempts" => !issue.attempts.is_empty(),
+            _ => !value.is_null(),
+        });
+    }
+    view
+}
+
+fn issue_fields(number: u64, issue: &LocalIssue, all: &[(u64, LocalIssue)]) -> serde_json::Value {
     let unfinished = issue.after.iter().filter(|id| {
         all.iter()
             .any(|(_, i)| i.id == **id && !i.state.is_finished())
@@ -523,7 +545,6 @@ pub(crate) fn view(
         "id": issue.id,
         "dir": issue.dir,
         "title": issue.title,
-        "body": issue.body,
         "state": issue.state,
         "session": issue.session,
         "error": issue.error,

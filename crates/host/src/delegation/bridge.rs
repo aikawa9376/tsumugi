@@ -161,7 +161,7 @@ fn tools() -> Vec<Value> {
         ),
         tool(
             "local_issues",
-            "List the local issues of this environment with their numbers, states, priorities and directories, highest priority first and the earlier saved first within one. `waiting_on` names the issues each still waits for: work through them in this order, skipping those that wait. Narrow them by `state`, `dir` or `project`, which lists a project's issues. Call it to see what the user has queued, what finished and what waits for them. Defaults to your project if you have one. Only as a last resort, never routinely, use `all_projects: true` or name another `project`. Foreign issues are marked and read-only.",
+            "List the local issues of this environment with their numbers, states, priorities and directories, highest priority first and the earlier saved first within one. Read the full request with `local_issue`. `waiting_on` names the issues each still waits for: work through them in this order, skipping those that wait. Narrow them by `state`, `dir` or `project`, which lists a project's issues. Call it to see what the user has queued, what finished and what waits for them. Defaults to your project if you have one. Only as a last resort, never routinely, use `all_projects: true` or name another `project`. Foreign issues are marked and read-only.",
             schemars::schema_for!(super::protocol::LocalIssues),
         ),
         tool(
