@@ -52,6 +52,79 @@ async fn kept(into: &std::path::Path, file: BrowserResult) -> Result<String> {
     Ok(saved.display().to_string())
 }
 
+const MAX_SNAPSHOT_BYTES: usize = 24 * 1024;
+const MAX_LOG_BYTES: usize = 16 * 1024;
+
+fn snapshot(title: &str, url: &str, tree: &str) -> String {
+    let mut header = format!("Page: {title}\nURL: {url}\n\n");
+    if header.len() + tree.len() <= MAX_SNAPSHOT_BYTES {
+        header.push_str(tree);
+        return header;
+    }
+
+    let total = tree.lines().count();
+    let notice = |shown| {
+        format!(
+            "(truncated: showed {shown} of {total} lines; narrow with selector, depth, interactive: true, or delta: true)"
+        )
+    };
+    let room = MAX_SNAPSHOT_BYTES - notice(total).len();
+    if header.len() > room {
+        // A data URL or page title alone can exceed the entire answer.
+        let shorten = |s: &str| {
+            let limit = room / 2 - 16;
+            if s.len() > limit {
+                format!("{}…", &s[..s.floor_char_boundary(limit)])
+            } else {
+                s.to_owned()
+            }
+        };
+        header = format!("Page: {}\nURL: {}\n\n", shorten(title), shorten(url));
+    }
+    let mut shown = 0usize;
+    for line in tree.split_inclusive('\n') {
+        if header.len() + line.len() + usize::from(!line.ends_with('\n')) > room {
+            break;
+        }
+        header.push_str(line);
+        shown += 1;
+    }
+    if !header.ends_with('\n') {
+        header.push('\n');
+    }
+    header.push_str(&notice(shown));
+    header
+}
+
+fn log_text(lines: &[String], total: u64) -> String {
+    let mut header = if total > lines.len() as u64 {
+        format!("(the last {} of {total} entries)\n", lines.len())
+    } else {
+        String::new()
+    };
+    let bytes = lines.iter().map(String::len).sum::<usize>() + lines.len().saturating_sub(1);
+    let mut start = 0;
+    if header.len() + bytes > MAX_LOG_BYTES {
+        let notice = |shown| {
+            format!(
+                "(the last {shown} of {total} entries; truncated to fit. To capture a shorter interval, browser_capture_start clears the log and restarts capture.)\n"
+            )
+        };
+        let mut used = notice(lines.len()).len();
+        start = lines.len();
+        for line in lines.iter().rev() {
+            used += line.len() + usize::from(start < lines.len());
+            if used > MAX_LOG_BYTES {
+                break;
+            }
+            start -= 1;
+        }
+        header = notice(lines.len() - start);
+    }
+    header.push_str(&lines[start..].join("\n"));
+    header
+}
+
 /// What the agent is handed for what the window read: a snapshot, the console
 /// and the network as the text they are, anything else as the window said it.
 /// What a page wrote stays a line of its own after its level or status, so it
@@ -65,7 +138,7 @@ fn render(command: &BrowserCommand, value: Value) -> Value {
                 text(&value, "url"),
                 text(&value, "snapshot"),
             );
-            Value::String(format!("Page: {title}\nURL: {url}\n\n{tree}"))
+            Value::String(snapshot(&title, &url, &tree))
         }
         BrowserCommand::Console { .. } | BrowserCommand::Network { .. } => {
             let console = matches!(command, BrowserCommand::Console { .. });
@@ -84,31 +157,30 @@ fn render(command: &BrowserCommand, value: Value) -> Value {
                     .into(),
                 );
             }
-            let mut lines = Vec::new();
-            if total > entries.len() as u64 {
-                lines.push(format!("(the last {} of {total} entries)", entries.len()));
-            }
-            lines.extend(entries.iter().map(|entry| {
-                if console {
-                    format!("[{}] {}", text(entry, "level"), text(entry, "text"))
-                } else {
-                    let status = entry["status"]
-                        .as_u64()
-                        .map_or_else(|| "-".to_string(), |status| status.to_string());
-                    let mime = text(entry, "mimeType");
-                    let mime = if mime.is_empty() {
-                        String::new()
+            let lines: Vec<_> = entries
+                .iter()
+                .map(|entry| {
+                    if console {
+                        format!("[{}] {}", text(entry, "level"), text(entry, "text"))
                     } else {
-                        format!(" ({mime})")
-                    };
-                    format!(
-                        "{status} {} {}{mime}",
-                        text(entry, "method"),
-                        text(entry, "url")
-                    )
-                }
-            }));
-            Value::String(lines.join("\n"))
+                        let status = entry["status"]
+                            .as_u64()
+                            .map_or_else(|| "-".to_string(), |status| status.to_string());
+                        let mime = text(entry, "mimeType");
+                        let mime = if mime.is_empty() {
+                            String::new()
+                        } else {
+                            format!(" ({mime})")
+                        };
+                        format!(
+                            "{status} {} {}{mime}",
+                            text(entry, "method"),
+                            text(entry, "url")
+                        )
+                    }
+                })
+                .collect();
+            Value::String(log_text(&lines, total))
         }
         _ => value,
     }
