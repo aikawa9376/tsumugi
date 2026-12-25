@@ -12,6 +12,7 @@ use crate::links::{Collector, Links};
 use crate::tail::{Follow, Tail};
 
 pub(super) struct Transcript {
+    children: super::subagents::Children,
     root: PathBuf,
     id: String,
     encoded_args: bool,
@@ -29,6 +30,7 @@ impl Transcript {
     /// in `cwd`, `~` standing for `home`.
     pub(super) fn open(root: PathBuf, id: String, cwd: &Path, home: &Path) -> Self {
         Self {
+            children: super::subagents::Children::new(root.clone(), id.clone()),
             root,
             id,
             encoded_args: false,
@@ -152,6 +154,7 @@ fn moved(map: &mut Map<String, Value>, from: &str, to: &str) {
 
 impl Follow for Transcript {
     fn restart(&mut self) {
+        self.children = super::subagents::Children::new(self.root.clone(), self.id.clone());
         self.found.clear();
         self.stats = ConversationStats::default();
         self.calls = 0;
@@ -159,6 +162,7 @@ impl Follow for Transcript {
     }
 
     fn take(&mut self, record: &Value) {
+        self.children.take(record);
         let timestamp = &record["created_at"];
         let at_ms = timestamp.as_str().and_then(crate::time::epoch_ms);
         match record["type"].as_str() {
@@ -292,7 +296,10 @@ impl ConversationReader for Transcript {
 
     fn read(&mut self) -> Links {
         self.refresh();
-        self.found.links()
+        Links {
+            agents: self.children.agents(),
+            ..self.found.links()
+        }
     }
 }
 

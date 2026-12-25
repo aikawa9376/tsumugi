@@ -20,6 +20,7 @@ mod send;
 pub use send::{ADDRESS, CSRF, Endpoint};
 #[cfg(test)]
 mod child_tests;
+mod subagents;
 mod transcript;
 mod trusted;
 mod usage;
@@ -193,6 +194,21 @@ impl AgentAdapter for Antigravity {
                 .ok()
                 .flatten()
         })
+    }
+
+    fn work_behind(
+        &self,
+        _context: &AgentContext,
+        home: &Path,
+        session: &tsumugi_model::Session,
+    ) -> Option<Box<dyn crate::WorkBehind>> {
+        if session.rest.is_some() || session.session_id.is_empty() {
+            return None;
+        }
+        Some(Box::new(subagents::Behind::new(
+            root(home),
+            session.session_id.clone(),
+        )))
     }
 
     fn transcript(
