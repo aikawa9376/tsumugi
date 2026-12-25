@@ -1,6 +1,10 @@
 //! Local integrations enter a Home Chat through its ordinary prompt.
 
-use std::time::Duration;
+use std::collections::VecDeque;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use tsumugi_agents::ConversationReader;
 
 use tsumugi_model::conversation::incoming::{self, marker, slack_marker};
 use tsumugi_model::conversation::{Message, Role};
@@ -193,16 +197,69 @@ pub(crate) async fn draft(
         return Ok(None);
     }
     let context = crate::programs::of_session(&chat).await?;
-    let reader =
-        tsumugi_agents::adapter(chat.agent).transcript(&context, &crate::paths::home(), &chat);
-    let Some(reader) = reader else {
-        return Ok(None);
-    };
     crate::environment::spawn_blocking(move || {
-        reply_text(&reader.messages(), &reference, slack_reply)
+        let key = (&chat.id, &chat.session_id, &reference);
+        let pending = slack_reply
+            .then(|| {
+                let mut held = PENDING.lock().unwrap_or_else(|e| e.into_inner());
+                held.retain(|p| p.at.elapsed() < Duration::from_secs(60));
+                let index = held
+                    .iter()
+                    .position(|p| (&p.session, &p.conversation, &p.reference) == key)?;
+                held.remove(index).map(|p| p.reader)
+            })
+            .flatten();
+        let mut reader = pending.or_else(|| {
+            tsumugi_agents::adapter(chat.agent).transcript(&context, &crate::paths::home(), &chat)
+        })?;
+        let answer = draft_from_reader(reader.as_mut(), chat.agent, &reference, slack_reply);
+        if slack_reply && answer.is_none() {
+            let mut held = PENDING.lock().unwrap_or_else(|e| e.into_inner());
+            held.truncate(3);
+            held.push_front(Pending {
+                session: chat.id,
+                conversation: chat.session_id,
+                reference,
+                reader,
+                at: Instant::now(),
+            });
+        }
+        answer
     })
     .await
     .map_err(|error| error.to_string())
+}
+
+// Slack retries while the transcript catches up. Keep a few outstanding
+// readers so a retry can resume a tail or collect a slow export.
+static PENDING: Mutex<VecDeque<Pending>> = Mutex::new(VecDeque::new());
+
+struct Pending {
+    session: String,
+    conversation: String,
+    reference: String,
+    reader: Box<dyn ConversationReader>,
+    at: Instant,
+}
+
+fn draft_from_reader(
+    reader: &mut dyn ConversationReader,
+    agent: tsumugi_model::Agent,
+    reference: &str,
+    slack_reply: bool,
+) -> Option<String> {
+    let start = Instant::now();
+    loop {
+        reader.read();
+        let messages = reader.messages();
+        if agent != tsumugi_model::Agent::OpenCode || !messages.is_empty() {
+            return reply_text(&messages, reference, slack_reply);
+        }
+        if start.elapsed() >= Duration::from_secs(3) {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }
 
 fn readable(chat: &Session, slack_reply: bool) -> bool {
