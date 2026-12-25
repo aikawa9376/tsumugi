@@ -321,6 +321,10 @@ return and continue the same attempt.
 
 ## Sending
 
+On a host that supports [side chats](bots.md#side-chats), send a draft
+or a message still waiting at the host to the working bot in parallel.
+Stay in the current conversation or tap the notice to open the new one.
+
 The app sends messages through a running session's normal prompt. A reply to a
 numbered wait names that wait, so the work host refuses it if another client
 answered it or the session moved on. Messages can also be sent when a session
