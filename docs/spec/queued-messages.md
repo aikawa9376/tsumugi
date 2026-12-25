@@ -29,13 +29,20 @@ ends. A prompt whose typing could not be confirmed is not typed again.
 
 ## Sending now
 
-**Send now** makes the agent leave what it is doing and take in everything
-waiting. For Claude Code it presses Claude Code's own key for that. For a
-queue the host keeps, it presses the agent's key that stops a turn and, once
-the agent shows its prompt, sends the waiting prompts as one, with a blank
-line between them; a shell or slash command is sent on its own, and the rest
-stay queued. If the agent does not stop, the queue is kept and the failure is
-said.
+**Send now** uses Claude Code's own shortcut. With Codex, Pi, OpenCode
+and Antigravity, it sends queued text together at the next step of a
+working turn when the input is available. Otherwise it stops the turn
+first, including for attachments and commands. At an idle prompt it
+sends directly. A shell or slash command goes alone.
 
-Cursor CLI has no key that only stops a turn, so its queue is listed without
-**Send now**.
+A dialog or a failed stop leaves the messages queued. If typing may have
+started, Tsumugi reports the uncertainty and does not retry the batch.
+Cursor CLI has no **Send now**.
+
+## Tests
+
+- ordinary_text_steers_only_at_a_working_input
+- antigravity_steers_with_the_alternate_key_by_default
+- queue_submit_preserves_modifiers
+- queue_words_explain_steering
+- side_chat_claim_excludes_delivery_and_restores_the_same_position_on_refusal
