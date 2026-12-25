@@ -141,7 +141,7 @@ struct Listed {
 #[derive(PartialEq)]
 struct SessionStamp {
     directory: PathBuf,
-    files: std::collections::BTreeMap<std::ffi::OsString, (std::time::SystemTime, u64, bool)>,
+    files: std::collections::BTreeMap<std::ffi::OsString, (std::time::SystemTime, u64)>,
 }
 
 fn session_stamp(home: &Path) -> Option<SessionStamp> {
@@ -153,16 +153,17 @@ fn session_stamp(home: &Path) -> Option<SessionStamp> {
         if path.extension().is_none_or(|ext| ext != "json") {
             continue;
         }
+        // The listing command itself can leave a file after it exits.
+        let Some(pid) = path.file_stem()?.to_str()?.parse::<u32>().ok() else {
+            continue;
+        };
+        if pid == 0 || pid > i32::MAX as u32 || !tsumugi_sys::process::alive(pid) {
+            continue;
+        }
         let metadata = entry.metadata().ok()?;
-        let alive = path
-            .file_stem()?
-            .to_str()?
-            .parse::<u32>()
-            .ok()
-            .is_some_and(tsumugi_sys::process::alive);
         files.insert(
             entry.file_name(),
-            (metadata.modified().ok()?, metadata.len(), alive),
+            (metadata.modified().ok()?, metadata.len()),
         );
     }
     Some(SessionStamp { directory, files })
@@ -761,7 +762,7 @@ mod listing_tests {
     }
 
     #[tokio::test]
-    async fn a_process_exit_invalidates_even_an_empty_listing_with_an_unchanged_file() {
+    async fn only_live_sessions_invalidate_the_listing_even_when_the_cli_leaves_a_file() {
         use std::process::{Command, Stdio};
         let home = tempfile::tempdir().unwrap();
         let dir = home.path().join("sessions");
@@ -769,8 +770,20 @@ mod listing_tests {
         let mut child = Command::new("cat").stdin(Stdio::piped()).spawn().unwrap();
         fs::write(dir.join(format!("{}.json", child.id())), "{}").unwrap();
         let mut cache = ListingCache::default();
-        let run = |_| ("sh".into(), vec!["-c".into(), "echo '[]'".into()], vec![]);
+        let run = |_| {
+            (
+                "sh".into(),
+                vec![
+                    "-c".into(),
+                    r#"echo '{}' > "$1/$$.json"; echo '[]'"#.into(),
+                    "_".into(),
+                    dir.to_str().unwrap().into(),
+                ],
+                vec![],
+            )
+        };
         cache.read(home.path(), run).await.unwrap();
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
         cache
             .read(home.path(), |_| panic!("unexpected listing"))
             .await
