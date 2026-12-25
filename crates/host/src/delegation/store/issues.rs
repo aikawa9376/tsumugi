@@ -372,10 +372,12 @@ impl Store {
         let mut issues = rows.collect::<std::result::Result<Vec<_>, _>>()?;
         let mut requesters = self.described_requesters(projects)?;
         let mut followed = self.followed_by_all()?;
+        let mut attempts = self.attempts_all()?;
+        let mut members = self.task_members_all()?;
         for issue in &mut issues {
             issue.after = followed.remove(&issue.id).unwrap_or_default();
-            issue.attempts = self.attempts_of(&issue.id)?;
-            issue.members = self.task_members(&issue.id)?;
+            issue.attempts = attempts.remove(&issue.id).unwrap_or_default();
+            issue.members = members.remove(&issue.id).unwrap_or_default();
             issue.requester = requesters.remove(&issue.id);
         }
         Ok(issues.into())

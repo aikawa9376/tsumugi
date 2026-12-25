@@ -474,6 +474,7 @@ pub struct Store {
     file: DatabaseFile,
     sessions_cache: ReadCache<Arc<[Session]>>,
     running_dirs_cache: ReadCache<Arc<RunningSessionDirs>>,
+    projects_cache: ReadCache<Arc<[tsumugi_model::project::Project]>>,
     issues_cache: ReadCache<Arc<[tsumugi_model::LocalIssue]>, PathBuf>,
     stamp_cache: ReadCache<Stamp>,
 }
@@ -492,7 +493,7 @@ impl Store {
             ));
         }
         connection.busy_timeout(BUSY)?;
-        // Every transaction here writes. One that began by reading could not
+        // Default to immediate for writes. Starting with a read could not
         // wait for another writer: SQLite refuses it at once as locked.
         connection.set_transaction_behavior(TransactionBehavior::Immediate);
         connection.pragma_update(None, "foreign_keys", true)?;
@@ -504,6 +505,7 @@ impl Store {
             file,
             sessions_cache: Default::default(),
             running_dirs_cache: Default::default(),
+            projects_cache: Default::default(),
             issues_cache: Default::default(),
             stamp_cache: Default::default(),
         })

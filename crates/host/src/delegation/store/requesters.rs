@@ -35,6 +35,9 @@ pub struct KeptRequester {
 
 const COLUMNS: &str = "r.issue, r.session, r.bot, r.told, r.told_unmerged, r.reported";
 
+const DESCRIBED: &str = "SELECT r.issue, r.session, r.bot, r.told, r.told_unmerged, r.reported, b.name
+ FROM task_requesters r JOIN local_issues i ON i.id=r.issue LEFT JOIN bots b ON b.id=r.bot ORDER BY i.seq";
+
 fn read(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<KeptRequester>> {
     let session: String = row.get(1)?;
     let issue: String = row.get(0)?;
@@ -61,6 +64,7 @@ pub(super) struct Owners<'a> {
     store: Option<&'a Store>,
     projects: Option<&'a Path>,
     dirs: Option<Arc<RunningSessionDirs>>,
+    homes: Option<HashMap<String, PathBuf>>,
 }
 
 impl<'a> Owners<'a> {
@@ -124,6 +128,15 @@ impl<'a> Owners<'a> {
             }
         };
         let tagged = requester_bot.or(original.home_chat.as_deref());
+        if let Some(homes) = &self.homes {
+            return Ok(match tagged {
+                Some(id) => homes.get(id).cloned(),
+                None => homes
+                    .values()
+                    .find(|home| home.as_path() == original.started_dir())
+                    .cloned(),
+            });
+        }
         let mut bots =
             db.prepare_cached("SELECT id, project FROM bots WHERE ?1 IS NULL OR id = ?1")?;
         let mut rows = bots.query([tagged])?;
@@ -225,7 +238,7 @@ impl Store {
 
     /// Every task's requester, by the task's creation.
     pub fn requesters(&self) -> Result<Vec<KeptRequester>> {
-        let mut query = self.connection.prepare(&format!(
+        let mut query = self.connection.prepare_cached(&format!(
             "SELECT {COLUMNS} FROM task_requesters r JOIN local_issues i ON i.id = r.issue ORDER BY i.seq"
         ))?;
         query
@@ -321,13 +334,49 @@ impl Store {
     ) -> Result<std::collections::HashMap<String, Requester>> {
         let mut owners = Owners::cached(self);
         owners.projects = Some(projects);
-        self.requesters()?
-            .into_iter()
-            .map(|kept| {
-                let described = self.describe_requester(&kept, &mut owners)?;
-                Ok((kept.issue, described))
-            })
-            .collect()
+        let mut query = self.connection.prepare_cached(DESCRIBED)?;
+        let kept = query
+            .query_map([], |row| Ok((read(row)?, row.get::<_, Option<String>>(6)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut result = HashMap::new();
+        if kept.is_empty() {
+            return Ok(result);
+        }
+        let records = self.session_records()?;
+        let sessions: HashMap<_, _> = records.iter().map(|s| (s.id, s)).collect();
+        let mut bots = self
+            .connection
+            .prepare_cached("SELECT id, project FROM bots")?;
+        owners.homes = Some(
+            bots.query_map([], |row| {
+                let id: String = row.get(0)?;
+                let project: String = row.get(1)?;
+                let home = tsumugi_model::bot::home(projects, &project, &id);
+                Ok((id, home))
+            })?
+            .collect::<rusqlite::Result<_>>()?,
+        );
+        for (kept, name) in kept {
+            let kept = kept?;
+            let original = sessions.get(&kept.asker.session).copied();
+            let name = name
+                .or_else(|| original.map(|s| s.name.clone()))
+                .unwrap_or_default();
+            let holder = match original {
+                Some(s) => owners.holder(&self.connection, s, kept.asker.bot.as_deref())?,
+                None => None,
+            };
+            result.insert(
+                kept.issue,
+                Requester {
+                    session: kept.asker.session,
+                    bot: kept.asker.bot,
+                    name,
+                    holder,
+                },
+            );
+        }
+        Ok(result)
     }
 
     /// The bot whose Home Chat the session `caller` is, with its home filled
@@ -391,11 +440,13 @@ impl Store {
     pub fn tell_requesters(&mut self) -> Result<usize> {
         let mut told = 0;
         let issues = self.local_issue_records()?;
+        let kept = self.requesters()?;
+        let by_issue: HashMap<_, _> = kept.iter().map(|r| (&r.issue, r)).collect();
         for issue in issues.iter() {
             let Some(requester) = &issue.requester else {
                 continue;
             };
-            let Some(kept) = self.requester_of(&issue.id)? else {
+            let Some(kept) = by_issue.get(&issue.id) else {
                 continue;
             };
             let end = match issue.state {
