@@ -354,28 +354,27 @@ async fn based(path: &Path) -> Option<Branch> {
 /// branch cannot be compared or is the main checkout with no base chosen.
 pub async fn standing(path: &Path) -> Option<Standing> {
     let comparison = based(path).await?.comparison;
-    let merge_base = comparison.merge_base?;
+    let mut standing = Standing {
+        merge_base: comparison.merge_base?,
+        ahead: comparison.ahead,
+        behind: comparison.behind,
+        added: 0,
+        removed: 0,
+    };
+    refresh_totals(path, &mut standing).await?;
+    Some(standing)
+}
+
+pub async fn refresh_totals(path: &Path, standing: &mut Standing) -> Option<()> {
+    let merge_base = &standing.merge_base;
     let numstat = git(
         path,
-        &[
-            "diff",
-            "--numstat",
-            "-M",
-            "--no-ext-diff",
-            &merge_base,
-            "--",
-        ],
+        &["diff", "--numstat", "-M", "--no-ext-diff", merge_base, "--"],
     )
     .await
     .ok()?;
-    let (added, removed) = totals(&numstat);
-    Some(Standing {
-        merge_base,
-        ahead: comparison.ahead,
-        behind: comparison.behind,
-        added,
-        removed,
-    })
+    (standing.added, standing.removed) = totals(&numstat);
+    Some(())
 }
 
 /// The change a worktree is read as by default, and what to call it.

@@ -161,6 +161,7 @@ pub struct RepositoryStamp {
     common_dir: PathBuf,
     index: Option<FileStamp>,
     head: (String, Option<FileStamp>),
+    config: [Option<FileStamp>; 2],
     packed_refs: Option<FileStamp>,
     branch: Option<FileStamp>,
 }
@@ -201,6 +202,10 @@ pub fn repository_stamp(dir: &Path) -> Option<RepositoryStamp> {
     Some(RepositoryStamp {
         index: file_stamp(&git_dir.join("index")),
         head: (head, file_stamp(&head_path)),
+        config: [
+            file_stamp(&common_dir.join("config")),
+            file_stamp(&git_dir.join("config.worktree")),
+        ],
         packed_refs: file_stamp(&common_dir.join("packed-refs")),
         branch,
         git_dir,
