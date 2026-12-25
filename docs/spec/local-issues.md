@@ -263,8 +263,10 @@ identify outside issues, which only the user can operate on from there.
 
 Each session's agent can list and read local issues, and close, mark done,
 reopen and cancel them, take them off the lists and put them back, as well as save them,
-with a priority and the issues they follow, and change those. Its list leaves
-out the issues taken off unless it asks for them. An agent that works through the issues in turn
+with a priority and the issues they follow, and change those.
+The `local_issues` tool lists summaries. Read the full request with
+`local_issue`. The list leaves out hidden issues unless the agent asks for
+them. An agent that works through the issues in turn
 reads them in the order the list gives: by priority, skipping those that
 wait on others. Reopening and cancelling never start work.
 Retrying or deleting through the queue is for the user, from the Issues
@@ -358,6 +360,8 @@ shows elapsed time while a session works when its start is known, and
 calls out requests for your reply without pulsing.
 
 ## Tests
+
+- An agent lists issue summaries with dependencies and linked pulls and reads the full request separately.
 
 - Only working issues pulse, even when queued and starting share their colour.
 - A linked session asking for a reply takes precedence over running.
