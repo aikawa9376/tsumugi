@@ -1193,6 +1193,18 @@ mod tests {
     }
 
     #[test]
+    fn incoming_envelopes() {
+        crate::links::check_incoming(|raw| {
+            let root = tempfile::tempdir().unwrap();
+            let path = root.path().join("rollout.jsonl");
+            std::fs::write(&path, message("user", raw)).unwrap();
+            let mut r = Transcript::new(path, root.path(), root.path());
+            r.read();
+            r.messages()
+        });
+    }
+
+    #[test]
     fn a_turn_begun_by_a_tsumugi_message_does_not_inherit_await_reply_and_stays_hidden() {
         use tsumugi_model::conversation::reply::awaits_reply;
         let dir = tempfile::tempdir().unwrap();

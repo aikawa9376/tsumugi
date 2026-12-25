@@ -149,8 +149,10 @@ impl Transcript {
             match message["type"].as_str() {
                 Some("compaction") => stats.context_used = None,
                 Some("user") => {
-                    stats.user_turns += 1;
-                    stats.last_user_ms = stats.last_user_ms.max(at);
+                    if !crate::links::is_incoming(&message["text"]) {
+                        stats.user_turns += 1;
+                        stats.last_user_ms = stats.last_user_ms.max(at);
+                    }
                     feed(
                         &mut found,
                         "user",
@@ -618,6 +620,16 @@ mod tests {
             crate::time::timestamp_ms(&json!(iso(1_792_859_012_076))),
             Some(1_792_859_012_076)
         );
+    }
+
+    #[test]
+    fn incoming_envelopes() {
+        crate::links::check_incoming(|raw| {
+            let root = tempfile::tempdir().unwrap();
+            let mut r = reader(root.path(), &json!({})).0;
+            r.take(&json!({"messages":[{"type":"user","text":raw}]}));
+            r.messages()
+        });
     }
 
     #[test]

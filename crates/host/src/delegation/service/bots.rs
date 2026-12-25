@@ -200,15 +200,7 @@ pub(super) async fn listing(
 /// What a bot's Home Chat reads of a consult: the question, and whom to
 /// answer and how.
 fn consult_body(caller: &Session, message: &str) -> String {
-    format!(
-        "{}\n\n---\n{} ({}) asks this and waits for your answer. Answer with `send` to {}, the \
-         whole answer in one message; ask back only what you cannot answer without. Do not reply \
-         to say you understood.",
-        message.trim(),
-        caller.name,
-        caller.code,
-        caller.code,
-    )
+    tsumugi_model::conversation::incoming::consult(&caller.name, caller.code.as_str(), message)
 }
 
 /// Open the Home Chat of the bot named, opened by the caller, and send it

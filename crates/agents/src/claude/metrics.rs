@@ -85,7 +85,10 @@ impl Collector {
                             .iter()
                             .any(|p| matches!(p["type"].as_str(), Some("text" | "image")))
                     });
-                if human {
+                if human
+                    && !crate::links::is_incoming(content)
+                    && !crate::links::from_the_system(record)
+                {
                     if let Some(id) = record["uuid"]
                         .as_str()
                         .or_else(|| record["timestamp"].as_str())

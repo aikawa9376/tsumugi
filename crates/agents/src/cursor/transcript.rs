@@ -258,6 +258,23 @@ mod tests {
     }
 
     #[test]
+    fn incoming_envelopes() {
+        crate::links::check_incoming(|raw| {
+            let root = tempfile::tempdir().unwrap();
+            kept(
+                root.path(),
+                "c1",
+                &[line(
+                    json!({"role":"user","message":{"content":[{"type":"text","text":format!("<user_query>\n{raw}\n</user_query>")}]}}),
+                )],
+            );
+            let mut r = Transcript::open(root.path().into(), "c1".into(), root.path(), root.path());
+            r.read();
+            r.messages()
+        });
+    }
+
+    #[test]
     fn a_turn_begun_by_a_tsumugi_message_clears_earlier_await_reply_once_it_answers() {
         use tsumugi_model::conversation::reply::awaits_reply;
         let root = tempfile::tempdir().unwrap();

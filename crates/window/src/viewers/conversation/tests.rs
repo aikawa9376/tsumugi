@@ -27,6 +27,7 @@ fn said(role: Role, text: &str, thinking: bool) -> Message {
         text: text.into(),
         at_ms: None,
         thinking,
+        incoming: None,
         turn_error: false,
         narration: false,
         tool: None,
@@ -570,4 +571,31 @@ fn conversation_thumbnails_replace_broken_local_images() {
         )])
         .contains("<img")
     );
+}
+
+#[test]
+fn incoming_cards_link_the_sender_and_limit_long_bodies() {
+    use tsumugi_model::conversation::incoming::{message, parse, schedule};
+    let raw = message("Alex", "9tyv", "", "/w", &"hello\n".repeat(13));
+    let known = KnownCodes {
+        ended: ["9tyv".parse().unwrap()].into(),
+        ..Default::default()
+    };
+    let html = conversation_fragment(
+        &[
+            parse(&raw, Some(42)).unwrap(),
+            parse(&schedule("daily"), None).unwrap(),
+        ],
+        false,
+        &known,
+        &[],
+        &Default::default(),
+    );
+    assert!(html.contains("session-code ended"), "{html}");
+    assert_eq!(html.matches("class=\"conversation-incoming\"").count(), 2);
+    assert_eq!(html.matches(" open").count(), 1);
+    for expected in ["Alex", "9tyv", "data-at=\"42\"", "Show more", "daily"] {
+        assert!(html.contains(expected), "{html}");
+    }
+    assert!(!html.contains("working in"));
 }

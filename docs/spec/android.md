@@ -201,7 +201,9 @@ left plain, whole. While its formatting is being prepared, the text stays plain.
 when tapped, and the text of a message can be selected and copied. The
 [code of a session](sessions.md#a-sessions-code) is a link too, as in the
 window: tapping a running one's opens that session, and an ended one's its
-summary. The thinking
+summary. The same links work in incoming cards. Messages from sessions
+and Slack start open. Tap a worker report or scheduled prompt to read it,
+and *Show more* to read the rest of a long message. The thinking
 and the tool calls between two things said fold into one line that tells what
 they did, such as the files read and the commands run, with the lines the edits
 changed and the calls that failed; while the latest runs, the line tells what it

@@ -1,7 +1,7 @@
 //! User-facing text and recorded thinking, from normalized transcript records.
 
 use serde_json::Value;
-use tsumugi_model::conversation::{Message, Role, Tool, asks, given, kept};
+use tsumugi_model::conversation::{Message, Role, Tool, asks, given, incoming, kept};
 
 #[derive(Debug, Clone, Default)]
 pub(super) struct Conversation {
@@ -11,6 +11,8 @@ pub(super) struct Conversation {
     pub turn_start: usize,
     pending_turn_start: Option<usize>,
     turn_ended: bool,
+    deliveries: std::collections::HashSet<String>,
+    last_delivery: Option<(usize, bool, Option<String>)>,
     /// The pictures each user message carried, by the message's place and
     /// the names they are kept under.
     pub images: Vec<(usize, Vec<String>)>,
@@ -72,9 +74,36 @@ impl Conversation {
             at_ms,
             thinking: false,
             narration: false,
+            incoming: None,
             turn_error: true,
             tool: None,
         });
+    }
+
+    // Claude may record both a channel delivery and the background task that read it.
+    fn delivery(&mut self, m: Message, id: Option<String>, channel: bool) {
+        if let Some(id) = &id
+            && !self.deliveries.insert(id.clone())
+        {
+            return;
+        }
+        if let Some((len, was_channel, previous)) = &self.last_delivery
+            && *len == self.messages.len()
+            && *was_channel != channel
+            && (id.is_none() || previous.is_none())
+            && self
+                .messages
+                .last()
+                .is_some_and(|last| last.incoming == m.incoming && last.tool == m.tool)
+        {
+            self.last_delivery = None;
+            return;
+        }
+        self.messages.push(m);
+        self.last_delivery = Some((self.messages.len(), channel, id));
+        if self.turn_ended {
+            self.note_boundary();
+        }
     }
 
     pub fn take(&mut self, record: &Value) {
@@ -92,35 +121,51 @@ impl Conversation {
             Some("assistant") => Role::Assistant,
             _ => return,
         };
+        let at_ms = record["timestamp"].as_str().and_then(crate::time::epoch_ms);
+        if role == Role::User
+            && record["origin"]["kind"] != "peer"
+            && record["isCompactSummary"] != true
+        {
+            let text = flatten(&record["message"]["content"]);
+            if let Some((body, id)) = channel(&text)
+                && let Some(m) = incoming::parse(body, at_ms)
+            {
+                self.delivery(m, id, true);
+                return;
+            }
+            if record["isMeta"] == true
+                && let Some((command, body)) = text
+                    .strip_prefix("Stop hook feedback:\n[")
+                    .and_then(|rest| rest.split_once("]: "))
+                && command.ends_with("tsumugi mcp hook")
+                && let Some(m) = incoming::parse(body.trim(), at_ms)
+            {
+                self.delivery(m, None, false);
+                return;
+            }
+            if let Some((notice, id)) = notice_of(record, &text, at_ms) {
+                if notice.incoming.is_some() {
+                    self.delivery(notice, id, false);
+                } else {
+                    self.messages.push(notice);
+                    if self.turn_ended {
+                        self.note_boundary();
+                    }
+                }
+                return;
+            }
+        }
         if record["isMeta"] == true || record["origin"]["kind"] == "peer" {
             if role == Role::User && self.turn_ended && meta_starts_turn(record) {
                 self.note_boundary();
             }
             return;
         }
-        let at_ms = record["timestamp"].as_str().and_then(crate::time::epoch_ms);
-        if role == Role::User {
-            let compact = summary_of(record);
-            let task = if compact.is_none() {
-                notice_of(record)
-            } else {
-                None
-            };
-            if let Some(notice) = compact.or_else(|| task.clone()) {
-                self.messages.push(Message {
-                    role: Role::Assistant,
-                    text: String::new(),
-                    at_ms,
-                    thinking: false,
-                    turn_error: false,
-                    narration: false,
-                    tool: Some(notice),
-                });
-                if task.is_some() && self.turn_ended {
-                    self.note_boundary();
-                }
-                return;
-            }
+        if role == Role::User
+            && let Some(tool) = summary_of(record)
+        {
+            self.messages.push(notice_message(tool, at_ms));
+            return;
         }
         if super::from_the_system(record) {
             if role == Role::User && self.turn_ended && record["isCompactSummary"] != true {
@@ -186,6 +231,13 @@ impl Conversation {
                     text
                 };
                 let trimmed = text.trim();
+                if role == Role::User
+                    && let Some(m) = incoming::parse(trimmed, at_ms)
+                {
+                    this.messages.push(m);
+                    *skipped_turn_starter = true;
+                    continue;
+                }
                 if trimmed.is_empty() || (role == Role::User && injected(trimmed)) {
                     if role == Role::User && starts_non_user_turn(trimmed) {
                         *skipped_turn_starter = true;
@@ -201,6 +253,7 @@ impl Conversation {
                     at_ms,
                     thinking,
                     narration,
+                    incoming: None,
                     turn_error: false,
                     tool: None,
                 });
@@ -253,7 +306,7 @@ impl Conversation {
                 }
             }
             Role::User => {
-                if self.messages.len() > before {
+                if self.messages[before..].iter().any(|m| m.incoming.is_none()) {
                     self.pending_turn_start = None;
                     self.turn_ended = false;
                     self.keep_pictures(content, before);
@@ -374,6 +427,7 @@ pub fn call_message(id: &str, name: &str, input: &Value, at_ms: Option<u64>) -> 
         text: String::new(),
         at_ms,
         thinking: false,
+        incoming: None,
         turn_error: false,
         narration: false,
         tool: Some(Tool {
@@ -410,8 +464,35 @@ fn summary_of(record: &Value) -> Option<Tool> {
     })
 }
 
-fn notice_of(record: &Value) -> Option<Tool> {
-    let text = flatten(&record["message"]["content"]);
+fn channel(text: &str) -> Option<(&str, Option<String>)> {
+    let (head, body) = text.trim().strip_prefix("<channel ")?.split_once('>')?;
+    if !head
+        .split_whitespace()
+        .any(|attr| attr == "source=\"tsumugi\"")
+    {
+        return None;
+    }
+    let id = head
+        .split_once("message_id=\"")
+        .and_then(|(_, rest)| rest.split_once('"'))
+        .map(|(id, _)| id.to_owned());
+    Some((body.strip_suffix("</channel>")?.trim(), id))
+}
+
+fn notice_message(tool: Tool, at_ms: Option<u64>) -> Message {
+    Message {
+        role: Role::Assistant,
+        text: String::new(),
+        at_ms,
+        thinking: false,
+        narration: false,
+        turn_error: false,
+        incoming: None,
+        tool: Some(tool),
+    }
+}
+
+fn notice_of(record: &Value, text: &str, at_ms: Option<u64>) -> Option<(Message, Option<String>)> {
     let start = text.find("<task-notification>")?;
     if !super::from_the_system(record) && start != 0 {
         return None;
@@ -423,38 +504,35 @@ fn notice_of(record: &Value) -> Option<Tool> {
         Some(text[from..from + len].trim().to_string())
     };
     let result = tag("result").unwrap_or_default();
-    let said = serde_json::from_str::<Value>(&result)
-        .ok()
-        .and_then(|v| v["message"]["content"].as_str().map(str::to_string));
-    let summary = said
-        .as_deref()
-        .and_then(|said| {
-            let mut lines = said.lines();
-            let who = lines.next()?.strip_prefix("[message] from ")?;
-            let who = who
-                .split(" working in ")
-                .next()
-                .unwrap_or(who)
-                .trim_end_matches(':');
-            let event = lines.next().unwrap_or_default().trim();
-            Some(if event.is_empty() {
-                who.to_string()
-            } else {
-                format!("{who}: {event}")
-            })
-        })
-        .or_else(|| tag("summary"))
-        .unwrap_or_else(|| "Background task".into());
+    let parsed = serde_json::from_str::<Value>(&result).unwrap_or_default();
+    let said = parsed["message"]["content"].as_str().unwrap_or(&result);
+    let (body, channel_id) = channel(said).unwrap_or((said, None));
+    if let Some(m) = incoming::parse(body.trim(), at_ms) {
+        let id = channel_id.or_else(|| {
+            parsed["message"]["id"]
+                .as_str()
+                .or_else(|| parsed["message_id"].as_str())
+                .map(str::to_owned)
+        });
+        return Some((m, id));
+    }
+    let summary = tag("summary").unwrap_or_else(|| "Background task".into());
     let failed = matches!(tag("status").as_deref(), Some("failed" | "killed"));
-    Some(Tool {
-        id: tag("task-id").unwrap_or_default(),
-        name: tsumugi_model::conversation::tools::NOTICE.into(),
-        summary: summary.chars().take(120).collect(),
-        input: String::new(),
-        output: Some(kept(said.as_deref().unwrap_or(&result))),
-        failed,
-        lines: None,
-    })
+    Some((
+        notice_message(
+            Tool {
+                id: tag("task-id").unwrap_or_default(),
+                name: tsumugi_model::conversation::tools::NOTICE.into(),
+                summary: summary.chars().take(120).collect(),
+                input: String::new(),
+                output: Some(kept(said)),
+                failed,
+                lines: None,
+            },
+            at_ms,
+        ),
+        None,
+    ))
 }
 
 /// The user's words without the `<pasted_content id="…">` tags Claude Code

@@ -81,6 +81,14 @@ assert.equal(details[0].open, true, 'expanded progress survives a refresh');
 fire('message', { source: parent, data: { tsumugiViewer: 1, markdown: 'cleared', conversation: 'second' } });
 redraw();
 assert.equal(details[0].open, false, 'a new conversation does not inherit expanded progress');
+details = [{ ...detail, getAttribute: name => name === 'data-progress' ? 'incoming' : 'open' }];
+redraw();
+assert.equal(details[0].open, true, 'a new incoming message starts open');
+details[0].open = false;
+fire('toggle', { target: details[0] });
+details[0].open = true;
+redraw();
+assert.equal(details[0].open, false, 'a reader can keep an incoming message folded');
 
 const raw = '**Original**\n\n```rust\nlet x = 1;\n```';
 fire('mousedown');

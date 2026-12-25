@@ -128,8 +128,10 @@ impl Follow for Transcript {
         let message = &entry["message"];
         match message["role"].as_str() {
             Some("user") => {
-                self.stats.user_turns += 1;
-                self.stats.last_user_ms = self.stats.last_user_ms.max(timestamp_ms(timestamp));
+                if !crate::links::is_incoming(&message["content"]) {
+                    self.stats.user_turns += 1;
+                    self.stats.last_user_ms = self.stats.last_user_ms.max(timestamp_ms(timestamp));
+                }
                 let content = match &message["content"] {
                     Value::String(text) => json!([{"type":"text", "text":text}]),
                     parts => texts(parts),
@@ -435,6 +437,17 @@ mod tests {
         );
         let urls: Vec<String> = reader.read().urls.into_iter().map(|l| l.target).collect();
         assert_eq!(urls, ["https://second.example"]);
+    }
+
+    #[test]
+    fn incoming_envelopes() {
+        crate::links::check_incoming(|raw| {
+            let root = tempfile::tempdir().unwrap();
+            let (mut r, path) = reader(root.path(), root.path(), "c1");
+            append(&path, &entry(json!({"role":"user","content":raw})));
+            r.read();
+            r.messages()
+        });
     }
 
     #[test]

@@ -52,7 +52,7 @@ impl Collector {
                         self.stats.context = Some((used, total));
                     }
                 }
-                Some("user_message") => {
+                Some("user_message") if !crate::links::is_incoming(&payload["message"]) => {
                     if let Some(id) = payload["turn_id"]
                         .as_str()
                         .or_else(|| record["timestamp"].as_str())
@@ -110,6 +110,9 @@ impl Collector {
 }
 
 fn human_message(payload: &Value) -> bool {
+    if crate::links::is_incoming(&payload["content"]) {
+        return false;
+    }
     if let Some(kinds) =
         payload["internal_chat_message_metadata_passthrough"]["content_item_kinds"].as_array()
     {

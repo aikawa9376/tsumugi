@@ -262,10 +262,7 @@ pub(super) async fn watch(mut watched: Watched) {
                 super::models::note(&s.id, stats.model.as_deref());
                 thumbs = kept;
                 if let Some((messages, ..)) = &messages {
-                    held.quoted = messages
-                        .iter()
-                        .flat_map(|m| tsumugi_model::quoted_codes(&m.text))
-                        .collect();
+                    held.quoted = messages.iter().flat_map(|m| m.quoted_codes()).collect();
                 }
                 let quoted = held.quoted.clone();
                 readers.insert(s.id.clone(), held);
@@ -667,6 +664,7 @@ fn assistant_markdown_previews_local_images_once() {
         at_ms: None,
         thinking: false,
         narration: false,
+        incoming: None,
         turn_error: false,
         tool: None,
     }];
@@ -701,6 +699,7 @@ fn only_managed_user_images_become_previews() {
         at_ms: None,
         thinking: false,
         narration: false,
+        incoming: None,
         turn_error: false,
         tool: None,
     };

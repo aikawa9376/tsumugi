@@ -176,12 +176,21 @@ impl Follow for Transcript {
                 if text.is_empty() {
                     if content.contains("<SYSTEM_MESSAGE>") {
                         self.found.note_turn_boundary();
+                        if let Some((_, rest)) = content.split_once("<SYSTEM_MESSAGE>")
+                            && let Some((body, _)) = rest.split_once("</SYSTEM_MESSAGE>")
+                            && tsumugi_model::conversation::incoming::recognizes(body.trim())
+                        {
+                            self.found
+                                .said("user", timestamp, json!(body.trim()), &|p| p.is_file());
+                        }
                     }
                     return;
                 }
-                self.stats.user_turns += 1;
-                if at_ms.is_some() {
-                    self.stats.last_user_ms = at_ms;
+                if !tsumugi_model::conversation::incoming::recognizes(text) {
+                    self.stats.user_turns += 1;
+                    if at_ms.is_some() {
+                        self.stats.last_user_ms = at_ms;
+                    }
                 }
                 self.found.said(
                     "user",
@@ -689,6 +698,32 @@ mod tests {
         assert_eq!(calls[5].summary, "/r/src");
         assert_eq!(calls[6].name, "mcp__tsumugi__resources");
         assert_eq!(calls[6].summary, "1");
+    }
+
+    #[test]
+    fn incoming_envelopes() {
+        for system in [true, false] {
+            crate::links::check_incoming(|raw| {
+                let root = tempfile::tempdir().unwrap();
+                let content = if system {
+                    format!(
+                        "<USER_REQUEST></USER_REQUEST>\n<SYSTEM_MESSAGE>\n{raw}\n</SYSTEM_MESSAGE>"
+                    )
+                } else {
+                    format!("<USER_REQUEST>\n{raw}\n</USER_REQUEST>")
+                };
+                kept(
+                    root.path(),
+                    "c1",
+                    &[line(json!({"type":"USER_INPUT","content":content}))],
+                );
+                let mut r =
+                    Transcript::open(root.path().into(), "c1".into(), root.path(), root.path());
+                r.read();
+                assert_eq!(r.stats().user_turns, 0);
+                r.messages()
+            });
+        }
     }
 
     #[test]

@@ -64,9 +64,10 @@ pub struct Answer {
     pub last: bool,
 }
 
-/// Whether `message` is words the user, or a schedule in their place, said.
+/// A prompt that can begin a new report, including a tick in a notice.
 fn asked(message: &Message) -> bool {
-    message.role == Role::User && message.tool.is_none() && !message.thinking
+    message.incoming.is_some()
+        || (message.role == Role::User && message.tool.is_none() && !message.thinking)
 }
 
 /// Whether `message` is words addressed to the user.
@@ -99,7 +100,16 @@ pub fn turn_answer(messages: &[Message], marker: &str, since_ms: u64) -> Option<
     let since = |m: &Message| m.at_ms.is_none_or(|at| at >= since_ms);
     let start = messages
         .iter()
-        .rposition(|m| asked(m) && m.text.contains(marker) && since(m))
+        .rposition(|m| {
+            let prompt = m
+                .incoming
+                .as_ref()
+                .filter(|s| s.kind == crate::conversation::incoming::Kind::Schedule)
+                .and(m.tool.as_ref())
+                .and_then(|t| t.output.as_deref())
+                .unwrap_or(&m.text);
+            asked(m) && prompt.contains(marker) && since(m)
+        })
         .or_else(|| {
             messages
                 .iter()
@@ -145,6 +155,7 @@ mod tests {
             at_ms: Some(at_ms),
             thinking: false,
             narration: false,
+            incoming: None,
             turn_error: false,
             tool: None,
         }
@@ -210,6 +221,27 @@ mod tests {
         assert_eq!(turn_answer(&shown[..3], TICK, 90), None);
         assert!(!turn_answer(&shown[..5], TICK, 90).unwrap().last);
         assert!(turn_answer(&shown[..6], TICK, 90).unwrap().last);
+    }
+
+    #[test]
+    fn incoming_schedule_keeps_its_answer_even_without_timestamps() {
+        use crate::conversation::incoming::{parse, schedule};
+        let tick = parse(
+            &schedule("schedule_tick\nschedule: #3 Brief\n\nreport"),
+            None,
+        )
+        .unwrap();
+        assert_eq!(tick.tool.as_ref().unwrap().summary, "#3 Brief");
+        let messages = [
+            tick,
+            agent("done", 1),
+            parse(&schedule("other"), None).unwrap(),
+            agent("later", 2),
+        ];
+        assert_eq!(
+            text(turn_answer(&messages, "schedule: #3 ", 90)).as_deref(),
+            Some("done")
+        );
     }
 
     #[test]

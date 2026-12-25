@@ -174,7 +174,10 @@ impl Collector {
         if v["isMeta"].as_bool() == Some(true) || from_the_system(v) {
             return;
         }
-        if !assistant && origin["kind"].as_str() != Some("peer") {
+        if !assistant
+            && origin["kind"].as_str() != Some("peer")
+            && !is_incoming(&v["message"]["content"])
+        {
             self.prompted(&v["message"]["content"]);
         }
         match &v["message"]["content"] {
@@ -642,6 +645,16 @@ fn delivered_follow_up(record: &Value) -> Option<Value> {
     }))
 }
 
+pub(crate) fn is_incoming(content: &Value) -> bool {
+    let envelope = |text: &str| tsumugi_model::conversation::incoming::recognizes(text.trim());
+    content.as_str().is_some_and(envelope)
+        || content.as_array().is_some_and(|parts| {
+            parts
+                .iter()
+                .any(|p| p["text"].as_str().is_some_and(envelope))
+        })
+}
+
 /// Whether `content` of a user record holds words, not only tool results.
 fn has_user_text(content: &Value) -> bool {
     match content {
@@ -658,4 +671,41 @@ pub(crate) fn from_the_system(record: &Value) -> bool {
     record["promptSource"] == "system"
         || record["origin"]["kind"] == "task-notification"
         || record["isCompactSummary"] == true
+}
+
+#[cfg(test)]
+pub(crate) fn check_incoming(
+    mut read: impl FnMut(&str) -> Vec<tsumugi_model::conversation::Message>,
+) {
+    use tsumugi_model::conversation::incoming::{self, Kind};
+    for (raw, kind, body) in [
+        (
+            "[message] from 主担当 (9tyv) working in /work:\ncheck",
+            Kind::Message,
+            "check",
+        ),
+        (
+            "[message] from 主担当 (9tyv) working in /work:\nworker_done\noutcome: succeeded\nsummary: fixed",
+            Kind::Report,
+            "worker_done\noutcome: succeeded\nsummary: fixed",
+        ),
+        ("[schedule]\ndaily", Kind::Schedule, "daily"),
+        (
+            "Message from Slack member U123 in the bound direct conversation.\n\nhello",
+            Kind::Slack,
+            "hello",
+        ),
+    ] {
+        let messages = read(raw);
+        assert_eq!(messages.len(), 1, "{raw}");
+        let m = &messages[0];
+        assert_eq!(m, &incoming::parse(raw, m.at_ms).unwrap());
+        let source = m.incoming.as_ref().unwrap();
+        assert_eq!(source.kind, kind);
+        if matches!(kind, Kind::Message | Kind::Report) {
+            assert_eq!(source.sender, "主担当");
+            assert_eq!(source.code.as_deref(), Some("9tyv"));
+        }
+        assert_eq!(m.tool.as_ref().unwrap().output.as_deref(), Some(body));
+    }
 }

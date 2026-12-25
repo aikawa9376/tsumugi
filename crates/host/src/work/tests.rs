@@ -1953,6 +1953,7 @@ fn said(text: &str) -> tsumugi_model::conversation::Message {
         text: text.into(),
         at_ms: None,
         thinking: false,
+        incoming: None,
         turn_error: false,
         narration: false,
         tool: None,
