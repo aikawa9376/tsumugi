@@ -509,6 +509,18 @@ mod tests {
                 "Question 1/1 (1 unanswered)\nYour answer:\n› \n\nenter to submit answer | esc to interrupt",
                 State::Waiting(Wait::Input),
             ),
+            (
+                "By midafternoon, the storm had\n\n› Ask Codex to do anything\n\n  GPT-6 Luna low · ~/repo\n  ← for agents · esc to interrupt      ⚠ 2 warnings · f2 to view",
+                State::Working,
+            ),
+            (
+                "It was a foolish habit\n\n› next thing\n\n  GPT-6 Luna low · ~/repo\n  tab to queue message · esc to interrupt",
+                State::Working,
+            ),
+            (
+                "■ Conversation interrupted\n\n› esc to interrupt\n\n  GPT-6 Luna low · ~/repo\n  ← for agents · ? for shortcuts",
+                State::Idle,
+            ),
             ("› \n\n? for shortcuts", State::Idle),
             ("• Worked for 2s\n\n› \n\n100% context left", State::Idle),
         ] {
@@ -543,6 +555,11 @@ mod tests {
             (
                 "• Working (2s • esc to interrupt)\n\n› \n\n100% context left",
                 "codex.interrupt_hint",
+                false,
+            ),
+            (
+                "A reply\n\n› \n\n  ← for agents · esc to interrupt",
+                "codex.interrupt_hint_below",
                 false,
             ),
             (

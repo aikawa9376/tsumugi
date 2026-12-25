@@ -13,6 +13,9 @@ question = '(?i)to submit (answer|all)'
 permission = 'Press enter to confirm or esc to cancel'
 hint = '(?i)to submit (answer|all)|^\s*enter/esc continue|esc to (cancel|dismiss|close|go back)|esc back'
 interrupt = '^\s*• .*esc to interrupt'
+# While it writes its reply Codex shows no status row: the hint is in the
+# last row, after its other hints.
+interrupt_below = '^\s*(\S.* · )?esc to interrupt(\s|$)'
 worked = '^\s*• Worked for '
 
 [regions]
@@ -23,6 +26,7 @@ above = { before = "composer" }
 # A previous composer belongs to the transcript, not the live footer.
 footer = { within = "above", since = "chevron" }
 foot = { tail_non_empty = 4 }
+last_row = { tail_non_empty = 1 }
 
 [[rules]]
 id = "dialog_without_composer"
@@ -60,6 +64,11 @@ when = { in = "composer", has = "numbered_chevron", any = [
 id = "interrupt_hint"
 state = "working"
 when = { in = "footer", has = "interrupt" }
+
+[[rules]]
+id = "interrupt_hint_below"
+state = "working"
+when = { in = "last_row", has = "interrupt_below" }
 
 [[rules]]
 id = "worked_for"
