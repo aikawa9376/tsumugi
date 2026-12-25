@@ -2665,6 +2665,29 @@ impl Phone {
         outcome.into()
     }
 
+    pub fn start_side_chat(
+        &self,
+        watch: Arc<WorkWatch>,
+        prompt: OutgoingPrompt,
+        item: Option<u64>,
+    ) -> Result<String, PhoneError> {
+        let current = || watch.route_for(&prompt.generation, &prompt.session, &prompt.agent, None);
+        let route =
+            current().ok_or_else(|| failed("The session or connection changed before sending"))?;
+        self.runtime
+            .block_on(link::start_side_chat(
+                &route.remote,
+                &route.identity,
+                &prompt,
+                item,
+                || current().is_some_and(|live| Arc::ptr_eq(&live, &route)),
+            ))
+            .map_err(|why| {
+                let via_bridge = route.bridge.is_some() && why.contains("127.0.0.1:");
+                failed(connection_failure(why, via_bridge))
+            })
+    }
+
     /// Send what waits in the session's queue now, via the view the user
     /// acted on. Called off the main thread.
     pub fn send_queued_now(
