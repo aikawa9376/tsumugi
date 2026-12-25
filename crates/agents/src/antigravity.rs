@@ -33,6 +33,22 @@ fn root(home: &Path) -> PathBuf {
     home.join(".gemini").join("antigravity-cli")
 }
 
+/// The alternate binding reverses the configured action of Enter.
+pub fn steer_key(home: &Path) -> Option<tsumugi_model::Key> {
+    use tsumugi_model::Key;
+    let settings = match std::fs::read(root(home).join("settings.json")) {
+        Ok(bytes) => serde_json::from_slice::<serde_json::Value>(&bytes).unwrap_or_default(),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => serde_json::Value::Null,
+        Err(_) => return None,
+    };
+    match settings.get("queuedMessages") {
+        None => Some(Key::new("m").alt()),
+        Some(value) if value == "queue" => Some(Key::new("m").alt()),
+        Some(value) if value == "sendImmediately" => Some(Key::new("Enter")),
+        _ => None,
+    }
+}
+
 pub struct Antigravity;
 
 impl Antigravity {
@@ -285,7 +301,10 @@ mod tests {
             ("{", Some(Key::new("m").alt())),
             ("{}", Some(Key::new("m").alt())),
             (r#"{"queuedMessages":"queue"}"#, Some(Key::new("m").alt())),
-            (r#"{"queuedMessages":"sendImmediately"}"#, Some(Key::new("Enter"))),
+            (
+                r#"{"queuedMessages":"sendImmediately"}"#,
+                Some(Key::new("Enter")),
+            ),
             (r#"{"queuedMessages":"other"}"#, None),
         ] {
             std::fs::write(dir.join("settings.json"), settings).unwrap();

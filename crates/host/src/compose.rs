@@ -9,6 +9,27 @@ use tsumugi_model::{Agent, Key};
 use tsumugi_protocol::{Composed, Typing};
 use tsumugi_term::Input;
 
+pub(crate) fn inputs(steps: &[Typing]) -> Vec<Input> {
+    steps
+        .iter()
+        .map(|step| match step {
+            Typing::Text { text } => Input::Text(text.clone()),
+            Typing::Paste { text } => Input::Paste(text.clone()),
+            Typing::Key { name } => Input::Key(tsumugi_model::Key::new(name)),
+            Typing::Pause { ms } => Input::Pause(std::time::Duration::from_millis((*ms).min(5000))),
+        })
+        .collect()
+}
+
+// Protocol key names carry no modifiers. Keep the submit key local.
+pub(crate) fn compose_with_submit(agent: Agent, text: &str, key: Key) -> Vec<Input> {
+    let mut composed = compose(0, agent, text, &[]);
+    composed.typing.pop();
+    let mut input = inputs(&composed.typing);
+    input.push(Input::Key(key));
+    input
+}
+
 /// How long a program is left after `!` before the command is pasted, and
 /// after the prompt before Enter.
 const SETTLE_MS: u64 = 40;
@@ -181,7 +202,9 @@ mod tests {
     fn queue_submit_preserves_modifiers() {
         let key = Key::new("m").alt();
         let input = compose_with_submit(Agent::Antigravity, "hello", key.clone());
-        assert!(matches!(input.as_slice(), [Input::Paste(text), Input::Pause(_), Input::Key(last)] if text == "hello" && last == &key));
+        assert!(
+            matches!(input.as_slice(), [Input::Paste(text), Input::Pause(_), Input::Key(last)] if text == "hello" && last == &key)
+        );
     }
 
     use super::*;

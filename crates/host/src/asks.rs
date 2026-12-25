@@ -1169,19 +1169,11 @@ pub(crate) async fn type_prompt(
     id: u128,
     steps: &[tsumugi_protocol::Typing],
 ) -> Result<(), String> {
-    use tsumugi_protocol::Typing;
-    use tsumugi_term::Input;
-    let daemon = daemon::daemon();
-    let input: Vec<_> = steps
-        .iter()
-        .map(|step| match step {
-            Typing::Text { text } => Input::Text(text.clone()),
-            Typing::Paste { text } => Input::Paste(text.clone()),
-            Typing::Key { name } => Input::Key(tsumugi_model::Key::new(name)),
-            Typing::Pause { ms } => Input::Pause(std::time::Duration::from_millis((*ms).min(5000))),
-        })
-        .collect();
-    daemon.input(id, &input).await.map_err(|e| e.to_string())
+    let input = crate::compose::inputs(steps);
+    daemon::daemon()
+        .input(id, &input)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// The command `tsumugi <args>` run as in `cwd` with `input` on its standard

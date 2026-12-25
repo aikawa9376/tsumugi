@@ -168,7 +168,11 @@ pub fn queue_words(agent: Option<Agent>) -> QueueWords {
     } else {
         format!("These are sent to {name} one a turn, as its turns end.")
     };
-    let note = if send_now {
+    let note = if send_now && agent != Some(Agent::Claude) {
+        format!(
+            "{note} Send now adds text at the next step without stopping work when possible. Otherwise it stops the turn first."
+        )
+    } else if send_now {
         format!("{note} Send now stops what it is doing and sends all of them.")
     } else {
         note
