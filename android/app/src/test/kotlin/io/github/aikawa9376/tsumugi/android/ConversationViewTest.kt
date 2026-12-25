@@ -2,6 +2,7 @@ package io.github.aikawa9376.tsumugi.android
 
 import io.github.aikawa9376.tsumugi.core.CallKind
 import io.github.aikawa9376.tsumugi.core.ConversationPart
+import io.github.aikawa9376.tsumugi.core.IncomingKind
 import io.github.aikawa9376.tsumugi.core.PlanStep
 import io.github.aikawa9376.tsumugi.core.StepState
 import io.github.aikawa9376.tsumugi.core.Token
@@ -13,6 +14,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ConversationViewTest {
+    @Test
+    fun incomingCardsKeepTheirExpansionByMessage() {
+        val card = ConversationPart.Incoming(
+            8u, "Alex", "9tyv", null, IncomingKind.MESSAGE, "Alex: Hi", "Hi", null, true, null,
+        )
+        assertEquals(8L, partKey(card))
+    }
+
     @Test
     fun assistantRepliesKeepMarkdownAndPictures() {
         val text = "[Image #7] ![chart](plot.png)"

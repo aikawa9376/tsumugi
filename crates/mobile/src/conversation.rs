@@ -16,6 +16,18 @@ pub struct Conversation {
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum ConversationPart {
+    Incoming {
+        index: u32,
+        sender: String,
+        code: Option<String>,
+        role: Option<String>,
+        kind: IncomingKind,
+        summary: String,
+        body: String,
+        preview: Option<String>,
+        open: bool,
+        at_ms: Option<u64>,
+    },
     TurnError {
         index: u32,
         preview: String,
@@ -53,6 +65,14 @@ pub enum ConversationPart {
         heading: Option<RunHeading>,
         items: Vec<RunItem>,
     },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum IncomingKind {
+    Message,
+    Report,
+    Schedule,
+    Slack,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -186,6 +206,27 @@ pub fn read(messages: &[Message], live: bool) -> Vec<ConversationPart> {
         .iter()
         .enumerate()
         .map(|(n, part)| match part {
+            Part::Incoming(i, card) => {
+                use tsumugi_model::conversation::incoming::Kind;
+                let source = card.source;
+                ConversationPart::Incoming {
+                    index: *i as u32,
+                    sender: source.sender.clone(),
+                    code: source.code.clone(),
+                    role: source.role.clone(),
+                    kind: match source.kind {
+                        Kind::Message => IncomingKind::Message,
+                        Kind::Report => IncomingKind::Report,
+                        Kind::Schedule => IncomingKind::Schedule,
+                        Kind::Slack => IncomingKind::Slack,
+                    },
+                    summary: card.summary.into(),
+                    body: card.body.into(),
+                    preview: card.preview.map(str::to_owned),
+                    open: source.kind.open(),
+                    at_ms: card.at_ms,
+                }
+            }
             Part::TurnError(i, m) => ConversationPart::TurnError {
                 index: *i as u32,
                 preview: runs::error_preview(&m.text),

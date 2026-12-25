@@ -63,6 +63,7 @@ import io.github.aikawa9376.tsumugi.core.ConversationPart
 import io.github.aikawa9376.tsumugi.core.DiffKind
 import io.github.aikawa9376.tsumugi.core.DiffLine
 import io.github.aikawa9376.tsumugi.core.Given
+import io.github.aikawa9376.tsumugi.core.IncomingKind
 import io.github.aikawa9376.tsumugi.core.PlanStep
 import io.github.aikawa9376.tsumugi.core.RunHeading
 import io.github.aikawa9376.tsumugi.core.RunItem
@@ -72,6 +73,7 @@ import kotlinx.coroutines.launch
 
 /** What opens a part again after the conversation grows: the message each begins at. */
 internal fun partKey(part: ConversationPart): Long = when (part) {
+    is ConversationPart.Incoming -> part.index.toLong()
     is ConversationPart.Said -> part.index.toLong()
     is ConversationPart.Plan -> part.index.toLong()
     is ConversationPart.Asked -> part.index.toLong()
@@ -132,12 +134,72 @@ internal fun ConversationContent(conversation: Conversation?, agent: String, loa
 @Composable
 private fun PartView(part: ConversationPart, agent: String) {
     when (part) {
+        is ConversationPart.Incoming -> IncomingCard(part)
         is ConversationPart.Said -> Said(part, agent)
         is ConversationPart.Plan -> PlanCard(part)
         is ConversationPart.Asked -> QuestionsCard(part)
         is ConversationPart.TurnError -> TurnErrorCard(part)
         is ConversationPart.Progress -> ProgressNote(part)
         is ConversationPart.Work -> WorkRun(part)
+    }
+}
+
+@Composable
+private fun IncomingCard(part: ConversationPart.Incoming) {
+    var open by rememberSaveable { mutableStateOf(part.open) }
+    var more by rememberSaveable { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
+    val icon = when (part.kind) {
+        IncomingKind.MESSAGE -> R.drawable.ic_message
+        IncomingKind.REPORT -> R.drawable.ic_bot
+        IncomingKind.SCHEDULE -> R.drawable.ic_timeline_event
+        IncomingKind.SLACK -> R.drawable.ic_world
+    }
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(8.dp),
+        color = colors.surfaceVariant.copy(alpha = 0.35f),
+        border = BorderStroke(1.dp, colors.outlineVariant),
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                Modifier.fillMaxWidth().clickable(role = Role.Button) { open = !open }
+                    .semantics { stateDescription = if (open) "Expanded" else "Collapsed" },
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                WorkspaceIcon(icon, Modifier.size(16.dp), tint = colors.onSurfaceVariant)
+                val sender = part.sender + (part.role?.let { " · $it" } ?: "")
+                Text(
+                    sender, Modifier.weight(1f, fill = open), style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                part.code?.let { code ->
+                    val links = LocalSessionLinks.current
+                    val linked = code in links.codes.running || code in links.codes.ended
+                    Text(
+                        code, if (linked) Modifier.clickable { links.open(code) } else Modifier,
+                        color = if (linked) colors.primary else colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelMedium, fontFamily = FontFamily.Monospace,
+                    )
+                }
+                if (!open) {
+                    Text(
+                        part.summary, Modifier.weight(2f), style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                part.atMs?.let { Caption(recordedTime(it)) }
+                Chevron(open)
+            }
+            if (open) {
+                val preview = part.preview
+                MarkdownText(if (more || preview == null) part.body else preview)
+                if (!more && preview != null) {
+                    TextButton(onClick = { more = true }) { Text("Show more") }
+                }
+            }
+        }
     }
 }
 

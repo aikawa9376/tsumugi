@@ -15,6 +15,7 @@ fn said(role: Role, text: &str) -> Message {
         text: text.into(),
         at_ms: Some(7),
         thinking: false,
+        incoming: None,
         turn_error: false,
         narration: false,
         tool: None,
@@ -418,5 +419,28 @@ fn assistant_pictures_follow_the_said_message() {
         &parts[1],
         ConversationPart::Said { user: false, text, pictures, .. }
             if text == "![plot](plot.png)" && pictures == &["/plot.png"]
+    ));
+}
+
+#[test]
+fn incoming_cards_split_work_and_share_expansion() {
+    use tsumugi_model::conversation::incoming::{parse, schedule, slack};
+    let parts = read(
+        &[
+            thought("a"),
+            parse(&schedule("daily"), None).unwrap(),
+            thought("b"),
+            parse(&slack("U", "hello"), None).unwrap(),
+        ],
+        false,
+    );
+    assert!(matches!(
+        parts.as_slice(),
+        [
+            ConversationPart::Work { .. },
+            ConversationPart::Incoming { open: false, .. },
+            ConversationPart::Work { .. },
+            ConversationPart::Incoming { open: true, .. }
+        ]
     ));
 }
