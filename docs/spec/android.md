@@ -979,6 +979,9 @@ and shows **Stop** while it plays. Code blocks, long addresses and Markdown mark
 are not read out. A reply is read only when you tap, never by itself. Music is
 turned down meanwhile, and a call ends the reading. Starting
 another reply stops the one playing.
+If the speech engine interrupts a reply, the notification disappears and
+the widget returns to **Listen**. If Android closes the app during playback,
+tapping **Stop** restores **Listen** without starting playback.
 
 ## Settings
 
@@ -1487,6 +1490,8 @@ calls out requests for your reply without pulsing.
 - an answer to an earlier dictation does not touch a later one
 - the dictation button shows only on an empty field beside no pause button, and the menu holds it otherwise
 - a work host without version 79 is not asked to correct dictation
+- only the last piece completes a reading normally
+- an error or interruption ends only the current reading
 - a widget keeps why its bot could not be read until a read succeeds or another bot is chosen
 - a widget with no reply asks for one when it first hears that its bot is not working, and not on each list after a failed read
 - a machine that cannot be reached or refuses the phone is reported while a widget's bot is chosen
