@@ -306,6 +306,9 @@ The selected work machine tells the app which Claude Code, Codex and
 Antigravity profiles are signed out. Open **Agent sign-in** in the top bar's
 menu to choose one. The work machine runs the agent's login in that profile,
 even when it has no open session.
+If all profiles are signed in, the app may miss a sign-out elsewhere until
+you open **Settings** or **Agent sign-in**, return to the foreground, or
+reconnect.
 
 Open the sign-in page in your browser. For Claude Code and Antigravity, paste
 the complete authorization code from the page into the app. For Codex, enter

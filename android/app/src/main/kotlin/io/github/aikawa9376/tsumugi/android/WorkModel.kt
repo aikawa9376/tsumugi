@@ -1210,14 +1210,15 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    suspend fun refreshAgentLoginProfiles() {
-        val watch = watching ?: return
+    /** Whether the machine answered; what it said last stays when it did not. */
+    suspend fun refreshAgentLoginProfiles(): Boolean {
+        val watch = watching ?: return false
         val before = state.value
-        val generation = before.generation ?: return
-        if (before.standing != Standing.Live) return
+        val generation = before.generation ?: return false
+        if (before.standing != Standing.Live) return false
         val profiles = withContext(Dispatchers.IO) {
             runCatching { phone.agentLoginProfiles(watch, generation) }
-        }.getOrElse { return }
+        }.getOrElse { return false }
         state.update {
             val justSignedIn = it.loginAttempt?.progress == AgentLoginProgress.Succeeded &&
                 before.loginAttempt?.progress != AgentLoginProgress.Succeeded
@@ -1225,6 +1226,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                 it.copy(agentLoginProfiles = profiles)
             } else it
         }
+        return true
     }
 
     fun startAgentLogin(profile: AgentLoginProfile) {

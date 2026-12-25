@@ -21,10 +21,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
@@ -33,6 +36,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.aikawa9376.tsumugi.core.MachineEntry
 import io.github.aikawa9376.tsumugi.core.Standing
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 internal data class NotificationMenu(
     val enabled: Boolean,
@@ -66,16 +71,31 @@ internal fun App(
             if (pairing != null) model.cancelPairing()
         }
     }
+    val settingsOpen = remember { mutableIntStateOf(0) }
+    val dialogOpen = signingIn && pairing == null && !adding
+    val polling by rememberUpdatedState(
+        AgentLoginPolling(dialogOpen, settingsOpen.intValue > 0, screen.agentLoginProfiles),
+    )
     ForegroundPolling(screen.watchId, screen.workGeneration, connected) {
+        var previous: AgentLoginPolling? = null
+        var answered = true
         while (connected) {
-            model.refreshAgentLoginProfiles()
-            delay(60_000)
+            val current = polling
+            val wait = current.delayAfter(previous, answered)
+            previous = current
+            val changes = snapshotFlow { polling }
+            when {
+                wait == null -> changes.first { it != current }
+                wait == 0L -> answered = model.refreshAgentLoginProfiles()
+                withTimeoutOrNull(wait) { changes.first { it != current } } == null ->
+                    answered = model.refreshAgentLoginProfiles()
+            }
         }
     }
     ForegroundPolling(screen.watchId, screen.workGeneration, connected, attempt?.key) {
         while (connected && model.refreshAgentLogin()) delay(1_500)
     }
-    if (signingIn && pairing == null && !adding) {
+    if (dialogOpen) {
         AgentLoginDialog(
             profiles = screen.agentLoginProfiles,
             attempt = attempt,
@@ -112,6 +132,7 @@ internal fun App(
             LocalReviewActions provides model.reviewActions,
             LocalPreviewModel provides model,
             LocalPauseSession provides model::pauseSession,
+            LocalSettingsOpen provides settingsOpen,
             LocalVoiceDrafts provides model.voiceDrafts,
             LocalSessionConsole provides remember(
                 screen.consoleSupported, screen.standing == Standing.Live, screen.machine, screen.generation, model,
