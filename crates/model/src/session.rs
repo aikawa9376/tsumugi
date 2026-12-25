@@ -168,7 +168,11 @@ pub fn queue_words(agent: Option<Agent>) -> QueueWords {
     } else {
         format!("These are sent to {name} one a turn, as its turns end.")
     };
-    let note = if send_now {
+    let note = if send_now && agent != Some(Agent::Claude) {
+        format!(
+            "{note} Send now adds text at the next step without stopping work when possible. Otherwise it stops the turn first."
+        )
+    } else if send_now {
         format!("{note} Send now stops what it is doing and sends all of them.")
     } else {
         note
@@ -519,6 +523,15 @@ pub fn parse_agents(json: &str) -> Result<Vec<Running>, ParseError> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn queue_words_explain_steering() {
+        for agent in [Agent::Antigravity, Agent::Codex, Agent::Pi, Agent::OpenCode] {
+            let words = queue_words(Some(agent));
+            assert!(words.send_now && words.note.contains("without stopping"));
+        }
+        assert!(!queue_words(Some(Agent::Generic)).send_now);
+    }
+
     use super::*;
 
     #[test]

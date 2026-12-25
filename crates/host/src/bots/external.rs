@@ -170,6 +170,31 @@ async fn ready(session: &str, record: SessionId) -> Result<tsumugi_model::Agent,
     }
 }
 
+pub(super) enum Draft {
+    Pending,
+    Ready(String),
+    Settled,
+}
+
+impl Draft {
+    fn text(self) -> Option<String> {
+        match self {
+            Self::Ready(text) => Some(text),
+            Self::Pending | Self::Settled => None,
+        }
+    }
+}
+
+pub(super) async fn automatic_draft(
+    watched: &Watched,
+    project: String,
+    bot: String,
+    session: &str,
+    reference: String,
+) -> Result<Draft, String> {
+    read_draft(watched, project, bot, session, reference, true, true).await
+}
+
 pub(crate) async fn draft(
     watched: &Watched,
     project: String,
@@ -178,6 +203,28 @@ pub(crate) async fn draft(
     reference: String,
     slack_reply: bool,
 ) -> Result<Option<String>, String> {
+    read_draft(
+        watched,
+        project,
+        bot,
+        session,
+        reference,
+        slack_reply,
+        false,
+    )
+    .await
+    .map(Draft::text)
+}
+
+async fn read_draft(
+    watched: &Watched,
+    project: String,
+    bot: String,
+    session: &str,
+    reference: String,
+    slack_reply: bool,
+    automatic: bool,
+) -> Result<Draft, String> {
     let bot = crate::delegation::app::with_store(&crate::delegation::app::root(), move |store| {
         super::addressed(store, &project, &bot)
     })
@@ -191,10 +238,29 @@ pub(crate) async fn draft(
         .sessions()
         .iter()
         .find(|s| s.id == session && s.started_in.as_ref().unwrap_or(&s.cwd) == &home)
-        .cloned()
-        .ok_or("The addressed Home Chat session is no longer listed")?;
+        .cloned();
+    let Some(chat) = chat else {
+        if !automatic {
+            return Err("The addressed Home Chat session is no longer listed".into());
+        }
+        // The watch tree can lag a newly opened Home Chat.
+        let listed = crate::daemon::daemon()
+            .sessions()
+            .await
+            .map_err(|error| error.to_string())?;
+        return Ok(
+            if crate::sessions::agents(&listed).any(|s| s.id == session && s.started_dir() == home)
+            {
+                Draft::Pending
+            } else {
+                Draft::Settled
+            },
+        );
+    };
+    // It can have answered just before its program left.
+    let ended = automatic && chat.rest.is_some();
     if !readable(&chat, slack_reply) {
-        return Ok(None);
+        return Ok(Draft::Pending);
     }
     let context = crate::programs::of_session(&chat).await?;
     crate::environment::spawn_blocking(move || {
@@ -209,11 +275,13 @@ pub(crate) async fn draft(
                 held.remove(index).map(|p| p.reader)
             })
             .flatten();
-        let mut reader = pending.or_else(|| {
+        let Some(mut reader) = pending.or_else(|| {
             tsumugi_agents::adapter(chat.agent).transcript(&context, &crate::paths::home(), &chat)
-        })?;
+        }) else {
+            return Draft::Pending;
+        };
         let answer = draft_from_reader(reader.as_mut(), chat.agent, &reference, slack_reply);
-        if slack_reply && answer.is_none() {
+        if slack_reply && matches!(answer, Draft::Pending) {
             let mut held = PENDING.lock().unwrap_or_else(|e| e.into_inner());
             held.truncate(3);
             held.push_front(Pending {
@@ -227,6 +295,10 @@ pub(crate) async fn draft(
         answer
     })
     .await
+    .map(|draft| match draft {
+        Draft::Pending if ended => Draft::Settled,
+        draft => draft,
+    })
     .map_err(|error| error.to_string())
 }
 
@@ -247,16 +319,16 @@ fn draft_from_reader(
     agent: tsumugi_model::Agent,
     reference: &str,
     slack_reply: bool,
-) -> Option<String> {
+) -> Draft {
     let start = Instant::now();
     loop {
         reader.read();
         let messages = reader.messages();
         if agent != tsumugi_model::Agent::OpenCode || !messages.is_empty() {
-            return reply_text(&messages, reference, slack_reply);
+            return classify(&messages, reference, slack_reply);
         }
         if start.elapsed() >= Duration::from_secs(3) {
-            return None;
+            return Draft::Pending;
         }
         std::thread::sleep(Duration::from_millis(50));
     }
@@ -272,9 +344,9 @@ fn readable(chat: &Session, slack_reply: bool) -> bool {
     chat.rest.is_some() || matches!(chat.state, State::Idle | State::Done | State::Awaiting)
 }
 
-fn reply_text(messages: &[Message], reference: &str, slack_reply: bool) -> Option<String> {
+fn classify(messages: &[Message], reference: &str, slack_reply: bool) -> Draft {
     let marker = marker(reference);
-    let prompt = messages.iter().rposition(|message| {
+    let Some(prompt) = messages.iter().rposition(|message| {
         (message.role == Role::User && message.text.lines().next() == Some(marker.as_str()))
             || (message
                 .incoming
@@ -284,10 +356,28 @@ fn reply_text(messages: &[Message], reference: &str, slack_reply: bool) -> Optio
                     .tool
                     .as_ref()
                     .is_some_and(|tool| tool.id == reference))
-    })?;
-    let prose = messages[prompt + 1..]
+    }) else {
+        return Draft::Pending;
+    };
+    let tail = &messages[prompt + 1..];
+    let end = tail
         .iter()
-        .take_while(|message| message.role != Role::User && message.incoming.is_none())
+        .position(|message| message.role == Role::User || message.incoming.is_some())
+        .unwrap_or(tail.len());
+    let turn = &tail[..end];
+    if slack_reply
+        && end == tail.len()
+        && !turn.last().is_some_and(|m| {
+            m.role == Role::Assistant
+                && !m.thinking
+                && m.tool.is_none()
+                && !m.text.trim().is_empty()
+        })
+    {
+        return Draft::Pending;
+    }
+    let prose = turn
+        .iter()
         .filter(|message| {
             message.role == Role::Assistant && !message.thinking && message.tool.is_none()
         })
@@ -295,12 +385,19 @@ fn reply_text(messages: &[Message], reference: &str, slack_reply: bool) -> Optio
         .filter(|text| !text.is_empty())
         .collect::<Vec<_>>();
     if slack_reply {
-        let (first, body) = prose.last()?.split_once('\n')?;
-        let body = body.trim();
-        return (first.trim_end() == slack_marker(reference) && !body.is_empty())
-            .then(|| body.into());
+        if let Some((first, body)) = prose.last().and_then(|text| text.split_once(['\n', '\r']))
+            && first.trim_end() == slack_marker(reference)
+            && !body.trim().is_empty()
+        {
+            return Draft::Ready(body.trim().into());
+        }
+        return Draft::Settled;
     }
-    (!prose.is_empty()).then(|| prose.join("\n\n"))
+    if prose.is_empty() {
+        Draft::Pending
+    } else {
+        Draft::Ready(prose.join("\n\n"))
+    }
 }
 
 #[cfg(test)]
@@ -310,6 +407,38 @@ mod tests {
     use serde_json::json;
     use tsumugi_agents::AgentContext;
     use tsumugi_model::Agent;
+
+    #[test]
+    fn only_an_answered_slack_turn_can_settle_without_a_designated_reply() {
+        let mut chat = tsumugi_model::testing::session("chat")
+            .session_id("saved")
+            .build();
+        chat.state = State::Working;
+        assert!(!readable(&chat, true));
+        let prompt = external_prompt("example", "hello", true).unwrap();
+        let mut messages = vec![message(Role::User, &prompt)];
+        assert!(matches!(
+            classify(&messages, "example", true),
+            Draft::Pending
+        ));
+        messages.push(message(Role::Assistant, "private"));
+        for state in [State::Idle, State::Done] {
+            chat.state = state;
+            assert!(readable(&chat, true));
+            assert!(matches!(
+                classify(&messages, "example", true),
+                Draft::Settled
+            ));
+        }
+        assert!(matches!(
+            classify(&messages, "missing", true),
+            Draft::Pending
+        ));
+    }
+
+    fn reply_text(messages: &[Message], reference: &str, slack_reply: bool) -> Option<String> {
+        classify(messages, reference, slack_reply).text()
+    }
 
     fn saved_draft(slack: bool, answer: &str) -> Option<String> {
         let dir = tempfile::tempdir().unwrap();
@@ -334,7 +463,7 @@ mod tests {
         let mut reader = tsumugi_agents::adapter(Agent::Claude)
             .transcript(&context, home, &chat)
             .unwrap();
-        draft_from_reader(reader.as_mut(), Agent::Claude, "example", slack)
+        draft_from_reader(reader.as_mut(), Agent::Claude, "example", slack).text()
     }
 
     #[test]
@@ -373,7 +502,9 @@ mod tests {
             .transcript(&context, home, &chat)
             .unwrap();
         assert_eq!(
-            draft_from_reader(reader.as_mut(), Agent::OpenCode, "example", false).as_deref(),
+            draft_from_reader(reader.as_mut(), Agent::OpenCode, "example", false)
+                .text()
+                .as_deref(),
             Some("exported answer")
         );
     }

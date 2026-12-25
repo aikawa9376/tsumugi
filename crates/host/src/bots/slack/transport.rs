@@ -34,13 +34,16 @@ fn retry<T>(_: T) -> Failure {
     Failure::Retry
 }
 fn client() -> std::result::Result<reqwest::Client, Failure> {
-    reqwest::Client::builder()
-        .no_proxy()
-        .redirect(reqwest::redirect::Policy::none())
-        .retry(reqwest::retry::never())
-        .http1_only()
-        .build()
-        .map_err(retry)
+    static CLIENT: std::sync::LazyLock<Option<reqwest::Client>> = std::sync::LazyLock::new(|| {
+        reqwest::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .retry(reqwest::retry::never())
+            .http1_only()
+            .build()
+            .ok()
+    });
+    CLIENT.as_ref().cloned().ok_or(Failure::Retry)
 }
 
 pub(super) async fn api(
@@ -217,6 +220,7 @@ pub(super) async fn socket<S, F, Fut>(
     mut ws: WebSocketStream<S>,
     app: &str,
     heartbeat: Duration,
+    pong_timeout: Duration,
     mut handle: F,
 ) -> std::result::Result<(), Failure>
 where
@@ -226,13 +230,13 @@ where
 {
     let mut ready = false;
     let mut awaiting = false;
-    let mut deadline = tokio::time::Instant::now() + heartbeat;
+    let mut deadline = tokio::time::Instant::now() + WAIT;
     loop {
         let outgoing = match tokio::time::timeout_at(deadline, ws.next()).await {
             Err(_) if !ready || awaiting => return Err(Failure::Retry),
             Err(_) => {
                 awaiting = true;
-                deadline = tokio::time::Instant::now() + heartbeat;
+                deadline = tokio::time::Instant::now() + pong_timeout;
                 Message::Ping(Default::default())
             }
             Ok(None | Some(Err(_) | Ok(Message::Close(_)))) => return Err(Failure::Retry),
@@ -245,6 +249,9 @@ where
                     check_hello(&v, app)?;
                     ready = true;
                 }
+                if !awaiting {
+                    deadline = tokio::time::Instant::now() + heartbeat;
+                }
                 let id = v["envelope_id"].as_str().map(String::from);
                 if id.is_none() && v["type"] != "hello" {
                     continue;
@@ -253,7 +260,12 @@ where
                 let Some(id) = id else { continue };
                 Message::text(json!({"envelope_id":id}).to_string())
             }
-            Ok(Some(Ok(Message::Ping(bytes)))) => Message::Pong(bytes),
+            Ok(Some(Ok(Message::Ping(bytes)))) => {
+                if ready && !awaiting {
+                    deadline = tokio::time::Instant::now() + heartbeat;
+                }
+                Message::Pong(bytes)
+            }
             Ok(Some(Ok(Message::Pong(_)))) if awaiting => {
                 awaiting = false;
                 deadline = tokio::time::Instant::now() + heartbeat;

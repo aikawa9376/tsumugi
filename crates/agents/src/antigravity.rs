@@ -33,6 +33,22 @@ fn root(home: &Path) -> PathBuf {
     home.join(".gemini").join("antigravity-cli")
 }
 
+/// The alternate binding reverses the configured action of Enter.
+pub fn steer_key(home: &Path) -> Option<tsumugi_model::Key> {
+    use tsumugi_model::Key;
+    let settings = match std::fs::read(root(home).join("settings.json")) {
+        Ok(bytes) => serde_json::from_slice::<serde_json::Value>(&bytes).unwrap_or_default(),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => serde_json::Value::Null,
+        Err(_) => return None,
+    };
+    match settings.get("queuedMessages") {
+        None => Some(Key::new("m").alt()),
+        Some(value) if value == "queue" => Some(Key::new("m").alt()),
+        Some(value) if value == "sendImmediately" => Some(Key::new("Enter")),
+        _ => None,
+    }
+}
+
 pub struct Antigravity;
 
 impl Antigravity {
@@ -274,6 +290,28 @@ pub fn read_only(context: &mut AgentContext) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn antigravity_steers_with_the_alternate_key_by_default() {
+        use tsumugi_model::Key;
+        let home = tempfile::tempdir().unwrap();
+        let dir = root(home.path());
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(steer_key(home.path()), Some(Key::new("m").alt()));
+        for (settings, key) in [
+            ("{", Some(Key::new("m").alt())),
+            ("{}", Some(Key::new("m").alt())),
+            (r#"{"queuedMessages":"queue"}"#, Some(Key::new("m").alt())),
+            (
+                r#"{"queuedMessages":"sendImmediately"}"#,
+                Some(Key::new("Enter")),
+            ),
+            (r#"{"queuedMessages":"other"}"#, None),
+        ] {
+            std::fs::write(dir.join("settings.json"), settings).unwrap();
+            assert_eq!(steer_key(home.path()), key);
+        }
+    }
+
     use super::*;
     use tsumugi_model::config::AntigravityOptions;
     use tsumugi_model::profile::AgentOptions;

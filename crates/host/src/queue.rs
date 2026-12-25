@@ -11,7 +11,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use tsumugi_model::{Agent, Session, State, host_queues_prompt};
+use tsumugi_model::{Agent, Key, Session, State, host_queues_prompt};
 use tsumugi_protocol::Answer;
 use tsumugi_term::Input;
 
@@ -327,6 +327,7 @@ fn joined(prompts: &[Prompt]) -> (String, Vec<PathBuf>) {
 #[derive(Debug, PartialEq, Eq)]
 enum Step {
     Type,
+    Steer(Key),
     Interrupt,
     Refuse(&'static str),
 }
@@ -334,15 +335,59 @@ enum Step {
 /// What sending now does for a session reported in `reported` whose screen
 /// reads `seen`, with `dialog` holding it. An agent already at its prompt is
 /// sent no key: a second Escape clears or rewinds some.
-fn step(reported: &State, seen: Option<&State>, dialog: bool) -> Step {
-    if dialog || matches!(reported, State::Waiting(_)) {
+fn step(reported: &State, seen: Option<&State>, dialog: bool, submit: Option<Key>) -> Step {
+    if dialog || matches!(reported, State::Waiting(_)) || matches!(seen, Some(State::Waiting(_))) {
         Step::Refuse("a dialog of the agent holds the keys; answer it first")
     } else if at_prompt(seen, dialog) {
         Step::Type
+    } else if matches!(reported, State::Starting | State::Working) && seen == Some(&State::Working)
+    {
+        submit.map_or(Step::Interrupt, Step::Steer)
     } else if *reported == State::Working || seen == Some(&State::Working) {
         Step::Interrupt
     } else {
         Step::Refuse("the session is not ready for a prompt")
+    }
+}
+
+fn steer(
+    agent: Agent,
+    home: Option<&Path>,
+    screen: &[String],
+    prompts: &VecDeque<Prompt>,
+) -> Option<Key> {
+    let mut batch = prompts
+        .iter()
+        .take_while(|p| !p.text.starts_with(['!', '/']))
+        .peekable();
+    batch.peek()?;
+    if batch.any(|p| {
+        !p.images.is_empty()
+            || p.text.trim().is_empty()
+            || p.text.trim_start().starts_with(['!', '/'])
+    }) {
+        return None;
+    }
+    let mut foot = screen.iter().rev().take(10).map(|row| row.trim());
+    match agent {
+        Agent::Codex if foot.any(|row| row.starts_with('›')) => Some(Key::new("Enter")),
+        Agent::Pi
+            if foot
+                .by_ref()
+                .filter(|row| row.starts_with("────") || row.starts_with("── "))
+                .count()
+                >= 2 =>
+        {
+            Some(Key::new("Enter"))
+        }
+        Agent::OpenCode if foot.any(|row| row.starts_with('╹') && row.contains('▀')) => {
+            Some(Key::new("Enter"))
+        }
+        Agent::Antigravity if foot.any(|row| row.starts_with(['>', '❯', '›'])) => {
+            let home = home.map(Path::to_owned).unwrap_or_else(crate::paths::home);
+            tsumugi_agents::antigravity::steer_key(&home)
+        }
+        _ => None,
     }
 }
 
@@ -482,7 +527,7 @@ async fn type_taken(session: &str, agent: Agent, taken: Vec<Prompt>) -> Result<A
     }
 }
 
-/// Make `session` leave what it is doing and take in all that waits for it.
+/// Send a batch without interrupting a turn when possible.
 pub(crate) async fn send_now(session: &str, agent: Agent) -> Result<Answer, String> {
     if with(|queues| queues.listed(session)).is_empty() {
         return Err("no message waits in the queue any more".into());
@@ -516,8 +561,42 @@ async fn stop_and_type(
         return Err("the session's agent does not match".into());
     }
     let visible = || async { daemon.visible(id).await.map_err(|e| e.to_string()) };
-    let (seen, dialog) = read_screen(agent, &visible().await?);
-    match step(&actual.state, seen.as_ref(), dialog) {
+    let screen = visible().await?;
+    let (seen, dialog) = read_screen(agent, &screen);
+    let mut checked = 0;
+    let submit = if seen == Some(State::Working) && !dialog {
+        let prompts = with(|q| q.waiting.get(session).map(|w| w.prompts.clone()))
+            .ok_or("the queue is empty")?;
+        checked = prompts.len();
+        steer(agent, actual.home.as_deref(), &screen, &prompts)
+    } else {
+        None
+    };
+    match step(&actual.state, seen.as_ref(), dialog, submit) {
+        Step::Steer(submit) => {
+            // Another window can append an attachment while we read settings.
+            let taken = with(|q| {
+                if q.waiting.get(session)?.prompts.len() != checked {
+                    return None;
+                }
+                Some(q.take_batch(session))
+            })
+            .ok_or("the queue changed; try again")?;
+            if taken.is_empty() {
+                return Err("the queue is empty".into());
+            }
+            let (text, _) = joined(&taken);
+            let input = crate::compose::compose_with_submit(agent, &text, submit);
+            crate::waits::answered(session);
+            let result = daemon.input(id, &input).await;
+            with(|q| q.typed(session, Instant::now()));
+            return Ok(match result {
+                Ok(()) => Answer::Done,
+                Err(error) => Answer::Unconfirmed {
+                    text: error.to_string(),
+                },
+            });
+        }
         Step::Refuse(reason) => return Err(reason.into()),
         Step::Type => {}
         Step::Interrupt => {
@@ -544,6 +623,52 @@ async fn stop_and_type(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_working_screen_can_steer_before_the_first_status_report() {
+        let home = tempfile::tempdir().unwrap();
+        let prompts = VecDeque::from([prompt("hello")]);
+        let screen = ["────", ">", "────", "esc to cancel    auto · Gemini"].map(String::from);
+        let key = steer(Agent::Antigravity, Some(home.path()), &screen, &prompts);
+        assert_eq!(
+            step(&State::Starting, Some(&State::Working), false, key),
+            Step::Steer(Key::new("m").alt())
+        );
+    }
+
+    #[test]
+    fn ordinary_text_steers_only_at_a_working_input() {
+        use tsumugi_model::Key;
+        let enter = Key::new("Enter");
+        for (agent, screen) in [
+            (Agent::Codex, "• Working (2s • esc to interrupt)\n› "),
+            (
+                Agent::Pi,
+                include_str!("../../agents/tests/screens/pi-working.txt"),
+            ),
+            (
+                Agent::OpenCode,
+                include_str!("../../agents/tests/screens/opencode-working.txt"),
+            ),
+        ] {
+            let rows: Vec<_> = screen.lines().map(String::from).collect();
+            let decide = |text: &str, dialog, screen: &[String]| {
+                let prompts = VecDeque::from([prompt(text)]);
+                step(
+                    &State::Working,
+                    Some(&State::Working),
+                    dialog,
+                    steer(agent, None, screen, &prompts),
+                )
+            };
+            assert_eq!(decide("hello", false, &rows), Step::Steer(enter.clone()));
+            assert!(matches!(decide("hello", true, &rows), Step::Refuse(_)));
+            assert_eq!(decide("hello", false, &[]), Step::Interrupt);
+            for command in ["!ls", "/help"] {
+                assert_eq!(decide(command, false, &rows), Step::Interrupt);
+            }
+        }
+    }
+
     use super::*;
     use tsumugi_model::testing::session;
     use tsumugi_model::{Rest, Wait};
@@ -793,6 +918,8 @@ mod tests {
 
     #[test]
     fn an_agent_at_its_prompt_is_sent_no_key_and_a_dialog_takes_none() {
+        let step =
+            |reported: &State, seen: Option<&State>, dialog| step(reported, seen, dialog, None);
         assert_eq!(
             step(&State::Working, Some(&State::Idle), false),
             Step::Type,

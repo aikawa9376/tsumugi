@@ -588,7 +588,10 @@ the thread. A DM that arrives while the Home Chat works or waits for an
 answer waits up to ten minutes for it, and then the sender is told that it
 was not delivered.
 Only new messages with automatic replies enabled can receive the bot's
-designated final answer. Turn this off with `auto-reply BOT off`.
+designated final answer. Long answers arrive in order in the same thread.
+If delivery stops partway through, Tsumugi leaves the partial answer in
+place and does not resend it. Messages arriving together wait their turn
+in the Home Chat. Turn replies off with `auto-reply BOT off`.
 Use `off` to stop receiving or `remove` to forget the registration.
 
 ### Optional webhook bridge
@@ -864,6 +867,11 @@ claiming a review or lost confirmation, check its Home Chat and the
 - an external address requires the full ids of a bot and its project
 - external prompt text cannot become a terminal command or carry control keys
 - a message an external MCP client sends a bot arrives as an external message that names its origin, and the client cannot switch the Home Chat
+- long Slack replies preserve Unicode and normalize line endings
+- only an answered Slack turn can settle without a designated reply
+- a delivery pass dispatches only one DM
+- refused Slack credentials stop the worker
+- socket traffic defers idle pings but cannot replace a pong
 - a Slack draft reads the designated answer from a saved conversation
 - a local draft reads assistant prose from a saved conversation
 - a draft waits briefly for the first OpenCode export

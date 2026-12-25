@@ -293,6 +293,22 @@ pub(crate) fn finish(
     )? == 1)
 }
 
+pub(crate) fn still_replying(db: &Connection, b: &str, id: &str) -> Result<bool> {
+    Ok(db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM slack_events WHERE bot=? AND id=? AND status='replying' AND automatic)",
+        [b, id],
+        |row| row.get(0),
+    )?)
+}
+
+pub(crate) fn settle(db: &Connection, b: &str, id: &str) -> Result<()> {
+    db.execute(
+        "UPDATE slack_events SET automatic=0 WHERE bot=? AND id=? AND status='sent'",
+        [b, id],
+    )?;
+    Ok(())
+}
+
 pub(crate) fn posted(db: &Connection, b: &str, id: &str, ok: bool) -> Result<()> {
     db.execute(
         "UPDATE slack_events SET status=? WHERE bot=? AND id=? AND status='replying'",
