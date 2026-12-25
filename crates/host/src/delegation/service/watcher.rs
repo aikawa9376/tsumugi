@@ -2,10 +2,11 @@
 //! runs, the conversation it holds, and the messages handed over to Codex's
 //! queue and to Antigravity's idle conversations.
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     time::{Duration, Instant},
 };
 
+use futures_util::FutureExt;
 use tsumugi_model::{Agent, SessionId, StartupReadiness, State};
 use tsumugi_term::tags;
 
@@ -21,14 +22,37 @@ use crate::settings::RestoreSessions;
 /// confirmed, so that one launch is never confirmed twice.
 const CHANNEL_CONFIRMED: &str = "tsumugi.channel-confirmed";
 
-/// `told`, unless the terminal host is taking down what it tells ended.
-/// The listing is read before it is asked, so whatever its stop ended is
-/// already ended by the time it says it drains.
-async fn judged(context: &Context, told: Fate) -> Fate {
+const RESPONSE: Duration = Duration::from_secs(1);
+
+async fn bounded<T>(call: impl Future<Output = tsumugi_term::Result<T>>) -> Result<T> {
+    tokio::time::timeout(RESPONSE, call)
+        .await
+        .map_err(Error::storage)?
+        .map_err(Error::storage)
+}
+
+async fn confirm(
+    tag: impl Future<Output = tsumugi_term::Result<()>>,
+    press: impl Future<Output = tsumugi_term::Result<()>>,
+) -> Result<()> {
+    // Never poll the press unless the tag was acknowledged. A lost reply
+    // may leave confirmation to the user, but cannot cause a second press.
+    bounded(tag).await?;
+    bounded(press).await
+}
+
+async fn judged(told: Fate, draining: impl Future<Output = Option<bool>>) -> Fate {
     if told != Fate::Ended {
         return told;
     }
-    crate::restore::settled(told, context.daemon.draining().await.ok())
+    crate::restore::settled(told, draining.await)
+}
+
+fn should_warn(last: &mut Option<String>, result: &Result<()>) -> bool {
+    let error = result.as_ref().err().map(ToString::to_string);
+    let warn = error.is_some() && *last != error;
+    *last = error;
+    warn
 }
 
 pub(super) async fn supervise(context: Context) {
@@ -42,54 +66,56 @@ pub(super) async fn supervise(context: Context) {
         if let Err(error) = super::commands::release_held(&context).await {
             tracing::warn!(%error, "cannot go on with the starts held for usage");
         }
-        let error = result.err().map(|error| error.to_string());
-        if let Some(error) = error.as_deref().filter(|_| error != last_error) {
-            tracing::warn!(%error, "cannot watch sessions");
+        if should_warn(&mut last_error, &result) {
+            tracing::warn!(error = last_error.as_deref(), "cannot watch sessions");
         }
-        last_error = error;
     }
 }
 
 #[derive(Default)]
 struct Watcher {
-    /// Sessions a message is being handed to, one at a time each: Codex's
-    /// through its queue, Antigravity's through its language server.
-    delivering: HashSet<SessionId>,
-    /// Each delivery ends with its session, and whether it failed.
-    deliveries: tokio::task::JoinSet<(SessionId, bool)>,
-    /// Antigravity sessions a message failed to reach, left alone until then.
-    cooling: HashMap<SessionId, Instant>,
-    /// Codex conversations being looked up from a shortened title.
-    lookups: tokio::task::JoinSet<(SessionId, String, Option<String>)>,
-    looking: HashSet<SessionId>,
-    resolved: HashMap<SessionId, (String, String)>,
+    sessions: HashMap<SessionId, SessionWatch>,
+    terminal_errors: HashMap<u128, String>,
+}
+
+#[derive(Default)]
+struct SessionWatch {
+    last_error: Option<String>,
+    retry_exit: bool,
+    deliveries: tokio::task::JoinSet<bool>,
+    cooling: Option<Instant>,
+    lookups: tokio::task::JoinSet<(String, Option<String>)>,
+    resolved: Option<(String, String)>,
 }
 
 impl Watcher {
     async fn tick(&mut self, context: &Context) -> Result<()> {
-        while let Some(done) = self.deliveries.try_join_next() {
-            if let Ok((id, failed)) = done {
-                self.delivering.remove(&id);
-                if failed {
-                    self.cooling.insert(id, Instant::now() + HANDING_OVER_AGAIN);
-                }
-            }
-        }
-        self.cooling.retain(|_, until| *until > Instant::now());
-        while let Some(found) = self.lookups.try_join_next() {
-            if let Ok((id, title, conversation)) = found {
-                self.looking.remove(&id);
-                if let Some(conversation) = conversation {
-                    self.resolved.insert(id, (title, conversation));
-                }
-            }
-        }
         let native = tokio::time::timeout(Duration::from_secs(3), context.daemon.sessions())
             .await
             .map_err(|_| Error::storage("the terminal daemon did not answer"))?
             .map_err(Error::storage)?;
+        self.listed(
+            context,
+            &native,
+            |id| context.daemon.visible(id),
+            context.daemon.draining(),
+        )
+        .await
+    }
+
+    async fn listed<F: Future<Output = tsumugi_term::Result<Vec<String>>>>(
+        &mut self,
+        context: &Context,
+        native: &[tsumugi_term::Session],
+        visible: impl Fn(u128) -> F,
+        draining: impl Future<Output = tsumugi_term::Result<bool>>,
+    ) -> Result<()> {
         let now = context.daemon.generation();
-        let mut interrupted = self.terminals(context, &native, now.as_deref()).await?;
+        // Ask once after the listing, and only if something appears to have ended.
+        let draining = async { bounded(draining).await.ok() }.shared();
+        let mut interrupted = self
+            .terminals(context, native, now.as_deref(), draining.clone())
+            .await?;
         let antigravity = context.antigravity.clone();
         let records = context
             .call(move |store| {
@@ -98,61 +124,42 @@ impl Watcher {
                 Ok(records)
             })
             .await?;
+        // Each check owns its state so a silent screen costs one timeout
+        // across the listing, while other sessions keep making progress.
+        let mut checks = Vec::new();
         for (record, terminal) in records
             .iter()
             .filter(|record| !record.ended)
             .filter_map(|record| Some((record, record.terminal?)))
         {
-            let mut record = record.clone();
-            let listed = native.iter().find(|native| native.id == terminal);
-            if listed.is_none_or(|native| native.exited) {
-                let id = record.id;
-                let told = crate::restore::fate(
-                    listed.map(|native| native.exited),
-                    record.generation.as_deref(),
-                    now.as_deref(),
-                );
-                match judged(context, told).await {
-                    Fate::Interrupted => {
-                        context.call(move |store| store.interrupt(id)).await?;
-                        interrupted = true;
-                    }
-                    Fate::Ended if crate::restore::exited_on_its_own(listed.map(|n| n.exited)) => {
-                        // What the program last wrote is why it left: the
-                        // terminal host reports no exit code.
-                        let screen = context.daemon.visible(terminal).await.unwrap_or_default();
-                        let exit = tsumugi_model::Exit::seen(crate::delegation::now_ms(), &screen);
-                        context
-                            .call(move |store| store.exit(id, Some(exit)))
-                            .await?;
-                    }
-                    Fate::Ended => context.call(move |store| store.end(id)).await?,
-                    Fate::Runs | Fate::Unknown => {}
+            let mut watch = self.sessions.remove(&record.id).unwrap_or_default();
+            let listed = native.iter().find(|n| n.id == terminal);
+            let draining = draining.clone();
+            let now = now.as_deref();
+            let visible = &visible;
+            checks.push(async move {
+                watch.collect();
+                let result = watch
+                    .check(context, record.clone(), listed, now, visible, draining)
+                    .await;
+                let interrupted = matches!(result, Ok(true));
+                if should_warn(&mut watch.last_error, &result.map(drop)) {
+                    tracing::warn!(
+                        session = %record.id,
+                        error = watch.last_error.as_deref(),
+                        "cannot watch session"
+                    );
                 }
-                continue;
-            }
-            let native = listed.expect("a listed terminal that runs");
-            if record.readiness != Readiness::Ready {
-                let screen = context
-                    .daemon
-                    .visible(terminal)
-                    .await
-                    .map_err(Error::storage)?;
-                self.starting(context, &record, native, &screen).await?;
-            }
-            if looked_up(record.agent) {
-                let current = self
-                    .follow_conversation(context, &mut record, native)
-                    .await?;
-                if record.agent == Agent::Codex && current && record.readiness == Readiness::Ready {
-                    self.deliver(context, &record).await?;
-                }
-                if record.agent == Agent::Antigravity && record.readiness == Readiness::Ready {
-                    self.hand_over(context, &record, terminal).await?;
-                }
-            } else {
-                Self::learn_tagged_conversation(context, &mut record, native).await?;
-            }
+                (record.id, watch, interrupted)
+            });
+        }
+        // An in-flight delivery may still have to record its outcome.
+        for (_, mut ended) in self.sessions.drain() {
+            ended.deliveries.detach_all();
+        }
+        for (id, watch, lost) in futures_util::future::join_all(checks).await {
+            interrupted |= lost;
+            self.sessions.insert(id, watch);
         }
         let restore = context
             .settings()
@@ -180,6 +187,125 @@ impl Watcher {
         Ok(())
     }
 
+    /// Records each terminal the terminal host no longer holds as ended, or
+    /// as interrupted when the terminal host it ran in went; whether any was.
+    async fn terminals(
+        &mut self,
+        context: &Context,
+        native: &[tsumugi_term::Session],
+        now: Option<&str>,
+        draining: impl Future<Output = Option<bool>> + Clone,
+    ) -> Result<bool> {
+        let kept = context.call(|store| store.terminals()).await?;
+        let mut interrupted = false;
+        let mut errors = HashMap::new();
+        for kept in kept {
+            let id = kept.terminal.id;
+            let listed = native.iter().find(|n| n.id == id).map(|n| n.exited);
+            let told = crate::restore::fate(listed, kept.generation.as_deref(), now);
+            let fate = judged(told, draining.clone()).await;
+            let result = match fate {
+                Fate::Interrupted => {
+                    context
+                        .call(move |store| store.interrupt_terminal(id))
+                        .await
+                }
+                Fate::Ended => context.call(move |store| store.end_terminal(id)).await,
+                Fate::Runs | Fate::Unknown => continue,
+            };
+            if let Err(error) = result {
+                let error = error.to_string();
+                if self.terminal_errors.get(&id) != Some(&error) {
+                    tracing::warn!(terminal = %id, %error, "cannot watch terminal");
+                }
+                errors.insert(id, error);
+            } else {
+                interrupted |= fate == Fate::Interrupted;
+            }
+        }
+        self.terminal_errors = errors;
+        Ok(interrupted)
+    }
+}
+
+impl SessionWatch {
+    /// Whether this session was interrupted and needs a restore decision.
+    async fn check<F: Future<Output = tsumugi_term::Result<Vec<String>>>>(
+        &mut self,
+        context: &Context,
+        mut record: Session,
+        listed: Option<&tsumugi_term::Session>,
+        now: Option<&str>,
+        visible: impl Fn(u128) -> F,
+        draining: impl Future<Output = Option<bool>>,
+    ) -> Result<bool> {
+        let terminal = record.terminal.expect("watched terminal");
+
+        if listed.is_none_or(|native| native.exited) {
+            let id = record.id;
+            let told = crate::restore::fate(
+                listed.map(|native| native.exited),
+                record.generation.as_deref(),
+                now,
+            );
+            match judged(told, draining).await {
+                Fate::Interrupted => {
+                    context.call(move |store| store.interrupt(id)).await?;
+                    return Ok(true);
+                }
+                Fate::Ended if crate::restore::exited_on_its_own(listed.map(|n| n.exited)) => {
+                    // What the program last wrote is why it left: the
+                    // terminal host reports no exit code.
+                    let screen = match tokio::time::timeout(RESPONSE, visible(terminal)).await {
+                        Err(error) if !self.retry_exit => {
+                            self.retry_exit = true;
+                            return Err(Error::storage(error));
+                        }
+                        Ok(Ok(screen)) => screen,
+                        _ => Vec::new(),
+                    };
+                    let exit = tsumugi_model::Exit::seen(crate::delegation::now_ms(), &screen);
+                    context
+                        .call(move |store| store.exit(id, Some(exit)))
+                        .await?;
+                }
+                Fate::Ended => context.call(move |store| store.end(id)).await?,
+                Fate::Runs | Fate::Unknown => {}
+            }
+            return Ok(false);
+        }
+        self.retry_exit = false;
+        let native = listed.expect("a listed terminal that runs");
+        if record.readiness != Readiness::Ready {
+            let screen = bounded(visible(terminal)).await?;
+            self.starting(context, &record, native, &screen).await?;
+        }
+        if looked_up(record.agent) {
+            let current = self
+                .follow_conversation(context, &mut record, native)
+                .await?;
+            if record.agent == Agent::Codex && current && record.readiness == Readiness::Ready {
+                self.deliver(context, &record).await?;
+            }
+            if record.agent == Agent::Antigravity && record.readiness == Readiness::Ready {
+                self.hand_over(context, &record, terminal).await?;
+            }
+        } else {
+            SessionWatch::learn_tagged_conversation(context, &mut record, native).await?;
+        }
+
+        Ok(false)
+    }
+
+    fn collect(&mut self) {
+        if let Some(Ok(true)) = self.deliveries.try_join_next() {
+            self.cooling = Some(Instant::now() + HANDING_OVER_AGAIN);
+        }
+        if let Some(Ok((title, Some(conversation)))) = self.lookups.try_join_next() {
+            self.resolved = Some((title, conversation));
+        }
+    }
+
     /// Records the conversation the session's daemon session is tagged as
     /// holding, which the work host keeps there as it follows the agent.
     /// Codex's is followed from its title here instead, as delivering to it
@@ -203,34 +329,6 @@ impl Watcher {
         Ok(())
     }
 
-    /// Records each terminal the terminal host no longer holds as ended, or
-    /// as interrupted when the terminal host it ran in went; whether any was.
-    async fn terminals(
-        &self,
-        context: &Context,
-        native: &[tsumugi_term::Session],
-        now: Option<&str>,
-    ) -> Result<bool> {
-        let kept = context.call(|store| store.terminals()).await?;
-        let mut interrupted = false;
-        for kept in kept {
-            let id = kept.terminal.id;
-            let listed = native.iter().find(|n| n.id == id).map(|n| n.exited);
-            let told = crate::restore::fate(listed, kept.generation.as_deref(), now);
-            match judged(context, told).await {
-                Fate::Interrupted => {
-                    context
-                        .call(move |store| store.interrupt_terminal(id))
-                        .await?;
-                    interrupted = true;
-                }
-                Fate::Ended => context.call(move |store| store.end_terminal(id)).await?,
-                Fate::Runs | Fate::Unknown => {}
-            }
-        }
-        Ok(interrupted)
-    }
-
     /// Confirms the warning about Tsumugi's channel when the session's launch
     /// allows it, and records how the session stands while it starts.
     async fn starting(
@@ -248,17 +346,13 @@ impl Watcher {
             .and_then(|launch| crate::programs::recorded(&launch, &profile, home.as_deref()).ok())
             .is_some_and(|started| started.claude().confirm_channel_warning);
         if let Some(keys) = channel_warning_keys(record.agent, allowed, answered, screen) {
-            // Tagged before pressing: a lost reply must not lead to a second press.
-            context
-                .daemon
-                .tag(native.id, tags::tagged(CHANNEL_CONFIRMED, "1"), Vec::new())
-                .await
-                .map_err(Error::storage)?;
-            context
-                .daemon
-                .press(native.id, keys)
-                .await
-                .map_err(Error::storage)?;
+            confirm(
+                context
+                    .daemon
+                    .tag(native.id, tags::tagged(CHANNEL_CONFIRMED, "1"), Vec::new()),
+                context.daemon.press(native.id, keys),
+            )
+            .await?;
             return Ok(());
         }
         let seen = tsumugi_agents::adapter(record.agent).startup_readiness(screen);
@@ -288,7 +382,7 @@ impl Watcher {
                 .as_deref()
                 .is_some_and(|known| adapter.conversation_matches_title(title, known))
         {
-            self.resolved.remove(&record.id);
+            self.resolved = None;
             let conversation = record
                 .conversation
                 .clone()
@@ -299,7 +393,7 @@ impl Watcher {
         let id = record.id;
         let resolved = self
             .resolved
-            .remove(&id)
+            .take()
             .filter(|(asked, _)| asked == title)
             .map(|(_, conversation)| conversation);
         if let Some(conversation) = adapter.conversation_title(title).or(resolved) {
@@ -323,7 +417,7 @@ impl Watcher {
         }
         let discovering = record.conversation.is_none();
         if (discovering || adapter.conversation_title_needs_lookup(title))
-            && self.looking.insert(id)
+            && self.lookups.is_empty()
         {
             let (context, title, cwd) = (
                 context.clone(),
@@ -334,11 +428,11 @@ impl Watcher {
             let started_ms = record.started_ms;
             self.lookups.spawn(async move {
                 let Ok(Some(launch)) = context.call(move |store| store.launch(id)).await else {
-                    return (id, title, None);
+                    return (title, None);
                 };
                 let Ok(started) = crate::programs::recorded(&launch, &profile, home.as_deref())
                 else {
-                    return (id, title, None);
+                    return (title, None);
                 };
                 let mut conversation = adapter
                     .resolve_conversation(started.clone(), cwd.clone(), title.clone())
@@ -364,7 +458,7 @@ impl Watcher {
                         )
                         .await;
                 }
-                (id, title, conversation)
+                (title, conversation)
             });
         }
         Ok(false)
@@ -386,15 +480,12 @@ impl Watcher {
             record.conversation = Some(conversation.to_owned());
         }
         if crate::sessions::conversation_of(native).as_deref() != Some(conversation) {
-            context
-                .daemon
-                .tag(
-                    native.id,
-                    crate::sessions::conversation_tags(conversation),
-                    tags::holding(&native.tags, crate::sessions::CONVERSATION),
-                )
-                .await
-                .map_err(Error::storage)?;
+            bounded(context.daemon.tag(
+                native.id,
+                crate::sessions::conversation_tags(conversation),
+                tags::holding(&native.tags, crate::sessions::CONVERSATION),
+            ))
+            .await?;
         }
         Ok(())
     }
@@ -404,18 +495,14 @@ impl Watcher {
         let Some(conversation) = record.conversation.clone() else {
             return Ok(());
         };
-        if self.delivering.contains(&record.id) {
+        if !self.deliveries.is_empty() {
             return Ok(());
         }
         let id = record.id;
         if context.call(move |store| store.has_budget(id)).await?
             && let Some(terminal) = record.terminal
         {
-            let screen = context
-                .daemon
-                .visible(terminal)
-                .await
-                .map_err(Error::storage)?;
+            let screen = bounded(context.daemon.visible(terminal)).await?;
             let adapter = tsumugi_agents::adapter(record.agent);
             // A guarded Codex uses its stop hook to take messages during a
             // turn. Queuing a native follow-up now would run it before a
@@ -430,7 +517,6 @@ impl Watcher {
         let Some((message, text, started)) = next else {
             return Ok(());
         };
-        self.delivering.insert(id);
         let (context, cwd) = (context.clone(), record.started_dir().to_path_buf());
         self.deliveries.spawn(async move {
             let handed = crate::execution::deliver(started, cwd, conversation, text).await;
@@ -438,7 +524,7 @@ impl Watcher {
                 let message = message.id;
                 let _ = context.call(move |store| store.delivered(message)).await;
             }
-            (id, false)
+            false
         });
         Ok(())
     }
@@ -456,7 +542,7 @@ impl Watcher {
         terminal: u128,
     ) -> Result<()> {
         let id = record.id;
-        if self.delivering.contains(&id) || self.cooling.contains_key(&id) {
+        if !self.deliveries.is_empty() || self.cooling.is_some_and(|until| until > Instant::now()) {
             return Ok(());
         }
         let endpoint = context.antigravity.endpoint(id);
@@ -471,11 +557,7 @@ impl Watcher {
         {
             return Ok(());
         }
-        let screen = context
-            .daemon
-            .visible(terminal)
-            .await
-            .map_err(Error::storage)?;
+        let screen = bounded(context.daemon.visible(terminal)).await?;
         if tsumugi_agents::adapter(record.agent).screen_state(&screen) != Some(State::Idle) {
             return Ok(());
         }
@@ -485,7 +567,6 @@ impl Watcher {
         else {
             return Ok(());
         };
-        self.delivering.insert(id);
         let (Some(endpoint), Some(conversation)) = (endpoint, conversation) else {
             let (context, native) = (context.clone(), crate::sessions::hex(terminal));
             self.deliveries.spawn(async move {
@@ -506,7 +587,7 @@ impl Watcher {
                     let message = message.id;
                     let _ = context.call(move |store| store.requeue(message)).await;
                 }
-                (id, failed)
+                failed
             });
             return Ok(());
         };
@@ -520,7 +601,7 @@ impl Watcher {
                 &text,
             )
             .await;
-            let failed = match handed {
+            match handed {
                 Ok(()) => false,
                 Err(error) => {
                     tracing::warn!(%error, "cannot hand a message to Antigravity");
@@ -534,8 +615,7 @@ impl Watcher {
                         .await;
                     true
                 }
-            };
-            (id, failed)
+            }
         });
         Ok(())
     }
