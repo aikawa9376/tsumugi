@@ -42,6 +42,7 @@ pub enum Op {
     /// The shown tab's text, with the tab it was written for, leaving the
     /// prompt empty.
     Take(oneshot::Sender<Taken>),
+    Inspect(oneshot::Sender<Taken>),
     /// The prompt written for a tab of the environment, sent: its draft
     /// is cleared, unless a newer one was written.
     Consume(
@@ -350,6 +351,18 @@ pub(crate) fn keeper(nvim: Signal<Option<Arc<Embedded>>>, app: AppCtx) -> Prompt
                         };
                         let text = history.step(back, now.clone(), &sent).unwrap_or(now);
                         put_draft(&mut drafts, &mut opened, text, put).await;
+                    }
+                    Op::Inspect(reply) => {
+                        let text = match &nv {
+                            Some(nv) => nv.text().await.ok(),
+                            None => None,
+                        };
+                        let Some(text) = text else {
+                            deferred.push_front(Op::Inspect(reply));
+                            break;
+                        };
+                        let _ =
+                            reply.send((drafts.shown().clone(), text, images.current().to_vec()));
                     }
                     Op::Take(reply) => {
                         // Taken only once seen through, when the tab is of

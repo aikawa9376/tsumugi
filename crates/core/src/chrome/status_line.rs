@@ -13,11 +13,13 @@ pub const NOTICE_FOR: Duration = Duration::from_secs(5);
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct StatusLine {
     pub line: Option<String>,
+    pub open: Option<crate::content::Tab>,
     /// How many notices it has shown.
     notices: u64,
 }
 
 pub(crate) fn set(status: &mut StatusLine, line: Option<String>) -> Vec<Effect> {
+    status.open = None;
     status.line = line;
     Vec::new()
 }
@@ -26,6 +28,7 @@ pub(crate) fn set(status: &mut StatusLine, line: Option<String>) -> Vec<Effect> 
 /// tried, which would read as the state of things if it stayed.
 pub(crate) fn notice(status: &mut StatusLine, text: String) -> Vec<Effect> {
     status.notices += 1;
+    status.open = None;
     status.line = Some(text.clone());
     vec![Effect::LapseNotice {
         notice: status.notices,
@@ -38,6 +41,7 @@ pub(crate) fn notice(status: &mut StatusLine, text: String) -> Vec<Effect> {
 /// after it or the line says something else now.
 pub(crate) fn lapsed(status: &mut StatusLine, notice: u64, text: &str) -> Vec<Effect> {
     if status.notices == notice && status.line.as_deref() == Some(text) {
+        status.open = None;
         status.line = None;
     }
     Vec::new()
@@ -51,6 +55,7 @@ pub(crate) fn failing(
     now: Option<&str>,
 ) -> Vec<Effect> {
     if let Some(line) = after_read(status.line.as_deref(), last, now) {
+        status.open = None;
         status.line = line;
     }
     Vec::new()

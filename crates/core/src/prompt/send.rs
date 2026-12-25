@@ -79,7 +79,7 @@ impl Taken {
 /// Send what is written, unless a prompt is on its way already or the
 /// focused window shows no prompt.
 pub(crate) fn send(state: &mut ViewState) -> Vec<Effect> {
-    if state.prompt.sending.is_some() || !shows_prompt(state.content.active()) {
+    if state.prompt.is_sending() || !shows_prompt(state.content.active()) {
         return Vec::new();
     }
     state.prompt.sending = Some(Sending::Taking);

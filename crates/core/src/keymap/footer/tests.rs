@@ -174,6 +174,7 @@ impl Footer<'_> {
             conversation: false,
             insert: false,
             suggestion: false,
+            side_chat: false,
             question: false,
             secrets: false,
             dialog: false,
@@ -380,4 +381,19 @@ fn the_agent_hint_only_lists_arrows_still_sent_to_the_agent() {
         list.iter()
             .any(|h| h.label == "agent" && h.keys.as_deref() == Some("↓←→"))
     );
+}
+
+#[test]
+fn side_chat_hint_follows_the_offer_in_both_prompt_modes() {
+    for insert in [true, false] {
+        for side_chat in [true, false] {
+            let labels = hints(Footer {
+                area: Area::Prompt,
+                insert,
+                side_chat,
+                ..Footer::new()
+            });
+            assert_eq!(labels.contains(&"side chat".into()), side_chat);
+        }
+    }
 }

@@ -3,7 +3,7 @@
 use dioxus::prelude::*;
 use tsumugi_core::content::Tab;
 use tsumugi_core::msg::Msg;
-use tsumugi_core::prompt::queue::{QueueCard, card};
+use tsumugi_core::prompt::queue::{QueueCard, card, offers_side_chat};
 
 use crate::bridge::AppCtx;
 use crate::components::Button;
@@ -22,10 +22,14 @@ pub(crate) fn SessionQueue(tab: Tab) -> Element {
             &of,
         )
     });
+    let busy = app.prompt.read().is_sending();
+    let target = tab.clone();
     rsx! {
         if let Some(queue) = shown() {
             QueueBand {
                 queue,
+                busy,
+                onside: move |item| app.dispatch(Msg::SideChat(target.clone(), Some(item))),
                 onsend: move |()| app.dispatch(Msg::SendQueuedNow(tab.clone())),
             }
         }
@@ -33,7 +37,50 @@ pub(crate) fn SessionQueue(tab: Tab) -> Element {
 }
 
 #[component]
-fn QueueBand(queue: QueueCard, onsend: EventHandler<()>) -> Element {
+pub(super) fn PromptSideChat(tab: Tab) -> Element {
+    let app = use_context::<AppCtx>();
+    let offered = use_memo({
+        let tab = tab.clone();
+        move || offers_side_chat(&app.hosts.read(), &tab)
+    });
+    rsx! {
+        if offered() {
+            SideButton {
+                label: "Side chat from prompt",
+                busy: app.prompt.read().is_sending(),
+                onstart: move |_| app.dispatch(Msg::SideChat(tab.clone(), None)),
+            }
+        }
+    }
+}
+
+#[component]
+fn SideButton(label: String, busy: bool, onstart: EventHandler<()>) -> Element {
+    rsx! {
+        // The prompt card takes focus on mouse down.
+        span {
+            onmousedown: move |e: MouseEvent| {
+                e.stop_propagation();
+                e.prevent_default();
+            },
+            Button {
+                kind: "compact",
+                aria_label: "{label}",
+                disabled: busy,
+                onclick: move |_| onstart.call(()),
+                "Side chat"
+            }
+        }
+    }
+}
+
+#[component]
+fn QueueBand(
+    queue: QueueCard,
+    busy: bool,
+    onside: EventHandler<u64>,
+    onsend: EventHandler<()>,
+) -> Element {
     let count = queue.queued.len();
     let send = if queue.sending {
         "Sending…"
@@ -47,7 +94,16 @@ fn QueueBand(queue: QueueCard, onsend: EventHandler<()>) -> Element {
                     summary { "Queued · {count}" }
                     div { class: "prompt-queue-items",
                         for (i , text) in queue.queued.iter().enumerate() {
-                            div { key: "{i}", class: "prompt-queue-item", "{text}" }
+                            div { key: "{i}", class: "prompt-queue-bar",
+                                span { class: "prompt-queue-item", "{text}" }
+                                if let Some(item) = queue.side_chats.get(i).copied().flatten() {
+                                    SideButton {
+                                        label: format!("Side chat for queued message {}", i + 1),
+                                        busy,
+                                        onstart: move |_| onside.call(item),
+                                    }
+                                }
+                            }
                         }
                     }
                     div { class: "prompt-queue-note", "{queue.note}" }
@@ -79,10 +135,11 @@ mod tests {
         }
         fn frame(shown: Shown) -> Element {
             rsx! {
-                QueueBand { queue: shown.queue, onsend: |_| {} }
+                QueueBand { queue: shown.queue, busy: false, onside: |_| {}, onsend: |_| {} }
             }
         }
         let queue = QueueCard {
+            side_chats: vec![Some(12)],
             queued: vec!["first one".into(), "second one".into()],
             send_now,
             note: "Taken in later.".into(),
@@ -93,6 +150,13 @@ mod tests {
         let mut edits = dioxus::core::Mutations::default();
         dom.rebuild(&mut edits);
         format!("{:?}", edits.edits)
+    }
+
+    #[test]
+    fn side_chat_is_only_offered_on_the_identified_row() {
+        let drawn = drawn(true, false, None);
+        assert!(drawn.contains("Side chat for queued message 1"), "{drawn}");
+        assert!(!drawn.contains("Side chat for queued message 2"));
     }
 
     #[test]

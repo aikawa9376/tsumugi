@@ -35,9 +35,11 @@ A prompt the work host queues leaves the prompt empty, as a sent one does; a
 refused one stays in it, with the reason.
 
 With a work host that supports [side chats](bots.md#side-chats), you can
-send the draft to a working bot in parallel or move one message still
+use **Side chat** beside the prompt to send its text and images to a
+working bot in parallel, or choose **Side chat** on one message still
 waiting at the host, attachments included. Messages queued inside the
-agent stay there. A failed start leaves the message in place. The current
+agent stay there. A successful start clears a sent draft. A failed start
+leaves the message in place and explains why. The current
 conversation stays open and the start notice opens the new session.
 
 ## What is written stays with what it is written for

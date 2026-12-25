@@ -677,6 +677,8 @@ pub fn update(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
         | Msg::GitHubFixRead { .. }
         | Msg::GitHubWritten { .. }
         | Msg::PromptRetained
+        | Msg::SideChat(..)
+        | Msg::SideChatAnswered(_)
         | Msg::SendQueuedNow(_)
         | Msg::QueuedNowAnswered { .. }
         | Msg::ComposeLapsed(_)) => prompt::update(state, msg),

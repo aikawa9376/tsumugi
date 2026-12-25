@@ -1951,6 +1951,7 @@ impl AppCtx {
             | Effect::Annotation(_)
             | Effect::PromptAttach(_)
             | Effect::AskInput(_)
+            | Effect::SideChat(..)
             | Effect::SendQueuedNow { .. }
             | Effect::PromptRecall { .. }
             | Effect::RemoveImage(_)

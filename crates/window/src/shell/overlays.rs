@@ -28,8 +28,12 @@ pub(crate) fn KeysHelp() -> Element {
         let content = app.content.read();
         let environment = tsumugi_core::content::shown_environment_of(&content, &hosts);
         let reviewers = tsumugi_core::pull_change::supports_handoff(&hosts, &environment);
-        keys_help::groups_offering(&chrome.keymap, here, |action| {
-            *action != Action::GithubReviewers || reviewers
+        keys_help::groups_offering(&chrome.keymap, here, |action| match action {
+            Action::GithubReviewers => reviewers,
+            Action::PromptSideChat => content
+                .active()
+                .is_some_and(|tab| tsumugi_core::prompt::queue::offers_side_chat(&hosts, tab)),
+            _ => true,
         })
     });
     let hints = hints::keys_help(&chrome.keymap);

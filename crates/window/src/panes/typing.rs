@@ -109,7 +109,72 @@ fn remote_send(shown: Option<&Tab>) -> RemoteSend {
     }
 }
 
+fn side_chat_ask(session: &str, taken: &Taken) -> Option<Ask> {
+    (!taken.text.trim().is_empty() || !taken.images.is_empty()).then(|| Ask::StartBotSideChat {
+        session: session.into(),
+        text: taken.sent_text(),
+        images: taken.pictures(),
+    })
+}
+
 impl Ui {
+    pub(crate) fn start_side_chat(&self, tab: Tab, item: Option<u64>) {
+        let ui = self.clone();
+        spawn(async move {
+            let result = ui.side_chat(tab, item).await;
+            ui.app.dispatch(Msg::SideChatAnswered(result));
+        });
+    }
+
+    async fn side_chat(&self, tab: Tab, item: Option<u64>) -> Result<Tab, String> {
+        let Tab::Session(env, session) = &tab else {
+            return Err("Open a bot session first".into());
+        };
+        let (ask, draft) = if let Some(item) = item {
+            (
+                Ask::StartBotSideChatFromQueued {
+                    session: session.clone(),
+                    item,
+                },
+                None,
+            )
+        } else {
+            let (give, given) = oneshot::channel();
+            self.consoles
+                .prompts
+                .send(Op::Inspect(give))
+                .map_err(|_| "The prompt is unavailable")?;
+            let (shown, text, images) = given.await.map_err(|_| "The prompt is unavailable")?;
+            if shown.as_ref() != Some(&tab) {
+                return Err("The prompt changed before sending".into());
+            }
+            let taken = Taken {
+                tab: shown,
+                text,
+                images,
+                ..Default::default()
+            };
+            let ask =
+                side_chat_ask(session, &taken).ok_or("Write a prompt or attach an image first")?;
+            (ask, crate::prompts::remote::context(&taken))
+        };
+        let answer = self.app.ask_in(env, ask).await;
+        let Answer::BotChat { session } = answer else {
+            return Err(unsent(answer).unwrap_or_else(|| "The host returned no side chat".into()));
+        };
+        if let Some(context) = draft {
+            let (give, given) = oneshot::channel();
+            let _ = self
+                .consoles
+                .prompts
+                .send(Op::Consume(env.clone(), Box::new(context), give));
+            if !given.await.unwrap_or(false) {
+                return Err("Side chat started but the prompt could not be cleared".into());
+            }
+        }
+        Ok(Tab::Session(env.clone(), session))
+    }
+
     /// Take what is written from the prompt to send. Taken now, so what is
     /// typed while it is sent stays for the next prompt; it goes to the tab
     /// it was written for, though another be shown by now.
@@ -489,6 +554,16 @@ mod tests {
         assert_eq!(
             remote_send(Some(&Tab::Terminal(EnvironmentId::unbound(), 1))),
             RemoteSend::Kept
+        );
+    }
+    #[test]
+    fn side_chat_sends_the_prompt_and_images_but_never_an_empty_enter() {
+        let mut taken = Taken::default();
+        assert!(side_chat_ask("a", &taken).is_none());
+        taken.text = "next".into();
+        taken.images.push("photo.png".into());
+        assert!(
+            matches!(side_chat_ask("a",&taken), Some(Ask::StartBotSideChat{session,text,images}) if session=="a" && text=="next" && images==taken.images)
         );
     }
 }

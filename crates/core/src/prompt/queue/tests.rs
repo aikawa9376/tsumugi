@@ -141,3 +141,79 @@ fn a_console_is_not_read_as_a_conversation_for_its_queue() {
     assert!(sight.conversations.is_empty());
     assert!(sight.questions.contains("a"));
 }
+
+fn bot() -> Scenario {
+    let mut bot = session("a")
+        .session_id("c")
+        .agent(Agent::Codex)
+        .state(State::Working)
+        .build();
+    bot.started_as = Some("planner".into());
+    Scenario::new()
+        .event(tsumugi_protocol::Event::Welcome {
+            version: tsumugi_protocol::BOT_SIDE_CHAT,
+        })
+        .event(listing([bot]))
+        .send(show(session_tab("a")))
+        .tell(DetailsChange::Conversation {
+            session: "a".into(),
+            conversation: ConversationRead {
+                id: "c".into(),
+                queued: vec!["one".into(), "two".into(), "three".into()],
+                queued_ids: vec![None, Some(42)],
+                ..Default::default()
+            },
+        })
+}
+
+#[test]
+fn side_chat_needs_a_working_bot_and_a_negotiated_host_and_only_moves_identified_messages() {
+    let run = bot();
+    let card = card_of(&run).unwrap();
+    assert_eq!(card.side_chats, [None, Some(42)]);
+    let tab = session_tab("a");
+    assert!(!offers_side_chat(
+        &shown(Agent::Codex, State::Working, &[]).state().hosts,
+        &tab
+    ));
+    assert!(offers_side_chat(&run.state().hosts.without_details(), &tab));
+    let old = run.with_state(|s| {
+        s.hosts.own_mut().link = crate::host::Link::Ready {
+            version: tsumugi_protocol::Version(92),
+        }
+    });
+    assert!(card_of(&old).unwrap().side_chats.is_empty());
+    assert!(old.send(Msg::SideChat(tab, None)).last_effects().is_empty());
+}
+
+#[test]
+fn side_chat_stays_in_place_and_cannot_be_started_twice_until_the_host_answers() {
+    for item in [None, Some(42)] {
+        let tab = session_tab("a");
+        let ask = Msg::SideChat(tab.clone(), item);
+        let run = bot().send(ask.clone());
+        assert_eq!(run.last_effects(), [Effect::SideChat(tab.clone(), item)]);
+        let focus = run.state().content.focus;
+        let run = run.send(ask.clone());
+        assert!(run.last_effects().is_empty());
+        let run = run.send(Msg::SideChatAnswered(Err("busy".into())));
+        assert_eq!(run.state().chrome.status.line.as_deref(), Some("busy"));
+        assert!(
+            run.last_effects()
+                .iter()
+                .all(|e| !matches!(e, Effect::PromptSent))
+        );
+        let run = run
+            .send(ask)
+            .send(Msg::SideChatAnswered(Ok(session_tab("b"))));
+        assert_eq!(run.state().content.active(), Some(&tab));
+        assert_eq!(run.state().content.focus, focus);
+        assert_eq!(run.state().chrome.status.open, Some(session_tab("b")));
+        assert_eq!(
+            run.state().chrome.status.line.as_deref(),
+            Some("Side chat started")
+        );
+        let run = run.send(Msg::Notice("later".into()));
+        assert!(run.state().chrome.status.open.is_none());
+    }
+}

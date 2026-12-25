@@ -321,6 +321,7 @@
 "Tab" = "prompt.write"
 
 [prompt]
+"Mod+Alt+s" = "prompt.side_chat"
 "Escape Escape" = "tree.focus"
 "Mod+i" = "prompt.images"
 "Mod+u" = "attach.menu"

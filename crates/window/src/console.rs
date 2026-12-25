@@ -587,6 +587,9 @@ pub fn Composer(
                         KeyHint { keys: k, does: "attachments" }
                     }
                 }
+                for tab in tab {
+                    queue::PromptSideChat { key: "{tab:?}", tab }
+                }
                 if answering {
                     span { class: "prompt-foot-answering", "keys answer above" }
                 } else if let Some(k) = send_keys {

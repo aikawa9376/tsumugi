@@ -168,6 +168,7 @@ changes them ([keys](../keys.md)).
 | `console.read` |  | read the console with Vim's keys, to move, search, select and yank in it, whatever it shows: a shell or a session showing a dialog too, whose keys are otherwise all its own; from a session's prompt, read the console above it | `global`: `Ctrl+q [` |
 | `prompt.focus` | Prompt | give the prompt the keys |  |
 | `prompt.write` |  | give the prompt the keys, and the key pressed with them | `tree`: `i`, `a`<br>`agents`: `i`, `a`<br>`console`: `i`, `a`, `I`, `A`, `o`, `O`<br>`conversation`: `i`, `a`, `I`, `A`, `o`, `O` |
+| `prompt.side_chat` |  | start a side chat with the working bot | `prompt`: `Mod+Alt+s` |
 | `prompt.send` | Send Prompt | send what the prompt holds |  |
 | `prompt.images` | Select Attached Image | select an attached image | `prompt`: `Mod+i` |
 | `attach.menu` | Attach… | open the `+` menu of the New Task or Local Issues form open, or else of the prompt, which attaches a screenshot, a file or a link to what is written there ([prompt](../prompt.md#attaching-screenshots-files-and-links)) | `prompt`: `Mod+u`<br>`overlay`: `Mod+u` |
@@ -644,6 +645,7 @@ changes them ([keys](../keys.md)).
 "Tab" = "prompt.write"
 
 [prompt]
+"Mod+Alt+s" = "prompt.side_chat"
 "Escape Escape" = "tree.focus"
 "Mod+i" = "prompt.images"
 "Mod+u" = "attach.menu"
