@@ -1,7 +1,9 @@
 //! The details panel inside its frame: the tabs of what it describes, the
 //! components of the tab shown or the row opened from them, and the foot.
 
+use std::cell::Cell;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::time::Duration;
 
 use dioxus::prelude::*;
@@ -17,7 +19,9 @@ pub(crate) use super::overview::LinkMenu;
 use super::overview::OpenedRow;
 use super::parts::RunView;
 use crate::bridge::AppCtx;
-use crate::details::{parts, repository, runs, system_gauges};
+use crate::details::{
+    Component, parts, repository, runs, shown_session, stats, system_gauges, told_again_after,
+};
 use crate::icons::IconView;
 
 /// The usage of the machine of the environment the tree is at, `shown`
@@ -69,13 +73,22 @@ pub(crate) fn DetailsPanel(
 ) -> Element {
     let app = use_context::<AppCtx>();
     // What tells how long ago things were is told again now and then while
-    // the panel is in sight.
+    // the panel is in sight: soon only while a time is told in seconds.
     let mut clock = use_signal(now_ms);
-    use_future(move || async move {
-        loop {
-            tokio::time::sleep(Duration::from_secs(2)).await;
-            if app.details.peek().shown.open {
-                clock.set(now_ms());
+    let again = use_hook(|| Rc::new(Cell::new(Duration::ZERO)));
+    use_future({
+        let again = again.clone();
+        move || {
+            let again = again.clone();
+            async move {
+                loop {
+                    tokio::time::sleep(Duration::from_secs(2)).await;
+                    let told = now_ms().saturating_sub(*clock.peek());
+                    if app.details.peek().shown.open && u128::from(told) >= again.get().as_millis()
+                    {
+                        clock.set(now_ms());
+                    }
+                }
             }
         }
     });
@@ -105,17 +118,33 @@ pub(crate) fn DetailsPanel(
     } else {
         kind
     };
-    let (body, foot): (Vec<_>, Vec<_>) = runs(parts(&details, work))
+    let listed = parts(&details, work);
+    let last_input = listed
+        .iter()
+        .any(|p| p.placed.component == Component::Session)
+        .then(|| {
+            let session = shown_session(&details, work.map(|w| w.work()));
+            session
+                .and_then(|s| s.last_input_ms)
+                .max(live_input_ms)
+                .max(stats(&details, work).and_then(|s| s.last_user_ms))
+        })
+        .flatten();
+    again.set(told_again_after(
+        listed
+            .iter()
+            .flat_map(|p| p.rows.iter().filter_map(|r| r.counts_from()))
+            .chain(last_input),
+        now_ms(),
+    ));
+    let (body, foot): (Vec<_>, Vec<_>) = runs(listed)
         .into_iter()
         .partition(|r| !r.first().and_then(|l| l.first()).is_some_and(|p| p.foot));
     let opened_row = details.drill.shows_row();
     let review = tabs.get(now).is_some_and(|tab| {
-        tab.components.iter().any(|p| {
-            matches!(
-                p.component,
-                crate::details::Component::Changes | crate::details::Component::Log
-            )
-        })
+        tab.components
+            .iter()
+            .any(|p| matches!(p.component, Component::Changes | Component::Log))
     }) && shown_kind == Worktree::Repository;
     rsx! {
         if tabs.len() > 1 {

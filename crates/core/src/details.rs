@@ -17,6 +17,7 @@ use crate::standing::{self, Replies};
 
 pub use tsumugi_model::Note;
 
+mod clock;
 mod commits;
 mod conflicts;
 mod environment;
@@ -29,6 +30,7 @@ mod rows;
 mod system;
 mod timeline;
 
+pub use clock::told_again_after;
 pub(crate) use commits::press as press_on_commit;
 pub use commits::selected_commit;
 pub(crate) use conflicts::open_diff;
