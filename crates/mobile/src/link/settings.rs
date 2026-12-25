@@ -15,7 +15,7 @@ async fn connection(
     remote: &Remote,
     identity: &RemoteInfo,
 ) -> Result<Option<(Work, bool)>, String> {
-    let (work, hello) = Work::open(remote)
+    let (work, hello) = Work::open_ask(remote)
         .await
         .map_err(|error| error.to_string())?;
     if !same_hosts(&hello, identity) {

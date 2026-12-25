@@ -11,7 +11,7 @@ pub(super) fn supported(hello: &Hello, version: Version) -> bool {
 
 pub(crate) async fn read(remote: &Remote, identity: &RemoteInfo, id: u64) -> ReportOutcome {
     let failed = |why: String| ReportOutcome::Failed { why };
-    let (mut work, hello) = match Work::open(remote).await {
+    let (mut work, hello) = match Work::open_ask(remote).await {
         Ok(opened) => opened,
         Err(error) => return failed(error.to_string()),
     };

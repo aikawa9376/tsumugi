@@ -13,7 +13,7 @@ pub(crate) async fn read(
     bot: String,
     still_current: impl FnOnce() -> bool,
 ) -> Result<BotLatestReply, String> {
-    let (mut work, hello) = Work::open(remote)
+    let (mut work, hello) = Work::open_ask(remote)
         .await
         .map_err(|error| error.to_string())?;
     if !same_hosts(&hello, identity) || !still_current() {

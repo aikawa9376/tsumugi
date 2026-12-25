@@ -160,6 +160,10 @@ impl Work {
         Self::open_watch(remote, false).await
     }
 
+    pub(crate) async fn open_ask(remote: &Remote) -> Result<(Self, Hello), LinkError> {
+        Self::open_watch(remote, true).await
+    }
+
     async fn open_watch(
         remote: &Remote,
         notifications_only: bool,
@@ -1416,7 +1420,7 @@ pub(crate) async fn read_pull_feedback(
     identity: &RemoteInfo,
     pull: PullKey,
 ) -> Result<PullFeedback, String> {
-    let (mut work, hello) = Work::open(remote)
+    let (mut work, hello) = Work::open_ask(remote)
         .await
         .map_err(|error| error.to_string())?;
     if work.version < tsumugi_protocol::PULL_REQUEST_COMMENTS || !same_hosts(&hello, identity) {
@@ -1560,7 +1564,7 @@ pub(crate) async fn direct_ask(
     ask: Ask,
     still_current: impl FnOnce() -> bool,
 ) -> Result<Answer, String> {
-    let (mut work, hello) = Work::open(remote)
+    let (mut work, hello) = Work::open_ask(remote)
         .await
         .map_err(|error| error.to_string())?;
     if !same_hosts(&hello, identity) || !still_current() {
@@ -1709,7 +1713,7 @@ pub async fn phone_login(
     request: PhoneLoginAsk,
     still_current: impl FnOnce() -> bool,
 ) -> Result<Option<Answer>, String> {
-    let (mut work, hello) = Work::open(remote)
+    let (mut work, hello) = Work::open_ask(remote)
         .await
         .map_err(|error| error.to_string())?;
     if hello.endpoint.as_ref() != Some(&identity.work) || !still_current() {
@@ -1731,7 +1735,7 @@ pub async fn usage_profiles(
     identity: &RemoteInfo,
     still_current: impl FnOnce() -> bool,
 ) -> Result<Option<Vec<tsumugi_protocol::UsageProfile>>, String> {
-    let (mut work, hello) = Work::open(remote)
+    let (mut work, hello) = Work::open_ask(remote)
         .await
         .map_err(|error| error.to_string())?;
     if hello.endpoint.as_ref() != Some(&identity.work) || !still_current() {
@@ -1766,7 +1770,7 @@ pub async fn picture(
     whole: bool,
     still_current: impl FnOnce() -> bool,
 ) -> Result<Option<Vec<u8>>, String> {
-    let (mut work, hello) = Work::open(remote)
+    let (mut work, hello) = Work::open_ask(remote)
         .await
         .map_err(|error| error.to_string())?;
     if hello.endpoint.as_ref() != Some(&identity.work) || !still_current() {
@@ -1811,7 +1815,7 @@ async fn open_mutation_hello(
     remote: &Remote,
     identity: &RemoteInfo,
 ) -> Result<(Work, u64, Hello), Outcome> {
-    let (mut work, hello) = Work::open(remote).await.map_err(not_sent)?;
+    let (mut work, hello) = Work::open_ask(remote).await.map_err(not_sent)?;
     if !same_hosts(&hello, identity) {
         return Err(not_sent("the work or terminal host changed"));
     }
@@ -2374,7 +2378,7 @@ mod tests {
     }
 
     #[test]
-    fn a_notification_watch_uses_the_lean_greeting_only_with_a_host_that_speaks_it() {
+    fn asks_and_notification_watches_use_the_lean_greeting_only_with_a_host_that_speaks_it() {
         assert!(matches!(
             greeting(true, &[Version(24)]),
             Request::Hello { .. }

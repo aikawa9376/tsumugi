@@ -59,7 +59,7 @@ async fn connection(remote: &Remote, identity: &RemoteInfo) -> Result<Work, Link
 }
 
 async fn connect(remote: &Remote, identity: &RemoteInfo) -> Result<(Work, Hello), LinkError> {
-    let (work, hello) = Work::open(remote).await?;
+    let (work, hello) = Work::open_ask(remote).await?;
     if !same_hosts(&hello, identity) {
         return Err(LinkError::Lost("The work or terminal host changed".into()));
     }

@@ -143,7 +143,11 @@ where
         };
         write.write_all(encode(&hello).as_bytes()).await.unwrap();
         let request: Request = decode(read.next().await.unwrap().unwrap()).unwrap();
-        assert!(matches!(request, Request::Hello { .. }));
+        if version >= SESSION_STATES {
+            assert!(matches!(request, Request::HelloSessionStates { .. }));
+        } else {
+            assert!(matches!(request, Request::Hello { .. }));
+        }
         write
             .write_all(encode(&Event::Welcome { version }).as_bytes())
             .await
