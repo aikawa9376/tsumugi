@@ -121,7 +121,7 @@ details[open]>summary>.conversation-icon:last-child{transform:rotate(90deg)}
 .conversation-incoming>summary{display:flex;align-items:center;gap:8px;list-style:none}
 .conversation-incoming>summary strong{max-width:45%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .conversation-incoming>summary code{flex:none;white-space:nowrap}
-.conversation-incoming>details{margin:8px 0 0}
+.conversation-incoming>details:last-child{margin:8px 0 0}
 .conversation-incoming time{margin-left:auto;white-space:nowrap}
 .conversation-incoming[open]>summary .conversation-run-heading,.conversation-incoming:has(>details[open])>.conversation-text{display:none}
 .conversation-incoming .conversation-text{margin-top:8px;background:transparent}
