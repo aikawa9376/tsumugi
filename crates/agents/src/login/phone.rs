@@ -81,3 +81,16 @@ impl PhonePrompt {
         None
     }
 }
+
+#[test]
+fn antigravity_offers_the_google_url_before_asking_for_a_code() {
+    let mut prompt = PhonePrompt::default();
+    let mut read = |line: &str| prompt.read(Agent::Antigravity, line.as_bytes());
+    assert!(read("https://unrelated.example/").is_none());
+    assert!(read("Open this URL in a browser to sign in with Google:\n").is_none());
+    assert!(read("\n").is_none());
+    assert!(
+        matches!(read("  https://example.org/login?test=1\n"), Some(PhoneChallenge::PasteCode { url }) if url == "https://example.org/login?test=1")
+    );
+    assert!(read("https://example.org/again").is_none());
+}

@@ -394,20 +394,11 @@ mod tests {
 
     #[test]
     fn standing_distinguishes_logged_in_logged_out_missing_and_unknown() {
-        assert_eq!(
-            Antigravity.standing(
-                Some(0),
-                r#"{"status":"SUCCESS","command":{"name":"usage"}}"#
-            ),
-            LoginStanding::LoggedIn
-        );
-        assert_eq!(
-            Antigravity.standing(Some(1), r#"{"status":"ERROR","message":"Not logged in"}"#),
-            LoginStanding::LoggedOut
-        );
+        assert_eq!(Antigravity.standing(Some(0), ""), LoginStanding::LoggedIn);
+        assert_eq!(Antigravity.standing(Some(1), ""), LoginStanding::LoggedOut);
         assert_eq!(Antigravity.standing(Some(127), ""), LoginStanding::Missing);
         assert_eq!(
-            Antigravity.standing(Some(1), "unexpected failure"),
+            Antigravity.standing(Some(2), "unexpected failure"),
             LoginStanding::Unknown
         );
     }
@@ -600,10 +591,10 @@ mod tests {
         assert!(capabilities.command_probe);
         assert!(capabilities.usage_limits);
         assert!(capabilities.shell_bang);
-        assert_eq!(Antigravity.login_args(), ["acp", "--login"]);
+        assert_eq!(Antigravity.login_args(), ["login"]);
         assert_eq!(
             Antigravity.status_args(&AgentContext::builtin(Agent::Antigravity)),
-            ["usage", "--json"]
+            ["login", "--status"]
         );
         assert_eq!(
             Antigravity.rename_command(" fix "),
