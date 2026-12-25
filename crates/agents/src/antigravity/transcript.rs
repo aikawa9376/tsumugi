@@ -5,7 +5,7 @@ use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value, json};
-use tsumugi_model::{ConversationStats, Tokens};
+use tsumugi_model::ConversationStats;
 
 use super::subagents::Assignment;
 use crate::ConversationReader;
@@ -166,6 +166,7 @@ impl Follow for Transcript {
         let timestamp = &record["created_at"];
         let at_ms = timestamp.as_str().and_then(crate::time::epoch_ms);
         match record["type"].as_str() {
+            Some("COMPACTION") => self.stats.context_used = None,
             Some("USER_INPUT") => {
                 self.close_open();
                 let Some(content) = record["content"].as_str() else {
@@ -197,14 +198,13 @@ impl Follow for Transcript {
                         tsumugi_model::fixed_effort(tsumugi_model::Agent::Antigravity, model),
                     );
                 }
-                if let Some(tokens) = Tokens::from_fresh_input(
+                crate::count_call(
+                    &mut self.stats,
                     record["input_tokens"].as_u64(),
                     record["output_tokens"].as_u64(),
                     record["cache_read_tokens"].as_u64(),
                     None,
-                ) {
-                    self.stats.accumulate_tokens(tokens);
-                }
+                );
 
                 let diagnostic = match record["status"].as_str() {
                     Some("CANCELLED" | "CANCELED" | "ABORTED") => None,
@@ -316,6 +316,22 @@ mod tests {
     use tsumugi_model::links::{Kind, Touch};
 
     #[test]
+    fn latest_context_counts_cached_input_once() {
+        let d = std::path::Path::new("/w");
+        let mut t = Transcript::open(d.into(), "id".into(), d, d);
+        t.take(&json!({"type":"PLANNER_RESPONSE","input_tokens":500}));
+        t.take(&json!({"type":"PLANNER_RESPONSE","input_tokens":10,"cache_read_tokens":2,"output_tokens":90}));
+        t.take(&json!({"type":"PLANNER_RESPONSE"}));
+        assert_eq!(t.stats.context_used, Some(12));
+        t.take(&json!({"type":"COMPACTION"}));
+        assert_eq!(t.stats.context_used, None);
+        t.take(&json!({"type":"PLANNER_RESPONSE","input_tokens":5}));
+        assert_eq!(t.stats.context_used, Some(5));
+        t.restart();
+        assert_eq!(t.stats.context_used, None);
+    }
+
+    #[test]
     fn a_planner_error_repeated_as_content_stays_beside_its_calls() {
         let d = std::path::Path::new("/w");
         let mut t = Transcript::open(d.into(), "id".into(), d, d);
@@ -412,7 +428,7 @@ mod tests {
         assert_eq!(stats.tool_calls, 2);
         assert_eq!(
             stats.tokens,
-            Some(Tokens {
+            Some(tsumugi_model::Tokens {
                 input: 1250,
                 output: 100,
                 cached: Some(250),

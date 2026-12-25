@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::{Value, json};
-use tsumugi_model::{ConversationStats, Tokens};
+use tsumugi_model::ConversationStats;
 
 use crate::links::{Collector, Links, file_call, unlinked};
 use crate::{AgentContext, ConversationReader};
@@ -147,6 +147,7 @@ impl Transcript {
                 found.said(role, &timestamp, content, &|p| p.is_file());
             };
             match message["type"].as_str() {
+                Some("compaction") => stats.context_used = None,
                 Some("user") => {
                     stats.user_turns += 1;
                     stats.last_user_ms = stats.last_user_ms.max(at);
@@ -276,14 +277,13 @@ fn count(stats: &mut ConversationStats, message: &Value) {
         stats.model = Some(model.into());
     }
     let used = &message["tokens"];
-    if let Some(tokens) = Tokens::from_fresh_input(
+    crate::count_call(
+        stats,
         used["input"].as_u64(),
         used["output"].as_u64(),
         used["cache"]["read"].as_u64(),
         used["cache"]["write"].as_u64(),
-    ) {
-        stats.accumulate_tokens(tokens);
-    }
+    );
 }
 
 /// `ms`, milliseconds since the epoch, as the time the collector reads.
@@ -326,6 +326,21 @@ mod tests {
     use super::*;
     use crate::links::{Kind, Touch};
     use tsumugi_model::Agent;
+
+    #[test]
+    fn latest_context_counts_cached_input_once() {
+        let mut t = reader(std::path::Path::new("/w"), &json!({})).0;
+        let mut messages = vec![
+            json!({"type":"assistant","tokens":{"input":500}}),
+            json!({"type":"assistant","tokens":{"input":10,"output":90,"cache":{"read":2,"write":3}}}),
+            json!({"type":"assistant"}),
+        ];
+        t.take(&json!({"messages":messages}));
+        assert_eq!(t.stats.context_used, Some(15));
+        messages.push(json!({"type":"compaction"}));
+        t.take(&json!({"messages":messages}));
+        assert_eq!(t.stats.context_used, None);
+    }
 
     #[test]
     fn a_failed_idle_marker_keeps_the_response_body_once() {
@@ -446,7 +461,7 @@ mod tests {
         assert_eq!(stats.last_user_ms, Some(1_792_859_012_076));
         assert_eq!(
             stats.tokens,
-            Some(Tokens {
+            Some(tsumugi_model::Tokens {
                 input: 14,
                 output: 6,
                 cached: Some(4),

@@ -782,3 +782,23 @@ fn the_time_to_a_reset_reads_in_its_two_largest_units() {
     assert_eq!(until(24 * 60 * MIN), "in 1 day");
     assert_eq!(until(2 * 24 * 60 * MIN + 23 * 60 * MIN), "in 2 days 23 h");
 }
+
+#[test]
+fn latest_context_is_a_plain_fact_only_without_a_window() {
+    let s = session("s").build();
+    let facts = |stats: &tsumugi_model::ConversationStats| {
+        head_facts(&s, stats, None, 0, None, &worktree_of_demo("fix"))
+            .into_iter()
+            .find(|f| f.label == "Context")
+    };
+    let mut reading = tsumugi_model::ConversationStats {
+        context_used: Some(98_500),
+        ..stats()
+    };
+    assert!(facts(&reading).is_none());
+    reading.context = None;
+    assert!(context_gauge(&reading).is_none());
+    let fact = facts(&reading).unwrap();
+    assert_eq!(fact.value, "98.5k tokens");
+    assert!(fact.note.unwrap().contains("limit"));
+}

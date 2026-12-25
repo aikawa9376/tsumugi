@@ -323,6 +323,22 @@ type Probe<T> = std::pin::Pin<Box<dyn std::future::Future<Output = Option<Vec<T>
 
 type ContextProbe = std::pin::Pin<Box<dyn std::future::Future<Output = Option<(u64, u64)>> + Send>>;
 
+/// A single model call with separate cache counts and no reported window.
+fn count_call(
+    stats: &mut tsumugi_model::ConversationStats,
+    input: Option<u64>,
+    output: Option<u64>,
+    read: Option<u64>,
+    write: Option<u64>,
+) {
+    if let Some(tokens) = tsumugi_model::Tokens::from_fresh_input(input, output, read, write) {
+        if input.is_some() || read.is_some() || write.is_some() {
+            stats.context_used = Some(tokens.input);
+        }
+        stats.accumulate_tokens(tokens);
+    }
+}
+
 /// A provider reader produces the details the overview can display.
 pub trait ConversationReader: Send {
     fn read(&mut self) -> crate::links::Links;

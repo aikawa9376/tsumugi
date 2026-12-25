@@ -8,8 +8,7 @@ pub struct Fact {
     /// The colour of a value drawn as a badge, named as the sidebar's state
     /// glyphs are; `None` for plain text.
     pub tone: Option<&'static str>,
-    /// Text drawn after the badge, plain: what the program says, which may
-    /// run to a sentence or more and does not fit in one.
+    /// Tooltip for plain text or an explanation shown after a badge.
     pub note: Option<String>,
 }
 
@@ -140,6 +139,11 @@ pub fn head_facts(
                 note: None,
             },
         );
+    }
+    if let Some(value) = windowless_context(stats) {
+        let mut fact = Fact::plain("Context", value);
+        fact.note = Some("Latest turn's context; the model's limit is not known".into());
+        out.push(fact);
     }
     out.extend(place_facts(place));
     out
@@ -417,6 +421,14 @@ impl Gauge {
             format!("{}% used", self.used)
         }
     }
+}
+
+/// The context fact shown in place of a gauge when the limit is unknown.
+pub fn windowless_context(stats: &tsumugi_model::ConversationStats) -> Option<String> {
+    if stats.context.is_some_and(|(_, total)| total > 0) {
+        return None;
+    }
+    Some(format!("{} tokens", tokens(stats.context_used?)))
 }
 
 /// Context utilization alongside the agent's account usage limits.

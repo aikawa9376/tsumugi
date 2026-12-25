@@ -78,7 +78,7 @@ pub(super) fn SessionHead(live_input_ms: Option<u64>, now_ms: u64) -> Element {
                                 CopyValue { text: fact.value.clone() }
                             }
                         } else {
-                            span { class: "details-facts-value", title: "{fact.value}",
+                            span { class: "details-facts-value", title: fact.note.as_deref().unwrap_or(&fact.value).to_owned(),
                                 "{fact.value}"
                                 CopyValue { text: fact.value.clone() }
                             }

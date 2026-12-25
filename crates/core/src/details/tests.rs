@@ -46,6 +46,7 @@ fn stats() -> tsumugi_model::ConversationStats {
         user_turns: 12,
         tool_calls: 340,
         context: Some((218_868, 1_000_000)),
+        context_used: None,
     }
 }
 

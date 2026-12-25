@@ -919,7 +919,12 @@ fn conversation_stats<'a>(
 
 pub(crate) fn detail(work: &WorkSnapshot, id: &str) -> Option<SessionDetail> {
     let session = find(work, id)?;
-    let stats = conversation_stats(work, session);
+    let current = work
+        .details
+        .sessions
+        .get(id)
+        .and_then(|read| tsumugi_core::details::current_stats(read, &session.session_id));
+    let stats = current.as_ref();
     Some(SessionDetail {
         ports: preview_ports(work, id),
         session: id.into(),
