@@ -759,4 +759,28 @@ mod listing_tests {
         cache.read(home.path(), run("[]")).await.unwrap();
         assert_eq!(starts(), 8);
     }
+
+    #[tokio::test]
+    async fn a_process_exit_invalidates_even_an_empty_listing_with_an_unchanged_file() {
+        use std::process::{Command, Stdio};
+        let home = tempfile::tempdir().unwrap();
+        let dir = home.path().join("sessions");
+        fs::create_dir(&dir).unwrap();
+        let mut child = Command::new("cat").stdin(Stdio::piped()).spawn().unwrap();
+        fs::write(dir.join(format!("{}.json", child.id())), "{}").unwrap();
+        let mut cache = ListingCache::default();
+        let run = |_| ("sh".into(), vec!["-c".into(), "echo '[]'".into()], vec![]);
+        cache.read(home.path(), run).await.unwrap();
+        cache
+            .read(home.path(), |_| panic!("unexpected listing"))
+            .await
+            .unwrap();
+        child.wait().unwrap();
+        assert!(
+            cache
+                .read(home.path(), |_| ("false".into(), vec![], vec![]))
+                .await
+                .is_err()
+        );
+    }
 }
