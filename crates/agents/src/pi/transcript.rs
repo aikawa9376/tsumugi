@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
-use tsumugi_model::{ConversationStats, Tokens};
+use tsumugi_model::ConversationStats;
 
 use crate::ConversationReader;
 use crate::links::{Collector, Links, file_call, unlinked};
@@ -80,11 +80,13 @@ impl Transcript {
         }
         let usage = &message["usage"];
         let n = |key: &str| usage[key].as_u64();
-        if let Some(tokens) =
-            Tokens::from_fresh_input(n("input"), n("output"), n("cacheRead"), n("cacheWrite"))
-        {
-            self.stats.accumulate_tokens(tokens);
-        }
+        crate::count_call(
+            &mut self.stats,
+            n("input"),
+            n("output"),
+            n("cacheRead"),
+            n("cacheWrite"),
+        );
     }
 }
 
@@ -109,6 +111,10 @@ impl Follow for Transcript {
     }
 
     fn take(&mut self, entry: &Value) {
+        if entry["type"] == "compaction" {
+            self.stats.context_used = None;
+            return;
+        }
         if entry["type"] == "model_change" {
             if let Some(model) = entry["modelId"].as_str().filter(|m| !m.is_empty()) {
                 self.stats.note_model(model, None);
@@ -202,6 +208,18 @@ mod tests {
     use crate::testing::append;
 
     #[test]
+    fn latest_context_counts_cached_input_once() {
+        let d = std::path::Path::new("/w");
+        let mut t = Transcript::open(d.into(), "id".into(), d, d);
+        t.count(&json!({"usage":{"input":500}}));
+        t.count(&json!({"usage":{"input":10,"cacheRead":2,"cacheWrite":3,"output":90}}));
+        t.count(&json!({}));
+        assert_eq!(t.stats.context_used, Some(15));
+        t.take(&json!({"type":"compaction"}));
+        assert_eq!(t.stats.context_used, None);
+    }
+
+    #[test]
     fn pi_errors_exclude_aborted_replies() {
         let d = std::path::Path::new("/w");
         let mut t = Transcript::open(d.into(), "id".into(), d, d);
@@ -277,7 +295,7 @@ mod tests {
         assert_eq!(stats.user_turns, 1);
         assert_eq!(
             stats.tokens,
-            Some(Tokens {
+            Some(tsumugi_model::Tokens {
                 input: 14,
                 output: 6,
                 cached: Some(4),
