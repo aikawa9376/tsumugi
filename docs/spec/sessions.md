@@ -490,9 +490,8 @@ turn runs on its screen.
 Work it started, such as subagents or shells, still running after a report
 that its turn ended, as its screen or its transcript tells, shows it as in the
 background, not done, until that work ends. For Codex and Antigravity,
-a child counts only while the parent program runs and the child has recent
-activity. An end report or prolonged silence clears that child from the
-background. A session waiting in Tsumugi's
+a child counts only while the parent program runs. It stops counting when
+it ends or shows no activity for 30 minutes. A session waiting in Tsumugi's
 `wait` for a message ([opening sessions](opening-sessions.md)), as a leader
 waits for its workers' reports, shows as awaiting rather than working or in
 the background, in its turn or after the wait was moved behind it: it is
