@@ -19,12 +19,24 @@ const BEAT: Duration = Duration::from_secs(3);
 /// that shows one wakes it, so this is only the last resort.
 const IDLE: Duration = Duration::from_secs(300);
 
+/// A session and the conversation it holds.
+type Key = (String, String);
+
+/// What was heard for each shown conversation: each keeps a pace of its own,
+/// as one shared by several would start over at every other one.
+type Asked = HashMap<Key, Fresh<Key>>;
+
+fn key_of(session: &Session) -> Key {
+    (session.id.clone(), session.session_id.clone())
+}
+
 pub(super) async fn watch(mut watched: Watched) {
-    let mut asked = Fresh::<(String, String)>::default();
+    let mut asked = Asked::new();
     let mut told: HashMap<String, ContextRead> = HashMap::new();
     loop {
         let shown = targets(&watched.seen());
         told.retain(|id, _| shown.iter().any(|s| &s.id == id));
+        asked.retain(|key, _| shown.iter().any(|s| key_of(s) == *key));
         for s in &shown {
             let stats = watched
                 .host()
@@ -38,18 +50,19 @@ pub(super) async fn watch(mut watched: Watched) {
             let Some(stats) = stats.filter(|stats| stats.context.is_none()) else {
                 continue;
             };
-            let key = (s.id.clone(), s.session_id.clone());
+            let key = key_of(s);
+            let fresh = asked.entry(key.clone()).or_default();
             let mark = stats.tokens.map_or(0, |t| t.total());
-            if asked.want(&key, mark, Instant::now()) {
+            if fresh.want(&key, mark, Instant::now()) {
                 let Ok(started) = crate::programs::of_session(s).await else {
                     continue;
                 };
                 let got = tsumugi_agents::adapter(s.agent)
                     .context(started, s, stats.model)
                     .await;
-                asked.settle(&key, Instant::now(), got);
+                fresh.settle(&key, Instant::now(), got);
             }
-            if let Some(context) = asked.get(&key) {
+            if let Some(context) = fresh.get(&key) {
                 let read = ContextRead {
                     conversation: s.session_id.clone(),
                     context,
@@ -125,6 +138,24 @@ mod tests {
         assert!(is_news(&mut told, "s", &read("d", 20)));
         assert!(!is_news(&mut told, "s", &read("d", 20)));
         assert!(is_news(&mut told, "t", &read("d", 20)));
+    }
+
+    #[test]
+    fn conversations_shown_together_do_not_reset_each_other_s_pace() {
+        let mut asked = Asked::new();
+        let keys = ["a", "b"].map(|id| key_of(&session(id).build()));
+        let now = Instant::now();
+        let mut due = |mark, at| {
+            keys.clone().map(|key| {
+                let fresh = asked.entry(key.clone()).or_default();
+                let due = fresh.want(&key, mark, at);
+                fresh.settle(&key, at, None);
+                due
+            })
+        };
+
+        assert_eq!(due(10, now), [true, true]);
+        assert_eq!(due(20, now + BEAT), [false, false]);
     }
 
     fn window(session: &Session, details: bool) -> Seen {

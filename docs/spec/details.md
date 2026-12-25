@@ -929,3 +929,4 @@ of Status.
   a session whose agent cannot be asked is never asked
 - a context that has not changed is not told again, and one whose value or
   conversation changed is
+- conversations shown together are each asked at their own pace
