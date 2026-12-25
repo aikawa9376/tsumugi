@@ -12,11 +12,8 @@ pub(super) const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS usage_budgets (
 
 pub(super) fn load(connection: &Connection, id: SessionId) -> Result<Option<Budget>> {
     let json: Option<String> = connection
-        .query_row(
-            "SELECT budget FROM usage_budgets WHERE session = ?1",
-            [id.to_string()],
-            |row| row.get(0),
-        )
+        .prepare_cached("SELECT budget FROM usage_budgets WHERE session = ?1")?
+        .query_row([id.to_string()], |row| row.get(0))
         .optional()?;
     json.map(|json| serde_json::from_str(&json).map_err(Error::storage))
         .transpose()
@@ -34,11 +31,10 @@ pub(super) fn save(connection: &Connection, id: SessionId, budget: &Budget) -> R
 
 pub(super) fn stopped(connection: &Connection, id: SessionId) -> Result<Option<String>> {
     connection
-        .query_row(
+        .prepare_cached(
             "SELECT json_extract(budget, '$.stopped') FROM usage_budgets WHERE session = ?1",
-            [id.to_string()],
-            |row| row.get(0),
-        )
+        )?
+        .query_row([id.to_string()], |row| row.get(0))
         .optional()
         .map(|stop| stop.flatten())
         .map_err(Error::from)
@@ -58,16 +54,42 @@ pub(super) fn note_delivery(connection: &Connection, recipient: SessionId) -> Re
 }
 
 impl Store {
+    pub(crate) fn has_waiting_message(&self, id: SessionId) -> Result<bool> {
+        let mut query = self.connection.prepare_cached(
+            "SELECT EXISTS(SELECT 1 FROM messages
+                           WHERE recipient = ?1 AND delivered = 0 AND kind != 'bot_prompt'),
+                    (SELECT budget FROM usage_budgets WHERE session = ?1)",
+        )?;
+        let (waiting, budget): (bool, Option<String>) =
+            query.query_row([id.to_string()], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        // An unreadable budget is reported even with an empty inbox.
+        if !waiting && let Some(json) = budget {
+            serde_json::from_str::<Budget>(&json).map_err(Error::storage)?;
+        }
+        Ok(waiting)
+    }
+
+    pub(crate) fn waiting_recipients(&self) -> Result<std::collections::HashSet<SessionId>> {
+        let mut query = self.connection.prepare_cached(
+            "SELECT s.id FROM sessions s WHERE s.ended = 0 AND EXISTS (
+                SELECT 1 FROM messages WHERE recipient = s.id AND delivered = 0 AND kind != 'bot_prompt'
+             )",
+        )?;
+        query
+            .query_map([], |row| row.get::<_, String>(0))?
+            .map(|row| row?.parse().map_err(Error::storage))
+            .collect()
+    }
+
     pub(crate) fn has_budget(&self, id: SessionId) -> Result<bool> {
-        Ok(self.connection.query_row(
-            "SELECT EXISTS (SELECT 1 FROM usage_budgets WHERE session = ?1)",
-            [id.to_string()],
-            |row| row.get(0),
-        )?)
+        Ok(self
+            .connection
+            .prepare_cached("SELECT EXISTS (SELECT 1 FROM usage_budgets WHERE session = ?1)")?
+            .query_row([id.to_string()], |row| row.get(0))?)
     }
 
     pub(crate) fn guarded_sessions(&self) -> Result<Statuses> {
-        let mut query = self.connection.prepare(
+        let mut query = self.connection.prepare_cached(
             "SELECT b.session, json_extract(b.budget, '$.stopped')
              FROM usage_budgets b JOIN sessions s ON s.id = b.session WHERE s.ended = 0",
         )?;
@@ -145,13 +167,18 @@ impl Store {
     }
 }
 
+const PENDING_NOTICES: &str =
+    "SELECT b.session FROM usage_budgets b JOIN sessions s ON s.id=b.session
+         WHERE json_extract(b.budget,'$.pending_notice') AND s.ended=0";
+
+pub(super) fn notices_pending(db: &Connection) -> Result<bool> {
+    Ok(db.prepare_cached(PENDING_NOTICES)?.exists([])?)
+}
+
 /// A limit can be reached between Home Chats. Retry without interrupting
 /// the program again or announcing the limit to the window twice.
 pub(super) fn retry_notices(db: &Connection, owners: &mut Owners) -> Result<()> {
-    let mut query = db.prepare_cached(
-        "SELECT b.session FROM usage_budgets b JOIN sessions s ON s.id=b.session
-         WHERE json_extract(b.budget,'$.pending_notice') AND s.ended=0",
-    )?;
+    let mut query = db.prepare_cached(PENDING_NOTICES)?;
     let pending = query
         .query_map([], |row| row.get::<_, String>(0))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -198,4 +225,25 @@ fn supervisor(connection: &Connection, id: SessionId) -> Result<Option<(Session,
     };
     let original = super::known(connection, id.parse().map_err(Error::storage)?)?;
     Ok(Some((original, bot)))
+}
+
+#[cfg(test)]
+impl Store {
+    pub(crate) fn poll_reads(&self) -> [i32; 2] {
+        [
+            format!(
+                "SELECT {} FROM sessions WHERE id = ?1",
+                super::SESSION_COLUMNS
+            ),
+            "SELECT r.issue, r.mode FROM trigger_sessions t
+                 JOIN trigger_runs r ON r.issue = t.issue WHERE t.session = ?1"
+                .to_owned(),
+        ]
+        .map(|sql| {
+            self.connection
+                .prepare_cached(&sql)
+                .unwrap()
+                .get_status(rusqlite::StatementStatus::Run)
+        })
+    }
 }

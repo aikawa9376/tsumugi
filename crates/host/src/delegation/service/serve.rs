@@ -122,6 +122,20 @@ async fn dispatch(context: &Context, request: Request) -> Result<Value> {
         return super::client::dispatch(context, grant, request.command).await;
     }
     let credential = request.credential;
+    if matches!(request.command, Command::Next) {
+        return context
+            .call(move |store| {
+                let id = store.authenticate(&credential)?;
+                if !store.has_waiting_message(id)? {
+                    return Ok(Value::Null);
+                }
+                match next_message(store, id)? {
+                    Some((message, sender)) => answer(delivery(store, &message, sender.as_ref())?),
+                    None => Ok(Value::Null),
+                }
+            })
+            .await;
+    }
     let caller = context
         .call(move |store| {
             let id = store.authenticate(&credential)?;
@@ -310,20 +324,7 @@ async fn dispatch(context: &Context, request: Request) -> Result<Value> {
             "Only an external MCP client asks for that; a session reads it elsewhere",
         )),
         Command::Antigravity(asked) => super::antigravity::hook(context, &caller, asked).await,
-        Command::Next => {
-            let id = caller.id;
-            let next = context
-                .call(move |store| {
-                    next_message(store, id)?
-                        .map(|(message, sender)| delivery(store, &message, sender.as_ref()))
-                        .transpose()
-                })
-                .await?;
-            match next {
-                Some(delivery) => answer(delivery),
-                None => Ok(Value::Null),
-            }
-        }
+        Command::Next => unreachable!("handled with authentication"),
         Command::Delivered { id } => {
             let recipient = caller.id;
             context
@@ -449,6 +450,50 @@ pub(super) fn next_message(
         None => None,
     };
     Ok(Some((message, sender)))
+}
+
+#[tokio::test]
+async fn empty_next_authenticates_without_loading_the_session_or_run() {
+    let (_dir, context, _, _) = super::fixtures::conversation_watch("poll");
+    let (id, token) = context
+        .store
+        .lock()
+        .unwrap()
+        .register(crate::delegation::store::NewSession {
+            parent: None,
+            agent: Agent::Claude,
+            profile: tsumugi_model::profile::ProfileId::builtin(Agent::Claude),
+            home: None,
+            name: "poll".into(),
+            cwd: "/repo".into(),
+            launch: Default::default(),
+            model: None,
+            permissions: Default::default(),
+            started_ms: 1,
+            name_given: false,
+            code: None,
+        })
+        .unwrap();
+    let poll = |credential: &str| Request {
+        version: VERSION,
+        credential: credential.into(),
+        command: Command::Next,
+        client: None,
+        thread: None,
+    };
+    let before = context.store.lock().unwrap().poll_reads();
+    assert_eq!(
+        dispatch(&context, poll("wrong")).await.unwrap_err().code,
+        Code::Refused
+    );
+    assert_eq!(dispatch(&context, poll(&token)).await.unwrap(), Value::Null);
+    assert_eq!(context.store.lock().unwrap().poll_reads(), before);
+    let message = context.store.lock().unwrap().notice(id, "hello").unwrap();
+    let first = dispatch(&context, poll(&token)).await.unwrap();
+    assert_ne!(first, Value::Null);
+    assert_eq!(dispatch(&context, poll(&token)).await.unwrap(), first);
+    context.store.lock().unwrap().delivered(message).unwrap();
+    assert_eq!(dispatch(&context, poll(&token)).await.unwrap(), Value::Null);
 }
 
 #[cfg(test)]

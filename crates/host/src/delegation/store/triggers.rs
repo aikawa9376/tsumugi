@@ -91,34 +91,48 @@ pub(crate) struct Active {
     pub(crate) held: bool,
 }
 
+pub(super) const ALL_TRIGGERS: &str = "SELECT source, bot, mode, cooldown_minutes, enabled, project FROM event_triggers ORDER BY source";
+
+fn trigger_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<Trigger>> {
+    let source: String = row.get(0)?;
+    let mode: String = row.get(2)?;
+    let bot = row.get(1)?;
+    let cooldown_minutes = row.get(3)?;
+    let enabled = row.get(4)?;
+    let project = row.get(5)?;
+    Ok(source_of(&source).and_then(|source| {
+        Ok(Trigger {
+            project,
+            source,
+            bot,
+            mode: mode_of(&mode)?,
+            cooldown_minutes,
+            enabled,
+        })
+    }))
+}
+
 impl Store {
+    pub(super) fn triggers_all(&self) -> Result<std::collections::HashMap<String, Vec<Trigger>>> {
+        let mut query = self.connection.prepare_cached(ALL_TRIGGERS)?;
+        let mut all = std::collections::HashMap::<String, Vec<Trigger>>::new();
+        for row in query.query_map([], trigger_row)? {
+            let trigger = row??;
+            all.entry(trigger.project.clone())
+                .or_default()
+                .push(trigger);
+        }
+        Ok(all)
+    }
+
     pub(crate) fn triggers(&self, project: &str) -> Result<Vec<Trigger>> {
         let mut query = self.connection.prepare_cached(
-            "SELECT source, bot, mode, cooldown_minutes, enabled FROM event_triggers
+            "SELECT source, bot, mode, cooldown_minutes, enabled, project FROM event_triggers
              WHERE project = ?1 ORDER BY source",
         )?;
-        let rows = query
-            .query_map([project], |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, String>(2)?,
-                    row.get::<_, u32>(3)?,
-                    row.get::<_, bool>(4)?,
-                ))
-            })?
-            .collect::<std::result::Result<Vec<_>, _>>()?;
-        rows.into_iter()
-            .map(|(source, bot, mode, cooldown_minutes, enabled)| {
-                Ok(Trigger {
-                    project: project.to_owned(),
-                    source: source_of(&source)?,
-                    bot,
-                    mode: mode_of(&mode)?,
-                    cooldown_minutes,
-                    enabled,
-                })
-            })
+        query
+            .query_map([project], trigger_row)?
+            .map(|row| row?)
             .collect()
     }
 

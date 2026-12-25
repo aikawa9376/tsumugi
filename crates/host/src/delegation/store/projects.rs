@@ -1,12 +1,35 @@
 //! The projects the user names and the repositories each is made of, kept by
 //! reference beside the tasks done on them.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
 use tsumugi_model::project::{self, Member, Project, TaskMember};
 
 use super::{Code, Error, Result, Store};
+
+const ALL_PROJECTS: &str = "SELECT id, name, description, archived FROM projects ORDER BY seq";
+const ALL_REPOSITORIES: &str =
+    "SELECT alias, path, environment, project FROM project_repositories ORDER BY seq";
+pub(super) const ALL_TASK_MEMBERS: &str =
+    "SELECT alias, path, branch, base, ready, error, kept, issue FROM task_members ORDER BY seq";
+
+pub(super) fn grouped<T>(
+    db: &rusqlite::Connection,
+    sql: &str,
+    key: usize,
+    read: fn(&rusqlite::Row<'_>) -> rusqlite::Result<T>,
+) -> Result<HashMap<String, Vec<T>>> {
+    let mut query = db.prepare_cached(sql)?;
+    let mut rows = query.query([])?;
+    let mut all = HashMap::<String, Vec<T>>::new();
+    while let Some(row) = rows.next()? {
+        all.entry(row.get(key)?).or_default().push(read(row)?);
+    }
+    Ok(all)
+}
 
 impl Store {
     /// Keep a new project named `name`, with no repository yet.
@@ -22,18 +45,25 @@ impl Store {
 
     /// Every project, archived ones too, in the order they were made.
     pub fn projects(&self) -> Result<Vec<Project>> {
-        let mut query = self
-            .connection
-            .prepare("SELECT id, name, description, archived FROM projects ORDER BY seq")?;
-        let mut projects = query
-            .query_map([], read)?
-            .collect::<std::result::Result<Vec<_>, _>>()?;
-        for project in &mut projects {
-            project.repositories = self.members(&project.id)?;
-            project.bots = self.bots(&project.id)?;
-            project.triggers = self.triggers(&project.id)?;
-        }
-        Ok(projects)
+        Ok(self.project_records()?.to_vec())
+    }
+
+    pub(super) fn project_records(&self) -> Result<Arc<[Project]>> {
+        self.read_cached(&self.projects_cache, (), || {
+            let mut query = self.connection.prepare_cached(ALL_PROJECTS)?;
+            let mut projects = query
+                .query_map([], read)?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            let mut repositories = grouped(&self.connection, ALL_REPOSITORIES, 3, repository)?;
+            let mut bots = self.bots_all()?;
+            let mut triggers = self.triggers_all()?;
+            for project in &mut projects {
+                project.repositories = repositories.remove(&project.id).unwrap_or_default();
+                project.bots = bots.remove(&project.id).unwrap_or_default();
+                project.triggers = triggers.remove(&project.id).unwrap_or_default();
+            }
+            Ok(projects.into())
+        })
     }
 
     /// The project of `id`.
@@ -205,18 +235,11 @@ impl Store {
     }
 
     fn members(&self, id: &str) -> Result<Vec<Member>> {
-        let mut query = self.connection.prepare(
+        let mut query = self.connection.prepare_cached(
             "SELECT alias, path, environment FROM project_repositories
              WHERE project = ?1 ORDER BY seq",
         )?;
-        let rows = query.query_map([id], |row| {
-            let environment: String = row.get(2)?;
-            Ok(Member {
-                alias: row.get(0)?,
-                path: PathBuf::from(row.get::<_, String>(1)?),
-                environment: (!environment.is_empty()).then_some(environment),
-            })
-        })?;
+        let rows = query.query_map([id], repository)?;
         rows.collect::<std::result::Result<_, _>>()
             .map_err(Into::into)
     }
@@ -364,9 +387,13 @@ impl Store {
         Ok(())
     }
 
+    pub(super) fn task_members_all(&self) -> Result<HashMap<String, Vec<TaskMember>>> {
+        grouped(&self.connection, ALL_TASK_MEMBERS, 7, member)
+    }
+
     /// The worktrees of the task `issue`, in the order they were claimed.
     pub fn task_members(&self, issue: &str) -> Result<Vec<TaskMember>> {
-        let mut query = self.connection.prepare(
+        let mut query = self.connection.prepare_cached(
             "SELECT alias, path, branch, base, ready, error, kept FROM task_members
              WHERE issue = ?1 ORDER BY seq",
         )?;
@@ -374,6 +401,15 @@ impl Store {
         rows.collect::<std::result::Result<_, _>>()
             .map_err(Into::into)
     }
+}
+
+fn repository(row: &rusqlite::Row<'_>) -> rusqlite::Result<Member> {
+    let environment: String = row.get(2)?;
+    Ok(Member {
+        alias: row.get(0)?,
+        path: PathBuf::from(row.get::<_, String>(1)?),
+        environment: (!environment.is_empty()).then_some(environment),
+    })
 }
 
 fn member(row: &rusqlite::Row<'_>) -> rusqlite::Result<TaskMember> {
@@ -419,6 +455,7 @@ fn found(changed: usize, id: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::super::*;
+    use super::{ALL_PROJECTS, ALL_REPOSITORIES};
 
     fn store() -> (tempfile::TempDir, Store) {
         let dir = tempfile::tempdir().unwrap();
@@ -441,6 +478,69 @@ mod tests {
         let id = new.id.clone();
         store.add_local_issue(new).unwrap();
         id
+    }
+
+    #[test]
+    fn project_batches_keep_order_and_follow_both_writers() {
+        use tsumugi_model::{Trigger, TriggerSource, connector};
+        for count in [5, 40] {
+            let (dir, mut store) = store();
+            let mut expected = Vec::new();
+            for n in (0..count).rev() {
+                let id = format!("p{n}");
+                store.create_project(&id, &id, "").unwrap();
+                store
+                    .add_project_repository(&id, "api", dir.path(), None)
+                    .unwrap();
+                for suffix in ["z", "a"] {
+                    let bot = format!("b{n}{suffix}");
+                    store.create_bot(&bot, &id, &bot, "", None, None).unwrap();
+                    store
+                        .set_bot_connector(&bot, connector::CATALOG[0].id, true)
+                        .unwrap();
+                    for server in ["z", "a"] {
+                        store.set_bot_mcp_server(&bot, server, true).unwrap();
+                    }
+                }
+                store
+                    .set_trigger(&Trigger::new(
+                        &id,
+                        TriggerSource::GithubCheckFailed,
+                        format!("b{n}z"),
+                    ))
+                    .unwrap();
+                expected.push(store.project(&id).unwrap());
+            }
+            store.connection.flush_prepared_statement_cache();
+            assert_eq!(store.projects().unwrap(), expected);
+            let bots = super::super::bots::all_bots_sql();
+            for sql in [
+                ALL_PROJECTS,
+                bots.as_str(),
+                ALL_REPOSITORIES,
+                super::super::bots::ALL_CONNECTORS,
+                super::super::bots::ALL_SERVERS,
+                super::super::triggers::ALL_TRIGGERS,
+            ] {
+                assert_eq!(
+                    store
+                        .connection
+                        .prepare_cached(sql)
+                        .unwrap()
+                        .get_status(rusqlite::StatementStatus::Run),
+                    1
+                );
+            }
+            let first = store.project_records().unwrap();
+            assert!(Arc::ptr_eq(&first, &store.project_records().unwrap()));
+            store.archive_project("p0", true).unwrap();
+            let second = store.project_records().unwrap();
+            assert!(!Arc::ptr_eq(&first, &second));
+            assert!(second.last().unwrap().archived);
+            let mut other = Store::open(&dir.path().join("state.sqlite3")).unwrap();
+            other.archive_project("p0", false).unwrap();
+            assert_eq!(store.projects().unwrap(), expected);
+        }
     }
 
     #[test]

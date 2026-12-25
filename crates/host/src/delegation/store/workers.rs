@@ -265,60 +265,18 @@ impl Store {
         lingering: &HashSet<SessionId>,
         hints: &Hints,
     ) -> Result<()> {
+        // A read outside the write transaction can only rule out work.
+        if !super::budget::notices_pending(&self.connection)?
+            && worker_changes(&self.connection, shown, lingering, hints)?.is_empty()
+        {
+            return Ok(());
+        }
         let transaction = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let workers: Vec<(String, String)> = {
-            let mut statement = transaction.prepare(
-                "SELECT session, event FROM workers WHERE event NOT IN (?1, ?2) ORDER BY rowid",
-            )?;
-            statement
-                .query_map([REPORTED, ENDED], |row| Ok((row.get(0)?, row.get(1)?)))?
-                .collect::<rusqlite::Result<_>>()?
-        };
         let mut owners = Owners::default();
         super::budget::retry_notices(&transaction, &mut owners)?;
-        for (worker, was) in workers {
-            let worker: SessionId = worker.parse().map_err(Error::storage)?;
-            let Some(record) = session(&transaction, worker)? else {
-                continue;
-            };
-            // Asleep, not ended: it is woken as the same worker.
-            if record.rest == Some(Rest::Hibernated) {
-                continue;
-            }
-            if !record.ended && super::budget::stopped(&transaction, worker)?.is_some() {
-                continue;
-            }
-            let standing = if record.ended {
-                Some(Standing::Ended)
-            } else {
-                shown
-                    .iter()
-                    .find(|shown| shown.delegation == Some(worker))
-                    .and_then(|shown| {
-                        Standing::of(
-                            &shown.state,
-                            lingering.contains(&worker),
-                            hints.waiting.get(&worker),
-                        )
-                    })
-            };
-            let Some(standing) = standing.filter(|standing| standing.key() != was) else {
-                continue;
-            };
-            // A worker that asked its opener stands by for the answer: its
-            // turn ending, or work behind it, is not a stop until an answer
-            // reached it and it worked on.
-            if was == ASKING
-                && match standing {
-                    Standing::TurnEnded { .. } | Standing::Lingering => true,
-                    Standing::Working => !answered(&transaction, worker)?,
-                    _ => false,
-                }
-            {
-                continue;
-            }
+        for (worker, was, standing) in worker_changes(&transaction, shown, lingering, hints)? {
             if let Some(mut body) = standing.told(&was) {
                 // A worker that cannot reach Tsumugi's MCP server cannot
                 // report: its supervisor is told why it stopped silent. One
@@ -444,6 +402,67 @@ impl Store {
     }
 }
 
+fn worker_changes(
+    db: &rusqlite::Connection,
+    shown: &[Shown],
+    lingering: &HashSet<SessionId>,
+    hints: &Hints,
+) -> Result<Vec<(SessionId, String, Standing)>> {
+    let workers: Vec<(String, String)> = {
+        let mut statement = db.prepare_cached(
+            "SELECT session, event FROM workers WHERE event NOT IN (?1, ?2) ORDER BY rowid",
+        )?;
+        statement
+            .query_map([REPORTED, ENDED], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?
+    };
+    let mut changes = Vec::new();
+    for (worker, was) in workers {
+        let worker: SessionId = worker.parse().map_err(Error::storage)?;
+        let Some(record) = session(db, worker)? else {
+            continue;
+        };
+        // Asleep, not ended: it is woken as the same worker.
+        if record.rest == Some(Rest::Hibernated) {
+            continue;
+        }
+        if !record.ended && super::budget::stopped(db, worker)?.is_some() {
+            continue;
+        }
+        let standing = if record.ended {
+            Some(Standing::Ended)
+        } else {
+            shown
+                .iter()
+                .find(|shown| shown.delegation == Some(worker))
+                .and_then(|shown| {
+                    Standing::of(
+                        &shown.state,
+                        lingering.contains(&worker),
+                        hints.waiting.get(&worker),
+                    )
+                })
+        };
+        let Some(standing) = standing.filter(|standing| standing.key() != was) else {
+            continue;
+        };
+        // A worker that asked its opener stands by for the answer: its
+        // turn ending, or work behind it, is not a stop until an answer
+        // reached it and it worked on.
+        if was == ASKING
+            && match standing {
+                Standing::TurnEnded { .. } | Standing::Lingering => true,
+                Standing::Working => !answered(db, worker)?,
+                _ => false,
+            }
+        {
+            continue;
+        }
+        changes.push((worker, was, standing));
+    }
+    Ok(changes)
+}
+
 /// Whether a message reached `worker` since it last asked its opener.
 fn answered(connection: &rusqlite::Connection, worker: SessionId) -> Result<bool> {
     Ok(connection.query_row(
@@ -554,6 +573,26 @@ mod tests {
 
     fn none() -> std::collections::HashSet<SessionId> {
         std::collections::HashSet::new()
+    }
+
+    #[test]
+    fn unchanged_workers_and_catch_up_can_read_beside_a_writer() {
+        let (dir, mut store) = store();
+        let (_, worker) = supervised(&mut store);
+        follow(&mut store, worker, State::Working);
+        store
+            .connection
+            .busy_timeout(std::time::Duration::ZERO)
+            .unwrap();
+        let other = rusqlite::Connection::open(dir.path().join("state.sqlite3")).unwrap();
+        other.execute_batch("BEGIN IMMEDIATE").unwrap();
+        follow(&mut store, worker, State::Working);
+        store
+            .read_catch_up(&tsumugi_protocol::TreeWork {
+                listed: Some(Box::default()),
+                ..Default::default()
+            })
+            .unwrap();
     }
 
     #[test]

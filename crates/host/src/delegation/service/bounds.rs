@@ -20,6 +20,9 @@ pub(super) async fn within(
     caller: &Session,
     command: Command,
 ) -> Result<Command> {
+    if independent(&command) {
+        return Ok(command);
+    }
     let id = caller.id;
     let Some(bound) = context.call(move |store| store.run_of(id)).await? else {
         return Ok(command);
@@ -93,17 +96,10 @@ fn start_within(
     Ok(start)
 }
 
-/// Every other command, named one by one so that a new one is refused until
-/// someone decides about it.
-fn allowed(bound: &Bound, opened: bool, command: Command) -> Result<Command> {
+fn independent(command: &Command) -> bool {
     match command {
-        // A connector acts outside the machine, though its proxy asks as a
-        // hook does.
-        Command::ConnectorApproval(_) | Command::ConnectorScope => {
-            Err(refused("has no connectors"))
-        }
-        hook if hook.is_hook() => Ok(hook),
-        read @ (Command::Context
+        Command::ConnectorApproval(_) | Command::ConnectorScope => false,
+        Command::Context
         | Command::LocalIssues(_)
         | Command::ReadLocalIssue(_)
         | Command::Resources(_)
@@ -116,7 +112,21 @@ fn allowed(bound: &Bound, opened: bool, command: Command) -> Result<Command> {
         | Command::Models
         | Command::ReadReview(_)
         | Command::Wait(_)
-        | Command::Timeline) => Ok(read),
+        | Command::Timeline => true,
+        other => other.is_hook(),
+    }
+}
+
+/// Every other command, named one by one so that a new one is refused until
+/// someone decides about it.
+fn allowed(bound: &Bound, opened: bool, command: Command) -> Result<Command> {
+    match command {
+        // A connector acts outside the machine, though its proxy asks as a
+        // hook does.
+        Command::ConnectorApproval(_) | Command::ConnectorScope => {
+            Err(refused("has no connectors"))
+        }
+        free if independent(&free) => Ok(free),
         // These stay with the session, or reach the one above it.
         own @ (Command::TimelineTasks(_)
         | Command::Rename(_)

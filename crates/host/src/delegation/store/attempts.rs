@@ -6,6 +6,37 @@ use tsumugi_model::{Attempt, LocalIssue, LocalIssueState, Session, SessionId, Tr
 
 use super::{Code, Error, Result, Store};
 
+pub(super) const ALL_ATTEMPTS: &str = "SELECT a.number, a.profile, a.model, a.base, a.state, a.session, s.terminal, s.cwd, a.error, a.effort, a.issue
+             FROM issue_attempts a LEFT JOIN sessions s ON s.id = a.session ORDER BY a.issue, a.number";
+
+fn attempt(row: &rusqlite::Row<'_>) -> rusqlite::Result<Attempt> {
+    let state: String = row.get(4)?;
+    let record: Option<String> = row.get(5)?;
+    let invalid = |at: usize| {
+        move |error: Box<dyn std::error::Error + Send + Sync>| {
+            rusqlite::Error::FromSqlConversionFailure(at, rusqlite::types::Type::Text, error)
+        }
+    };
+    Ok(Attempt {
+        number: row.get(0)?,
+        tried_as: TryAs {
+            profile: row.get(1)?,
+            model: row.get(2)?,
+            effort: row.get(9)?,
+        },
+        base: row.get(3)?,
+        state: LocalIssueState::parse(&state)
+            .ok_or_else(|| invalid(4)(format!("no state {state}").into()))?,
+        record: record
+            .map(|s| s.parse())
+            .transpose()
+            .map_err(|e| invalid(5)(Box::new(e)))?,
+        session: row.get(6)?,
+        worktree: row.get::<_, Option<String>>(7)?.map(Into::into),
+        error: row.get(8)?,
+    })
+}
+
 impl Store {
     /// Take up the issue `selector` names as one attempt for each of
     /// `tries`, all made from `base`, in place of the attempts it had. Only
@@ -91,6 +122,10 @@ impl Store {
         self.stand_by_attempts(issue)
     }
 
+    pub(super) fn attempts_all(&self) -> Result<std::collections::HashMap<String, Vec<Attempt>>> {
+        super::projects::grouped(&self.connection, ALL_ATTEMPTS, 10, attempt)
+    }
+
     /// The attempts of `issue`, in their order.
     pub(super) fn attempts_of(&self, issue: &str) -> Result<Vec<Attempt>> {
         let mut query = self.connection.prepare_cached(
@@ -98,37 +133,7 @@ impl Store {
              FROM issue_attempts a LEFT JOIN sessions s ON s.id = a.session
              WHERE a.issue = ?1 ORDER BY a.number",
         )?;
-        let rows = query.query_map([issue], |row| {
-            let state: String = row.get(4)?;
-            let record: Option<String> = row.get(5)?;
-            let invalid = |at: usize| {
-                move |error: Box<dyn std::error::Error + Send + Sync>| {
-                    rusqlite::Error::FromSqlConversionFailure(
-                        at,
-                        rusqlite::types::Type::Text,
-                        error,
-                    )
-                }
-            };
-            Ok(Attempt {
-                number: row.get(0)?,
-                tried_as: TryAs {
-                    profile: row.get(1)?,
-                    model: row.get(2)?,
-                    effort: row.get(9)?,
-                },
-                base: row.get(3)?,
-                state: LocalIssueState::parse(&state)
-                    .ok_or_else(|| invalid(4)(format!("no state {state}").into()))?,
-                record: record
-                    .map(|s| s.parse())
-                    .transpose()
-                    .map_err(|e| invalid(5)(Box::new(e)))?,
-                session: row.get(6)?,
-                worktree: row.get::<_, Option<String>>(7)?.map(Into::into),
-                error: row.get(8)?,
-            })
-        })?;
+        let rows = query.query_map([issue], attempt)?;
         rows.collect::<std::result::Result<Vec<_>, _>>()
             .map_err(Into::into)
     }

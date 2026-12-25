@@ -26,6 +26,18 @@ pub struct BotChange {
 const COLUMNS: &str =
     "id, project, name, description, profile, model, role, effort, cross_project_read";
 
+pub(super) const ALL_CONNECTORS: &str = "SELECT connector, bot FROM bot_connectors";
+pub(super) const ALL_SERVERS: &str = "SELECT server, bot FROM bot_mcp_servers ORDER BY server";
+
+pub(super) fn all_bots_sql() -> String {
+    format!("SELECT {COLUMNS} FROM bots ORDER BY seq")
+}
+
+fn catalog_order(on: &mut Vec<String>) {
+    on.retain(|id| connector::find(id).is_some());
+    on.sort_by_key(|id| connector::CATALOG.iter().position(|c| c.id == id));
+}
+
 impl Store {
     /// Keep a new bot of `id` named `name` in the project of `project`. A
     /// name the project's bots go by already, in any case, is refused, and
@@ -98,9 +110,22 @@ impl Store {
         self.bot(id)
     }
 
+    pub(super) fn bots_all(&self) -> Result<std::collections::HashMap<String, Vec<Bot>>> {
+        use super::projects::grouped;
+        let mut bots = grouped(&self.connection, &all_bots_sql(), 1, read)?;
+        let mut connectors = grouped(&self.connection, ALL_CONNECTORS, 1, |row| row.get(0))?;
+        let mut servers = grouped(&self.connection, ALL_SERVERS, 1, |row| row.get(0))?;
+        for bot in bots.values_mut().flatten() {
+            bot.connectors = connectors.remove(&bot.id).unwrap_or_default();
+            catalog_order(&mut bot.connectors);
+            bot.mcp_servers = servers.remove(&bot.id).unwrap_or_default();
+        }
+        Ok(bots)
+    }
+
     /// The bots of the project of `project`, in the order they were made.
     pub fn bots(&self, project: &str) -> Result<Vec<Bot>> {
-        let mut query = self.connection.prepare(&format!(
+        let mut query = self.connection.prepare_cached(&format!(
             "SELECT {COLUMNS} FROM bots WHERE project = ?1 ORDER BY seq"
         ))?;
         let rows = query.query_map([project], read)?;
@@ -132,19 +157,18 @@ impl Store {
     fn connectors_of(&self, id: &str) -> Result<Vec<String>> {
         let mut query = self
             .connection
-            .prepare("SELECT connector FROM bot_connectors WHERE bot = ?1")?;
+            .prepare_cached("SELECT connector FROM bot_connectors WHERE bot = ?1")?;
         let mut on: Vec<String> = query
             .query_map([id], |row| row.get(0))?
             .collect::<std::result::Result<_, _>>()?;
-        on.retain(|id| connector::find(id).is_some());
-        on.sort_by_key(|id| connector::CATALOG.iter().position(|c| c.id == id));
+        catalog_order(&mut on);
         Ok(on)
     }
 
     fn mcp_servers_of(&self, id: &str) -> Result<Vec<String>> {
         let mut query = self
             .connection
-            .prepare("SELECT server FROM bot_mcp_servers WHERE bot = ?1 ORDER BY server")?;
+            .prepare_cached("SELECT server FROM bot_mcp_servers WHERE bot = ?1 ORDER BY server")?;
         let servers = query
             .query_map([id], |row| row.get(0))?
             .collect::<std::result::Result<_, _>>()?;

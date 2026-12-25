@@ -9,7 +9,7 @@ use super::{Code, Error, Result, Store};
 
 impl Store {
     fn resource_projects(&self) -> Result<Vec<tsumugi_model::project::Project>> {
-        let mut projects = self.projects()?;
+        let mut projects = self.project_records()?.to_vec();
         let root = crate::projects::projects_root();
         for project in &mut projects {
             project.folder = root.join(&project.id);
@@ -35,7 +35,7 @@ impl Store {
         // its original id and notes. Update that row in place on a repeat.
         let stored = self
             .connection
-            .prepare("SELECT project FROM resources WHERE target = ?1 ORDER BY seq")?
+            .prepare_cached("SELECT project FROM resources WHERE target = ?1 ORDER BY seq")?
             .query_map([&target], |row| row.get::<_, String>(0))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         let project = stored
@@ -67,9 +67,9 @@ impl Store {
     pub fn resources(&self, project: Option<&Path>) -> Result<Vec<Resource>> {
         let projects = self.resource_projects()?;
         let owner = project.map(|p| tsumugi_model::project::resource_root(&projects, p));
-        let mut query = self
-            .connection
-            .prepare("SELECT id, project, target, label, note FROM resources ORDER BY seq")?;
+        let mut query = self.connection.prepare_cached(
+            "SELECT id, project, target, label, note FROM resources ORDER BY seq",
+        )?;
         let mut rows = query
             .query_map([], read)?
             .collect::<std::result::Result<Vec<_>, _>>()?;
