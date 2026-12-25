@@ -18,6 +18,8 @@ import io.github.aikawa9376.tsumugi.core.PendingQuestion
 import io.github.aikawa9376.tsumugi.core.Prompt
 import io.github.aikawa9376.tsumugi.core.PullFeedbackSummary
 import io.github.aikawa9376.tsumugi.core.PullRequest
+import java.time.Instant
+import java.time.ZoneId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -35,6 +37,38 @@ class CatchUpTest {
         listOf(CatchUpGroup(null, "Other work", listOf(question), listOf(report), listOf(event))),
     )
     private val ready = CatchUpState().beginRead(source).read(snapshot, 100)
+
+    private val now = Instant.parse("2026-12-25T22:36:00Z")
+    private val zone = ZoneId.of("Asia/Tokyo")
+    private val times = CatchUpTimes(now, zone, use24Hour = true)
+
+    @Test fun shortTimesUseLocalDayAndYearBoundaries() {
+        assertEquals("7:36", times.format(now.toEpochMilli()))
+        assertEquals("12/25 23:59", times.format(Instant.parse("2026-12-25T14:59:00Z").toEpochMilli()))
+        assertEquals("2025/12/31 23:59", times.format(Instant.parse("2025-12-31T14:59:00Z").toEpochMilli()))
+        assertEquals("7:36 AM", CatchUpTimes(now, zone, use24Hour = false).format(now.toEpochMilli()))
+    }
+
+    @Test fun summaryShowsCoverageOrConfirmationAndPrefersSnapshotTime() {
+        val period = snapshot.copy(
+            coverageStartedAtMs = now.minusSeconds(1200).toEpochMilli().toULong(),
+            acknowledgedAtMs = now.minusSeconds(600).toEpochMilli().toULong(),
+            snapshotAtMs = now.toEpochMilli().toULong(),
+        )
+        assertEquals("Since 7:26 · Updated 7:36", times.summary(period, 0L))
+        assertEquals("Since 7:16 · Updated 7:36", times.summary(period.copy(checkpoint = 0uL), null))
+        val undated = period.copy(acknowledgedAtMs = null, snapshotAtMs = null)
+        assertEquals("Since confirmation #2 · Updated 7:36", times.summary(undated, now.toEpochMilli()))
+        assertEquals("Since confirmation #2", times.summary(undated, null))
+    }
+
+    @Test fun acknowledgmentIsVisibleOnlyWithABoundaryOrWhileConfirming() {
+        val empty = ready.beginRead(source).read(snapshot.copy(through = 2uL, groups = emptyList()), 100)
+        val pending = ready.beginAck(source, 7uL)
+        assertEquals(false, empty.showAcknowledgment(empty.confirmation(source)))
+        assertEquals(true, ready.showAcknowledgment(ready.confirmation(source)))
+        assertEquals(true, pending.showAcknowledgment(pending.confirmation(source)))
+    }
 
     @Test fun confirmationUsesOnlyTheDisplayedBoundaryAndPreservesQuestions() {
         val pending = ready.beginAck(source, 7uL)
