@@ -24,7 +24,11 @@ In the Local Issues sheet, choose the directory queue or a running session
 in the same environment. If the chosen session ends before saving, choose
 another destination. Make bot schedules in the bot's sheet on desktop or
 Android. Both sheets accept intervals in minutes or hours, such as `30`,
-`30m` or `2h`, in place of a clock time and zone.
+`30m` or `2h`, in place of a clock time and zone. A form is not saved while
+something it needs is empty or its session is not running.
+
+In both sheets, deleting a schedule asks first. A change that fails to a
+schedule already listed is told beside the list, apart from the form.
 
 A schedule is always made paused, except the nightly tidy made with a bot
 ([bots](bots.md#tidying-the-memory)). Enabling it allows its times from that moment
@@ -188,6 +192,11 @@ A failed command exits 1 and a command not understood exits 2.
 - a time or day that cannot be read makes no schedule in either sheet
 - a bot's sheet lists only the schedules that give that bot work
 - the next draft is another schedule that keeps when it runs
+- a form missing what it needs or naming a stopped session is not ready
+- deleting a schedule asks first and only one row asks at a time
+- a row's change under way leaves the form's button as it was
+- a row's failure is told by the list and not by the form
+- the interval field says the range it takes
 - bot schedules are offered only where the work host reads their target
 - a home chat run gives the last words of its own turn and not of the turns around it
 - an issue run gives the fullest words a turn ended with
