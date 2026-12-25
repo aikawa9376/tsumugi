@@ -20,10 +20,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.aikawa9376.tsumugi.core.CatchUpCounts
 import io.github.aikawa9376.tsumugi.core.CatchUpEvent
 import io.github.aikawa9376.tsumugi.core.CatchUpEventKind
 import io.github.aikawa9376.tsumugi.core.CatchUpGroup
@@ -42,8 +44,13 @@ import io.github.aikawa9376.tsumugi.core.ReportEntry
 import io.github.aikawa9376.tsumugi.core.ReportOutcome
 import io.github.aikawa9376.tsumugi.core.SessionEntry
 import io.github.aikawa9376.tsumugi.core.Standing
+import io.github.aikawa9376.tsumugi.core.catchUpCountRows
 import java.text.DateFormat
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Date
+import java.util.Locale
 
 data class CatchUpSource(val machine: String, val watchId: Long, val generation: String)
 
@@ -259,7 +266,12 @@ internal fun CatchUpScreen(
     val held = shown.held
     val events = shown.events
     Column(modifier.fillMaxWidth()) {
-        PageHeading("Catch Up")
+        PageHeading("Catch Up") {
+            TextButton(
+                enabled = source != null && review.canRefresh(),
+                onClick = { actions.refresh(machine.key) },
+            ) { Text(if (review.status is CatchUpStatus.Failed) "Retry" else "Refresh") }
+        }
         LazyColumn(
             Modifier.fillMaxWidth().weight(1f),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp),
@@ -274,12 +286,10 @@ internal fun CatchUpScreen(
             }
             item("summary") {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("${machine.name} · ${machine.address}", style = MaterialTheme.typography.titleSmall)
                     when {
                         screen.standing == Standing.Connecting -> StatusWords("Connecting", StatusTone.Working)
                         source == null -> StatusWords("Offline", StatusTone.Idle)
                     }
-                    review.lastFetchMs?.let { Quiet("Last fetched ${catchUpTime(it)}") }
                     val status = when (val status = review.status) {
                         CatchUpStatus.Initial -> "Waiting for a connection" to StatusTone.Idle
                         CatchUpStatus.Loading -> "Loading Catch Up…" to StatusTone.Working
@@ -291,40 +301,54 @@ internal fun CatchUpScreen(
                             else "Activity acknowledged."
                         ) to StatusTone.Done
                         is CatchUpStatus.Failed -> status.message to StatusTone.Error
-                        CatchUpStatus.Ready -> if (groups.isEmpty() && held.isEmpty() && shown.failedPulls.isEmpty() && snapshot?.lostThrough == null) {
-                            "No current questions or activity in this period." to StatusTone.Idle
-                        } else null
+                        CatchUpStatus.Ready -> null
                     }
                     status?.let { (words, tone) -> StatusWords(words, tone, maxLines = Int.MAX_VALUE) }
                     if (snapshot != null) {
-                        val acknowledgedAt = snapshot.acknowledgedAtMs
-                        val start = when {
-                            snapshot.checkpoint == 0uL -> "Coverage began ${catchUpTime(snapshot.coverageStartedAtMs.toLong())}"
-                            acknowledgedAt != null -> "Since last confirmation ${catchUpTime(acknowledgedAt.toLong())}"
-                            else -> "Since confirmation #${snapshot.checkpoint} (time unavailable)"
+                        val times = CatchUpTimes(
+                            Instant.now(), ZoneId.systemDefault(),
+                            android.text.format.DateFormat.is24HourFormat(LocalContext.current),
+                        )
+                        val detail = times.summary(snapshot, review.lastFetchMs)
+                        if (review.status == CatchUpStatus.Ready && groups.isEmpty() && held.isEmpty() &&
+                            shown.failedPulls.isEmpty() && snapshot.lostThrough == null
+                        ) {
+                            WorkspaceEmpty(
+                                R.drawable.ic_timeline_event, "All caught up",
+                                Modifier.align(Alignment.CenterHorizontally), detail = detail,
+                            )
+                        } else {
+                            Quiet(detail)
                         }
-                        val end = snapshot.snapshotAtMs?.toLong() ?: review.lastFetchMs
-                        Quiet(if (end == null) start else "$start through ${catchUpTime(end)}")
                         snapshot.lostThrough?.let { lost ->
-                            val date = snapshot.lostAtMs?.let { " through ${catchUpTime(it.toLong())}" }.orEmpty()
+                            val date = snapshot.lostAtMs?.let { " through ${times.format(it.toLong())}" }.orEmpty()
                             Quiet("Missing activity #${snapshot.checkpoint + 1uL}–#$lost$date")
                         }
-                        Text(
-                            "${shown.questions} questions · ${shown.lessons} lessons · ${shown.reports} reports · ${events[CatchUpEventKind.ISSUE_CREATED] ?: 0} new issues · " +
-                                "${events[CatchUpEventKind.TASK_CREATED] ?: 0} new tasks · " +
-                                "${events[CatchUpEventKind.TASK_COMPLETED] ?: 0} completed tasks · " +
-                                "${events[CatchUpEventKind.TASK_FAILED] ?: 0} failed tasks · " +
-                                "${events[CatchUpEventKind.SESSION_FAILED] ?: 0} failed sessions · " +
-                                "${events[CatchUpEventKind.PULL_READY] ?: 0} pulls ready",
-                            style = MaterialTheme.typography.bodyMedium,
+                        val rows = catchUpCountRows(
+                            CatchUpCounts(
+                                questions = shown.questions.toUInt(),
+                                failedTasks = (events[CatchUpEventKind.TASK_FAILED] ?: 0).toUInt(),
+                                failedSessions = (events[CatchUpEventKind.SESSION_FAILED] ?: 0).toUInt(),
+                                failedChecks = shown.failedPulls.size.toUInt(),
+                                completed = (events[CatchUpEventKind.TASK_COMPLETED] ?: 0).toUInt(),
+                                pullsReady = (events[CatchUpEventKind.PULL_READY] ?: 0).toUInt(),
+                                reports = shown.reports.toUInt(),
+                                newTasks = (events[CatchUpEventKind.TASK_CREATED] ?: 0).toUInt(),
+                                lessons = shown.lessons.toUInt(),
+                                newIssues = (events[CatchUpEventKind.ISSUE_CREATED] ?: 0).toUInt(),
+                            ),
                         )
+                        if (rows.isNotEmpty()) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                for (row in rows) StatusBadge("${row.label} ${row.count}", row.tone.toStatusTone())
+                            }
+                        }
                     }
                     val confirmation = source?.let(review::confirmation)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(
-                            enabled = source != null && review.canRefresh(),
-                            onClick = { actions.refresh(machine.key) },
-                        ) { Text(if (review.status is CatchUpStatus.Failed) "Retry refresh" else "Refresh") }
+                    if (review.showAcknowledgment(confirmation)) {
                         FilledTonalButton(
                             enabled = confirmation != null,
                             onClick = {
@@ -410,6 +434,35 @@ private fun TriggerRun(trigger: CatchUpTrigger, onOpen: (CatchUpDestination) -> 
 
 /** What the core says of a session that is no longer listed when Catch Up was fetched. */
 private const val ENDED = "Ended"
+
+internal fun CatchUpState.showAcknowledgment(confirmation: ULong?): Boolean =
+    confirmation != null || status == CatchUpStatus.Confirming
+
+internal class CatchUpTimes(now: Instant, private val zone: ZoneId, private val use24Hour: Boolean) {
+    private val today = now.atZone(zone).toLocalDate()
+
+    fun format(ms: Long): String {
+        val at = Instant.ofEpochMilli(ms).atZone(zone)
+        val date = when {
+            at.toLocalDate() == today -> ""
+            at.year == today.year -> "M/d "
+            else -> "yyyy/M/d "
+        }
+        val time = if (use24Hour) "H:mm" else "h:mm a"
+        return at.format(DateTimeFormatter.ofPattern(date + time, Locale.ENGLISH))
+    }
+
+    fun summary(snapshot: CatchUpSnapshot, lastFetchMs: Long?): String {
+        val acknowledged = snapshot.acknowledgedAtMs
+        val start = when {
+            snapshot.checkpoint == 0uL -> format(snapshot.coverageStartedAtMs.toLong())
+            acknowledged != null -> format(acknowledged.toLong())
+            else -> "confirmation #${snapshot.checkpoint}"
+        }
+        val end = snapshot.snapshotAtMs?.toLong() ?: lastFetchMs
+        return "Since $start" + (end?.let { " · Updated ${format(it)}" }.orEmpty())
+    }
+}
 
 internal fun catchUpTime(at: Long): String = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(at))
 
