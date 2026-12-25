@@ -544,6 +544,29 @@ async fn stop_and_type(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn ordinary_text_steers_only_at_a_working_input() {
+        use tsumugi_model::Key;
+        let enter = Key::new("Enter");
+        for (agent, screen) in [
+            (Agent::Codex, "• Working (2s • esc to interrupt)\n› "),
+            (Agent::Pi, include_str!("../../agents/tests/screens/pi-working.txt")),
+            (Agent::OpenCode, include_str!("../../agents/tests/screens/opencode-working.txt")),
+        ] {
+            let rows: Vec<_> = screen.lines().map(String::from).collect();
+            let decide = |text: &str, dialog, screen: &[String]| {
+                let prompts = VecDeque::from([prompt(text)]);
+                step(&State::Working, Some(&State::Working), dialog, steer(agent, None, screen, &prompts))
+            };
+            assert_eq!(decide("hello", false, &rows), Step::Steer(enter.clone()));
+            assert!(matches!(decide("hello", true, &rows), Step::Refuse(_)));
+            assert_eq!(decide("hello", false, &[]), Step::Interrupt);
+            for command in ["!ls", "/help"] {
+                assert_eq!(decide(command, false, &rows), Step::Interrupt);
+            }
+        }
+    }
+
     use super::*;
     use tsumugi_model::testing::session;
     use tsumugi_model::{Rest, Wait};
@@ -793,6 +816,7 @@ mod tests {
 
     #[test]
     fn an_agent_at_its_prompt_is_sent_no_key_and_a_dialog_takes_none() {
+        let step = |reported: &State, seen: Option<&State>, dialog| step(reported, seen, dialog, None);
         assert_eq!(
             step(&State::Working, Some(&State::Idle), false),
             Step::Type,

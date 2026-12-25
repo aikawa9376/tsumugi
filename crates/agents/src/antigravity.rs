@@ -274,6 +274,25 @@ pub fn read_only(context: &mut AgentContext) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn antigravity_steers_with_the_alternate_key_by_default() {
+        use tsumugi_model::Key;
+        let home = tempfile::tempdir().unwrap();
+        let dir = root(home.path());
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(steer_key(home.path()), Some(Key::new("m").alt()));
+        for (settings, key) in [
+            ("{", Some(Key::new("m").alt())),
+            ("{}", Some(Key::new("m").alt())),
+            (r#"{"queuedMessages":"queue"}"#, Some(Key::new("m").alt())),
+            (r#"{"queuedMessages":"sendImmediately"}"#, Some(Key::new("Enter"))),
+            (r#"{"queuedMessages":"other"}"#, None),
+        ] {
+            std::fs::write(dir.join("settings.json"), settings).unwrap();
+            assert_eq!(steer_key(home.path()), key);
+        }
+    }
+
     use super::*;
     use tsumugi_model::config::AntigravityOptions;
     use tsumugi_model::profile::AgentOptions;

@@ -519,6 +519,15 @@ pub fn parse_agents(json: &str) -> Result<Vec<Running>, ParseError> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn queue_words_explain_steering() {
+        for agent in [Agent::Antigravity, Agent::Codex, Agent::Pi, Agent::OpenCode] {
+            let words = queue_words(Some(agent));
+            assert!(words.send_now && words.note.contains("without stopping"));
+        }
+        assert!(!queue_words(Some(Agent::Generic)).send_now);
+    }
+
     use super::*;
 
     #[test]

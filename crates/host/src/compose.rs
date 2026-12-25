@@ -177,6 +177,13 @@ where
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn queue_submit_preserves_modifiers() {
+        let key = Key::new("m").alt();
+        let input = compose_with_submit(Agent::Antigravity, "hello", key.clone());
+        assert!(matches!(input.as_slice(), [Input::Paste(text), Input::Pause(_), Input::Key(last)] if text == "hello" && last == &key));
+    }
+
     use super::*;
 
     fn paste(text: &str) -> Typing {
