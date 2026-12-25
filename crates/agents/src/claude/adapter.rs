@@ -706,6 +706,6 @@ fn options(sessions: &SessionOptions) -> super::Options {
 /// What starts Claude Code with `args` to ask it something outside a console,
 /// as `context` starts a session: the program, its arguments, and the
 /// variables its launch adds.
-fn asked(context: &AgentContext, args: Vec<String>) -> Started {
+pub(super) fn asked(context: &AgentContext, args: Vec<String>) -> Started {
     crate::own_login::started(&Claude, context, args, Vec::new())
 }
