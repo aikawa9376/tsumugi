@@ -13,6 +13,15 @@ use crate::cli::HostCommand;
 use crate::serve::Served;
 use crate::standing::build;
 
+fn ask_greeting(speaks: &[tsumugi_protocol::Version]) -> Request {
+    let versions = SPOKEN.to_vec();
+    if agree(SPOKEN, speaks).is_some_and(|v| v >= tsumugi_protocol::SESSION_STATES) {
+        Request::HelloSessionStates { versions }
+    } else {
+        Request::Hello { versions }
+    }
+}
+
 /// `$TSUMUGI_HOST`, or `host/host.sock` under the instance's state folder.
 pub fn socket() -> PathBuf {
     crate::paths::work_host_socket()
@@ -326,9 +335,7 @@ async fn asked_inner(socket: &Path, ask: Ask) -> std::result::Result<Answer, Str
     let ask = if crate::remote::active() {
         connection
             .requests
-            .send(&Request::Hello {
-                versions: SPOKEN.to_vec(),
-            })
+            .send(&ask_greeting(&connection.hello.speaks))
             .await
             .map_err(gone)?;
         loop {
@@ -836,6 +843,42 @@ mod tests {
                 ..Default::default()
             },
         })]
+    }
+
+    #[tokio::test]
+    async fn one_off_asks_negotiate_capabilities_without_a_work_snapshot() {
+        let served = served();
+        served.watched().record([tsumugi_protocol::TreeChange::Failing {
+            error: Some("no daemon".into()),
+        }]);
+        let (_dir, socket) = serving(served).await;
+        let (mut peer, hello) = Peer::connect(&socket).await;
+        peer.ask(&ask_greeting(&hello.speaks)).await;
+        assert_eq!(
+            peer.told().await,
+            Event::Welcome {
+                version: *SPOKEN.last().unwrap()
+            }
+        );
+        for ask in [Ask::ReadCatchUp, Ask::ReadMobileSettings] {
+            peer.ask(&Request::Ask {
+                asked: 1,
+                ask: Box::new(ask),
+            })
+            .await;
+            loop {
+                match peer.told().await {
+                    Event::SessionStates { .. } | Event::PullRequestCommentStates { .. } => {
+                        continue;
+                    }
+                    Event::Answer {
+                        asked: 1,
+                        answer: Answer::Done,
+                    } => break,
+                    event => panic!("unexpected event {event:?}"),
+                }
+            }
+        }
     }
 
     #[tokio::test]

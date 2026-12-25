@@ -66,6 +66,7 @@ impl Work {
             profile_models: self.0.profile_models.clone(),
             pull_request_inbox: self.0.pull_request_inbox.clone(),
             details: DetailsWork {
+                system: None,
                 sessions: BTreeMap::new(),
                 task_usage: BTreeMap::new(),
                 repositories: BTreeMap::new(),
@@ -696,9 +697,22 @@ impl Host {
         if was.repositories != sight.repositories {
             shown.seen.repository_sight = revision;
         }
+        let opened_system = !wants_system(was) && wants_system(&sight);
+        if opened_system {
+            // Reopening a meter needs a reading even if the value has not moved.
+            shown.work.0.details.system = None;
+        }
         shown.seen.sight = sight;
         shown.seen.session = session;
-        let left = left(&shown.work, &[&shown.seen.sight]);
+        let mut left = left(&shown.work, &[&shown.seen.sight]);
+        if opened_system && let Some(usage) = &self.work.0.details.system {
+            left.push(
+                DetailsChange::System {
+                    usage: usage.clone(),
+                }
+                .into(),
+            );
+        }
         let sent = self.patch_window(window, left).into_iter().collect();
         self.quit_unshown(&before);
         self.publish();
@@ -1066,11 +1080,25 @@ impl Host {
             .filter_map(|change| {
                 // What the window is sent is what it needs of the change to
                 // hold the same as the host does.
-                let sent = reads_appends
-                    .then(|| appended(&work.0.details, &change))
-                    .flatten();
-                work.apply(change.clone())
-                    .then(|| sent.map_or(change, Change::Details))
+                if let Change::Details(DetailsChange::Transcript {
+                    session,
+                    transcript,
+                }) = &change
+                    && let Some(held) = work
+                        .0
+                        .details
+                        .sessions
+                        .get(session)
+                        .and_then(|s| s.transcript.as_ref())
+                {
+                    if held == transcript {
+                        return None;
+                    }
+                    if reads_appends && let Some(append) = appended(session, held, transcript) {
+                        return work.apply(change).then_some(Change::Details(append));
+                    }
+                }
+                work.apply(change.clone()).then_some(change)
             })
             .collect();
         if changes.is_empty() {
@@ -1087,23 +1115,15 @@ impl Host {
     }
 }
 
-/// What a window that holds `details` needs of the transcript `change` reads,
-/// when it holds the same conversation already: what it gained from the
-/// first message that is not as the window holds it. None for any other
-/// change, and for a transcript that is not one it goes on from.
 /// How many of the last messages a transcript may change in, and still be
 /// gone on from: a call finishes after the ones asked beside it.
 const REWRITTEN: usize = 64;
 
-fn appended(details: &DetailsWork, change: &Change) -> Option<DetailsChange> {
-    let Change::Details(DetailsChange::Transcript {
-        session,
-        transcript: read,
-    }) = change
-    else {
-        return None;
-    };
-    let held = details.sessions.get(session)?.transcript.as_ref()?;
+fn appended(
+    session: &str,
+    held: &tsumugi_protocol::TranscriptRead,
+    read: &tsumugi_protocol::TranscriptRead,
+) -> Option<DetailsChange> {
     if held.id != read.id {
         return None;
     }
@@ -1120,7 +1140,7 @@ fn appended(details: &DetailsWork, change: &Change) -> Option<DetailsChange> {
         return None;
     }
     Some(DetailsChange::TranscriptAppend {
-        session: session.clone(),
+        session: session.to_owned(),
         id: read.id.clone(),
         keep,
         messages: read.messages[keep..].to_vec(),
@@ -1294,6 +1314,10 @@ pub(crate) fn every_port(sight: &Sight) -> bool {
     sight.details && sight.all_ports
 }
 
+fn wants_system(sight: &Sight) -> bool {
+    sight.details && sight.system.is_none_or(|settings| settings.any())
+}
+
 fn details_in_sight(change: &DetailsChange, sight: &Sight) -> bool {
     match change {
         DetailsChange::Transcript { session, .. }
@@ -1336,8 +1360,8 @@ fn details_in_sight(change: &DetailsChange, sight: &Sight) -> bool {
             .any(|r| r.worktree == *worktree && r.spot == *spot),
         DetailsChange::UsageEstimate { .. }
         | DetailsChange::Usage { .. }
-        | DetailsChange::UsageUnavailable { .. }
-        | DetailsChange::System { .. } => true,
+        | DetailsChange::UsageUnavailable { .. } => true,
+        DetailsChange::System { .. } => wants_system(sight),
     }
 }
 

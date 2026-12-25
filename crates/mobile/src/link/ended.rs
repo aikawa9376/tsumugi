@@ -18,7 +18,7 @@ pub(crate) async fn read(remote: &Remote, identity: &RemoteInfo, code: &str) -> 
     let Ok(code) = code.parse() else {
         return failed(format!("{code} is not the code of a session"));
     };
-    let (mut work, hello) = match Work::open(remote).await {
+    let (mut work, hello) = match Work::open_ask(remote).await {
         Ok(opened) => opened,
         Err(error) => return failed(error.to_string()),
     };
@@ -52,7 +52,7 @@ pub(crate) async fn summarize(
     let Ok(code) = code.parse() else {
         return failed(format!("{code} is not the code of a session"));
     };
-    let (mut work, hello) = match Work::open(remote).await {
+    let (mut work, hello) = match Work::open_ask(remote).await {
         Ok(opened) => opened,
         Err(error) => return failed(error.to_string()),
     };
