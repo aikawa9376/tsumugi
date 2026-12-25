@@ -2,6 +2,13 @@
 
 use tsumugi_model::subagents::{Agent, Standing, Step};
 
+pub fn badge(kind: Option<&str>) -> String {
+    match kind.filter(|kind| !kind.trim().is_empty()) {
+        Some(kind) => format!("subagent · {kind}"),
+        None => "subagent".into(),
+    }
+}
+
 /// What a subagent was started as, when a later title replaced it.
 pub fn started_as(agent: &Agent) -> Option<&str> {
     agent

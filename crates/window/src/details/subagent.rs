@@ -7,7 +7,7 @@ use tsumugi_model::subagents::{Agent, Standing, Step};
 use crate::components::{Breadcrumbs, Section, StateGlyph};
 use crate::details::{agent_glyph, shown_agent};
 
-use tsumugi_core::details::subagent::{report, shown_steps, started_as};
+use tsumugi_core::details::subagent::{badge, report, shown_steps, started_as};
 
 /// A subagent opened from the overview, told at `now_ms`; `on_back` goes
 /// back to the overview, as `back_keys` do.
@@ -19,6 +19,7 @@ pub fn SubagentView(
     on_back: EventHandler<()>,
 ) -> Element {
     let (label, tag) = shown_agent(&agent, now_ms);
+    let kind = badge(agent.kind.as_deref());
     let report = report(&agent).map(str::to_string);
     let started = started_as(&agent).map(str::to_string);
     let steps: Vec<Step> = shown_steps(&agent).into_iter().cloned().collect();
@@ -40,9 +41,7 @@ pub fn SubagentView(
                     rsx! { StateGlyph { class, icon, size: 12 } }
                 }
                 " {tag}"
-                if let Some(kind) = &agent.kind {
-                    span { class: "commit-mark details-link-badge", style: "margin-left: 6px", "{kind}" }
-                }
+                span { class: "commit-mark details-link-badge", style: "margin-left: 6px", "{kind}" }
             }
         }
         if let Some(description) = started {
@@ -80,4 +79,10 @@ pub fn SubagentView(
             }
         }
     }
+}
+
+#[test]
+fn subagent_view_identifies_the_call_even_without_a_kind() {
+    assert_eq!(badge(None), "subagent");
+    assert_eq!(badge(Some("research")), "subagent · research");
 }

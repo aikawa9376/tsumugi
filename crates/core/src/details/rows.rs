@@ -246,7 +246,7 @@ pub fn link_sections(
                 let (tone, icon) = agent_glyph(a.standing);
                 Some(LinkRow {
                     tone,
-                    badge: a.kind.clone(),
+                    badge: Some(super::subagent::badge(a.kind.as_deref())),
                     ..LinkRow::plain(at, icon, label, tag, a.call.clone())
                 })
             }
@@ -424,7 +424,7 @@ mod tests {
     }
 
     #[test]
-    fn a_subagent_row_goes_by_its_title_with_its_kind_as_a_badge() {
+    fn running_rows_identify_subagents_with_or_without_a_kind() {
         use tsumugi_model::subagents::{Agent, Standing};
         let agent = |title: Option<&str>, kind: Option<&str>| Agent {
             call: format!("toolu_{}", kind.unwrap_or("none")),
@@ -433,7 +433,7 @@ mod tests {
             title: title.map(str::to_string),
             kind: kind.map(str::to_string),
             prompt: String::new(),
-            standing: Standing::Stopped,
+            standing: Standing::Running,
             started_ms: None,
             ended_ms: None,
             steps: Vec::new(),
@@ -444,7 +444,7 @@ mod tests {
         ];
         let none = HashSet::new();
         let drawn = link_sections(
-            &agents(&[], &[], &subagents, &none, &none, usize::MAX),
+            &crate::details::running(&[], &subagents, &[], &none, &none, usize::MAX),
             Path::new("/w"),
             Path::new("/h"),
             0,
@@ -457,8 +457,12 @@ mod tests {
         assert_eq!(
             shown,
             [
-                ("Rename hover to detail", Some("code-writer"), "stopped"),
-                ("Persistent hover panel", None, "stopped"),
+                (
+                    "Rename hover to detail",
+                    Some("subagent · code-writer"),
+                    "running"
+                ),
+                ("Persistent hover panel", Some("subagent"), "running"),
             ]
         );
     }
