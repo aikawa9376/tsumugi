@@ -58,10 +58,16 @@ impl Draft {
     pub fn is_ready(&self, owner: &Owner) -> bool {
         let placed = match owner {
             Owner::Directory(dir) => !dir.trim().is_empty(),
-            Owner::Session { code, .. } => !code.trim().is_empty(),
+            Owner::Session { code, running } => *running && !code.trim().is_empty(),
             Owner::Bot(_) => true,
         };
-        placed && !self.name.trim().is_empty() && !self.prompt.trim().is_empty()
+        let written = |text: &str| !text.trim().is_empty();
+        let timed = match self.trigger.as_str() {
+            "every" => written(&self.every),
+            "weekly" => written(&self.at) && written(&self.days),
+            _ => written(&self.at),
+        };
+        placed && timed && written(&self.name) && written(&self.prompt)
     }
 
     pub fn schedule(&self, owner: &Owner) -> Result<NewSchedule, String> {
@@ -241,6 +247,36 @@ mod tests {
                 ..draft()
             };
             assert!(days.schedule(&owner).is_err());
+        }
+    }
+
+    #[test]
+    fn a_form_missing_what_it_needs_or_naming_a_stopped_session_is_not_ready() {
+        let owner = Owner::Bot("b".into());
+        let session = |running| Owner::Session {
+            code: "abcd".into(),
+            running,
+        };
+        assert!(draft().is_ready(&session(true)));
+        assert!(!draft().is_ready(&session(false)));
+        let timed = |trigger: &str, every: &str, at: &str, days: &str| {
+            Draft {
+                trigger: trigger.into(),
+                every: every.into(),
+                at: at.into(),
+                days: days.into(),
+                ..draft()
+            }
+            .is_ready(&owner)
+        };
+        assert!(timed("weekly", "", "09:00", "mon"));
+        assert!(!timed("weekly", "30m", "09:00", " "));
+        assert!(!timed("weekly", "30m", "", "mon"));
+        assert!(timed("every", "30m", "", ""));
+        assert!(!timed("every", " ", "09:00", "mon"));
+        for trigger in ["hourly", "daily", "weekdays"] {
+            assert!(timed(trigger, "", "09:00", ""), "{trigger}");
+            assert!(!timed(trigger, "30m", " ", "mon"), "{trigger}");
         }
     }
 
