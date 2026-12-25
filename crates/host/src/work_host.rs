@@ -848,9 +848,11 @@ mod tests {
     #[tokio::test]
     async fn one_off_asks_negotiate_capabilities_without_a_work_snapshot() {
         let served = served();
-        served.watched().record([tsumugi_protocol::TreeChange::Failing {
-            error: Some("no daemon".into()),
-        }]);
+        served
+            .watched()
+            .record([tsumugi_protocol::TreeChange::Failing {
+                error: Some("no daemon".into()),
+            }]);
         let (_dir, socket) = serving(served).await;
         let (mut peer, hello) = Peer::connect(&socket).await;
         peer.ask(&ask_greeting(&hello.speaks)).await;
