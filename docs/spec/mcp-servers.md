@@ -48,6 +48,10 @@ is read as selected bots, never as all sessions. A save that says nothing of a
 server's scope, as one from a client that does not know scopes, keeps the
 scope the work host holds.
 
+For a command restricted to selected bots, Tsumugi's wrapper uses the
+session credential to check access. The command cannot inherit that
+credential, even when its definition requests it.
+
 Claude, Codex and OpenCode are given them in their launch. Pi is given them
 by the extension Tsumugi loads into each of its runs, which registers them
 again in each conversation Pi moves to (`/new`, `/resume`) with the same
@@ -268,9 +272,12 @@ server controls available.
 - Each of Claude, Codex and OpenCode is launched with the servers together
   with Tsumugi's own and a bot's connectors, no argument holds a secret, and
   Cursor and the command agents are given none.
+- Claude, Codex and Pi pass the session credential by reference to the
+  wrapper for a command restricted to selected bots.
+- A command cannot inherit the session credential by name.
 - A Pi launch names the servers, as the arguments that run each by its name,
-  in its environment, with a longer limit and the session's credential only
-  for a remote one, and the extension registers each (not Tsumugi's own),
+  in its environment, with a longer limit only for a remote one.
+  The extension registers each (apart from Tsumugi's own)
   again in each conversation it loads for.
 - Antigravity's plugin declares the servers kept, a remote one waiting 150
   seconds for an approval, never in place of Tsumugi's own or a connector's,
