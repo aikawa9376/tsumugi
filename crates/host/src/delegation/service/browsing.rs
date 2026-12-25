@@ -54,6 +54,16 @@ async fn kept(into: &std::path::Path, file: BrowserResult) -> Result<String> {
 
 const MAX_SNAPSHOT_BYTES: usize = 24 * 1024;
 const MAX_LOG_BYTES: usize = 16 * 1024;
+/// The most of one line in an answer too long to give whole, so a data URL
+/// or a dumped object does not take the room of every other line.
+const MAX_LINE_BYTES: usize = 2 * 1024;
+
+fn clipped(line: &str) -> std::borrow::Cow<'_, str> {
+    if line.len() <= MAX_LINE_BYTES {
+        return line.into();
+    }
+    format!("{}…", &line[..line.floor_char_boundary(MAX_LINE_BYTES)]).into()
+}
 
 fn snapshot(title: &str, url: &str, tree: &str) -> String {
     let mut header = format!("Page: {title}\nURL: {url}\n\n");
@@ -82,15 +92,13 @@ fn snapshot(title: &str, url: &str, tree: &str) -> String {
         header = format!("Page: {}\nURL: {}\n\n", shorten(title), shorten(url));
     }
     let mut shown = 0usize;
-    for line in tree.split_inclusive('\n') {
-        if header.len() + line.len() + usize::from(!line.ends_with('\n')) > room {
+    for line in tree.lines().map(clipped) {
+        if header.len() + line.len() + 1 > room {
             break;
         }
-        header.push_str(line);
-        shown += 1;
-    }
-    if !header.ends_with('\n') {
+        header.push_str(&line);
         header.push('\n');
+        shown += 1;
     }
     header.push_str(&notice(shown));
     header
@@ -103,15 +111,15 @@ fn log_text(lines: &[String], total: u64) -> String {
         String::new()
     };
     let bytes = lines.iter().map(String::len).sum::<usize>() + lines.len().saturating_sub(1);
-    let mut start = 0;
     if header.len() + bytes > MAX_LOG_BYTES {
         let notice = |shown| {
             format!(
                 "(the last {shown} of {total} entries; truncated to fit. To capture a shorter interval, browser_capture_start clears the log and restarts capture.)\n"
             )
         };
+        let lines: Vec<_> = lines.iter().map(|line| clipped(line)).collect();
         let mut used = notice(lines.len()).len();
-        start = lines.len();
+        let mut start = lines.len();
         for line in lines.iter().rev() {
             used += line.len() + usize::from(start < lines.len());
             if used > MAX_LOG_BYTES {
@@ -119,9 +127,9 @@ fn log_text(lines: &[String], total: u64) -> String {
             }
             start -= 1;
         }
-        header = notice(lines.len() - start);
+        return notice(lines.len() - start) + &lines[start..].join("\n");
     }
-    header.push_str(&lines[start..].join("\n"));
+    header.push_str(&lines.join("\n"));
     header
 }
 
@@ -204,11 +212,19 @@ mod tests {
         let header = "Page: 頁\nURL: url\n\n";
         let exact = "x".repeat(24 * 1024 - header.len());
         assert_eq!(page(&exact), format!("{header}{exact}"));
-        let tree = format!("一\n{}\n末", "あ".repeat(9000));
+        let long = "あ".repeat(9000);
+        let tree = format!("一\n{}末", format!("{}\n", &long[..1500]).repeat(20));
         let result = page(&tree);
         let text = result.as_str().unwrap();
         assert!(text.len() <= 24 * 1024);
-        assert!(text.starts_with(&format!("{header}一\n(truncated: showed 1 of 3 lines")));
+        assert!(text.starts_with(&format!("{header}一\nあ")));
+        assert!(
+            text.contains("あ\n(truncated: showed 17 of 22 lines"),
+            "{text}"
+        );
+        let result = page(&format!("一\n{long}\n末"));
+        let text = result.as_str().unwrap();
+        assert!(text.contains("あ…\n末\n(truncated: showed 3 of 3 lines"));
         for option in ["selector", "depth", "interactive", "delta"] {
             assert!(text.contains(option));
         }
@@ -233,12 +249,19 @@ mod tests {
             );
             let result = render(
                 &command,
-                json!({"total":9,"entries":[entry(&exact),entry("二\n続"),entry("三")]}),
+                json!({"total":9,"entries":[entry("一"),entry(&exact),entry("二\n続"),entry("三")]}),
             );
             let text = result.as_str().unwrap();
             assert!(text.len() <= 16 * 1024);
-            assert!(text.starts_with("(the last 2 of 9 entries; truncated to fit"));
+            assert!(text.starts_with("(the last 4 of 9 entries; truncated to fit"));
+            assert!(text.contains(&format!("{prefix}一\n{prefix}xxx")));
+            assert!(text.contains("x…\n"));
             assert!(text.ends_with(&format!("\n{prefix}二\n続\n{prefix}三")));
+            let many: Vec<_> = (0..20).map(|_| entry(&"y".repeat(1000))).collect();
+            let result = render(&command, json!({"total":20,"entries":many}));
+            let text = result.as_str().unwrap();
+            assert!(text.len() <= 16 * 1024);
+            assert!(text.starts_with("(the last 16 of 20 entries; truncated to fit"));
         }
     }
 
