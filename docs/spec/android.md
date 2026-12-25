@@ -935,13 +935,17 @@ machine, a project and one of its bots; each widget keeps its own choice, and
 Chat stands (Working, Waiting, Idle, Error or Offline, in the app's status
 colours), the start of the latest reply, and the buttons **Talk** and
 **Listen**. Tapping the reply opens the bot's Home Chat in the app. The reply is
-on your home screen for anyone who can see it.
+on your home screen for anyone who can see it. A widget you have just placed
+shows how the Home Chat stands and reads its latest reply once. While you
+choose, a work machine that cannot be reached or refuses the phone is reported
+in place of its bots.
 
 The widget never polls. It changes while the app is open and connected, when
 [background notifications](#notifications) see the bot's Home Chat change, and
 when you tap **↻**. Without either of the last two it shows what it last heard.
 A work machine older than [work protocol 92](work-protocol.md#talking-to-a-bot-from-a-widget)
-cannot answer the widget, which says so.
+cannot answer the widget, which says so. A widget with no reply to show says why
+it could not read the bot.
 
 ### Talking to a bot
 
@@ -949,7 +953,9 @@ cannot answer the widget, which says so.
 [dictation](#dictation) at once. Nothing is recorded without the sheet on
 screen, and leaving it stops listening. **Done** puts the words in a field, where
 the work machine corrects them as dictation is corrected while the bot has a
-running Home Chat; you can edit them and tap **Send**. Sending starts or resumes
+running Home Chat; you can edit them and tap **Send**. Words you edit or send
+while they are being corrected are left as they are, and the late correction
+says nothing in place of what became of your message. Sending starts or resumes
 the Home Chat when it is not running. The sheet closes once the work machine
 confirms the message; otherwise it says why and keeps the words. A message is
 never sent again by itself. A Home Chat that waits for your answer to a dialog
@@ -1469,12 +1475,17 @@ calls out requests for your reply without pulsing.
 - Done waits for the last words, but not for long
 - Cancel drops the words and what the recognizer still tells
 - leaving hands over the words heard and stops the recognizer
+- a dictation that is over, or paused, leaves no timer waiting
+- a correction that arrives after the sheet's words were edited or sent changes neither them nor what sending said
 - corrected words replace the ones heard only while the draft still holds them
 - the original and the corrected words can be swapped until the draft is edited or sent
 - a failed correction leaves the words heard and says why
 - an answer to an earlier dictation does not touch a later one
 - the dictation button shows only on an empty field beside no pause button, and the menu holds it otherwise
 - a work host without version 79 is not asked to correct dictation
+- a widget keeps why its bot could not be read until a read succeeds or another bot is chosen
+- a widget with no reply asks for one when it first hears that its bot is not working, and not on each list after a failed read
+- a machine that cannot be reached or refuses the phone is reported while a widget's bot is chosen
 - updates are served only to paired clients without consulting the work host
 - an update channel opened after revocation is refused
 - publication is monotonic and an open download keeps its original bytes

@@ -55,6 +55,33 @@ import kotlinx.coroutines.launch
 
 private const val COUNTDOWN_MS = 1_500L
 
+/** The words the sheet holds, what it says of them, and whose they are. */
+internal data class SheetDraft(
+    val text: String = "",
+    val note: String? = null,
+    val correcting: Boolean = false,
+    /** The words are the user's once they touch them: nothing replaces or sends them by itself. */
+    val touched: Boolean = false,
+) {
+    fun correcting() = copy(correcting = true)
+
+    fun claimed() = copy(touched = true, correcting = false)
+
+    fun edited(words: String) = claimed().copy(text = words)
+
+    fun sending() = claimed().copy(note = null)
+
+    /** There was no chat to ask for a correction. */
+    fun uncorrected() = copy(correcting = false)
+
+    /** Take what became of the correction; null is a work machine out of reach. */
+    fun corrected(outcome: VoiceInputOutcome?): SheetDraft = if (touched || !correcting) this else when (outcome) {
+        is VoiceInputOutcome.Refined -> copy(text = outcome.text, correcting = false)
+        is VoiceInputOutcome.Kept -> copy(note = "Kept as heard. ${outcome.why}", correcting = false)
+        null -> copy(note = "Kept as heard. The work machine is out of reach", correcting = false)
+    }
+}
+
 /**
  * The sheet over the home screen that records for one widget's bot. It records only while it is
  * shown, and sends only on a tap or after the countdown of a spoken phrase.
@@ -65,18 +92,14 @@ class BotVoiceActivity : ComponentActivity() {
     private var link: BotLink? = null
     private var engine: DeviceSpeech? = null
     private var dictation by mutableStateOf<Dictation?>(null)
-    private var text by mutableStateOf("")
-    private var note by mutableStateOf<String?>(null)
-    private var correcting by mutableStateOf(false)
+    private var draft by mutableStateOf(SheetDraft())
+    private var correction: Job? = null
     private var counting by mutableStateOf(false)
     private var sending by mutableStateOf(false)
     private var countdown: Job? = null
 
-    /** The words are the user's once they touch them: nothing replaces or sends them by itself. */
-    private var touched = false
-
     private val microphone = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) listen() else note = "Allow the microphone in Android settings to dictate"
+        if (granted) listen() else say("Allow the microphone in Android settings to dictate")
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -88,10 +111,14 @@ class BotVoiceActivity : ComponentActivity() {
         link = BotLink(this, config.machine)
         setContent { TsumugiTheme { Sheet(config) } }
         when {
-            !SpeechRecognizer.isRecognitionAvailable(this) -> note = "This device has no speech recognizer; type the message"
+            !SpeechRecognizer.isRecognitionAvailable(this) -> say("This device has no speech recognizer; type the message")
             checkSelfPermission(RECORD_AUDIO) == PERMISSION_GRANTED -> listen()
             else -> microphone.launch(RECORD_AUDIO)
         }
+    }
+
+    private fun say(note: String) {
+        draft = draft.copy(note = note)
     }
 
     private fun listen() {
@@ -102,7 +129,7 @@ class BotVoiceActivity : ComponentActivity() {
         made = Dictation(
             engine = speech,
             clock = SystemClock::elapsedRealtime,
-            after = { ms, action -> handler.postDelayed(action, ms) },
+            after = handler::cancellable,
             onEnd = ::heard,
             isLast = { said -> BotWidgets.trigger(this)?.let { spokenTrigger(said, it) } != null },
         )
@@ -120,28 +147,36 @@ class BotVoiceActivity : ComponentActivity() {
         val trigger = BotWidgets.trigger(this)
         val spoken = trigger?.let { spokenTrigger(segments, it) }
         val raw = spoken ?: segments.joinToString("\n")
-        text = spoken ?: segments.fold("", ::joinSpoken)
-        if (text.isBlank()) return
+        draft = draft.copy(text = spoken ?: segments.fold("", ::joinSpoken))
+        if (draft.text.isBlank()) return
         correct(raw, send = spoken != null)
     }
 
     private fun correct(raw: String, send: Boolean) {
         val link = link ?: return
         val config = config ?: return
-        correcting = true
-        scope.launch {
+        draft = draft.correcting()
+        correction = scope.launch {
             val session = (link.read(config.project, config.bot) as? BotReplyOutcome.Read)?.chat?.session
-            if (session != null) {
-                when (val outcome = link.refine(session, raw, "")) {
-                    is VoiceInputOutcome.Refined -> if (!touched) text = outcome.text
-                    is VoiceInputOutcome.Kept -> note = "Kept as heard. ${outcome.why}"
-                    null -> note = "Kept as heard. The work machine is out of reach"
-                }
+            draft = if (session == null) {
+                draft.uncorrected()
+            } else {
+                // Asked first: the draft taken must be the one there when the answer arrives.
+                val outcome = link.refine(session, raw, "")
+                draft.corrected(outcome)
             }
-            correcting = false
             // Nothing is sent from a sheet that is not on screen.
-            if (send && !touched && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) startCountdown()
+            if (send && !draft.touched && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                startCountdown()
+            }
         }
+    }
+
+    /** The words are the user's now: no correction of them is waited for. */
+    private fun claim(next: SheetDraft) {
+        correction?.cancel()
+        correction = null
+        draft = next
     }
 
     private fun startCountdown() {
@@ -162,22 +197,21 @@ class BotVoiceActivity : ComponentActivity() {
     private fun send() {
         val link = link ?: return
         val config = config ?: return
-        val message = text.trim()
+        val message = draft.text.trim()
         if (message.isEmpty() || sending) return
         stopCountdown()
-        touched = true
+        claim(draft.sending())
         sending = true
-        note = null
         scope.launch {
             when (val outcome = link.prompt(config.project, config.bot, message)) {
                 ReplyOutcome.Sent -> {
                     Toast.makeText(applicationContext, "Sent to ${config.botName}", Toast.LENGTH_SHORT).show()
                     finish()
                 }
-                is ReplyOutcome.NotSent -> note = "Not sent: ${outcome.why}"
-                is ReplyOutcome.Refused -> note = "Refused: ${outcome.why}"
-                is ReplyOutcome.Unknown -> note = "It may have been sent. Check before sending again. ${outcome.why}"
-                is ReplyOutcome.Held -> note = outcome.why
+                is ReplyOutcome.NotSent -> say("Not sent: ${outcome.why}")
+                is ReplyOutcome.Refused -> say("Refused: ${outcome.why}")
+                is ReplyOutcome.Unknown -> say("It may have been sent. Check before sending again. ${outcome.why}")
+                is ReplyOutcome.Held -> say(outcome.why)
             }
             sending = false
         }
@@ -188,13 +222,14 @@ class BotVoiceActivity : ComponentActivity() {
         dictation?.background()
         if (counting) {
             stopCountdown()
-            touched = true
+            claim(draft.claimed())
         }
     }
 
     override fun onDestroy() {
         dictation?.leave()
         engine?.destroy()
+        correction?.cancel()
         scope.cancel()
         link?.close()
         super.onDestroy()
@@ -220,7 +255,7 @@ class BotVoiceActivity : ComponentActivity() {
                     Text("${config.botName} · ${config.projectName}", style = MaterialTheme.typography.titleMedium)
                     val listening = dictation
                     if (listening != null) DictationPanel(listening, compactHeight = false) else Editor()
-                    note?.let { Caption(it) }
+                    draft.note?.let { Caption(it) }
                 }
             }
         }
@@ -229,29 +264,28 @@ class BotVoiceActivity : ComponentActivity() {
     @Composable
     private fun Editor() {
         OutlinedTextField(
-            text,
+            draft.text,
             onValueChange = {
-                touched = true
                 stopCountdown()
-                text = it
+                claim(draft.edited(it))
             },
             Modifier.fillMaxWidth().heightIn(max = 200.dp),
             placeholder = { Text("Message") },
             enabled = !sending,
         )
-        if (correcting) Caption("Correcting what was heard…")
+        if (draft.correcting) Caption("Correcting what was heard…")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (counting) {
                 Caption("Sending in a moment…", Modifier.weight(1f))
                 TextButton(onClick = {
-                    touched = true
+                    claim(draft.claimed())
                     stopCountdown()
                 }) { Text("Cancel") }
             } else {
                 Box(Modifier.weight(1f))
                 TextButton(onClick = ::finish, enabled = !sending) { Text("Close") }
             }
-            Button(onClick = ::send, enabled = !sending && text.isNotBlank()) {
+            Button(onClick = ::send, enabled = !sending && draft.text.isNotBlank()) {
                 Text(if (sending) "Sending…" else "Send")
             }
         }
