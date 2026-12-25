@@ -113,8 +113,7 @@ internal fun consoleUnavailable(live: Boolean, supported: Boolean): String? = wh
     else -> null
 }
 
-/** How long the shown console waits before reading again. */
-internal const val CONSOLE_REFRESH_MS = 4_000L
+internal fun consoleBackoff() = Backoff(4_000L, 16_000L)
 
 /** Time a typed key is given to show before the screen is read again. */
 internal const val CONSOLE_KEY_SETTLE_MS = 350L
@@ -130,6 +129,9 @@ internal data class ConsoleView(
     val keyNote: String? = null,
 ) {
     fun reading(): ConsoleView = copy(reading = true)
+
+    fun linesChanged(outcome: ConsoleReadOutcome): Boolean =
+        outcome is ConsoleReadOutcome.Screen && outcome.screen.lines != screen?.lines
 
     fun read(outcome: ConsoleReadOutcome): ConsoleView = when (outcome) {
         is ConsoleReadOutcome.Screen -> copy(screen = outcome.screen, problem = null, reading = false)

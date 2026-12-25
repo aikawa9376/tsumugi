@@ -15,6 +15,8 @@ import io.github.aikawa9376.tsumugi.core.ReadinessTone
 import io.github.aikawa9376.tsumugi.core.ReadinessView
 import io.github.aikawa9376.tsumugi.core.ReadinessWorktree
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -384,7 +386,8 @@ class ReadinessTest {
             aways++
         }
         override fun wantsRead(live: String?): Boolean = live != null && wants
-        override fun view(live: String?): ReadinessView = ReadinessView.Loading
+        var shown: ReadinessView = ReadinessView.Loading
+        override fun view(live: String?): ReadinessView = shown
     }
 
     private fun controller(
@@ -454,7 +457,7 @@ class ReadinessTest {
         val waits = mutableListOf<Long>()
         try {
             runBlocking {
-                controller.keepFresh(live, visible, start = { started += it }, wait = {
+                controller.keepFresh(live, visible, start = { launch { started += it } }, wait = {
                     waits += it
                     if (waits.size >= count) throw Stop()
                 })
@@ -470,8 +473,57 @@ class ReadinessTest {
         val (started, waits) = rounds(controller(model), "gen-1", visible = true, count = 3)
         // Once when it is wanted, then once after each wait that was over.
         assertEquals(listOf("gen-1", "gen-1", "gen-1"), started)
-        assertEquals(listOf(READINESS_REREAD_MS, READINESS_REREAD_MS, READINESS_REREAD_MS), waits)
-        assertTrue(READINESS_REREAD_MS in 15_000L..60_000L)
+        assertEquals(listOf(25_000L, 50_000L, 100_000L), waits)
+    }
+
+    @Test
+    fun timestamps_do_not_reset_the_wait_but_new_results_and_pending_checks_do() {
+        val model = Model()
+        val pending = snapshot(listOf(check(tone = ReadinessTone.PENDING)), blockers = 1u)
+        val readings = listOf(
+            snapshot(), snapshot(readAtMs = 2_000uL), snapshot(), snapshot(),
+            snapshot(head = "new"), pending, pending, pending.copy(attentionPending = true, checks = emptyList()),
+            pending.copy(attentionPending = true, checks = emptyList()),
+        ).iterator()
+        val waits = mutableListOf<Long>()
+        try {
+            runBlocking {
+                controller(model).keepFresh("gen", true, start = {
+                    launch { model.shown = current(readings.next()) }
+                }, wait = {
+                    waits += it
+                    if (!readings.hasNext()) throw Stop()
+                })
+            }
+        } catch (_: Stop) {
+        }
+        assertEquals(listOf(25L, 50L, 100L, 100L, 25L, 25L, 25L, 25L, 25L), waits.map { it / 1000 })
+    }
+
+    @Test(timeout = 5_000L)
+    fun a_manual_read_interrupts_a_long_wait_even_when_nothing_changed() {
+        val model = Model()
+        val controller = controller(model)
+        val waits = mutableListOf<Long>()
+        try {
+            runBlocking {
+                controller.keepFresh("gen", true, start = { launch { controller.read(it) } }, wait = {
+                    waits += it
+                    when (waits.size) {
+                        3 -> {
+                            launch { controller.read("gen") }
+                            awaitCancellation()
+                        }
+                        4 -> throw Stop()
+                    }
+                })
+            }
+        } catch (_: Stop) {
+        }
+        assertEquals(listOf(25_000L, 50_000L, 100_000L, 25_000L), waits)
+        controller.leftForeground()
+        assertEquals(listOf(25_000L), rounds(controller, "gen", true, 1).second)
+        assertEquals(listOf(25_000L), rounds(controller, "new", true, 1).second)
     }
 
     @Test

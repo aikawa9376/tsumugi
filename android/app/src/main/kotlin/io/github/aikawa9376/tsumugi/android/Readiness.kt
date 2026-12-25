@@ -19,11 +19,22 @@ import io.github.aikawa9376.tsumugi.core.SessionEntry
 import io.github.aikawa9376.tsumugi.core.Standing
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** How long a visible, connected screen waits before it reads merge readiness again. */
-internal const val READINESS_REREAD_MS = 25_000L
+private fun readinessBackoff() = Backoff(25_000L, 100_000L)
+
+private fun ReadinessView.content(): ReadinessView = when (this) {
+    is ReadinessView.Current -> copy(snapshot = snapshot.copy(readAtMs = 0uL), refreshing = false)
+    is ReadinessView.LastKnown -> copy(snapshot = snapshot.copy(readAtMs = 0uL), readAtMs = 0uL, refreshing = false)
+    else -> this
+}
+
+private fun ReadinessView.pending(): Boolean = snapshotShown()?.let { snapshot ->
+    snapshot.attentionPending || snapshot.checks.any { it.tone == ReadinessTone.PENDING }
+} == true
 
 /** The connection a read is made over: only a live one has one. */
 internal fun Screen.liveGeneration(): String? = generation.takeIf { standing == Standing.Live }
@@ -94,6 +105,7 @@ internal class ReadinessController(
     private val fetch: suspend (generation: String) -> ReadinessOutcome,
     private val changed: () -> Unit,
 ) {
+    private var timer: Job? = null
     private var inFlight = false
     private var unsupportedOn: String? = null
 
@@ -115,6 +127,8 @@ internal class ReadinessController(
             }
             unsupportedOn = live.takeIf { outcome is ReadinessOutcome.Unsupported }
             state.finish(ticket, live, outcome)
+            // A read during the wait was started by hand. Give it a fresh interval.
+            timer?.cancel()
         } finally {
             inFlight = false
             changed()
@@ -129,14 +143,27 @@ internal class ReadinessController(
     suspend fun keepFresh(
         live: String?,
         visible: Boolean,
-        start: (String) -> Unit,
+        start: (String) -> Job,
         wait: suspend (Long) -> Unit = { delay(it) },
     ) {
         if (!visible || live == null) return
-        if (state.wantsRead(live)) start(live)
-        while (true) {
-            wait(READINESS_REREAD_MS)
-            if (unsupportedOn != live) start(live)
+        if (state.wantsRead(live)) start(live).join()
+        val backoff = readinessBackoff()
+        var previous: ReadinessView? = null
+        coroutineScope {
+            while (true) {
+                val current = view(live).content()
+                val interval = backoff.next(current != previous || current.pending())
+                val waiting = launch { wait(interval) }
+                timer = waiting
+                try {
+                    waiting.join()
+                } finally {
+                    if (timer === waiting) timer = null
+                }
+                previous = current.takeUnless { waiting.isCancelled }
+                if (!waiting.isCancelled && unsupportedOn != live) start(live).join()
+            }
         }
     }
 
@@ -164,9 +191,8 @@ internal class ReadinessHub(
         }
 
     /** Starts a read that lives as long as the app does, so that it is settled when the screen is gone. */
-    fun start(controller: ReadinessController, live: String) {
+    fun start(controller: ReadinessController, live: String): Job =
         scope.launch { controller.read(live) }
-    }
 }
 
 internal enum class ReadinessMark { Blocker, Warning, Pending, Okay, Muted }
