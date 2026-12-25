@@ -11,6 +11,11 @@ project ([projects](projects.md#projects)).
 Sessions started outside Tsumugi are not listed; their conversations can be
 resumed in Tsumugi ([resuming](sessions.md#resuming-a-past-conversation)).
 
+While the tree is quiet, Tsumugi reuses recent Claude Code and Git readings.
+It still checks for changes in session state as often as when work is under
+way. Counts of edited lines update less often in idle worktrees. A manual
+refresh asks for fresh readings.
+
 The sidebar's Agents tab offers a separate view of session states and the
 parents that started them, without unfolding directories
 ([the agents panel](agents-panel.md)).
