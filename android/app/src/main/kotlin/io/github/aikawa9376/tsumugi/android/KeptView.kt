@@ -85,6 +85,7 @@ private fun Board.keeping(before: Board): Board = kept(before, copy(
     overview = kept(before.overview, overview.copy(
         needsYou = kept(before.overview.needsYou, overview.needsYou),
         projects = keptList(before.overview.projects, overview.projects) { it.id },
+        archivedProjects = keptList(before.overview.archivedProjects, overview.archivedProjects) { it.id },
         awaitingReview = kept(before.overview.awaitingReview, overview.awaitingReview),
     )),
     pullFeedback = kept(before.pullFeedback, pullFeedback),

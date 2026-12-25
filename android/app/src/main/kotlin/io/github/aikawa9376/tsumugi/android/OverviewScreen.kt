@@ -34,6 +34,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -57,6 +58,7 @@ import io.github.aikawa9376.tsumugi.core.ProfileUsage
 import io.github.aikawa9376.tsumugi.core.PullRequest
 import io.github.aikawa9376.tsumugi.core.Standing
 import io.github.aikawa9376.tsumugi.core.StatusCount
+import io.github.aikawa9376.tsumugi.core.newProjectId
 import io.github.aikawa9376.tsumugi.core.issueCountRows
 import io.github.aikawa9376.tsumugi.core.sessionCountRows
 import io.github.aikawa9376.tsumugi.core.SystemResource
@@ -69,6 +71,7 @@ internal fun OverviewScreen(
     screen: Screen,
     usage: UsageActions,
     secretActions: SecretActions,
+    projectChanges: ProjectChanges,
     refreshCatchUp: (String) -> Unit,
     onOpenSession: (String) -> Unit,
     onProjectBot: (String, String) -> Unit,
@@ -83,7 +86,12 @@ internal fun OverviewScreen(
 ) {
     val overview = screen.board?.overview
     var selectedProject by rememberSaveable(screen.machine) { mutableStateOf<String?>(null) }
-    overview?.projects?.find { it.id == selectedProject }?.let { project ->
+    var creating by rememberSaveable(screen.machine) { mutableStateOf<String?>(null) }
+    var editing by rememberSaveable(screen.machine) { mutableStateOf(false) }
+    var showArchived by rememberSaveable(screen.machine) { mutableStateOf(false) }
+    val selected = overview?.projects?.find { it.id == selectedProject }
+        ?: overview?.archivedProjects?.find { it.id == selectedProject }
+    selected?.let { project ->
         ProjectDetailScreen(
             project, onOpenSession, onOpenIssue,
             secretSource = screen.secretSource(project.id, secretActions.supported),
@@ -91,8 +99,29 @@ internal fun OverviewScreen(
             onBot = { onProjectBot(project.id, it) },
             onReport = onReport,
             canOpenBot = screen.standing == Standing.Live && !screen.openingBot,
+            onEdit = { editing = true },
             onClose = { selectedProject = null },
         )
+    }
+    val draftId = creating
+    if (draftId != null) {
+        val arrived = (overview?.projects?.any { it.id == draftId } == true ||
+            overview?.archivedProjects?.any { it.id == draftId } == true) &&
+            projectChanges.pending(screen.machine, draftId) == null
+        LaunchedEffect(arrived) {
+            if (arrived) {
+                selectedProject = draftId
+                creating = null
+            }
+        }
+        ProjectEditor(screen, draftId, null, projectChanges, onCancel = { creating = null }) {
+            selectedProject = draftId
+            creating = null
+        }
+    } else if (editing && selected != null) {
+        ProjectEditor(screen, selected.id, selected, projectChanges, onCancel = { editing = false }) {
+            editing = false
+        }
     }
     // Showing Overview also asks the host to refresh linked pull requests.
     DisposableEffect(Unit) {
@@ -193,6 +222,22 @@ internal fun OverviewScreen(
             }
             for (project in overview.projects) {
                 item(key = "project/${project.id}") { ProjectPanel(project, onOpenIssues, onOpenIssue) { selectedProject = project.id } }
+            }
+            item(key = "new-project") {
+                TextButton(onClick = { creating = newProjectId() }) { Text("New project") }
+            }
+            val archived = overview.archivedProjects
+            if (archived.isNotEmpty()) {
+                heading("Archived projects · ${archived.size}", null, showArchived, { showArchived = !showArchived }) {
+                    KindIcon(Kind.Project, 18.dp)
+                }
+                if (showArchived) {
+                    for (project in archived) {
+                        item(key = "archived/${project.id}") {
+                            TextButton(onClick = { selectedProject = project.id }) { Text(project.name) }
+                        }
+                    }
+                }
             }
             val issues = issueCountRows(overview.issues)
             if (issues.isNotEmpty()) {

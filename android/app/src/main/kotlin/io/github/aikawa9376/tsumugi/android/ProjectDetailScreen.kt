@@ -33,6 +33,7 @@ internal fun ProjectDetailScreen(
     canOpenBot: Boolean,
     secretSource: SecretSource?,
     secretActions: SecretActions,
+    onEdit: () -> Unit,
     onClose: () -> Unit,
 ) {
     val detail = project.detail
@@ -47,6 +48,7 @@ internal fun ProjectDetailScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     KindIcon(Kind.Project, 20.dp)
                     Text(project.name, Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
+                    TextButton(onClick = onEdit) { Text("Edit") }
                     TextButton(onClick = onClose) { Text("Back") }
                 }
                 LazyColumn(contentPadding = PaddingValues(vertical = 12.dp)) {
