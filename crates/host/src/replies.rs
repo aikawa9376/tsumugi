@@ -188,7 +188,7 @@ async fn judge(session: &Session) -> Option<bool> {
     let (reader, awaits, model) = crate::environment::spawn_blocking(move || {
         let mut reader = reader;
         reader.read();
-        let awaits = awaits_reply(&reader.messages());
+        let awaits = turn_awaits_reply(reader.as_ref());
         let model = reader.stats().model;
         (reader, awaits, model)
     })
@@ -200,6 +200,14 @@ async fn judge(session: &Session) -> Option<bool> {
         .unwrap_or_else(|e| e.into_inner())
         .insert(session.id.clone(), (session.session_id.clone(), reader));
     Some(awaits)
+}
+
+/// Whether the latest turn `reader` read waits for the user's reply. One
+/// begun without words of the user's does not keep the wait of the one before.
+fn turn_awaits_reply(reader: &dyn ConversationReader) -> bool {
+    let messages = reader.messages();
+    let start = reader.turn_start().min(messages.len());
+    awaits_reply(&messages[start..])
 }
 
 #[cfg(test)]
@@ -336,5 +344,72 @@ mod tests {
         let later = now + SETTLE * 3;
         assert!(replies.look(&done, &read(&[]), later).is_empty());
         assert_eq!(replies.to_read(&done, later).len(), 1);
+    }
+
+    #[test]
+    fn judging_a_reader_slices_to_the_latest_non_user_turn_and_clamps_out_of_range_starts() {
+        use tsumugi_model::conversation::{Message, Role, Tool};
+
+        struct SliceReader {
+            messages: Vec<Message>,
+            start: usize,
+        }
+        impl ConversationReader for SliceReader {
+            fn read(&mut self) -> tsumugi_agents::links::Links {
+                Default::default()
+            }
+            fn messages(&self) -> Vec<Message> {
+                self.messages.clone()
+            }
+            fn turn_start(&self) -> usize {
+                self.start
+            }
+        }
+
+        let await_call = Message {
+            role: Role::Assistant,
+            text: String::new(),
+            at_ms: None,
+            thinking: false,
+            turn_error: false,
+            narration: false,
+            tool: Some(Tool {
+                id: "t1".into(),
+                name: "mcp__tsumugi__await_reply".into(),
+                summary: String::new(),
+                input: String::new(),
+                output: Some("Noted".into()),
+                failed: false,
+                lines: None,
+            }),
+        };
+        let said = |role: Role, text: &str| Message {
+            role,
+            text: text.into(),
+            at_ms: None,
+            thinking: false,
+            turn_error: false,
+            narration: false,
+            tool: None,
+        };
+
+        let messages = vec![
+            said(Role::User, "Start"),
+            await_call,
+            said(Role::Assistant, "Choose one."),
+            said(Role::Assistant, "Notification handled."),
+        ];
+        assert!(turn_awaits_reply(&SliceReader {
+            messages: messages.clone(),
+            start: 0,
+        }));
+        assert!(!turn_awaits_reply(&SliceReader {
+            messages: messages.clone(),
+            start: 3,
+        }));
+        assert!(!turn_awaits_reply(&SliceReader {
+            messages,
+            start: 99,
+        }));
     }
 }

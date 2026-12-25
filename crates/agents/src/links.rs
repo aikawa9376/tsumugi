@@ -642,9 +642,7 @@ fn delivered_follow_up(record: &Value) -> Option<Value> {
     }))
 }
 
-/// Whether Claude Code put `record` in the user's turn itself, as the
-/// notice that a background task ended: neither said by the user nor a
-/// prompt of theirs.
+/// Whether `content` of a user record holds words, not only tool results.
 fn has_user_text(content: &Value) -> bool {
     match content {
         Value::String(_) => true,
@@ -653,6 +651,9 @@ fn has_user_text(content: &Value) -> bool {
     }
 }
 
+/// Whether Claude Code put `record` in the user's turn itself, as the
+/// notice that a background task ended: neither said by the user nor a
+/// prompt of theirs.
 pub(crate) fn from_the_system(record: &Value) -> bool {
     record["promptSource"] == "system"
         || record["origin"]["kind"] == "task-notification"
