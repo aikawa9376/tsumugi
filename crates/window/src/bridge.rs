@@ -25,7 +25,7 @@ use tsumugi_core::state::ViewState;
 use tsumugi_core::tree::TreeView;
 use tsumugi_core::update::step;
 use tsumugi_model::{EnvironmentId, Key};
-use tsumugi_protocol::{Answer, Ask, Request};
+use tsumugi_protocol::{Answer, Ask, DetailsWork, Request};
 
 use crate::layout::{Kept as _, Layout};
 use crate::link::{Events, Link, Links, Route, To, Toward, journal_root};
@@ -120,6 +120,7 @@ pub(crate) struct AppCtx {
     pub(crate) hosts: Signal<Hosts>,
     /// What each environment's host read for the details.
     pub(crate) readings: Signal<Readings>,
+    pub(crate) system_usage: Signal<Samples>,
     pub(crate) content: Signal<ContentView>,
     pub(crate) tree: Signal<TreeView>,
     pub(crate) bulk_tree: Signal<crate::bulk_issues::Selection>,
@@ -276,12 +277,16 @@ pub(crate) fn use_app() -> AppCtx {
         });
         crate::client_settings::apply(&mut view.config.settings);
         view.chrome.zoom = view.config.settings.zoom;
+        let readings = Signal::new(Readings::new());
+        let system_usage = Signal::new(Samples::new());
+        publish_readings(|| host_readings(&view.hosts), readings, system_usage);
         let app = AppCtx {
             chrome: Signal::new(view.chrome.clone()),
             config: Signal::new(view.config.clone()),
             host: Signal::new(view.hosts.own().without_details()),
             hosts: Signal::new(view.hosts.without_details()),
-            readings: Signal::new(view.hosts.readings()),
+            readings,
+            system_usage,
             content: Signal::new(view.content.clone()),
             tree: Signal::new(view.tree.clone()),
             bulk_tree: Signal::new(Default::default()),
@@ -334,6 +339,74 @@ pub(crate) fn use_app() -> AppCtx {
         spawn(async move { app.follow_catalog() });
         app
     })
+}
+
+type Samples = BTreeMap<EnvironmentId, Option<tsumugi_protocol::SystemUsage>>;
+
+fn host_readings(hosts: &Hosts) -> impl Iterator<Item = (&EnvironmentId, &DetailsWork)> {
+    hosts
+        .each()
+        .filter_map(|(id, host)| Some((id, &host.work.as_ref()?.details)))
+}
+
+fn same_readings_without_system<'a>(
+    source: impl Iterator<Item = (&'a EnvironmentId, &'a DetailsWork)>,
+    held: &Readings,
+) -> bool {
+    let mut count = 0;
+    for (id, details) in source {
+        let Some(old) = held.get(id) else {
+            return false;
+        };
+        let DetailsWork {
+            estimates,
+            sessions,
+            repositories,
+            task_usage,
+            usage,
+            unavailable,
+            system: _,
+        } = details;
+        if estimates != &old.estimates
+            || sessions != &old.sessions
+            || repositories != &old.repositories
+            || task_usage != &old.task_usage
+            || usage != &old.usage
+            || unavailable != &old.unavailable
+        {
+            return false;
+        }
+        count += 1;
+    }
+    count == held.len()
+}
+
+fn publish_readings<'a, I: Iterator<Item = (&'a EnvironmentId, &'a DetailsWork)>>(
+    source: impl Fn() -> I,
+    mut readings: Signal<Readings>,
+    mut samples: Signal<Samples>,
+) {
+    if !same_readings_without_system(source(), &readings.peek()) {
+        readings.set(
+            source()
+                .map(|(id, d)| {
+                    (
+                        id.clone(),
+                        DetailsWork {
+                            system: None,
+                            ..d.clone()
+                        },
+                    )
+                })
+                .collect(),
+        );
+    }
+    let next = source()
+        .map(|(id, d)| (id.clone(), d.system.clone()))
+        .collect::<Samples>();
+    if *samples.peek() != next {
+        samples.set(next);
+    }
 }
 
 impl AppCtx {
@@ -746,15 +819,13 @@ impl AppCtx {
     /// signal and copied only when it changed, so what the details read
     /// every second or two neither copies nor redraws what reads the rest.
     fn publish_hosts(&self, hosts: &Hosts) {
-        let (mut host, mut held, mut readings) = (self.host, self.hosts, self.readings);
+        let (mut host, mut held, readings) = (self.host, self.hosts, self.readings);
         if !hosts.same_but_details(&held.peek()) {
             let apart = hosts.without_details();
             host.set(apart.own().clone());
             held.set(apart);
         }
-        if !hosts.same_readings(&readings.peek()) {
-            readings.set(hosts.readings());
-        }
+        publish_readings(|| host_readings(hosts), readings, self.system_usage);
     }
 
     /// Bring the Settings window forward on the work settings of
@@ -2400,6 +2471,76 @@ mod tests {
     use tsumugi_protocol::{ConfigFile, ConfigWork, FileText, SPOKEN, WorkSnapshot, agree};
 
     use super::*;
+    #[tokio::test]
+    async fn system_usage_only_redraws_meters() {
+        use std::cell::Cell;
+        #[derive(Clone, Default)]
+        struct Watch {
+            signals: Cell<Option<(Signal<Readings>, Signal<Samples>)>>,
+            meters: Cell<usize>,
+            panels: Cell<usize>,
+        }
+        #[component]
+        fn Subscriber(meter: bool) -> Element {
+            let watch = use_context::<Rc<Watch>>();
+            let (readings, samples) = watch.signals.get().unwrap();
+            if meter {
+                let _ = samples.read();
+                watch.meters.set(watch.meters.get() + 1);
+            } else {
+                let _ = readings.read();
+                watch.panels.set(watch.panels.get() + 1);
+            }
+            rsx! { div {} }
+        }
+        #[component]
+        fn Frame() -> Element {
+            let watch = use_context::<Rc<Watch>>();
+            watch
+                .signals
+                .set(Some((use_signal(Readings::new), use_signal(Samples::new))));
+            rsx! { Subscriber {meter:true} Subscriber {meter:false} }
+        }
+        let watch = Rc::new(Watch::default());
+        let mut dom = VirtualDom::new(Frame).with_root_context(watch.clone());
+        dom.rebuild_in_place();
+        let (readings, samples) = watch.signals.get().unwrap();
+        let id = EnvironmentId::new("remote");
+        let mut source = Readings::from([
+            (id.clone(), DetailsWork::default()),
+            (EnvironmentId::unbound(), DetailsWork::default()),
+        ]);
+        for step in 0..5 {
+            let work = source.get_mut(&id).unwrap();
+            match step {
+                0 => work.system = Some(Default::default()),
+                1 => work.system.as_mut().unwrap().cpu = Some(0.5),
+                2 => {
+                    work.sessions.insert("s".into(), Default::default());
+                }
+                3 => {
+                    work.repositories.insert("/repo".into(), vec![]);
+                }
+                _ => {
+                    source.remove(&id);
+                }
+            }
+            watch.meters.set(0);
+            watch.panels.set(0);
+            dom.in_runtime(|| {
+                assert_eq!(
+                    same_readings_without_system(source.iter(), &readings.peek()),
+                    step == 1
+                );
+                publish_readings(|| source.iter(), readings, samples);
+                assert!(readings.peek().values().all(|d| d.system.is_none()));
+                assert_eq!(samples.peek().get(&id), source.get(&id).map(|d| &d.system));
+            });
+            dom.render_immediate(&mut dioxus::core::NoOpMutations);
+            assert_eq!(watch.meters.get(), usize::from(!matches!(step, 2 | 3)));
+            assert_eq!(watch.panels.get(), usize::from(step != 1));
+        }
+    }
 
     /// A work host holding `work`, which answers hello as one does.
     struct Answering {
