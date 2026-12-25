@@ -23,6 +23,17 @@ has them, but stays legible when a choice takes keys from the prompt.
 A shell's window shows no prompt: its console takes the room and every key,
 and the keys that would go to the prompt stay with the shell.
 
+## Messages that wait
+
+While messages wait in the shown session's [queue](queued-messages.md), the
+card says how many above what is written, and with none waiting it takes no
+room. A click lists them, a line each, and another folds them away. **Send
+now** stands beside the count for an agent that has it; while one is under way
+it cannot be pressed again, and one that fails says why on the card.
+
+A prompt the work host queues leaves the prompt empty, as a sent one does; a
+refused one stays in it, with the reason.
+
 ## What is written stays with what it is written for
 
 What is written in the prompt belongs to the session or draft the focused
