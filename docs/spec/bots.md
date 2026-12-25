@@ -538,6 +538,17 @@ unrestricted access to the work host's OS account can still read the file.
 Slack requires an app of the user's own workspace, or one in Slack's
 directory.
 
+## MCP servers for selected bots
+
+A server the user keeps in Settings for selected bots only
+([MCP servers](mcp-servers.md#scope)) is off for every bot until the user
+turns it on. The bot sheet and the phone's bot editor list those servers below
+the connectors, each with a switch for this bot and a note when it would not
+be given now: disabled, not confirmed, a secret not set, or not for the bot's
+agent. `tsumugi bot mcp` does the same from the command line, and
+`tsumugi bot show` names the ones turned on. A change applies to sessions
+started afterwards. Deleting the server leaves nothing to give.
+
 ## Slack
 
 In a saved bot’s Slack messages settings, copy the manifest to create an app,
@@ -931,6 +942,11 @@ claiming a review or lost confirmation, check its Home Chat and the
 - cancelling the login releases the port
 - a busy port leaves the paste field to finish the login
 - a work host that does not speak the sign-in is signed in to with the terminal script
+- a bot has no MCP server of its own until one is turned on, and turning it on twice changes nothing
+- only a server for selected bots can be turned on, and turning one off always works
+- deleting a bot forgets the servers turned on for it
+- the bot's servers are shown by `bot show` and changed by `bot mcp`
+- a session as a bot is given the servers turned on for it, however it was started or brought back
 - a task queued from a bot's Home Chat is led by that bot when none is named
 - a task queued from a Home Chat names another bot, or none with `none`, as asked
 - a Home Chat cannot queue another project's saved task
