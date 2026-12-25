@@ -743,6 +743,12 @@ screen or app, reusing recent readings without polling. Opening Catch Up
 refreshes older readings. Offline, both views keep only the last snapshot.
 Acknowledging activity or settling a lesson updates the count immediately.
 
+Catch Up shows the period covered and colour-coded counts for categories
+with activity. It flags gaps in coverage even when the list is empty.
+You can refresh from the heading even when caught up, or retry after a
+failed read. **Acknowledge all projects** appears only for activity you
+can acknowledge and stays visible while confirmation is in progress.
+
 From Overview, create a project with no repositories and open its details.
 Add repositories on the PC. In the details, **Edit** lets you rename the
 project, change its description or archive it after confirmation. Its sessions
@@ -1554,6 +1560,10 @@ calls out requests for your reply without pulsing.
 - the issue count rows are toned as the issue states are, and queued is working
 - the rollup count rows say not started as the desktop does and tone as it does
 - a card of the rollup is toned as the desktop tones its node, and not started rests
+- Catch Up count rows skip zeros and keep the review order and tones
+- Catch Up times use local day and year boundaries
+- the period starts at coverage or confirmation and prefers the snapshot time for its end
+- acknowledgment is visible only with a boundary or while confirming
 - a turn that ended with a report is idle and never done in Catch Up
 - a Catch Up event says its states in title case with their tones, and a pull's stages as Issues says them
 - a project's reports are its own, newest first, and say whether they are unread
