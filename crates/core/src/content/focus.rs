@@ -52,6 +52,14 @@ impl Spot {
         window: None,
     };
 
+    fn home(window: Option<WindowId>, prompt: bool) -> Self {
+        if prompt {
+            Self::prompt(window)
+        } else {
+            Self::console(window)
+        }
+    }
+
     pub fn console(window: Option<WindowId>) -> Self {
         Spot {
             area: Area::Console,
@@ -86,7 +94,10 @@ pub fn moved<T: Clone + PartialEq>(
     prompt: impl Fn(Option<&T>) -> bool,
     shown: Shown,
 ) -> Spot {
-    let entered = |d: Dir| Spot::console(content.entered_from(d));
+    let entered = |d: Dir| {
+        let w = content.entered_from(d);
+        Spot::home(w, prompt(w.and_then(|id| content.shows(id))))
+    };
     let here = prompt(content.focused());
     match (from.area, dir) {
         (Area::Sidebar, Dir::Right) | (Area::Details, Dir::Left) => entered(dir),
@@ -94,7 +105,7 @@ pub fn moved<T: Clone + PartialEq>(
         (Area::Console, Dir::Down) if here => Spot::prompt(from.window),
         (Area::Prompt, Dir::Up) => Spot::console(from.window),
         (_, _) => match content.neighbour(dir) {
-            Some(w) if dir == Dir::Up && prompt(content.shows(w)) => Spot::prompt(Some(w)),
+            Some(w) if dir != Dir::Down && prompt(content.shows(w)) => Spot::prompt(Some(w)),
             Some(w) => Spot::console(Some(w)),
             None if dir == Dir::Left && shown.sidebar => Spot::SIDEBAR,
             None if dir == Dir::Right && shown.details => Spot::DETAILS,
@@ -104,7 +115,7 @@ pub fn moved<T: Clone + PartialEq>(
 }
 
 /// Every spot shown, in the order the next window visits them: the sidebar,
-/// each window's console and prompt, the details.
+/// each window once, then the details.
 fn order<T: Clone + PartialEq>(
     content: &Content<T>,
     prompt: impl Fn(Option<&T>) -> bool,
@@ -117,18 +128,10 @@ fn order<T: Clone + PartialEq>(
     match content.current() {
         Some(tab) => {
             for w in tab.windows() {
-                out.push(Spot::console(Some(w.id)));
-                if prompt(Some(&w.shows)) {
-                    out.push(Spot::prompt(Some(w.id)));
-                }
+                out.push(Spot::home(Some(w.id), prompt(Some(&w.shows))));
             }
         }
-        None => {
-            out.push(Spot::console(None));
-            if prompt(None) {
-                out.push(Spot::prompt(None));
-            }
-        }
+        None => out.push(Spot::home(None, prompt(None))),
     }
     if shown.details {
         out.push(Spot::DETAILS);
@@ -146,7 +149,15 @@ pub fn cycled<T: Clone + PartialEq>(
     shown: Shown,
 ) -> Spot {
     let order = order(content, prompt, shown);
-    let at = order.iter().position(|s| *s == from).unwrap_or(0);
+    let at = order
+        .iter()
+        .position(|s| match from.area {
+            Area::Sidebar | Area::Details => *s == from,
+            Area::Console | Area::Prompt => {
+                s.window == from.window && matches!(s.area, Area::Console | Area::Prompt)
+            }
+        })
+        .unwrap_or(0);
     let n = order.len();
     order[if forward {
         (at + 1) % n
@@ -224,7 +235,7 @@ mod tests {
         let (mut c, s, sh) = session_and_shell();
         assert_eq!(
             moved(Spot::console(Some(sh)), Left, &c, prompt, ALL_SHOWN),
-            Spot::console(Some(s))
+            Spot::prompt(Some(s))
         );
         c.focus(s);
         assert_eq!(
@@ -256,7 +267,7 @@ mod tests {
         );
         assert_eq!(
             moved(Spot::SIDEBAR, Right, &c, prompt, ALL_SHOWN),
-            Spot::console(Some(s))
+            Spot::prompt(Some(s))
         );
         c.focus(sh);
         assert_eq!(
@@ -274,7 +285,7 @@ mod tests {
         let (c, s, sh) = session_and_shell();
         assert_eq!(
             moved(Spot::SIDEBAR, Right, &c, prompt, ALL_SHOWN),
-            Spot::console(Some(s))
+            Spot::prompt(Some(s))
         );
         assert_eq!(
             moved(Spot::DETAILS, Left, &c, prompt, ALL_SHOWN),
@@ -324,7 +335,10 @@ mod tests {
     fn with_nothing_open_the_middle_is_a_console_above_a_prompt() {
         let c = Content::<&str>::default();
         let middle = Spot::console(None);
-        assert_eq!(moved(Spot::SIDEBAR, Right, &c, prompt, ALL_SHOWN), middle);
+        assert_eq!(
+            moved(Spot::SIDEBAR, Right, &c, prompt, ALL_SHOWN),
+            Spot::prompt(None)
+        );
         assert_eq!(
             moved(middle, Down, &c, prompt, ALL_SHOWN),
             Spot::prompt(None)
@@ -339,9 +353,22 @@ mod tests {
     #[test]
     fn the_next_window_goes_from_the_sidebar_through_every_window_to_the_details_and_round() {
         let (c, s, sh) = session_and_shell();
+        assert_eq!(
+            cycled(Spot::console(Some(s)), true, &c, prompt, ALL_SHOWN),
+            Spot::console(Some(sh))
+        );
+        assert_eq!(
+            cycled(
+                Spot::console(None),
+                false,
+                &Content::<&str>::default(),
+                prompt,
+                ALL_SHOWN
+            ),
+            Spot::SIDEBAR
+        );
         let order = [
             Spot::SIDEBAR,
-            Spot::console(Some(s)),
             Spot::prompt(Some(s)),
             Spot::console(Some(sh)),
             Spot::DETAILS,
@@ -370,7 +397,7 @@ mod tests {
         };
         assert_eq!(
             cycled(Spot::DETAILS, true, &c, prompt, shown),
-            Spot::console(Some(s))
+            Spot::prompt(Some(s))
         );
         assert_eq!(
             cycled(Spot::console(Some(sh)), true, &c, prompt, shown),
@@ -387,7 +414,7 @@ mod tests {
             sidebar: false,
             details: false,
         };
-        assert_eq!(corner(true, &c, prompt, middle), Spot::console(Some(s)));
+        assert_eq!(corner(true, &c, prompt, middle), Spot::prompt(Some(s)));
         assert_eq!(corner(false, &c, prompt, middle), Spot::console(Some(sh)));
     }
 

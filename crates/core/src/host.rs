@@ -575,7 +575,7 @@ fn show_asked(state: &mut ViewState, environment: &EnvironmentId, before: &Liste
         match (tab, cwd) {
             (Tab::Session(_, id), _) => {
                 effects.extend(crate::content::show_session(state, environment.clone(), id));
-                state.content.focus = crate::content::Area::Console;
+                state.content.focus = crate::content::Area::Prompt;
             }
             (tab, cwd) => {
                 let content = &mut state.content;

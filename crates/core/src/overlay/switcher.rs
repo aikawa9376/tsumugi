@@ -2,6 +2,7 @@
 //! modifier keys that opened it are held, the one moved to shown when they
 //! are let go. Nothing is shown, hidden or restarted while it is open.
 
+use crate::content::{Area, home_area, settled, shows_prompt};
 use crate::cursor;
 use crate::effect::Effect;
 use crate::settings::TabSwitchOrder;
@@ -48,7 +49,11 @@ pub(crate) fn commit(state: &mut ViewState) -> Vec<Effect> {
         state.content.windows.go_to_tab_keyed(*key);
     }
     let view = &mut state.content;
-    view.focus = crate::content::settled(view.focus, crate::content::shows_prompt(view.active()));
+    if home_area(view.active()) == Area::Prompt {
+        view.focus = Area::Prompt;
+    } else {
+        view.focus = settled(view.focus, shows_prompt(view.active()));
+    }
     Vec::new()
 }
 

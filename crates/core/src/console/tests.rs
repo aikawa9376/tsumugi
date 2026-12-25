@@ -272,7 +272,7 @@ fn escape_pairs_do_not_survive_moving_between_split_windows() {
         .send(Msg::WindowFocus(other))
         .send(Msg::WindowFocus(first))
         .send(key("Escape"));
-    assert_eq!(run.state().content.focus, Area::Console);
+    assert_eq!(run.state().content.focus, Area::Prompt);
 }
 
 #[test]
@@ -411,16 +411,19 @@ fn keys_begun_in_one_area_do_not_carry_over_to_another() {
 fn double_brackets_in_a_session_s_console_go_round_the_windows() {
     let run = window().send_all([key("]"), key("]"), key("["), key("[")]);
     assert_eq!(performed(&run), [Action::WindowNext, Action::WindowPrev]);
-    // One `]` and another key is no binding: it starts reading, with both.
     let run = window().send_all([key("]"), key("j")]);
-    assert_eq!(
-        run.last_effects(),
-        [Effect::ReadConsole(vec![Key::new("]"), Key::new("j")])]
-    );
+    assert!(run.last_effects().is_empty());
 }
 
 #[test]
-fn an_unbound_key_in_a_session_s_console_starts_reading_it_with_the_keys_before() {
+fn only_reading_keys_start_reading_with_the_keys_before() {
+    assert!(window().send(key("z")).last_effects().is_empty());
+    assert!(
+        window()
+            .send_all([press(Key::new("q").ctrl(), with_pane()), key("z")])
+            .last_effects()
+            .is_empty()
+    );
     let run = window().send(key("j"));
     assert_eq!(
         run.last_effects(),
@@ -962,11 +965,7 @@ fn a_key_held_with_ctrl_repeats_only_as_it_is_bound() {
 #[test]
 fn a_key_that_repeats_nothing_ends_the_repeating_and_does_what_it_does() {
     let run = window().send_all([ctrl_q(), key("}"), key("s")]);
-    // `s` alone is no binding of the console: it starts reading it.
-    assert_eq!(
-        run.last_effects(),
-        [Effect::ReadConsole(vec![Key::new("s")])]
-    );
+    assert!(run.last_effects().is_empty());
     assert_eq!(run.state().console.repeat, None);
     let run = run.send(key("}"));
     assert_eq!(performed(&run), [Action::WorkspaceNext]);
@@ -1024,4 +1023,36 @@ fn a_shell_s_console_read_is_left_for_the_live_console_by_the_keys_that_write_a_
     let left = run().send(press(Key::new("i"), reading(true, 5, false)));
     assert_eq!(left.last_effects(), [Effect::ConsoleLive]);
     assert!(!left.state().console.reading);
+}
+
+#[test]
+fn a_session_click_returns_to_the_prompt_unless_reading_or_direct() {
+    let click = |run: Scenario| {
+        let id = run.state().content.windows.focused_window().unwrap();
+        run.send(Msg::WindowFocus(id))
+    };
+    assert_eq!(click(window()).state().content.focus, Area::Prompt);
+    assert!(
+        click(window().send(Msg::ReadingStarted))
+            .state()
+            .console
+            .reading
+    );
+    assert!(
+        click(window().send(Msg::ConsolePassEveryKey))
+            .state()
+            .console
+            .direct
+    );
+}
+
+#[test]
+fn console_bindings_win_before_the_reader_even_on_a_motion() {
+    let run = bound("[console]\nj = \"console.send\"").send(key("j"));
+    assert_eq!(
+        run.last_effects(),
+        [Effect::PerformKey(Action::ConsoleSend(None), Key::new("j"))]
+    );
+    let run = bound("[console]\n\"z x\" = \"console.send\"").send_all([key("z"), key("j")]);
+    assert!(run.last_effects().is_empty());
 }

@@ -783,11 +783,13 @@ fn in_the_console_other_text_is_not_typed_into_the_session() {
 }
 
 #[test]
-fn in_the_console_the_arrows_and_ctrl_p_ctrl_n_recall_the_prompts_sent_too() {
+fn in_the_console_the_arrows_reach_the_agent_and_ctrl_p_ctrl_n_recall_prompts() {
     for (k, a) in [
-        ("ArrowUp", Action::HistoryPrev),
+        ("ArrowUp", Action::ConsoleSend(None)),
+        ("ArrowLeft", Action::ConsoleSend(None)),
+        ("ArrowRight", Action::ConsoleSend(None)),
         ("Ctrl+p", Action::HistoryPrev),
-        ("ArrowDown", Action::HistoryNext),
+        ("ArrowDown", Action::ConsoleSend(None)),
         ("Ctrl+n", Action::HistoryNext),
     ] {
         assert_eq!(console(&[], k), Step::Run(a), "{k}");

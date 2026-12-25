@@ -281,8 +281,8 @@ fn neovim_only_gets_keys_left_to_it_by_the_window() {
 fn questions_reading_and_passing_replace_the_normal_hints() {
     for (question, reading, direct, first) in [
         (true, false, false, "choose"),
-        (false, true, false, "select"),
-        (false, false, true, "stop passing keys"),
+        (false, true, false, "live"),
+        (false, false, true, "return"),
     ] {
         let labels = hints(Footer {
             area: Area::Console,
@@ -364,4 +364,20 @@ fn row_hints_distinguish_closing_a_tab_from_ending_a_group() {
             );
         }
     }
+}
+
+#[test]
+fn the_agent_hint_only_lists_arrows_still_sent_to_the_agent() {
+    let km = Keymap::with_user("[console]\n\"ArrowUp\"=\"prompt.write\"").unwrap();
+    let tab = Tab::Session(EnvironmentId::new("here"), "s".into());
+    let list = Footer {
+        area: Area::Console,
+        shown: Some(&tab),
+        ..Footer::new()
+    }
+    .hints(&km);
+    assert!(
+        list.iter()
+            .any(|h| h.label == "agent" && h.keys.as_deref() == Some("↓←→"))
+    );
 }

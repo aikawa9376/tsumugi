@@ -287,7 +287,7 @@ mod shown {
         let id = SessionId::new();
         let run = appears("opener", vec![opener(id)], session("new").parent(id).show());
         assert_eq!(focused(&run), Some(Tab::Session(here(), "new".into())));
-        assert_eq!(run.state().content.focus, Area::Console);
+        assert_eq!(run.state().content.focus, Area::Prompt);
     }
 
     #[test]

@@ -301,13 +301,18 @@ impl Footer<'_> {
             h.add("Enter", "keep filter");
             h.add("Esc", "clear filter")
         } else if self.area == Area::Console && self.direct {
-            h.add("Esc", "stop passing keys");
+            h.add("Esc", "return");
             h.add("Ctrl+c", "send Esc")
         } else if self.area == Area::Console && self.reading {
+            h.add("q/Esc", "live");
+            if session && !self.answering && !self.dialog {
+                h.contexts =
+                    route::for_agent(route::help_contexts(self.area, self.shown), self.agent);
+                h.one(Action::PromptWrite, "prompt");
+            }
             h.add("v/V", "select");
             h.add("y", "copy");
             h.add("/", "search");
-            h.add("q", "live")
         } else if self.area == Area::Console && self.question && !self.conversation {
             if !self.secrets {
                 h.add("1-9", "choose");
@@ -517,8 +522,24 @@ impl Footer<'_> {
                 h.one(ViewerCopyPath, "copy path")
             }
             _ if session => {
-                h.one(PromptWrite, "write");
+                let arrows: String = [
+                    ("ArrowUp", '↑'),
+                    ("ArrowDown", '↓'),
+                    ("ArrowLeft", '←'),
+                    ("ArrowRight", '→'),
+                ]
+                .into_iter()
+                .filter_map(|(key, arrow)| {
+                    (h.km.resolve(&h.contexts, &[], &Key::new(key))
+                        == Step::Run(ConsoleSend(Option::None)))
+                    .then_some(arrow)
+                })
+                .collect();
+                if !arrows.is_empty() {
+                    h.add(arrows, "agent");
+                }
                 h.unclaimed(&["j", "k"], "read");
+                h.one(PromptWrite, "prompt");
                 h.one(ConsoleSend(Chord::parse("Escape").ok()), "send Esc");
                 h.one(ConsolePassEveryKey, "pass every key");
                 h.one(SessionStop, "end");

@@ -41,11 +41,39 @@ pub fn typed_into(area: Area, session: bool, direct: bool, waits: bool) -> Typed
     }
 }
 
-/// Whether a key that ends no binding starts reading the console. Read
-/// already, the key broke off a `global` sequence, which is not the reader's:
-/// `Ctrl+q s` would split its window.
-pub fn starts_reading(area: Area, session: bool, passing: bool, reading: bool) -> bool {
-    area == Area::Console && session && !passing && !reading
+/// Only the first key of an unbound sequence can start the reader.
+pub fn starts_reading(
+    area: Area,
+    session: bool,
+    passing: bool,
+    reading: bool,
+    first: &Key,
+) -> bool {
+    area == Area::Console
+        && session
+        && !passing
+        && !reading
+        && matches!(
+            Chord::pressed(&first.key, first.ctrl, first.alt, first.shift, first.meta).as_deref(),
+            Some(
+                "j" | "k"
+                    | "h"
+                    | "l"
+                    | "Ctrl+u"
+                    | "Ctrl+d"
+                    | "Ctrl+b"
+                    | "Ctrl+f"
+                    | "PageUp"
+                    | "PageDown"
+                    | "/"
+                    | "?"
+                    | "v"
+                    | "V"
+                    | "Ctrl+v"
+                    | "g"
+                    | "G"
+            )
+        )
 }
 
 /// Whether `key` is one of the window's own wherever the keys are: held with
@@ -189,9 +217,8 @@ impl Footing<'_> {
                     ("READ", "normal")
                 }
             }
-            Area::Console if self.answering || matches!(self.shown, Some(Tab::Terminal(_, _))) => {
-                ("PASS", "pass")
-            }
+            Area::Console | Area::Prompt if self.answering => ("PASS", "pass"),
+            Area::Console if matches!(self.shown, Some(Tab::Terminal(..))) => ("PASS", "pass"),
             Area::Console if matches!(self.shown, Some(Tab::Board(_))) => ("BOARD", "normal"),
             Area::Console
                 if matches!(
@@ -208,7 +235,6 @@ impl Footing<'_> {
                 ("VIEWER", "normal")
             }
             Area::Console => ("CONSOLE", "normal"),
-            Area::Prompt if self.answering => ("PASS", "pass"),
             Area::Prompt => (self.prompt.1, self.prompt.0),
             Area::Sidebar => ("TREE", "normal"),
             Area::Details => ("DETAILS", "normal"),

@@ -24,7 +24,7 @@ fn an_unbound_key_in_a_session_s_console_starts_reading_unless_it_is_read_alread
     ];
     for (area, session, passing, reading, want) in table {
         assert_eq!(
-            starts_reading(area, session, passing, reading),
+            starts_reading(area, session, passing, reading, &Key::new("j")),
             want,
             "{area:?} {session} {passing} {reading}"
         );
@@ -347,5 +347,28 @@ fn the_footer_names_what_the_keys_do_where_they_are() {
     ];
     for (footing, (word, class)) in cases {
         assert_eq!(footing.mode(), (word.to_string(), class), "{footing:?}");
+    }
+}
+
+#[test]
+fn only_vim_movement_search_and_selection_keys_start_reading() {
+    for (keys, want) in [
+        (
+            "j k h l Ctrl+u Ctrl+d Ctrl+b Ctrl+f PageUp PageDown / ? v V Ctrl+v g G",
+            true,
+        ),
+        (
+            "z Z x Ctrl+j Alt+k Ctrl+q Shift+PageDown Enter ArrowUp",
+            false,
+        ),
+    ] {
+        for name in keys.split_whitespace() {
+            let key = Chord::parse(name).unwrap().key();
+            assert_eq!(
+                starts_reading(Area::Console, true, false, false, &key),
+                want,
+                "{name}"
+            );
+        }
     }
 }

@@ -9,7 +9,7 @@ use tsumugi_model::{EnvironmentId, TerminalProgram};
 
 use super::{
     Area, Axis, Content, Dir, Opening, Shown, Spot, Tab, TabKind, TerminalAsk, browser_worktree,
-    closing, corner, cycled, draft, draft_at, moved, settled, shows_prompt, spot_of,
+    closing, corner, cycled, draft, draft_at, home_area, moved, settled, shows_prompt, spot_of,
 };
 use crate::actions::Action;
 use crate::details;
@@ -64,7 +64,7 @@ pub(crate) fn act(state: &mut ViewState, action: Action) -> Vec<Effect> {
         }
     };
     let here = spot_of(area, &state.content.windows);
-    let prompts_of = |t: Option<&Tab>| shows_prompt(t);
+    let prompts_of = |t: Option<&Tab>| home_area(t) == Area::Prompt;
     let view = &mut state.content;
     if matches!(
         action,
@@ -74,7 +74,11 @@ pub(crate) fn act(state: &mut ViewState, action: Action) -> Vec<Effect> {
     }
 
     let edit = |view: &mut super::ContentView, f: &dyn Fn(&mut Content<Tab>)| {
+        let before = view.windows.focused_window();
         f(&mut view.windows);
+        if before != view.windows.focused_window() {
+            view.focus = home_area(view.active());
+        }
         Vec::new()
     };
     match action {
@@ -87,7 +91,20 @@ pub(crate) fn act(state: &mut ViewState, action: Action) -> Vec<Effect> {
             };
             // Each spot is found before `go` is told it, which changes the
             // content.
-            let to = moved(here, d, &view.windows, prompts_of, shown);
+            let vertical = matches!(d, Dir::Up | Dir::Down);
+            let to = moved(
+                here,
+                d,
+                &view.windows,
+                |tab| {
+                    if vertical {
+                        shows_prompt(tab)
+                    } else {
+                        prompts_of(tab)
+                    }
+                },
+                shown,
+            );
             go(state, to);
             Vec::new()
         }
@@ -654,7 +671,7 @@ pub(crate) fn open_bot(
             let place = tree::place_of_tab(tree::listed(work), tree::terminals(work), &tab);
             let local = state.hosts.is_local(environment);
             let effects = super::show(&mut state.content, tab, place, Some(how), local);
-            state.content.focus = Area::Console;
+            state.content.focus = home_area(state.content.active());
             effects
         }
         None => vec![Effect::ChangeProject {
@@ -763,7 +780,7 @@ pub(crate) fn open_row(
                 content.focus = Area::Prompt;
                 effects.push(Effect::StartWriting);
             }
-            Some(_) => content.focus = Area::Console,
+            Some(tab) => content.focus = home_area(Some(tab)),
             None => {}
         }
     }
@@ -798,15 +815,20 @@ pub(crate) fn click_row(state: &mut ViewState, item: Item) -> Vec<Effect> {
 pub(crate) fn focus_window(state: &mut ViewState, id: super::WindowId) -> Vec<Effect> {
     if state.content.windows.focused_window() == Some(id) {
         state.content.windows.promote_preview();
+        if state.console.direct || state.console.reading {
+            return Vec::new();
+        }
     } else {
         state.content.windows.focus(id);
     }
+    state.content.focus = home_area(state.content.active());
     Vec::new()
 }
 
 /// The tab at `at`, counted from 0, shown.
 pub(crate) fn show_tab(state: &mut ViewState, at: usize) -> Vec<Effect> {
     state.content.windows.go_to_tab(at);
+    state.content.focus = home_area(state.content.active());
     Vec::new()
 }
 
