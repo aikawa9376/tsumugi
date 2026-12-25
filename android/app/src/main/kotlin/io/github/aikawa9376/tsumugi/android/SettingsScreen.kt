@@ -35,6 +35,9 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.MutableIntState
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -60,6 +63,9 @@ import io.github.aikawa9376.tsumugi.core.MachineModelTarget
 import io.github.aikawa9376.tsumugi.core.MachineSettings
 import io.github.aikawa9376.tsumugi.core.Standing
 
+/** How many settings screens are shown: two while one gives way to another. */
+internal val LocalSettingsOpen = staticCompositionLocalOf<MutableIntState?> { null }
+
 @Composable
 internal fun SettingsScreen(
     screen: Screen,
@@ -74,6 +80,11 @@ internal fun SettingsScreen(
     onAddMachine: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val settingsOpen = LocalSettingsOpen.current
+    DisposableEffect(settingsOpen) {
+        settingsOpen?.let { it.intValue++ }
+        onDispose { settingsOpen?.let { it.intValue-- } }
+    }
     val source = screen.settingsSource(machine.key)
     val state = (screen.machineSettings[machine.key] ?: MachineSettingsState()).connection(source)
 
