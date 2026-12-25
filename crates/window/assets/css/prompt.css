@@ -10,7 +10,7 @@
 .prompt-queue-list { flex: 1; min-width: 0; }
 .prompt-queue-list > summary { display: flex; align-items: center; gap: var(--space-3); min-height: var(--row-height); }
 .prompt-queue-items { max-height: 7.5em; overflow-y: auto; line-height: 1.5; color: var(--text); }
-.prompt-queue-item { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.prompt-queue-item { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .prompt-queue-note { color: var(--text-3); padding: var(--space-2) 0; }
 .prompt-queue-failed { color: var(--fail); padding-bottom: var(--space-2); }
 .prompt-foot { display: flex; align-items: center; gap: 10px; padding: 2px 12px 6px; font-size: var(--ui-font-small); color: var(--text-3); }

@@ -323,6 +323,9 @@ pub(crate) fn perform(
             }
             effects
         }
+        Action::PromptSideChat => {
+            thing.map_or_else(Vec::new, |tab| step(state, Msg::SideChat(tab, None)))
+        }
         Action::PromptSend => step(state, Msg::PromptSend),
         Action::PromptTakeSuggestion if prompt_runs => {
             let hands_back = state.console.answers

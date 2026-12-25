@@ -65,6 +65,7 @@ impl Ui {
             } => self.keep_panes(&environment, &sessions, &terminals),
             Effect::EndShell { environment, id } => self.end_shell(&environment, id),
             Effect::AskInput(tab) => self.ask_input(tab),
+            Effect::SideChat(tab, item) => self.start_side_chat(tab, item),
             Effect::SendQueuedNow {
                 tab,
                 session,

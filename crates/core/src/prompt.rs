@@ -118,7 +118,7 @@ impl Default for PromptView {
 
 impl PromptView {
     pub fn is_sending(&self) -> bool {
-        self.sending.is_some()
+        self.sending.is_some() || self.queues.side_chat
     }
 }
 
@@ -255,6 +255,8 @@ pub(crate) fn recalled(state: &mut ViewState) -> Vec<Effect> {
 pub(crate) fn update(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
     match msg {
         Msg::Recall { back, agent } => recall(state, back, agent),
+        Msg::SideChat(tab, item) => queue::start_side_chat(state, tab, item),
+        Msg::SideChatAnswered(result) => queue::side_chat_answered(state, result),
         Msg::PromptSend => send::send(state),
         Msg::PromptEmpty => send::nothing_taken(state),
         Msg::PromptTaken(taken) => send::taken(state, *taken),

@@ -17,7 +17,7 @@ pub(crate) fn StatusBar(
     children: Element,
 ) -> Element {
     let app = use_context::<AppCtx>();
-    let line = app.chrome.read().status.line.clone();
+    let status = app.chrome.read().status.clone();
     let band = match mode.as_str() {
         "CONSOLE" | "READ" | "VISUAL" => "footer operating",
         "DIRECT" | "PASS" => "footer passing",
@@ -26,8 +26,15 @@ pub(crate) fn StatusBar(
     rsx! {
         div { class: band,
             span { class: "mode-chip {class}", title: "{mode_tip(&mode, dialog)}", "{mode}" }
-            if let Some(msg) = line {
+            if let Some(msg) = status.line {
                 span { class: "footer-status", title: "{msg}", "{msg}" }
+            }
+            if let Some(tsumugi_core::content::Tab::Session(env, id)) = status.open {
+                crate::components::Button {
+                    kind: "compact",
+                    onclick: move |_| app.dispatch(tsumugi_core::msg::Msg::ShowSession(env.clone(), id.clone())),
+                    "Open"
+                }
             }
             Spacer {}
             {children}

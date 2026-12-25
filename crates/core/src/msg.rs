@@ -579,6 +579,8 @@ pub enum Msg {
     ImagesChoose,
     /// Send what is written in the prompt.
     PromptSend,
+    SideChat(Tab, Option<u64>),
+    SideChatAnswered(Result<Tab, String>),
     /// The prompt held nothing to send.
     PromptEmpty,
     /// This was taken from the prompt to send.

@@ -94,6 +94,8 @@ impl Window<'_> {
             conversation: self.content.reading_conversation(),
             insert: self.prompt.mode.0 == "insert",
             suggestion,
+            side_chat: shown
+                .is_some_and(|tab| crate::prompt::queue::offers_side_chat(self.hosts, tab)),
             question,
             secrets,
             dialog: self.console.dialog && matches!(shown, Some(Tab::Session(..))),
@@ -127,6 +129,7 @@ struct Footer<'a> {
     conversation: bool,
     insert: bool,
     suggestion: bool,
+    side_chat: bool,
     question: bool,
     /// The question takes typed Secrets, so its digits are not picks.
     secrets: bool,
@@ -470,6 +473,9 @@ impl Footer<'_> {
             h.unclaimed(&["i"], "insert")
         }
         h.editing(Action::PromptSend, "Ctrl+Enter", "send");
+        if self.side_chat {
+            h.one(Action::PromptSideChat, "side chat");
+        }
         if self.insert {
             h.unclaimed(&["@"], "files");
             h.unclaimed(&["/"], "commands");

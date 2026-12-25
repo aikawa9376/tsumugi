@@ -1085,3 +1085,16 @@ fn every_default_binding_reads() {
     // as a key that silently does nothing.
     Keymap::try_defaults().unwrap();
 }
+
+#[test]
+fn side_chat_has_a_prompt_shortcut() {
+    assert_eq!(
+        step(
+            &Keymap::defaults(),
+            &[Context::Prompt, Context::Global],
+            &[],
+            "Mod+Alt+s"
+        ),
+        Step::Run(Action::PromptSideChat)
+    );
+}
