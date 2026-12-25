@@ -382,6 +382,13 @@ takes them in. **Send now** sends every one of them at once; it cannot send
 one alone, and is not offered for an agent that cannot be interrupted. A work
 machine too old to do it says so.
 
+While a bot works, you can start a separate chat with the same bot from
+the input field’s **+** menu or with one message from the work machine’s
+queue. Messages held by the agent itself stay in its queue. Both options
+require a work machine that supports side chats. The conversation and
+keyboard stay as they were. A notice lets you open the new chat. If the
+machine refuses, the app shows why and keeps your draft.
+
 The app keeps a draft for each session on each machine until the host confirms
 it was typed. The send button shows that it is sending, and a check for a
 moment once the host confirms; a message that went through says nothing more.
