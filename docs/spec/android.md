@@ -714,7 +714,15 @@ sessions wait on you beside **Overview**. The screen is made from the work the
 app already holds, so it changes as that does and shows the last work received
 while disconnected.
 
-A row of actions under the heading opens **Catch Up** and **Bots**. The
+Under the heading, **Catch Up** shows how many items await review. Its
+badge disappears when there are none and draws attention to questions,
+held starts and failures. The other actions open **Bots** and **Ports**.
+
+Overview checks Catch Up on connection, work changes and return to the
+screen or app, reusing recent readings without polling. Opening Catch Up
+refreshes older readings. Offline, both views keep only the last snapshot.
+Acknowledging activity or settling a lesson updates the count immediately.
+
 Open a project heading to see its description and status, live sessions,
 unfinished tasks, repositories, bots and pinned resources; a project without
 repositories shows no section for them. Fold a section
@@ -1510,6 +1518,10 @@ calls out requests for your reply without pulsing.
 - a code block is coloured by comments, strings, numbers and keywords of its language, and left plain in a language not known
 - a bare web address in text is a link
 
+- the Catch Up badge counts live questions, asking held starts, lessons,
+  reports, events and one item per pull with failed checks
+- the badge caps its label at 99+ and keeps the full count for screen readers
+- automatic Catch Up reads respect freshness and pending acknowledgment
 - the Overview opens Catch Up, the bot list, an issue, Issues filtered to
   tasks or to repository issues, the session list and the agent login from
   what it shows, and only a signed-out usage row leads to the login
