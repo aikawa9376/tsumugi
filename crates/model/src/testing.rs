@@ -431,6 +431,7 @@ impl ProjectBuilder {
             model: None,
             effort: None,
             connectors: Vec::new(),
+            mcp_servers: Vec::new(),
             cross_project_read: false,
             home: home.into(),
         });

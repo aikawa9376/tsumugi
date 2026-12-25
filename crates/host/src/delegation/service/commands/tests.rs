@@ -3398,7 +3398,37 @@ async fn an_approval_with_no_choice_or_from_a_session_outside_a_terminal_is_refu
 async fn a_session_that_is_no_bots_has_no_connectors_for_a_proxy_declared_to_serve_it() {
     let (_dir, context, caller, _) = conversation_watch("scope");
     let scope = connector_scope(&context, &caller).await.unwrap();
-    assert_eq!(scope, json!({"bot": null, "connectors": []}));
+    assert_eq!(
+        scope,
+        json!({"bot": null, "connectors": [], "mcp_servers": []})
+    );
+}
+
+#[tokio::test]
+async fn the_servers_of_the_bot_a_session_runs_as_reach_past_its_home_chat() {
+    let (_dir, context, caller, _) = conversation_watch("scope");
+    let worker = caller.clone();
+    context
+        .call(move |store| {
+            store.create_project("p", "P", "")?;
+            store.create_bot("b", "p", "Scout", "", None, None)?;
+            store.set_bot_mcp_server("b", "s1", true)?;
+            let mut worker = worker;
+            worker.started_as = Some("b".into());
+            assert_eq!(
+                store.bot_running(&worker)?.map(|bot| bot.mcp_servers),
+                Some(vec!["s1".to_owned()])
+            );
+            worker.started_as = Some("gone".into());
+            assert_eq!(store.bot_running(&worker)?, None);
+            Ok(())
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        connector_scope(&context, &caller).await.unwrap()["mcp_servers"],
+        json!([])
+    );
 }
 
 #[tokio::test]

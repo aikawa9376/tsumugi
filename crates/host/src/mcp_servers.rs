@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use sha2::{Digest, Sha256};
 use tsumugi_model::Agent;
 use tsumugi_model::mcp::{
-    self, McpEntry, McpOrigin, McpServer, McpTransport, McpValue, SECRET_MAX, SERVERS_MAX,
+    self, McpEntry, McpOrigin, McpScope, McpServer, McpTransport, McpValue, SECRET_MAX, SERVERS_MAX,
 };
 use tsumugi_protocol::{
     Answer, Ask, McpEntryKind, McpProblem, McpProvider, McpRefusal, McpRefused, McpReview,
@@ -348,6 +348,7 @@ pub(crate) fn save(
                 }
             }
         }
+        server.scope = server.scope.or_else(|| before.and_then(|kept| kept.scope));
         // Only the work host says what was confirmed.
         server.reviewed = before.and_then(|kept| kept.reviewed.clone());
         let fingerprint = fingerprint(&server);
@@ -399,6 +400,8 @@ pub(crate) struct ResolvedServer {
     /// The environment variables whose values are taken from the environment
     /// the server is started in.
     pub inherited: Vec<String>,
+    /// Whether only the sessions of a bot it is turned on for are given it.
+    pub bots_only: bool,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -548,6 +551,7 @@ fn resolve(
     Ok(ResolvedServer {
         id: server.id.clone(),
         name: server.name.clone(),
+        bots_only: server.scope() == McpScope::Bots,
         transport,
         inherited: server
             .transport
@@ -560,16 +564,31 @@ fn resolve(
 }
 
 /// The servers a new session of `agent` is launched with: enabled, confirmed
-/// at the fingerprint they have now, and given to the agent. Secrets come from
-/// the private file and inherited variables from this process's environment.
-pub(crate) fn enabled_for(agent: Agent) -> Vec<ResolvedServer> {
-    enabled_in(&root(), agent, &|name| std::env::var(name).ok())
+/// at the fingerprint they have now, and given to the agent. `granted` holds
+/// the ids of those for selected bots that the session's bot has on; a session
+/// of no bot has none. Secrets come from the private file and inherited
+/// variables from this process's environment.
+pub(crate) fn enabled_for(agent: Agent, granted: &[String]) -> Vec<ResolvedServer> {
+    enabled_in(
+        &root(),
+        agent,
+        &|name| std::env::var(name).ok(),
+        &|server| server.given_to(granted),
+    )
 }
 
-fn enabled_in(
+/// Every server `agent` could be given, those for selected bots included, for
+/// a declaration shared by all its sessions: the wrapper decides which of them
+/// start.
+pub(crate) fn declared_for(agent: Agent) -> Vec<ResolvedServer> {
+    enabled_in(&root(), agent, &|name| std::env::var(name).ok(), &|_| true)
+}
+
+pub(crate) fn enabled_in(
     dir: &Path,
     agent: Agent,
     environment: &dyn Fn(&str) -> Option<String>,
+    given: &dyn Fn(&McpServer) -> bool,
 ) -> Vec<ResolvedServer> {
     if !mcp::taken_by(agent) || !servers_file(dir).exists() {
         return Vec::new();
@@ -584,7 +603,8 @@ fn enabled_in(
     let mut taken = BTreeSet::new();
     let mut out = Vec::new();
     for server in &held.servers {
-        if !(server.enabled && (server.agents.is_empty() || server.agents.contains(&agent))) {
+        let for_agent = server.agents.is_empty() || server.agents.contains(&agent);
+        if !(server.enabled && for_agent && given(server)) {
             continue;
         }
         match resolve(&held, server, environment) {

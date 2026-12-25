@@ -407,6 +407,7 @@ mod tests {
             name: name.into(),
             enabled,
             agents: vec![],
+            scope: None,
             transport: McpTransport::Remote {
                 url: format!("https://{name}.example/mcp"),
                 headers: vec![McpEntry {

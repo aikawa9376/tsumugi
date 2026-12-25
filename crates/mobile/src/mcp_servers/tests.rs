@@ -14,6 +14,7 @@ fn remote(name: &str, enabled: bool, reviewed: Option<&str>) -> McpServerView {
             name: name.into(),
             enabled,
             agents: vec![Agent::Codex],
+            scope: None,
             transport: McpTransport::Remote {
                 url: format!("https://{name}.example/mcp"),
                 headers: vec![

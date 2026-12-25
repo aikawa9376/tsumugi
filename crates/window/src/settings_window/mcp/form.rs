@@ -290,6 +290,7 @@ impl Form {
             name: self.name.trim().to_owned(),
             enabled: self.enabled,
             agents: self.agents.clone(),
+            scope: None,
             transport,
             origin: self.origin.clone(),
             reviewed: None,

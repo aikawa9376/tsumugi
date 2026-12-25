@@ -45,6 +45,68 @@ fn a_disabled_server_is_saved_without_a_review_and_read_back_with_what_is_set() 
     assert_ne!(list.revision, revision);
 }
 
+fn bots_only(mut server: McpServer) -> McpServer {
+    server.scope = Some(McpScope::Bots);
+    server
+}
+
+fn granted_names(dir: &Path, granted: &[&str]) -> Vec<String> {
+    let granted: Vec<String> = granted.iter().map(|id| (*id).to_owned()).collect();
+    enabled_in(dir, Agent::Claude, &|_| None, &|s| s.given_to(&granted))
+        .into_iter()
+        .map(|server| server.name)
+        .collect()
+}
+
+#[test]
+fn a_save_that_says_nothing_of_the_scope_keeps_it_and_changing_it_asks_no_review() {
+    let dir = new_dir();
+    let list = save_confirmed(
+        dir.path(),
+        vec![edit(bots_only(stdio("a", "files", true)), Some(SENTINEL))],
+    );
+    let confirmed = list.servers[0].fingerprint.clone();
+    let again = saved(
+        save(
+            dir.path(),
+            &list.revision,
+            vec![edit(stdio("a", "files", true), None)],
+            &[],
+        )
+        .unwrap(),
+    );
+    assert_eq!(again.servers[0].server.scope, Some(McpScope::Bots));
+
+    let mut all = stdio("a", "files", true);
+    all.scope = Some(McpScope::All);
+    let changed = saved(save(dir.path(), &again.revision, vec![edit(all, None)], &[]).unwrap());
+    assert_eq!(changed.servers[0].server.scope, Some(McpScope::All));
+    assert_eq!(changed.servers[0].fingerprint, confirmed);
+}
+
+#[test]
+fn a_server_for_selected_bots_reaches_only_a_bot_it_is_on_for_and_a_shared_declaration() {
+    let dir = new_dir();
+    save_confirmed(
+        dir.path(),
+        vec![
+            edit(stdio("a", "open", true), Some(SENTINEL)),
+            edit(bots_only(stdio("b", "kept", true)), Some(SENTINEL)),
+        ],
+    );
+    assert_eq!(granted_names(dir.path(), &[]), ["open"]);
+    assert_eq!(granted_names(dir.path(), &["other"]), ["open"]);
+    assert_eq!(granted_names(dir.path(), &["b"]), ["open", "kept"]);
+    let declared = enabled_in(dir.path(), Agent::Antigravity, &|_| None, &|_| true);
+    assert_eq!(
+        declared
+            .iter()
+            .map(|server| (server.name.as_str(), server.bots_only))
+            .collect::<Vec<_>>(),
+        [("open", false), ("kept", true)]
+    );
+}
+
 #[test]
 fn the_values_are_in_a_private_file_and_the_definitions_have_none() {
     let dir = new_dir();
@@ -542,7 +604,7 @@ fn no_answer_the_host_gives_holds_a_secret_value_in_any_form() {
     // Nor does the stored state when printed, nor a launch.
     let held = load(dir.path()).unwrap();
     assert!(!format!("{held:?}").contains(SENTINEL));
-    for server in enabled_in(dir.path(), Agent::Claude, &|_| None) {
+    for server in enabled_in(dir.path(), Agent::Claude, &|_| None, &|_| true) {
         assert!(!format!("{server:?}").contains(SENTINEL), "{server:?}");
     }
 }
@@ -660,7 +722,7 @@ fn environment(name: &str) -> Option<String> {
 #[test]
 fn a_launch_gets_the_enabled_servers_of_its_agent_with_secrets_resolved() {
     let (dir, _) = launch_dir();
-    let claude = enabled_in(dir.path(), Agent::Claude, &environment);
+    let claude = enabled_in(dir.path(), Agent::Claude, &environment, &|_| true);
     assert_eq!(claude.len(), 1);
     assert_eq!(claude[0].name, "files");
     assert_eq!(
@@ -671,7 +733,7 @@ fn a_launch_gets_the_enabled_servers_of_its_agent_with_secrets_resolved() {
             env: vec![("API_KEY".into(), "key-a".into())],
         }
     );
-    let codex = enabled_in(dir.path(), Agent::Codex, &environment);
+    let codex = enabled_in(dir.path(), Agent::Codex, &environment, &|_| true);
     assert_eq!(
         codex.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(),
         ["files", "only-codex"]
@@ -684,7 +746,7 @@ fn a_launch_gets_the_enabled_servers_of_its_agent_with_secrets_resolved() {
         }
     );
     assert_eq!(
-        enabled_in(dir.path(), Agent::OpenCode, &environment).len(),
+        enabled_in(dir.path(), Agent::OpenCode, &environment, &|_| true).len(),
         1
     );
 }
@@ -693,7 +755,7 @@ fn a_launch_gets_the_enabled_servers_of_its_agent_with_secrets_resolved() {
 fn pi_and_antigravity_get_the_unlimited_servers_and_those_limited_to_them_only() {
     let (dir, _) = launch_dir();
     for agent in [Agent::Pi, Agent::Antigravity] {
-        let names: Vec<_> = enabled_in(dir.path(), agent, &environment)
+        let names: Vec<_> = enabled_in(dir.path(), agent, &environment, &|_| true)
             .into_iter()
             .map(|server| server.name)
             .collect();
@@ -707,7 +769,7 @@ fn pi_and_antigravity_get_the_unlimited_servers_and_those_limited_to_them_only()
     only_pi.agents = vec![Agent::Pi];
     save_confirmed(dir.path(), vec![edit(only_pi, Some("Bearer header"))]);
     let names = |agent| -> Vec<String> {
-        enabled_in(dir.path(), agent, &environment)
+        enabled_in(dir.path(), agent, &environment, &|_| true)
             .into_iter()
             .map(|server| server.name)
             .collect()
@@ -721,12 +783,12 @@ fn agents_that_take_no_mcp_server_and_a_folder_with_nothing_get_none() {
     let (dir, _) = launch_dir();
     for agent in [Agent::Cursor, Agent::Generic] {
         assert!(
-            enabled_in(dir.path(), agent, &environment).is_empty(),
+            enabled_in(dir.path(), agent, &environment, &|_| true).is_empty(),
             "{agent:?}"
         );
     }
     let empty = new_dir();
-    assert!(enabled_in(empty.path(), Agent::Claude, &environment).is_empty());
+    assert!(enabled_in(empty.path(), Agent::Claude, &environment, &|_| true).is_empty());
     assert!(
         !empty.path().join("mcp.lock").exists(),
         "a read creates nothing"
@@ -747,7 +809,7 @@ fn inherited_variables_come_from_the_environment_and_are_left_out_where_it_has_n
         ],
     };
     save_confirmed(dir.path(), vec![edit(server, None)]);
-    let launched = enabled_in(dir.path(), Agent::Claude, &environment);
+    let launched = enabled_in(dir.path(), Agent::Claude, &environment, &|_| true);
     let ResolvedTransport::Stdio { env, .. } = &launched[0].transport else {
         panic!()
     };
@@ -776,13 +838,13 @@ fn a_file_edited_by_hand_cannot_launch_what_was_not_confirmed_or_is_not_valid() 
     }
     held.servers[2].name = "slack".into();
     write(dir.path(), &held).unwrap();
-    assert!(enabled_in(dir.path(), Agent::Claude, &environment).is_empty());
-    assert!(enabled_in(dir.path(), Agent::Codex, &environment).is_empty());
+    assert!(enabled_in(dir.path(), Agent::Claude, &environment, &|_| true).is_empty());
+    assert!(enabled_in(dir.path(), Agent::Codex, &environment, &|_| true).is_empty());
     let mut held = load(dir.path()).unwrap();
     held.servers[0].reviewed = Some(fingerprint(&held.servers[0]));
     held.secrets.remove("a");
     write(dir.path(), &held).unwrap();
-    assert!(enabled_in(dir.path(), Agent::Claude, &environment).is_empty());
+    assert!(enabled_in(dir.path(), Agent::Claude, &environment, &|_| true).is_empty());
     assert_ne!(list.revision, current(dir.path()).revision);
 }
 
@@ -797,6 +859,7 @@ fn the_debug_print_of_a_launch_names_the_variables_and_hides_every_value() {
             env: vec![("API_KEY".into(), SENTINEL.into())],
         },
         inherited: vec![],
+        bots_only: false,
     };
     let text = format!("{server:?}");
     assert!(text.contains("API_KEY") && text.contains("files"));
@@ -809,6 +872,7 @@ fn the_debug_print_of_a_launch_names_the_variables_and_hides_every_value() {
             headers: vec![("Authorization".into(), SENTINEL.into())],
         },
         inherited: vec![],
+        bots_only: false,
     };
     assert!(!format!("{server:?}").contains(SENTINEL));
 }

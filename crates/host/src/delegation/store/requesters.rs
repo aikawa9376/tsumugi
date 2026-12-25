@@ -347,6 +347,33 @@ impl Store {
         Ok(None)
     }
 
+    /// The bot the session `caller` runs as: the one it was started as, else
+    /// the one that leads the task it is the leader of, else the one whose
+    /// Home Chat it is. A bot of an archived project is none.
+    pub fn bot_running(&self, caller: &Session) -> Result<Option<tsumugi_model::bot::Bot>> {
+        let bot = |id: &str| -> Result<Option<tsumugi_model::bot::Bot>> {
+            Ok(self
+                .projects()?
+                .into_iter()
+                .filter(|project| !project.archived)
+                .flat_map(|project| project.bots)
+                .find(|bot| bot.id == id))
+        };
+        if let Some(id) = &caller.started_as {
+            return bot(id);
+        }
+        let session = caller.id.to_string();
+        let led = self
+            .local_issue_records()?
+            .iter()
+            .find(|issue| issue.session.as_deref() == Some(session.as_str()))
+            .and_then(|issue| issue.bot.clone());
+        match led {
+            Some(id) => bot(&id),
+            None => self.bot_of_home_chat(caller),
+        }
+    }
+
     /// Tells the requester of each task that ended, once for each end: that
     /// it is done, failed or cancelled, and that it left worktrees behind.
     /// A requester that has ended is replaced by its bot's current Home

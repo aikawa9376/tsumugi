@@ -658,6 +658,7 @@ fn edit_of(input: &McpDefinitionInput) -> Result<McpServerEdit, String> {
             name: input.name.trim().to_owned(),
             enabled: input.enabled,
             agents,
+            scope: None,
             transport,
             origin,
             reviewed: None,

@@ -711,6 +711,7 @@ async fn start(
         // Its persona tells of the connectors it has, and a run has none.
         if run.is_some() {
             bot.connectors.clear();
+            bot.mcp_servers.clear();
         }
         bot
     });
@@ -790,6 +791,7 @@ async fn start(
         persona,
         writable: bot.iter().map(|bot| bot.home.clone()).collect(),
         connectors: bot.as_ref().and_then(crate::bots::connectors),
+        mcp_servers: bot.iter().flat_map(|bot| bot.mcp_servers.clone()).collect(),
         permissions,
         env: crate::daemon::agent_env(),
         started_ms: tsumugi_model::time::now_ms(),
@@ -1089,6 +1091,7 @@ mod tests {
             model: Some("opus".into()),
             effort: None,
             connectors: Vec::new(),
+            mcp_servers: Vec::new(),
             cross_project_read: false,
             home: Default::default(),
         };

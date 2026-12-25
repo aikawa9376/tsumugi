@@ -503,6 +503,7 @@ pub(crate) async fn as_home_chat(
     persona.push_str(&bot::home_chat_told(new));
     request.persona = Some(persona);
     request.connectors = connectors(bot);
+    request.mcp_servers = bot.mcp_servers.clone();
 }
 
 // Restoring and opening from the Bots screen must agree on which chat runs.
@@ -757,6 +758,7 @@ mod tests {
             model: None,
             effort: None,
             connectors: Vec::new(),
+            mcp_servers: Vec::new(),
             cross_project_read: false,
             home: home.to_path_buf(),
         }

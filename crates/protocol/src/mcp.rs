@@ -400,6 +400,7 @@ mod tests {
             name: "files".into(),
             enabled: true,
             agents: vec![Agent::Codex],
+            scope: None,
             transport: McpTransport::Remote {
                 url: "https://example.com/mcp".into(),
                 headers: vec![McpEntry {

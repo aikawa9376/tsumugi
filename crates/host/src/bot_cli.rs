@@ -962,6 +962,7 @@ mod tests {
             description: String::new(),
             role: Some("reviewer".into()),
             connectors: Vec::new(),
+            mcp_servers: Vec::new(),
             cross_project_read: false,
             profile: None,
             model: None,
@@ -992,6 +993,7 @@ mod tests {
             model: Some("opus".into()),
             effort: None,
             connectors: Vec::new(),
+            mcp_servers: Vec::new(),
             cross_project_read: false,
             home: "/data/projects/p1/bots/0123456789abcdef".into(),
         };
@@ -1060,6 +1062,7 @@ mod tests {
             effort: None,
             role: None,
             connectors: Vec::new(),
+            mcp_servers: Vec::new(),
             cross_project_read: false,
             home: "/h".into(),
         };
@@ -1108,6 +1111,7 @@ mod tests {
             effort: None,
             role: None,
             connectors: Vec::new(),
+            mcp_servers: Vec::new(),
             cross_project_read: false,
             home: "/h".into(),
         };
