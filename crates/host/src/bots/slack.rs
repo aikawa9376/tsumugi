@@ -556,7 +556,17 @@ async fn deliver(w: &Watched, project: &str, b: &str, t: &Tokens, wake: &Notify)
                 }
                 // The store claims the entire answer. A partial post has no safe retry point.
                 let mut sent = Ok(());
-                for part in parts {
+                for (index, part) in parts.into_iter().enumerate() {
+                    if index > 0 {
+                        let id = j.id.clone();
+                        if !database(b, move |db, b| still_replying(db, b, &id))
+                            .await
+                            .map_err(storage)?
+                        {
+                            sent = Err(Failure::Retry);
+                            break;
+                        }
+                    }
                     sent = post(t, &j, &part).await;
                     if sent.is_err() {
                         break;
