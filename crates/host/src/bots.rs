@@ -532,6 +532,125 @@ pub(crate) async fn as_home_chat(
     request.mcp_servers = bot.mcp_servers.clone();
 }
 
+fn side_request(
+    bot: &Bot,
+    agent: tsumugi_model::Agent,
+    profile: tsumugi_model::profile::ProfileId,
+    mut persona: String,
+    text: String,
+    images: Vec<PathBuf>,
+) -> crate::execution::StartRequest {
+    let line = text.trim().lines().next().unwrap_or("[Image]");
+    let mut title: String = line.chars().take(40).collect();
+    if title.len() < line.len() {
+        title.push('…');
+    }
+    let mut request = crate::execution::StartRequest {
+        name: format!("{} · {title}", bot.name),
+        name_given: true,
+        agent,
+        profile: Some(profile),
+        model: bot.model.clone(),
+        effort: bot.effort.clone(),
+        cwd: bot.home.clone(),
+        prompt: text,
+        images,
+        permissions: AgentPermissions::Default,
+        env: crate::daemon::agent_env(),
+        started_ms: tsumugi_model::time::now_ms(),
+        show: false,
+        ..Default::default()
+    };
+    persona.push_str("\n\nThis side chat runs alongside the Home Chat, so do not edit MEMORY.md directly or call reset_home_chat_after_turn.");
+    request.run_as(bot, persona);
+    request
+}
+
+pub(crate) async fn side_chat(
+    watched: &Watched,
+    session: &str,
+    text: String,
+    images: Vec<PathBuf>,
+) -> Result<tsumugi_protocol::Answer, String> {
+    use crate::usage_guard::{self, Verdict};
+    use tsumugi_protocol::Answer;
+
+    if text.trim().is_empty() && images.is_empty() {
+        return Err("A side chat needs a prompt or an image".into());
+    }
+    if images.iter().any(|path| !path.is_file()) {
+        return Err("A prompt attachment is missing on the work machine".into());
+    }
+    let daemon = crate::daemon::daemon();
+    let listed = daemon.sessions().await.map_err(|e| e.to_string())?;
+    let id = crate::sessions::agents(&listed)
+        .find(|s| s.id == session && s.rest.is_none())
+        .and_then(|s| s.home_chat.or(s.started_as))
+        .ok_or("A side chat requires a running bot session")?;
+    let bot = active(id).await.map_err(|e| e.message)?;
+    let settings = crate::settings::current();
+    let profile = bot
+        .profile
+        .as_deref()
+        .map(str::parse::<tsumugi_model::profile::ProfileId>)
+        .transpose()
+        .map_err(|e| e.to_string())?;
+    let context = crate::programs::starting(&settings, None, profile.as_ref())?;
+    let root = root();
+    let until = std::time::Instant::now() + usage_guard::REQUEST_PATIENCE;
+    match usage_guard::settled(
+        watched,
+        &root,
+        &settings,
+        &context.profile,
+        None,
+        |_| false,
+        until,
+    )
+    .await
+    {
+        Verdict::Go => {}
+        Verdict::Unread => return Err("Cannot confirm remaining usage for this bot".into()),
+        Verdict::Hold { short, .. } => return Err(short.says()),
+        Verdict::Move(moved) => return Err(moved.from.says()),
+    }
+    furnish(&bot).map_err(|e| e.to_string())?;
+    let agent = context.agent();
+    let persona = persona_with(&bot, true, Some(tsumugi_model::connector::taken_by(agent))).await;
+    let request = side_request(&bot, agent, context.profile, persona, text, images);
+    let program = crate::work_host::tsumugi_program();
+    let host = crate::starting::Host {
+        daemon: &daemon,
+        root: &root,
+        program: &program,
+    };
+    let place = crate::starting::Place {
+        dir: bot.home,
+        worktree: false,
+        base: None,
+    };
+
+    // Concurrent clicks must not both count the last free slot.
+    let _opening = OPENING.lock().await;
+    let listed = daemon.sessions().await.map_err(|e| e.to_string())?;
+    let limits = crate::governor::Limits::from(&settings.governor);
+    if let Some(reason) = limits.admit(crate::governor::running(&listed)).refusal() {
+        return Err(reason);
+    }
+    match crate::starting::start(host, &settings, None, place, request).await {
+        Ok(started) => {
+            watched.relist();
+            Ok(Answer::BotChat {
+                session: crate::sessions::hex(started.terminal),
+            })
+        }
+        Err(e) if e.stage == crate::starting::Stage::MayHaveRun => {
+            Ok(Answer::Unconfirmed { text: e.message })
+        }
+        Err(e) => Err(e.message),
+    }
+}
+
 // Restoring and opening from the Bots screen must agree on which chat runs.
 pub(crate) static OPENING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
@@ -868,7 +987,15 @@ mod tests {
             );
             let mut side = record("/home/bot", 2, false, None);
             side.started_as = request.started_as;
-            assert!(!chat_record(&bot, &side));
+            let home = record("/home/bot", 1, false, None);
+            let records = [side.clone(), home.clone()];
+            assert!(chat::is_home_chat(&bot, &records, home.id));
+            assert!(!chat::is_home_chat(&bot, &records, side.id));
+            let working = tsumugi_model::testing::session("side")
+                .delegation(side.id)
+                .state(tsumugi_model::State::Working)
+                .build();
+            assert!(tidy::free(&bot, running_chat(&bot, &records), &[working]));
         }
     }
 

@@ -814,9 +814,7 @@ mod tests {
         for id in [1, 2] {
             let mut change = append("c", 0, &[]);
             if let DetailsChange::TranscriptAppend {
-                queued,
-                queued_ids,
-                ..
+                queued, queued_ids, ..
             } = &mut change
             {
                 *queued = vec!["same".into()];

@@ -191,6 +191,7 @@ impl Host {
                     question: Some(held.question.clone()),
                     question_agent: Some(held.agent),
                     home_chat: None,
+                    started_as: None,
                 }),
         );
         states.sort_by(|a, b| a.id.cmp(&b.id));

@@ -41,7 +41,7 @@ struct Sample {
     notes: Option<(SessionId, [Option<pictures::Stamp>; 2])>,
     budget: Option<(SessionId, State)>,
     /// What waits in the host's queue, which no transcript tells of.
-    queued: Vec<String>,
+    queued: (Vec<String>, Vec<u64>),
 }
 
 fn usage_sample(s: &Session, stats: ConversationStats) -> (ConversationStats, Option<String>) {
@@ -202,7 +202,9 @@ pub(super) async fn watch(mut watched: Watched) {
                 let reader = &mut held.reader;
                 let (links, stats) = sample_conversation(&mut **reader, overview, asks);
                 let mut queued = reader.queued();
-                queued.extend(host_queued);
+                let mut queued_ids = vec![None; queued.len()];
+                queued.extend(host_queued.0);
+                queued_ids.extend(host_queued.1.into_iter().map(Some));
                 let messages = transcript.then(|| {
                     let mut messages = reader.messages();
                     let mut pictures = crate::transcript_pictures::kept(
@@ -239,10 +241,12 @@ pub(super) async fn watch(mut watched: Watched) {
                     held.images.clear();
                 }
                 let asked = (asks && !transcript).then(|| reader.messages());
-                (held, links, stats, kept, messages, asked, queued)
+                (
+                    held, links, stats, kept, messages, asked, queued, queued_ids,
+                )
             })
             .await;
-            if let Ok((mut held, links, stats, kept, messages, asked, queued)) = read {
+            if let Ok((mut held, links, stats, kept, messages, asked, queued, queued_ids)) = read {
                 if budget.is_some()
                     && let Err(error) = super::budget::observe(
                         &watched,
@@ -278,6 +282,7 @@ pub(super) async fn watch(mut watched: Watched) {
                         id: s.session_id.clone(),
                         stats,
                         queued: queued.clone(),
+                        queued_ids: queued_ids.clone(),
                     },
                 }];
                 if let Some(asked) = asked
@@ -297,6 +302,7 @@ pub(super) async fn watch(mut watched: Watched) {
                             messages,
                             pictures,
                             queued,
+                            queued_ids,
                         },
                     });
                     changes.extend(ended_codes(&s, &quoted).await);

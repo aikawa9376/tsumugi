@@ -134,6 +134,7 @@ impl Work {
                 question: None,
                 question_agent: None,
                 home_chat: self.home_chat(session),
+                started_as: session.started_as.clone(),
             })
             .collect();
         sessions.sort_by(|a, b| a.id.cmp(&b.id));
@@ -1125,6 +1126,7 @@ fn appended(details: &DetailsWork, change: &Change) -> Option<DetailsChange> {
         messages: read.messages[keep..].to_vec(),
         pictures: read.pictures.clone(),
         queued: read.queued.clone(),
+        queued_ids: read.queued_ids.clone(),
     })
 }
 

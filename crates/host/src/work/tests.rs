@@ -724,6 +724,8 @@ fn a_session_subscriber_is_told_which_bot_a_home_chat_is_of() {
     );
     let mut chat: Session = session("chat").into();
     chat.home_chat = Some("b1".into());
+    let mut side: Session = session("side").into();
+    side.started_as = Some("b1".into());
     let project = tsumugi_model::testing::project("p1", "P")
         .bot("b1", "Lead", "/bots/b1")
         .build();
@@ -732,7 +734,11 @@ fn a_session_subscriber_is_told_which_bot_a_home_chat_is_of() {
             projects: vec![project],
         },
         TreeChange::Listed {
-            listed: Box::new(listed().sessions([chat, session("other").into()]).build()),
+            listed: Box::new(
+                listed()
+                    .sessions([chat, side, session("other").into()])
+                    .build(),
+            ),
         },
     ]);
     let Some(Event::SessionStates {
@@ -756,6 +762,15 @@ fn a_session_subscriber_is_told_which_bot_a_home_chat_is_of() {
         })
     );
     assert_eq!(address("other"), None);
+    assert_eq!(address("side"), None);
+    assert_eq!(
+        told.iter()
+            .find(|s| s.id == "side")
+            .unwrap()
+            .started_as
+            .as_deref(),
+        Some("b1")
+    );
 }
 
 #[test]
@@ -808,6 +823,7 @@ fn a_session_subscriber_sees_only_changes_to_the_states_that_can_notify() {
                 question: None,
                 question_agent: None,
                 home_chat: None,
+                started_as: None,
             }]),
         }]
     );
@@ -1120,6 +1136,7 @@ fn a_client_of_the_version_before_requesters_is_agreed_with_and_reads_the_states
         question: None,
         question_agent: None,
         home_chat: None,
+        started_as: None,
     };
     // Without a requester the states are written exactly as before, and with
     // one the only addition is a field an older client does not read.
@@ -2047,6 +2064,22 @@ fn append_of(sent: Vec<Sent>) -> (usize, Vec<String>) {
 }
 
 #[test]
+fn side_chat_queue_identity_changes_reach_a_window_even_when_text_is_unchanged() {
+    let mut host = reading_a(tsumugi_protocol::BOT_SIDE_CHAT.0, &["one"]);
+    for id in [1, 2] {
+        let mut change = transcript("c", &["one"]);
+        if let DetailsChange::Transcript { transcript, .. } = &mut change {
+            transcript.queued = vec!["same".into()];
+            transcript.queued_ids = vec![Some(id)];
+        }
+        let sent = host.record([change]);
+        assert!(
+            matches!(changes(to(A, sent).pop()).as_slice(), [DetailsChange::TranscriptAppend { queued_ids, .. }] if queued_ids == &[Some(id)])
+        );
+    }
+}
+
+#[test]
 fn a_window_that_reads_appends_is_sent_only_what_a_transcript_gained() {
     let mut host = reading_a(tsumugi_protocol::TRANSCRIPT_APPEND.0, &["one", "two"]);
 
@@ -2359,6 +2392,7 @@ fn consumption_patches_keep_the_old_conversation_shape_and_show_tasks_only_in_si
                 ..Default::default()
             },
             queued: Vec::new(),
+            queued_ids: Vec::new(),
         },
     };
     let sent = host.record([task.clone(), conversation.clone()]);
