@@ -1,5 +1,6 @@
 package io.github.aikawa9376.tsumugi.android
 
+import io.github.aikawa9376.tsumugi.core.VoiceInputOutcome
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -14,8 +15,17 @@ class DictationTest {
         private val timers = mutableListOf<Pair<Long, () -> Unit>>()
         val ends = mutableListOf<Pair<List<String>, Boolean>>()
         val dictation = Dictation(
-            this, { now }, { ms, action -> timers += now + ms to action }, { it.lastOrNull() == last },
+            this, { now },
+            { ms, action ->
+                val timer = now + ms to action
+                timers += timer
+                val cancel: () -> Unit = { timers.remove(timer) }
+                cancel
+            },
+            { it.lastOrNull() == last },
         ) { heard, refine -> ends += heard to refine }
+
+        val waiting get() = timers.size
 
         override fun start() { calls += "start" }
         override fun stop() { calls += "stop" }
@@ -267,6 +277,53 @@ class DictationTest {
         bench.dictation.finish()
         bench.dictation.background()
         assertEquals(listOf("one") to true, bench.ends.single())
+    }
+
+    @Test
+    fun a_dictation_that_is_over_or_paused_leaves_no_timer_waiting() {
+        val cancelled = listening()
+        cancelled.stretch("one")
+        cancelled.dictation.cancel()
+        assertEquals(0, cancelled.waiting)
+
+        val away = listening()
+        away.stretch("one")
+        away.dictation.background()
+        assertEquals(0, away.waiting)
+
+        val done = listening()
+        done.dictation.heard("last wor")
+        done.dictation.finish()
+        assertEquals(1, done.waiting)
+        done.dictation.ended("last words")
+        assertEquals(0, done.waiting)
+
+        val left = listening()
+        left.dictation.leave()
+        assertEquals(0, left.waiting)
+    }
+
+    @Test
+    fun a_correction_takes_the_place_of_the_words_of_the_sheet_or_says_why_not() {
+        val asked = SheetDraft(text = "heard").correcting()
+        assertEquals(SheetDraft(text = "right"), asked.corrected(VoiceInputOutcome.Refined("right")))
+        assertEquals("Kept as heard. offline", asked.corrected(VoiceInputOutcome.Kept("offline")).note)
+        assertEquals("Kept as heard. The work machine is out of reach", asked.corrected(null).note)
+        assertEquals(SheetDraft(text = "heard"), asked.uncorrected())
+    }
+
+    @Test
+    fun a_correction_that_arrives_after_an_edit_or_a_send_changes_nothing() {
+        val asked = SheetDraft(text = "heard").correcting()
+        val edited = asked.edited("mine")
+        val sent = asked.sending().copy(note = "It may have been sent.")
+        for (late in listOf(VoiceInputOutcome.Refined("right"), VoiceInputOutcome.Kept("offline"), null)) {
+            assertEquals(edited, edited.corrected(late))
+            assertEquals(sent, sent.corrected(late))
+        }
+        assertEquals("mine", edited.text)
+        assertEquals(false, edited.correcting)
+        assertEquals(false, sent.correcting)
     }
 
     @Test

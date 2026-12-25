@@ -131,7 +131,7 @@ internal fun rememberVoiceInput(session: SessionKey, enabled: Boolean): VoiceInp
             made = Dictation(
                 engine = engine,
                 clock = SystemClock::elapsedRealtime,
-                after = { ms, action -> handler.postDelayed(action, ms) },
+                after = handler::cancellable,
                 onEnd = { heard, refine ->
                     engine.destroy()
                     dictation = null

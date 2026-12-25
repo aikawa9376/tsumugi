@@ -1,5 +1,6 @@
 package io.github.aikawa9376.tsumugi.android
 
+import android.os.Handler
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -29,6 +30,13 @@ internal sealed interface SpeechFailure {
 
 internal enum class DictationPhase { Listening, Paused, Finishing, Over }
 
+/** Runs [action] on this thread after [ms], unless the returned function is called first. */
+internal fun Handler.cancellable(ms: Long, action: () -> Unit): () -> Unit {
+    val task = Runnable(action)
+    postDelayed(task, ms)
+    return { removeCallbacks(task) }
+}
+
 /**
  * One dictation over as many stretches as the recognizer cuts it into: it is started again whenever it
  * ends by itself, and every word heard is kept until the user is done or cancels.
@@ -36,13 +44,14 @@ internal enum class DictationPhase { Listening, Paused, Finishing, Over }
  * It is started again once a stretch has told its result or error, not at the end of speech: until then
  * the recognizer is busy and refuses.
  *
- * Main thread only. [after] runs an action later on that thread, and [onEnd] is told once how it ended:
- * the stretches heard, none when cancelled, and whether they are to be corrected.
+ * Main thread only. [after] runs an action later on that thread and returns what takes it back, and
+ * [onEnd] is told once how it ended: the stretches heard, none when cancelled, and whether they are
+ * to be corrected.
  */
 internal class Dictation(
     private val engine: SpeechEngine,
     private val clock: () -> Long,
-    private val after: (Long, () -> Unit) -> Unit,
+    private val after: (Long, () -> Unit) -> () -> Unit,
     /** Whether what was heard so far ends the dictation, as Done does. */
     private val isLast: (List<String>) -> Boolean = { false },
     private val onEnd: (List<String>, Boolean) -> Unit,
@@ -67,8 +76,9 @@ internal class Dictation(
     private var spent = 0L
     private var since = 0L
 
-    /** Counts what makes the actions put off before it void. */
-    private var ticket = 0
+    /** The actions put off and not yet run, each with what takes it back. */
+    private val pending = mutableMapOf<Int, () -> Unit>()
+    private var timers = 0
 
     /** How long it has listened, pauses left out. */
     fun elapsedMs(): Long = spent + if (phase == DictationPhase.Listening) clock() - since else 0
@@ -133,6 +143,7 @@ internal class Dictation(
             DictationPhase.Listening -> {
                 stopClock()
                 phase = DictationPhase.Finishing
+                takeBack()
                 if (!running) return end(refine = true)
                 engine.stop()
                 later(LAST_WORDS_MS) {
@@ -173,7 +184,7 @@ internal class Dictation(
     }
 
     private fun begin() {
-        ticket++
+        takeBack()
         running = true
         ready = false
         engine.start()
@@ -188,7 +199,7 @@ internal class Dictation(
     private fun isQuiet() = clock() - lastHeard >= QUIET_MS
 
     private fun pause(why: String) {
-        ticket++
+        takeBack()
         if (running) engine.cancel()
         running = false
         keepPartial()
@@ -198,7 +209,7 @@ internal class Dictation(
     }
 
     private fun end(refine: Boolean) {
-        ticket++
+        takeBack()
         running = false
         keepPartial()
         phase = DictationPhase.Over
@@ -216,8 +227,13 @@ internal class Dictation(
     }
 
     private fun later(ms: Long, action: () -> Unit) {
-        val now = ticket
-        after(ms.coerceAtLeast(0)) { if (ticket == now) action() }
+        val timer = timers++
+        pending[timer] = after(ms.coerceAtLeast(0)) { if (pending.remove(timer) != null) action() }
+    }
+
+    private fun takeBack() {
+        pending.values.forEach { it() }
+        pending.clear()
     }
 
     companion object {
