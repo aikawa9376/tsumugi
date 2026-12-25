@@ -481,10 +481,11 @@ that its turn ended, and so does a question it asked you in its conversation
 that you have not answered yet. A turn working on its screen wins over a report
 that the turn before it ended, so a turn that began without a prompt of yours,
 as a finished background task or a message calls one up, shows as working.
-A report that it is working that its screen has contradicted for good, by showing
-the agent at its prompt for some seconds without a break, is taken as lost, and
-the session shows as done; one whose screen shows no turn but work running
-behind it shows as in the background.
+A report that it is working or waiting on you that its screen has contradicted
+for good, by showing no dialog for some seconds without a break while nothing
+else asks for your answer, is taken as lost: the session shows as done at its
+prompt, in the background when work still runs behind it, or working when a
+turn runs on its screen.
 Work it started, such as subagents or shells, still running after a report
 that its turn ended, as its screen or its transcript tells, shows it as in the
 background, not done, until that work ends. A session waiting in Tsumugi's
@@ -504,8 +505,8 @@ turn as done.
 `tsumugi session explain <session>` tells where the state a session shows
 came from: what its program reported, or the rule its screen was read by and
 the rows that rule went by, or that no rule's sign was shown and a default was
-taken; that a report of working was taken as lost, and how long the screen
-has shown the prompt under it; that its agent's hook told it ended its turn, failed or waits on a permission; that a question it asked you has no answer yet; how its start stands and how long until it counts as stalled; the
+taken; that a report of working or waiting was taken as lost, and how long the
+screen has contradicted it; that its agent's hook told it ended its turn, failed or waits on a permission; that a question it asked you has no answer yet; how its start stands and how long until it counts as stalled; the
 screen rules in force, and why a set of yours was set aside; and the last rows
 of its screen. The session is named by its id, its code or its name, and `--json` prints
 the same as JSON. `tsumugi session explain --file <path>
@@ -724,6 +725,9 @@ short summary of the error that ended the turn.
 - how a program left is kept with its session after it is closed
 - a summary of an ended session is asked for only by its button, read only of a host that can write one, and its answer is dropped once the sheet shows another
 - Codex's conversation names are read from the latest part of its index, and a cut line is passed over
+- a report of waiting whose screen shows no dialog for twenty seconds without a break is taken as lost and stands as done, in the background or working as the screen reads
+- a dialog on screen, an unreadable or undecided screen, a question unanswered in the transcript, a host-held approval or another report keeps or resets the wait
+- no recorded or known permission, question, trust or picker dialog of any agent reads as idle, working or in the background
 - a turn begun by a message or a finished background task after a turn that waited for a reply does not keep that wait once it answers, and waits again when it asks or calls `await_reply` itself
 - a boundary with no answer after it yet, and a reminder in the middle of a turn, leave the turn's wait standing
 - messages that start a turn without the user do not appear in the conversation shown

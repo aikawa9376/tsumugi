@@ -378,7 +378,7 @@ pub async fn read_sessions(
                     learned.push(tag);
                 }
                 let reported = s.status.is_some();
-                let screen = match !reported || reads_past(&c.state) {
+                let screen = match !reported || reads_screen(&c.state) {
                     true => tokio::time::timeout(Duration::from_millis(300), daemon.visible(s.id))
                         .await
                         .ok()
@@ -388,21 +388,28 @@ pub async fn read_sessions(
                 let state = match reported {
                     true => {
                         super::hold::settled(s.id, None);
-                        let seen = screen
-                            .as_ref()
-                            .and_then(|screen| adapter.screen_state(screen));
+                        let (seen, dialog) = match screen.as_ref() {
+                            Some(screen) => {
+                                (adapter.screen_state(screen), adapter.dialog_open(screen))
+                            }
+                            None => (None, false),
+                        };
                         // What the agent's hook told stands as the report.
                         let hooked = crate::hooked::adjust(&c.id, &c.state, seen.as_ref());
                         if let Some(hooked) = &hooked {
                             note_late(&c, hooked);
                         }
                         let reported = hooked.map_or_else(|| c.state.clone(), |h| h.state);
-                        let lost =
-                            super::stuck::working_report_lost(s.id, &reported, seen.as_ref());
-                        let followed = match reads_past(&reported) {
+                        let followed = match reads_screen(&reported) {
                             true => super::behind::follow(s.id, &c).await,
                             false => Followed::default(),
                         };
+                        let lost = super::stuck::report_lost(
+                            s.id,
+                            &reported,
+                            seen.as_ref(),
+                            dialog || followed.asking,
+                        );
                         standing(&reported, seen, lost, followed)
                             .map(|(state, _)| state)
                             .or((reported != c.state).then_some(reported))
@@ -422,20 +429,7 @@ pub async fn read_sessions(
                         }
                     }),
                 };
-                if let Some(state) = state {
-                    c.state = state;
-                    // What the program said went with the report set aside.
-                    if c.state != State::Failed {
-                        c.status_message = None;
-                    }
-                }
-                c.state = crate::delegation::awaiting::standing(
-                    std::mem::take(&mut c.state),
-                    crate::delegation::awaiting::waits(s.id),
-                );
-                // A connector's proxy asked the user something and waits, which
-                // its agent's program reports as work in a tool call.
-                c.state = crate::approvals::standing(std::mem::take(&mut c.state), &c.id);
+                apply_standing(&mut c, crate::delegation::awaiting::waits(s.id), state);
                 // Named as the settings it started with call its profile,
                 // which the settings now may hold no more.
                 let mut started_with = String::new();
@@ -536,10 +530,33 @@ async fn resting_sessions() -> Vec<Session> {
     resting
 }
 
+/// Apply a judged `state` to `c`, then restore any wait the work host holds
+/// on its behalf (`wait` tool calls and connector proxy approvals).
+fn apply_standing(c: &mut Session, waits: bool, state: Option<State>) {
+    if let Some(state) = state {
+        c.state = state;
+        // What the program said went with the report set aside.
+        if c.state != State::Failed {
+            c.status_message = None;
+        }
+    }
+    c.state = crate::delegation::awaiting::standing(std::mem::take(&mut c.state), waits);
+    // A connector's proxy asked the user something and waits, which
+    // its agent's program reports as work in a tool call.
+    c.state = crate::approvals::standing(std::mem::take(&mut c.state), &c.id);
+}
+
 /// Whether the screen of a session whose program reports `reported` is read
 /// for what the report may not tell, as [`past_report`] takes it.
 pub(crate) fn reads_past(reported: &State) -> bool {
     matches!(reported, State::Working | State::Done | State::Idle)
+}
+
+/// Whether the screen and transcript of a session whose program reports
+/// `reported` are read: where [`reads_past`] reads past the report, or
+/// under a wait whose end may never have been reported.
+pub(crate) fn reads_screen(reported: &State) -> bool {
+    reads_past(reported) || matches!(reported, State::Waiting(_))
 }
 
 /// Why a session stands otherwise than its program reports.
@@ -547,17 +564,17 @@ pub(crate) fn reads_past(reported: &State) -> bool {
 pub(crate) enum Overrule {
     /// Its screen shows what the report does not tell.
     Screen,
-    /// Its screen has read idle under a report of working for so long that
-    /// the report that its turn ended is taken as lost.
+    /// Its screen has contradicted a report of working or waiting for so
+    /// long that the report that ended it is taken as lost.
     Lost(Duration),
     /// Its transcript tells of a subagent it started still running.
     Transcript,
 }
 
 /// How a session whose program reports `reported` stands, and why, when it
-/// stands otherwise: its screen reads as `seen`, has read idle under a
-/// report of working for `lost` once the report is taken as lost, and its
-/// transcript tells `followed`. None when the report stands.
+/// stands otherwise: its screen reads as `seen`, has contradicted a report
+/// of working or waiting for `lost` once the report is taken as lost, and
+/// its transcript tells `followed`. None when the report stands.
 /// The tree and `tsumugi session explain` both judge by this.
 pub(crate) fn standing(
     reported: &State,
@@ -565,23 +582,22 @@ pub(crate) fn standing(
     lost: Option<Duration>,
     followed: Followed,
 ) -> Option<(State, Overrule)> {
-    if followed.asking && reads_past(reported) {
+    if followed.asking {
         // Asked in its own dialog, which its program may not report.
-        return Some((State::Waiting(Wait::Input), Overrule::Transcript));
+        return reads_past(reported).then_some((State::Waiting(Wait::Input), Overrule::Transcript));
     }
-    let background = seen == Some(State::Background);
+    let after_lost = match &seen {
+        Some(State::Working) if matches!(reported, State::Waiting(_)) => State::Working,
+        Some(State::Background) => State::Background,
+        _ => State::Done,
+    };
     if let Some(state) = seen.and_then(|seen| past(reported, seen)) {
         return Some((state, Overrule::Screen));
     }
-    if let Some(idle) = lost {
-        // Its turn ended, and the report that says so was lost; work its
-        // screen shows running behind it stays shown.
-        let state = if background {
-            State::Background
-        } else {
-            State::Done
-        };
-        return Some((state, Overrule::Lost(idle)));
+    if let Some(elapsed) = lost.filter(|_| matches!(reported, State::Working | State::Waiting(_))) {
+        // What the report said ended without a report of its own; what the
+        // screen now shows stands in its place.
+        return Some((after_lost, Overrule::Lost(elapsed)));
     }
     behind(reported, followed.running).map(|state| (state, Overrule::Transcript))
 }
@@ -1045,6 +1061,233 @@ mod tests {
         assert!(reads_past(&State::Idle));
         assert!(!reads_past(&State::Failed));
         assert!(!reads_past(&State::Waiting(tsumugi_model::Wait::Input)));
+    }
+
+    #[test]
+    fn the_screen_is_read_under_a_report_of_waiting_without_reading_past_it_at_once() {
+        use tsumugi_model::Wait;
+        for state in [
+            State::Working,
+            State::Done,
+            State::Idle,
+            State::Waiting(Wait::Permission),
+            State::Waiting(Wait::Input),
+            State::Waiting(Wait::Other("a login".into())),
+        ] {
+            assert!(reads_screen(&state), "{state:?}");
+        }
+        assert!(!reads_screen(&State::Failed));
+
+        // A report of Waiting(Permission) is not immediately replaced by what the screen reads.
+        for seen in [
+            State::Waiting(Wait::Input),
+            State::Idle,
+            State::Working,
+            State::Background,
+        ] {
+            assert_eq!(
+                standing(
+                    &State::Waiting(Wait::Permission),
+                    Some(seen),
+                    None,
+                    Followed::default()
+                ),
+                None
+            );
+        }
+    }
+
+    #[test]
+    fn a_lost_report_of_waiting_recovers_to_done_background_or_working_unless_a_question_waits() {
+        use tsumugi_model::Wait;
+        let lost = Some(Duration::from_secs(20));
+        for wait in [Wait::Permission, Wait::Input, Wait::Other("a login".into())] {
+            let reported = State::Waiting(wait);
+            for (seen, expected) in [
+                (State::Idle, State::Done),
+                (State::Background, State::Background),
+                (State::Working, State::Working),
+            ] {
+                assert_eq!(
+                    standing(&reported, Some(seen.clone()), lost, Followed::default()),
+                    Some((expected, Overrule::Lost(Duration::from_secs(20)))),
+                    "{reported:?} / {seen:?}"
+                );
+                assert_eq!(
+                    standing(
+                        &reported,
+                        Some(seen),
+                        lost,
+                        Followed {
+                            asking: true,
+                            running: false,
+                        }
+                    ),
+                    None,
+                    "a question unanswered in the transcript holds {reported:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn host_held_approvals_and_waits_stand_even_after_a_waiting_report_is_lost() {
+        use tsumugi_model::Wait;
+        use tsumugi_protocol::{ChoiceOption, ChoiceQuestion};
+
+        let lost = Some(Duration::from_secs(20));
+        let question = ChoiceQuestion {
+            header: "Secret".into(),
+            text: "Allow?".into(),
+            options: vec![ChoiceOption {
+                label: "Allow".into(),
+                about: String::new(),
+            }],
+            multiple: false,
+            allows_own: false,
+        };
+        let (approval, _rx) = crate::approvals::hold("s-held-approval", question, || {});
+        for seen in [State::Idle, State::Working, State::Background] {
+            let mut c = session("s").state(State::Waiting(Wait::Permission)).build();
+            c.id = "s-held-approval".into();
+            c.status_message = Some("Bash(rm)".into());
+            let overruled =
+                standing(&c.state, Some(seen), lost, Followed::default()).map(|(state, _)| state);
+            apply_standing(&mut c, false, overruled);
+            assert_eq!(c.state, State::Waiting(Wait::Input));
+            assert_eq!(c.status_message, None);
+        }
+        drop(approval);
+
+        let mut c = session("s").state(State::Waiting(Wait::Permission)).build();
+        c.id = "s-held-approval".into();
+        let overruled =
+            standing(&c.state, Some(State::Idle), lost, Followed::default()).map(|(s, _)| s);
+        apply_standing(&mut c, false, overruled);
+        assert_eq!(c.state, State::Done);
+
+        // A `wait` tool call held open turns a recovered Working or Background into Awaiting.
+        let held_wait = crate::delegation::awaiting::hold(Some(991));
+        for seen in [State::Working, State::Background] {
+            let mut c = session("s").state(State::Waiting(Wait::Input)).build();
+            let overruled =
+                standing(&c.state, Some(seen), lost, Followed::default()).map(|(s, _)| s);
+            apply_standing(&mut c, crate::delegation::awaiting::waits(991), overruled);
+            assert_eq!(c.state, State::Awaiting);
+        }
+        drop(held_wait);
+
+        // A hook that told of a permission dialog drops out once the dialog is gone and never puts Waiting back.
+        let (mut tells, start) = (crate::hooked::Tells::default(), Instant::now());
+        tells.tell("s-hook", crate::hooked::Told::Permission, start);
+        assert_eq!(
+            tells
+                .adjust(
+                    "s-hook",
+                    &State::Working,
+                    Some(&State::Idle),
+                    start + Duration::from_secs(1)
+                )
+                .map(|h| h.state),
+            Some(State::Waiting(Wait::Permission))
+        );
+        assert_eq!(
+            tells.adjust(
+                "s-hook",
+                &State::Working,
+                Some(&State::Idle),
+                start + Duration::from_secs(4)
+            ),
+            None
+        );
+        assert_eq!(
+            tells.adjust(
+                "s-hook",
+                &State::Working,
+                Some(&State::Idle),
+                start + Duration::from_secs(25)
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn no_real_dialog_of_any_agent_reads_as_idle_working_or_in_the_background() {
+        let lines = |text: &str| -> Vec<String> { text.lines().map(String::from).collect() };
+        let recorded_dialogs = [
+            (Agent::Claude, "model"),
+            (Agent::Claude, "model-while-working"),
+            (Agent::Claude, "model-while-working-named"),
+            (Agent::Claude, "config"),
+            (Agent::Claude, "permissions"),
+            (Agent::Claude, "mcp"),
+            (Agent::Claude, "theme"),
+            (Agent::Claude, "dev-channels"),
+            (Agent::Pi, "pi-trust"),
+            (Agent::Pi, "pi-model"),
+            (Agent::OpenCode, "opencode-permission"),
+        ];
+        for (agent, name) in recorded_dialogs {
+            let adapter = tsumugi_agents::adapter(agent);
+            let rows = screen(name);
+            let seen = adapter.screen_state(&rows);
+            assert!(
+                !matches!(seen, Some(State::Idle | State::Working | State::Background)),
+                "{agent:?} {name}: {seen:?}"
+            );
+        }
+
+        let inline_dialogs = [
+            (
+                Agent::Claude,
+                "╭──────────────────────────────────────────╮\n│ Do you trust the files in this folder?   │\n│ ❯ 1. Yes, proceed                        │\n│   2. No, exit                            │\n╰──────────────────────────────────────────╯",
+            ),
+            (
+                Agent::Codex,
+                "Select Model and Effort\n\n› 1. gpt-5.1-codex (current)\n  2. gpt-5.1-codex-mini\n\n↑/↓ to move, enter to select, esc to dismiss",
+            ),
+            (
+                Agent::Codex,
+                "Do you want to run this command?\n\n› 1. Yes, proceed (y)\n  2. No (esc)\n\nPress enter to confirm or esc to cancel",
+            ),
+            (
+                Agent::Codex,
+                "Question 1/1 (1 unanswered)\nChoose an option.\n\n  › 1. Option 1\n    2. Option 2\n\n  tab to add notes | enter to submit answer | esc to interrupt",
+            ),
+            (
+                Agent::Cursor,
+                "Run this command?\n→ Run (once) (y)\nSkip (esc or n)",
+            ),
+            (
+                Agent::Cursor,
+                "Workspace Trust Required\n[a] Trust this workspace",
+            ),
+            (
+                Agent::Antigravity,
+                "Run command?\nAllow once  Always allow  Deny",
+            ),
+            (
+                Agent::Antigravity,
+                "Select a model\nEnter to select · Esc to cancel",
+            ),
+            (
+                Agent::Antigravity,
+                "Question 1/1: Pick a colour\n\n> 1. Red\n  2. Green\n\n  ↑/↓ Navigate · enter Select · esc Skip\nesc to cancel                                        auto · Gemini 4 Hydrogen · low",
+            ),
+            (
+                Agent::Antigravity,
+                "> Yes, I trust this folder\n  No, exit\n\n  ↑/↓ Navigate · enter Confirm",
+            ),
+        ];
+        for (agent, shown) in inline_dialogs {
+            let adapter = tsumugi_agents::adapter(agent);
+            let rows = lines(shown);
+            let seen = adapter.screen_state(&rows);
+            assert!(
+                !matches!(seen, Some(State::Idle | State::Working | State::Background)),
+                "{agent:?}: {seen:?}\n{shown}"
+            );
+        }
     }
 
     #[tokio::test]

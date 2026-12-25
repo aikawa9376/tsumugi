@@ -6,8 +6,10 @@ its state, whether a dialog of the agent's own holds the keys
 ([keys](keys.md)), and, while it starts, whether it is ready or asks
 something first. It reads the screen by a set of rules for that agent.
 
-Tsumugi carries a set for every agent it starts. Its own sets, in Tsumugi's
-source under `crates/agents/rules/`, are a starting point for one of yours.
+Tsumugi carries a set for every agent it starts. Words in the conversation
+above an agent's live input box are not taken for a dialog of its own. Its
+own sets, in Tsumugi's source under `crates/agents/rules/`, are a starting
+point for one of yours.
 
 ## A set of your own
 
@@ -134,3 +136,8 @@ without `startup` tells that nothing is shown yet.
 A set is refused when a list holds more than 64 rules, a table names more than
 64 lines, regions or conditions, a pattern is longer than 512 characters, or
 conditions nest more than 8 deep.
+
+## Tests
+
+- dialog and permission words in the conversation above Antigravity's input box neither open a dialog nor wait on the user, while idle or working
+- Antigravity's permission, question, folder-trust and picker dialogs still wait on the user and hold the keys
