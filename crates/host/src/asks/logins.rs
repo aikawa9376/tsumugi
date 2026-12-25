@@ -28,10 +28,31 @@ const STANDING_WINDOW: std::time::Duration = std::time::Duration::from_secs(8);
 /// list back.
 const LISTING_WINDOW: std::time::Duration = std::time::Duration::from_millis(1500);
 
-/// Each profile's login standing as its last probe found it.
-fn standings() -> &'static std::sync::Mutex<std::collections::HashMap<ProfileId, LoginStanding>> {
+/// How long a login found signed in is taken to stay so. The list is asked
+/// for each time a phone shows it, and each probe starts the agent's program.
+const SIGNED_IN_FOR: std::time::Duration = std::time::Duration::from_secs(300);
+
+/// A login's standing as a probe found it.
+struct Probed {
+    context: tsumugi_agents::AgentContext,
+    standing: LoginStanding,
+    at: std::time::Instant,
+}
+
+impl Probed {
+    /// Whether it still answers for `context` at `now`: a login in any other
+    /// standing is asked again, to show at once that the user signed in.
+    fn stands(&self, context: &tsumugi_agents::AgentContext, now: std::time::Instant) -> bool {
+        self.standing == LoginStanding::LoggedIn
+            && self.context == *context
+            && now.duration_since(self.at) < SIGNED_IN_FOR
+    }
+}
+
+/// Each profile's login as its last probe found it.
+fn standings() -> &'static std::sync::Mutex<std::collections::HashMap<ProfileId, Probed>> {
     static STANDINGS: std::sync::OnceLock<
-        std::sync::Mutex<std::collections::HashMap<ProfileId, LoginStanding>>,
+        std::sync::Mutex<std::collections::HashMap<ProfileId, Probed>>,
     > = std::sync::OnceLock::new();
     STANDINGS.get_or_init(Default::default)
 }
@@ -51,6 +72,11 @@ pub(super) async fn usage_profiles() -> Result<Answer, String> {
         }
         if profile.poll_usage
             && let Ok(context) = programs::for_profile(&settings, &profile.id)
+            && !standings().lock().is_ok_and(|known| {
+                known
+                    .get(&profile.id)
+                    .is_some_and(|last| last.stands(&context, std::time::Instant::now()))
+            })
         {
             let (id, cwd) = (profile.id.clone(), cwd.clone());
             probes.push(tokio::spawn(async move {
@@ -61,7 +87,15 @@ pub(super) async fn usage_profiles() -> Result<Answer, String> {
                 .await
                 .unwrap_or(LoginStanding::Unknown);
                 if let Ok(mut known) = standings().lock() {
-                    known.insert(id, standing);
+                    let at = std::time::Instant::now();
+                    known.insert(
+                        id,
+                        Probed {
+                            context,
+                            standing,
+                            at,
+                        },
+                    );
                 }
             }));
         }
@@ -86,9 +120,9 @@ pub(super) async fn usage_profiles() -> Result<Answer, String> {
     if let Ok(known) = standings().lock() {
         for profile in &mut profiles {
             if profile.poll_usage
-                && let Some(standing) = known.get(&profile.id)
+                && let Some(last) = known.get(&profile.id)
             {
-                profile.standing = *standing;
+                profile.standing = last.standing;
             }
         }
     }
@@ -270,6 +304,41 @@ pub(super) async fn open_login(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_signed_in_login_of_the_same_launch_is_kept_for_five_minutes() {
+        use std::time::{Duration, Instant};
+        use tsumugi_model::testing::profile;
+        let context = |home: Option<&str>| {
+            let mut context = tsumugi_agents::AgentContext::new(
+                &profile("claude", tsumugi_model::Agent::Claude).build(),
+                "/bin/sh",
+            );
+            context.home = home.map(PathBuf::from);
+            context
+        };
+        let at = Instant::now();
+        let probed = |standing| Probed {
+            context: context(None),
+            standing,
+            at,
+        };
+        let (soon, late) = (at + Duration::from_secs(299), at + Duration::from_secs(300));
+        let signed_in = probed(LoginStanding::LoggedIn);
+        assert!(signed_in.stands(&context(None), soon));
+        assert!(!signed_in.stands(&context(None), late));
+        assert!(!signed_in.stands(&context(Some("/p/w")), soon));
+        for standing in [
+            LoginStanding::LoggedOut,
+            LoginStanding::Missing,
+            LoginStanding::Unknown,
+        ] {
+            assert!(
+                !probed(standing).stands(&context(None), soon),
+                "{standing:?}"
+            );
+        }
+    }
 
     #[cfg(unix)]
     #[test]

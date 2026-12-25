@@ -23,6 +23,9 @@ pub fn repo_root(common_dir: &Path, work_tree: Option<&Path>) -> PathBuf {
 
 /// Ask git what `path` is. `None` when it is not inside a git worktree.
 pub async fn inspect(path: &Path) -> Option<Worktree> {
+    if outside_git(path) {
+        return None;
+    }
     let dir = path.to_str()?;
     let out = run(
         "git",
@@ -122,6 +125,13 @@ fn dot_git(dir: &Path) -> Option<PathBuf> {
     dir.ancestors()
         .map(|ancestor| ancestor.join(".git"))
         .find(|candidate| candidate.exists())
+}
+
+/// Whether nothing at or above `dir` makes it a git worktree, told without
+/// starting git. Git goes by the real path, so a link into a worktree is in it.
+pub fn outside_git(dir: &Path) -> bool {
+    dot_git(dir).is_none()
+        && tsumugi_sys::fs::canonicalize(dir).is_ok_and(|real| dot_git(&real).is_none())
 }
 
 fn git_pointer(dot_git: &Path) -> Option<PathBuf> {
@@ -231,6 +241,22 @@ mod tests {
             repo_root(Path::new("/src/api/.git"), None),
             PathBuf::from("/src/api")
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_is_outside_git_unless_it_or_what_it_links_to_lies_in_a_worktree() {
+        let dir = scratch("outside");
+        let (plain, inner) = (dir.join("plain"), dir.join("repo/src"));
+        std::fs::create_dir_all(&plain).unwrap();
+        std::fs::create_dir_all(&inner).unwrap();
+        std::fs::create_dir(dir.join("repo/.git")).unwrap();
+        std::os::unix::fs::symlink(&inner, dir.join("link")).unwrap();
+        assert!(outside_git(&plain));
+        assert!(!outside_git(&inner));
+        assert!(!outside_git(&dir.join("link")));
+        assert!(!outside_git(&dir.join("gone")), "left to git to tell");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

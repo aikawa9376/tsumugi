@@ -364,6 +364,9 @@ async fn based(path: &Path) -> Option<Branch> {
 /// How the worktree stands against its branch's base, or nothing where the
 /// branch cannot be compared or is the main checkout with no base chosen.
 pub async fn standing(path: &Path) -> Option<Standing> {
+    if crate::outside_git(path) {
+        return None;
+    }
     let branch = match head(path).await.ok()? {
         Head::Branch(name) => Some(name),
         Head::Detached(_) => None,

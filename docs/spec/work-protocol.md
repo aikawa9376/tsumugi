@@ -465,6 +465,7 @@ disk, the rest it reads again, and the sessions run on in the terminal host.
 - the profiles ask lists the profiles with limits and their logins, and reads back as it was sent
 - clients without the profiles ask can still speak to the work host
 - a profile whose login is signed out is told apart from one that was not probed
+- a login found signed in is not probed again for five minutes, unless its profile's launch changed; any other standing is probed at each ask
 
 ### Keeping a file
 
