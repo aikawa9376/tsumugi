@@ -109,6 +109,7 @@ pub(super) async fn watch(mut watched: Watched) {
                         watched.budgets()
                     }
                 };
+                crate::queue::tick(&sessions);
                 crate::bots::tidy::settle(&watched, &sessions).await;
                 crate::bots::chat::follow(&watched, &sessions).await;
                 if let Err(error) = crate::schedules::wake(&watched, &sessions).await {

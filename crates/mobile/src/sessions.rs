@@ -936,7 +936,10 @@ pub(crate) fn detail(work: &WorkSnapshot, id: &str) -> Option<SessionDetail> {
                 parts,
             }
         }),
-        queued: if at_turn(session) {
+        // Claude Code's queue is read from its transcript, which can tell of
+        // one already taken in once the turn is over. The host's is current
+        // whenever it holds something.
+        queued: if at_turn(session) || (session.rest.is_none() && session.agent != Agent::Claude) {
             transcript(work, session)
                 .map(|read| read.queued.clone())
                 .unwrap_or_default()
@@ -1731,9 +1734,11 @@ mod tests {
 
     #[test]
     fn the_pictures_a_message_carried_and_the_waiting_queue_come_with_the_detail() {
-        let read = |state: State| {
+        let read = |agent: Agent, state: State| {
             let mut work = snapshot()
-                .listed(listed().sessions([session("a").session_id("now").state(state)]))
+                .listed(
+                    listed().sessions([session("a").agent(agent).session_id("now").state(state)]),
+                )
                 .build();
             work.details.sessions.insert(
                 "a".into(),
@@ -1761,14 +1766,16 @@ mod tests {
             );
             detail(&work, "a").unwrap()
         };
-        let working = read(State::Working);
+        let working = read(Agent::Claude, State::Working);
         assert!(matches!(
             &working.conversation.unwrap().parts[0],
             ConversationPart::Said { pictures, .. } if pictures == &["/p/a.png"]
         ));
         assert_eq!(working.queued, ["next"]);
         // Once the turn is over what waited was taken in, whatever was read.
-        assert!(read(State::Done).queued.is_empty());
+        assert!(read(Agent::Claude, State::Done).queued.is_empty());
+        // What the host holds back waits still, whatever its session's state.
+        assert_eq!(read(Agent::Codex, State::Failed).queued, ["next"]);
     }
 
     #[test]

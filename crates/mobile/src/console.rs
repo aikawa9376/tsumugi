@@ -51,6 +51,35 @@ pub fn can_interrupt_session(agent_key: String, state: String) -> bool {
         && Agent::parse(&agent_key).is_some_and(|agent| agent.interrupt_key().is_some())
 }
 
+/// What the panel listing a session's queued messages says and offers.
+#[derive(Debug, Clone, Default, PartialEq, Eq, uniffi::Record)]
+pub struct QueuePanelWords {
+    /// Whether **Send now** is offered: the agent has a key that stops a turn
+    /// and nothing more.
+    pub send_now: bool,
+    /// When the agent takes the messages in.
+    pub note: String,
+}
+
+/// The panel of the queue of a session of the agent `agent_key`.
+#[uniffi::export]
+pub fn queue_panel(agent_key: String) -> QueuePanelWords {
+    let agent = Agent::parse(&agent_key);
+    let send_now = agent.is_some_and(|agent| agent.interrupt_key().is_some());
+    let name = agent.map_or("the agent", Agent::label);
+    let note = if agent == Some(Agent::Claude) {
+        format!("{name} takes these in at its next step.")
+    } else {
+        format!("These are sent to {name} one a turn, as its turns end.")
+    };
+    let note = if send_now {
+        format!("{note} Send now stops what it is doing and sends all of them.")
+    } else {
+        note
+    };
+    QueuePanelWords { send_now, note }
+}
+
 /// A run of equally styled text in a row of the console. A colour is `0xRRGGBB`
 /// and none means the console's own.
 #[derive(Debug, Clone, Default, PartialEq, Eq, uniffi::Record)]
@@ -436,6 +465,36 @@ mod tests {
         assert!(!can("cursor", "working"));
         assert!(!can("generic", "working"));
         assert!(!can("unknown", "working"));
+    }
+
+    #[test]
+    fn the_queue_panel_names_the_agent_and_offers_send_now_only_where_it_can_stop_a_turn() {
+        let claude = queue_panel("claude".into());
+        assert!(claude.send_now);
+        assert!(
+            claude
+                .note
+                .starts_with("Claude Code takes these in at its next step.")
+        );
+        for (key, name) in [
+            ("codex", "Codex"),
+            ("antigravity", "Antigravity"),
+            ("opencode", "OpenCode"),
+            ("pi", "Pi"),
+        ] {
+            let panel = queue_panel(key.into());
+            assert!(panel.send_now, "{key}");
+            assert!(
+                panel.note.contains(&format!("sent to {name} one a turn")),
+                "{key}"
+            );
+            assert!(panel.note.contains("Send now"), "{key}");
+        }
+        let cursor = queue_panel("cursor".into());
+        assert!(!cursor.send_now);
+        assert!(cursor.note.contains("sent to Cursor CLI one a turn"));
+        assert!(!cursor.note.contains("Send now"));
+        assert!(!queue_panel("unknown".into()).send_now);
     }
 
     #[test]

@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.aikawa9376.tsumugi.core.QueuePanelWords
 
 private const val QueuedLineChars = 60
 
@@ -55,12 +56,12 @@ class QueueSends(private val bySession: Map<SessionKey, QueueSend> = emptyMap())
 internal val LocalSendQueuedNow = compositionLocalOf<(SessionKey) -> Unit> { {} }
 
 /**
- * What the user typed while the agent worked and it has not taken in yet, a line each. The agent
- * takes them in at its next step; sending them now makes it leave what it is doing, and sends all
- * of them: Claude Code has no key for one alone.
+ * What the user typed while the agent worked and it has not taken in yet, a line each. When it takes
+ * them in, and whether they can be sent now, the core says as [words]. Sending now sends all of them:
+ * no agent has a key for one alone.
  */
 @Composable
-internal fun QueuePanel(queued: List<String>, send: QueueSend, canSend: Boolean, onSendNow: () -> Unit) {
+internal fun QueuePanel(queued: List<String>, words: QueuePanelWords, send: QueueSend, canSend: Boolean, onSendNow: () -> Unit) {
     if (queued.isEmpty()) return
     var open by rememberSaveable { mutableStateOf(false) }
     Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceVariant) {
@@ -80,8 +81,10 @@ internal fun QueuePanel(queued: List<String>, send: QueueSend, canSend: Boolean,
                     style = MaterialTheme.typography.labelLarge,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(onClick = onSendNow, enabled = canSend) {
-                    Text(if (send.sending) "Sending…" else "Send now")
+                if (words.sendNow) {
+                    TextButton(onClick = onSendNow, enabled = canSend) {
+                        Text(if (send.sending) "Sending…" else "Send now")
+                    }
                 }
             }
             if (open) {
@@ -95,7 +98,7 @@ internal fun QueuePanel(queued: List<String>, send: QueueSend, canSend: Boolean,
                     )
                 }
                 Text(
-                    "Claude takes these in at its next step. Send now stops what it is doing and sends all of them.",
+                    words.note,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = IconIndent, top = 2.dp, bottom = 4.dp),

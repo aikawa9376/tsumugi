@@ -123,6 +123,27 @@ impl Agent {
     }
 }
 
+/// Whether a prompt the user sends to a session of `agent` in `state` waits in
+/// the work host's queue rather than being typed now. `queue_pending` says
+/// that earlier prompts of the session are still to be taken in, which a later
+/// one must not overtake. One that answers a wait is typed at once, and so is
+/// one to a session whose turn failed: those waiting stay until a turn ends
+/// well, and it is what starts one.
+///
+/// Claude Code keeps a queue of its own, which Tsumugi reads. Nothing is known
+/// of the turns of a command session.
+pub fn host_queues_prompt(
+    agent: Agent,
+    state: &State,
+    answers_wait: bool,
+    queue_pending: bool,
+) -> bool {
+    !answers_wait
+        && !matches!(agent, Agent::Claude | Agent::Generic)
+        && *state != State::Failed
+        && (*state == State::Working || queue_pending)
+}
+
 /// An agent session tsumugi runs.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Session {
@@ -465,6 +486,37 @@ mod tests {
         // Cursor stops a turn on Ctrl+C alone, which can end the agent.
         assert_eq!(Agent::Cursor.interrupt_key(), None);
         assert_eq!(Agent::Generic.interrupt_key(), None);
+    }
+
+    #[test]
+    fn the_host_queues_a_prompt_for_a_working_agent_whose_own_queue_it_cannot_read() {
+        use Agent::*;
+        for agent in [Codex, Antigravity, Cursor, OpenCode, Pi] {
+            assert!(host_queues_prompt(agent, &State::Working, false, false));
+        }
+        for agent in [Claude, Generic] {
+            assert!(!host_queues_prompt(agent, &State::Working, false, true));
+        }
+    }
+
+    #[test]
+    fn a_prompt_is_queued_behind_those_still_waiting_and_never_when_it_answers_a_wait() {
+        for state in [State::Idle, State::Done, State::Background] {
+            assert!(!host_queues_prompt(Agent::Codex, &state, false, false));
+            assert!(host_queues_prompt(Agent::Codex, &state, false, true));
+        }
+        assert!(!host_queues_prompt(
+            Agent::Codex,
+            &State::Failed,
+            false,
+            true
+        ));
+        assert!(!host_queues_prompt(
+            Agent::Codex,
+            &State::Working,
+            true,
+            true
+        ));
     }
 
     #[test]

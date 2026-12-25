@@ -73,6 +73,7 @@ mod project_secrets;
 mod projects;
 mod pull_request_comments;
 mod questions;
+mod queue;
 pub mod remote;
 mod replies;
 mod reports;
