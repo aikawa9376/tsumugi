@@ -45,6 +45,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -171,6 +175,32 @@ internal fun SessionPane(
         }
     }
     val scope = rememberCoroutineScope()
+    val currentSelection by rememberUpdatedState(selection)
+    val notices = remember(selection) { SnackbarHostState() }
+    val startSideChat = LocalStartSideChat.current
+    val starting = selection in screen.sideChatsStarting
+    fun sideChat(item: ULong?) {
+        startSideChat(selection, item) { result ->
+            scope.launch {
+                notices.currentSnackbarData?.dismiss()
+                result.fold(
+                    onSuccess = { id ->
+                        val action = notices.showSnackbar("Side chat started", "Open", duration = SnackbarDuration.Long)
+                        if (action == SnackbarResult.ActionPerformed) {
+                            // The mutation reply can beat the session list on the watch connection.
+                            val listed = withTimeoutOrNull(5_000) {
+                                snapshotFlow { sessionsNow.any { it.session == id } }.first { it }
+                            }
+                            if (currentSelection == selection) {
+                                if (listed == true) onOpenSession(id) else notices.showSnackbar("Side chat not listed yet")
+                            }
+                        }
+                    },
+                    onFailure = { notices.showSnackbar(it.message ?: "Could not start the side chat") },
+                )
+            }
+        }
+    }
     val page = DetailPage.at(pager.currentPage, canReview)
     val conversation = page == DetailPage.Conversation
     BoxWithConstraints(modifier) {
@@ -284,9 +314,11 @@ internal fun SessionPane(
                     val sendQueuedNow = LocalSendQueuedNow.current
                     QueuePanel(
                         queued = queued,
+                        queuedIds = detail?.queuedIds.orEmpty(),
+                        onSideChat = { sideChat(it) },
                         words = remember(session.agentKey) { queuePanel(session.agentKey) },
                         send = screen.queueSends[selection],
-                        canSend = screen.queueSends.canSend(selection, queued, screen.standing == Standing.Live),
+                        canSend = !starting && screen.queueSends.canSend(selection, queued, screen.standing == Standing.Live),
                         onSendNow = { sendQueuedNow(selection) },
                     )
                 }
@@ -310,7 +342,8 @@ internal fun SessionPane(
                         note = if (target == null) draft.delivery else screen.drafts.note(target),
                         reply = waitingInInput,
                         compactHeight = compactHeight,
-                        canSend = { text -> target != null && screen.standing == Standing.Live && screen.drafts.canSend(target, text) },
+                        canSend = { text -> !starting && target != null && connected && screen.drafts.canSend(target, text) },
+                        onSideChat = if (detail?.offersSideChat == true) ({ sideChat(null) }) else null,
                         canAttach = screen.drafts.canAttach(selection),
                         canChoose = screen.drafts.canChoose(selection),
                         suggestions = detail?.suggestions.orEmpty(),
@@ -329,6 +362,7 @@ internal fun SessionPane(
                 }
             }
         }
+        SnackbarHost(notices, Modifier.align(Alignment.TopCenter))
     }
 }
 
@@ -553,6 +587,7 @@ private fun Composer(
     onRemoveImage: (DraftAttachment) -> Unit,
     onReplaceImage: (DraftImage, DraftImage) -> Unit,
     onSend: () -> Unit,
+    onSideChat: (() -> Unit)?,
     onAllowAnotherSend: () -> Unit,
     consoleSupported: Boolean,
     live: Boolean,
@@ -649,6 +684,7 @@ private fun Composer(
                 val menu: @Composable () -> Unit = {
                     ComposerMenuButton(
                         floating = typing,
+                        onSideChat = onSideChat?.takeIf { typing && input.sendEnabled },
                         enabled = !draft.sending,
                         canAttach = canAttach,
                         canChoose = canChoose,
@@ -726,6 +762,7 @@ private fun Composer(
 @Composable
 private fun ComposerMenuButton(
     floating: Boolean,
+    onSideChat: (() -> Unit)?,
     enabled: Boolean,
     canAttach: Boolean,
     canChoose: Boolean,
@@ -758,6 +795,12 @@ private fun ComposerMenuButton(
             }
         }
         DropdownMenu(expanded = enabled && expanded, onDismissRequest = { expanded = false }) {
+            if (onSideChat != null) {
+                DropdownMenuItem(text = { Text("Send as side chat") }, onClick = {
+                    expanded = false
+                    onSideChat()
+                })
+            }
             if (voice != null) {
                 DropdownMenuItem(text = { Text("Voice input") }, enabled = voice.enabled, onClick = {
                     expanded = false

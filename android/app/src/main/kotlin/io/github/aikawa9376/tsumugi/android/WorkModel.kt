@@ -172,7 +172,7 @@ data class Screen(
     val reviewBusy: Set<SessionKey> = emptySet(),
     /** The sessions whose review reads the uncommitted changes alone; the others read the whole worktree. */
     val reviewUncommitted: Set<SessionKey> = emptySet(),
-    /** Where sending each session's queued messages now stands. */
+    val sideChatsStarting: Set<SessionKey> = emptySet(),
     val queueSends: QueueSends = QueueSends(),
     /** The answers chosen for questions, by the session they were asked in. */
     val choices: Map<SessionKey, ChoiceStatus> = emptyMap(),
@@ -226,6 +226,11 @@ internal fun Screen.imageFailed(target: ImageTarget, message: String): Screen = 
     is ImageTarget.Prompt -> copy(drafts = drafts.imageFailed(target.session, message))
     is ImageTarget.Issue -> copy(issueDrafts = issueDrafts.imageFailed(target.key, message))
 }
+
+internal fun Screen.canStartSideChat(key: SessionKey, item: ULong?): Boolean =
+    standing == Standing.Live && machine == key.machine && session == key.session &&
+        key !in sideChatsStarting && detail != null && detail.session == key.session && detail.offersSideChat &&
+        (item == null || (!queueSends[key].sending && item in detail.queuedIds))
 
 internal fun Screen.showSession(session: String?): Screen =
     if (this.session == session) this else copy(
@@ -1663,7 +1668,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         val entry = screen.sessions.firstOrNull { it.session == session.session } ?: return
         val queued = screen.detail?.takeIf { it.session == session.session }?.queued.orEmpty()
         if (screen.machine != session.machine || screen.session != session.session ||
-            !screen.queueSends.canSend(session, queued, screen.standing == Standing.Live)
+            session in screen.sideChatsStarting || !screen.queueSends.canSend(session, queued, screen.standing == Standing.Live)
         ) return
         state.update { it.copy(queueSends = it.queueSends.sending(session)) }
         viewModelScope.launch {
@@ -1756,24 +1761,49 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         state.update { it.copy(drafts = it.drafts.allowAnotherSend(session)) }
     }
 
+    private fun Draft.outgoing(target: PromptTarget, agentKey: String) = OutgoingPrompt(
+        generation = target.generation,
+        session = target.session.session,
+        agent = agentKey,
+        wait = target.wait,
+        text = text,
+        images = images.map { PromptImage(it.mime, it.bytes) },
+        files = files.map { PromptFile(it.name, it.bytes) },
+    )
+
+    fun startSideChat(key: SessionKey, item: ULong?, completed: (Result<String>) -> Unit) {
+        val watch = watching ?: return
+        val screen = state.value
+        if (!screen.canStartSideChat(key, item)) return
+        val session = screen.sessions.firstOrNull { it.session == key.session } ?: return
+        val target = session.target(key, screen.generation) ?: return
+        val draft = if (item == null) {
+            draftFields.forSend(target) ?: return
+        } else null
+        val prompt = (draft ?: Draft()).outgoing(target, session.agentKey)
+        state.update { it.copy(sideChatsStarting = it.sideChatsStarting + key) }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { phone.startSideChat(watch, prompt, item) }
+            }
+            state.update { it.copy(sideChatsStarting = it.sideChatsStarting - key) }
+            if (draft != null) draftFields.finishSideChat(target, draft, result.isSuccess)
+            if (watching === watch && state.value.generation == target.generation && state.value.session == key.session) {
+                completed(result)
+            }
+        }
+    }
+
     fun send(target: PromptTarget) {
         val watch = watching ?: return
         val screen = state.value
-        if (screen.standing != Standing.Live || screen.machine != target.session.machine ||
+        if (target.session in screen.sideChatsStarting || screen.standing != Standing.Live || screen.machine != target.session.machine ||
             screen.session != target.session.session
         ) return
         val session = screen.sessions.firstOrNull { it.session == target.session.session } ?: return
         if (session.target(target.session, screen.generation) != target) return
         val draft = draftFields.forSend(target) ?: return
-        val prompt = OutgoingPrompt(
-            generation = target.generation,
-            session = session.session,
-            agent = session.agentKey,
-            wait = target.wait,
-            text = draft.text,
-            images = draft.images.map { PromptImage(it.mime, it.bytes) },
-            files = draft.files.map { PromptFile(it.name, it.bytes) },
-        )
+        val prompt = draft.outgoing(target, session.agentKey)
         state.update { it.copy(drafts = it.drafts.sending(target)) }
         viewModelScope.launch {
             val delivery = withContext(Dispatchers.IO) {

@@ -1,5 +1,6 @@
 package io.github.aikawa9376.tsumugi.android
 
+import io.github.aikawa9376.tsumugi.core.Standing
 import io.github.aikawa9376.tsumugi.core.Board
 import io.github.aikawa9376.tsumugi.core.Conversation
 import io.github.aikawa9376.tsumugi.core.ConversationPart
@@ -24,7 +25,7 @@ class KeptViewTest {
     private fun detail(session: String, vararg texts: String) = SessionDetail(
         ports = emptyList(), session = session,
         conversation = Conversation("c-$session", texts.mapIndexed(::said)),
-        timeline = null, rollup = null, queued = emptyList(), model = null, effort = null, consumption = null,
+        timeline = null, rollup = null, queued = emptyList(), queuedIds = emptyList(), offersSideChat = false, model = null, effort = null, consumption = null,
         suggestions = emptyList(), commands = emptyList(),
     )
 
@@ -35,6 +36,18 @@ class KeptViewTest {
         machinePorts = emptyList(), usage = emptyList(), heldStarts = emptyList(), sessionAccount = null,
         reviewSupported = false, consoleSupported = false,
     )
+
+    @Test
+    fun a_side_chat_requires_the_current_offer_and_rejects_duplicate_taps_and_stale_items() {
+        val key = SessionKey("machine", "a")
+        val offered = detail("a").copy(offersSideChat = true, queued = listOf("one", "two"), queuedIds = listOf(null, 9uL))
+        val screen = Screen(machine = key.machine, session = "a", standing = Standing.Live, detail = offered)
+        assertEquals(true, screen.canStartSideChat(key, null))
+        assertEquals(true, screen.canStartSideChat(key, 9uL))
+        assertEquals(false, screen.canStartSideChat(key, 8uL))
+        assertEquals(false, screen.copy(sideChatsStarting = setOf(key)).canStartSideChat(key, 9uL))
+        assertEquals(false, screen.copy(detail = detail("a")).canStartSideChat(key, null))
+    }
 
     @Test
     fun a_view_that_changes_nothing_hands_back_the_very_lists_shown() {

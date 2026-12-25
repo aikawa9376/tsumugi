@@ -29,6 +29,23 @@ class DraftFieldsTest {
     private val target = PromptTarget(key, "gen")
 
     @Test
+    fun a_side_chat_clears_only_the_draft_it_sent_and_only_on_success() = runBlocking {
+        val image = DraftImage("image/png", byteArrayOf(1))
+        val state = MutableStateFlow(Screen(drafts = Drafts().attach(key, image)))
+        val fields = DraftFields(this, state) { false }
+        fields.edit(key) { "idea" }
+        val sent = fields.forSend(target)!!
+        fields.finishSideChat(target, sent, false)
+        assertEquals(sent, fields.forSend(target))
+        fields.edit(key) { "another idea" }
+        fields.finishSideChat(target, sent, true)
+        assertEquals("another idea", fields.forSend(target)!!.text)
+        fields.finishSideChat(target, fields.forSend(target)!!, true)
+        assertEquals("", fields[key].text.toString())
+        assertTrue(state.value.drafts[key].images.isEmpty())
+    }
+
+    @Test
     fun typing_recomposes_only_the_field_and_send_readiness() = runBlocking(Frames) {
         val state = MutableStateFlow(Screen())
         val fields = DraftFields(this, state)
