@@ -263,12 +263,14 @@ fn reply_requires_continuous_opt_in_and_is_claimed_once() {
     assert_eq!(jobs(&db, "b").unwrap().len(), 3);
     assert_eq!(claim(&db, "b", "Ev1", true).unwrap(), Some(true));
     assert_eq!(claim(&db, "b", "Ev1", true).unwrap(), None);
+    assert!(still_replying(&db, "b", "Ev1").unwrap());
     db.execute("UPDATE slack_events SET deadline=0 WHERE id='Ev2'", [])
         .unwrap();
     assert_eq!(claim(&db, "b", "Ev2", true).unwrap(), None);
     change(&db, "b", &Action::AutoReply(false)).unwrap();
     change(&db, "b", &Action::AutoReply(true)).unwrap();
     assert_eq!(claim(&db, "b", "Ev3", true).unwrap(), None);
+    assert!(!still_replying(&db, "b", "Ev1").unwrap());
 }
 
 #[tokio::test]
