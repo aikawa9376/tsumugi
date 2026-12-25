@@ -89,7 +89,7 @@ internal object BotWidgets {
         views.setOnClickPendingIntent(R.id.widget_talk, activity(context, id, BotVoiceActivity.intent(context, id)))
         views.setOnClickPendingIntent(
             R.id.widget_listen,
-            if (speaking) BotSpeechService.stopping(context, id) else BotSpeechService.playing(context, id),
+            if (speaking) BotWidgetProvider.stopping(context, id) else BotSpeechService.playing(context, id),
         )
         views.setOnClickPendingIntent(R.id.widget_refresh, BotWidgetProvider.refreshing(context, id))
         views.setViewVisibility(R.id.widget_refresh, View.VISIBLE)
