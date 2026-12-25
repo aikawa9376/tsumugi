@@ -244,9 +244,14 @@ pub fn link_sections(
             Entry::Agent(a) => {
                 let (label, tag) = shown_agent(a, now_ms);
                 let (tone, icon) = agent_glyph(a.standing);
+                // Under their own heading only the kind is news.
+                let badge = match out.last() {
+                    Some(section) if section.group == Group::Agents => a.kind.clone(),
+                    _ => Some(super::subagent::badge(a.kind.as_deref())),
+                };
                 Some(LinkRow {
                     tone,
-                    badge: Some(super::subagent::badge(a.kind.as_deref())),
+                    badge,
                     ..LinkRow::plain(at, icon, label, tag, a.call.clone())
                 })
             }
@@ -424,7 +429,7 @@ mod tests {
     }
 
     #[test]
-    fn running_rows_identify_subagents_with_or_without_a_kind() {
+    fn a_subagent_row_says_it_is_one_except_under_their_own_heading() {
         use tsumugi_model::subagents::{Agent, Standing};
         let agent = |title: Option<&str>, kind: Option<&str>| Agent {
             call: format!("toolu_{}", kind.unwrap_or("none")),
@@ -465,6 +470,14 @@ mod tests {
                 ("Persistent hover panel", Some("subagent"), "running"),
             ]
         );
+        let own = link_sections(
+            &agents(&[], &[], &subagents, &none, &none, usize::MAX),
+            Path::new("/w"),
+            Path::new("/h"),
+            0,
+        );
+        let badges: Vec<_> = own[0].rows.iter().map(|r| r.badge.as_deref()).collect();
+        assert_eq!(badges, [Some("code-writer"), None]);
     }
 
     #[test]

@@ -72,6 +72,13 @@ mod tests {
     }
 
     #[test]
+    fn a_badge_names_a_subagent_even_without_a_kind() {
+        assert_eq!(badge(None), "subagent");
+        assert_eq!(badge(Some(" ")), "subagent");
+        assert_eq!(badge(Some("research")), "subagent · research");
+    }
+
+    #[test]
     fn a_subagent_that_ended_reports_the_last_thing_it_said_apart_from_its_steps() {
         let a = agent(
             Standing::Done,

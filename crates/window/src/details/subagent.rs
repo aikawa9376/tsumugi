@@ -2,12 +2,11 @@
 //! and what it reported once it ended.
 
 use dioxus::prelude::*;
+use tsumugi_core::details::subagent::{badge, report, shown_steps, started_as};
 use tsumugi_model::subagents::{Agent, Standing, Step};
 
 use crate::components::{Breadcrumbs, Section, StateGlyph};
 use crate::details::{agent_glyph, shown_agent};
-
-use tsumugi_core::details::subagent::{badge, report, shown_steps, started_as};
 
 /// A subagent opened from the overview, told at `now_ms`; `on_back` goes
 /// back to the overview, as `back_keys` do.
@@ -79,10 +78,4 @@ pub fn SubagentView(
             }
         }
     }
-}
-
-#[test]
-fn subagent_view_identifies_the_call_even_without_a_kind() {
-    assert_eq!(badge(None), "subagent");
-    assert_eq!(badge(Some("research")), "subagent · research");
 }
