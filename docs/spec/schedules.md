@@ -28,7 +28,7 @@ Android. Both sheets accept intervals in minutes or hours, such as `30`,
 something it needs is empty or its session is not running.
 
 In both sheets, deleting a schedule asks first. A change that fails to a
-schedule already listed is told beside the list, apart from the form.
+schedule already listed is told on its row, apart from the form.
 
 A schedule is always made paused, except the nightly tidy made with a bot
 ([bots](bots.md#tidying-the-memory)). Enabling it allows its times from that moment
@@ -195,7 +195,7 @@ A failed command exits 1 and a command not understood exits 2.
 - a form missing what it needs or naming a stopped session is not ready
 - deleting a schedule asks first and only one row asks at a time
 - a row's change under way leaves the form's button as it was
-- a row's failure is told by the list and not by the form
+- a row's failure is told on the row and not by the form
 - the interval field says the range it takes
 - bot schedules are offered only where the work host reads their target
 - a home chat run gives the last words of its own turn and not of the turns around it
