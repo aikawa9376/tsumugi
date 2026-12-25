@@ -726,6 +726,12 @@ screen or app, reusing recent readings without polling. Opening Catch Up
 refreshes older readings. Offline, both views keep only the last snapshot.
 Acknowledging activity or settling a lesson updates the count immediately.
 
+From Overview, create a project with no repositories and open its details.
+Add repositories on the PC. In the details, **Edit** lets you rename the
+project, change its description or archive it after confirmation. Its sessions
+keep running. Open **Archived projects** to find it again and unarchive it.
+A draft survives rotation, disconnection and a failed save.
+
 Open a project heading to see its description and status, live sessions,
 unfinished tasks, repositories, bots and pinned resources; a project without
 repositories shows no section for them. Fold a section
@@ -1321,6 +1327,10 @@ calls out requests for your reply without pulsing.
 - a group that holds no issue yet can take one, an archived project cannot
 - the folders kept in a project's folder, its tasks' and its bots' homes, make no group of their own
 - issues sort by priority and then by number
+- the phone creates, edits, archives and restores a project through the gateway
+- a blank project name is refused before sending
+- archived projects remain reachable when their last active task ends
+- project saves require a live connection, a name and an idle editor
 - the overview counts sessions by state and names those waiting on the user
 - the overview counts each project's tasks by state and lists the running and waiting ones
 - an issue is saved for a project or a directory with the id the app chose, and saving it again changes nothing

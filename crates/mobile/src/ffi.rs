@@ -822,7 +822,13 @@ impl WorkWatch {
         let live = state.live.as_ref()?;
         (live.route.generation == generation
             && live.secrets_supported
-            && live.board.overview.projects.iter().any(|p| p.id == project))
+            && live
+                .board
+                .overview
+                .projects
+                .iter()
+                .chain(&live.board.overview.archived_projects)
+                .any(|p| p.id == project))
         .then(|| live.route.clone())
     }
 
@@ -2395,6 +2401,29 @@ impl Phone {
             id: target.bot.clone(),
         };
         bots::chat(self.read_bot(&watch, &generation, &target, ask)?).map_err(failed)
+    }
+
+    pub fn change_project(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+        change: crate::projects::ProjectChange,
+    ) -> crate::projects::ProjectOutcome {
+        let Some(route) = watch.live_route(&generation) else {
+            return crate::projects::ProjectOutcome::Failed {
+                why: "The connection changed before saving".into(),
+            };
+        };
+        self.runtime.block_on(link::change_project(
+            &route.remote,
+            &route.identity,
+            change,
+            || {
+                watch
+                    .live_route(&generation)
+                    .is_some_and(|live| Arc::ptr_eq(&live, &route))
+            },
+        ))
     }
 
     pub fn change_bot(

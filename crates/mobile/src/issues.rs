@@ -218,6 +218,8 @@ pub struct Overview {
     pub sessions: SessionCounts,
     pub needs_you: Vec<NeedsYou>,
     pub projects: Vec<ProjectStatus>,
+    /// All archived projects, including those still active above.
+    pub archived_projects: Vec<ProjectStatus>,
     /// The issues of directories and repositories.
     pub issues: IssueCounts,
     /// None when the host does not send linked pull requests.
@@ -922,17 +924,22 @@ fn overview(work: &WorkSnapshot) -> Overview {
                 active.push(task);
             }
         }
-        if project.archived && active.is_empty() {
-            continue;
-        }
-        overview.projects.push(ProjectStatus {
+        let status = ProjectStatus {
             id: project.id.clone(),
             name: project.name.clone(),
             archived: project.archived,
             tasks: counts,
             active: ordered(work, active).collect(),
             detail: projects::detail(work, project),
-        });
+        };
+        if status.archived {
+            if !status.active.is_empty() {
+                overview.projects.push(status.clone());
+            }
+            overview.archived_projects.push(status);
+        } else {
+            overview.projects.push(status);
+        }
     }
     for issue in work
         .tree
@@ -1926,6 +1933,14 @@ mod tests {
 
         let overview = board(&work).overview;
 
+        assert_eq!(
+            overview
+                .archived_projects
+                .iter()
+                .map(|p| p.name.as_str())
+                .collect::<Vec<_>>(),
+            ["Old", "Shelved"]
+        );
         let names: Vec<_> = overview.projects.iter().map(|p| p.name.as_str()).collect();
         assert_eq!(
             names,

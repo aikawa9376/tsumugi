@@ -169,6 +169,7 @@ internal fun App(
                 onOpenBot = model::openBotFor,
                 botEditorActions = model.botEditorActions,
                 secretActions = model.secretActions,
+                projectChanges = model.projectChanges,
                 feedbackActions = remember(model) {
                     PullFeedbackActions(
                         model::openPullFeedback, model::closePullFeedback, model::readPullFeedback,

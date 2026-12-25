@@ -86,6 +86,7 @@ import io.github.aikawa9376.tsumugi.core.SessionDetail
 import io.github.aikawa9376.tsumugi.core.SessionAccount
 import io.github.aikawa9376.tsumugi.core.SessionEntry
 import io.github.aikawa9376.tsumugi.core.Standing
+import io.github.aikawa9376.tsumugi.core.ProjectOutcome
 import io.github.aikawa9376.tsumugi.core.ProjectSecretEntry
 import io.github.aikawa9376.tsumugi.core.SystemResource
 import io.github.aikawa9376.tsumugi.core.Task
@@ -916,6 +917,12 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         val watch = secretWatch(source) ?: return Result.failure(changed)
         val result = withContext(Dispatchers.IO) { runCatching { ask(watch) } }
         return if (secretWatch(source) === watch) result else Result.failure(changed)
+    }
+
+    internal val projectChanges = ProjectChanges(viewModelScope) { source, change ->
+        manageAsk(source, { ProjectOutcome.Failed(it) }, { ProjectOutcome.Unconfirmed(it) }) {
+            phone.changeProject(it, source.generation, change)
+        }
     }
 
     internal val secretActions = SecretActions(

@@ -138,6 +138,7 @@ internal fun WorkScreen(
     feedbackActions: PullFeedbackActions,
     usageActions: UsageActions,
     secretActions: SecretActions,
+    projectChanges: ProjectChanges,
     catchUpActions: CatchUpActions,
     endedActions: EndedActions,
     readiness: ReadinessHub,
@@ -360,7 +361,7 @@ internal fun WorkScreen(
                         },
                         issueFilter = issueFilter,
                         onIssueFilter = { issueFilter = it },
-                        usageActions, secretActions, issueNavigation, catchUpActions,
+                        usageActions, secretActions, projectChanges, issueNavigation, catchUpActions,
                         onCatchUp = {
                             overviewTarget = null
                             view = WorkView.CatchUp
@@ -497,6 +498,7 @@ private fun WorkContent(
     onIssueFilter: (IssueFilter) -> Unit,
     usageActions: UsageActions,
     secretActions: SecretActions,
+    projectChanges: ProjectChanges,
     issueNavigation: IssueNavigator,
     catchUpActions: CatchUpActions,
     onCatchUp: () -> Unit,
@@ -618,7 +620,7 @@ private fun WorkContent(
                     WorkView.Overview -> Box(Modifier.weight(1f).fillMaxWidth()) {
                         paneState.SaveableStateProvider("overview/${machine.key}") {
                             OverviewScreen(
-                                screen, usageActions, secretActions, catchUpActions.refresh, onOpenSessionFromOverview, onProjectBot,
+                                screen, usageActions, secretActions, projectChanges, catchUpActions.refresh, onOpenSessionFromOverview, onProjectBot,
                                 { onCatchUpDestination(CatchUpDestination.Report(it)) }, onCatchUp, onBots, onOpenSessions,
                                 onOpenIssues, onOpenIssue = issueNavigation.show, onAgentLogin, Modifier.fillMaxSize(),
                             )

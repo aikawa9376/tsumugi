@@ -78,7 +78,7 @@ class KeptViewTest {
         },
         hiddenGroups = emptyList(),
         overview = Overview(
-            SessionCounts(0u, 0u, 0u, 0u, 0u, 0u, 0u), emptyList(), emptyList(),
+            SessionCounts(0u, 0u, 0u, 0u, 0u, 0u, 0u), emptyList(), emptyList(), emptyList(),
             IssueCounts(0u, 0u, 0u, 0u, 0u, 0u, 0u), null,
         ),
         pullFeedback = null,
