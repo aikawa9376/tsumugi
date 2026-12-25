@@ -22,16 +22,16 @@ pub enum Step {
     Said(String),
 }
 
-/// A subagent a session started through Claude Code's `Agent` tool.
+/// A subagent started by a session.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Agent {
-    /// The id of the tool call that started it, which tells it apart.
+    /// A stable key for this launch within the session.
     pub call: String,
-    /// The id Claude Code gave it, which names its own transcript.
+    /// The conversation id assigned by the agent program.
     pub id: Option<String>,
     pub description: String,
     /// What it is about now: the summary of the latest message the session
-    /// delivered to it, as Claude Code's own list of agents names it.
+    /// delivered to it, when known.
     pub title: Option<String>,
     /// The kind of agent asked for, as `Explore`.
     pub kind: Option<String>,
