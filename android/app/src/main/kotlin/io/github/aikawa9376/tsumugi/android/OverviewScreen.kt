@@ -117,15 +117,18 @@ internal fun OverviewScreen(
         ) {
             FilledTonalButton(
                 onClick = onCatchUp, Modifier.weight(1f),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-            ) { Text("Catch Up") }
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+            ) {
+                WorkspaceIcon(R.drawable.ic_timeline_event, Modifier.size(18.dp))
+                Text("Catch Up", Modifier.padding(start = 4.dp), maxLines = 1, softWrap = false)
+            }
             FilledTonalButton(
                 onClick = onBots, Modifier.weight(1f),
                 enabled = canOpenBot,
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
             ) {
                 KindIcon(Kind.Bot, 18.dp, enabled = canOpenBot)
-                Text("Bots", Modifier.padding(start = 8.dp))
+                Text("Bots", Modifier.padding(start = 4.dp), maxLines = 1, softWrap = false)
             }
             MachinePortsButton(screen, Modifier.weight(1f))
         }

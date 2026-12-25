@@ -118,10 +118,10 @@ internal fun MachinePortsButton(screen: Screen, modifier: Modifier = Modifier) {
     androidx.compose.material3.FilledTonalButton(
         onClick = { open = true }, modifier,
         enabled = screen.standing == Standing.Live,
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 8.dp),
     ) {
         KindIcon(Kind.Port, 18.dp, enabled = screen.standing == Standing.Live)
-        Text("Ports", Modifier.padding(start = 8.dp))
+        Text("Ports", Modifier.padding(start = 4.dp), maxLines = 1, softWrap = false)
     }
     if (!open) return
     DisposableEffect(model) {
