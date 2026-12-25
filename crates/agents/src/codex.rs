@@ -1,5 +1,7 @@
 use super::*;
 
+#[cfg(test)]
+mod child_tests;
 mod commands;
 mod discover;
 mod history;

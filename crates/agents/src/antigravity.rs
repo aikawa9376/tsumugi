@@ -18,6 +18,8 @@ pub mod plugin;
 mod send;
 
 pub use send::{ADDRESS, CSRF, Endpoint};
+#[cfg(test)]
+mod child_tests;
 mod transcript;
 mod trusted;
 mod usage;

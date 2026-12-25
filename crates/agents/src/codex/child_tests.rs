@@ -1,0 +1,83 @@
+use super::{subagents::Behind, transcript::Transcript};
+use crate::{ConversationReader, WorkBehind, testing::append};
+use serde_json::json;
+use tsumugi_model::subagents::{Standing, Step};
+
+#[test]
+fn children_refresh_after_the_parent_turn_and_ignore_incomplete_lines_and_other_parents() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::create_dir(root.join("sessions")).unwrap();
+    let id = |i| format!("00000000-0000-0000-0000-{i:012}");
+    let path = |i| root.join(format!("sessions/rollout-example-{}.jsonl", id(i)));
+    let mut reader = Transcript::open(root.into(), id(0), root, root);
+    let mut behind = Behind::new(root.into(), id(0));
+    for i in 1..=6 {
+        let call = format!("launch{i}");
+        for payload in [
+            json!({"type":"function_call","name":"spawn_agent","call_id":call,"arguments":r#"{"message":"Check labels"}"#}),
+            json!({"type":"function_call_output","call_id":call,"output":json!({"agent_id":id(i)}).to_string()}),
+        ] {
+            append(
+                &path(0),
+                &format!("{}\n", json!({"type":"response_item","payload":payload})),
+            );
+        }
+        if i == 6 {
+            continue;
+        }
+        let parent = if i == 5 { id(9) } else { id(0) };
+        append(
+            &path(i),
+            &format!(
+                "{}\n",
+                json!({"type":"session_meta","payload":{"id":id(i),"source":{"subagent":{"thread_spawned_from_id":parent}}}})
+            ),
+        );
+    }
+    let event = |i, kind| {
+        append(
+            &path(i),
+            &format!("{}\n", json!({"type":"event_msg","payload":{"type":kind}})),
+        )
+    };
+    event(0, "task_complete");
+    event(2, "error");
+    event(3, "turn_aborted");
+    std::fs::File::options()
+        .write(true)
+        .open(path(4))
+        .unwrap()
+        .set_modified(std::time::UNIX_EPOCH)
+        .unwrap();
+    append(
+        &path(1),
+        r#"{"type":"response_item","payload":{"type":"function_call","name":"search","arguments":"{}"}}
+{"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"text":"Checked"}]}}"#,
+    );
+    assert!(behind.follow().running);
+    let list = reader.read().agents;
+    assert_eq!(list[0].prompt, "Check labels");
+    assert!(matches!(list[0].steps.as_slice(),[Step::Tool{name,..}] if name=="search"));
+    assert!(!list.iter().any(|a| a.id == Some(id(5))));
+    for (i, state) in [
+        (1, Standing::Running),
+        (2, Standing::Failed),
+        (3, Standing::Stopped),
+        (4, Standing::Stopped),
+    ] {
+        assert_eq!(
+            list.iter().find(|a| a.id == Some(id(i))).unwrap().standing,
+            state
+        );
+    }
+    let first = reader.stamp();
+    append(&path(1), "\n");
+    event(1, "task_complete");
+    assert_ne!(reader.stamp(), first);
+    assert!(!behind.follow().running);
+    let list = reader.read().agents;
+    let finished = list.iter().find(|a| a.id == Some(id(1))).unwrap();
+    assert_eq!(finished.standing, Standing::Done);
+    assert_eq!(finished.steps.last(), Some(&Step::Said("Checked".into())));
+}
