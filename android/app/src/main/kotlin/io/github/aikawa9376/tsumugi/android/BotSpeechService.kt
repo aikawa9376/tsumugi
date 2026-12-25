@@ -9,6 +9,9 @@ import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Handler
 import android.os.IBinder
@@ -32,6 +35,20 @@ class BotSpeechService : Service() {
     private var scope = MainScope()
     private var tts: TextToSpeech? = null
     private var link: BotLink? = null
+
+    private val sound = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_MEDIA)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+        .build()
+
+    /** Quiets music while it reads, and ends the reading for a call or another player. */
+    private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+        .setAudioAttributes(sound)
+        .setWillPauseWhenDucked(false)
+        .setOnAudioFocusChangeListener { change ->
+            if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) stopSelf()
+        }
+        .build()
 
     /** Counts what is being read; what belongs to one before is dropped. */
     private var reading = 0
@@ -96,6 +113,9 @@ class BotSpeechService : Service() {
                 val engine = tts
                 if (turn != reading || engine == null) return@post
                 if (status != TextToSpeech.SUCCESS) return@post finished(turn)
+                val audio = getSystemService(AudioManager::class.java)
+                if (audio.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return@post finished(turn)
+                engine.setAudioAttributes(sound)
                 engine.language = Locale.getDefault()
                 engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) = Unit
@@ -127,6 +147,7 @@ class BotSpeechService : Service() {
         tts?.stop()
         tts?.shutdown()
         tts = null
+        getSystemService(AudioManager::class.java).abandonAudioFocusRequest(focus)
     }
 
     override fun onDestroy() {

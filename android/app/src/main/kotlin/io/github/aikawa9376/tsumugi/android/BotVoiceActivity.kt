@@ -43,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import io.github.aikawa9376.tsumugi.core.BotReplyOutcome
 import io.github.aikawa9376.tsumugi.core.ReplyOutcome
 import io.github.aikawa9376.tsumugi.core.VoiceInputOutcome
@@ -103,6 +104,7 @@ class BotVoiceActivity : ComponentActivity() {
             clock = SystemClock::elapsedRealtime,
             after = { ms, action -> handler.postDelayed(action, ms) },
             onEnd = ::heard,
+            isLast = { said -> BotWidgets.trigger(this)?.let { spokenTrigger(said, it) } != null },
         )
         dictation = made
         made.listen()
@@ -137,7 +139,8 @@ class BotVoiceActivity : ComponentActivity() {
                 }
             }
             correcting = false
-            if (send && !touched) startCountdown()
+            // Nothing is sent from a sheet that is not on screen.
+            if (send && !touched && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) startCountdown()
         }
     }
 
@@ -183,7 +186,6 @@ class BotVoiceActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         dictation?.background()
-        // Nothing is sent from a sheet that is not on screen.
         if (counting) {
             stopCountdown()
             touched = true

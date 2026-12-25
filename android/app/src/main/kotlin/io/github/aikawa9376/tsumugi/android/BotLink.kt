@@ -1,8 +1,6 @@
 package io.github.aikawa9376.tsumugi.android
 
 import android.content.Context
-import android.os.Handler
-import android.os.Looper
 import io.github.aikawa9376.tsumugi.core.BotAddress
 import io.github.aikawa9376.tsumugi.core.BotReplyOutcome
 import io.github.aikawa9376.tsumugi.core.PhoneException
@@ -13,10 +11,12 @@ import io.github.aikawa9376.tsumugi.core.UpdateOffer
 import io.github.aikawa9376.tsumugi.core.WorkListener
 import io.github.aikawa9376.tsumugi.core.WorkView
 import io.github.aikawa9376.tsumugi.core.WorkWatch
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -25,20 +25,20 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 internal class BotLink(context: Context, private val machine: String) {
     private val app = context.applicationContext as TsumugiApplication
-    private val main = Handler(Looper.getMainLooper())
     private var watch: WorkWatch? = null
-    private var generation = CompletableDeferred<String>()
+
+    /** The connection last made; a new one follows when the network changes. */
+    private val generation = MutableStateFlow<String?>(null)
     private var closed = false
 
     private fun open() {
         if (watch != null || closed) return
-        val told = generation
         val listener = object : WorkListener {
             override fun standing(revision: ULong, standing: Standing) = Unit
             override fun updateAvailable(revision: ULong, offer: UpdateOffer?) = Unit
             override fun newPullFeedback(pulls: List<PullRequest>) = Unit
             override fun work(view: WorkView) {
-                main.post { told.complete(view.generation) }
+                generation.value = view.generation
             }
         }
         watch = try {
@@ -52,7 +52,7 @@ internal class BotLink(context: Context, private val machine: String) {
         if (!app.canUseLocalNetwork()) return null
         open()
         val watch = watch ?: return null
-        val generation = withTimeoutOrNull(CONNECT_MS) { generation.await() } ?: return null
+        val generation = withTimeoutOrNull(CONNECT_MS) { generation.filterNotNull().first() } ?: return null
         // An ask blocks its thread; awaiting it apart lets whoever waits give up on it.
         return CoroutineScope(Dispatchers.IO).async {
             try {

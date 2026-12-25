@@ -43,6 +43,8 @@ internal class Dictation(
     private val engine: SpeechEngine,
     private val clock: () -> Long,
     private val after: (Long, () -> Unit) -> Unit,
+    /** Whether what was heard so far ends the dictation, as Done does. */
+    private val isLast: (List<String>) -> Boolean = { false },
     private val onEnd: (List<String>, Boolean) -> Unit,
 ) {
     var phase by mutableStateOf(DictationPhase.Paused)
@@ -106,6 +108,11 @@ internal class Dictation(
         keepPartial()
         when {
             phase == DictationPhase.Finishing -> end(refine = true)
+            // Off the recognizer's own call, as its next start is.
+            !words.isNullOrBlank() && isLast(segments) -> later(0) {
+                stopClock()
+                end(refine = true)
+            }
             failure is SpeechFailure.Lasting -> pause(failure.why)
             failure == SpeechFailure.Passing -> {
                 failures++

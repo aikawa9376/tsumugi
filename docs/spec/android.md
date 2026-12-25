@@ -956,9 +956,9 @@ never sent again by itself. A Home Chat that waits for your answer to a dialog
 takes no message.
 
 You can switch on a **trigger phrase** in the widget's settings and write your
-own; it is off to begin with. When the dictated words end with the phrase after
-at least one other word, the phrase is removed and the message is sent after a
-cancellable countdown of about one and a half seconds, which starts once any
+own; it is off to begin with. When you pause after words that end with the
+phrase, with at least one other word before it, listening ends as with **Done**,
+the phrase is removed and the message is sent after a cancellable countdown of about one and a half seconds, which starts once any
 correction is done. The phrase inside a sentence, or with nothing before it,
 sends nothing. **Cancel** leaves the words in the field.
 
@@ -966,7 +966,8 @@ sends nothing. **Cancel** leaves the words in the field.
 
 **Listen** reads the bot's latest reply aloud with the device's text-to-speech,
 and shows **Stop** while it plays. Code blocks, long addresses and Markdown marks
-are not read out. A reply is read only when you tap, never by itself. Starting
+are not read out. A reply is read only when you tap, never by itself. Music is
+turned down meanwhile, and a call ends the reading. Starting
 another reply stops the one playing.
 
 ## Settings
