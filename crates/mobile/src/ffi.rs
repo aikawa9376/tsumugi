@@ -511,6 +511,7 @@ mod console;
 mod pages;
 mod review_resume;
 mod voice_input;
+mod widget;
 
 /// This phone: its key, the machines it paired with, and the work it
 /// runs.
@@ -775,6 +776,21 @@ impl WorkWatch {
         let state = self.state.lock().unwrap();
         let live = state.live.as_ref()?;
         (live.route.generation == generation).then(|| live.route.clone())
+    }
+
+    /// The route of the connection `generation`, of a full watch or of one
+    /// of the session states.
+    fn any_route(&self, generation: &str) -> Option<Arc<SelectedRoute>> {
+        self.live_route(generation).or_else(|| {
+            let state = self.state.lock().unwrap();
+            let notifications = state.notifications.as_ref()?;
+            (notifications.route.generation == generation).then(|| notifications.route.clone())
+        })
+    }
+
+    fn is_route(&self, generation: &str, route: &Arc<SelectedRoute>) -> bool {
+        self.any_route(generation)
+            .is_some_and(|live| Arc::ptr_eq(&live, route))
     }
 
     fn route_for_issue(&self, generation: &str, issue: &NewIssue) -> Option<Arc<SelectedRoute>> {

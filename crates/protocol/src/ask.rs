@@ -598,6 +598,20 @@ pub enum Ask {
         project: String,
         bot: String,
     },
+    /// Read how the Home Chat of the bot at this address stands and what its
+    /// agent said last. A host that speaks [`crate::BOT_WIDGET`] is asked.
+    ReadBotLatestReply {
+        project: String,
+        bot: String,
+    },
+    /// Type the user's own `text` into the Home Chat of the bot at this
+    /// address, starting or resuming it when none runs. Where the agent
+    /// works, it is queued. A host that speaks [`crate::BOT_WIDGET`] is asked.
+    PromptBot {
+        project: String,
+        bot: String,
+        text: String,
+    },
     /// Sync the main checkouts with the worktrees of the task of `id`, or,
     /// with `on` false, bring them back where they were.
     SyncTask {
@@ -1325,10 +1339,21 @@ fn is_yes(on: &bool) -> bool {
     *on
 }
 
+/// What a widget reads of a bot.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BotLatestReply {
+    /// Its Home Chat as the notification stream tells of a session; none
+    /// while none is listed.
+    pub chat: Option<crate::SessionState>,
+    /// The latest thing the agent said there; none where it cannot be read.
+    pub reply: Option<String>,
+}
+
 /// What came of an ask.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Answer {
+    BotLatestReply(Box<BotLatestReply>),
     /// The entries after a list, save or delete. Only Variables include values.
     ProjectSecrets {
         entries: Vec<crate::ProjectSecret>,

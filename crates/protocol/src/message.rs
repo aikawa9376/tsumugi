@@ -136,6 +136,13 @@ pub struct ServedEnvironment {
     pub running: usize,
 }
 
+/// The bot a session is the Home Chat of.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HomeChatAddress {
+    pub project: String,
+    pub bot: String,
+}
+
 /// A session's identity and the state the host last listed for it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionState {
@@ -165,6 +172,9 @@ pub struct SessionState {
     /// The agent that the answer to this question must name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub question_agent: Option<Agent>,
+    /// The bot whose Home Chat this is; left out for any other session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub home_chat: Option<HomeChatAddress>,
 }
 
 /// What the work host tells a window.
@@ -234,6 +244,24 @@ mod tests {
             (None, None)
         );
         assert_eq!(serde_json::to_value(state).unwrap(), old);
+    }
+
+    #[test]
+    fn a_session_state_without_a_home_chat_is_written_as_before_and_reads_with_none() {
+        let old = old_session_state();
+        let mut state: SessionState = serde_json::from_value(old.clone()).unwrap();
+        assert_eq!(state.home_chat, None);
+        assert_eq!(serde_json::to_value(&state).unwrap(), old);
+        state.home_chat = Some(HomeChatAddress {
+            project: "p1".into(),
+            bot: "b1".into(),
+        });
+        let encoded = serde_json::to_value(&state).unwrap();
+        assert_eq!(encoded["home_chat"], json!({"project": "p1", "bot": "b1"}));
+        assert_eq!(
+            serde_json::from_value::<SessionState>(encoded).unwrap(),
+            state
+        );
     }
 
     #[test]

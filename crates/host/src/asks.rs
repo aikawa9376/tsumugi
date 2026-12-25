@@ -57,6 +57,7 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
             | Ask::OpenBotChat { .. }
             | Ask::TidyBot { .. }
             | Ask::EnterBotChat { .. }
+            | Ask::PromptBot { .. }
             | Ask::Run { .. }
     ) {
         let prepared = terminal_host::judged(judged.subscribe()).await;
@@ -377,6 +378,15 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
                     session: sessions::hex(terminal),
                 })
             }),
+        Ask::ReadBotLatestReply { project, bot } => {
+            crate::bots::latest_reply(watched, project, bot)
+                .await
+                .map(|read| Answer::BotLatestReply(Box::new(read)))
+                .map_err(|error| error.message)
+        }
+        Ask::PromptBot { project, bot, text } => {
+            crate::bots::prompt_user(watched, project, bot, &text).await
+        }
         Ask::SyncTask { id, on: true } => crate::syncs::start(watched, id)
             .await
             .map(|synced| match synced.iter().find_map(|s| s.error.clone()) {

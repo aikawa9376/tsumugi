@@ -64,6 +64,72 @@ pub(crate) async fn prompt(
     }
 }
 
+/// The user's own words to the bot at this address, typed or queued, whose
+/// Home Chat is started or resumed when none runs. Answers with its session.
+pub(crate) async fn prompt_user(
+    watched: &Watched,
+    project: String,
+    bot: String,
+    text: &str,
+) -> Result<Answer, String> {
+    let text = user_prompt(text)?;
+    let chat = super::enter_chat(watched, project, bot)
+        .await
+        .map_err(|error| error.message)?;
+    let terminal = chat
+        .terminal
+        .ok_or("The Home Chat has no active terminal")?;
+    let session = crate::sessions::hex(terminal);
+    let agent = tokio::time::timeout(Duration::from_secs(25), started(&session, chat.id))
+        .await
+        .map_err(|_| "The Home Chat did not become ready for a message")??;
+    Ok(
+        match crate::queue::submit(&session, agent, &text, &[], None).await? {
+            Answer::Done => Answer::BotChat { session },
+            other => other,
+        },
+    )
+}
+
+fn user_prompt(text: &str) -> Result<String, String> {
+    let text = text.replace("\r\n", "\n");
+    let text = text.trim();
+    if text.is_empty() || text.len() > MAX_MESSAGE {
+        return Err("A message of up to 16 KiB is needed".into());
+    }
+    if text
+        .chars()
+        .any(|ch| ch.is_control() && !matches!(ch, '\n' | '\t'))
+    {
+        return Err("The message contains control characters".into());
+    }
+    Ok(text.into())
+}
+
+/// Whether a Home Chat in `state` can be typed into now; an error where only
+/// its user can move it on.
+fn takes_user_prompt(state: &State) -> Result<bool, &'static str> {
+    match state {
+        State::Starting => Ok(false),
+        State::Waiting(_) => Err("The Home Chat waits for you; answer it first"),
+        _ => Ok(true),
+    }
+}
+
+async fn started(session: &str, record: SessionId) -> Result<tsumugi_model::Agent, String> {
+    let daemon = crate::daemon::daemon();
+    loop {
+        let listed = daemon.sessions().await.map_err(|error| error.to_string())?;
+        let actual = crate::sessions::agents(&listed)
+            .find(|s| s.id == session && s.delegation == Some(record))
+            .ok_or("The Home Chat session no longer exists")?;
+        if takes_user_prompt(&actual.state)? {
+            return Ok(actual.agent);
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+}
+
 /// Whether the bot's Home Chat is seen at work or waiting for an answer, so
 /// that a prompt would only wait.
 pub(super) fn occupied(watched: &Watched, project: &str, bot: &str) -> bool {
@@ -183,6 +249,25 @@ fn reply_text(messages: &[Message], reference: &str, slack_reply: bool) -> Optio
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_home_chat_takes_the_users_words_unless_it_starts_or_waits_for_them() {
+        use tsumugi_model::Wait;
+        for state in [State::Idle, State::Done, State::Working, State::Background] {
+            assert_eq!(takes_user_prompt(&state), Ok(true), "{state:?}");
+        }
+        assert_eq!(takes_user_prompt(&State::Starting), Ok(false));
+        assert!(takes_user_prompt(&State::Waiting(Wait::Input)).is_err());
+        assert!(takes_user_prompt(&State::Waiting(Wait::Permission)).is_err());
+    }
+
+    #[test]
+    fn the_users_words_are_typed_as_written_within_the_bound() {
+        assert_eq!(user_prompt(" go\r\non ").unwrap(), "go\non");
+        assert!(user_prompt("  ").is_err());
+        assert!(user_prompt("a\u{1b}b").is_err());
+        assert!(user_prompt(&"x".repeat(MAX_MESSAGE + 1)).is_err());
+    }
     use tsumugi_model::conversation::Tool;
 
     fn message(role: Role, text: &str) -> Message {

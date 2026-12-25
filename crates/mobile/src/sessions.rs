@@ -553,7 +553,10 @@ pub fn notification_sessions(states: &[SessionState]) -> Vec<SessionEntry> {
                 model: None,
                 effort: None,
                 bot: None,
-                home_chat: None,
+                home_chat: entry.home_chat.as_ref().map(|chat| BotAddress {
+                    project: chat.project.clone(),
+                    bot: chat.bot.clone(),
+                }),
                 project_id: None,
                 project_name: None,
                 project_archived: false,
@@ -1635,6 +1638,7 @@ mod tests {
             }),
             question: None,
             question_agent: None,
+            home_chat: None,
         };
         let entries = notification_sessions(&[state(Some(true)), state(Some(false))]);
         assert_eq!(entries[0].prompt, Prompt::Reply { wait: 1 });
@@ -1660,6 +1664,7 @@ mod tests {
             requester: None,
             question: None,
             question_agent: None,
+            home_chat: None,
         };
         let entries = notification_sessions(&[
             state("lead", "Leader", None),
@@ -1937,6 +1942,7 @@ mod tests {
             requester: None,
             question: None,
             question_agent: None,
+            home_chat: None,
         };
         let entries = notification_sessions(&[
             state("asks", Some(1), Some(true)),
@@ -2475,5 +2481,20 @@ mod tests {
             sessions_with_questions(&work, true)[0].prompt,
             Prompt::Question { .. }
         ));
+    }
+    #[test]
+    fn a_notification_entry_names_the_bot_of_a_home_chat() {
+        let state: SessionState = serde_json::from_value(serde_json::json!({
+            "id": "a", "name": "A", "state": "Idle", "rest": null, "wait": null,
+            "home_chat": {"project": "p1", "bot": "b1"},
+        }))
+        .unwrap();
+        assert_eq!(
+            notification_sessions(&[state])[0].home_chat,
+            Some(BotAddress {
+                project: "p1".into(),
+                bot: "b1".into()
+            })
+        );
     }
 }

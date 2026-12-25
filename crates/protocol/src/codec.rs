@@ -1275,6 +1275,21 @@ mod tests {
         round_trips(crate::Answer::BotChatWaits {
             what: "a permission".into(),
         });
+        round_trips(Ask::ReadBotLatestReply {
+            project: "p1".into(),
+            bot: "b1".into(),
+        });
+        round_trips(Ask::PromptBot {
+            project: "p1".into(),
+            bot: "b1".into(),
+            text: "go on".into(),
+        });
+        round_trips(crate::Answer::BotLatestReply(Box::new(
+            crate::BotLatestReply {
+                chat: None,
+                reply: Some("done".into()),
+            },
+        )));
         round_trips(Ask::EnterBotChat {
             project: "p1".into(),
             bot: "b1".into(),
