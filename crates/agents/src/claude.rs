@@ -761,7 +761,7 @@ mod listing_tests {
     }
 
     #[tokio::test]
-    async fn a_process_exit_invalidates_even_an_empty_listing_with_an_unchanged_file() {
+    async fn only_live_sessions_invalidate_the_listing_even_when_the_cli_leaves_a_file() {
         use std::process::{Command, Stdio};
         let home = tempfile::tempdir().unwrap();
         let dir = home.path().join("sessions");
@@ -769,8 +769,20 @@ mod listing_tests {
         let mut child = Command::new("cat").stdin(Stdio::piped()).spawn().unwrap();
         fs::write(dir.join(format!("{}.json", child.id())), "{}").unwrap();
         let mut cache = ListingCache::default();
-        let run = |_| ("sh".into(), vec!["-c".into(), "echo '[]'".into()], vec![]);
+        let run = |_| {
+            (
+                "sh".into(),
+                vec![
+                    "-c".into(),
+                    r#"echo '{}' > "$1/$$.json"; echo '[]'"#.into(),
+                    "_".into(),
+                    dir.to_str().unwrap().into(),
+                ],
+                vec![],
+            )
+        };
         cache.read(home.path(), run).await.unwrap();
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
         cache
             .read(home.path(), |_| panic!("unexpected listing"))
             .await
