@@ -261,6 +261,25 @@ fn each_answer_lets_the_start_go_or_waits() {
     assert_eq!(again(&ask, &short, NOW + 10), Some(short));
 }
 
+#[test]
+fn with_nothing_left_waiting_comes_before_a_start_that_would_stop() {
+    let nothing = |percent| judged(&settings(""), session(percent), session(95.0));
+    let mut low = held(nothing(91.0));
+    let options = |held: &Held| held.question().options;
+    assert_eq!(options(&low)[0].label, "Start it as it is");
+    // The question that says there is some left is asked anew once there is none.
+    assert_eq!(again(&low, &nothing(93.0), NOW), None);
+    assert_eq!(again(&low, &nothing(100.0), NOW), Some(nothing(100.0)));
+
+    let mut spent = held(nothing(100.0));
+    let shown = options(&spent);
+    assert_eq!(shown[0].label, "Wait until the limit resets");
+    assert!(shown[1].about.contains("stop at once"));
+    assert_eq!(spent.chosen(1), Some(Standing::Paused));
+    assert_eq!(spent.chosen(2), Some(Standing::Cleared { moved: false }));
+    assert_eq!(low.chosen(1), Some(Standing::Cleared { moved: false }));
+}
+
 fn store() -> (tempfile::TempDir, Store) {
     let dir = tempfile::tempdir().unwrap();
     let store = Store::open(&dir.path().join("state.sqlite3")).unwrap();

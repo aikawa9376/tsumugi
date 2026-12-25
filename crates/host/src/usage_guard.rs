@@ -158,6 +158,10 @@ pub(crate) struct Shortage {
     pub window: Window,
     #[serde(default)]
     pub reservation: Option<String>,
+    /// Whether nothing is left, whatever is reserved, so that a start would
+    /// stop at once.
+    #[serde(default)]
+    pub spent: bool,
     /// The whole percentage left, and the one to keep.
     pub left: u8,
     pub keep: u8,
@@ -303,6 +307,11 @@ impl Held {
         choices.push(Choice::Go);
         if self.standing != Standing::Paused {
             choices.push(Choice::Wait);
+            // The first of the two is the one pressed without reading.
+            if self.short.spent {
+                let last = choices.len();
+                choices.swap(last - 2, last - 1);
+            }
         }
         choices
     }
@@ -363,7 +372,11 @@ impl Held {
                     }
                     Choice::Go => option(
                         "Start it as it is".into(),
-                        "This once; the next start is judged again.",
+                        if self.short.spent {
+                            "Nothing is left: it would stop at once."
+                        } else {
+                            "This once; the next start is judged again."
+                        },
                     ),
                     Choice::Wait => option(
                         "Wait until the limit resets".into(),
@@ -418,6 +431,7 @@ fn shortage(
                     typical.unwrap_or_default()
                 )
             });
+            let spent = left < 1.0;
             let left = if reservation.is_some() {
                 crate::delegation::store::history::effective_left(left, reserved)
             } else {
@@ -425,6 +439,7 @@ fn shortage(
             };
             (keep > 0 && left < f64::from(keep)).then(|| Shortage {
                 reservation,
+                spent,
                 profile: profile.id.clone(),
                 label: profile.label().to_owned(),
                 agent: profile.agent(),
@@ -656,6 +671,7 @@ pub(crate) fn again(held: &Held, verdict: &Verdict, now_ms: u64) -> Option<Verdi
             short,
         } => (held.standing == Standing::Paused
             || short.resets_ms != held.short.resets_ms
+            || short.spent != held.short.spent
             || *standing != held.standing
             || *alternative != held.alternative)
             .then(|| verdict.clone()),

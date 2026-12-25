@@ -292,6 +292,7 @@ fn nothing_is_looked_at_while_lessons_are_off_or_the_usage_guard_would_hold_the_
     assert!(may_look(&settings, &Verdict::Go));
     let short = Shortage {
         reservation: None,
+        spent: false,
         profile: ProfileId::builtin(Agent::Claude),
         label: "Claude".into(),
         agent: Agent::Claude,
