@@ -65,7 +65,7 @@ internal fun speechFailure(code: Int): SpeechFailure = when (code) {
 }
 
 /** The device's recognizer, telling [dictation] what it hears. Main thread only. */
-private class DeviceSpeech(context: Context, private val dictation: () -> Dictation) : SpeechEngine {
+internal class DeviceSpeech(context: Context, private val dictation: () -> Dictation) : SpeechEngine {
     private val recognizer = SpeechRecognizer.createSpeechRecognizer(context).apply {
         setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) = dictation().ready()

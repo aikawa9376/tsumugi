@@ -114,7 +114,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openNotification(intent: Intent) {
-        intent.pullFeedbackNotificationTarget()?.let(model::openPullNotification)
+        intent.botTarget()?.let(model::openBotFromWidget)
+            ?: intent.pullFeedbackNotificationTarget()?.let(model::openPullNotification)
             ?: intent.sessionNotificationTarget()?.let(model::openNotification)
     }
 

@@ -1,0 +1,90 @@
+package io.github.aikawa9376.tsumugi.android
+
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import io.github.aikawa9376.tsumugi.core.BotAddress
+import io.github.aikawa9376.tsumugi.core.BotReplyOutcome
+import io.github.aikawa9376.tsumugi.core.PhoneException
+import io.github.aikawa9376.tsumugi.core.PullRequest
+import io.github.aikawa9376.tsumugi.core.ReplyOutcome
+import io.github.aikawa9376.tsumugi.core.Standing
+import io.github.aikawa9376.tsumugi.core.UpdateOffer
+import io.github.aikawa9376.tsumugi.core.WorkListener
+import io.github.aikawa9376.tsumugi.core.WorkView
+import io.github.aikawa9376.tsumugi.core.WorkWatch
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.withTimeoutOrNull
+
+/**
+ * A connection to one machine for what a widget, its sheet or its reading asks, which lasts no
+ * longer than they do: nothing of it polls. Main thread only, except that asks run off it.
+ */
+internal class BotLink(context: Context, private val machine: String) {
+    private val app = context.applicationContext as TsumugiApplication
+    private val main = Handler(Looper.getMainLooper())
+    private var watch: WorkWatch? = null
+    private var generation = CompletableDeferred<String>()
+    private var closed = false
+
+    private fun open() {
+        if (watch != null || closed) return
+        val told = generation
+        val listener = object : WorkListener {
+            override fun standing(revision: ULong, standing: Standing) = Unit
+            override fun updateAvailable(revision: ULong, offer: UpdateOffer?) = Unit
+            override fun newPullFeedback(pulls: List<PullRequest>) = Unit
+            override fun work(view: WorkView) {
+                main.post { told.complete(view.generation) }
+            }
+        }
+        watch = try {
+            app.phone.watchSessions(machine, app.multicast, listener)
+        } catch (_: PhoneException) {
+            null
+        }
+    }
+
+    private suspend fun <T> ask(call: (WorkWatch, String) -> T): T? {
+        if (!app.canUseLocalNetwork()) return null
+        open()
+        val watch = watch ?: return null
+        val generation = withTimeoutOrNull(CONNECT_MS) { generation.await() } ?: return null
+        // An ask blocks its thread; awaiting it apart lets whoever waits give up on it.
+        return CoroutineScope(Dispatchers.IO).async {
+            try {
+                call(watch, generation)
+            } catch (_: IllegalStateException) {
+                null
+            }
+        }.await()
+    }
+
+    suspend fun read(project: String, bot: String): BotReplyOutcome =
+        ask { watch, generation -> app.phone.readBotReply(watch, generation, BotAddress(project, bot)) }
+            ?: BotReplyOutcome.Failed("The work machine is out of reach")
+
+    suspend fun prompt(project: String, bot: String, text: String): ReplyOutcome =
+        ask { watch, generation -> app.phone.promptBot(watch, generation, BotAddress(project, bot), text) }
+            ?: ReplyOutcome.NotSent("The work machine is out of reach")
+
+    suspend fun refine(session: String, heard: String, before: String) =
+        ask { watch, generation -> app.phone.refineVoiceInput(watch, generation, session, heard, before) }
+
+    fun close() {
+        if (closed) return
+        closed = true
+        watch?.let {
+            it.stop()
+            it.close()
+        }
+        watch = null
+    }
+
+    private companion object {
+        const val CONNECT_MS = 8_000L
+    }
+}

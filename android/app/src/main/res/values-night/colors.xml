@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="widget_surface">#1A2420</color>
+    <color name="widget_text">#E6EFE9</color>
+    <color name="widget_muted">#B7C9C0</color>
+    <color name="widget_button">#244D43</color>
+    <color name="widget_button_text">#C3F0E2</color>
+    <color name="widget_working">#B9D7F5</color>
+    <color name="widget_attention">#F6D88B</color>
+    <color name="widget_idle">#B7C9C0</color>
+    <color name="widget_error">#FFB4AB</color>
+    <color name="widget_offline">#879D90</color>
+</resources>
