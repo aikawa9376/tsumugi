@@ -421,6 +421,7 @@ impl Shown {
                         Change::Details(
                             DetailsChange::Transcript { session, .. }
                             | DetailsChange::TranscriptAppend { session, .. }
+                            | DetailsChange::Context { session, .. }
                             | DetailsChange::Ports { session, .. }
                             | DetailsChange::Timeline { session, .. }
                             | DetailsChange::TimelineRollup { session, .. }
@@ -442,6 +443,9 @@ impl Shown {
                                     .is_none_or(|read| {
                                         read.id != conversation.id
                                             || read.stats.tokens != conversation.stats.tokens
+                                            || read.stats.context != conversation.stats.context
+                                            || read.stats.context_used
+                                                != conversation.stats.context_used
                                             || read.stats.model != conversation.stats.model
                                             || read.stats.effort != conversation.stats.effort
                                             || read.stats.token_pricing
@@ -2789,6 +2793,60 @@ mod tests {
         };
         assert_eq!(sight.commands.unwrap().dir, PathBuf::from("/new-work"));
         assert!(shown.take_detail().unwrap().unwrap().commands.is_empty());
+    }
+
+    #[test]
+    fn latest_context_refreshes_the_open_sheet_even_when_totals_do_not_change() {
+        let work = snapshot()
+            .seq(5)
+            .listed(listed().sessions([session("a").session_id("now")]))
+            .build();
+        let mut shown = Shown::default();
+        shown.take(Event::Snapshot(Box::new(work)));
+        shown.select(Some("a".into()));
+        let report = |context_used| DetailsChange::Conversation {
+            session: "a".into(),
+            conversation: tsumugi_protocol::ConversationRead {
+                id: "now".into(),
+                stats: tsumugi_model::ConversationStats {
+                    context_used,
+                    ..Default::default()
+                },
+            },
+        };
+        shown.take(patch(6).change(report(Some(98_500))).into());
+        assert_eq!(
+            shown
+                .take_detail()
+                .unwrap()
+                .unwrap()
+                .consumption
+                .unwrap()
+                .context
+                .as_deref(),
+            Some("98.5k tokens")
+        );
+        shown.take(patch(7).change(report(None)).into());
+        assert!(shown.take_detail().unwrap().unwrap().consumption.is_none());
+        let probe = DetailsChange::Context {
+            session: "a".into(),
+            context: tsumugi_protocol::ContextRead {
+                conversation: "now".into(),
+                context: (500, 2000),
+            },
+        };
+        shown.take(patch(8).change(probe).into());
+        assert_eq!(
+            shown
+                .take_detail()
+                .unwrap()
+                .unwrap()
+                .consumption
+                .unwrap()
+                .context
+                .as_deref(),
+            Some("25% used · 500 / 2k tokens")
+        );
     }
 
     #[test]

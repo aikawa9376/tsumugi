@@ -9,9 +9,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
 import io.github.aikawa9376.tsumugi.core.Consumption
 
-@Composable
-internal fun ConsumptionFacts(usage: Consumption) {
-    val facts = buildList {
+internal fun consumptionFacts(usage: Consumption): List<Pair<String, String>> =
+    buildList {
+        usage.context?.let { add("Context" to it) }
         usage.tokens?.let { tokens ->
             val label = if (usage.withoutTokens > 0uL) "Tokens used (partial)" else "Tokens used"
             val breakdown = buildList {
@@ -33,6 +33,10 @@ internal fun ConsumptionFacts(usage: Consumption) {
         }
         if (coverage.isNotEmpty()) add("Coverage" to coverage.joinToString(" · "))
     }
+
+@Composable
+internal fun ConsumptionFacts(usage: Consumption) {
+    val facts = consumptionFacts(usage)
     if (facts.isEmpty()) return
     SelectionContainer {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
