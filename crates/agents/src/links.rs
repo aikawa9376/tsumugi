@@ -117,6 +117,9 @@ impl Collector {
         content: Value,
         exists: &dyn Fn(&Path) -> bool,
     ) {
+        if role == "user" && has_user_text(&content) {
+            self.conversation.end_turn();
+        }
         self.take(
             &serde_json::json!({"type": role, "timestamp": timestamp, "message": {"content": content}}),
             exists,
@@ -259,6 +262,15 @@ impl Collector {
 
     pub fn messages(&self) -> Vec<tsumugi_model::conversation::Message> {
         self.conversation.messages.clone()
+    }
+
+    pub fn turn_start(&self) -> usize {
+        self.conversation.turn_start
+    }
+
+    pub(crate) fn note_turn_boundary(&mut self) {
+        self.conversation.end_turn();
+        self.conversation.note_boundary();
     }
 
     /// The calls of the agent's own plan tools, oldest first.
@@ -633,6 +645,14 @@ fn delivered_follow_up(record: &Value) -> Option<Value> {
 /// Whether Claude Code put `record` in the user's turn itself, as the
 /// notice that a background task ended: neither said by the user nor a
 /// prompt of theirs.
+fn has_user_text(content: &Value) -> bool {
+    match content {
+        Value::String(_) => true,
+        Value::Array(parts) => parts.iter().any(|p| p["type"] == "text"),
+        _ => false,
+    }
+}
+
 pub(crate) fn from_the_system(record: &Value) -> bool {
     record["promptSource"] == "system"
         || record["origin"]["kind"] == "task-notification"

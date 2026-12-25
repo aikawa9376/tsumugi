@@ -89,6 +89,10 @@ impl Transcript {
         self.found.messages()
     }
 
+    pub fn turn_start(&self) -> usize {
+        self.found.turn_start()
+    }
+
     pub fn pictures(&mut self) -> crate::links::Pictures {
         self.found.pictures()
     }

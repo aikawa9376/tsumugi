@@ -6,6 +6,11 @@ use tsumugi_model::conversation::{Message, Role, Tool, asks, given, kept};
 #[derive(Debug, Clone, Default)]
 pub(super) struct Conversation {
     pub messages: Vec<Message>,
+    /// Where the latest turn not begun by the user's words starts in
+    /// `messages`, once the assistant has answered in it.
+    pub turn_start: usize,
+    pending_turn_start: Option<usize>,
+    turn_ended: bool,
     /// The pictures each user message carried, by the message's place and
     /// the names they are kept under.
     pub images: Vec<(usize, Vec<String>)>,
@@ -28,11 +33,30 @@ enum Part<'a> {
 }
 
 impl Conversation {
+    pub fn end_turn(&mut self) {
+        if !self.messages.is_empty() {
+            self.turn_ended = true;
+        }
+    }
+
+    pub fn note_boundary(&mut self) {
+        if !self.messages.is_empty() {
+            self.pending_turn_start = Some(self.messages.len());
+        }
+    }
+
+    fn promote_turn_start(&mut self) {
+        if let Some(start) = self.pending_turn_start.take() {
+            self.turn_start = start;
+        }
+    }
+
     pub fn turn_error(&mut self, text: &str, at_ms: Option<u64>) {
         if text.trim().is_empty() {
             return;
         }
-        if let Some(last) = self.messages.last_mut()
+        if self.pending_turn_start.is_none()
+            && let Some(last) = self.messages.last_mut()
             && last.role == Role::Assistant
             && !last.thinking
             && last.tool.is_none()
@@ -41,6 +65,7 @@ impl Conversation {
             last.turn_error = true;
             return;
         }
+        self.promote_turn_start();
         self.messages.push(Message {
             role: Role::Assistant,
             text: text.into(),
@@ -53,38 +78,65 @@ impl Conversation {
     }
 
     pub fn take(&mut self, record: &Value) {
+        if record["type"] == "system" {
+            if matches!(
+                record["subtype"].as_str(),
+                Some("turn_duration" | "stop_hook_summary")
+            ) {
+                self.end_turn();
+            }
+            return;
+        }
         let role = match record["type"].as_str() {
             Some("user") => Role::User,
             Some("assistant") => Role::Assistant,
             _ => return,
         };
         if record["isMeta"] == true || record["origin"]["kind"] == "peer" {
+            if role == Role::User && self.turn_ended && meta_starts_turn(record) {
+                self.note_boundary();
+            }
             return;
         }
         let at_ms = record["timestamp"].as_str().and_then(crate::time::epoch_ms);
-        if role == Role::User
-            && let Some(notice) = summary_of(record).or_else(|| notice_of(record))
-        {
-            self.messages.push(Message {
-                role: Role::Assistant,
-                text: String::new(),
-                at_ms,
-                thinking: false,
-                turn_error: false,
-                narration: false,
-                tool: Some(notice),
-            });
-            return;
+        if role == Role::User {
+            let compact = summary_of(record);
+            let task = if compact.is_none() {
+                notice_of(record)
+            } else {
+                None
+            };
+            if let Some(notice) = compact.or_else(|| task.clone()) {
+                self.messages.push(Message {
+                    role: Role::Assistant,
+                    text: String::new(),
+                    at_ms,
+                    thinking: false,
+                    turn_error: false,
+                    narration: false,
+                    tool: Some(notice),
+                });
+                if task.is_some() && self.turn_ended {
+                    self.note_boundary();
+                }
+                return;
+            }
         }
         if super::from_the_system(record) {
+            if role == Role::User && self.turn_ended && record["isCompactSummary"] != true {
+                self.note_boundary();
+            }
             return;
         }
         let thinking = role == Role::Assistant && is_thinking(record);
         let content = &record["message"]["content"];
         if role == Role::Assistant && record["isApiErrorMessage"] == true {
             self.turn_error(&flatten(content), at_ms);
+            self.end_turn();
             return;
         }
+        let ends_turn = role == Role::Assistant
+            && record["message"]["stop_reason"].as_str() == Some("end_turn");
         let before = self.messages.len();
         let parts: Vec<Part> = match content {
             Value::String(s) => vec![Part::Words {
@@ -112,11 +164,20 @@ impl Conversation {
                     _ => None,
                 })
                 .collect(),
-            _ => return,
+            _ => {
+                if ends_turn {
+                    self.end_turn();
+                }
+                return;
+            }
         };
         // Words next to each other of one kind are one message.
         let mut spans: Vec<(bool, bool, String)> = Vec::new();
-        let flush = |this: &mut Self, spans: &mut Vec<(bool, bool, String)>| {
+        let mut skipped_turn_starter = false;
+        let mut had_tool_result = false;
+        let flush = |this: &mut Self,
+                     spans: &mut Vec<(bool, bool, String)>,
+                     skipped_turn_starter: &mut bool| {
             for (thinking, narration, text) in spans.drain(..) {
                 let text = super::without_reminders(&text);
                 let text = if role == Role::User {
@@ -124,8 +185,15 @@ impl Conversation {
                 } else {
                     text
                 };
-                if text.trim().is_empty() || (role == Role::User && injected(text.trim())) {
+                let trimmed = text.trim();
+                if trimmed.is_empty() || (role == Role::User && injected(trimmed)) {
+                    if role == Role::User && starts_non_user_turn(trimmed) {
+                        *skipped_turn_starter = true;
+                    }
                     continue;
+                }
+                if role == Role::Assistant {
+                    this.promote_turn_start();
                 }
                 this.messages.push(Message {
                     role,
@@ -156,7 +224,7 @@ impl Conversation {
                     }
                 }
                 Part::Call(call) => {
-                    flush(self, &mut spans);
+                    flush(self, &mut spans, &mut skipped_turn_starter);
                     self.call(
                         call["id"].as_str().unwrap_or_default(),
                         call["name"].as_str().unwrap_or_default(),
@@ -165,7 +233,8 @@ impl Conversation {
                     );
                 }
                 Part::Returned(result) => {
-                    flush(self, &mut spans);
+                    had_tool_result = true;
+                    flush(self, &mut spans, &mut skipped_turn_starter);
                     self.returned(
                         result["tool_use_id"].as_str().unwrap_or_default(),
                         &result["content"],
@@ -174,9 +243,26 @@ impl Conversation {
                 }
             }
         }
-        flush(self, &mut spans);
-        if role == Role::User {
-            self.keep_pictures(content, before);
+        flush(self, &mut spans, &mut skipped_turn_starter);
+        match role {
+            Role::Assistant => {
+                if ends_turn {
+                    self.end_turn();
+                } else {
+                    self.turn_ended = false;
+                }
+            }
+            Role::User => {
+                if self.messages.len() > before {
+                    self.pending_turn_start = None;
+                    self.turn_ended = false;
+                    self.keep_pictures(content, before);
+                } else if had_tool_result {
+                    self.turn_ended = false;
+                } else if self.turn_ended && skipped_turn_starter {
+                    self.note_boundary();
+                }
+            }
         }
     }
 
@@ -220,6 +306,8 @@ impl Conversation {
         if name.is_empty() {
             return;
         }
+        self.promote_turn_start();
+        self.turn_ended = false;
         if tsumugi_model::conversation::tools::Kind::of(name)
             == tsumugi_model::conversation::tools::Kind::Plan
         {
@@ -234,9 +322,27 @@ impl Conversation {
 
     /// Leave out the call `id`.
     pub fn forget(&mut self, id: &str) {
-        self.plans.retain(|p| p.id != id || id.is_empty());
-        self.messages
-            .retain(|m| m.tool.as_ref().is_none_or(|t| t.id != id || id.is_empty()));
+        if id.is_empty() {
+            return;
+        }
+        self.plans.retain(|p| p.id != id);
+        let (was_start, was_pending) = (self.turn_start, self.pending_turn_start);
+        let mut at = 0;
+        self.messages.retain(|m| {
+            let keep = m.tool.as_ref().is_none_or(|t| t.id != id);
+            if !keep {
+                if at < was_start {
+                    self.turn_start -= 1;
+                }
+                if let (Some(pending), Some(was)) = (&mut self.pending_turn_start, was_pending)
+                    && at < was
+                {
+                    *pending -= 1;
+                }
+            }
+            at += 1;
+            keep
+        });
     }
 
     /// The call `id` returned `content`; a result of a call not seen is not
@@ -471,6 +577,38 @@ fn is_narration(block: &Value, text: &str) -> bool {
 
 pub(super) fn is_thinking(record: &Value) -> bool {
     record["message"]["phase"] == "analysis" || record["message"]["channel"] == "analysis"
+}
+
+fn meta_starts_turn(record: &Value) -> bool {
+    if matches!(
+        record["origin"]["kind"].as_str(),
+        Some("channel" | "peer" | "task-notification")
+    ) {
+        return true;
+    }
+    let text = flatten(&record["message"]["content"]);
+    let trimmed = text.trim();
+    !trimmed.is_empty()
+        && ![
+            "<system-reminder>",
+            "[Image:",
+            "Caveat:",
+            "<local-command",
+            "<command-",
+        ]
+        .iter()
+        .any(|prefix| trimmed.starts_with(prefix))
+}
+
+fn starts_non_user_turn(text: &str) -> bool {
+    [
+        "[message] from ",
+        "<teammate-message",
+        "<task-notification>",
+        "<channel",
+    ]
+    .iter()
+    .any(|prefix| text.starts_with(prefix))
 }
 
 fn injected(text: &str) -> bool {

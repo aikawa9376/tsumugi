@@ -108,6 +108,9 @@ impl ConversationReader for Transcript {
     fn messages(&self) -> Vec<tsumugi_model::conversation::Message> {
         self.found.messages()
     }
+    fn turn_start(&self) -> usize {
+        self.found.turn_start()
+    }
     fn read(&mut self) -> Links {
         self.refresh();
         self.found.links()
@@ -252,5 +255,52 @@ mod tests {
         assert_eq!(tools::command(&calls[2]).as_deref(), Some("cargo test"));
         assert_eq!(Work::of(&calls[3].name), Work::List);
         assert_eq!(Work::of(&calls[4].name), Work::Web);
+    }
+
+    #[test]
+    fn a_turn_begun_by_a_tsumugi_message_clears_earlier_await_reply_once_it_answers() {
+        use tsumugi_model::conversation::reply::awaits_reply;
+        let root = tempfile::tempdir().unwrap();
+        let path = kept(
+            root.path(),
+            "c2",
+            &[
+                line(
+                    json!({"role": "user", "message": {"content": [{"type": "text",
+                    "text": "<user_query>\nStart\n</user_query>"}]}}),
+                ),
+                line(json!({"role": "assistant", "message": {"content": [
+                    {"type": "tool_use", "name": "mcp__tsumugi__await_reply", "input": {}},
+                    {"type": "text", "text": "Choose A or B."}
+                ]}})),
+                line(json!({"type": "turn_ended", "status": "success"})),
+                line(
+                    json!({"role": "user", "message": {"content": [{"type": "text",
+                    "text": "<user_query>\n[message] from worker (w1) working in /w:\nworker_done\noutcome: succeeded\nsummary: done\n</user_query>"}]}}),
+                ),
+            ],
+        );
+        let mut reader =
+            Transcript::open(root.path().into(), "c2".into(), root.path(), root.path());
+        let judged = |reader: &mut Transcript| {
+            reader.read();
+            let ms = reader.messages();
+            awaits_reply(&ms[reader.turn_start().min(ms.len())..])
+        };
+        assert!(judged(&mut reader), "boundary alone keeps wait");
+
+        append(
+            &path,
+            &line(json!({"role": "assistant", "message": {"content": [
+                {"type": "text", "text": "Worker completed."}
+            ]}})),
+        );
+        assert!(!judged(&mut reader));
+        assert!(
+            reader
+                .messages()
+                .iter()
+                .all(|m| !m.text.contains("[message] from "))
+        );
     }
 }
