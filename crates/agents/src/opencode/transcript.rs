@@ -52,6 +52,7 @@ pub(super) struct Transcript {
     running: Option<Running>,
     links: Links,
     messages: Vec<tsumugi_model::conversation::Message>,
+    turn_start: usize,
     stats: ConversationStats,
 }
 
@@ -73,6 +74,7 @@ impl Transcript {
             running: None,
             links: Links::default(),
             messages: Vec::new(),
+            turn_start: 0,
             stats: ConversationStats::default(),
         }
     }
@@ -190,6 +192,7 @@ impl Transcript {
         }
         self.links = found.links();
         self.messages = found.messages();
+        self.turn_start = found.turn_start();
         self.stats = stats;
     }
 
@@ -299,6 +302,9 @@ fn iso(ms: u64) -> String {
 impl ConversationReader for Transcript {
     fn messages(&self) -> Vec<tsumugi_model::conversation::Message> {
         self.messages.clone()
+    }
+    fn turn_start(&self) -> usize {
+        self.turn_start
     }
     fn stats(&self) -> ConversationStats {
         self.stats.clone()
@@ -597,5 +603,52 @@ mod tests {
             crate::time::timestamp_ms(&json!(iso(1_792_859_012_076))),
             Some(1_792_859_012_076)
         );
+    }
+
+    #[test]
+    fn a_turn_begun_by_a_tsumugi_message_clears_earlier_await_reply_once_it_answers() {
+        use tsumugi_model::conversation::reply::awaits_reply;
+        let d = Path::new("/w");
+        let mut t = reader(d, &json!({})).0;
+        let judged = |t: &Transcript| {
+            let ms = t.messages();
+            awaits_reply(&ms[t.turn_start().min(ms.len())..])
+        };
+        let await_call = json!({
+            "type": "tool", "id": "t1", "name": "tsumugi_await_reply",
+            "state": {"status": "completed", "input": {}, "content": [{"type": "text", "text": "Noted"}]}
+        });
+        t.take(&json!({"messages": [
+            {"type": "user", "text": "Start"},
+            {"type": "assistant", "content": [await_call, {"type": "text", "text": "Choose A or B."}]},
+            {"type": "idle", "outcome": "succeeded"},
+            {"type": "user", "text": "[message] from worker (w1) working in /w:\nworker_done\noutcome: succeeded\nsummary: done"}
+        ]}));
+        assert!(judged(&t), "boundary alone keeps wait");
+
+        t.take(&json!({"messages": [
+            {"type": "user", "text": "Start"},
+            {"type": "assistant", "content": [await_call, {"type": "text", "text": "Choose A or B."}]},
+            {"type": "idle", "outcome": "succeeded"},
+            {"type": "user", "text": "[message] from worker (w1) working in /w:\nworker_done\noutcome: succeeded\nsummary: done"},
+            {"type": "assistant", "content": [{"type": "text", "text": "Worker completed."}]},
+            {"type": "idle", "outcome": "succeeded"}
+        ]}));
+        assert!(!judged(&t));
+        assert!(
+            t.messages()
+                .iter()
+                .all(|m| !m.text.contains("[message] from "))
+        );
+
+        t.take(&json!({"messages": [
+            {"type": "user", "text": "Start"},
+            {"type": "assistant", "content": [await_call, {"type": "text", "text": "Choose A or B."}]},
+            {"type": "idle", "outcome": "succeeded"},
+            {"type": "user", "text": "[message] from worker (w1) working in /w:\nworker_done\noutcome: succeeded\nsummary: done"},
+            {"type": "assistant", "content": [{"type": "text", "text": "Worker completed. Merge now?"}]},
+            {"type": "idle", "outcome": "succeeded"}
+        ]}));
+        assert!(judged(&t));
     }
 }

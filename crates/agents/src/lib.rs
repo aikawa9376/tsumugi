@@ -333,6 +333,11 @@ pub trait ConversationReader: Send {
     fn messages(&self) -> Vec<tsumugi_model::conversation::Message> {
         Vec::new()
     }
+    /// Where the latest turn begins in [`Self::messages`], when it began
+    /// without words of the user's own and has already answered.
+    fn turn_start(&self) -> usize {
+        0
+    }
     /// The calls the agent made of its own plan tool, whole, oldest first,
     /// for an agent whose plan is read from its transcript.
     fn plans(&self) -> Vec<crate::links::PlanCall> {

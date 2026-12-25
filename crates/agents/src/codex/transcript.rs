@@ -311,12 +311,16 @@ impl Follow for Transcript {
                                     _ => None,
                                 })
                                 .collect();
-                            self.found.take(
-                                &json!({"type":role, "timestamp":timestamp,
-                            "message":{"content":parts, "channel":payload["channel"],
-                                "phase":payload["phase"]}}),
-                                &|p| p.is_file(),
-                            );
+                            if role == "user" {
+                                self.feed(timestamp, "user", json!(parts));
+                            } else {
+                                self.found.take(
+                                    &json!({"type":role, "timestamp":timestamp,
+                                "message":{"content":parts, "channel":payload["channel"],
+                                    "phase":payload["phase"]}}),
+                                    &|p| p.is_file(),
+                                );
+                            }
                         }
                     }
                     Some("reasoning") => {
@@ -473,6 +477,10 @@ impl ConversationReader for Transcript {
 
     fn messages(&self) -> Vec<tsumugi_model::conversation::Message> {
         self.found.messages()
+    }
+
+    fn turn_start(&self) -> usize {
+        self.found.turn_start()
     }
 
     fn plans(&self) -> Vec<crate::links::PlanCall> {
@@ -1171,5 +1179,96 @@ mod tests {
         );
         assert_eq!(plans[1].tool, "update_plan");
         assert_eq!(plans[1].input["plan"][1]["step"], "b");
+    }
+
+    #[test]
+    fn a_turn_begun_by_a_tsumugi_message_does_not_inherit_await_reply_and_stays_hidden() {
+        use tsumugi_model::conversation::reply::awaits_reply;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("rollout.jsonl");
+        let judged = |reader: &mut Transcript| {
+            reader.read();
+            let ms = reader.messages();
+            awaits_reply(&ms[reader.turn_start().min(ms.len())..])
+        };
+        std::fs::write(
+            &path,
+            [
+                message("user", "Start"),
+                record(
+                    "response_item",
+                    json!({"type":"function_call","name":"mcp__tsumugi__await_reply","call_id":"a1","arguments":"{}"}),
+                ),
+                record(
+                    "response_item",
+                    json!({"type":"function_call_output","call_id":"a1","output":"Noted"}),
+                ),
+                message("assistant", "Tell me which option."),
+            ]
+            .concat(),
+        )
+        .unwrap();
+        let mut reader = Transcript::new(path.clone(), dir.path(), dir.path());
+        assert!(judged(&mut reader));
+
+        // Boundary with no reply yet keeps the wait.
+        append(
+            &path,
+            &record(
+                "response_item",
+                json!({"type":"message","role":"user",
+                    "content":[{"type":"input_text","text":"[message] from worker (w1) working in /w:\nworker_done\noutcome: succeeded\nsummary: fixed"}]}),
+            ),
+        );
+        assert!(judged(&mut reader));
+
+        // Script executed and forgotten in the notification turn keeps turn_start aligned.
+        append(
+            &path,
+            &[
+                record(
+                    "response_item",
+                    json!({"type":"custom_tool_call","name":"exec","call_id":"s1","input":"1+1"}),
+                ),
+                item(json!({"type":"CommandExecution","id":"e1","command":["/bin/sh","-lc","true"],"status":"completed","exit_code":0,"aggregated_output":""})),
+                record(
+                    "response_item",
+                    json!({"type":"custom_tool_call_output","call_id":"s1","output":"done"}),
+                ),
+                message("assistant", "The worker finished; nothing left."),
+            ]
+            .concat(),
+        );
+        assert!(!judged(&mut reader));
+        assert!(
+            reader
+                .messages()
+                .iter()
+                .all(|m| !m.text.contains("[message] from "))
+        );
+
+        // Next notification turn ends with a question and waits again.
+        append(
+            &path,
+            &[
+                record(
+                    "response_item",
+                    json!({"type":"message","role":"user",
+                        "content":[{"type":"input_text","text":"[message] from peer (p1) working in /w:\ncheck"}]}),
+                ),
+                message("assistant", "Should I merge now?"),
+            ]
+            .concat(),
+        );
+        assert!(judged(&mut reader));
+
+        // Replacing the rollout resets turn_start cleanly.
+        std::fs::write(
+            &path,
+            [message("user", "Fresh"), message("assistant", "Done.")].concat(),
+        )
+        .unwrap();
+        assert!(!judged(&mut reader));
+        assert_eq!(reader.turn_start(), 0);
     }
 }

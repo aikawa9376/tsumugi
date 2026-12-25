@@ -515,7 +515,9 @@ the same as JSON. `tsumugi session explain --file <path>
 Of the sessions whose turn ended, the work host tells those that wait for your
 reply from those that only reported. A turn waits for your reply when its agent
 called `await_reply` in that turn, or, without it, when the last paragraph of
-its last words ends with a question mark. Every other turn that ended is a
+its last words ends with a question mark. A turn that began without a prompt of
+yours is judged on its own once it answers, and does not keep a wait from the
+turn before it. Every other turn that ended is a
 report, which every window and phone shows as idle, outside what waits on you.
 The host reads the conversation of every agent it can read, and never takes a
 session whose conversation it cannot read for one that waits. A question or a
@@ -726,3 +728,6 @@ short summary of the error that ended the turn.
 - a report of waiting whose screen shows no dialog for twenty seconds without a break is taken as lost and stands as done, in the background or working as the screen reads
 - a dialog on screen, an unreadable or undecided screen, a question unanswered in the transcript, a host-held approval or another report keeps or resets the wait
 - no recorded or known permission, question, trust or picker dialog of any agent reads as idle, working or in the background
+- a turn begun by a message or a finished background task after a turn that waited for a reply does not keep that wait once it answers, and waits again when it asks or calls `await_reply` itself
+- a boundary with no answer after it yet, and a reminder in the middle of a turn, leave the turn's wait standing
+- messages that start a turn without the user do not appear in the conversation shown
