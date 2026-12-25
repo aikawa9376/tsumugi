@@ -261,6 +261,7 @@ private fun McpRow(
             Mono(row.summary)
             Muted(row.originLabel)
             Muted("Given to: " + mcpAgentsLine(row, page))
+            if (row.botsOnly) Muted("Selected bots only")
             for (entry in row.transport.entries()) Muted(mcpEntryLine(entry))
             if (row.secretsMissing.isNotEmpty()) {
                 Text(
@@ -446,6 +447,24 @@ private fun McpFormScreen(
         item(key = "add-entry") {
             OutlinedButton(onClick = { controller.editDraft { it.addEntry() } }, enabled = editable) {
                 Text(if (draft.kind == McpKind.Remote) "Add a header" else "Add a variable")
+            }
+        }
+        if (page?.scopesSupported == true) {
+            item(key = "scope") {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    SectionHeading("Scope")
+                    Muted("Selected bots only keeps it from every other session; turn it on in a bot's editor.")
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        for ((only, label) in listOf(false to "All sessions", true to "Selected bots only")) {
+                            FilterChip(
+                                selected = (draft.botsOnly == true) == only,
+                                onClick = { controller.editDraft { it.copy(botsOnly = only) } },
+                                label = { Text(label) },
+                                enabled = editable,
+                            )
+                        }
+                    }
+                }
             }
         }
         if (page != null && page.agents.isNotEmpty()) {

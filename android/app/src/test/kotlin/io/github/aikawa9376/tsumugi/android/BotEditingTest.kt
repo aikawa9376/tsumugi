@@ -253,4 +253,13 @@ class BotEditingTest {
         assertTrue(scheduleProblem(create, BotEditOutcome.Unknown("Lost."))!!.contains("does not make a second one"))
         assertTrue(scheduleProblem(run, BotEditOutcome.Unknown("Lost."))!!.contains("Check the schedule"))
     }
+
+    @Test
+    fun a_bot_has_on_the_servers_its_entry_names() {
+        val projects = listOf(
+            BotProject("home", "Home", listOf(BotEntry("a", "Ops", null, bot(), mcpServers = listOf("s1")))),
+        )
+        assertEquals(setOf("s1"), botMcpServers(projects, BotAddress("home", "a")))
+        assertEquals(emptySet<String>(), botMcpServers(projects, BotAddress("home", "b")))
+    }
 }

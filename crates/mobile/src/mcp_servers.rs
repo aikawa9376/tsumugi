@@ -205,6 +205,7 @@ pub struct McpServerRow {
     /// started.
     pub can_check: bool,
     /// Whether only the bots it is turned on for are given it.
+    #[uniffi(default = false)]
     pub bots_only: bool,
     /// The form of this server, with no secret value.
     pub form: McpDefinitionInput,
@@ -227,6 +228,7 @@ pub struct McpListPage {
     /// Who is given the servers, and that a change applies afterwards.
     pub agents_note: String,
     /// Whether the work host keeps a server's scope, so the form offers it.
+    #[uniffi(default = false)]
     pub scopes_supported: bool,
 }
 

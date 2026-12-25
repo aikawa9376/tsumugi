@@ -631,4 +631,13 @@ class McpModelTest {
         assertEquals("X = 1", mcpEntryLine(McpEntryView("X", McpEntryHow.PLAIN, "1", false)))
         assertTrue(mcpEntryLine(McpEntryView("HOME", McpEntryHow.INHERIT, null, false)).startsWith("HOME:"))
     }
+
+    @Test
+    fun a_form_keeps_the_scope_it_was_given_and_says_none_where_none_was_chosen() {
+        val kept = mcpDefinition(id = "s").copy(botsOnly = true)
+        assertEquals(true, McpDraft.of(kept, emptyList()) { "unused" }.input().botsOnly)
+        val blank = McpDraft.blank("new")
+        assertNull(blank.input().botsOnly)
+        assertEquals(false, blank.copy(botsOnly = false).input().botsOnly)
+    }
 }
