@@ -244,9 +244,14 @@ pub fn link_sections(
             Entry::Agent(a) => {
                 let (label, tag) = shown_agent(a, now_ms);
                 let (tone, icon) = agent_glyph(a.standing);
+                // Under their own heading only the kind is news.
+                let badge = match out.last() {
+                    Some(section) if section.group == Group::Agents => a.kind.clone(),
+                    _ => Some(super::subagent::badge(a.kind.as_deref())),
+                };
                 Some(LinkRow {
                     tone,
-                    badge: a.kind.clone(),
+                    badge,
                     ..LinkRow::plain(at, icon, label, tag, a.call.clone())
                 })
             }
@@ -424,7 +429,7 @@ mod tests {
     }
 
     #[test]
-    fn a_subagent_row_goes_by_its_title_with_its_kind_as_a_badge() {
+    fn a_subagent_row_says_it_is_one_except_under_their_own_heading() {
         use tsumugi_model::subagents::{Agent, Standing};
         let agent = |title: Option<&str>, kind: Option<&str>| Agent {
             call: format!("toolu_{}", kind.unwrap_or("none")),
@@ -433,7 +438,7 @@ mod tests {
             title: title.map(str::to_string),
             kind: kind.map(str::to_string),
             prompt: String::new(),
-            standing: Standing::Stopped,
+            standing: Standing::Running,
             started_ms: None,
             ended_ms: None,
             steps: Vec::new(),
@@ -444,7 +449,7 @@ mod tests {
         ];
         let none = HashSet::new();
         let drawn = link_sections(
-            &agents(&[], &[], &subagents, &none, &none, usize::MAX),
+            &crate::details::running(&[], &subagents, &[], &none, &none, usize::MAX),
             Path::new("/w"),
             Path::new("/h"),
             0,
@@ -457,10 +462,22 @@ mod tests {
         assert_eq!(
             shown,
             [
-                ("Rename hover to detail", Some("code-writer"), "stopped"),
-                ("Persistent hover panel", None, "stopped"),
+                (
+                    "Rename hover to detail",
+                    Some("subagent · code-writer"),
+                    "running"
+                ),
+                ("Persistent hover panel", Some("subagent"), "running"),
             ]
         );
+        let own = link_sections(
+            &agents(&[], &[], &subagents, &none, &none, usize::MAX),
+            Path::new("/w"),
+            Path::new("/h"),
+            0,
+        );
+        let badges: Vec<_> = own[0].rows.iter().map(|r| r.badge.as_deref()).collect();
+        assert_eq!(badges, [Some("code-writer"), None]);
     }
 
     #[test]

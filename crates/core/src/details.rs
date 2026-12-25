@@ -27,6 +27,7 @@ pub use overview::{OverviewRow, belongs};
 pub(crate) mod panel;
 mod readiness;
 mod rows;
+pub mod subagent;
 mod system;
 mod timeline;
 

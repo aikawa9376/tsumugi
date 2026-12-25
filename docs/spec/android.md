@@ -178,6 +178,12 @@ otherwise. Beside the list that leaves no session selected. A code block that
 scrolls sideways takes the drag first, and the timeline's swipe right still
 returns to the conversation.
 
+When a session reports subagents, Timeline lists them separately from child
+sessions and tasks, even if the session has recorded no tasks. The tab counts
+those still running. Tap a subagent to read and select its prompt, recent
+steps and report when available. If its title changed, the sheet also shows
+its original description.
+
 A session that opened sessions or queued tasks shows on its timeline page, above
 its own trees, how the work below it stands, as the window's Timeline does
 ([below the session](details.md#below-the-session)). A summary shows the overall
@@ -189,7 +195,7 @@ Tapping a card's title opens the
 session it stands for, as tapping a worker does, or
 [the summary](sessions.md#an-ended-session) of one that ended, and a waiting
 task with no session is not tappable. A host that does not speak the rollup is not asked for
-it, and the page shows the session's own timeline alone.
+it. The session's own tasks and subagents remain available.
 
 The conversation reads as the window's
 ([reading a conversation](content.md#reading-a-conversation)) does. What the
@@ -1446,7 +1452,7 @@ calls out requests for your reply without pulsing.
 - a tap on a card's arrow folds or unfolds it, and a tap on its title opens its session
 - a waiting task with no session is not tappable
 - a standing is told in words as well as color
-- a host that does not speak the rollup is shown the session's timeline alone
+- a host that does not speak the rollup is not asked for it
 - the detail offers Review after the conversation and timeline only when supported
 - a folder outside Git stops count requests until the source changes, the phone reconnects or the app returns to the foreground
 - a failed count keeps the previous number and retries

@@ -163,6 +163,7 @@ internal fun WorkersRow(
     workers: List<SessionEntry>,
     page: DetailPage,
     reviewFiles: UInt?,
+    runningCount: Int,
     onPage: (DetailPage) -> Unit,
     onOpen: (String) -> Unit,
     ports: @Composable () -> Unit,
@@ -200,7 +201,7 @@ internal fun WorkersRow(
         if (path.isNotEmpty() || workers.isNotEmpty()) {
             VerticalDivider(Modifier.padding(horizontal = 8.dp).height(24.dp))
         }
-        PageToggle(page, reviewFiles, onPage)
+        PageToggle(page, reviewFiles, runningCount, onPage)
     }
 }
 
@@ -212,7 +213,7 @@ internal fun reviewBadge(files: UInt?): String? = when {
 }
 
 @Composable
-private fun PageToggle(page: DetailPage, reviewFiles: UInt?, onPage: (DetailPage) -> Unit) {
+private fun PageToggle(page: DetailPage, reviewFiles: UInt?, runningCount: Int, onPage: (DetailPage) -> Unit) {
     // The badge sticks out past the last button's circle: room for it at the end.
     Row(
         Modifier.selectableGroup().padding(end = 8.dp),
@@ -221,7 +222,11 @@ private fun PageToggle(page: DetailPage, reviewFiles: UInt?, onPage: (DetailPage
         for (entry in DetailPage.pages(reviewFiles != null)) {
             val selected = entry == page
             val colors = MaterialTheme.colorScheme
-            val badge = reviewBadge(reviewFiles).takeIf { entry == DetailPage.Review }
+            val badge = when (entry) {
+                DetailPage.Review -> reviewBadge(reviewFiles)
+                DetailPage.Timeline -> reviewBadge(runningCount.toUInt())
+                DetailPage.Conversation -> null
+            }
             // Only the background and ripple are clipped to the circle, so the
             // badge drawn over them is never cut.
             Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
@@ -231,7 +236,11 @@ private fun PageToggle(page: DetailPage, reviewFiles: UInt?, onPage: (DetailPage
                         .background(if (selected) colors.primaryContainer else Color.Transparent)
                         .selectable(selected = selected, role = Role.Tab, onClick = { onPage(entry) })
                         .semantics {
-                            contentDescription = if (badge == null) entry.label else "${entry.label}, $badge changed files"
+                            contentDescription = when {
+                                badge == null -> entry.label
+                                entry == DetailPage.Timeline -> "${entry.label}, $badge running subagents"
+                                else -> "${entry.label}, $badge changed files"
+                            }
                         },
                 )
                 BadgedBox(

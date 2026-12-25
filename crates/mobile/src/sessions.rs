@@ -756,6 +756,8 @@ pub struct SessionDetail {
     /// The codes its conversation quotes that are of ended sessions.
     #[uniffi(default = [])]
     pub ended_codes: Vec<String>,
+    #[uniffi(default = [])]
+    pub subagents: Vec<crate::subagents::SubagentEntry>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -939,6 +941,12 @@ pub(crate) fn detail(
     let offers_side_chat = side_chat_supported && offers_side_chat(session);
     let queue = transcript(work, session).filter(|_| session.lists_queue());
     Some(SessionDetail {
+        subagents: work
+            .details
+            .sessions
+            .get(id)
+            .map(crate::subagents::entries)
+            .unwrap_or_default(),
         ports: preview_ports(work, id),
         session: id.into(),
         conversation: transcript(work, session).map(|read| {

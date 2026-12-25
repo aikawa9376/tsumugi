@@ -2,6 +2,7 @@ package io.github.aikawa9376.tsumugi.android
 
 import android.text.format.DateUtils
 import androidx.compose.foundation.clickable
+import io.github.aikawa9376.tsumugi.core.SubagentEntry
 import io.github.aikawa9376.tsumugi.core.TimelineCards
 import io.github.aikawa9376.tsumugi.core.TimelineTree
 import androidx.compose.foundation.BorderStroke
@@ -240,6 +241,7 @@ internal fun SessionPane(
                         workers = tree.workers(session),
                         page = page,
                         reviewFiles = changedFiles,
+                        runningCount = runningSubagents(detail?.subagents.orEmpty()),
                         onPage = { chosen -> scope.launch { pager.animateScrollToPage(chosen.ordinal) } },
                         onOpen = onOpenSession,
                         ports = { SessionPortsButton(detail, screen.generation) },
@@ -269,7 +271,9 @@ internal fun SessionPane(
                         DetailPage.Conversation -> CompositionLocalProvider(LocalSessionLinks provides sessionLinks) {
                             ConversationContent(detail?.conversation, session.agent, loading)
                         }
-                        DetailPage.Timeline -> TimelineContent(detail?.timeline, detail?.rollup, loading) { openTarget(it) }
+                        DetailPage.Timeline -> TimelineContent(
+                            detail?.timeline, detail?.rollup, detail?.subagents.orEmpty(), loading,
+                        ) { openTarget(it) }
                         DetailPage.Review -> if (reviewActions != null && reviewSource != null) {
                             ReviewPane(
                                 source = reviewSource,
@@ -370,6 +374,7 @@ internal fun SessionPane(
 private fun TimelineContent(
     tasks: TimelineCards?,
     rollup: TimelineRollup?,
+    subagents: List<SubagentEntry>,
     loading: Boolean,
     onOpen: (CatchUpDestination) -> Unit,
 ) {
@@ -379,7 +384,7 @@ private fun TimelineContent(
     var history by rememberSaveable { mutableStateOf(false) }
     var all by rememberSaveable { mutableStateOf(false) }
     val recent = tasks?.recent ?: 0u
-    if (own.isEmpty() && completed.isEmpty() && rollup == null) {
+    if (own.isEmpty() && completed.isEmpty() && rollup == null && subagents.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             WorkspaceEmpty(R.drawable.ic_timeline_event, if (loading) "Loading timeline…" else "No tasks recorded")
         }
@@ -394,11 +399,21 @@ private fun TimelineContent(
             delay(ROLLUP_CLOCK_MS)
         }
     }
+    var selectedCall by rememberSaveable { mutableStateOf<String?>(null) }
+    subagents.firstOrNull { it.call == selectedCall }?.let { agent ->
+        SubagentSheet(agent, now) { selectedCall = null }
+    }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        if (subagents.isNotEmpty()) {
+            item(key = "subagents") { Text("Subagents", style = MaterialTheme.typography.titleSmall) }
+            items(orderedSubagents(subagents), key = { "subagent:${it.call}" }) { agent ->
+                SubagentCard(agent, now) { selectedCall = agent.call }
+            }
+        }
         if (rollup != null) {
             if (rollup.showSummary) item(key = "rollup-summary") { RollupSummaryBar(rollup.summary, rollup.overall) }
             items(rollupItems(rollup, chosen), key = { it.key }) { item ->
@@ -412,6 +427,8 @@ private fun TimelineContent(
                     is RollupItem.More -> RollupMoreRow(item)
                 }
             }
+        }
+        if (rollup != null || subagents.isNotEmpty()) {
             if (own.isNotEmpty() || completed.isNotEmpty()) {
                 item(key = "own-timeline") {
                     Text(
