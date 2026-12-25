@@ -54,7 +54,7 @@ internal object BotWidgets {
     fun show(context: Context, id: Int, read: BotReplyOutcome) {
         when (read) {
             is BotReplyOutcome.Read -> store(context).read(id, read.chat, read.reply, System.currentTimeMillis())
-            is BotReplyOutcome.Failed -> store(context).offline(id)
+            is BotReplyOutcome.Failed -> store(context).offline(id, read.why)
         }
         render(context, id)
     }
@@ -76,7 +76,11 @@ internal object BotWidgets {
         views.setTextColor(R.id.widget_state, context.getColor(color))
         views.setTextViewText(
             R.id.widget_reply,
-            cache.reply ?: if (cache.state == WidgetState.Offline) "Out of reach. Tap ↻ to try again." else "No reply yet.",
+            cache.reply ?: if (cache.state == WidgetState.Offline) {
+                cache.error ?: "Out of reach. Tap ↻ to try again."
+            } else {
+                "No reply yet."
+            },
         )
         val speaking = BotSpeechService.speaking == id
         views.setTextViewText(R.id.widget_listen, if (speaking) "⏹ Stop" else "🔊 Listen")

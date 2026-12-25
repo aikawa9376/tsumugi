@@ -36,11 +36,19 @@ import io.github.aikawa9376.tsumugi.core.DisplayRoute
 import io.github.aikawa9376.tsumugi.core.MachineEntry
 import io.github.aikawa9376.tsumugi.core.PhoneException
 import io.github.aikawa9376.tsumugi.core.PullRequest
+import io.github.aikawa9376.tsumugi.core.SessionEntry
 import io.github.aikawa9376.tsumugi.core.Standing
 import io.github.aikawa9376.tsumugi.core.UpdateOffer
 import io.github.aikawa9376.tsumugi.core.WorkListener
 import io.github.aikawa9376.tsumugi.core.WorkView
 import io.github.aikawa9376.tsumugi.core.WorkWatch
+
+/** What to tell of a connection that brings no bots to choose from; a try under way tells nothing. */
+internal fun connectionProblem(standing: Standing): String? = when (standing) {
+    is Standing.Lost -> standing.why
+    is Standing.Refused -> standing.why
+    else -> null
+}
 
 /** Chooses the machine, project and bot of a widget, and how dictation to any of them sends. */
 class BotWidgetConfigActivity : ComponentActivity() {
@@ -67,8 +75,8 @@ class BotWidgetConfigActivity : ComponentActivity() {
                             !app.canUseLocalNetwork() -> Text("Open Tsumugi and allow the local network first.")
                             machines.isEmpty() -> Text("Pair a work machine in Tsumugi first.")
                             chosen == null -> Choices("Work machine", machines, { it.name }) { machine = it }
-                            else -> Bots(chosen, onBack = { machine = null }.takeIf { machines.size > 1 }) { project, botId, name ->
-                                finishWith(id, WidgetConfig(chosen.key, project.id, botId, name, project.name))
+                            else -> Bots(chosen, onBack = { machine = null }.takeIf { machines.size > 1 }) { project, botId, name, sessions ->
+                                finishWith(id, WidgetConfig(chosen.key, project.id, botId, name, project.name), sessions)
                             }
                         }
                     }
@@ -77,9 +85,14 @@ class BotWidgetConfigActivity : ComponentActivity() {
         }
     }
 
-    private fun finishWith(id: Int, config: WidgetConfig) {
-        BotWidgets.store(this).configure(id, config)
+    private fun finishWith(id: Int, config: WidgetConfig, sessions: List<SessionEntry>) {
+        val store = BotWidgets.store(this)
+        store.configure(id, config)
+        // A change taken here is not told again, so other widgets of the machine read now too.
+        val unread = BotWidgets.take(this, config.machine, sessions).toMutableSet()
         BotWidgets.render(this, id)
+        if (store.cache(id)?.reply == null) unread += id else unread -= id
+        for (widget in unread) BotWidgetProvider.refreshing(this, widget).send()
         setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id))
         finish()
     }
@@ -114,20 +127,28 @@ class BotWidgetConfigActivity : ComponentActivity() {
     private fun Bots(
         machine: MachineEntry,
         onBack: (() -> Unit)?,
-        onChoose: (BotProject, String, String) -> Unit,
+        onChoose: (BotProject, String, String, List<SessionEntry>) -> Unit,
     ) {
         var projects by remember(machine) { mutableStateOf<List<BotProject>?>(null) }
         var problem by remember(machine) { mutableStateOf<String?>(null) }
+        var sessions by remember(machine) { mutableStateOf(emptyList<SessionEntry>()) }
         DisposableEffect(machine) {
             val main = Handler(Looper.getMainLooper())
             var watch: WorkWatch? = null
             var shown = true
             val listener = object : WorkListener {
-                override fun standing(revision: ULong, standing: Standing) = Unit
+                override fun standing(revision: ULong, standing: Standing) {
+                    val why = connectionProblem(standing) ?: return
+                    main.post { if (shown) problem = why }
+                }
                 override fun updateAvailable(revision: ULong, offer: UpdateOffer?) = Unit
                 override fun newPullFeedback(pulls: List<PullRequest>) = Unit
                 override fun work(view: WorkView) {
-                    main.post { if (shown) projects = view.projects }
+                    main.post {
+                        if (!shown) return@post
+                        sessions = view.sessions
+                        projects = view.projects
+                    }
                 }
             }
             try {
@@ -146,14 +167,14 @@ class BotWidgetConfigActivity : ComponentActivity() {
         if (onBack != null) TextButton(onClick = onBack) { Text("‹ ${machine.name}") }
         val listed = projects
         when {
-            problem != null -> Text(problem.orEmpty())
+            listed == null && problem != null -> Text(problem.orEmpty())
             listed == null -> Text("Connecting to ${machine.name}…")
             listed.isEmpty() -> Text("No project of ${machine.name} has a bot.")
             else -> Choices(
                 "Bot",
                 listed.flatMap { project -> project.bots.map { project to it } },
                 { (project, bot) -> "${bot.name} · ${project.name}" },
-            ) { (project, bot) -> onChoose(project, bot.id, bot.name) }
+            ) { (project, bot) -> onChoose(project, bot.id, bot.name, sessions) }
         }
     }
 

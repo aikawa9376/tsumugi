@@ -36,7 +36,7 @@ class BotWidgetProvider : AppWidgetProvider() {
         MainScope().launch {
             try {
                 val read = withTimeoutOrNull(REFRESH_MS) { link.read(config.project, config.bot) }
-                BotWidgets.show(app, id, read ?: BotReplyOutcome.Failed("timed out"))
+                BotWidgets.show(app, id, read ?: BotReplyOutcome.Failed("The work machine is out of reach"))
             } finally {
                 link.close()
                 pending.finish()
