@@ -411,8 +411,9 @@ sends it again by itself.
 **Console.** The session's details sheet has a **Console** row that opens the
 terminal's screen full size, in a small monospace type that scrolls sideways
 and up and down instead of wrapping, with the colours and styles the console
-draws. It reads when it opens, when **Refresh** is tapped and every few seconds
-while it stays open and the app is in front; leaving the view or the app stops
+draws. It reads when it opens, when **Refresh** is tapped and periodically while
+it stays open and the app is in front. Reads slow down while the screen stays
+the same or reads fail. Leaving the view or the app stops
 it at once. When the phone is disconnected or the read failed, the last screen
 stays, dimmed and marked **Out of date** with the reason; with nothing read yet
 the reason alone is shown. A work machine too old for it greys the row and says
@@ -831,7 +832,8 @@ the task.
 
 The phone reads while the screen is in sight: when it opens, when the app
 returns to the foreground, when it is refreshed by hand, when a connection is
-restored, and at a gentle interval while connected. It reads nothing while the
+restored, and periodically while connected. Reads slow down when nothing changes
+unless a check is pending. It reads nothing while the
 screen is not shown, while disconnected, or from a work machine that said it
 needs an update, until asked again.
 
@@ -1630,7 +1632,7 @@ calls out requests for your reply without pulsing.
 - a check whose log is on the desktop or whose links could not be read says so
 - a task folder lists its worktrees with repository, branch, commits ahead and unmerged, each opening its own readiness, and Back returns to the task
 - a pending check, and a summary of only pending checks, are drawn in the working tone and not the warning tone, from the host's `pending` and not from the text
-- readiness is read when the screen opens, on returning to the foreground, by hand, on reconnecting and at a gentle interval while connected, and never while hidden or disconnected
+- readiness is read when the screen opens, on returning to the foreground, by hand, on reconnecting and periodically while connected, and never while hidden or disconnected
 - a read answering after the screen left or the connection changed settles its own attempt and never leaves the screen reading for ever
 - a work machine that needs an update is told so and is not read again by the interval
 - the counts line says Ready to merge only for current data with no blocker or warning and every check that applies read
