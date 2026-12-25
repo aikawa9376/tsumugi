@@ -13,6 +13,13 @@ prompt to edit; with no suggestion nothing comes. An agent whose input Tsumugi
 cannot take back, such as Codex, gets the Tab alone. On a prompt holding text
 or images, Tab is Neovim's.
 
+Opening a session or draft and cycling through windows land on the prompt.
+Each window has one stop. Move up to operate the console and down to
+return. Clicking a session's live console selects its window with the keys
+in the prompt. Reading and direct input keep the keys on a click.
+The footer shows who takes the keys. The prompt dims while the console
+has them, but stays legible when a choice takes keys from the prompt.
+
 A shell's window shows no prompt: its console takes the room and every key,
 and the keys that would go to the prompt stay with the shell.
 

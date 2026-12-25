@@ -11,7 +11,6 @@ use tsumugi_core::tree as tree_view;
 use super::{ConversationScreen, DraftForm, NothingOpen, ProfileChoice, QuestionSlot, Starting};
 use crate::actions::Action;
 use crate::bridge::AppCtx;
-use crate::components::Keys;
 use crate::console::{Composer, ConsoleScreen, Consoles, Hub, ReaderScreen};
 use crate::keymap::Context;
 use crate::nav;
@@ -82,9 +81,9 @@ pub(crate) fn FocusedBody(
         .as_ref()
         .and_then(|tab| hub.panes.borrow().get(tab).cloned());
     let console_background = hub.palette.read().background.hex();
-    let (reading, passing, dialog) = {
+    let (reading, dialog) = {
         let console = app.console.read();
-        (console.reading, console.direct, console.dialog)
+        (console.reading, console.dialog)
     };
     // The session shown waits on an answer, its own or a dialog's.
     let answering = match &active_tab {
@@ -228,12 +227,6 @@ pub(crate) fn FocusedBody(
                     }
                 },
             }
-            if passing && area == Area::Console && !conversation {
-                div { class: "direct-banner",
-                    span { class: "direct-banner-title", "Passing every key" }
-                    span { "to the session. " Keys { keys: "Esc" } " stops, " Keys { keys: "Ctrl-c" } " sends Esc." }
-                }
-            }
             if let Some(tab @ Tab::Session(..)) = &active_tab {
                 QuestionSlot { tab: tab.clone() }
             }
@@ -259,6 +252,7 @@ pub(crate) fn FocusedBody(
                     rows: prompt_rows(),
                     shell: prompt_shell,
                     answering,
+                    operating: area == Area::Console,
                     images: shown_images,
                     image_keys: km.keys_for(Context::Prompt, &Action::PromptImages),
                     selected_image,
@@ -323,6 +317,7 @@ pub(crate) fn GithubFrame(focused: bool, target: String, children: Element) -> E
                     rows: prompt_rows(),
                     shell: prompt_shell,
                     answering: false,
+                    operating: false,
                     images: shown_images,
                     image_keys: km.keys_for(Context::Prompt, &Action::PromptImages),
                     selected_image,

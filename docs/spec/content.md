@@ -53,7 +53,7 @@ shown now first, or in their order when the settings say so
 tab in the list, and the tab moved to is shown once the modifier keys are let
 go; Escape gives the switcher up and leaves the tab shown as it was. Switching
 only shows a tab: what it holds, a console, a Neovim or a viewer, keeps running
-as it was, and so does its focus. Keys also show the next or previous tab that
+as it was. A session or draft receives keys in its prompt. Keys also show the next or previous tab that
 holds the same kind of thing as the tab shown, and close every file tab at
 once.
 

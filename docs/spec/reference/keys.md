@@ -15,7 +15,7 @@ changes them ([keys](../keys.md)).
 | `window.down` | Window Below | move to the window below: a session's prompt lies below its console | `global`: `Ctrl+q j`, `Ctrl+q ArrowDown` |
 | `window.up` | Window Above | move to the window above: a session's console lies above its prompt | `global`: `Ctrl+q k`, `Ctrl+q ArrowUp` |
 | `window.right` | Right Window | move to the window to the right: the details panel lies right of the content's windows | `global`: `Ctrl+q l`, `Ctrl+q ArrowRight` |
-| `window.next` | Next Window | move to the window after the one the keys are in, from the tree through the content's windows, each console before its prompt, to the details panel, going round at the end | `global`: `Ctrl+q q`<br>`tree`: `] ]`<br>`agents`: `] ]`<br>`details`: `] ]`<br>`console`: `] ]`<br>`viewer`: `] ]`<br>`board`: `] ]` |
+| `window.next` | Next Window | move to the window after the one the keys are in, from the tree through the content's windows, once per window at the prompt for sessions and drafts, to the details panel, going round at the end | `global`: `Ctrl+q q`<br>`tree`: `] ]`<br>`agents`: `] ]`<br>`details`: `] ]`<br>`console`: `] ]`<br>`viewer`: `] ]`<br>`board`: `] ]` |
 | `window.prev` | Previous Window | move to the window before the one the keys are in, in the order `window.next` goes, going round at the start | `global`: `Ctrl+q Q`<br>`tree`: `[ [`<br>`agents`: `[ [`<br>`details`: `[ [`<br>`console`: `[ [`<br>`viewer`: `[ [`<br>`board`: `[ [` |
 | `window.top` | First Window | move to the first window, the tree when shown | `global`: `Ctrl+q t` |
 | `window.bottom` | Last Window | move to the last window, the details panel when shown | `global`: `Ctrl+q b` |
@@ -177,8 +177,8 @@ changes them ([keys](../keys.md)).
 | `attach.browse` |  | open the operating system's own file chooser, which takes several files, and attach what is chosen to the form open or else to the prompt as files dropped on it are; a file for a work machine that is another computer is uploaded to it ([prompt](../prompt.md#attaching-screenshots-files-and-links)) |  |
 | `attach.link` |  | open a field that takes an address or a path, and attach what is typed there to the form open or else to the prompt ([prompt](../prompt.md#attaching-screenshots-files-and-links)) |  |
 | `prompt.take_suggestion` |  | on an empty prompt, send the key pressed to the session and then bring the session's input into the prompt, so a prompt Claude Code suggests is taken to edit; an agent whose input cannot be taken back gets the key alone. On a prompt holding text or images, the key, Tab when none, is typed into Neovim |  |
-| `prompt.history_prev` |  | put the prompt sent before the one shown in the prompt, to change and send again: those Claude Code recalls with its Up arrow where the focused window's session works | `console`: `ArrowUp`, `Ctrl+p` |
-| `prompt.history_next` |  | put the prompt sent after the one shown in the prompt, as `prompt.history_prev` does | `console`: `ArrowDown`, `Ctrl+n` |
+| `prompt.history_prev` |  | put the prompt sent before the one shown in the prompt, to change and send again: those Claude Code recalls with its Up arrow where the focused window's session works | `console`: `Ctrl+p` |
+| `prompt.history_next` |  | put the prompt sent after the one shown in the prompt, as `prompt.history_prev` does | `console`: `Ctrl+n` |
 | `settings.open` | Settings… | open the Settings window, on the machine of the row selected in the tree or else of the tab shown | `global`: `Mod+,` |
 | `daemon.restart` | Restart Session Daemon… | restart the sessions' daemon after asking, ending every session it holds ([details](../sessions.md#the-hosts)) |  |
 | `keys.help` | Keyboard Shortcuts | show every binding in force, area by area, the areas the keys are in first, each with what its action does and whether it repeats; `Escape`, `q` or the key that showed it closes it, and no other key acts behind it | `global`: `F1`<br>`prompt`: `F1` |
@@ -314,7 +314,7 @@ changes them ([keys](../keys.md)).
 | `overlay.down` |  | over the window, move to the next row of a picker's list, a menu or the sheet pairing with a work machine, going round at the end; scroll the keys help down a line | `overlay`: `Ctrl+n`, `Ctrl+j`, `ArrowDown`, `Tab`, `j` |
 | `overlay.up` |  | over the window, move to the previous row, as `overlay.down` moves to the next; scroll the keys help up a line | `overlay`: `Ctrl+p`, `Ctrl+k`, `ArrowUp`, `Shift+Tab`, `k` |
 | `overlay.choose` |  | over the window, choose the row moved to in a picker's list, a menu or the sheet pairing with a work machine; a question is answered yes | `overlay`: `Enter`<br>`confirm`: `y` |
-| `console.send [<key>]` |  | send the key pressed to the session; with a key named after it, as in `console.send Escape`, send that key instead | `global`: `Ctrl+q .` (`console.send Ctrl+q`)<br>`console`: `Enter`, `Ctrl+Enter` (`console.send Enter`), `ArrowLeft`, `ArrowRight`, `Tab`, `Shift+Tab`, `F2`, `Ctrl+l`, `Ctrl+o`, `Ctrl+t`, `Ctrl+_`, `Ctrl+-` (`console.send Ctrl+_`), `Ctrl+c` (`console.send Escape`), `g Ctrl+c` (`console.send Ctrl+c`) |
+| `console.send [<key>]` |  | send the key pressed to the session; with a key named after it, as in `console.send Escape`, send that key instead | `global`: `Ctrl+q .` (`console.send Ctrl+q`)<br>`console`: `Enter`, `Ctrl+Enter` (`console.send Enter`), `ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight`, `Tab`, `Shift+Tab`, `F2`, `Ctrl+l`, `Ctrl+o`, `Ctrl+t`, `Ctrl+_`, `Ctrl+-` (`console.send Ctrl+_`), `Ctrl+c` (`console.send Escape`), `g Ctrl+c` (`console.send Ctrl+c`) |
 | `tab.go <n>` |  | show the content's tab numbered `n`, from 1 to 8, or the last when there are fewer; 9 shows the last however many there are | `global`: `Ctrl+q 1` (`tab.go 1`), `Ctrl+q 2` (`tab.go 2`), `Ctrl+q 3` (`tab.go 3`), `Ctrl+q 4` (`tab.go 4`), `Ctrl+q 5` (`tab.go 5`), `Ctrl+q 6` (`tab.go 6`), `Ctrl+q 7` (`tab.go 7`), `Ctrl+q 8` (`tab.go 8`), `Ctrl+q 9` (`tab.go 9`), `Mod+1` (`tab.go 1`), `Mod+2` (`tab.go 2`), `Mod+3` (`tab.go 3`), `Mod+4` (`tab.go 4`), `Mod+5` (`tab.go 5`), `Mod+6` (`tab.go 6`), `Mod+7` (`tab.go 7`), `Mod+8` (`tab.go 8`), `Mod+9` (`tab.go 9`) |
 | `tab.merge <n>` |  | merge the content's tab shown into the tab numbered `n`, as `tab.merge_last` does, from 1 to 8, or the last when there are fewer; 9 is the last however many there are | `global`: `Ctrl+q m 1` (`tab.merge 1`), `Ctrl+q m 2` (`tab.merge 2`), `Ctrl+q m 3` (`tab.merge 3`), `Ctrl+q m 4` (`tab.merge 4`), `Ctrl+q m 5` (`tab.merge 5`), `Ctrl+q m 6` (`tab.merge 6`), `Ctrl+q m 7` (`tab.merge 7`), `Ctrl+q m 8` (`tab.merge 8`), `Ctrl+q m 9` (`tab.merge 9`) |
 
@@ -612,8 +612,8 @@ changes them ([keys](../keys.md)).
 "[ [" = "window.prev"
 "Enter" = "console.send"
 "Ctrl+Enter" = "console.send Enter"
-"ArrowUp" = "prompt.history_prev"
-"ArrowDown" = "prompt.history_next"
+"ArrowUp" = "console.send"
+"ArrowDown" = "console.send"
 "ArrowLeft" = "console.send"
 "ArrowRight" = "console.send"
 "Tab" = "console.send"

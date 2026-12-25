@@ -1,6 +1,6 @@
 .prompt { position: absolute; left: 14px; right: 14px; bottom: 14px; background: var(--raised); border: 1px solid transparent;
   border-radius: var(--radius-lg); box-shadow: 0 -6px 30px var(--shadow); }
-.prompt.focused { border-color: var(--focus-border); }
+.prompt.focused { border-color: var(--focus-border); outline: 1px solid var(--focus-border); }
 /* Claude Code's bash mode, in its pink. */
 .prompt.shell { border-color: var(--shell); }
 .prompt-shell { display: inline-flex; align-items: center; flex: none; height: 22px; padding: 0 7px; border-radius: var(--radius-md); font-family: var(--mono); font-weight: 500; font-size: var(--ui-font-caption); background: var(--shell-tint); color: var(--shell); }
@@ -31,7 +31,7 @@
 .draft-mark { color: var(--coord); font-size: var(--ui-font-caption); flex: none; }
 .prompt.answering { border-color: var(--wait); }
 .prompt-grid { transition: opacity var(--dur-base) var(--ease-out); }
-.prompt.answering .prompt-grid { opacity: 0.4; }
+.prompt.dimmed { opacity: 0.45; }
 .prompt-foot-answering { color: var(--wait); white-space: nowrap; }
 .prompt-scroll { position: absolute; top: 10px; bottom: 4px; right: 4px; width: 4px; border-radius: 2px; background: var(--track); }
 .prompt-scroll-thumb { position: absolute; left: 0; right: 0; border-radius: 2px; background: var(--focus-border); }

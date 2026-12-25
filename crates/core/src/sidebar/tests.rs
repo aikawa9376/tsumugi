@@ -330,7 +330,7 @@ fn moving_the_agents_cursor_shows_its_tab_and_keeps_the_panel_focused() {
         assert_eq!(run.state().details.shown.environment, here());
     }
     let run = run.press("Enter");
-    assert_eq!(run.state().content.focus, Area::Console);
+    assert_eq!(run.state().content.focus, Area::Prompt);
     // The first row of all is the heading, which shows nothing.
     let shown = run.state().content.active().cloned();
     let run = run

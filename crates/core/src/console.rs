@@ -447,10 +447,15 @@ pub(crate) fn press(state: &mut ViewState, key: Key, probe: Probe) -> Vec<Effect
             action
         }
         Step::Nothing => {
-            // In a session's console, a key tsumugi does not bind is a Vim
-            // key: it starts reading the console with it, and with a
-            // sequence it broke off, such as `g` before `g`.
-            if route::starts_reading(area, session, passing, state.console.reading) && pane {
+            if pane
+                && route::starts_reading(
+                    area,
+                    session,
+                    passing,
+                    state.console.reading,
+                    seq.first().unwrap_or(&key),
+                )
+            {
                 return vec![Effect::ReadConsole(
                     seq.into_iter().chain(Some(key)).collect(),
                 )];

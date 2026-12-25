@@ -1089,7 +1089,7 @@ fn opening_a_row_shows_what_it_stands_for_and_may_take_the_keys() {
         how: Some(Opening::Existing),
         take_keys: true,
     });
-    assert_eq!(keys.state().content.focus, Area::Console);
+    assert_eq!(keys.state().content.focus, Area::Prompt);
 }
 
 #[test]
@@ -1102,7 +1102,7 @@ fn a_row_clicked_opens_as_cursor_go_opens_it() {
         take_keys: true,
     });
     assert_eq!(active(&clicked), active(&gone));
-    assert_eq!(clicked.state().content.focus, Area::Console);
+    assert_eq!(clicked.state().content.focus, Area::Prompt);
     assert_eq!(clicked.last_effects(), gone.last_effects());
 }
 
@@ -2885,4 +2885,16 @@ fn legacy_and_mixed_layouts_restore_by_project_with_the_active_tab_visible() {
         assert_eq!(restored.away[0].group.as_ref(), Some(&a));
         assert_eq!(restored.away[0].tabs.len(), 1);
     }
+}
+
+#[test]
+fn selecting_a_session_tab_gives_the_prompt_normal_keys() {
+    let run = Scenario::new()
+        .send(show(session_tab("a")))
+        .send(Msg::Focus(Area::Console))
+        .send(Msg::TabShow(0));
+    assert_eq!(run.state().content.focus, Area::Prompt);
+    assert!(!run.last_effects().contains(&Effect::StartWriting));
+    let up = run.send(Msg::Window(Action::WindowUp));
+    assert_eq!(up.state().content.focus, Area::Console);
 }

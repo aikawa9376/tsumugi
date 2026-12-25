@@ -286,6 +286,7 @@ fn enter_opens_the_session_of_the_card() {
         session("b").state(State::Working),
     ]));
     let run = perform(perform(run, Action::BoardDown), Action::BoardEnter);
+    assert_eq!(run.state().content.focus, crate::content::Area::Prompt);
     assert_eq!(
         run.state().content.active(),
         Some(&session_tab("b")),

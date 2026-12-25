@@ -49,7 +49,7 @@ fn tabs(run: &Scenario) -> usize {
 fn clicking_a_bot_opens_its_only_home_chat() {
     let run = bots_open(a_bot(true)).send(Msg::RowClicked(bot_row()));
     assert_eq!(run.state().content.active(), Some(&session_tab("chat")));
-    assert_eq!(run.state().content.focus, Area::Console);
+    assert_eq!(run.state().content.focus, Area::Prompt);
 }
 
 #[test]

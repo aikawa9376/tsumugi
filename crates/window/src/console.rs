@@ -403,6 +403,15 @@ pub fn prompt_rows(text_rows: usize, has_images: bool, min: usize, max: usize) -
     text_rows.clamp(if has_images { 1 } else { min }, max)
 }
 
+fn prompt_state(focused: bool, answering: bool, operating: bool) -> &'static str {
+    match (focused, answering, operating) {
+        (_, _, true) => " dimmed",
+        (true, true, _) => " answering",
+        (true, false, _) => " focused",
+        _ => "",
+    }
+}
+
 /// The prompt card: Neovim's grid, its completion menu, command line and
 /// messages, redrawn whenever `prompt_frame` moves.
 #[component]
@@ -426,6 +435,7 @@ pub fn Composer(
     shell: bool,
     /// Whether the keys typed here answer the session waiting above instead.
     answering: bool,
+    operating: bool,
     images: Vec<std::path::PathBuf>,
     selected_image: Option<std::path::PathBuf>,
     image_keys: Option<String>,
@@ -466,10 +476,9 @@ pub fn Composer(
     rsx! {
         div {
             class: format!(
-                "prompt{}{}{}",
-                if focused { " focused" } else { "" },
+                "prompt{}{}",
+                prompt_state(focused, answering, operating),
                 if shell { " shell" } else { "" },
-                if answering { " answering" } else { "" },
             ),
             // Stopped here, or the console around the card takes the keys back.
             onmousedown: move |e: Event<MouseData>| {
@@ -713,5 +722,14 @@ mod tests {
     #[test]
     fn a_grid_narrower_than_the_menu_gets_a_menu_as_wide_as_itself() {
         assert_eq!(menu_span(100.0, 200.0), (0.0, 200.0, 200.0));
+    }
+
+    #[test]
+    fn only_the_upper_console_dims_the_prompt_and_a_choice_keeps_the_draft_legible() {
+        assert_eq!(prompt_state(true, false, false), " focused");
+        assert_eq!(prompt_state(true, true, false), " answering");
+        assert_eq!(prompt_state(false, false, true), " dimmed");
+        assert_eq!(prompt_state(false, true, true), " dimmed");
+        assert_eq!(prompt_state(false, false, false), "");
     }
 }

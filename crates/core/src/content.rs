@@ -780,6 +780,15 @@ pub(crate) fn keep_content(view: &mut ContentView) -> Vec<Effect> {
     vec![Effect::KeepContent(now)]
 }
 
+/// The area a window takes keys in when entered from elsewhere.
+/// GitHub's comment editor is only entered explicitly.
+pub(crate) fn home_area(tab: Option<&Tab>) -> Area {
+    match tab {
+        Some(Tab::Session(..) | Tab::Draft { .. }) | None => Area::Prompt,
+        _ => Area::Console,
+    }
+}
+
 /// Hiding the panel that has the keys gives them to the console.
 pub(crate) fn follow_panels(view: &mut ContentView, layout: &Layout) {
     let now = (layout.show_sidebar, layout.show_details);
