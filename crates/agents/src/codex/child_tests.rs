@@ -81,3 +81,35 @@ fn children_refresh_after_the_parent_turn_and_ignore_incomplete_lines_and_other_
     assert_eq!(finished.standing, Standing::Done);
     assert_eq!(finished.steps.last(), Some(&Step::Said("Checked".into())));
 }
+
+#[test]
+fn a_fork_skips_inherited_steps_and_a_parent_notice_can_end_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::create_dir(root.join("sessions")).unwrap();
+    let parent = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+    let child = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
+    let path = |id| root.join(format!("sessions/rollout-example-{id}.jsonl"));
+    let mut reader = Transcript::open(root.into(), parent.into(), root, root);
+    let spawn = json!({"type":"event_msg","payload":{"type":"item_completed","item":{"type":"SubAgentActivity","kind":"started","agent_thread_id":child,"agent_path":"/root/check"}}});
+    append(&path(parent), &format!("{spawn}\n"));
+    let meta = json!({"type":"session_meta","payload":{"id":child,"subagent_history_start_ordinal":3,"source":{"subagent":{"thread_spawn":{"parent_thread_id":parent}}}}});
+    append(&path(child), &format!("{meta}\n"));
+    append(
+        &path(child),
+        r#"{"ordinal":1,"type":"response_item","payload":{"type":"function_call","name":"inherited"}}
+{"ordinal":2,"type":"event_msg","payload":{"type":"turn_aborted"}}
+{"ordinal":3,"type":"event_msg","payload":{"type":"task_started"}}
+"#,
+    );
+    let list = reader.read().agents;
+    assert_eq!(list[0].standing, Standing::Running);
+    assert!(list[0].steps.is_empty());
+    let notice = format!(
+        "<subagent_notification>{}</subagent_notification>",
+        json!({"agent_id":child,"status":{"errored":"Unavailable"}})
+    );
+    let message = json!({"type":"response_item","payload":{"type":"message","role":"user","content":[{"text":notice}]}});
+    append(&path(parent), &format!("{message}\n"));
+    assert_eq!(reader.read().agents[0].standing, Standing::Failed);
+}
