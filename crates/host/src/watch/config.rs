@@ -1,10 +1,12 @@
-//! The configuration, read again on a beat and at once when the Settings
+//! The configuration, checked for changes on a beat and at once when the Settings
 //! window saves it, whatever the window shows, with what the host makes of
 //! the settings.
 
-use std::time::Duration;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
-use tsumugi_protocol::ConfigChange;
+use tsumugi_protocol::{ConfigChange, ConfigWork, ThemeKind};
 
 use super::Watched;
 use crate::settings;
@@ -13,6 +15,57 @@ use crate::settings;
 /// program.
 const EVERY: Duration = Duration::from_secs(1);
 
+#[derive(PartialEq)]
+struct FileStamp {
+    modified: Option<SystemTime>,
+    len: u64,
+    #[cfg(unix)]
+    identity: (u64, i64, i64),
+    #[cfg(windows)]
+    created: Option<SystemTime>,
+}
+
+fn file_stamp(path: &Path) -> Result<FileStamp, std::io::ErrorKind> {
+    #[cfg(unix)]
+    use tsumugi_sys::fs::MetadataExt;
+    let metadata = std::fs::metadata(path).map_err(|e| e.kind())?;
+    Ok(FileStamp {
+        modified: metadata.modified().ok(),
+        len: metadata.len(),
+        #[cfg(unix)]
+        identity: (metadata.ino(), metadata.ctime(), metadata.ctime_nsec()),
+        #[cfg(windows)]
+        created: metadata.created().ok(),
+    })
+}
+
+#[derive(PartialEq)]
+struct Stamp {
+    files: BTreeMap<PathBuf, Result<FileStamp, std::io::ErrorKind>>,
+    system: ThemeKind,
+}
+
+fn read_changed(previous: Option<&Stamp>, saved: bool) -> (Stamp, Option<ConfigWork>) {
+    let themes = settings::themes_dir();
+    let mut files = BTreeMap::new();
+    for path in [settings::path(), crate::paths::keys_path(), themes.clone()] {
+        files.insert(path.clone(), file_stamp(&path));
+    }
+    if let Ok(entries) = std::fs::read_dir(themes) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            files.insert(path.clone(), file_stamp(&path));
+        }
+    }
+    // Stamp first so an edit during the read is visible on the next beat.
+    let stamp = Stamp {
+        files,
+        system: crate::appearance::system(),
+    };
+    let config = (saved || previous != Some(&stamp)).then(crate::config::files);
+    (stamp, config)
+}
+
 pub(super) async fn watch(watched: Watched) {
     let mut saved = settings::CHANGED.subscribe();
     let config = watched.host().work().snapshot().config;
@@ -20,12 +73,21 @@ pub(super) async fn watch(watched: Watched) {
     // Apart from `configured`: the work host starts with the theme already
     // in force there, which no file has been written for yet.
     let mut written = None;
+    let mut previous = None;
     loop {
-        tokio::select! {
-            _ = tokio::time::sleep(EVERY) => {},
-            _ = saved.recv() => {},
+        let force = tokio::select! {
+            _ = tokio::time::sleep(EVERY) => false,
+            _ = saved.recv() => true,
         };
-        let Ok(config) = crate::environment::spawn_blocking(crate::config::files).await else {
+        let last_stamp = previous.take();
+        let Ok((stamp, config)) =
+            crate::environment::spawn_blocking(move || read_changed(last_stamp.as_ref(), force))
+                .await
+        else {
+            continue;
+        };
+        let Some(config) = config else {
+            previous = Some(stamp);
             continue;
         };
         // A notification can belong to another environment.
@@ -36,13 +98,10 @@ pub(super) async fn watch(watched: Watched) {
         }
         last = config.settings.clone();
         // The theme's file is read only for a theme newly named.
+        let system = stamp.system;
         let made = configured.clone();
         let Ok(made) = crate::environment::spawn_blocking(move || {
-            crate::config::configured(
-                &settings::current(),
-                crate::appearance::system(),
-                made.as_ref(),
-            )
+            crate::config::configured(&settings::current(), system, made.as_ref())
         })
         .await
         else {
@@ -54,6 +113,7 @@ pub(super) async fn watch(watched: Watched) {
         if rethemed && let Ok(palette) = crate::themes::palette_of(&made.theme.colours) {
             crate::presences::retheme(&palette).await;
         }
+        previous = Some(stamp);
         if written.as_ref() != Some(&made.theme)
             && let Ok(palette) = crate::themes::palette_of(&made.theme.colours)
         {
@@ -65,6 +125,8 @@ pub(super) async fn watch(watched: Watched) {
             .await;
             if matches!(wrote, Ok(Ok(()))) {
                 written = Some(made.theme.clone());
+            } else {
+                previous = None;
             }
         }
         configured = Some(made.clone());
@@ -84,6 +146,59 @@ mod tests {
     use crate::environment::{Environment, run};
     use std::path::Path;
     use std::sync::{Arc, Mutex};
+
+    #[tokio::test]
+    async fn unchanged_beats_skip_configuration_unless_saved() {
+        let root = tempfile::tempdir().unwrap();
+        let work = Environment::at("work", root.path()).unwrap();
+        run(Some(work), async {
+            let dir = settings::themes_dir();
+            std::fs::create_dir_all(&dir).unwrap();
+            let theme = dir.join("custom");
+            std::fs::write(&theme, "one").unwrap();
+            let (stamp, config) = read_changed(None, false);
+            assert!(config.is_some());
+            assert!(read_changed(Some(&stamp), false).1.is_none());
+            assert!(read_changed(Some(&stamp), true).1.is_some());
+            std::fs::write(theme, "longer").unwrap();
+            let (stamp, config) = read_changed(Some(&stamp), false);
+            assert!(config.is_some());
+            std::fs::write(crate::paths::keys_path(), "").unwrap();
+            let (stamp, config) = read_changed(Some(&stamp), false);
+            assert!(config.is_some());
+            std::fs::write(settings::path(), "").unwrap();
+            assert!(read_changed(Some(&stamp), false).1.is_some());
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_failed_theme_write_retries_without_a_configuration_change() {
+        let root = tempfile::tempdir().unwrap();
+        let work = Environment::at("work", root.path()).unwrap();
+        run(Some(work), async {
+            let file = crate::neovim::theme_file();
+            std::fs::create_dir_all(&file).unwrap();
+            let watched = Watched::new(
+                Arc::new(Mutex::new(crate::work::Host::default())),
+                Arc::new(|_, _| {}),
+            );
+            let task = crate::environment::spawn(watch(watched.clone()));
+            let result = tokio::time::timeout(Duration::from_secs(5), async {
+                while watched.host().work().snapshot().config.configured.is_none() {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+                std::fs::remove_dir(&file).unwrap();
+                while !file.is_file() {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            })
+            .await;
+            task.abort();
+            result.unwrap();
+        })
+        .await;
+    }
 
     #[tokio::test]
     async fn another_environments_save_does_not_hide_an_external_settings_edit() {

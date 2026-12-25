@@ -1,6 +1,7 @@
 //! The processes and listening ports of the sessions shown in the overview,
 //! and the ports of every session and terminal while a window lists them all.
 
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use tokio::time::Instant;
@@ -17,6 +18,7 @@ const PORTS_EVERY: Duration = Duration::from_secs(5);
 
 struct Deadlines {
     processes: Instant,
+    interval: Duration,
     ports: Instant,
 }
 
@@ -24,6 +26,7 @@ impl Deadlines {
     fn new(now: Instant) -> Self {
         Self {
             processes: now,
+            interval: PROCESSES_EVERY,
             ports: now,
         }
     }
@@ -35,9 +38,14 @@ impl Deadlines {
         )
     }
 
-    fn read(&mut self, now: Instant, (processes, ports): (bool, bool)) {
+    fn read(&mut self, now: Instant, (processes, ports): (bool, bool), refresh: bool, same: bool) {
         if processes {
-            self.processes = now + PROCESSES_EVERY;
+            self.interval = if refresh || !same {
+                PROCESSES_EVERY
+            } else {
+                (self.interval * 2).min(Duration::from_secs(8))
+            };
+            self.processes = now + self.interval;
         }
         if ports {
             self.ports = now + PORTS_EVERY;
@@ -53,6 +61,22 @@ impl Deadlines {
 struct Sample {
     sampler: Sampler,
     rows: Vec<Vec<Process>>,
+    busy: BTreeMap<String, bool>,
+}
+
+impl Sample {
+    fn unchanged(&self, rows: &[Vec<Process>], busy: &BTreeMap<String, bool>) -> bool {
+        fn identity(p: &Process) -> (u32, u64, &str) {
+            (p.pid, p.started_secs, &p.command)
+        }
+        &self.busy == busy
+            && self.rows.len() == rows.len()
+            && self
+                .rows
+                .iter()
+                .zip(rows)
+                .all(|(old, new)| old.iter().map(identity).eq(new.iter().map(identity)))
+    }
 }
 
 /// The sessions and terminals whose processes and ports are read.
@@ -127,6 +151,7 @@ pub(super) async fn watch(mut watched: Watched) {
         }
 
         let (read_processes, read_ports) = deadlines.due(Instant::now(), refresh);
+        let mut same = false;
         if read_processes || read_ports && !shown.read.is_empty() {
             let targets = shown.read.clone();
             let shells = shown.shells.clone();
@@ -136,13 +161,15 @@ pub(super) async fn watch(mut watched: Watched) {
                 .filter_map(|w| w.sight.session.clone())
                 .collect();
             let mut next: Sample = sample.take().unwrap_or_default();
-            if let Ok((next, changes, ports, busy)) =
+            if let Ok((next, changes, ports, unchanged)) =
                 crate::environment::spawn_blocking(move || {
-                    let busy = read_processes.then(|| {
+                    let unchanged = read_processes && {
                         let (rows, busy) = next.sampler.sample_with_shells(&targets, &shells);
+                        let same = next.unchanged(&rows, &busy);
                         next.rows = rows;
-                        busy
-                    });
+                        next.busy = busy;
+                        same
+                    };
                     let mut changes = Vec::new();
                     if read_processes {
                         changes.extend(
@@ -160,14 +187,17 @@ pub(super) async fn watch(mut watched: Watched) {
                         let groups = crate::ports::for_groups(&next.rows);
                         targets.into_iter().map(|t| t.id).zip(groups).collect()
                     });
-                    (next, changes, ports, busy)
+                    (next, changes, ports, unchanged)
                 })
                 .await
             {
-                sample = Some(next);
-                if let Some(busy) = busy {
-                    watched.record([TreeChange::ShellActivity { busy }]);
+                same = unchanged;
+                if read_processes {
+                    watched.record([TreeChange::ShellActivity {
+                        busy: next.busy.clone(),
+                    }]);
                 }
+                sample = Some(next);
                 watched.record(changes);
                 if let Some(mut ports) = ports {
                     watched.record_to(listings(ports.clone()), every_port);
@@ -177,7 +207,7 @@ pub(super) async fn watch(mut watched: Watched) {
                 }
             }
         }
-        deadlines.read(Instant::now(), (read_processes, read_ports));
+        deadlines.read(Instant::now(), (read_processes, read_ports), refresh, same);
 
         watched
             .wait_since(
@@ -192,6 +222,39 @@ pub(super) async fn watch(mut watched: Watched) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn steady_samples_back_off_until_a_change_or_refresh() {
+        let start = Instant::now();
+        let mut d = Deadlines::new(start);
+        let mut tick = |at, refresh, same, delay| {
+            let now = start + Duration::from_secs(at);
+            let due = d.due(now, refresh);
+            assert!(due.0);
+            d.read(now, due, refresh, same);
+            assert_eq!(d.processes, now + Duration::from_secs(delay));
+        };
+        tick(0, true, false, 2);
+        tick(2, false, true, 4);
+        tick(6, false, true, 8);
+        tick(14, false, true, 8);
+        tick(22, false, false, 2);
+        tick(24, false, true, 4);
+        tick(25, true, true, 2);
+    }
+
+    #[test]
+    fn only_identity_and_shell_activity_reset_the_interval() {
+        let mut sample = Sample::default();
+        let mut row = Process::default();
+        sample.rows = vec![vec![row.clone()]];
+        row.memory = 100;
+        assert!(sample.unchanged(&[vec![row.clone()]], &Default::default()));
+        sample.busy.insert("shell".into(), true);
+        assert!(!sample.unchanged(&[vec![row.clone()]], &Default::default()));
+        row.command = "make".into();
+        assert!(!sample.unchanged(&[vec![row]], &sample.busy));
+    }
 
     #[test]
     fn only_sessions_a_window_shows_are_read_for_their_web_servers() {
@@ -246,7 +309,7 @@ mod tests {
         let mut tick = |seconds, refresh| {
             let now = start + Duration::from_secs(seconds);
             let reads = deadlines.due(now, refresh);
-            deadlines.read(now, reads);
+            deadlines.read(now, reads, refresh, false);
             reads
         };
         assert_eq!(tick(0, false), (true, true));
