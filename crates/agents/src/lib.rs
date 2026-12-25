@@ -22,8 +22,8 @@ mod recent;
 pub mod rules;
 mod search;
 pub mod skills;
-mod suggestion;
 mod subagents;
+mod suggestion;
 mod tail;
 #[cfg(test)]
 mod testing;
