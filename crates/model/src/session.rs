@@ -528,11 +528,11 @@ mod tests {
             session.lists_queue()
         };
         for state in [State::Working, State::Waiting(Wait::Input), State::Starting] {
-            assert!(listed(Agent::Claude, state), "{state:?}");
+            assert!(listed(Agent::Claude, state.clone()), "{state:?}");
         }
         for state in [State::Idle, State::Done, State::Failed] {
-            assert!(!listed(Agent::Claude, state), "{state:?}");
-            assert!(listed(Agent::Codex, state), "{state:?}");
+            assert!(!listed(Agent::Claude, state.clone()), "{state:?}");
+            assert!(listed(Agent::Codex, state.clone()), "{state:?}");
         }
     }
 

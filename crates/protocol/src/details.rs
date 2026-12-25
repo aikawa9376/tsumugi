@@ -36,7 +36,7 @@ pub struct Sight {
     pub conversations: BTreeSet<String>,
     /// The sessions shown in a console, not as a conversation, whose
     /// questions and permission requests are read for the card above their
-    /// prompt; their transcript is not sent.
+    /// prompt; this alone sends no transcript.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub questions: BTreeSet<String>,
     /// Whether the details panel is on a sheet that lists the shown
