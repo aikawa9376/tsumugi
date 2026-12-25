@@ -162,7 +162,7 @@ class BotWidgetConfigActivity : ComponentActivity() {
         Text(title, style = MaterialTheme.typography.titleMedium)
         LazyColumn {
             items(choices) { choice ->
-                Text(label(choice), Modifier.fillMaxWidth().clickable { onChoose(choice) }.padding(vertical = 14.dp))
+                Text(label(choice), Modifier.fillMaxWidth().clickable { onChoose(choice) }.padding(vertical = 16.dp))
             }
         }
     }
