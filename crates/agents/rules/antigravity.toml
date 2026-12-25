@@ -10,7 +10,8 @@ agent = "antigravity"
 rule = '^\s*─{4,}\s*$'
 box_prompt = '^\s*[❯›>!]'
 input_top = { regex = '^\s*─{4,}\s*$', next = "box_prompt" }
-permission = '(?i)allow once|always allow|do you want to allow'
+# A command the user may only allow once is asked without "always allow".
+permission = '(?i)allow once|always allow|do you want to (allow|proceed)|requesting permission for|yes, allow'
 # "esc to cancel" is left out: agy's footer shows it on the normal screen while
 # a turn runs (`esc to cancel    auto · <model> · high`), so it does not mean a
 # dialog holds the keys. Its pickers say "Enter to select · Esc to cancel", which

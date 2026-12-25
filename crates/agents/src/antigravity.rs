@@ -501,6 +501,8 @@ mod tests {
         let conversation = [
             "● Checked the dialog rules:",
             "  Do you want to allow this command?",
+            "  Requesting permission for: cargo test",
+            "  Do you want to proceed?",
             "  Allow once  Always allow  Deny",
             "  ↑/↓ Navigate · enter Select · esc Skip",
             "  enter Submit · esc Back · enter Confirm",
@@ -543,6 +545,23 @@ mod tests {
             Some(State::Waiting(Wait::Permission))
         );
 
+        // One that offers no "always allow" is not read as work by its footer.
+        for asked in [
+            "Requesting permission for: cargo test\n\n> 1. Yes\n  2. No",
+            "cargo test\n\nDo you want to proceed?\n> 1. Yes\n  2. No",
+            "Write a.txt\n\n> 1. Yes, allow creation\n  2. No, deny permission",
+        ] {
+            let shown = screen(&format!(
+                "● Need approval\n────\n{asked}\nesc to cancel{gap}auto · Gemini 4 Neon · high"
+            ));
+            assert!(Antigravity.dialog_open(&shown), "{asked}");
+            assert_eq!(
+                Antigravity.screen_state(&shown),
+                Some(State::Waiting(Wait::Permission)),
+                "{asked}"
+            );
+        }
+
         let question = format!(
             "● Asking a question\n────\nQuestion 1/1: Pick one\n\n> 1. Red\n  2. Green\n\n  ↑/↓ Navigate · enter Select · esc Skip\nesc to cancel{gap}auto · Gemini 4 Hydrogen · low"
         );
@@ -551,6 +570,28 @@ mod tests {
             Antigravity.screen_state(&screen(&question)),
             Some(State::Waiting(Wait::Input))
         );
+    }
+
+    #[test]
+    fn a_dialog_drawn_below_the_input_box_holds_the_keys() {
+        use crate::testing::screen;
+        use tsumugi_model::{State, Wait};
+        let rule = "─".repeat(80);
+        // As agy draws it once a quota is used up, its input box still shown.
+        let quota = format!(
+            "{rule}\n> Auto mode: edits & safe commands auto-approved (shift+tab to cycle)\n{rule}\nQuota limit reached  (Google AI Pro)\n\n> Upgrade to AI Ultra\n  Switch model\n  Not now\n\nKeyboard: ↑/↓ Navigate  enter Select  esc Close\n\n          auto · Gemini Neon · low"
+        );
+        let permission = format!(
+            "{rule}\n>\n{rule}\nRequesting permission for: cargo test\n\n> 1. Yes\n  2. No\n\nesc to cancel          auto · Gemini Neon · low"
+        );
+        for (shown, wait) in [(quota, Wait::Input), (permission, Wait::Permission)] {
+            assert!(Antigravity.dialog_open(&screen(&shown)), "{shown}");
+            assert_eq!(
+                Antigravity.screen_state(&screen(&shown)),
+                Some(State::Waiting(wait)),
+                "{shown}"
+            );
+        }
     }
 
     #[test]
