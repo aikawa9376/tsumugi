@@ -117,6 +117,11 @@ pub(crate) fn DetailsPanel(
              });",
         );
     });
+    // Removing the hidden subtree would discard local folds and snapshot selections.
+    let last = use_hook(|| Rc::new(std::cell::RefCell::new(None::<Element>)));
+    if !target.read().0 {
+        return last.borrow().clone().unwrap_or_else(|| rsx! {});
+    }
     let details = app.details.read().clone();
     let environment = app.shown_environment();
     let hosts = app.hosts.read();
@@ -159,7 +164,7 @@ pub(crate) fn DetailsPanel(
             .iter()
             .any(|p| matches!(p.component, Component::Changes | Component::Log))
     }) && shown_kind == Worktree::Repository;
-    rsx! {
+    let panel = rsx! {
         if tabs.len() > 1 {
             div { class: "panel-tabs",
                 for (at , tab) in tabs.into_iter().enumerate() {
@@ -238,7 +243,9 @@ pub(crate) fn DetailsPanel(
                 }
             }
         }
-    }
+    };
+    *last.borrow_mut() = Some(panel.clone());
+    panel
 }
 
 #[cfg(test)]
