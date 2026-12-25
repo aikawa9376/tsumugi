@@ -250,6 +250,77 @@ fn reply_text(messages: &[Message], reference: &str, slack_reply: bool) -> Optio
 mod tests {
     use super::*;
 
+    use serde_json::json;
+    use tsumugi_agents::AgentContext;
+    use tsumugi_model::Agent;
+
+    fn saved_draft(slack: bool, answer: &str) -> Option<String> {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        let mut context = AgentContext::builtin(Agent::Claude);
+        context.home = Some(home.into());
+        let mut chat = tsumugi_model::testing::session("chat")
+            .session_id("saved")
+            .build();
+        chat.cwd = home.into();
+        let path = tsumugi_agents::claude::places::transcript(
+            &context,
+            home,
+            chat.started_dir(),
+            &chat.session_id,
+        );
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let prompt = external_prompt("example", &incoming::slack("U123", "hello"), slack).unwrap();
+        let user = json!({"type":"user","message":{"role":"user","content":prompt}});
+        let reply = json!({"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":answer}]}});
+        std::fs::write(path, format!("{user}\n{reply}\n")).unwrap();
+        let mut reader = tsumugi_agents::adapter(Agent::Claude)
+            .transcript(&context, home, &chat)
+            .unwrap();
+        draft_from_reader(reader.as_mut(), Agent::Claude, "example", slack)
+    }
+
+    #[test]
+    fn a_slack_draft_reads_the_designated_answer_from_a_saved_conversation() {
+        assert_eq!(
+            saved_draft(true, "Slack reply [example]\nhello").as_deref(),
+            Some("hello")
+        );
+    }
+
+    #[test]
+    fn a_local_draft_reads_assistant_prose_from_a_saved_conversation() {
+        assert_eq!(
+            saved_draft(false, "local answer").as_deref(),
+            Some("local answer")
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_draft_waits_briefly_for_the_first_opencode_export() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        let mut context = AgentContext::builtin(Agent::OpenCode);
+        let mut chat = tsumugi_model::testing::session("chat")
+            .session_id("ses_a")
+            .build();
+        chat.cwd = home.into();
+        let export = json!({"messages":[
+            {"type":"user","text":external_prompt("example","hello",false).unwrap()},
+            {"type":"assistant","content":[{"type":"text","text":"exported answer"}]}
+        ]});
+        std::fs::write(home.join("conversation.json"), export.to_string()).unwrap();
+        context.launch.command = vec!["sh".into(), "-c".into(), "cat conversation.json".into()];
+        let mut reader = tsumugi_agents::adapter(Agent::OpenCode)
+            .transcript(&context, home, &chat)
+            .unwrap();
+        assert_eq!(
+            draft_from_reader(reader.as_mut(), Agent::OpenCode, "example", false).as_deref(),
+            Some("exported answer")
+        );
+    }
+
     #[test]
     fn a_home_chat_takes_the_users_words_unless_it_starts_or_waits_for_them() {
         use tsumugi_model::Wait;
