@@ -175,6 +175,8 @@ pub struct SessionState {
     /// The bot whose Home Chat this is; left out for any other session.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub home_chat: Option<HomeChatAddress>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_as: Option<String>,
 }
 
 /// What the work host tells a window.
@@ -251,7 +253,9 @@ mod tests {
         let old = old_session_state();
         let mut state: SessionState = serde_json::from_value(old.clone()).unwrap();
         assert_eq!(state.home_chat, None);
+        assert_eq!(state.started_as, None);
         assert_eq!(serde_json::to_value(&state).unwrap(), old);
+        state.started_as = Some("b1".into());
         state.home_chat = Some(HomeChatAddress {
             project: "p1".into(),
             bot: "b1".into(),

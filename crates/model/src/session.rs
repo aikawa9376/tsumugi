@@ -123,6 +123,10 @@ impl Agent {
     }
 }
 
+pub fn offers_bot_side_chat(state: &State, belongs_to_bot: bool) -> bool {
+    belongs_to_bot && matches!(state, State::Working)
+}
+
 /// Whether a prompt the user sends to a session of `agent` in `state` waits in
 /// the work host's queue rather than being typed now. `queue_pending` says
 /// that earlier prompts of the session are still to be taken in, which a later
@@ -568,6 +572,13 @@ mod tests {
         // Cursor stops a turn on Ctrl+C alone, which can end the agent.
         assert_eq!(Agent::Cursor.interrupt_key(), None);
         assert_eq!(Agent::Generic.interrupt_key(), None);
+    }
+
+    #[test]
+    fn side_chats_are_offered_only_to_working_bot_sessions() {
+        assert!(offers_bot_side_chat(&State::Working, true));
+        assert!(!offers_bot_side_chat(&State::Working, false));
+        assert!(!offers_bot_side_chat(&State::Starting, true));
     }
 
     #[test]

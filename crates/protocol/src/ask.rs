@@ -612,6 +612,17 @@ pub enum Ask {
         bot: String,
         text: String,
     },
+    /// Start an independent chat as the session's bot on a host speaking [`crate::BOT_SIDE_CHAT`].
+    StartBotSideChat {
+        session: String,
+        text: String,
+        images: Vec<PathBuf>,
+    },
+    /// Move one waiting host prompt into a side chat on a host speaking [`crate::BOT_SIDE_CHAT`].
+    StartBotSideChatFromQueued {
+        session: String,
+        item: u64,
+    },
     /// Sync the main checkouts with the worktrees of the task of `id`, or,
     /// with `on` false, bring them back where they were.
     SyncTask {
@@ -1487,7 +1498,7 @@ pub enum Answer {
     Session {
         id: String,
     },
-    /// The daemon session to select after opening a bot's Home Chat.
+    /// The daemon session to select after opening a bot's Home Chat or side chat.
     BotChat {
         session: String,
     },

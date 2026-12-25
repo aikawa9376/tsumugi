@@ -366,6 +366,55 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn replaying_a_side_chat_start_returns_the_same_session_once() {
+        use tsumugi_protocol::Ask;
+        for ask in [
+            Ask::StartBotSideChat {
+                session: "a".into(),
+                text: "new".into(),
+                images: vec![],
+            },
+            Ask::StartBotSideChatFromQueued {
+                session: "a".into(),
+                item: 7,
+            },
+        ] {
+            let service = Service::default();
+            let request = Request::Ask {
+                asked: 1,
+                ask: Box::new(ask),
+            };
+            assert!(request.mutates());
+            let canonical = serde_json::to_vec(&request).unwrap();
+            for replay in [false, true] {
+                let result = service
+                    .execute(
+                        1,
+                        "one".into(),
+                        canonical.clone(),
+                        request.clone(),
+                        move |_| async move {
+                            assert!(!replay);
+                            Answer::BotChat {
+                                session: "new".into(),
+                            }
+                        },
+                        Duration::from_secs(1),
+                    )
+                    .await;
+                assert_eq!(
+                    result,
+                    MutationState::Result {
+                        answer: Box::new(Answer::BotChat {
+                            session: "new".into()
+                        })
+                    }
+                );
+            }
+        }
+    }
+
+    #[tokio::test]
     async fn a_lost_answer_keeps_one_effect_and_a_late_query_can_find_it() {
         use std::sync::atomic::{AtomicUsize, Ordering};
         let service = Service::default();

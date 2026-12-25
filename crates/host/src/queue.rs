@@ -32,8 +32,23 @@ const STOP_WAIT: Duration = Duration::from_secs(3);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct Prompt {
+    #[serde(default)]
+    id: u64,
     text: String,
     images: Vec<PathBuf>,
+}
+
+struct Cut {
+    index: usize,
+    agent: Agent,
+    prompt: Prompt,
+}
+
+// A drained queue leaves no counter on disk. Stay within the exact integer
+// range of clients that read JSON numbers as doubles.
+fn new_id() -> u64 {
+    use std::hash::{BuildHasher, RandomState};
+    (RandomState::new().hash_one(()) >> 11).max(1)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -72,11 +87,22 @@ impl Queues {
                 BTreeMap::new()
             }
         };
-        Self {
+        let mut queues = Self {
             path,
             waiting,
             ..Self::default()
+        };
+        let mut migrated = false;
+        for prompt in queues.waiting.values_mut().flat_map(|w| &mut w.prompts) {
+            if prompt.id == 0 {
+                prompt.id = new_id();
+                migrated = true;
+            }
         }
+        if migrated {
+            queues.keep_or_warn();
+        }
+        queues
     }
 
     fn keep(&self) -> Result<(), String> {
@@ -121,6 +147,60 @@ impl Queues {
             }
             self.waiting.retain(|_, w| !w.prompts.is_empty());
         })
+    }
+
+    fn ids(&self, session: &str) -> Vec<u64> {
+        self.waiting
+            .get(session)
+            .into_iter()
+            .flat_map(|w| &w.prompts)
+            .map(|p| p.id)
+            .collect()
+    }
+
+    fn cut(&mut self, session: &str, item: u64) -> Result<Cut, String> {
+        if self.claimed.contains(session) {
+            return Err("This queue is already being delivered".into());
+        }
+        let gone = "This message is no longer waiting";
+        let waiting = self.waiting.get_mut(session).ok_or(gone)?;
+        let index = waiting
+            .prompts
+            .iter()
+            .position(|p| p.id == item)
+            .ok_or(gone)?;
+        let prompt = waiting.prompts.remove(index).ok_or(gone)?;
+        let cut = Cut {
+            index,
+            agent: waiting.agent,
+            prompt,
+        };
+        if waiting.prompts.is_empty() {
+            self.waiting.remove(session);
+        }
+        self.claim(session);
+        if let Err(error) = self.keep() {
+            self.finish(session, cut, false);
+            return Err(error);
+        }
+        Ok(cut)
+    }
+
+    fn finish(&mut self, session: &str, cut: Cut, started: bool) {
+        if !started {
+            let waiting = self
+                .waiting
+                .entry(session.into())
+                .or_insert_with(|| Waiting {
+                    agent: cut.agent,
+                    prompts: VecDeque::new(),
+                });
+            waiting
+                .prompts
+                .insert(cut.index.min(waiting.prompts.len()), cut.prompt);
+            self.keep_or_warn();
+        }
+        self.release(session);
     }
 
     fn listed(&self, session: &str) -> Vec<String> {
@@ -285,8 +365,35 @@ fn with<T>(work: impl FnOnce(&mut Queues) -> T) -> T {
 }
 
 /// What waits here for `session`, oldest first.
-pub(crate) fn listed(session: &str) -> Vec<String> {
-    with(|queues| queues.listed(session))
+pub(crate) fn listed(session: &str) -> (Vec<String>, Vec<u64>) {
+    with(|q| (q.listed(session), q.ids(session)))
+}
+
+pub(crate) async fn side_chat(
+    watched: &crate::watch::Watched,
+    session: &str,
+    item: u64,
+) -> Result<Answer, String> {
+    // A remote mutation can time out while the terminal host is replying.
+    // Keep the claim until we know whether to restore the prompt.
+    let watched = watched.clone();
+    let session = session.to_owned();
+    crate::environment::spawn(async move {
+        let session = session.as_str();
+        let cut = with(|q| q.cut(session, item))?;
+        let result = crate::bots::side_chat(
+            &watched,
+            session,
+            cut.prompt.text.clone(),
+            cut.prompt.images.clone(),
+        )
+        .await;
+        // An unconfirmed remote start may already have consumed the prompt.
+        with(|q| q.finish(session, cut, result.is_ok()));
+        result
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Take a prompt the user sends: queued while the session works, typed at
@@ -314,6 +421,7 @@ pub(crate) async fn submit(
         return Err("a prompt attachment is missing on the work machine".into());
     }
     let prompt = Prompt {
+        id: new_id(),
         text: text.into(),
         images: images.to_vec(),
     };
@@ -440,8 +548,13 @@ mod tests {
     use tsumugi_model::testing::session;
     use tsumugi_model::{Rest, Wait};
 
+    fn texts(prompts: Vec<Prompt>) -> Vec<String> {
+        prompts.into_iter().map(|p| p.text).collect()
+    }
+
     fn prompt(text: &str) -> Prompt {
         Prompt {
+            id: new_id(),
             text: text.into(),
             images: Vec::new(),
         }
@@ -457,6 +570,50 @@ mod tests {
 
     fn codex(state: State) -> Session {
         session("a").agent(Agent::Codex).state(state).build()
+    }
+
+    #[test]
+    fn side_chat_claim_excludes_delivery_and_restores_the_same_position_on_refusal() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut q = queues(dir.path(), &["one", "two", "three"]);
+        q.waiting.get_mut("a").unwrap().prompts[1]
+            .images
+            .push("a.png".into());
+        let id = q.waiting["a"].prompts[1].id;
+        assert!(q.claim("a"));
+        assert!(q.cut("a", id).is_err());
+        q.release("a");
+        let cut = q.cut("a", id).unwrap();
+        assert_eq!(cut.prompt.images, [PathBuf::from("a.png")]);
+        assert_eq!(cut.prompt.text, "two");
+        assert!(q.claim_due(&[codex(State::Done)]).is_empty());
+        assert_eq!(Queues::open(dir.path()).listed("a"), ["one", "three"]);
+        q.finish("a", cut, false);
+        assert_eq!(
+            Queues::open(dir.path()).listed("a"),
+            ["one", "two", "three"]
+        );
+        let cut = q.cut("a", id).unwrap();
+        q.finish("a", cut, true);
+        assert!(q.cut("a", id).is_err());
+        let first = q.take_head("a");
+        assert!(q.cut("a", first[0].id).is_err());
+        assert_eq!(q.listed("a"), ["three"]);
+    }
+
+    #[test]
+    fn side_chat_ids_survive_migration_of_identical_prompts() {
+        let dir = tempfile::tempdir().unwrap();
+        let q = queues(dir.path(), &["same", "same"]);
+        let mut old = serde_json::to_value(&q.waiting).unwrap();
+        for entry in old["a"]["prompts"].as_array_mut().unwrap() {
+            entry.as_object_mut().unwrap().remove("id");
+        }
+        std::fs::write(dir.path().join(FILE), serde_json::to_vec(&old).unwrap()).unwrap();
+        let ids = || Queues::open(dir.path()).ids("a");
+        let first = ids();
+        assert_ne!(first[0], first[1]);
+        assert_eq!(ids(), first);
     }
 
     #[test]
@@ -492,7 +649,15 @@ mod tests {
         let images = vec!["/a.png".into(), "/b.png".into()];
         let text = String::new();
         queues
-            .push("a", Agent::Codex, Prompt { text, images })
+            .push(
+                "a",
+                Agent::Codex,
+                Prompt {
+                    id: new_id(),
+                    text,
+                    images,
+                },
+            )
             .unwrap();
 
         assert_eq!(queues.listed("a"), ["[Image] [Image]"]);
@@ -540,7 +705,7 @@ mod tests {
         let done = [codex(State::Done)];
 
         assert_eq!(queues.claim_due(&done).len(), 1);
-        assert_eq!(queues.take_head("a"), [prompt("one")]);
+        assert_eq!(texts(queues.take_head("a")), ["one"]);
         queues.typed("a", start);
         queues.release("a");
 
@@ -549,7 +714,7 @@ mod tests {
 
         queues.observe(&[codex(State::Working)], start + Duration::from_secs(4));
         assert_eq!(queues.claim_due(&done).len(), 1);
-        assert_eq!(queues.take_head("a"), [prompt("two")]);
+        assert_eq!(texts(queues.take_head("a")), ["two"]);
         assert!(queues.listed("a").is_empty());
     }
 
@@ -606,15 +771,16 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut queues = queues(dir.path(), &["one", "two", "!ls", "/compact", "three"]);
 
-        assert_eq!(queues.take_batch("a"), [prompt("one"), prompt("two")]);
-        assert_eq!(queues.take_batch("a"), [prompt("!ls")]);
-        assert_eq!(queues.take_batch("a"), [prompt("/compact")]);
-        assert_eq!(queues.take_batch("a"), [prompt("three")]);
+        assert_eq!(texts(queues.take_batch("a")), ["one", "two"]);
+        assert_eq!(texts(queues.take_batch("a")), ["!ls"]);
+        assert_eq!(texts(queues.take_batch("a")), ["/compact"]);
+        assert_eq!(texts(queues.take_batch("a")), ["three"]);
     }
 
     #[test]
     fn prompts_sent_at_once_are_parted_by_a_blank_line_with_every_image() {
         let image = |text: &str, path: &str| Prompt {
+            id: new_id(),
             text: text.into(),
             images: vec![path.into()],
         };

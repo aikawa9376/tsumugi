@@ -70,6 +70,13 @@ kept read-only, so a task's leader can keep its memory. Only Claude Code's
 read-only sessions can be given that; a bot leading a task on another agent
 says what to remember instead of writing it.
 
+## Side chats
+
+While a bot works in its Home Chat or a session started as that bot, you
+can give it another prompt in a separate session with the same bot settings.
+The side chat leaves the Home Chat and its memory tidying in place. It is
+asked to leave direct memory edits and Home Chat resets to the Home Chat.
+
 ## Memory
 
 A bot's memory is its `MEMORY.md`, one fact to a line and short, with the

@@ -34,6 +34,12 @@ it cannot be pressed again, and one that fails says why on the card.
 A prompt the work host queues leaves the prompt empty, as a sent one does; a
 refused one stays in it, with the reason.
 
+With a work host that supports [side chats](bots.md#side-chats), you can
+send the draft to a working bot in parallel or move one message still
+waiting at the host, attachments included. Messages queued inside the
+agent stay there. A failed start leaves the message in place. The current
+conversation stays open and the start notice opens the new session.
+
 ## What is written stays with what it is written for
 
 What is written in the prompt belongs to the session or draft the focused

@@ -250,6 +250,7 @@ pub const BOT_MCP_SERVERS: Version = Version(91);
 /// The first version whose client asks a bot by its address, for a phone's
 /// home screen widget, and whose session states name a Home Chat's bot.
 pub const BOT_WIDGET: Version = Version(92);
+pub const BOT_SIDE_CHAT: Version = Version(93);
 
 /// An older host ignores the request to end and may reopen the chat.
 pub const TIDY_AND_END: Version = Version(84);
@@ -319,6 +320,7 @@ pub const SPOKEN: &[Version] = &[
     PROJECT_SECRETS,
     BOT_MCP_SERVERS,
     BOT_WIDGET,
+    BOT_SIDE_CHAT,
 ];
 
 /// The version two peers work in: the newest both speak, or none.
@@ -344,6 +346,10 @@ pub struct Hello {
 impl Hello {
     pub fn supports_bot_mcp_servers(&self, negotiated: Version) -> bool {
         negotiated >= BOT_MCP_SERVERS && self.speaks.contains(&BOT_MCP_SERVERS)
+    }
+
+    pub fn supports_bot_side_chat(&self, negotiated: Version) -> bool {
+        negotiated >= BOT_SIDE_CHAT && self.speaks.contains(&BOT_SIDE_CHAT)
     }
 
     pub fn supports_bot_widget(&self, negotiated: Version) -> bool {
@@ -1258,6 +1264,12 @@ fn talking_to_a_bot_needs_an_explicit_advertisement() {
         terminal: None,
         mutation_epoch: None,
     };
+    let mut peer = host.clone();
+    assert_eq!(BOT_SIDE_CHAT, Version(93));
+    assert!(peer.supports_bot_side_chat(BOT_SIDE_CHAT));
+    assert!(!peer.supports_bot_side_chat(BOT_WIDGET));
+    peer.speaks.retain(|v| *v != BOT_SIDE_CHAT);
+    assert!(!peer.supports_bot_side_chat(BOT_SIDE_CHAT));
     assert_eq!(BOT_WIDGET, Version(92));
     assert!(host.supports_bot_widget(BOT_WIDGET));
     assert!(!host.supports_bot_widget(PROJECT_SECRETS));

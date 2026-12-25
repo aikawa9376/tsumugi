@@ -58,6 +58,8 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
             | Ask::TidyBot { .. }
             | Ask::EnterBotChat { .. }
             | Ask::PromptBot { .. }
+            | Ask::StartBotSideChat { .. }
+            | Ask::StartBotSideChatFromQueued { .. }
             | Ask::Run { .. }
     ) {
         let prepared = terminal_host::judged(judged.subscribe()).await;
@@ -383,6 +385,14 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
                 .await
                 .map(|read| Answer::BotLatestReply(Box::new(read)))
                 .map_err(|error| error.message)
+        }
+        Ask::StartBotSideChat {
+            session,
+            text,
+            images,
+        } => crate::bots::side_chat(watched, &session, text, images).await,
+        Ask::StartBotSideChatFromQueued { session, item } => {
+            crate::queue::side_chat(watched, &session, item).await
         }
         Ask::PromptBot { project, bot, text } => {
             crate::bots::prompt_user(watched, project, bot, &text).await
