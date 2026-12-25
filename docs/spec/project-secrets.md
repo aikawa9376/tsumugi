@@ -24,9 +24,16 @@ On a compatible host, the Project sheet lets users add, edit and delete
 Secrets and Variables for an existing project. Leaving an existing Secret's
 value blank keeps it. The sheet asks for confirmation before deleting an entry.
 
+The desktop sheet shows when the list is loading. If the first read fails,
+users can retry in place. Adding an entry becomes available once the list
+has loaded. Later failures leave the last list visible.
+
 ## Tests
 
 - The sheet requires a connected host with project secrets.
+- A failed first read offers retry until even an empty list loads.
+- A failed refresh keeps the last entries visible.
+- Starting an edit, deletion or addition clears the previous error.
 - Rows show a Variable's value and a Secret's update time.
 - Saving or cancelling clears the value while a failed save keeps it.
 - Project entries round trip without journaling.
