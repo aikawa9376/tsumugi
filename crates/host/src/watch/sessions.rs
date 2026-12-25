@@ -787,8 +787,30 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_expired_worktree_read_follows_branch_switches_and_detached_head() {
+    async fn a_worktree_read_immediately_follows_branch_switches_and_detached_head() {
         use std::process::Command;
+
+        const TRACE: &str = "TSUMUGI_TEST_WATCH_GIT";
+        if std::env::var_os(TRACE).is_none() {
+            let trace = tempfile::tempdir().unwrap();
+            let path = trace.path().join("trace");
+            let status = Command::new(std::env::current_exe().unwrap())
+                .arg("a_worktree_read_immediately_follows")
+                .env(TRACE, &path)
+                .env("GIT_TRACE2_EVENT", &path)
+                .status()
+                .unwrap();
+            assert!(status.success());
+            assert!(path.exists());
+            return;
+        }
+        let starts = || {
+            std::fs::read_to_string(std::env::var_os(TRACE).unwrap())
+                .unwrap()
+                .lines()
+                .filter(|line| line.contains(r#""event":"start""#))
+                .count()
+        };
 
         fn git(dir: &std::path::Path, args: &[&str]) {
             let result = Command::new("git")
@@ -814,6 +836,8 @@ mod tests {
         std::fs::write(repo.path().join("file"), "one").unwrap();
         git(repo.path(), &["add", "file"]);
         git(repo.path(), &["commit", "--quiet", "-m", "initial"]);
+        git(repo.path(), &["branch", "base"]);
+        git(repo.path(), &["config", "branch.first.tsumugiBase", "base"]);
 
         let sessions = [session("s").cwd(repo.path()).build()];
         let mut cache = HashMap::new();
@@ -825,8 +849,46 @@ mod tests {
             Some("first")
         );
 
+        let mut standings = HashMap::new();
+        let now = Instant::now();
+        let read = super::super::standings::read;
+        read(&mut standings, repo.path(), false, now).await;
+        let initial = starts();
+        assert!(initial > 0);
+        inspect(&sessions, &[], &[], &mut cache).await;
+        read(
+            &mut standings,
+            repo.path(),
+            false,
+            now + Duration::from_secs(15),
+        )
+        .await;
+        assert_eq!(starts(), initial);
+        std::fs::write(repo.path().join("file"), "two").unwrap();
+        let edited = read(
+            &mut standings,
+            repo.path(),
+            true,
+            now + Duration::from_secs(16),
+        )
+        .await
+        .unwrap();
+        assert_eq!(edited.added, 1);
+        assert_eq!(starts(), initial + 1);
+        read(
+            &mut standings,
+            repo.path(),
+            false,
+            now + Duration::from_secs(30),
+        )
+        .await;
+        assert!(starts() > initial + 1);
+        let expired = starts();
+        cache.clear();
+        inspect(&sessions, &[], &[], &mut cache).await;
+        assert!(starts() > expired);
+
         git(repo.path(), &["switch", "--quiet", "-c", "next"]);
-        cache.get_mut(repo.path()).unwrap().0 = Instant::now() - WORKTREE_TTL;
         let next = inspect(&sessions, &[], &[], &mut cache).await;
         assert_eq!(
             next[repo.path()]
@@ -836,7 +898,6 @@ mod tests {
         );
 
         git(repo.path(), &["switch", "--quiet", "--detach"]);
-        cache.get_mut(repo.path()).unwrap().0 = Instant::now() - WORKTREE_TTL;
         let detached = inspect(&sessions, &[], &[], &mut cache).await;
         assert_eq!(
             detached[repo.path()]

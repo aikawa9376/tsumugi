@@ -631,3 +631,50 @@ mod tests {
         assert_eq!(got[0].session_id, "abc");
     }
 }
+
+#[cfg(all(test, unix))]
+mod listing_tests {
+    use super::*;
+    use std::fs;
+
+    #[tokio::test]
+    async fn unchanged_sessions_skip_the_cli_until_expiry_or_refresh() {
+        let home = tempfile::tempdir().unwrap();
+        let dir = home.path().join("sessions");
+        let count = home.path().join("starts");
+        let starts = || fs::read_to_string(&count).unwrap().len();
+        let mut cache = ListingCache::default();
+        let run = |out: &str| {
+            let script = format!("printf x >> \"$1\"; echo '{out}'");
+            let path = count.to_str().unwrap().to_owned();
+            move |_| {
+                (
+                    "sh".into(),
+                    vec!["-c".into(), script, "_".into(), path],
+                    vec![],
+                )
+            }
+        };
+        for _ in 0..2 {
+            cache.read(home.path(), run("[]")).await.unwrap();
+        }
+        assert_eq!(starts(), 2);
+        fs::create_dir(&dir).unwrap();
+        for _ in 0..2 {
+            cache.read(home.path(), run("[]")).await.unwrap();
+        }
+        assert_eq!(starts(), 3);
+        let file = dir.join(format!("{}.json", std::process::id()));
+        fs::write(&file, "{}").unwrap();
+        cache.read(home.path(), run("[]")).await.unwrap();
+        fs::write(&file, "changed").unwrap();
+        assert!(cache.read(home.path(), run("invalid")).await.is_err());
+        cache.read(home.path(), run("[]")).await.unwrap();
+        assert_eq!(starts(), 6);
+        cache.0.as_mut().unwrap().at -= std::time::Duration::from_secs(30);
+        cache.read(home.path(), run("[]")).await.unwrap();
+        cache = ListingCache::default();
+        cache.read(home.path(), run("[]")).await.unwrap();
+        assert_eq!(starts(), 8);
+    }
+}
