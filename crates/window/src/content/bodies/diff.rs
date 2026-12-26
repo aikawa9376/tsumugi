@@ -6,7 +6,7 @@ use crate::details::changes::DiffRows;
 use crate::review::{GuideRows, ResumePanel, ReviewRows, guide_group};
 use crate::shell::overlays::menu_opener;
 use dioxus::prelude::*;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 use tsumugi_core::content::{Area, Opening, Tab, WindowId};
@@ -22,30 +22,24 @@ use tsumugi_model::{
     repository::{Change, DiffLine, Listing, Rev, Spot},
 };
 
-/// The files the diff of `rev` lists, once the work host has read them.
-fn files_of(
-    app: AppCtx,
-    environment: &EnvironmentId,
-    worktree: &std::path::Path,
-    rev: &Rev,
-) -> Vec<Change> {
-    app.readings
-        .read()
-        .get(environment)
-        .and_then(|d| d.repository(worktree, &Spot::Files(rev.clone())))
-        .and_then(|r| match &r.listing {
-            Ok(Listing::Files(files)) => Some(files.clone()),
-            _ => None,
-        })
-        .unwrap_or_default()
+type ListingResult = Result<Listing, String>;
+type Listings = HashMap<Spot, Rc<ListingResult>>;
+
+fn snapshot(
+    previous: Option<&Rc<ListingResult>>,
+    current: Option<&ListingResult>,
+) -> Option<Rc<ListingResult>> {
+    let current = current?;
+    match previous {
+        Some(old) if old.as_ref() == current => Some(old.clone()),
+        _ => Some(Rc::new(current.clone())),
+    }
 }
 
 /// `lines`, a stream, with each file of `unfolded` whose whole diff has been
 /// read put in place of its hunks.
 fn spliced(
-    app: AppCtx,
-    environment: &EnvironmentId,
-    worktree: &std::path::Path,
+    listings: &Listings,
     rev: &Rev,
     files: &[Change],
     unfolded: &[String],
@@ -56,16 +50,12 @@ fn spliced(
         let Some(change) = files.iter().find(|f| &f.path == path) else {
             continue;
         };
-        let whole = app
-            .readings
-            .read()
-            .get(environment)
-            .and_then(|d| d.repository(worktree, &Spot::Whole(rev.clone(), change.clone())))
-            .and_then(|r| match &r.listing {
-                Ok(Listing::Diff(whole)) => Some(whole.clone()),
-                _ => None,
-            });
-        let Some(whole) = whole else { continue };
+        let Some(Ok(Listing::Diff(whole))) = listings
+            .get(&Spot::Whole(rev.clone(), change.clone()))
+            .map(Rc::as_ref)
+        else {
+            continue;
+        };
         let heading = |l: &DiffLine| l.kind == tsumugi_model::repository::DiffKind::File;
         let Some(start) = lines.iter().position(|l| heading(l) && &l.text == path) else {
             continue;
@@ -74,7 +64,7 @@ fn spliced(
             .iter()
             .position(heading)
             .map_or(lines.len(), |k| start + 1 + k);
-        lines.splice(start..end, whole);
+        lines.splice(start..end, whole.iter().cloned());
     }
     lines
 }
@@ -116,84 +106,76 @@ pub(crate) fn DiffWindow(
         .diff_views
         .unfolded(&environment, &worktree);
     let use_structural = view.uses_structural();
+    let structural_spot = match (&spot, use_structural) {
+        (Spot::Diff(rev, change) | Spot::Lines(rev, change), true) => {
+            Some(Spot::Diff(rev.clone(), change.clone()))
+        }
+        _ => None,
+    };
+    let previous = use_hook(|| Rc::new(std::cell::RefCell::new(Listings::new())));
     let selected = use_memo(use_reactive(
-        (
-            &environment,
-            &worktree,
-            &rev,
-            &spot,
-            &use_structural,
-            &guided,
-            &unfolded,
-        ),
-        move |(environment, worktree, rev, spot, use_structural, guided, unfolded)| {
-            let stream = app
-                .readings
-                .read()
-                .get(&environment)
-                .and_then(|d| d.repository(&worktree, &Spot::Stream(rev.clone())))
-                .map(|r| r.listing.clone());
-            let merge_base = app
-                .readings
-                .read()
-                .get(&environment)
-                .and_then(|d| d.repository(&worktree, &Spot::Branch))
-                .and_then(|r| match &r.listing {
-                    Ok(Listing::Branch(b)) => b.comparison.merge_base.clone(),
-                    _ => None,
-                });
-            // Difftastic's view of the file opened, while it is asked for and read.
-            let structural = match (&spot, use_structural) {
-                (Spot::Diff(rev, change) | Spot::Lines(rev, change), true) => app
-                    .readings
-                    .read()
-                    .get(&environment)
-                    .and_then(|d| d.repository(&worktree, &Spot::Diff(rev.clone(), change.clone())))
-                    .and_then(|r| match &r.listing {
-                        Ok(Listing::Diff(lines)) => Some(lines.clone()),
-                        _ => None,
-                    }),
+        (&environment, &worktree, &rev, &structural_spot, &unfolded),
+        move |(environment, worktree, rev, structural_spot, unfolded)| {
+            let readings = app.readings.read();
+            let work = readings.get(&environment);
+            let listing = |spot: &Spot| work?.repository(&worktree, spot).map(|r| &r.listing);
+            let files = Spot::Files(rev.clone());
+            let mut spots = vec![Spot::Stream(rev.clone()), files.clone()];
+            spots.extend(structural_spot);
+            if let Some(Ok(Listing::Files(changes))) = listing(&files) {
+                for path in unfolded {
+                    if let Some(change) = changes.iter().find(|c| c.path == path) {
+                        spots.push(Spot::Whole(rev.clone(), change.clone()));
+                    }
+                }
+            }
+            let mut previous = previous.borrow_mut();
+            let mut selected = Listings::new();
+            for spot in spots {
+                if let Some(value) = snapshot(previous.get(&spot), listing(&spot)) {
+                    selected.insert(spot, value);
+                }
+            }
+            previous.clone_from(&selected);
+            let merge_base = match listing(&Spot::Branch) {
+                Some(Ok(Listing::Branch(b))) => b.comparison.merge_base.clone(),
                 _ => None,
             };
-            let files = files_of(app, &environment, &worktree, &rev);
-            // A file shown whole takes the place of its hunks in the stream.
-            let stream = stream.map(|read| {
-                read.map(|listing| match listing {
-                    Listing::Diff(lines) if !guided => Listing::Diff(spliced(
-                        app,
-                        &environment,
-                        &worktree,
-                        &rev,
-                        &files,
-                        &unfolded,
-                        lines,
-                    )),
-                    other => other,
-                })
-            });
-            let full = match &stream {
-                Some(Ok(Listing::Diff(lines))) => lines.clone(),
-                _ => Vec::new(),
-            };
-            // Use the same viewed digest as Files, even when one of its files was
-            // unfolded. Guide hunk ordinals still come from the untouched stream.
-            let marks_full = if guided && !unfolded.is_empty() {
-                spliced(
-                    app,
-                    &environment,
-                    &worktree,
-                    &rev,
-                    &files,
-                    &unfolded,
-                    full.clone(),
-                )
-            } else {
-                full.clone()
-            };
-            (stream, merge_base, structural, files, full, marks_full)
+            (selected, merge_base)
         },
     ));
-    let (stream, merge_base, structural, files, full, marks_full) = selected();
+    let (listings, merge_base) = selected();
+    let files = match listings.get(&Spot::Files(rev.clone())).map(Rc::as_ref) {
+        Some(Ok(Listing::Files(files))) => files.clone(),
+        _ => Vec::new(),
+    };
+    let structural = match structural_spot
+        .as_ref()
+        .and_then(|spot| listings.get(spot))
+        .map(Rc::as_ref)
+    {
+        Some(Ok(Listing::Diff(lines))) => Some(lines.clone()),
+        _ => None,
+    };
+    let mut stream = listings
+        .get(&Spot::Stream(rev.clone()))
+        .map(|r| r.as_ref().clone());
+    if !guided
+        && !unfolded.is_empty()
+        && let Some(Ok(Listing::Diff(lines))) = &mut stream
+    {
+        *lines = spliced(&listings, &rev, &files, &unfolded, std::mem::take(lines));
+    }
+    let full = match &stream {
+        Some(Ok(Listing::Diff(lines))) => lines.clone(),
+        _ => Vec::new(),
+    };
+    // Guide ordinals refer to the original stream, but viewed marks include unfolded files.
+    let marks_full = if guided && !unfolded.is_empty() {
+        spliced(&listings, &rev, &files, &unfolded, full.clone())
+    } else {
+        full.clone()
+    };
     // The stream's original hunk ordinals are stable across drawing choices.
     // A live edit in Guide mode needs a new freshness judgment from the host.
     let stamp = match &stream {
@@ -1058,5 +1040,27 @@ pub(crate) fn PictureDiff(
                 },
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unchanged_listings_share_storage_but_replacements_do_not() {
+        let first = Rc::new(Ok(Listing::Diff(Vec::new())));
+        let equal = first.as_ref().clone();
+        let same = snapshot(Some(&first), Some(&equal)).unwrap();
+        assert!(Rc::ptr_eq(&same, &first));
+        let updated = Ok(Listing::Diff(vec![DiffLine {
+            kind: tsumugi_model::repository::DiffKind::Context,
+            text: "new".into(),
+        }]));
+        assert_eq!(
+            snapshot(Some(&first), Some(&updated)).as_deref(),
+            Some(&updated)
+        );
+        assert!(snapshot(Some(&first), None).is_none());
     }
 }
