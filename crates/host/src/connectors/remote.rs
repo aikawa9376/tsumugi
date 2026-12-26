@@ -89,6 +89,7 @@ fn discover(resource: &str, c: &mut Config) -> Result<(), String> {
 fn register(url: &str) -> Result<(String, Option<String>), String> {
     let body = json!({"client_name":"Tsumugi","redirect_uris":[REDIRECT_URI],"grant_types":["authorization_code","refresh_token"],"response_types":["code"],"token_endpoint_auth_method":"none"});
     let error = "Registration failed. Enter a registered Client ID.";
+    tsumugi_sys::spawned::count(tsumugi_sys::spawned::Kind::Other);
     let reply = Command::new("curl")
         .args([
             "-q",

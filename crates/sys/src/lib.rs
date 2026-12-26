@@ -11,6 +11,7 @@ pub mod fs;
 pub mod local;
 pub mod path;
 pub mod process;
+pub mod spawned;
 
 /// The real user of this process.
 #[cfg(unix)]

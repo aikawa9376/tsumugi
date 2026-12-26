@@ -56,6 +56,7 @@ pub async fn run_once(
     dir: &Path,
     timeout: Duration,
 ) -> Result<String, String> {
+    crate::count_agent(&program, &args);
     let child = tokio::process::Command::new(&program)
         .args(args)
         .envs(env)

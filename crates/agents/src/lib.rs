@@ -53,6 +53,23 @@ use tsumugi_model::profile::{AgentOptions, AgentProfile, ProfileId};
 /// start.
 pub type Started = (String, Vec<String>, Vec<(String, String)>);
 
+fn count_agent(program: &str, args: &[String]) {
+    use tsumugi_sys::spawned::{Kind, count};
+    // Launch::command_line passes the executable through the login shell as an argument.
+    let (program, args) = match args {
+        [_, _, _, script, _, command, rest @ ..] if script == "exec \"$@\"" => {
+            (command.as_str(), rest)
+        }
+        [_, _, _, script, command, rest @ ..] if script == "exec $argv" => (command.as_str(), rest),
+        _ => (program, args),
+    };
+    let name = match args {
+        [subcommand, agent, ..] if subcommand == own_login::SUBCOMMAND => agent.as_str(),
+        _ => program,
+    };
+    count(Kind::program(name));
+}
+
 /// What the command `started` runs in `dir`, its input closed, printed and
 /// how it ended; `None` when it had not ended within `timeout` or could not
 /// be waited for, and is killed.
@@ -62,6 +79,7 @@ pub(crate) async fn output(
     timeout: Duration,
 ) -> std::io::Result<Option<std::process::Output>> {
     use std::process::Stdio;
+    crate::count_agent(&program, &args);
     let child = tokio::process::Command::new(program)
         .args(args)
         .envs(env)

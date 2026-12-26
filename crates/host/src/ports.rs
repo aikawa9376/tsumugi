@@ -327,6 +327,7 @@ fn listeners(pids: &[u32]) -> Vec<Listener> {
         .map(u32::to_string)
         .collect::<Vec<_>>()
         .join(",");
+    tsumugi_sys::spawned::count(tsumugi_sys::spawned::Kind::Other);
     std::process::Command::new("lsof")
         .args(["-nP", "-a", "-p", &list, "-iTCP", "-sTCP:LISTEN", "-Fpn"])
         .output()

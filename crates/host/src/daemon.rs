@@ -53,6 +53,7 @@ pub fn install_terminfo(dir: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
     let source = dir.join("felis.terminfo");
     std::fs::write(&source, TERMINFO)?;
+    tsumugi_sys::spawned::count(tsumugi_sys::spawned::Kind::Other);
     let out = std::process::Command::new("tic")
         .arg("-x")
         .arg("-o")

@@ -51,6 +51,7 @@ pub fn login_shell() -> Option<String> {
 /// The `PATH` the user's login `shell` sets up, which a window opened from
 /// the Finder does not get: where `claude`, `nvim` and `git` are found.
 pub fn login_path(shell: &str) -> Option<String> {
+    tsumugi_sys::spawned::count(tsumugi_sys::spawned::Kind::Other);
     let out = std::process::Command::new(shell)
         .args(["-l", "-c", r#"printf '%s' "$PATH""#])
         .stdin(std::process::Stdio::null())

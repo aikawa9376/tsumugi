@@ -297,6 +297,7 @@ impl Service {
                 });
             }
         }
+        tsumugi_sys::spawned::count(tsumugi_sys::spawned::Kind::program(context.agent().key()));
         let Ok(mut child) = command.spawn() else {
             return failed("The login program could not start");
         };

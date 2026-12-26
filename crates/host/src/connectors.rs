@@ -709,6 +709,7 @@ pub(crate) fn post_form(url: &str, body: &str) -> Result<String, String> {
     if tsumugi_model::mcp::url_problem(url).is_some() {
         return Err("A sign-in is sent only over https".into());
     }
+    tsumugi_sys::spawned::count(tsumugi_sys::spawned::Kind::Other);
     let mut child = Command::new("curl")
         .args([
             "-q",

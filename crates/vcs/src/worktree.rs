@@ -453,6 +453,7 @@ async fn output(dir: &Path, program: &str, args: &[&OsStr]) -> Result<std::proce
     ] {
         process.env_remove(key);
     }
+    tsumugi_sys::spawned::count(tsumugi_sys::spawned::Kind::program(program));
     tokio::time::timeout(Duration::from_secs(30), process.output())
         .await
         .map_err(|_| format!("{program} timed out"))?

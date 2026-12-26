@@ -32,6 +32,7 @@ pub(super) fn ask_blocking(
     dir: &Path,
     timeout: Duration,
 ) -> Option<(Option<i32>, String)> {
+    tsumugi_sys::spawned::count(tsumugi_sys::spawned::Kind::OpenCode);
     let mut child = std::process::Command::new(program)
         .args(args)
         .envs(env)

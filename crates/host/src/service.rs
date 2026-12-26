@@ -497,6 +497,7 @@ fn stop(units: &[Unit], platform: Platform, run: &dyn Run) -> std::io::Result<()
 }
 
 fn check_tailcat(path: &str) -> std::io::Result<()> {
+    tsumugi_sys::spawned::count(tsumugi_sys::spawned::Kind::Other);
     let version = std::process::Command::new("tailcat")
         .arg("version")
         .env("PATH", path)
@@ -602,6 +603,7 @@ pub struct System;
 
 impl Run for System {
     fn run(&self, program: &str, args: &[String]) -> std::io::Result<String> {
+        tsumugi_sys::spawned::count(tsumugi_sys::spawned::Kind::Other);
         let output = std::process::Command::new(program)
             .args(args)
             .stdin(std::process::Stdio::null())

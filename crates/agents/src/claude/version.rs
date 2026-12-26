@@ -50,6 +50,7 @@ pub(super) fn runs_stop_failure(context: &AgentContext) -> bool {
 fn ask(program: &str, args: &[String], env: &[(String, String)]) -> Option<String> {
     use std::io::Read;
     use std::process::{Command, Stdio};
+    tsumugi_sys::spawned::count(tsumugi_sys::spawned::Kind::Claude);
     let mut child = Command::new(program)
         .args(args)
         .envs(env.iter().map(|(k, v)| (k, v)))

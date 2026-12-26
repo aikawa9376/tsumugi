@@ -65,6 +65,7 @@ pub(crate) async fn converse_with_eof<T>(
     exit_timeout: Duration,
     talk: impl AsyncFnOnce(&mut Conversation) -> Option<T>,
 ) -> Option<T> {
+    crate::count_agent(&program, &args);
     let mut child = tokio::process::Command::new(program)
         .args(args)
         .envs(env)

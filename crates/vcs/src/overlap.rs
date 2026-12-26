@@ -689,6 +689,7 @@ async fn git(root: &Path, args: &[&str], cap: usize, input: Option<&[u8]>) -> Op
         ] {
             command.env_remove(variable);
         }
+        tsumugi_sys::spawned::count(tsumugi_sys::spawned::Kind::Git);
         let mut child = command.spawn().ok()?;
         let mut stdin = child.stdin.take();
         let stdout = child.stdout.take()?;

@@ -544,6 +544,7 @@ fn post(
         config.push_str(&format!("header = {}\n", quoted(&header)));
     }
     config.push_str(&format!("data-binary = {}\n", quoted(body)));
+    tsumugi_sys::spawned::count(tsumugi_sys::spawned::Kind::Other);
     let mut child = Command::new("curl")
         .args(["-q", "--globoff", "--config", "-"])
         .stdin(Stdio::piped())

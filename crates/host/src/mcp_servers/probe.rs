@@ -213,6 +213,7 @@ impl Process {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .current_dir(std::env::temp_dir());
+        tsumugi_sys::spawned::count(tsumugi_sys::spawned::Kind::Other);
         let mut child = command
             .spawn()
             .map_err(|error| Trouble::Start(format!("It could not be started: {error}")))?;

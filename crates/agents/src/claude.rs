@@ -116,6 +116,7 @@ pub(crate) fn denies(name: &str) -> bool {
 
 /// What `cmd`, running `program`, prints, or why it failed.
 async fn output(program: &str, mut cmd: Command) -> Result<String, Error> {
+    tsumugi_sys::spawned::count(tsumugi_sys::spawned::Kind::Claude);
     let out = cmd.output().await.map_err(|source| Error::Spawn {
         program: program.into(),
         source,

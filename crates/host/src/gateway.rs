@@ -230,6 +230,7 @@ fn publish_apk(publication: &Path, apk: &Path, tools: &Path) -> io::Result<()> {
 }
 
 fn build_tool(command: &mut Command, name: &str) -> io::Result<String> {
+    tsumugi_sys::spawned::count(tsumugi_sys::spawned::Kind::Other);
     let output = command
         .output()
         .map_err(|err| io::Error::other(format!("cannot run {name}: {err}")))?;
@@ -463,6 +464,7 @@ async fn tailcat(files: &GatewayFiles, pair_requested: bool) -> std::io::Result<
     use std::process::{Command, Stdio};
     let shutdown = tailcat_shutdown()?;
     tokio::pin!(shutdown);
+    tsumugi_sys::spawned::count(tsumugi_sys::spawned::Kind::Other);
     let mut version_command = tokio::process::Command::new("tailcat");
     version_command.arg("version").kill_on_drop(true);
     let version = tokio::select! {
@@ -498,6 +500,7 @@ async fn tailcat(files: &GatewayFiles, pair_requested: bool) -> std::io::Result<
     let key = files.key.with_file_name("tailcat.private.json");
     if !key.exists() {
         eprintln!("Creating a persistent Tailcat address; choosing a relay may take a moment.");
+        tsumugi_sys::spawned::count(tsumugi_sys::spawned::Kind::Other);
         let mut genkey = tokio::process::Command::new("tailcat");
         genkey
             .arg("genkey")

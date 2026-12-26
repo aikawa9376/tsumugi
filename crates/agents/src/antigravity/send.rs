@@ -54,6 +54,7 @@ pub(super) async fn run(
 ) -> Result<(), DeliveryFailure> {
     use DeliveryFailure::{Rejected, Uncertain};
     let (program, args, env) = started;
+    tsumugi_sys::spawned::count(tsumugi_sys::spawned::Kind::Agy);
     let mut child = tokio::process::Command::new(program)
         .args(args)
         .envs(env)

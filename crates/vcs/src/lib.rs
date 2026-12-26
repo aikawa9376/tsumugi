@@ -111,6 +111,7 @@ async fn run(program: &str, args: &[&str], cwd: Option<&Path>) -> Result<String,
 }
 
 async fn run_output(program: &str, command: &mut Command) -> Result<String, Error> {
+    tsumugi_sys::spawned::count(tsumugi_sys::spawned::Kind::program(program));
     let out = command.output().await.map_err(|source| Error::Spawn {
         program: program.into(),
         source,
@@ -143,6 +144,7 @@ pub(crate) async fn run_bounded(
 ) -> Result<Output, Error> {
     use std::process::Stdio;
     use tokio::io::AsyncReadExt;
+    tsumugi_sys::spawned::count(tsumugi_sys::spawned::Kind::program(program));
     let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -218,6 +220,7 @@ async fn run_command_head(
         program: program.into(),
         source,
     };
+    tsumugi_sys::spawned::count(tsumugi_sys::spawned::Kind::program(program));
     let mut child = cmd
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
