@@ -717,7 +717,10 @@ fn reopening_the_same_session_before_the_watch_reads_the_close_restores_detail()
     let (selection, mut selected) = tokio::sync::watch::channel(Some("a".to_owned()));
     selection.send_replace(None);
     selection.send_replace(Some("a".into()));
-    assert_eq!(shown.select(selected.borrow_and_update().clone()), Next::Tell);
+    assert_eq!(
+        shown.select(selected.borrow_and_update().clone()),
+        Next::Tell
+    );
     assert_eq!(shown.take_detail(), Some(Some(detail)));
 }
 
