@@ -561,12 +561,16 @@ struct Reports {
     reads: Vec<std::thread::ThreadId>,
 }
 
+struct Inputs {
+    settings: Settings,
+    readings: Arc<Readings>,
+    database: std::path::PathBuf,
+}
+
 /// All candidates in a pass see the same history, but each profile and
 /// fallback still gets its own forecast.
 pub(crate) struct Review {
-    settings: Arc<Settings>,
-    readings: Arc<Readings>,
-    database: std::path::PathBuf,
+    inputs: Arc<Inputs>,
     since: u64,
     reports: Reports,
 }
@@ -574,9 +578,11 @@ pub(crate) struct Review {
 impl Review {
     pub(crate) fn new(watched: &Watched, root: &Path, settings: &Settings) -> Self {
         Self {
-            settings: Arc::new(settings.clone()),
-            readings: watched.usage_readings(),
-            database: crate::delegation::app::database(root),
+            inputs: Arc::new(Inputs {
+                settings: settings.clone(),
+                readings: watched.usage_readings(),
+                database: crate::delegation::app::database(root),
+            }),
             since: history::since(14),
             reports: Reports::default(),
         }
@@ -589,9 +595,7 @@ impl Review {
         runs: impl Fn(Agent) -> bool + Send + 'static,
     ) -> Verdict {
         let mut review = Self {
-            settings: self.settings.clone(),
-            readings: self.readings.clone(),
-            database: self.database.clone(),
+            inputs: self.inputs.clone(),
             since: self.since,
             reports: std::mem::take(&mut self.reports),
         };
@@ -612,93 +616,99 @@ impl Review {
         tier: Option<Tier>,
         runs: impl Fn(Agent) -> bool,
     ) -> Verdict {
-        let settings = &self.settings;
-        let readings = &self.readings;
         let now = Instant::now();
-        let read = |profile: &AgentProfile, to: Option<&Alternative>| {
-            let account = account(profile);
-            if tsumugi_agents::adapter(profile.agent())
-                .capabilities()
-                .usage_limits
-                && crate::watch::polled(&settings.profiles, &account)
-            {
-                let reading = readings.of(&account, now);
-                if let Reading::Known(limits) = &reading {
-                    let report =
-                        self.reports
-                            .accounts
-                            .entry(account.clone())
-                            .or_insert_with(|| {
-                                Store::with_pooled(self.database.clone(), |db| {
-                                    #[cfg(test)]
-                                    self.reports.reads.push(std::thread::current().id());
-                                    db.usage_report(
-                                        &account,
-                                        self.since,
-                                        settings
-                                            .governor
-                                            .usage_guard
-                                            .session_min_left_pct_for(profile.agent()),
-                                    )
-                                })
-                                .ok()
-                            });
-                    if let Some(report) = report {
-                        let mut limits = limits.clone();
-                        if let Some(to) = to {
-                            let mut context = tsumugi_agents::AgentContext::new(profile, "");
-                            if let Some(model) = &to.model {
-                                context.options.model_mut().clone_from(model);
-                            }
-                            if let Some(level) = &to.effort
-                                && let Some(field) = context.options.effort_mut()
-                            {
-                                field.clone_from(level);
-                            }
-                            let catalog = crate::environment::models()
-                                .lock()
-                                .expect("the models' lock")
-                                .view();
-                            let effort = crate::execution::launch_effort(&mut context, &catalog);
-                            let (session, week) = report.cost(
-                                profile.id.as_str(),
-                                context.options.model(),
-                                effort.as_deref(),
-                            );
-                            forecast(&mut limits, (session, week));
-                        }
-                        if report.reserved == 0. || report.session_left.is_none() {
-                            return Reading::Known(limits);
-                        }
-                        let typical = report.summary(profile).map(|e| {
-                            format!(
-                                "a typical cost of ~{:.1}% per {}{} run. Session quota: ",
-                                e.cost,
-                                e.model,
-                                e.effort.map(|v| format!(" {v}")).unwrap_or_default()
-                            )
-                        });
-                        return Reading::Reserved(
-                            limits,
-                            report.reserved,
-                            report.reserving,
-                            typical,
-                        );
-                    }
-                }
-                reading
-            } else {
-                Reading::Unknown
-            }
-        };
         judge(
-            settings,
+            &self.inputs.settings,
             id,
             tier,
             runs,
-            read,
+            |profile, to| {
+                self.reports
+                    .read(&self.inputs, self.since, now, profile, to)
+            },
             tsumugi_model::time::now_ms(),
         )
+    }
+}
+
+impl Reports {
+    fn read(
+        &mut self,
+        inputs: &Inputs,
+        since: u64,
+        now: Instant,
+        profile: &AgentProfile,
+        to: Option<&Alternative>,
+    ) -> Reading {
+        let Inputs {
+            settings,
+            readings,
+            database,
+        } = inputs;
+        let account = account(profile);
+        if !tsumugi_agents::adapter(profile.agent())
+            .capabilities()
+            .usage_limits
+            || !crate::watch::polled(&settings.profiles, &account)
+        {
+            return Reading::Unknown;
+        }
+        let reading = readings.of(&account, now);
+        let Reading::Known(mut limits) = reading else {
+            return reading;
+        };
+        let report = self.accounts.entry(account.clone()).or_insert_with(|| {
+            Store::with_pooled(database.to_owned(), |db| {
+                #[cfg(test)]
+                self.reads.push(std::thread::current().id());
+                db.usage_report(
+                    &account,
+                    since,
+                    settings
+                        .governor
+                        .usage_guard
+                        .session_min_left_pct_for(profile.agent()),
+                )
+            })
+            .ok()
+        });
+        let Some(report) = report else {
+            return Reading::Known(limits);
+        };
+        if let Some(to) = to {
+            let mut context = tsumugi_agents::AgentContext::new(profile, "");
+            if let Some(model) = &to.model {
+                context.options.model_mut().clone_from(model);
+            }
+            if let Some(level) = &to.effort
+                && let Some(field) = context.options.effort_mut()
+            {
+                field.clone_from(level);
+            }
+            let catalog = crate::environment::models()
+                .lock()
+                .expect("the models' lock")
+                .view();
+            let effort = crate::execution::launch_effort(&mut context, &catalog);
+            let (session, week) = report.cost(
+                profile.id.as_str(),
+                context.options.model(),
+                effort.as_deref(),
+            );
+            forecast(&mut limits, (session, week));
+        }
+        if report.reserved == 0. || report.session_left.is_none() {
+            return Reading::Known(limits);
+        }
+        let typical = report.summary(profile).map(|e| {
+            format!(
+                "a typical cost of ~{:.1}% per {}{} run. Session quota: ",
+                e.cost,
+                e.model,
+                e.effort.map(|v| format!(" {v}")).unwrap_or_default()
+            )
+        });
+        Reading::Reserved(limits, report.reserved, report.reserving, typical)
     }
 }
 
@@ -713,13 +723,13 @@ pub(crate) async fn settled(
     runs: fn(Agent) -> bool,
     until: Instant,
 ) -> Verdict {
+    let mut review = Review::new(watched, root, settings);
     loop {
-        match Review::new(watched, root, settings)
-            .verdict(id, tier, runs)
-            .await
-        {
+        match review.verdict(id, tier, runs).await {
             Verdict::Unread if Instant::now() < until => {
-                tokio::time::sleep(Duration::from_millis(200)).await
+                tokio::time::sleep(Duration::from_millis(200)).await;
+                review.reports = Reports::default();
+                review.since = history::since(14);
             }
             settled => return settled,
         }

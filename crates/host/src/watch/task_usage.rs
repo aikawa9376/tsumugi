@@ -229,7 +229,7 @@ pub(crate) fn recorded(record: &delegation::Session) -> Session {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::delegation::store::{NewSession, Store};
+    use crate::delegation::store::{NewSession, tests::prepared_at};
     use std::path::Path;
     use tsumugi_model::Agent;
 
@@ -269,7 +269,7 @@ mod tests {
     #[test]
     fn a_task_counts_its_leader_and_workers_in_its_folder_including_ended_ones() {
         let dir = tempfile::tempdir().unwrap();
-        let mut store = Store::open(&dir.path().join("state.sqlite3")).unwrap();
+        let mut store = prepared_at(&dir.path().join("state.sqlite3"));
         let mut record = |cwd: &str, conversation: Option<&str>, terminal, ended: bool| {
             let (id, _) = store
                 .register(NewSession {
