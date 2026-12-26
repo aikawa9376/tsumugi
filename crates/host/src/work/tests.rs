@@ -2896,6 +2896,9 @@ fn a_second_window_gets_task_usage_without_waiting_for_a_change() {
         }),
     };
     host.record([task.clone()]);
-    assert_eq!(changes(to(B, host.handle(B, watch_task())).pop()), vec![task]);
+    assert_eq!(
+        changes(to(B, host.handle(B, watch_task())).pop()),
+        vec![task]
+    );
     assert!(host.handle(B, watch_task()).is_empty());
 }

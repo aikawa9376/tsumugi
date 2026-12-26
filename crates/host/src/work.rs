@@ -716,6 +716,11 @@ impl Host {
         if was.repositories != sight.repositories {
             shown.seen.repository_sight = revision;
         }
+        let opened_task = sight
+            .task_usage
+            .as_ref()
+            .filter(|_| was.task_usage != sight.task_usage)
+            .cloned();
         let opened_system = !wants_system(was) && wants_system(&sight);
         if opened_system {
             // Reopening a meter needs a reading even if the value has not moved.
@@ -724,6 +729,17 @@ impl Host {
         shown.seen.sight = sight;
         shown.seen.session = session;
         let mut left = left(&shown.work, &[&shown.seen.sight]);
+        if let Some(task) = opened_task
+            && let Some(usage) = self.work.details().task_usage.get(&task)
+        {
+            left.push(
+                DetailsChange::TaskUsage {
+                    task,
+                    usage: Some(usage.clone()),
+                }
+                .into(),
+            );
+        }
         if opened_system && let Some(usage) = &self.work.0.details.system {
             left.push(
                 DetailsChange::System {
