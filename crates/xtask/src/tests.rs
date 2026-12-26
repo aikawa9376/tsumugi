@@ -421,6 +421,8 @@ fn default_test_targets_skip_empty_doctests() {
 
 #[test]
 fn parallel_test_runner() {
-    run(Command::new(python()).args(["-B", "-m", "unittest", "test_parallel"])
-        .current_dir(env!("CARGO_MANIFEST_DIR"))).unwrap();
+    run(Command::new(python())
+        .args(["-B", "-m", "unittest", "test_parallel"])
+        .current_dir(env!("CARGO_MANIFEST_DIR")))
+    .unwrap();
 }
