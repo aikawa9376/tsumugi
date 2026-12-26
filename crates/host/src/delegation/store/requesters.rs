@@ -594,7 +594,8 @@ pub(super) mod tests {
     use tsumugi_model::{Agent, AgentPermissions, NewLocalIssue, Set, TryAs, profile::ProfileId};
 
     use super::*;
-    use crate::delegation::store::{NewSession, SCHEMA, SCHEMA_VERSION, migrate, schema};
+    use crate::delegation::store::schema::SCHEMA;
+    use crate::delegation::store::{NewSession, SCHEMA_VERSION, migrate, schema};
     use crate::settings::Settings;
 
     fn store() -> (tempfile::TempDir, Store) {
