@@ -15,6 +15,12 @@ class SpeechTextTest {
     }
 
     @Test
+    fun shorter_fences_and_lines_with_info_do_not_end_a_code_block() {
+        val reply = "~~~~markdown\n~~~\nprivate\n~~~~example\nstill code\n~~~~~  \nNext."
+        assertEquals("code block\nNext.", spoken(reply))
+    }
+
+    @Test
     fun markdown_marks_are_left_out() {
         assertEquals(
             "Title\nsee bold and this\nquoted\nfirst\na b",
