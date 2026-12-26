@@ -558,6 +558,23 @@ fn python_tests(dir: &str) -> Result<(), String> {
     run(Command::new("python3").args(["-m", "unittest", "discover", "-s", dir, "-p", "test_*.py"]))
 }
 
+fn test_args(args: &[String], use_nextest: bool) -> Vec<&str> {
+    if !args.is_empty() {
+        return args.iter().map(String::as_str).collect();
+    }
+    if use_nextest {
+        vec!["--workspace", "--no-fail-fast"]
+    } else {
+        vec![
+            "--workspace",
+            "--lib",
+            "--bins",
+            "--tests",
+            "--no-fail-fast",
+        ]
+    }
+}
+
 /// The tests, with `nvim` as the Neovim they run in when it is given.
 fn test(args: &[String], nvim: Option<&Path>) -> Result<(), String> {
     let root = Scratch::new("tests")?;
@@ -569,11 +586,7 @@ fn test(args: &[String], nvim: Option<&Path>) -> Result<(), String> {
     } else {
         command.arg("test");
     }
-    if args.is_empty() {
-        command.args(["--workspace", "--no-fail-fast"]);
-    } else {
-        command.args(args);
-    }
+    command.args(test_args(args, use_nextest));
     let names: Vec<OsString> = std::env::vars_os().map(|(k, _)| k).collect();
     for (name, value) in test_env(names.iter().map(OsString::as_os_str), &root.0) {
         match value {

@@ -26,7 +26,7 @@ fn an_embedded_editor_uses_its_own_runtime_and_accepts_japanese() {
     let result = Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
-            "an_embedded_editor_uses_its_own_runtime_and_accepts_japanese",
+            "runtime::an_embedded_editor_uses_its_own_runtime_and_accepts_japanese",
             "--nocapture",
         ])
         .env(PROBE, "1")

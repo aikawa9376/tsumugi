@@ -1,5 +1,4 @@
 //! A GUI attaches to the user's persistent editor without replacing its config.
-#![cfg(unix)]
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 use tsumugi_nvim::Gui;

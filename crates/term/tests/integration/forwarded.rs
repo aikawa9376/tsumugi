@@ -6,8 +6,7 @@ use std::time::Duration;
 use tokio::task::{JoinHandle, JoinSet};
 use tsumugi_term::{Daemon, Error, Palette, Pane, Size};
 
-mod support;
-use support::{sh, socket_dir};
+use super::support::{sh, socket_dir};
 
 #[tokio::test]
 async fn a_mirror_keeps_reading_while_keys_pastes_and_direct_input_are_refused() {

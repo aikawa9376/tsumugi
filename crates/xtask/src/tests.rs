@@ -396,3 +396,25 @@ fn the_cef_installed_is_the_one_the_lockfile_links() {
     assert_eq!(cef_version("[[package]]\nname = \"cef\"\n"), None);
     assert!(cef_version(include_str!("../../../Cargo.lock")).is_some());
 }
+
+#[test]
+fn default_test_targets_skip_empty_doctests() {
+    assert_eq!(
+        test_args(&[], false),
+        [
+            "--workspace",
+            "--lib",
+            "--bins",
+            "--tests",
+            "--no-fail-fast"
+        ]
+    );
+    assert_eq!(test_args(&[], true), ["--workspace", "--no-fail-fast"]);
+    assert_eq!(test_args(&["--doc".into()], false), ["--doc"]);
+    for nextest in [false, true] {
+        assert_eq!(
+            test_args(&["-p".into(), "xtask".into()], nextest),
+            ["-p", "xtask"]
+        );
+    }
+}

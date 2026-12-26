@@ -5,8 +5,7 @@ use std::time::Duration;
 
 use tsumugi_term::{Daemon, Drawn, Input, Key, Palette, Pane, Size, Spawn, tags};
 
-mod support;
-use support::{sh, socket_dir};
+use super::support::{sh, socket_dir};
 
 /// A daemon on a socket of its own, served until the test ends.
 async fn daemon() -> (Daemon, tempfile::TempDir) {
