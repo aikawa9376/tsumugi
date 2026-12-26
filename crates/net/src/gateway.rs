@@ -880,7 +880,7 @@ mod tests {
         assert!(remote.info().await.is_err());
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn an_address_no_one_answers_is_reported_as_unreachable() {
         let client = Identity::generate().unwrap();
         let server = Identity::generate().unwrap().fingerprint();
