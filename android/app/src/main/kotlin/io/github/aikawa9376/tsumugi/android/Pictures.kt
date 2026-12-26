@@ -46,30 +46,58 @@ import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Where the app gets the pictures a message carried: kept on the work machine, asked for by path. */
-fun interface PictureLoader {
-    suspend fun load(path: String, whole: Boolean): ByteArray?
+/** A picture of a conversation: `whole`, or the small copy a list draws. */
+internal data class PictureKey(val machine: String?, val session: String?, val path: String, val whole: Boolean = false)
+
+internal class PictureStore {
+    val bytes = BytesCache<PictureKey, ByteArray>(24 * 1024 * 1024) { it.size }
+    val thumbnails = BytesCache<PictureKey, ImageBitmap>(24 * 1024 * 1024) { it.width * it.height * 4 }
+}
+
+internal class PictureLoader(
+    private val machine: String?,
+    private val session: String?,
+    private val store: PictureStore,
+    private val fetch: suspend (PictureKey) -> ByteArray?,
+) {
+    private fun key(path: String) = PictureKey(machine, session, path)
+
+    fun cached(path: String) = store.thumbnails[key(path)]
+
+    suspend fun thumbnail(path: String): ImageBitmap? {
+        val picture = key(path)
+        store.thumbnails[picture]?.let { return it }
+        val decoded = decodeFitting(bytes(picture), 512) ?: return null
+        store.thumbnails.put(picture, decoded)
+        return decoded
+    }
+
+    suspend fun whole(path: String) = bytes(key(path).copy(whole = true))
+
+    private suspend fun bytes(picture: PictureKey): ByteArray? =
+        store.bytes[picture] ?: fetch(picture)?.also { store.bytes.put(picture, it) }
 }
 
 internal val LocalPictures = compositionLocalOf<PictureLoader?> { null }
 
 /** Pictures already fetched, the least recently read going first once they outgrow `maxBytes`. */
-internal class BytesCache(private val maxBytes: Int) {
-    private val kept = LinkedHashMap<String, ByteArray>(16, 0.75f, true)
+internal class BytesCache<K, V : Any>(private val maxBytes: Int, private val sizeOf: (V) -> Int) {
+    private val kept = LinkedHashMap<K, V>(16, 0.75f, true)
     private var size = 0
 
     @Synchronized
-    operator fun get(key: String): ByteArray? = kept[key]
+    operator fun get(key: K): V? = kept[key]
 
     @Synchronized
-    fun put(key: String, bytes: ByteArray) {
-        if (bytes.size > maxBytes) return
-        kept.put(key, bytes)?.let { size -= it.size }
-        size += bytes.size
+    fun put(key: K, value: V) {
+        val weight = sizeOf(value)
+        if (weight > maxBytes) return
+        kept.put(key, value)?.let { size -= sizeOf(it) }
+        size += weight
         val oldest = kept.entries.iterator()
         while (size > maxBytes && oldest.hasNext()) {
             val entry = oldest.next()
-            size -= entry.value.size
+            size -= sizeOf(entry.value)
             oldest.remove()
         }
     }
@@ -106,10 +134,12 @@ private suspend fun decodeFitting(bytes: ByteArray?, maxEdge: Int): ImageBitmap?
 @Composable
 internal fun MessagePictures(paths: List<String>) {
     val loader = LocalPictures.current ?: return
-    var shown by remember { mutableStateOf<String?>(null) }
+    var shown by remember(loader) { mutableStateOf<String?>(null) }
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        for ((index, path) in paths.withIndex()) key(path, index) {
-            val thumb by produceState<ImageBitmap?>(null, path) { value = decodeFitting(loader.load(path, false), 512) }
+        for ((index, path) in paths.withIndex()) key(loader, path, index) {
+            val thumb by produceState(loader.cached(path), path) {
+                if (value == null) value = loader.thumbnail(path)
+            }
             Surface(
                 modifier = Modifier.size(88.dp).clickable { shown = path },
                 shape = MaterialTheme.shapes.small,
@@ -131,7 +161,7 @@ private fun PictureViewer(path: String, loader: PictureLoader, onClose: () -> Un
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             var failed by remember { mutableStateOf(false) }
             val picture by produceState<ImageBitmap?>(null, path) {
-                val bytes = loader.load(path, true)
+                val bytes = loader.whole(path)
                 failed = bytes == null
                 value = decodeFitting(bytes, 2048)
             }

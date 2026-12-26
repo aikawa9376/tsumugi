@@ -107,7 +107,7 @@ internal fun OverviewScreen(
     if (draftId != null) {
         val arrived = (overview?.projects?.any { it.id == draftId } == true ||
             overview?.archivedProjects?.any { it.id == draftId } == true) &&
-            projectChanges.pending(screen.machine, draftId) == null
+            !projectChanges.pending(screen.machine, draftId)
         LaunchedEffect(arrived) {
             if (arrived) {
                 selectedProject = draftId

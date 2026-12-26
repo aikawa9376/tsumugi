@@ -10,7 +10,7 @@ import org.junit.Test
 class PicturesTest {
     @Test
     fun the_bytes_of_pictures_are_kept_until_they_outgrow_the_cache_and_the_oldest_go_first() {
-        val cache = BytesCache(maxBytes = 10)
+        val cache = BytesCache<String, ByteArray>(maxBytes = 10) { it.size }
         cache.put("a", ByteArray(4))
         cache.put("b", ByteArray(4))
         assertArrayEquals(ByteArray(4), cache["a"]) // a is read again, so b is now the oldest
@@ -50,5 +50,32 @@ class PicturesTest {
         assertEquals(8, thumbnailSampleSize(width = 4032, height = 3024))
         assertEquals(32, thumbnailSampleSize(width = 8192, height = 3000))
         assertEquals(1, thumbnailSampleSize(width = -1, height = -1)) // a picture that cannot be read
+    }
+
+    @Test
+    fun decodedThumbnailsEvictTheLeastRecentlyViewedByPixelBytes() {
+        val cache = BytesCache<String, Pair<Int, Int>>(24) { (width, height) -> width * height * 4 }
+        cache.put("a", 2 to 2)
+        cache.put("b", 1 to 2)
+        assertEquals(2 to 2, cache["a"])
+        cache.put("c", 2 to 1)
+        assertNull(cache["b"])
+        assertEquals(2 to 2, cache["a"])
+        cache.put("large", 3 to 3)
+        assertNull(cache["large"])
+        assertEquals(2 to 1, cache["c"])
+    }
+
+    @Test
+    fun duplicateRowsShareOneEntryPerConversationAndSize() {
+        val cache = BytesCache<PictureKey, Int>(8) { it }
+        val key = PictureKey("m", "s", "path")
+        cache.put(key, 4)
+        cache.put(key.copy(session = "other"), 4)
+        cache.put(key, 4)
+        assertEquals(4, cache[key])
+        assertEquals(4, cache[key.copy(session = "other")])
+        assertNull(cache[key.copy(machine = "other")])
+        assertNull(cache[key.copy(whole = true)])
     }
 }
