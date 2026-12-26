@@ -219,6 +219,7 @@ mod tests {
                     action,
                     fallback_profile: Some("codex".parse().unwrap()),
                     fallback_profiles: Vec::new(),
+                    agents: Vec::new(),
                 }
             );
             assert_eq!(
