@@ -2532,7 +2532,8 @@ mod tests {
             },
             other => panic!("{other:?}"),
         };
-        let ends = |a, b| BTreeMap::from([("a".to_string(), a), ("b".to_string(), b)]);
+        let ends =
+            |a, b| std::collections::BTreeMap::from([("a".to_string(), a), ("b".to_string(), b)]);
         let mut shown = Shown::default();
         shown.take(Event::Snapshot(Box::new(work_with(&[("a", 1), ("b", 1)]))));
 
