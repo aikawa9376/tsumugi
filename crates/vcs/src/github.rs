@@ -9,7 +9,7 @@ use tsumugi_model::github::{
     Checks, Counts, Item, Label, LinkedPull, Listing, Pull, PullKey, PullStage, Read, Review,
 };
 
-use crate::{Error, run};
+use crate::{Error, run_read, run_write};
 
 mod comments;
 mod create;
@@ -40,12 +40,12 @@ pub struct Remote {
 
 /// Whether `gh` can be run.
 pub async fn installed() -> bool {
-    run("gh", &["--version"], None).await.is_ok()
+    run_read("gh", &["--version"], None).await.is_ok()
 }
 
 /// The remote of the repository at `root` that is on GitHub, if one is.
 pub async fn remote(root: &Path) -> Option<Remote> {
-    let listed = run("git", &["remote", "-v"], Some(root)).await.ok()?;
+    let listed = run_read("git", &["remote", "-v"], Some(root)).await.ok()?;
     choose(&remotes(&listed))
 }
 
@@ -65,7 +65,7 @@ pub async fn list(root: &Path, slug: &str, listing: Listing) -> Read {
     let args = [
         command, "list", "--repo", slug, "--state", "open", "--limit", &limit, "--json", fields,
     ];
-    match run("gh", &args, Some(root)).await {
+    match run_read("gh", &args, Some(root)).await {
         Ok(out) => items(&out),
         Err(Error::Failed { stderr, .. }) => Err(reason(&stderr)),
         Err(e) => Err(e.to_string()),
@@ -137,7 +137,7 @@ pub async fn read_linked_pull(key: &PullKey) -> Result<LinkedPull, String> {
 }
 
 async fn read_linked_pull_with(gh: &str, key: &PullKey) -> Result<LinkedPull, String> {
-    let out = run(
+    let out = run_read(
         gh,
         &[
             "pr",
@@ -177,7 +177,7 @@ pub async fn count(root: &Path, slug: &str) -> Result<Counts, String> {
     let owner = format!("owner={owner}");
     let name = format!("name={name}");
     let args = ["api", "graphql", "-f", query, "-F", &owner, "-F", &name];
-    match run("gh", &args, Some(root)).await {
+    match run_read("gh", &args, Some(root)).await {
         Ok(out) => counted(&out),
         Err(Error::Failed { stderr, .. }) => Err(reason(&stderr)),
         Err(e) => Err(e.to_string()),
@@ -215,7 +215,7 @@ pub async fn pull_refs_of(root: &Path, slug: &str) -> Result<Vec<PullRef>, Strin
         "--json",
         "number,headRefName,headRefOid,state",
     ];
-    match run("gh", &args, Some(root)).await {
+    match run_read("gh", &args, Some(root)).await {
         Ok(out) => pull_refs(&out),
         Err(Error::Failed { stderr, .. }) => Err(reason(&stderr)),
         Err(e) => Err(e.to_string()),
@@ -276,7 +276,7 @@ pub const OWNED_LIMIT: usize = 1000;
 pub async fn repositories(owner: &str) -> Result<Vec<String>, String> {
     let limit = OWNED_LIMIT.to_string();
     let args = ["repo", "list", owner, "--limit", &limit, "--json", "name"];
-    match run("gh", &args, None).await {
+    match run_read("gh", &args, None).await {
         Ok(out) => named(&out),
         Err(Error::Failed { stderr, .. }) => Err(reason(&stderr)),
         Err(e) => Err(e.to_string()),
@@ -298,7 +298,7 @@ fn named(out: &str) -> Result<Vec<String>, String> {
 /// belong to.
 pub async fn accounts() -> Result<Vec<String>, String> {
     let ask = |args: &'static [&'static str]| async move {
-        match run("gh", args, None).await {
+        match run_read("gh", args, None).await {
             Ok(out) => Ok(out),
             Err(Error::Failed { stderr, .. }) => Err(reason(&stderr)),
             Err(e) => Err(e.to_string()),
@@ -377,7 +377,7 @@ pub async fn pull_worktree(root: &Path, number: u64) -> Result<PathBuf, String> 
 /// from, when it comes from that repository rather than a fork.
 async fn own_branch(root: &Path, slug: &str, number: u64) -> Option<String> {
     let path = format!("repos/{slug}/pulls/{number}");
-    let out = run("gh", &["api", &path], Some(root)).await.ok()?;
+    let out = run_read("gh", &["api", &path], Some(root)).await.ok()?;
     branch_of(slug, &out)
 }
 
@@ -409,7 +409,7 @@ fn branch_of(slug: &str, out: &str) -> Option<String> {
 async fn fetch_branch(root: &Path, remote: &str, branch: &str) -> Result<(), String> {
     let spec = format!("+refs/heads/{branch}:refs/remotes/{remote}/{branch}");
     let failed = |e: Error| e.to_string();
-    run("git", &["fetch", "--quiet", remote, &spec], Some(root))
+    run_write("git", &["fetch", "--quiet", remote, &spec], Some(root))
         .await
         .map_err(failed)?;
     Ok(())
@@ -423,10 +423,10 @@ async fn fetch_pull(root: &Path, remote: &str, number: u64) -> Result<String, St
     let tracking = format!("refs/remotes/{remote}/pull/{number}");
     let spec = format!("+refs/pull/{number}/head:{tracking}");
     let failed = |e: Error| e.to_string();
-    run("git", &["fetch", "--quiet", remote, &spec], Some(root))
+    run_write("git", &["fetch", "--quiet", remote, &spec], Some(root))
         .await
         .map_err(failed)?;
-    let commit = run(
+    let commit = run_read(
         "git",
         &["rev-parse", "--verify", &format!("{tracking}^{{commit}}")],
         Some(root),

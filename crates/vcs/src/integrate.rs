@@ -11,7 +11,7 @@ use tsumugi_model::repository::{Head, Operation};
 use tsumugi_model::{MainChanges, MergeStanding, Merged};
 
 use crate::branch;
-use crate::git::{changes, git};
+use crate::git::{changes, git_long_read, git_read, git_write};
 use crate::{READ_LIMIT, run_bounded};
 
 type Result<T> = std::result::Result<T, String>;
@@ -60,7 +60,7 @@ async fn conflicts(primary: &Path, base: &str, branch: &str) -> Result<Vec<Strin
 /// the main checkout stands. Nothing is changed.
 pub async fn standing(worktree: &Path) -> Result<MergeStanding> {
     let primary = crate::worktree::primary(worktree).await?;
-    let top = git(
+    let top = git_read(
         worktree,
         &["rev-parse", "--path-format=absolute", "--show-toplevel"],
     )
@@ -83,7 +83,7 @@ pub async fn standing(worktree: &Path) -> Result<MergeStanding> {
         && !standing.main
     {
         let range = format!("{base}..{branch}");
-        standing.ahead = git(&primary, &["rev-list", "--count", &range])
+        standing.ahead = git_long_read(&primary, &["rev-list", "--count", &range])
             .await
             .map_err(said)?
             .trim()
@@ -135,7 +135,7 @@ pub async fn merge(worktree: &Path, changes: MainChanges, message: Option<&str>)
             }
             MainChanges::Stash => {
                 let name = format!("tsumugi: before merging {branch}");
-                git(
+                git_write(
                     &primary,
                     &["stash", "push", "--include-untracked", "--message", &name],
                 )
@@ -144,8 +144,8 @@ pub async fn merge(worktree: &Path, changes: MainChanges, message: Option<&str>)
                 stash = Some(name);
             }
             MainChanges::Commit => {
-                git(&primary, &["add", "--all"]).await.map_err(said)?;
-                git(&primary, &["commit", "--message", &saving(&branch)])
+                git_write(&primary, &["add", "--all"]).await.map_err(said)?;
+                git_write(&primary, &["commit", "--message", &saving(&branch)])
                     .await
                     .map_err(said)?;
             }
@@ -157,9 +157,9 @@ pub async fn merge(worktree: &Path, changes: MainChanges, message: Option<&str>)
         None => args.push("--no-edit"),
     }
     args.extend(["--", &branch]);
-    if let Err(error) = git(&primary, &args).await {
+    if let Err(error) = git_write(&primary, &args).await {
         if branch::operation(&primary).await == Some(Operation::Merge) {
-            let _ = git(&primary, &["merge", "--abort"]).await;
+            let _ = git_write(&primary, &["merge", "--abort"]).await;
         }
         let kept = stash
             .map(|name| format!("; your changes are kept in the stash {name:?}"))
@@ -168,7 +168,7 @@ pub async fn merge(worktree: &Path, changes: MainChanges, message: Option<&str>)
             "the merge failed and {base} is as it was: {error}{kept}"
         ));
     }
-    let commit = git(&primary, &["rev-parse", "--short", "HEAD"])
+    let commit = git_read(&primary, &["rev-parse", "--short", "HEAD"])
         .await
         .map_err(said)?
         .trim()
@@ -208,20 +208,20 @@ pub async fn bring_in_base(worktree: &Path) -> Result<Vec<String>> {
             standing.changed
         ));
     }
-    if git(worktree, &["merge", "--no-edit", "--", &base])
+    if git_write(worktree, &["merge", "--no-edit", "--", &base])
         .await
         .is_ok()
     {
         return Ok(Vec::new());
     }
-    let unmerged = git(worktree, &["diff", "--name-only", "--diff-filter=U"])
+    let unmerged = git_long_read(worktree, &["diff", "--name-only", "--diff-filter=U"])
         .await
         .map_err(said)?;
     let files: Vec<String> = unmerged.lines().map(str::to_string).collect();
     if files.is_empty() {
         // The merge failed for another reason: leave nothing begun.
         if branch::operation(worktree).await == Some(Operation::Merge) {
-            let _ = git(worktree, &["merge", "--abort"]).await;
+            let _ = git_write(worktree, &["merge", "--abort"]).await;
         }
         return Err(format!("merging {base} into the branch failed"));
     }

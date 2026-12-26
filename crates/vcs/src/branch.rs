@@ -8,7 +8,7 @@ use tsumugi_model::StartPoint;
 use tsumugi_model::repository::{Branch, Compared, Comparison, Head, Operation, Rev, Standing};
 
 use crate::Error;
-use crate::git::{UNQUOTED, git, parse_name_status};
+use crate::git::{UNQUOTED, git_long_read, git_read, git_write, parse_name_status};
 
 /// The refs tried as the base, in order, when none was chosen and the remote
 /// does not say which branch is its default.
@@ -16,17 +16,19 @@ pub(crate) const DEFAULT_BASES: [&str; 4] = ["origin/main", "origin/master", "ma
 
 /// What HEAD is: the branch checked out, or else the commit.
 pub async fn head(path: &Path) -> Result<Head, Error> {
-    if let Ok(branch) = git(path, &["symbolic-ref", "--quiet", "--short", "HEAD"]).await {
+    if let Ok(branch) = git_read(path, &["symbolic-ref", "--quiet", "--short", "HEAD"]).await {
         return Ok(Head::Branch(branch.trim().to_string()));
     }
-    let short = git(path, &["rev-parse", "--short", "HEAD"]).await?;
+    let short = git_read(path, &["rev-parse", "--short", "HEAD"]).await?;
     Ok(Head::Detached(short.trim().to_string()))
 }
 
 /// What Git began in the worktree and has not finished. The directories of a
 /// rebase outlive the moments its `REBASE_HEAD` is there, so they tell it.
 pub async fn operation(path: &Path) -> Option<Operation> {
-    let dir = git(path, &["rev-parse", "--absolute-git-dir"]).await.ok()?;
+    let dir = git_read(path, &["rev-parse", "--absolute-git-dir"])
+        .await
+        .ok()?;
     let dir = Path::new(dir.trim());
     let there = |name: &str| dir.join(name).exists();
     if there("MERGE_HEAD") {
@@ -55,7 +57,7 @@ pub async fn switch(path: &Path, to: &StartPoint) -> Result<(), String> {
             operation.name()
         ));
     }
-    let changed = git(path, &["status", "--porcelain", "--untracked-files=no"])
+    let changed = git_long_read(path, &["status", "--porcelain", "--untracked-files=no"])
         .await
         .map_err(|e| e.to_string())?;
     if !changed.trim().is_empty() {
@@ -65,7 +67,7 @@ pub async fn switch(path: &Path, to: &StartPoint) -> Result<(), String> {
         StartPoint::Local { branch } => vec![branch.clone()],
         StartPoint::Remote { remote, branch } => {
             let local = format!("refs/heads/{branch}");
-            if git(path, &["show-ref", "--verify", "--quiet", &local])
+            if git_read(path, &["show-ref", "--verify", "--quiet", &local])
                 .await
                 .is_ok()
             {
@@ -80,13 +82,16 @@ pub async fn switch(path: &Path, to: &StartPoint) -> Result<(), String> {
     };
     let mut all = vec!["switch", "--quiet"];
     all.extend(args.iter().map(String::as_str));
-    git(path, &all).await.map(drop).map_err(|e| e.to_string())
+    git_write(path, &all)
+        .await
+        .map(drop)
+        .map_err(|e| e.to_string())
 }
 
 /// The base the user chose for `branch`.
 pub async fn chosen(path: &Path, branch: &str) -> Option<String> {
     let key = base_key(branch);
-    git(path, &["config", "--get", &key])
+    git_read(path, &["config", "--get", &key])
         .await
         .ok()
         .map(|base| base.trim().to_string())
@@ -110,7 +115,7 @@ pub(crate) async fn resolves(path: &Path, rev: &str) -> bool {
         return false;
     }
     let commit = format!("{rev}^{{commit}}");
-    git(path, &["rev-parse", "--verify", "--quiet", &commit])
+    git_read(path, &["rev-parse", "--verify", "--quiet", &commit])
         .await
         .is_ok()
 }
@@ -119,7 +124,7 @@ pub(crate) async fn resolves(path: &Path, rev: &str) -> bool {
 /// and it is still there.
 async fn made_from(path: &Path, branch: &str) -> Option<String> {
     let key = origin_key(branch);
-    let origin = git(path, &["config", "--get", &key]).await.ok()?;
+    let origin = git_read(path, &["config", "--get", &key]).await.ok()?;
     let origin = origin.trim();
     (!origin.is_empty() && resolves(path, origin).await).then(|| origin.to_string())
 }
@@ -137,7 +142,7 @@ async fn main_branch(path: &Path, branch: Option<&str>) -> Option<String> {
 /// The base to compare with when none was chosen: the remote's default
 /// branch, or the first of the usual names that exists.
 async fn found_base(path: &Path) -> Option<String> {
-    if let Ok(head) = git(
+    if let Ok(head) = git_read(
         path,
         &[
             "symbolic-ref",
@@ -233,7 +238,7 @@ pub async fn compare(path: &Path, base: Option<&str>) -> Comparison {
     };
     let named = Some(base.clone());
     let base_resolves = resolves(path, &base).await;
-    if git(path, &["rev-parse", "--verify", "--quiet", "HEAD"])
+    if git_read(path, &["rev-parse", "--verify", "--quiet", "HEAD"])
         .await
         .is_err()
     {
@@ -251,10 +256,10 @@ pub async fn compare(path: &Path, base: Option<&str>) -> Comparison {
             named,
         );
     }
-    let merge_base = match git(path, &["merge-base", &base, "HEAD"]).await {
+    let merge_base = match git_long_read(path, &["merge-base", &base, "HEAD"]).await {
         Ok(found) => found.trim().to_string(),
         Err(_) => {
-            let shallow = git(path, &["rev-parse", "--is-shallow-repository"])
+            let shallow = git_read(path, &["rev-parse", "--is-shallow-repository"])
                 .await
                 .is_ok_and(|out| out.trim() == "true");
             let why = if shallow {
@@ -280,7 +285,7 @@ pub async fn compare(path: &Path, base: Option<&str>) -> Comparison {
 
 async fn counts(path: &Path, base: &str) -> Result<(usize, usize), Error> {
     let range = format!("{base}...HEAD");
-    let counts = git(path, &["rev-list", "--left-right", "--count", &range]).await?;
+    let counts = git_long_read(path, &["rev-list", "--left-right", "--count", &range]).await?;
     let mut counts = counts.split_whitespace().map(|n| n.parse().unwrap_or(0));
     let (behind, ahead) = (counts.next().unwrap_or(0), counts.next().unwrap_or(0));
     Ok((ahead, behind))
@@ -288,7 +293,7 @@ async fn counts(path: &Path, base: &str) -> Result<(usize, usize), Error> {
 
 async fn read(path: &Path, base: &str, merge_base: &str) -> Result<Comparison, Error> {
     let (ahead, behind) = counts(path, base).await?;
-    let files = git(
+    let files = git_long_read(
         path,
         &[
             "-c",
@@ -304,7 +309,7 @@ async fn read(path: &Path, base: &str, merge_base: &str) -> Result<Comparison, E
         ],
     )
     .await?;
-    let numstat = git(
+    let numstat = git_long_read(
         path,
         &[
             "diff",
@@ -333,7 +338,7 @@ async fn read(path: &Path, base: &str, merge_base: &str) -> Result<Comparison, E
 /// Whether `path` is the main checkout, where `.git` is the repository itself
 /// and not a worktree's file in it.
 pub(crate) async fn is_main(path: &Path) -> bool {
-    let Ok(dirs) = git(
+    let Ok(dirs) = git_read(
         path,
         &[
             "rev-parse",
@@ -383,7 +388,9 @@ pub async fn standing(path: &Path) -> Option<Standing> {
     if base.starts_with('-') {
         return None;
     }
-    let merge_base = git(path, &["merge-base", &base, "HEAD"]).await.ok()?;
+    let merge_base = git_long_read(path, &["merge-base", &base, "HEAD"])
+        .await
+        .ok()?;
     let (ahead, behind) = counts(path, &base).await.ok()?;
     let mut standing = Standing {
         merge_base: merge_base.trim().to_owned(),
@@ -398,7 +405,7 @@ pub async fn standing(path: &Path) -> Option<Standing> {
 
 pub async fn refresh_totals(path: &Path, standing: &mut Standing) -> Option<()> {
     let merge_base = &standing.merge_base;
-    let numstat = git(
+    let numstat = git_long_read(
         path,
         &["diff", "--numstat", "-M", "--no-ext-diff", merge_base, "--"],
     )
@@ -609,7 +616,9 @@ mod tests {
         let mut files = found.files;
         files.sort_by(|a, b| a.path.cmp(&b.path));
         assert_eq!(files, [change("A", "a.txt"), change("M", "shared.txt")]);
-        let main = git(dir.path(), &["rev-parse", "main~1"]).await.unwrap();
+        let main = git_read(dir.path(), &["rev-parse", "main~1"])
+            .await
+            .unwrap();
         assert_eq!(found.merge_base.as_deref(), Some(main.trim()));
     }
 
@@ -630,7 +639,9 @@ mod tests {
         git_in(dir.path(), &["config", &base_key("feature"), "main"]);
         std::fs::write(dir.path().join("a.txt"), "1\n2\n3\n4\n").unwrap();
         let stood = standing(dir.path()).await.unwrap();
-        let parted = git(dir.path(), &["rev-parse", "main~1"]).await.unwrap();
+        let parted = git_read(dir.path(), &["rev-parse", "main~1"])
+            .await
+            .unwrap();
         assert_eq!(
             stood,
             Standing {
@@ -745,7 +756,7 @@ mod tests {
         let Head::Detached(short) = head(dir.path()).await.unwrap() else {
             panic!("on a branch");
         };
-        let expected = git(dir.path(), &["rev-parse", "--short", "HEAD"])
+        let expected = git_read(dir.path(), &["rev-parse", "--short", "HEAD"])
             .await
             .unwrap();
         assert_eq!(short, expected.trim());

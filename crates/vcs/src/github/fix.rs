@@ -8,7 +8,7 @@ use tsumugi_model::github::{Check, FixCheck, FixContext, Log, Outcome};
 
 use super::thread::{api, checks, head_of};
 use super::{reason, remote};
-use crate::{Error, run};
+use crate::{Error, WRITE_LIMIT, run_with_limit};
 
 /// How many failed checks have their logs read: each is a request to GitHub
 /// and a block of the prompt.
@@ -112,7 +112,7 @@ fn plan(all: Vec<Check>) -> Vec<(Check, Plan)> {
 /// The end of the log of the Actions job `job`, or why it could not be read.
 pub(super) async fn read_log(root: &Path, slug: &str, job: u64) -> Log {
     let path = format!("repos/{slug}/actions/jobs/{job}/logs");
-    match run("gh", &["api", &path], Some(root)).await {
+    match run_with_limit("gh", &["api", &path], Some(root), WRITE_LIMIT).await {
         Ok(out) => {
             let (text, cut) = excerpt(&out);
             Log::Excerpt { text, cut }

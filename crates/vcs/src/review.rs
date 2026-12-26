@@ -202,7 +202,7 @@ pub async fn worktree_line_counts(
     let mut counts = BTreeMap::new();
     let files = crate::view::files(worktree, &rev).await?;
     if files.iter().any(|file| file.status != "??") {
-        let stats = crate::git::git(
+        let stats = crate::git::git_long_read(
             worktree,
             &[
                 "diff",

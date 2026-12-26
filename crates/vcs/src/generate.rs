@@ -8,7 +8,7 @@ use tsumugi_model::repository::Compared;
 use tsumugi_model::{CommitContext, PullContext, ReviewGuideContext};
 
 use crate::branch;
-use crate::git::git;
+use crate::git::{git_long_read, git_read};
 use crate::{Change, DiffKind, DiffLine, Error, Rev, Revision};
 
 const UNQUOTED: &str = "core.quotepath=false";
@@ -22,7 +22,7 @@ fn failed(why: impl Into<String>) -> Error {
 
 /// The branch checked out, or `(detached)`.
 async fn branch_name(path: &Path) -> String {
-    git(path, &["symbolic-ref", "--short", "-q", "HEAD"])
+    git_read(path, &["symbolic-ref", "--short", "-q", "HEAD"])
         .await
         .map(|out| out.trim().to_string())
         .ok()
@@ -33,7 +33,7 @@ async fn branch_name(path: &Path) -> String {
 /// What a commit of the staged changes is written from. Nothing staged is
 /// an error, since there would be nothing to write a message for.
 pub async fn commit_context(path: &Path) -> Result<CommitContext, Error> {
-    let files = git(
+    let files = git_long_read(
         path,
         &[
             "-c",
@@ -49,7 +49,7 @@ pub async fn commit_context(path: &Path) -> Result<CommitContext, Error> {
     if files.trim().is_empty() {
         return Err(failed("Nothing is staged to write a commit message for"));
     }
-    let patch = git(
+    let patch = git_long_read(
         path,
         &[
             "-c",
@@ -96,7 +96,7 @@ pub async fn pull_context(path: &Path) -> Result<PullContext, Error> {
         )));
     }
     let range = format!("{merge_base}..HEAD");
-    let commits = git(
+    let commits = git_long_read(
         path,
         &[
             "log",
@@ -107,7 +107,7 @@ pub async fn pull_context(path: &Path) -> Result<PullContext, Error> {
         ],
     )
     .await?;
-    let stat = git(
+    let stat = git_long_read(
         path,
         &[
             "-c",
@@ -122,7 +122,7 @@ pub async fn pull_context(path: &Path) -> Result<PullContext, Error> {
         ],
     )
     .await?;
-    let patch = git(
+    let patch = git_long_read(
         path,
         &[
             "-c",
@@ -221,7 +221,7 @@ pub async fn review_context(
     let commit_summary = if range.is_empty() {
         String::new()
     } else {
-        git(
+        git_long_read(
             path,
             &[
                 "log",

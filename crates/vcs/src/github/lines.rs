@@ -9,7 +9,7 @@ use tsumugi_model::review::{Anchor, Side};
 
 use super::{reason, remote};
 use crate::branch::head;
-use crate::{Error, Head, run};
+use crate::{Error, Head, run_read};
 
 const QUERY: &str = "query($owner:String!,$name:String!,$branch:String!){repository(owner:$owner,name:$name){pullRequests(headRefName:$branch,states:OPEN,first:10){nodes{headRepositoryOwner{login} reviewThreads(first:100){nodes{isResolved isOutdated path diffSide line startLine originalLine originalStartLine comments(first:50){nodes{url body author{login} diffHunk}}}}}}}}";
 
@@ -44,7 +44,7 @@ pub async fn line_threads(root: &Path) -> Result<Vec<LineThread>, String> {
         "-f",
         &branch_field,
     ];
-    match run("gh", &args, Some(root)).await {
+    match run_read("gh", &args, Some(root)).await {
         Ok(out) => read(&out, owner),
         Err(Error::Failed { stderr, .. }) => Err(reason(&stderr)),
         Err(e) => Err(e.to_string()),
