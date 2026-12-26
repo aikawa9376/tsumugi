@@ -33,14 +33,24 @@ internal class BotLink(context: Context, private val machine: String) {
     private val generation = MutableStateFlow<String?>(null)
     private val views = MutableStateFlow<WorkView?>(null)
     private var closed = false
+    /** Asks under way, which keep the connection until they end. */
+    private var asking = 0
+    @Volatile
+    private var current: Any? = null
+    /** Whether the screen it serves is out of sight, so that the connection goes once nothing is asked. */
+    private var released = false
 
     private fun open() {
         if (watch != null || closed) return
+        val connection = Any()
+        current = connection
         val listener = object : WorkListener {
             override fun standing(revision: ULong, standing: Standing) = Unit
             override fun updateAvailable(revision: ULong, offer: UpdateOffer?) = Unit
             override fun newPullFeedback(pulls: List<PullRequest>) = Unit
             override fun work(view: WorkView) {
+                // A connection let go of while hidden may still report; only the last one made counts.
+                if (current !== connection) return
                 generation.value = view.generation
                 views.value = view
             }
@@ -57,14 +67,20 @@ internal class BotLink(context: Context, private val machine: String) {
         open()
         val watch = watch ?: return null
         val generation = withTimeoutOrNull(CONNECT_MS) { generation.filterNotNull().first() } ?: return null
-        // An ask blocks its thread; awaiting it apart lets whoever waits give up on it.
-        return CoroutineScope(Dispatchers.IO).async {
-            try {
-                call(watch, generation)
-            } catch (_: IllegalStateException) {
-                null
-            }
-        }.await()
+        asking++
+        try {
+            // An ask blocks its thread; awaiting it apart lets whoever waits give up on it.
+            return CoroutineScope(Dispatchers.IO).async {
+                try {
+                    call(watch, generation)
+                } catch (_: IllegalStateException) {
+                    null
+                }
+            }.await()
+        } finally {
+            asking--
+            if (released && asking == 0) drop()
+        }
     }
 
     suspend fun read(project: String, bot: String): BotReplyOutcome =
@@ -92,6 +108,28 @@ internal class BotLink(context: Context, private val machine: String) {
 
     suspend fun refine(session: String, heard: String, before: String) =
         ask { watch, generation -> app.phone.refineVoiceInput(watch, generation, session, heard, before) }
+
+    /** The screen went out of sight: the connection ends once the asks under way do, and an ask opens it again. */
+    fun release() {
+        released = true
+        if (asking == 0) drop()
+    }
+
+    /** The screen is in sight again, or another holder took the link: the connection stays between asks. */
+    fun keep() {
+        released = false
+    }
+
+    private fun drop() {
+        watch?.let {
+            it.stop()
+            it.close()
+        }
+        watch = null
+        current = null
+        generation.value = null
+        views.value = null
+    }
 
     fun close() {
         if (closed) return
