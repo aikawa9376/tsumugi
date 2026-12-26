@@ -53,7 +53,60 @@ mod tests {
             // Another machine's clock may run ahead.
             (vec![200_000], SECONDS),
         ] {
-            assert_eq!(told_again_after(since.clone(), 100_001), want, "{since:?}");
+            assert_eq!(
+                told_again_after(since.clone(), 100_001, true),
+                Some(want),
+                "{since:?}"
+            );
         }
+    }
+
+    #[test]
+    fn only_visible_times_need_a_clock() {
+        assert_eq!(told_again_after([], 100_000, false), None);
+        assert_eq!(told_again_after([1], 100_000, false), Some(MINUTES));
+        assert_eq!(told_again_after([99_000], 100_000, false), Some(SECONDS));
+        for component in [
+            Component::Changes,
+            Component::Log,
+            Component::Processes,
+            Component::Ports,
+        ] {
+            assert!(!component.needs_clock());
+        }
+        for component in [
+            Component::Session,
+            Component::Timeline,
+            Component::Prompts,
+            Component::Messages,
+            Component::Subagents,
+            Component::TurnSnapshots,
+            Component::SessionLimit,
+            Component::History,
+        ] {
+            assert!(component.needs_clock());
+        }
+    }
+
+    #[test]
+    fn an_open_task_counts_from_when_it_started_running() {
+        use tsumugi_model::timeline::{Entry as Call, Op, Timeline};
+        let timeline = Timeline::replay(&[Call {
+            at_ms: 42,
+            ops: vec![Op::Add {
+                id: "a".into(),
+                parent: None,
+                title: "Work".into(),
+                weight: None,
+                status: Some(Status::InProgress),
+                progress: None,
+                description: None,
+                note: None,
+            }],
+        }]);
+        let mut detail = crate::details::task_detail(&timeline, "a").unwrap();
+        assert_eq!(detail.counts_from(), Some(42));
+        detail.status = Status::Completed;
+        assert_eq!(detail.counts_from(), None);
     }
 }

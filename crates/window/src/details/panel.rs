@@ -250,7 +250,95 @@ pub(crate) fn DetailsPanel(
 
 #[cfg(test)]
 mod tests {
-    use super::tab_title;
+    use super::*;
+    use crate::details::{Listing, Placed};
+
+    fn part(component: Component) -> Part {
+        Part {
+            placed: Placed::new(component),
+            place: 0,
+            at: 0,
+            rows: vec![],
+            foot: false,
+            said: None,
+        }
+    }
+
+    #[test]
+    fn static_tabs_and_an_open_repository_leave_the_clock_asleep() {
+        let mut drill = Drill::new(0);
+        let parts = [part(Component::Changes), part(Component::Log)];
+        assert_eq!(interval(&drill, &parts, None, None, 0), None);
+        let timed = [part(Component::Messages)];
+        assert_eq!(
+            interval(&drill, &timed, None, None, 0),
+            Some(Duration::from_secs(30))
+        );
+        assert!(
+            drill.open(&Listing::Files(vec![tsumugi_model::repository::Change {
+                status: "M".into(),
+                path: "a".into(),
+                from: None,
+            }]))
+        );
+        assert_eq!(interval(&drill, &timed, None, None, 0), None);
+    }
+
+    #[test]
+    fn an_open_agent_counts_even_when_its_list_is_hidden() {
+        let mut drill = Drill::new(0);
+        let agent = tsumugi_model::subagents::Agent {
+            call: "work".into(),
+            id: None,
+            description: "Work".into(),
+            title: None,
+            kind: None,
+            prompt: String::new(),
+            standing: tsumugi_model::subagents::Standing::Running,
+            started_ms: Some(10),
+            ended_ms: None,
+            steps: vec![],
+        };
+        let start = Entry::Agent(agent.clone()).counts_from();
+        assert!(drill.open(&Listing::Entries(vec![Entry::Agent(agent)])));
+        assert_eq!(
+            interval(&drill, &[], None, start, 60_009),
+            Some(Duration::from_secs(2))
+        );
+        assert_eq!(
+            interval(&drill, &[], None, start, 60_010),
+            Some(Duration::from_secs(30))
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn starting_work_interrupts_a_long_sleep_and_closing_cancels_it() {
+        use tokio::time::{sleep, timeout};
+        let (schedule, mut changes) = watch::channel(None);
+        let seconds = Duration::from_secs;
+        assert!(timeout(seconds(60), next_tick(&mut changes)).await.is_err());
+        let drill = Drill::new(0);
+        let parts = [part(Component::Session)];
+        set_interval(&schedule, interval(&drill, &parts, None, None, 100_000));
+        let change = async {
+            sleep(seconds(5)).await;
+            set_interval(
+                &schedule,
+                interval(&drill, &parts, Some(105_000), None, 105_000),
+            );
+        };
+        let before = tokio::time::Instant::now();
+        let (tick, ()) = tokio::join!(next_tick(&mut changes), change);
+        assert!(tick);
+        assert_eq!(before.elapsed(), seconds(7));
+        let close = async {
+            sleep(seconds(1)).await;
+            set_interval(&schedule, None);
+        };
+        let (tick, ()) = tokio::join!(timeout(seconds(60), next_tick(&mut changes)), close);
+        assert!(tick.is_err());
+    }
+
     #[test]
     fn scroll_target_follows_the_tab_without_host_or_reading_dependencies() {
         let mut details = tsumugi_core::details::Details::default();
