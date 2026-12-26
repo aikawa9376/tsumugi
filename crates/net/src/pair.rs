@@ -605,6 +605,19 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn remaining_time_ends_on_close_or_expiry() {
+        let pairing = server().pairing;
+        assert_eq!(pairing.open_remaining(), None);
+        pairing.open(crate::PAIRING_PERIOD);
+        assert!(pairing.open_remaining().is_some_and(|d| !d.is_zero() && d <= crate::PAIRING_PERIOD));
+        pairing.close();
+        assert_eq!(pairing.open_remaining(), None);
+        pairing.open(Duration::ZERO);
+        assert_eq!(pairing.open_remaining(), None);
+    }
+
     use std::sync::Mutex;
     use tokio::io::DuplexStream;
 

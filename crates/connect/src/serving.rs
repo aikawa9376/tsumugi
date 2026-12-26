@@ -384,6 +384,25 @@ async fn tsumugi(args: &[&str]) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_live_address_wins_and_only_enabled_services_use_the_last_logged_address() {
+        let dir = tempfile::tempdir().unwrap();
+        let here = ThisComputer::in_dir(dir.path());
+        let live = dir.path().join("tailcat.addr");
+        let first = format!("tc{}", "a".repeat(80));
+        let last = format!("tc{}", "B_-".repeat(30));
+        std::fs::write(dir.path().join("tailcat.log"), format!("{first}\naddress: {last}\ntcshort")).unwrap();
+        assert_eq!(here.tailcat_address(false), None);
+        assert_eq!(here.tailcat_address(true), Some(last));
+        std::fs::write(&live, format!("{first}!")).unwrap();
+        assert_eq!(here.tailcat_address(false), None);
+        std::fs::write(&live, &first).unwrap();
+        for enabled in [true,false] {
+            assert_eq!(here.tailcat_address(enabled).as_ref(), Some(&first));
+        }
+    }
+
     use tsumugi_net::{Enroll, Identity};
 
     #[test]

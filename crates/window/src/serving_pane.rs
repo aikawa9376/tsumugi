@@ -285,6 +285,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn remaining_time_shows_minutes_and_seconds() {
+        assert_eq!(format_remaining(582), "9m 42s");
+        assert_eq!(format_remaining(60), "1m 0s");
+        assert_eq!(format_remaining(1), "1s");
+        assert_eq!(format_remaining(0), "0s");
+    }
+
+
+    #[test]
     fn a_pairing_is_dated_by_how_long_ago_it_was() {
         let now = 10 * 24 * 60 * 60;
         assert_eq!(since(now - 5, now), "just now");
