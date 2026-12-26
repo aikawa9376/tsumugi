@@ -87,12 +87,13 @@ class BotWidgetConfigActivity : ComponentActivity() {
 
     private fun finishWith(id: Int, config: WidgetConfig, sessions: List<SessionEntry>) {
         val store = BotWidgets.store(this)
+        if (BotSpeechService.speaking == id && store.cache(id)?.config?.target != config.target) {
+            stopService(Intent(this, BotSpeechService::class.java))
+        }
         store.configure(id, config)
         // A change taken here is not told again, so other widgets of the machine read now too.
-        val unread = BotWidgets.take(this, config.machine, sessions).toMutableSet()
-        BotWidgets.render(this, id)
-        if (store.cache(id)?.reply == null) unread += id else unread -= id
-        for (widget in unread) BotWidgetProvider.refreshing(this, widget).send()
+        val reads = BotWidgets.take(this, config.machine, sessions, setup = id)
+        for (widgets in reads.values) BotWidgetProvider.refreshing(this, widgets.first()).send()
         setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id))
         finish()
     }

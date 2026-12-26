@@ -1,7 +1,5 @@
 package io.github.aikawa9376.tsumugi.android
 
-import io.github.aikawa9376.tsumugi.core.BotReplyOutcome
-import io.github.aikawa9376.tsumugi.core.BotAddress
 import io.github.aikawa9376.tsumugi.core.RemoteAuthResult
 import android.app.Application
 import android.content.Context
@@ -595,14 +593,12 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** Read what the bots of these widgets said, where the list did not carry it. */
-    private fun readForWidgets(watch: WorkWatch, generation: String, ids: List<Int>) {
-        for (id in ids) {
-            val config = BotWidgets.store(work).cache(id)?.config ?: continue
+    private fun readForWidgets(watch: WorkWatch, generation: String, reads: Map<WidgetConfig, List<Int>>) {
+        for ((config, ids) in reads) {
+            val started = System.currentTimeMillis()
             viewModelScope.launch {
-                val read = withContext(Dispatchers.IO) {
-                    runCatching { phone.readBotReply(watch, generation, BotAddress(config.project, config.bot)) }
-                }.getOrNull()
-                if (read is BotReplyOutcome.Read) BotWidgets.show(work, id, read)
+                val read = withContext(Dispatchers.IO) { work.readWidgetReply(watch, generation, config) }
+                BotWidgets.show(work, ids, config, started, read, generation)
             }
         }
     }
@@ -1233,7 +1229,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                 val now = System.currentTimeMillis()
                 state.value.machine?.let { heard = it to now }
                 state.value.machine?.let {
-                    readForWidgets(watch, generation, BotWidgets.take(work, it, sessions))
+                    readForWidgets(watch, generation, BotWidgets.take(work, it, sessions, generation))
                 }
                 var autoRefreshMachine: String? = null
                 state.update { screen ->

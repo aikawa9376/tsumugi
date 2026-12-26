@@ -9,18 +9,22 @@ import android.net.Uri
 import android.os.Build
 import android.view.View
 import android.widget.RemoteViews
+import io.github.aikawa9376.tsumugi.core.BotAddress
 import io.github.aikawa9376.tsumugi.core.BotReplyOutcome
 import io.github.aikawa9376.tsumugi.core.SessionEntry
+import io.github.aikawa9376.tsumugi.core.WorkWatch
 
 private const val PREFERENCES = "bot_widgets"
 private const val TRIGGER_ON = "trigger.on"
 private const val TRIGGER_PHRASE = "trigger.phrase"
 internal const val DEFAULT_TRIGGER = "送信して"
 
-private val WidgetCache.offlineReason get() = error ?: "Out of reach. Tap ↻ to try again."
+private val WidgetCache.problem get() = error ?: if (state == WidgetState.Offline) {
+    "Out of reach. Tap ↻ to try again."
+} else null
 
 internal fun widgetErrorBanner(cache: WidgetCache): String? =
-    if (cache.state == WidgetState.Offline && cache.reply != null) cache.offlineReason else null
+    if (cache.reply != null) cache.problem else null
 
 private class PreferenceValues(private val preferences: SharedPreferences) : KeyValues {
     override fun get(key: String): String? = preferences.getString(key, null)
@@ -49,20 +53,28 @@ internal object BotWidgets {
         preferences(context).edit().putBoolean(TRIGGER_ON, on).putString(TRIGGER_PHRASE, phrase).apply()
     }
 
-    /** Draw what a machine lists on its widgets, and return those whose bot's reply is to be read. */
-    fun take(context: Context, machine: String, sessions: List<SessionEntry>): List<Int> {
-        val changes = store(context).take(machine, sessions, System.currentTimeMillis())
+    fun take(
+        context: Context, machine: String, sessions: List<SessionEntry>, generation: String? = null, setup: Int? = null,
+    ): Map<WidgetConfig, List<Int>> {
+        val store = store(context)
+        val changes = store.take(machine, sessions, System.currentTimeMillis(), generation)
         for (change in changes) render(context, change.id)
-        return changes.filter { it.needsReply }.map { it.id }
+        if (setup != null && changes.none { it.id == setup }) render(context, setup)
+        return store.reads(changes.filter { it.needsReply }.map { it.id }, setup)
     }
 
-    /** Keep and draw what was read of the bot of widget [id]. */
-    fun show(context: Context, id: Int, read: BotReplyOutcome) {
-        when (read) {
-            is BotReplyOutcome.Read -> store(context).read(id, read.chat, read.reply, System.currentTimeMillis())
-            is BotReplyOutcome.Failed -> store(context).offline(id, read.why)
+    fun show(
+        context: Context, ids: List<Int>, config: WidgetConfig, started: Long,
+        read: BotReplyOutcome, generation: String? = null,
+    ) {
+        val store = store(context)
+        for (id in ids) {
+            when (read) {
+                is BotReplyOutcome.Read -> store.read(id, config, read.chat, read.reply, started)
+                is BotReplyOutcome.Failed -> store.offline(id, config, read.why, started, generation)
+            }
+            render(context, id)
         }
-        render(context, id)
     }
 
     fun render(context: Context, id: Int) {
@@ -83,14 +95,8 @@ internal object BotWidgets {
         val banner = widgetErrorBanner(cache)
         views.setTextViewText(R.id.widget_error, banner.orEmpty())
         views.setViewVisibility(R.id.widget_error, if (banner == null) View.GONE else View.VISIBLE)
-        showReply(
-            context, views, id, config,
-            cache.reply ?: if (cache.state == WidgetState.Offline) {
-                cache.offlineReason
-            } else {
-                "No reply yet."
-            },
-        )
+        showReply(context, views, id, config, cache.reply ?: cache.problem ?: "No reply yet.")
+        views.setTextViewText(R.id.widget_talk_label, context.getString(R.string.widget_talk))
         val speaking = BotSpeechService.speaking == id
         views.setTextViewText(R.id.widget_listen_label, if (speaking) "Stop" else context.getString(R.string.widget_listen))
         views.setImageViewResource(
@@ -116,6 +122,9 @@ internal object BotWidgets {
             views.setOnClickPendingIntent(R.id.widget_reply, openBot(context, id, config))
             return
         }
+        views.setViewVisibility(R.id.widget_replies, View.VISIBLE)
+        views.setViewVisibility(R.id.widget_reply, View.GONE)
+        views.setTextViewText(R.id.widget_reply, "")
         val row = RemoteViews(context.packageName, R.layout.widget_reply)
         row.setTextViewText(R.id.widget_reply_text, reply)
         row.setOnClickFillInIntent(R.id.widget_reply_text, Intent())
@@ -159,4 +168,12 @@ internal fun Intent.botTarget(): BotTarget? {
     if (uri.scheme != "tsumugi" || uri.authority != "bot" || uri.pathSegments.size != 3) return null
     val (machine, project, bot) = uri.pathSegments
     return BotTarget(machine, project, bot)
+}
+
+internal fun TsumugiApplication.readWidgetReply(
+    watch: WorkWatch, generation: String, config: WidgetConfig,
+): BotReplyOutcome = try {
+    phone.readBotReply(watch, generation, BotAddress(config.project, config.bot))
+} catch (error: Exception) {
+    BotReplyOutcome.Failed(error.message ?: "The work machine is out of reach")
 }

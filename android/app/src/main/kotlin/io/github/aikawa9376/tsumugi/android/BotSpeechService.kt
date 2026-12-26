@@ -85,14 +85,17 @@ class BotSpeechService : Service() {
         before?.let { BotWidgets.render(this, it) }
         BotWidgets.render(this, id)
         val turn = reading
+        val started = System.currentTimeMillis()
         val connected = BotLink(this, config.machine)
         link = connected
         scope.launch {
             val read = connected.read(config.project, config.bot)
             connected.close()
             if (turn != reading) return@launch
-            BotWidgets.show(this@BotSpeechService, id, read)
-            val reply = (read as? BotReplyOutcome.Read)?.reply ?: BotWidgets.store(this@BotSpeechService).cache(id)?.reply
+            val store = BotWidgets.store(this@BotSpeechService)
+            if (!store.accepts(id, config, started)) return@launch finished(turn)
+            BotWidgets.show(this@BotSpeechService, listOf(id), config, started, read)
+            val reply = (read as? BotReplyOutcome.Read)?.reply ?: store.cache(id)?.markdown
             speak(reply.orEmpty(), turn)
         }
         return START_NOT_STICKY
