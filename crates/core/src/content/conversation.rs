@@ -4,6 +4,36 @@ use super::{ContentView, Tab};
 use crate::effect::Effect;
 use crate::state::ViewState;
 
+pub(crate) const CONVERSATION_TAIL: usize = 200;
+
+// A turn boundary can leave us with more than we asked for. Leave room
+// for the turn to continue without changing the request on each append.
+fn further_back(held: usize) -> usize {
+    let mut wanted = CONVERSATION_TAIL;
+    while wanted * 2 < held * 3 {
+        wanted *= 2;
+    }
+    wanted
+}
+
+pub fn conversation_earlier(read: &tsumugi_protocol::TranscriptRead) -> Option<usize> {
+    (read.before > 0).then(|| further_back(read.messages.len()))
+}
+
+pub(crate) fn read_earlier(state: &mut ViewState, tab: Tab, messages: usize) {
+    if let Tab::Session(environment, id) = &tab
+        && let Some((_, session)) = state.hosts.session(environment, id)
+        && state.content.conversation(&tab)
+    {
+        let (_, wanted) = state
+            .content
+            .conversation_tails
+            .entry(tab)
+            .or_insert_with(|| (session.session_id.clone(), CONVERSATION_TAIL));
+        *wanted = messages.max(*wanted);
+    }
+}
+
 pub fn conversation_read<'a>(
     hosts: &'a crate::host::Hosts,
     tab: &Tab,
@@ -70,6 +100,7 @@ pub(crate) fn show_conversation(state: &mut ViewState, tab: Tab, shown: bool) ->
         }
     } else {
         state.content.conversations.remove(&tab);
+        state.content.conversation_tails.remove(&tab);
     }
     Vec::new()
 }
@@ -108,6 +139,17 @@ mod tests {
 
     fn tails(run: &Scenario) -> std::collections::BTreeMap<String, usize> {
         crate::settle::sight(run.state(), &here()).tails
+    }
+
+    #[test]
+    fn board_cards_ask_only_for_recent_messages() {
+        let run = Scenario::new()
+            .event(listing([
+                session("a").state(tsumugi_model::State::Working),
+                session("b").state(tsumugi_model::State::Done),
+            ]))
+            .send(show(Tab::Board(here())));
+        assert_eq!(tails(&run), [("a".into(), 200), ("b".into(), 200)].into());
     }
 
     fn start() -> Scenario {

@@ -309,6 +309,10 @@ pub enum Msg {
     WindowFocus(WindowId),
     /// A tab was clicked, by its place counted from 0.
     TabShow(usize),
+    ConversationEarlier {
+        tab: Tab,
+        messages: usize,
+    },
     SessionConversation {
         tab: Tab,
         shown: bool,
