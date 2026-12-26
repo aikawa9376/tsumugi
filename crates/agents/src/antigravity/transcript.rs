@@ -2,6 +2,7 @@
 //! conversation stats as the file grows.
 
 use std::collections::VecDeque;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value, json};
@@ -43,7 +44,7 @@ impl Transcript {
         }
     }
 
-    fn refresh(&mut self) {
+    fn active(&self) -> (bool, Option<PathBuf>) {
         let full = super::past::transcript_full_path(&self.root, &self.id);
         let encoded_args = !full.is_file();
         let path = if encoded_args {
@@ -51,6 +52,11 @@ impl Transcript {
         } else {
             Some(full)
         };
+        (encoded_args, path)
+    }
+
+    fn refresh(&mut self) {
+        let (encoded_args, path) = self.active();
         if self.encoded_args != encoded_args {
             self.tail = Tail::default();
             self.restart();
@@ -286,6 +292,15 @@ impl Follow for Transcript {
 }
 
 impl ConversationReader for Transcript {
+    fn stamp(&self) -> Option<u64> {
+        let (encoded_args, path) = self.active();
+        let mut hash = DefaultHasher::new();
+        encoded_args.hash(&mut hash);
+        crate::tail::file_stamp(&path?).hash(&mut hash);
+        self.children.stamp(&mut hash)?;
+        Some(hash.finish())
+    }
+
     fn messages(&self) -> Vec<tsumugi_model::conversation::Message> {
         self.found.messages()
     }
@@ -322,6 +337,68 @@ mod tests {
     use crate::testing::append;
     use tsumugi_model::conversation::Role;
     use tsumugi_model::links::{Kind, Touch};
+
+    #[test]
+    fn stamp_tracks_summaries_and_child_logs_and_retries_locked_reads() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        kept(root, "parent", &[]);
+        let mut t = Transcript::open(root.into(), "parent".into(), root, root);
+        let initial = t.stamp().unwrap();
+        let db = rusqlite::Connection::open(root.join("conversation_summaries.db")).unwrap();
+        db.execute_batch(
+            "CREATE TABLE conversation_summaries AS SELECT
+            'child' AS conversation_id,'parent' AS parent_conversation_id,'' AS spawner_conversation_id,
+            'Read' AS agent_name,'RUNNING' AS status,0 AS killed,0 AS not_fully_idle,
+            0 AS has_waiting_steps,NULL AS last_modified_time;
+            BEGIN EXCLUSIVE;",
+        ).unwrap();
+        assert_ne!(initial, t.stamp().unwrap());
+        assert!(t.read().agents.is_empty());
+        assert_eq!(t.stamp(), None);
+        db.execute_batch("ROLLBACK").unwrap();
+        assert_eq!(t.read().agents.len(), 1);
+        let missing = t.stamp().unwrap();
+        let child = kept(root, "child", &[]);
+        let created = t.stamp().unwrap();
+        assert_ne!(missing, created);
+        append(&child, "{}\n");
+        let appended = t.stamp().unwrap();
+        assert_ne!(created, appended);
+        assert_eq!(t.stamp(), Some(appended));
+        db.execute_batch("CREATE TABLE extra(x)").unwrap();
+        let changed = t.stamp().unwrap();
+        assert_ne!(appended, changed);
+        drop(db);
+        std::fs::write(root.join("conversation_summaries.db-wal"), "wal").unwrap();
+        assert_ne!(changed, t.stamp().unwrap());
+    }
+
+    #[test]
+    fn stamp_follows_the_transcript() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let mut t = Transcript::open(root.into(), "c1".into(), root, root);
+        t.read();
+        assert_eq!(t.stamp(), None);
+        let path = kept(root, "c1", &[]);
+        t.read();
+        let initial = t.stamp().unwrap();
+        assert_eq!(t.stamp(), Some(initial));
+        append(&path, "{}\n");
+        let appended = t.stamp().unwrap();
+        assert_ne!(initial, appended);
+        std::fs::write(&path, "").unwrap();
+        let rewritten = t.stamp().unwrap();
+        assert_ne!(appended, rewritten);
+        let full = path.with_file_name("transcript_full.jsonl");
+        std::fs::hard_link(&path, &full).unwrap();
+        assert_ne!(t.stamp().unwrap(), rewritten);
+        std::fs::remove_file(full).unwrap();
+        assert_eq!(t.stamp(), Some(rewritten));
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(t.stamp(), None);
+    }
 
     #[test]
     fn latest_context_counts_cached_input_once() {

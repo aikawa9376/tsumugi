@@ -1,5 +1,6 @@
 //! Child conversations named by Antigravity's summary database.
 use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -57,10 +58,13 @@ fn query(db: &Path, parent: &str) -> rusqlite::Result<Vec<Summary>> {
         .collect()
 }
 
+type DatabaseStamp = (u64, Option<u64>);
+
 pub(super) struct Behind {
     root: PathBuf,
     parent: String,
-    stamp: Option<(u64, Option<u64>)>,
+    stamp: Option<DatabaseStamp>,
+    retry: bool,
     rows: Vec<Summary>,
 }
 
@@ -70,16 +74,23 @@ impl Behind {
             root,
             parent,
             stamp: None,
+            retry: false,
             rows: Vec::new(),
         }
     }
 
-    fn refresh(&mut self) {
+    fn database(&self) -> (PathBuf, Option<DatabaseStamp>) {
         let db = self.root.join("conversation_summaries.db");
         let stamp = file_stamp(&db).map(|s| (s, file_stamp(&db.with_extension("db-wal"))));
-        if stamp == self.stamp {
+        (db, stamp)
+    }
+
+    fn refresh(&mut self) {
+        let (db, stamp) = self.database();
+        if !self.retry && stamp == self.stamp {
             return;
         }
+        self.retry = false;
         self.rows.clear();
         self.stamp = stamp;
         if stamp.is_some() {
@@ -101,7 +112,7 @@ impl Behind {
                         rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked
                     ) =>
                 {
-                    self.stamp = None
+                    self.retry = true
                 }
                 Err(_) => {}
             }
@@ -214,6 +225,20 @@ impl Children {
             assignments: HashMap::new(),
             files: HashMap::new(),
         }
+    }
+
+    pub(super) fn stamp(&self, hash: &mut impl Hasher) -> Option<()> {
+        // Unlocking SQLite need not change either file.
+        if self.behind.retry {
+            return None;
+        }
+        self.behind.database().1.hash(hash);
+        for row in &self.behind.rows {
+            row.id.hash(hash);
+            std::mem::discriminant(&self.behind.standing(row)).hash(hash);
+            file_stamp(&transcript_path(&self.behind.root, &row.id)).hash(hash);
+        }
+        Some(())
     }
 
     pub(super) fn restart(&mut self) {
