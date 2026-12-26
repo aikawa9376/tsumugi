@@ -2,6 +2,7 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant, SystemTime};
 
 use crate::links::{Collector, Links};
 use serde_json::{Value, json};
@@ -20,7 +21,7 @@ pub(super) fn thread_id(id: &str) -> bool {
         })
 }
 
-pub(super) fn inside(dir: &Path, suffix: &str, depth: usize) -> Option<PathBuf> {
+fn inside(dir: &Path, suffix: &str, depth: usize) -> Option<PathBuf> {
     for entry in std::fs::read_dir(dir).ok()?.flatten() {
         let Ok(kind) = entry.file_type() else {
             continue;
@@ -42,18 +43,98 @@ pub(super) fn inside(dir: &Path, suffix: &str, depth: usize) -> Option<PathBuf> 
     }
     None
 }
-pub(super) fn find(root: &Path, id: &str) -> Option<PathBuf> {
-    if !thread_id(id) {
-        return None;
+fn modified(dir: &Path) -> Option<SystemTime> {
+    dir.metadata().ok()?.modified().ok()
+}
+
+// After the first search, watch only the likely creation directories. A
+// UUIDv7 dates the launch in UTC, but Codex files it by local calendar day.
+fn directories(root: &Path, id: &str) -> Vec<PathBuf> {
+    let sessions = root.join("sessions");
+    let mut dirs = Vec::new();
+    if let Ok(uuid) = uuid::Uuid::parse_str(id)
+        && uuid.get_version_num() == 7
+    {
+        let day = (uuid.as_u128() >> 80) as i64 / 86_400_000;
+        for d in [day, day - 1, day + 1] {
+            let (y, m, d) = crate::time::civil_from_days(d);
+            dirs.push(sessions.join(format!("{y:04}/{m:02}/{d:02}")));
+        }
     }
-    let suffix = format!("-{id}.jsonl");
-    inside(&root.join("sessions"), &suffix, 3)
-        .or_else(|| inside(&root.join("archived_sessions"), &suffix, 0))
+    dirs.push(sessions);
+    dirs.push(root.join("archived_sessions"));
+    dirs
+}
+
+const RETRY: Duration = Duration::from_secs(5);
+
+#[derive(Default)]
+pub(super) struct Lookup {
+    pub(super) path: Option<PathBuf>,
+    watched: Vec<(PathBuf, Option<SystemTime>)>,
+    retry: Option<Instant>,
+}
+
+impl Lookup {
+    pub(super) fn resolve(&mut self, root: &Path, id: &str, now: Instant) -> Option<&Path> {
+        if self.path.as_ref().is_some_and(|path| path.is_file()) {
+            return self.path.as_deref();
+        }
+        if !thread_id(id) {
+            return None;
+        }
+        let sessions = root.join("sessions");
+        let mut search = self.retry.is_none_or(|at| now >= at);
+        if self.watched.is_empty() {
+            self.watched = directories(root, id)
+                .into_iter()
+                .map(|dir| (dir, None))
+                .collect();
+        }
+        let suffix = format!("-{id}.jsonl");
+        self.path = None;
+        for (dir, at) in &mut self.watched {
+            let current = modified(dir);
+            if !search && *at == current {
+                continue;
+            }
+            // When the whole tree first appears it may already contain a legacy rollout.
+            if *dir == sessions && at.is_none() && current.is_some() {
+                search = true;
+            }
+            *at = current;
+            if let Some(path) = inside(dir, &suffix, 0) {
+                self.path = Some(path);
+                break;
+            }
+        }
+        if self.path.is_none() && search {
+            self.path = inside(&sessions, &suffix, 3);
+            self.retry = Some(now + RETRY);
+        }
+        if self.path.is_some() {
+            self.retry = None;
+            self.watched.clear();
+        }
+        self.path.as_deref()
+    }
+
+    pub(super) fn changed(&self) -> bool {
+        self.retry.is_some_and(|at| Instant::now() >= at)
+            || self.watched.iter().any(|(dir, at)| modified(dir) != *at)
+    }
+}
+
+#[cfg(test)]
+fn find(root: &Path, id: &str) -> Option<PathBuf> {
+    Lookup::default()
+        .resolve(root, id, Instant::now())
+        .map(Path::to_owned)
 }
 
 pub(super) struct Transcript {
     children: super::subagents::Children,
-    path: PathBuf,
+    lookup: Lookup,
     locate: Option<(PathBuf, String)>,
     cwd: PathBuf,
     tail: Tail,
@@ -71,7 +152,10 @@ pub(super) struct Transcript {
 impl Transcript {
     fn new(path: PathBuf, cwd: &Path, home: &Path) -> Self {
         Self {
-            path,
+            lookup: Lookup {
+                path: Some(path),
+                ..Default::default()
+            },
             children: Default::default(),
             locate: None,
             cwd: cwd.into(),
@@ -86,17 +170,17 @@ impl Transcript {
 
     pub(super) fn open(root: PathBuf, id: String, cwd: &Path, home: &Path) -> Self {
         let mut reader = Self::new(PathBuf::new(), cwd, home);
+        reader.lookup.path = None;
         reader.locate = Some((root, id));
         reader
     }
 
     fn refresh(&mut self) {
-        if !self.path.is_file()
-            && let Some((root, id)) = &self.locate
-        {
-            self.path = find(root, id).unwrap_or_default();
-        }
-        self.tail.read(&self.path).feed(self);
+        let path = match &self.locate {
+            Some((root, id)) => self.lookup.resolve(root, id, Instant::now()),
+            None => self.lookup.path.as_deref(),
+        };
+        self.tail.read_at(path).feed(self);
     }
 
     // The shared collector owns address recognition, ordering and file labels.
@@ -476,7 +560,7 @@ impl Follow for Transcript {
 
 impl ConversationReader for Transcript {
     fn stamp(&self) -> Option<u64> {
-        self.children.stamp(&self.path)
+        self.children.stamp(self.lookup.path.as_deref()?)
     }
 
     fn messages(&self) -> Vec<tsumugi_model::conversation::Message> {
