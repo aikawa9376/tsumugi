@@ -1,6 +1,6 @@
 use super::super::app::with_store;
 use super::schema::{MIGRATIONS, SCHEMA};
-use super::tests::{bodies, new, register, store};
+use super::tests::{bodies, fresh_store as store, new, register};
 use super::*;
 
 #[test]
