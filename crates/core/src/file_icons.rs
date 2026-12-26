@@ -122,49 +122,25 @@ mod tests {
     }
 
     #[test]
-    fn a_pattern_beats_the_basename() {
-        // `vagrantfile` is also a basename, of another glyph.
-        assert_eq!(glyph_of("/repo/Vagrantfile"), "\u{f2b8}");
-    }
-
-    #[test]
-    fn a_pattern_beats_the_extension() {
-        assert_eq!(glyph_of("/repo/src/index.d.ts"), "\u{e69d}");
-        assert_eq!(glyph_of("/repo/src/index.ts"), "\u{e628}");
-    }
-
-    #[test]
-    fn the_basename_beats_the_extension() {
-        assert_eq!(glyph_of("/repo/README.md"), "\u{f00ba}");
-        assert_eq!(glyph_of("/repo/NOTES.md"), "\u{f48a}");
-    }
-
-    #[test]
-    fn the_basename_and_the_extension_are_matched_in_lower_case() {
-        assert_eq!(glyph_of("/repo/Makefile"), "\u{e673}");
-        assert_eq!(glyph_of("/repo/LOGO.PNG"), "\u{f1c5}");
-    }
-
-    #[test]
-    fn the_extension_is_the_last_one() {
-        assert_eq!(glyph_of("/repo/dist/app.tar.gz"), "\u{f410}");
-    }
-
-    #[test]
-    fn a_leading_dot_does_not_start_an_extension() {
-        assert_eq!(glyph_of("/home/me/.json"), DEFAULT);
-    }
-
-    #[test]
-    fn a_pattern_matches_the_whole_path_case_sensitively() {
-        assert_eq!(glyph_of("/repo/.env.local"), "\u{f462}");
-        assert_eq!(glyph_of("/repo/.ENV"), DEFAULT);
-    }
-
-    #[test]
-    fn a_file_no_table_knows_gets_the_default_glyph() {
-        assert_eq!(glyph_of("/repo/unknown.zzz"), DEFAULT);
-        assert_eq!(glyph_of("/repo/no-extension"), DEFAULT);
+    fn file_glyphs_follow_pattern_basename_and_extension_precedence() {
+        for (path, expected) in [
+            // Vagrantfile also has a basename entry with a different glyph.
+            ("/repo/Vagrantfile", "\u{f2b8}"),
+            ("/repo/src/index.d.ts", "\u{e69d}"),
+            ("/repo/src/index.ts", "\u{e628}"),
+            ("/repo/README.md", "\u{f00ba}"),
+            ("/repo/NOTES.md", "\u{f48a}"),
+            ("/repo/Makefile", "\u{e673}"),
+            ("/repo/LOGO.PNG", "\u{f1c5}"),
+            ("/repo/dist/app.tar.gz", "\u{f410}"),
+            ("/home/me/.json", DEFAULT),
+            ("/repo/.env.local", "\u{f462}"),
+            ("/repo/.ENV", DEFAULT),
+            ("/repo/unknown.zzz", DEFAULT),
+            ("/repo/no-extension", DEFAULT),
+        ] {
+            assert_eq!(glyph_of(path), expected, "{path}");
+        }
     }
 
     #[test]
