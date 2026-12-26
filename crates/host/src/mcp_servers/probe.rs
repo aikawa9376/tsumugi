@@ -164,7 +164,7 @@ impl Http {
             Duration::ZERO,
             "",
         );
-        proxy.seconds = left.as_secs().max(1) as u32;
+        proxy.timeout = left;
         proxy.reply_limit = Some(self.reply_limit);
         match proxy::exchange(&proxy, &self.link, &message.to_string()) {
             Ok((_, messages)) => Ok(messages),
@@ -439,7 +439,7 @@ pub(crate) fn probe_in(
         Err(Trouble::Unreachable(text)) => failed(McpProbeFailure::Unreachable, told(&text)),
         Err(Trouble::TimedOut) => failed(
             McpProbeFailure::Timeout,
-            format!("No answer in {} seconds", budget.within.as_secs()),
+            format!("No answer in {} seconds", budget.within.as_secs_f64()),
         ),
         Err(Trouble::Protocol(text)) => failed(McpProbeFailure::ProtocolError, told(&text)),
         Err(Trouble::Start(text)) => failed(McpProbeFailure::StartFailed, told(&text)),
