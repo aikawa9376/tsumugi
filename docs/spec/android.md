@@ -1047,6 +1047,9 @@ Under **Work machine**, Settings covers the work host's categories:
   auto-naming sessions, scratch folder, picker directories, details panel
   limits and the [usage guard](resource-limits.md#usage-left), whose fallback
   profile is found by typing a part of its name.
+  On hosts that support per-agent reserves, each agent that reports usage
+  can override the session and week percentages independently. Leave a
+  field blank to inherit the global percentage. Zero is an explicit override.
 - **Programs** is separated as an advanced category for Neovim's shell launch
   setting while keeping raw execution commands and environment variables on the
   work machine.
