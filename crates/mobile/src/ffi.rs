@@ -800,6 +800,87 @@ mod tests {
         assert_eq!(connection_failure(failure.clone(), false), failure);
     }
 
+    #[derive(Default)]
+    struct RecordingBridge(Mutex<Vec<(&'static str, u16)>>);
+
+    impl Tailcat for RecordingBridge {
+        fn start(&self, _: String) -> u16 {
+            self.0.lock().unwrap().push(("start", 1234));
+            1234
+        }
+
+        fn stop(&self, port: u16) {
+            self.0.lock().unwrap().push(("stop", port));
+        }
+    }
+
+    impl RecordingBridge {
+        fn route(self: &Arc<Self>) -> Arc<UpdateRoute> {
+            let bridge = Route::new(self.clone(), "tcSecret").unwrap();
+            Arc::new(UpdateRoute {
+                remote: Remote::new(Identity::generate().unwrap(), Fingerprint::of(b"test"), bridge.address()),
+                bridge: Some(bridge),
+            })
+        }
+
+        fn assert_stopped(&self) {
+            assert_eq!(*self.0.lock().unwrap(), [("start", 1234), ("stop", 1234)]);
+        }
+    }
+
+    #[tokio::test]
+    async fn failed_gateway_probes_never_publish_a_bridge_or_keep_it_during_backoff_or_refusal() {
+        for error in [LinkError::Lost("offline".into()), LinkError::NotPaired, LinkError::OtherMachine] {
+            let bridge = Arc::new(RecordingBridge::default());
+            let route = bridge.route();
+            let (candidate, routes) = watch::channel(None);
+            let (_display, mut phase) = watch::channel(DisplayPhase { revision: 1, foreground: true });
+            let result = probe_gateway(&candidate, &route, &mut phase, 1, async {
+                assert!(routes.borrow().is_none());
+                Err(error.clone())
+            }).await;
+            assert!(matches!(result, Some(Err(e)) if e == error));
+            publish_update_route(&candidate, update_fallback(None, route, &error));
+            assert!(!routes.has_changed().unwrap());
+            bridge.assert_stopped();
+        }
+    }
+
+    #[tokio::test]
+    async fn suspending_a_gateway_probe_releases_the_previous_update_route_and_the_attempt() {
+        let old = Arc::new(RecordingBridge::default());
+        let bridge = Arc::new(RecordingBridge::default());
+        let route = bridge.route();
+        let (candidate, routes) = watch::channel(Some(old.route()));
+        let (display, mut phase) = watch::channel(DisplayPhase { revision: 1, foreground: true });
+        let result = probe_gateway(&candidate, &route, &mut phase, 1, async {
+            display.send_replace(DisplayPhase { revision: 2, foreground: false });
+            std::future::pending().await
+        }).await;
+        assert!(result.is_none());
+        drop(route);
+        assert!(routes.borrow().is_none());
+        old.assert_stopped();
+        bridge.assert_stopped();
+    }
+
+    #[test]
+    fn a_gateway_without_compatible_work_keeps_one_update_offer_and_the_download_bridge() {
+        for error in [LinkError::WorkUnavailable, LinkError::AppTooOld, LinkError::HostTooOld] {
+            let bridge = Arc::new(RecordingBridge::default());
+            let route = bridge.route();
+            let (candidate, mut routes) = watch::channel(None);
+            publish_update_route(&candidate, update_fallback(None, route.clone(), &error));
+            let download = routes.borrow_and_update().clone().unwrap();
+            publish_update_route(&candidate, update_fallback(None, route, &error));
+            assert!(!routes.has_changed().unwrap());
+            publish_update_route(&candidate, None);
+            assert_eq!(*bridge.0.lock().unwrap(), [("start", 1234)]);
+            drop(download);
+            bridge.assert_stopped();
+        }
+    }
+
     #[test]
     fn a_tailcat_route_lives_until_the_last_reply_releases_it() {
         struct Bridge(Mutex<Vec<u16>>);
