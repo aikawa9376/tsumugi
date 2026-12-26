@@ -227,6 +227,7 @@ the place being read stays where it is. A work machine too old for this sends
 the whole conversation.
 
 [Conversation pictures](content.md#reading-a-conversation) appear below an agent's reply.
+Recently viewed thumbnails appear immediately when you scroll back.
 In your bubble they replace the `[Image #7]` words the agent wrote for them.
 Tapping one opens it over the whole screen, where pinching zooms and a double
 tap zooms in and out. Pictures show only from a work machine that sends them;
@@ -763,6 +764,8 @@ Add repositories on the PC. In the details, **Edit** lets you rename the
 project, change its description or archive it after confirmation. Its sessions
 keep running. Open **Archived projects** to find it again and unarchive it.
 A draft survives rotation, disconnection and a failed save.
+Reopen the editor during a save to follow its progress. If the save finishes
+while the editor is closed, the app reports any failure and the next edit starts fresh.
 
 Open a project heading to see its description and status, live sessions,
 unfinished tasks, repositories, bots and pinned resources; a project without
@@ -1374,6 +1377,8 @@ calls out requests for your reply without pulsing.
 - a side chat accepts any sendable draft, including attachments alone
 - a Send now failure stays with its queue until retry or the queue empties
 - a picture's bytes are kept until they outgrow the cache, and a zoomed picture moves only to its edges
+- decoded thumbnails share a byte limit and the least recently viewed goes first
+- a failed thumbnail can be retried and duplicate rows count the same picture once
 - uploads fit the work host's mutation limit and their kept paths are
   submitted with the reply
 - a refused upload leaves the prompt unsent
@@ -1424,6 +1429,9 @@ calls out requests for your reply without pulsing.
 - a blank project name is refused before sending
 - archived projects remain reachable when their last active task ends
 - project saves require a live connection, a name and an idle editor
+- reopening during a save follows the same request on the same machine and prevents a second submission
+- a save completed away from the editor leaves the project ready to edit or select after creation
+- a failure away from the editor is reported once and does not follow the next edit
 - the overview counts sessions by state and names those waiting on the user
 - the overview counts each project's tasks by state and lists the running and waiting ones
 - an issue is saved for a project or a directory with the id the app chose, and saving it again changes nothing
