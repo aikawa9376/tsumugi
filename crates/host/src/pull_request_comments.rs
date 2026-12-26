@@ -36,7 +36,7 @@ pub(crate) struct Watch {
     reads: Mutex<BTreeMap<PullKey, Weak<Gate<()>>>>,
     delivery: Gate<BTreeMap<String, Instant>>,
     // Never publish an older view after a newer one from another slot.
-    publication: Mutex<()>,
+    publication: Mutex<Option<Vec<PullRequestCommentSummary>>>,
 }
 
 impl std::fmt::Debug for Watch {
@@ -92,13 +92,21 @@ impl Watch {
         Some(self.slot(key, &linked.or(discovered)?))
     }
 
-    fn publish(&self, watched: &Watched) {
-        let _publication = lock(&self.publication);
+    fn publish(&self, watched: &Watched) -> bool {
+        let mut last = lock(&self.publication);
         let pulls = lock(&self.slots)
             .values()
             .filter_map(|slot| lock(&slot.status).summary.clone())
             .collect::<Vec<_>>();
+        if last.as_ref() == Some(&pulls) {
+            drop(last);
+            return false;
+        }
+        let previous = last.replace(pulls.clone());
         watched.record([Change::PullRequestInbox(pulls)]);
+        drop(last);
+        drop(previous);
+        true
     }
 
     /// A pull tab can provide a newer stage for work already being followed.
@@ -946,6 +954,35 @@ pub(crate) async fn refresh_hint(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_inbox_is_published_once_even_when_emptied() {
+        let watched = Watched::new(Arc::default(), Arc::new(|_, _| {}));
+        let watch = watched.pull_request_comments();
+        assert!(watch.publish(&watched));
+        assert!(!watch.publish(&watched));
+
+        let pull = LinkedPull {
+            key: github::checked_pull_key("o/r", 8).unwrap(),
+            title: "Review".into(),
+            url: "https://github.com/o/r/pull/8".into(),
+            stage: Some(PullStage::Open),
+            stale: false,
+        };
+        let slot = watch.slot(&pull.key, &pull);
+        lock(&slot.status).summary = Some(PullRequestCommentSummary {
+            pull,
+            failed_checks: Vec::new(),
+            pending: 1,
+            latest: 1,
+            draft_ready: false,
+        });
+        assert!(watch.publish(&watched));
+        assert!(!watch.publish(&watched));
+        lock(&slot.status).summary = None;
+        assert!(watch.publish(&watched));
+        assert!(!watch.publish(&watched));
+    }
 
     #[tokio::test]
     async fn a_pull_request_draft_survives_failure_and_competing_starts_use_it_once() {

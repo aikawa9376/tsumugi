@@ -137,7 +137,10 @@ pub(super) async fn watch(mut watched: Watched) {
         }
         kept.counted.retain(|root, _| on_github.contains(root));
         kept.open = open;
-        watched.record(kept.changes(installed, &roots));
+        let changes = kept.changes(installed, &roots);
+        if !changes.is_empty() {
+            watched.record(changes);
+        }
         refresh_linked(&watched, &seen, &links, &visible).await;
         let changed = watched.github_changed.clone();
         tokio::select! {
@@ -296,7 +299,7 @@ struct Kept {
     /// The listings open at the last look.
     open: BTreeSet<(PathBuf, Listing)>,
     /// What was last recorded, so a repository gone is said to be.
-    told: BTreeMap<PathBuf, bool>,
+    told: BTreeMap<PathBuf, Repository>,
 }
 
 impl Kept {
@@ -311,7 +314,7 @@ impl Kept {
                 .get(root)
                 .and_then(|(remote, _)| remote.as_ref())
                 .filter(|_| installed)
-                .map(|r| r.slug.clone());
+                .map(|r| &r.slug);
             let Some(slug) = slug else {
                 if self.told.remove(root).is_some() {
                     changes.push(TreeChange::GitHub {
@@ -321,19 +324,33 @@ impl Kept {
                 }
                 continue;
             };
-            let mut repository = Repository::new(slug);
-            for listing in Listing::ALL {
-                *repository.read_mut(listing) = self
-                    .read
+            let read = |listing| {
+                self.read
                     .get(&(root.clone(), listing))
-                    .map(|(read, _)| read.clone());
-            }
-            repository.open = self
+                    .map(|(read, _)| read)
+            };
+            let pulls = read(Listing::Pulls);
+            let issues = read(Listing::Issues);
+            let open = self
                 .counted
                 .get(root)
                 .and_then(|(counted, _)| counted.as_ref().ok())
                 .copied();
-            self.told.insert(root.clone(), true);
+            if self.told.get(root).is_some_and(|last| {
+                &last.slug == slug
+                    && last.open == open
+                    && last.pulls.as_ref() == pulls
+                    && last.issues.as_ref() == issues
+            }) {
+                continue;
+            }
+            let repository = Repository {
+                slug: slug.clone(),
+                pulls: pulls.cloned(),
+                issues: issues.cloned(),
+                open,
+            };
+            self.told.insert(root.clone(), repository.clone());
             changes.push(TreeChange::GitHub {
                 repository: root.clone(),
                 github: Some(Box::new(repository)),
@@ -537,6 +554,17 @@ mod tests {
                 })),
             }]
         );
+        assert!(kept.changes(true, &roots).is_empty());
+        for kind in Listing::ALL {
+            kept.read
+                .insert(listing("/r", kind), (Ok(vec![Default::default()]), now));
+            let changes = kept.changes(true, &roots);
+            assert!(
+                matches!(changes.as_slice(), [TreeChange::GitHub { github: Some(repo), .. }]
+                if repo.read(kind) == Some(&Ok(vec![Default::default()])))
+            );
+            assert!(kept.changes(true, &roots).is_empty());
+        }
         let none = TreeChange::GitHub {
             repository: "/r".into(),
             github: None,
