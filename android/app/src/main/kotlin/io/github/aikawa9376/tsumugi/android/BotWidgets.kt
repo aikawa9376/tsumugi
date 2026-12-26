@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.net.Uri
+import android.os.Build
 import android.view.View
 import android.widget.RemoteViews
 import io.github.aikawa9376.tsumugi.core.BotReplyOutcome
@@ -74,8 +75,8 @@ internal object BotWidgets {
         }
         views.setTextViewText(R.id.widget_state, "● $label")
         views.setTextColor(R.id.widget_state, context.getColor(color))
-        views.setTextViewText(
-            R.id.widget_reply,
+        showReply(
+            context, views, id, config,
             cache.reply ?: if (cache.state == WidgetState.Offline) {
                 cache.error ?: "Out of reach. Tap ↻ to try again."
             } else {
@@ -83,8 +84,10 @@ internal object BotWidgets {
             },
         )
         val speaking = BotSpeechService.speaking == id
-        views.setTextViewText(R.id.widget_listen, if (speaking) "⏹ Stop" else "🔊 Listen")
-        views.setOnClickPendingIntent(R.id.widget_reply, openBot(context, id, config))
+        views.setTextViewText(R.id.widget_listen_label, if (speaking) "Stop" else context.getString(R.string.widget_listen))
+        views.setImageViewResource(
+            R.id.widget_listen_icon, if (speaking) R.drawable.ic_player_stop else R.drawable.ic_volume,
+        )
         views.setOnClickPendingIntent(R.id.widget_header, openBot(context, id, config))
         views.setOnClickPendingIntent(R.id.widget_talk, activity(context, id, BotVoiceActivity.intent(context, id)))
         views.setOnClickPendingIntent(
@@ -96,16 +99,45 @@ internal object BotWidgets {
         AppWidgetManager.getInstance(context).updateAppWidget(id, views)
     }
 
+    /** The reply as a list of one, which scrolls; its first lines before Android 12. */
+    private fun showReply(context: Context, views: RemoteViews, id: Int, config: WidgetConfig, reply: String) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            views.setViewVisibility(R.id.widget_replies, View.GONE)
+            views.setViewVisibility(R.id.widget_reply, View.VISIBLE)
+            views.setTextViewText(R.id.widget_reply, reply)
+            views.setOnClickPendingIntent(R.id.widget_reply, openBot(context, id, config))
+            return
+        }
+        val row = RemoteViews(context.packageName, R.layout.widget_reply)
+        row.setTextViewText(R.id.widget_reply_text, reply)
+        row.setOnClickFillInIntent(R.id.widget_reply_text, Intent())
+        views.setRemoteAdapter(
+            R.id.widget_replies, RemoteViews.RemoteCollectionItems.Builder().addItem(0, row).build(),
+        )
+        // What a row adds to is filled in when tapped, so it cannot be immutable; it names its activity.
+        views.setPendingIntentTemplate(
+            R.id.widget_replies,
+            PendingIntent.getActivity(
+                context, id, openIntent(context, config).setIdentifier(FROM_REPLY),
+                PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            ),
+        )
+    }
+
+    private fun openIntent(context: Context, config: WidgetConfig) = Intent(context, MainActivity::class.java)
+        .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        .setAction(OPEN_BOT)
+        .setData(botUri(config))
+
     private fun openBot(context: Context, id: Int, config: WidgetConfig): PendingIntent =
-        activity(context, id, Intent(context, MainActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            .setAction(OPEN_BOT)
-            .setData(botUri(config)))
+        activity(context, id, openIntent(context, config))
 
     private fun activity(context: Context, id: Int, intent: Intent): PendingIntent =
         PendingIntent.getActivity(context, id, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 }
 
+/** Sets the intent a tap on the reply sends apart from the header's, which Android would take for one. */
+private const val FROM_REPLY = "reply"
 internal const val OPEN_BOT = "io.github.aikawa9376.tsumugi.OPEN_BOT"
 
 internal data class BotTarget(val machine: String, val project: String, val bot: String)

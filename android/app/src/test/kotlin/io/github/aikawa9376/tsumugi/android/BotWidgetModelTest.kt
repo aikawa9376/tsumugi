@@ -58,6 +58,25 @@ class BotWidgetModelTest {
     }
 
     @Test
+    fun the_whole_of_a_reply_whose_start_a_list_told_is_read_once_it_is_written() {
+        store.configure(1, config("a"))
+        assertEquals(false, store.take("m", listOf(chat("a", lastAgent = "one two")), now = 1).single().needsReply)
+        val written = listOf(chat("a", "idle", lastAgent = "one two three…"))
+        assertEquals(true, store.take("m", written, now = 2).single().needsReply)
+        store.read(1, chat("a", "idle"), "one two\n\nthree four", now = 3)
+        assertTrue(store.take("m", written, now = 4).isEmpty())
+        assertEquals("one two\n\nthree four", store.cache(1)?.reply)
+    }
+
+    @Test
+    fun a_reply_keeps_its_lines_and_loses_the_marks_of_its_markdown() {
+        assertEquals(
+            "Done\n\n• #186: see docs\n  • run cargo test\n1. next",
+            widgetReply("## Done\n\n\n\n- **#186**: see  [docs](https://example.com)\n  - run `cargo test`\n1. next\n"),
+        )
+    }
+
+    @Test
     fun a_bot_with_no_listed_chat_is_idle_and_keeps_its_reply() {
         store.configure(1, config("a"))
         store.read(1, chat = null, reply = "hello", now = 1)

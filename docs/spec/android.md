@@ -961,8 +961,10 @@ A home screen widget talks to one bot. When you place it you choose a work
 machine, a project and one of its bots; each widget keeps its own choice, and
 **Reconfigure** changes it. It shows the bot and project, how the bot's Home
 Chat stands (Working, Waiting, Idle, Error or Offline, in the app's status
-colours), the start of the latest reply, and the buttons **Talk** and
-**Listen**. Tapping the reply opens the bot's Home Chat in the app. The reply is
+colours), the latest reply, and the buttons **Talk** and
+**Listen**. A reply longer than the widget scrolls inside it; before Android 12
+only its first three lines show. It is plain text, without its Markdown marks.
+Tapping the reply opens the bot's Home Chat in the app. The reply is
 on your home screen for anyone who can see it. A widget you have just placed
 shows how the Home Chat stands and reads its latest reply once. While you
 choose, a work machine that cannot be reached or refuses the phone is reported
@@ -1517,6 +1519,8 @@ calls out requests for your reply without pulsing.
 - only the last piece completes a reading normally
 - an error or interruption ends only the current reading
 - a widget keeps why its bot could not be read until a read succeeds or another bot is chosen
+- the whole of a reply whose start a list told is read once it is written, and not again by the lists after it
+- a widget's reply keeps its lines and loses the marks of its Markdown
 - a widget with no reply asks for one when it first hears that its bot is not working, and not on each list after a failed read
 - a machine that cannot be reached or refuses the phone is reported while a widget's bot is chosen
 - updates are served only to paired clients without consulting the work host

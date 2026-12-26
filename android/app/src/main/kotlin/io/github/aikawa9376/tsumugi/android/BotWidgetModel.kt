@@ -29,6 +29,8 @@ internal data class WidgetCache(
     val updatedAtMs: Long,
     /** Why its bot could not be read last. */
     val error: String? = null,
+    /** The start of the reply as a list of sessions last told it. */
+    val heard: String? = null,
 )
 
 /** A widget whose picture changed, and whether what its bot said last is to be read. */
@@ -42,13 +44,25 @@ internal fun widgetState(tone: StatusTone): WidgetState = when (tone) {
     StatusTone.Error -> WidgetState.Error
 }
 
-/** The start of a reply, which is all a widget has room for. */
-internal fun replyPreview(reply: String): String =
-    reply.trim().replace(Regex("\\s+"), " ").take(REPLY_PREVIEW)
+private val heading = Regex("^\\s*#{1,6}\\s+")
+private val bullet = Regex("^(\\s*)[-*+]\\s+")
+private val linkText = Regex("!?\\[([^\\]]*)]\\([^)]*\\)")
+private val marks = Regex("\\*\\*|~~|`+")
 
-private const val REPLY_PREVIEW = 400
+/** A reply as a widget shows it, in plain text: its lines, without the marks of its Markdown. */
+internal fun widgetReply(reply: String): String = reply.lines()
+    .filterNot { it.trim().startsWith("```") }
+    .joinToString("\n") { line ->
+        line.replace(heading, "").replace(bullet, "$1• ").replace(linkText, "$1").replace(marks, "")
+            .replace(Regex("(?<=\\S)[ \\t]+"), " ").trimEnd()
+    }
+    .replace(Regex("\n{3,}"), "\n\n").trim()
+    .let { if (it.length > REPLY_MOST) it.take(REPLY_MOST) + "…" else it }
+
+/** As much of a reply as is handed to the home screen. */
+private const val REPLY_MOST = 4000
 private const val PREFIX = "widget."
-private val fields = listOf("machine", "project", "bot", "botName", "projectName", "state", "reply", "at", "error")
+private val fields = listOf("machine", "project", "bot", "botName", "projectName", "state", "reply", "at", "error", "heard")
 
 /** Every widget by its id, each with its bot and what was last heard of it. */
 internal class WidgetStore(private val values: KeyValues) {
@@ -69,7 +83,7 @@ internal class WidgetStore(private val values: KeyValues) {
             read("projectName").orEmpty(),
         )
         val state = WidgetState.entries.firstOrNull { it.name == read("state") } ?: WidgetState.Offline
-        return WidgetCache(config, state, read("reply"), read("at")?.toLongOrNull() ?: 0, read("error"))
+        return WidgetCache(config, state, read("reply"), read("at")?.toLongOrNull() ?: 0, read("error"), read("heard"))
     }
 
     fun configure(id: Int, config: WidgetConfig) {
@@ -82,7 +96,7 @@ internal class WidgetStore(private val values: KeyValues) {
             key(id, "botName") to config.botName,
             key(id, "projectName") to config.projectName,
         )
-        if (!same) for (field in listOf("state", "reply", "at", "error")) changes[key(id, field)] = null
+        if (!same) for (field in listOf("state", "reply", "at", "error", "heard")) changes[key(id, field)] = null
         values.put(changes)
     }
 
@@ -104,7 +118,7 @@ internal class WidgetStore(private val values: KeyValues) {
     private fun keep(id: Int, chat: SessionEntry?, reply: String?, now: Long) {
         val state = chat?.let { widgetState(sessionStatus(it).tone) } ?: WidgetState.Idle
         val changes = mutableMapOf<String, String?>(key(id, "state") to state.name, key(id, "at") to now.toString())
-        if (reply != null) changes[key(id, "reply")] = replyPreview(reply)
+        if (reply != null) changes[key(id, "reply")] = widgetReply(reply)
         values.put(changes)
     }
 
@@ -119,15 +133,18 @@ internal class WidgetStore(private val values: KeyValues) {
             .minByOrNull { if (it.state == "exited" || it.state == "sleeping") 1 else 0 }
             ?: return@mapNotNull null
         val state = widgetState(sessionStatus(chat).tone)
-        val reply = chat.lastAgent?.let(::replyPreview)
-        if (state == before.state && (reply == null || reply == before.reply)) return@mapNotNull null
-        keep(id, chat, reply, now)
+        val heard = chat.lastAgent?.takeIf { it != before.heard }
+        if (state == before.state && heard == null) return@mapNotNull null
+        if (heard != null) values.put(mapOf(key(id, "heard") to heard))
+        keep(id, chat, heard, now)
         val changed = state != before.state
         val ended = changed && before.state == WidgetState.Working
         // After a failed read only a turn that ends asks again: a list that reaches a widget left
         // offline would otherwise read on every update.
         val wanted = before.error == null &&
-            (changed && state == WidgetState.Waiting || before.reply == null && state != WidgetState.Working)
-        WidgetChange(id, needsReply = reply == null && (ended || wanted))
+            (changed && state == WidgetState.Waiting ||
+                (heard != null || before.reply == null) && state != WidgetState.Working)
+        // The list tells the start of a reply on one line; the whole of it is read once it is written.
+        WidgetChange(id, needsReply = ended || wanted)
     }
 }
