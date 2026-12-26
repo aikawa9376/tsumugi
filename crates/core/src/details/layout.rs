@@ -102,6 +102,8 @@ pub enum Component {
     Memory,
     /// The capacity used on the startup volume.
     Storage,
+    /// Short-lived commands launched by the work host.
+    HostProcesses,
     /// How the connection to the environment stands.
     Environment,
     /// A button that tries the environment's connection again at once, while
@@ -223,6 +225,7 @@ impl Component {
         Component::Gpu,
         Component::Memory,
         Component::Storage,
+        Component::HostProcesses,
         Component::Environment,
         Component::EnvironmentRetry,
         Component::EnvironmentPair,
@@ -282,6 +285,7 @@ impl Component {
             Component::Gpu => "gpu",
             Component::Memory => "memory",
             Component::Storage => "storage",
+            Component::HostProcesses => "host-processes",
             Component::Environment => "environment",
             Component::EnvironmentRetry => "environment-retry",
             Component::EnvironmentPair => "environment-pair",
@@ -342,6 +346,7 @@ impl Component {
             Component::Gpu => "GPU",
             Component::Memory => "Memory",
             Component::Storage => "Storage",
+            Component::HostProcesses => "Host processes",
             Component::Environment => "Environment",
             Component::EnvironmentRetry => "Retry now button",
             Component::EnvironmentPair => "Pair again button",
@@ -416,6 +421,9 @@ impl Component {
             Component::Gpu => "The GPU's use, when the system reports it.",
             Component::Memory => "The physical memory used.",
             Component::Storage => "The capacity used on the startup volume.",
+            Component::HostProcesses => {
+                "Commands launched by the work host and CPU time of exited children."
+            }
             Component::Environment => "How the connection to the environment stands.",
             Component::EnvironmentRetry => {
                 "A button that tries the connection again, while it can be."
@@ -486,6 +494,7 @@ impl Component {
             Component::Gpu => Icon::Gpu,
             Component::Memory => Icon::Memory,
             Component::Storage => Icon::Database,
+            Component::HostProcesses => Icon::Activity,
             Component::Environment => Icon::ServerBolt,
             Component::EnvironmentRetry => Icon::ArrowBackUp,
             Component::EnvironmentPair => Icon::ArrowsExchange,
@@ -553,6 +562,7 @@ impl Component {
             | Component::Gpu
             | Component::Memory
             | Component::Storage
+            | Component::HostProcesses
             | Component::Environment
             | Component::EnvironmentRetry
             | Component::EnvironmentPair
@@ -616,6 +626,7 @@ impl Component {
             | Component::EnvironmentPair
             | Component::EnvironmentSettings
             | Component::EnvironmentWaiting
+            | Component::HostProcesses
             | Component::Profiles
             | Component::Section => true,
             c if c.meter().is_some() => true,
@@ -1132,6 +1143,7 @@ impl Surface {
                     p(C::EnvironmentPair).beside(),
                     p(C::EnvironmentSettings),
                     p(C::EnvironmentWaiting),
+                    p(C::HostProcesses),
                     p(C::Ports).folded(),
                     p(C::Profiles),
                 ],
@@ -1647,6 +1659,7 @@ components = ["timeline"]
             for c in [
                 Component::Cpu,
                 Component::Storage,
+                Component::HostProcesses,
                 Component::Environment,
                 Component::Profiles,
             ] {
@@ -1841,6 +1854,7 @@ components = ["timeline"]
                 Component::Gpu,
                 Component::Memory,
                 Component::Storage,
+                Component::HostProcesses,
                 Component::Environment,
                 Component::EnvironmentRetry,
                 Component::EnvironmentPair,

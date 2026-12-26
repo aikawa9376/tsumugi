@@ -114,6 +114,7 @@ pub(crate) fn sight(details: &Details) -> Sight {
         session: shown.session.clone(),
         past: history_sight(details),
         details: shown.open,
+        host_processes: shown.open && shows(details, Component::HostProcesses),
         all_ports: shown.open
             && (status(details) || shown.project.is_some())
             && shows(details, Component::Ports),

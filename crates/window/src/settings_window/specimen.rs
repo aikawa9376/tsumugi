@@ -291,6 +291,18 @@ pub(super) fn Specimen(placed: Placed) -> Element {
             used: 47.0,
             note: "468 / 994 GB",
         }),
+        Component::HostProcesses => {
+            crate::details::process_rows(Some(&tsumugi_protocol::HostProcessUsage {
+                idle_secs: Some(75),
+                idle_warning: false,
+                cpu_us: Some(245000),
+                counts: vec![tsumugi_protocol::ProcessCount {
+                    kind: "git".into(),
+                    recent: 3,
+                    total: 42,
+                }],
+            }))
+        }
         Component::Environment => environment(),
         Component::EnvironmentRetry => button(Icon::Refresh, "Retry now", true),
         Component::EnvironmentPair => button(Icon::ArrowsExchange, "Pair again", false),

@@ -11,7 +11,7 @@ use super::changes::Worktree;
 use super::log::LogRows;
 use super::overview::{ChangeLine, GroupedRows, LinkMenu, SessionHead, selected_row};
 use super::timeline::TimelineRows;
-use super::usage::{AgentUsage, MachineUsage};
+use super::usage::{AgentUsage, HostProcesses, MachineUsage};
 use crate::bridge::AppCtx;
 use crate::components::{Button, CopyValue, Fact, Facts, LinkButton, ListRow, Section};
 use crate::connection::{
@@ -250,6 +250,10 @@ pub(super) fn PartView(
                     .collect::<Vec<_>>(),
             ];
             rsx! { AgentUsage { lines } }
+        }
+        Component::HostProcesses => {
+            let environment = app.details.read().shown.environment.clone();
+            rsx! { HostProcesses { environment } }
         }
         Component::Environment => rsx! { EnvironmentCard { environment } },
         Component::EnvironmentRetry => {

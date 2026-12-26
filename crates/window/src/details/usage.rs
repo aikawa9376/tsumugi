@@ -95,3 +95,66 @@ pub(crate) fn MachineUsage(lines: Vec<Vec<SystemGauge>>) -> Element {
         }
     }
 }
+
+#[component]
+pub(super) fn HostProcesses(environment: tsumugi_model::EnvironmentId) -> Element {
+    let app = use_context::<crate::bridge::AppCtx>();
+    let samples = app.system_usage.read();
+    process_rows(
+        samples
+            .get(&environment)
+            .and_then(Option::as_ref)
+            .and_then(|usage| usage.host_processes.as_ref()),
+    )
+}
+
+pub(crate) fn process_rows(usage: Option<&tsumugi_protocol::HostProcessUsage>) -> Element {
+    let recent = usage.map_or(0, |u| u.counts.iter().map(|row| row.recent).sum::<u64>());
+    let cpu = usage
+        .and_then(|u| u.cpu_us)
+        .map(|us| format!("{:.1}", us as f64 / 1000.0));
+    let state = match usage {
+        None => "No reading".to_owned(),
+        Some(usage) => usage
+            .idle_secs
+            .map_or_else(|| "Active".to_owned(), |secs| format!("Idle · {secs}s")),
+    };
+    rsx! {
+        div { class: "details-system-usage",
+            div { class: "usage-resource",
+                div { class: "usage-resource-head",
+                    span { class: "usage-resource-label",
+                        IconView { icon: crate::icons::Icon::Activity, size: 14 }
+                        "Host processes"
+                    }
+                    span { class: "usage-resource-value", "{state}" }
+                }
+                if let Some(usage) = usage {
+                    if usage.idle_warning {
+                        div { class: "usage-resource-head",
+                            span { class: "usage-gauge-chip", "High while idle" }
+                            span { class: "usage-resource-value", "{recent} launches / 60s" }
+                        }
+                    }
+                    if usage.counts.is_empty() {
+                        span { class: "usage-resource-note", "No launches since startup" }
+                    } else {
+                        div { class: "host-process-counts",
+                            span { class: "usage-resource-note", "Launches" }
+                            span { class: "usage-resource-note", "Last 60s" }
+                            span { class: "usage-resource-note", "Since start" }
+                            for row in &usage.counts {
+                                span { class: "usage-resource-label", "{row.kind}" }
+                                span { class: "usage-resource-value", "{row.recent}" }
+                                span { class: "usage-resource-value", "{row.total}" }
+                            }
+                        }
+                    }
+                    if let Some(cpu) = cpu {
+                        span { class: "usage-resource-note", title: "CPU time of all children reaped by the work host", "Child CPU since start · {cpu} ms" }
+                    }
+                }
+            }
+        }
+    }
+}

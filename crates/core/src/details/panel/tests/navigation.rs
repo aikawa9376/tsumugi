@@ -508,13 +508,16 @@ fn a_project_requests_ports_while_its_overview_is_visible() {
 fn status_subscribes_to_all_ports_only_while_selected() {
     let mut d = ports_run(vec![]).state().details.clone();
     assert!(!sight(&d).all_ports);
+    assert!(!sight(&d).host_processes);
     let _ = show_tab(&mut d, 1);
     assert!(sight(&d).all_ports);
+    assert!(sight(&d).host_processes);
     assert!(lists_profiles(&d));
     assert!(meters(&d).is_some());
     let _ = step_tab(&mut d, 1);
     assert!(!lists_profiles(&d));
     assert!(!sight(&d).all_ports);
+    assert!(!sight(&d).host_processes);
 }
 
 #[test]

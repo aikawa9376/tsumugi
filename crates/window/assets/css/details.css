@@ -125,6 +125,8 @@ button.readiness-row:hover, button.readiness-row:focus-visible { background: var
 .usage-gauge-fill.context { background: var(--usage-context); }
 .usage-gauge-note { font-size: var(--ui-font-caption); color: var(--text-3); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .details-system-usage { flex: none; container: system-usage / inline-size; display: flex; flex-direction: column; gap: var(--space-5); padding: var(--space-5) var(--panel-inset); cursor: default; }
+.host-process-counts { display: grid; grid-template-columns: 1fr auto auto; gap: var(--space-2) var(--space-5); text-align: right; }
+.host-process-counts > :nth-child(3n + 1) { text-align: left; }
 /* As many columns as the line has components beside each other. */
 .system-usage-grid, .usage-gauge-line { display: grid; grid-template-columns: repeat(var(--beside, 1), minmax(0, 1fr)); }
 /* Components beside each other share the line among those that show anything, so one that shows nothing leaves no gap. */
