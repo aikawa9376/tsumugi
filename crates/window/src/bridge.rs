@@ -425,6 +425,7 @@ impl AppCtx {
     /// what it asks carried out. Called from handlers and tasks, never while
     /// rendering.
     pub(crate) fn dispatch(&self, msg: Msg) {
+        let start = crate::metrics::Start::new(&msg, &self.view.read());
         let mut view = self.view;
         let from_host = matches!(msg, Msg::Host { .. });
         use tsumugi_core::attach::{Input, attached};
@@ -449,6 +450,7 @@ impl AppCtx {
             _ => {}
         }
         let mut effects = step(&mut view.write(), msg);
+        let measurement = start.and_then(|start| start.measure(&view.read(), &effects));
         if from_host {
             crate::client_settings::apply(&mut view.write().config.settings);
             let zoom = view.read().config.settings.zoom;
@@ -460,7 +462,12 @@ impl AppCtx {
             }
         }
         self.publish();
-        as_from(self.scope, || self.run(effects));
+        as_from(self.scope, || {
+            self.run(effects);
+            if let Some(m) = measurement {
+                m.after_dispatch();
+            }
+        });
     }
 
     /// This computer's preferences and key bindings taken in again as their
