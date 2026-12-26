@@ -36,13 +36,27 @@ fn resolve(cwd: &Path, program: &str) -> Result<PathBuf, String> {
     let path = if Path::new(program).components().count() > 1 || program.contains('/') {
         cwd.join(program)
     } else {
-        std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
-            .map(|dir| cwd.join(dir).join(program))
-            .find(|p| p.is_file())
-            .ok_or("Program not found")?
+        search(&std::env::var_os("PATH").unwrap_or_default(), program).ok_or("Program not found")?
     };
     path.canonicalize()
         .map_err(|_| "Cannot resolve program".into())
+}
+
+/// The program a shell would find along `path`, its relative directories left
+/// out: they would name files of the project.
+pub(super) fn search(path: &std::ffi::OsStr, program: &str) -> Option<PathBuf> {
+    std::env::split_paths(path)
+        .filter(|dir| dir.is_absolute())
+        .map(|dir| dir.join(program))
+        .find(|file| {
+            file.metadata().is_ok_and(|m| {
+                #[cfg(unix)]
+                let runs = std::os::unix::fs::PermissionsExt::mode(&m.permissions()) & 0o111 != 0;
+                #[cfg(not(unix))]
+                let runs = true;
+                m.is_file() && runs
+            })
+        })
 }
 
 impl Fingerprint {

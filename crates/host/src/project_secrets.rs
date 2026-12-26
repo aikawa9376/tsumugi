@@ -150,6 +150,7 @@ impl Store {
         if names.is_empty() {
             return Err("Select at least one Secret or Variable".into());
         }
+        names.iter().try_for_each(|name| not_loading(name))?;
         let mut entries = self.load(project)?;
         let mut missing: Vec<_> = names
             .iter()
@@ -178,8 +179,29 @@ fn validate_name(name: &str) -> Result<(), String> {
                 .into(),
         );
     }
+    not_loading(name)
+}
+
+fn not_loading(name: &str) -> Result<(), String> {
+    if crate::env::reserved_delegation(name) || LOADING.contains(&name) {
+        return Err(format!(
+            "{name} changes how commands run or act. Choose another name"
+        ));
+    }
     Ok(())
 }
+
+/// Names that change which code an approved command runs.
+const LOADING: [&str; 8] = [
+    "PATH",
+    "BASH_ENV",
+    "LD_PRELOAD",
+    "LD_AUDIT",
+    "LD_LIBRARY_PATH",
+    "DYLD_INSERT_LIBRARIES",
+    "DYLD_LIBRARY_PATH",
+    "DYLD_FRAMEWORK_PATH",
+];
 
 fn validate_value(kind: ProjectSecretKind, value: &Secret) -> Result<(), String> {
     let text = value.expose();

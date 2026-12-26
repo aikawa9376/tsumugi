@@ -20,6 +20,11 @@ to the working directory or a file named in the command brings the question
 back. Read-only sessions always ask. The host masks known forms of Secrets
 in both output streams.
 
+A name that changes which code a command runs, such as `PATH` or
+`LD_PRELOAD`, or which session it acts as, is refused. A program given
+without a directory is looked for along the host's `PATH`, where only
+absolute directories and files that can run count.
+
 On a compatible host, the Project sheet lets users add, edit and delete
 Secrets and Variables for an existing project. Leaving an existing Secret's
 value blank keeps it. The sheet asks for confirmation before deleting an entry.
@@ -39,6 +44,8 @@ has loaded. Later failures leave the last list visible.
 - Project entries round trip without journaling.
 - Private storage keeps values out of replies and diagnostics.
 - Empty selections, invalid names and directory escapes fail.
+- Names that choose the code to run are refused.
+- A program is found only in absolute directories and when it can run.
 - Only approved commands receive selected values.
 - Reuse needs every allowance and unchanged files.
 - Both streams mask encoded values before truncation.

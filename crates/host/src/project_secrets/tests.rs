@@ -280,6 +280,36 @@ async fn masking_can_leave_room_for_more_output() {
     assert_eq!(output["stdout_truncated"], false);
 }
 
+#[test]
+fn a_program_is_found_only_in_absolute_directories_and_when_it_can_run() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let (first, second) = (dir.path().join("first"), dir.path().join("second"));
+    for (at, mode) in [(&first, 0o644), (&second, 0o755)] {
+        std::fs::create_dir(at).unwrap();
+        std::fs::write(at.join("tool"), "").unwrap();
+        std::fs::set_permissions(at.join("tool"), std::fs::Permissions::from_mode(mode)).unwrap();
+    }
+    let path = std::env::join_paths([&first, &second]).unwrap();
+    assert_eq!(super::run::search(&path, "tool"), Some(second.join("tool")));
+    // The tests run in the crate's directory, which holds this file.
+    for relative in ["src", "", "."] {
+        assert_eq!(super::run::search(relative.as_ref(), "lib.rs"), None);
+    }
+}
+
+#[tokio::test]
+async fn names_that_choose_the_code_to_run_are_refused() {
+    let (_d, run, mut args) = setup("354names");
+    for name in ["LD_PRELOAD", "PATH", crate::delegation::launch::TOKEN_ENV] {
+        assert!(save(&run.store, name, Some("/value"), false).is_err());
+        args.secrets = vec![name.into()];
+        let error = run.execute(args.clone(), || {}).await.unwrap_err();
+        assert!(error.contains("Choose another name"), "{error}");
+    }
+    save(&run.store, "LD_SDK_KEY", Some("fine"), false).unwrap();
+}
+
 #[tokio::test]
 async fn a_non_executable_program_reports_no_value() {
     let (_d, run, mut args) = setup("354spawn");
