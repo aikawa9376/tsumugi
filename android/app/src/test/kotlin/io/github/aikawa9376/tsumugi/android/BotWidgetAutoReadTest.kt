@@ -1,5 +1,6 @@
 package io.github.aikawa9376.tsumugi.android
 
+import io.github.aikawa9376.tsumugi.core.BotAddress
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.FutureTask
 import org.junit.Assert.assertEquals
@@ -40,6 +41,15 @@ class BotWidgetAutoReadTest {
         assertEquals(AutoRead.Play, consume())
         assertEquals(AutoRead.Wait, consume())
         assertNull(store.cache(1)!!.pendingAutoReadAtMs)
+    }
+
+    @Test
+    fun an_earlier_refresh_failure_does_not_hide_the_reply_to_a_confirmed_send() {
+        store.offline(1, config, "Offline", now = 90)
+        arm()
+        val chat = testSession("chat", state = "idle").copy(homeChat = BotAddress("p", "b"), lastAgent = "new")
+        assertTrue(store.take("m", listOf(chat), 101).single { it.id == 1 }.needsReply)
+        assertTrue(store.take("m", listOf(chat), 102).isEmpty())
     }
 
     @Test
