@@ -872,7 +872,7 @@ claiming a review or lost confirmation, check its Home Chat and the
 - external prompt text cannot become a terminal command or carry control keys
 - a message an external MCP client sends a bot arrives as an external message that names its origin, and the client cannot switch the Home Chat
 - long Slack replies preserve Unicode and normalize line endings
-- only an answered live Slack turn can settle without a designated reply
+- only an answered Slack turn can settle without a designated reply
 - Slack reads a rested Home Chat and ignores side chats and Tidy
 - a delivery pass dispatches only one DM
 - refused Slack credentials stop the worker

@@ -177,14 +177,13 @@ pub(super) enum Draft {
     Pending,
     Ready(String),
     Settled,
-    Ended,
 }
 
 impl Draft {
     fn text(self) -> Option<String> {
         match self {
             Self::Ready(text) => Some(text),
-            Self::Pending | Self::Ended | Self::Settled => None,
+            Self::Pending | Self::Settled => None,
         }
     }
 }
@@ -264,7 +263,11 @@ async fn read_draft(
     // It can have answered just before its program left.
     let ended = automatic && chat.rest.is_some();
     if !readable(&chat, slack_reply) {
-        return Ok(if ended { Draft::Ended } else { Draft::Pending });
+        return Ok(if ended {
+            Draft::Settled
+        } else {
+            Draft::Pending
+        });
     }
     let context = crate::programs::of_session(&chat).await?;
     crate::environment::spawn_blocking(move || {
@@ -300,7 +303,7 @@ async fn read_draft(
     })
     .await
     .map(|draft| match draft {
-        Draft::Pending | Draft::Settled if ended => Draft::Ended,
+        Draft::Pending if ended => Draft::Settled,
         draft => draft,
     })
     .map_err(|error| error.to_string())
@@ -413,7 +416,7 @@ mod tests {
     use tsumugi_model::Agent;
 
     #[test]
-    fn only_an_answered_live_slack_turn_can_settle_without_a_designated_reply() {
+    fn only_an_answered_slack_turn_can_settle_without_a_designated_reply() {
         let mut chat = tsumugi_model::testing::session("chat")
             .session_id("saved")
             .build();

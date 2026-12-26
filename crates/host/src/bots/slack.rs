@@ -526,7 +526,7 @@ async fn deliver(w: &Watched, project: &str, b: &str, t: &Tokens, wake: &Notify)
                 }
             } else if let (Some(session), Some(reference)) = (&j.session, &j.reference) {
                 use super::external::Draft;
-                let (parts, ended) = match super::external::automatic_draft(
+                let parts = match super::external::automatic_draft(
                     w,
                     project.into(),
                     b.into(),
@@ -535,9 +535,8 @@ async fn deliver(w: &Watched, project: &str, b: &str, t: &Tokens, wake: &Notify)
                 )
                 .await
                 {
-                    Ok(Draft::Ready(answer)) => (reply_parts(&answer), false),
-                    Ok(Draft::Settled) => (Vec::new(), false),
-                    Ok(Draft::Ended) => (Vec::new(), true),
+                    Ok(Draft::Ready(answer)) => reply_parts(&answer),
+                    Ok(Draft::Settled) => Vec::new(),
                     Ok(Draft::Pending) | Err(_) => {
                         pass.pending = true;
                         continue;
@@ -546,7 +545,7 @@ async fn deliver(w: &Watched, project: &str, b: &str, t: &Tokens, wake: &Notify)
                 if parts.is_empty() {
                     // The state can lag the transcript, which then ends in
                     // what the bot said before its first tool.
-                    if !ended && silent.insert(id.clone()) {
+                    if silent.insert(id.clone()) {
                         pass.pending = true;
                         continue;
                     }
