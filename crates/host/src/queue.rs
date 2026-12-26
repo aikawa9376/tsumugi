@@ -38,6 +38,7 @@ struct Prompt {
     images: Vec<PathBuf>,
 }
 
+#[derive(Debug, Clone)]
 struct Cut {
     index: usize,
     agent: Agent,
@@ -67,6 +68,10 @@ struct Queues {
     /// The sessions a queued prompt was typed into whose turn has not been
     /// seen yet, with when.
     typed: HashMap<String, Instant>,
+    /// The prompts taken out for a side chat being started, by session. The
+    /// file keeps each in its place, so that a work host that stops
+    /// meanwhile loses none.
+    leaving: HashMap<String, Cut>,
 }
 
 impl Queues {
@@ -106,7 +111,16 @@ impl Queues {
     }
 
     fn keep(&self) -> Result<(), String> {
-        let bytes = serde_json::to_vec(&self.waiting).map_err(|error| error.to_string())?;
+        let bytes = if self.leaving.is_empty() {
+            serde_json::to_vec(&self.waiting)
+        } else {
+            let mut waiting = self.waiting.clone();
+            for (session, cut) in &self.leaving {
+                put_back(&mut waiting, session, cut.clone());
+            }
+            serde_json::to_vec(&waiting)
+        }
+        .map_err(|error| error.to_string())?;
         if let Some(directory) = self.path.parent() {
             std::fs::create_dir_all(directory).map_err(|error| error.to_string())?;
         }
@@ -179,27 +193,17 @@ impl Queues {
             self.waiting.remove(session);
         }
         self.claim(session);
-        if let Err(error) = self.keep() {
-            self.finish(session, cut, false);
-            return Err(error);
-        }
+        self.leaving.insert(session.into(), cut.clone());
         Ok(cut)
     }
 
-    fn finish(&mut self, session: &str, cut: Cut, started: bool) {
-        if !started {
-            let waiting = self
-                .waiting
-                .entry(session.into())
-                .or_insert_with(|| Waiting {
-                    agent: cut.agent,
-                    prompts: VecDeque::new(),
-                });
-            waiting
-                .prompts
-                .insert(cut.index.min(waiting.prompts.len()), cut.prompt);
-            self.keep_or_warn();
+    fn finish(&mut self, session: &str, started: bool) {
+        if let Some(cut) = self.leaving.remove(session)
+            && !started
+        {
+            put_back(&mut self.waiting, session, cut);
         }
+        self.keep_or_warn();
         self.release(session);
     }
 
@@ -305,6 +309,16 @@ impl Queues {
     fn typed(&mut self, session: &str, now: Instant) {
         self.typed.insert(session.into(), now);
     }
+}
+
+fn put_back(waiting: &mut BTreeMap<String, Waiting>, session: &str, cut: Cut) {
+    let waiting = waiting.entry(session.into()).or_insert_with(|| Waiting {
+        agent: cut.agent,
+        prompts: VecDeque::new(),
+    });
+    waiting
+        .prompts
+        .insert(cut.index.min(waiting.prompts.len()), cut.prompt);
 }
 
 /// Whether a session in `state` ended its turn well. Work left running behind
@@ -439,7 +453,7 @@ pub(crate) async fn side_chat(
         )
         .await;
         // An unconfirmed remote start may already have consumed the prompt.
-        with(|q| q.finish(session, cut, result.is_ok()));
+        with(|q| q.finish(session, result.is_ok()));
         result
     })
     .await
@@ -755,14 +769,21 @@ mod tests {
         assert_eq!(cut.prompt.images, [PathBuf::from("a.png")]);
         assert_eq!(cut.prompt.text, "two");
         assert!(q.claim_due(&[codex(State::Done)]).is_empty());
-        assert_eq!(Queues::open(dir.path()).listed("a"), ["one", "three"]);
-        q.finish("a", cut, false);
+        assert_eq!(q.listed("a"), ["one", "three"]);
+        q.push("b", Agent::Codex, prompt("other")).unwrap();
+        // A work host that stops now finds the message again.
         assert_eq!(
             Queues::open(dir.path()).listed("a"),
             ["one", "two", "three"]
         );
-        let cut = q.cut("a", id).unwrap();
-        q.finish("a", cut, true);
+        q.finish("a", false);
+        assert_eq!(
+            Queues::open(dir.path()).listed("a"),
+            ["one", "two", "three"]
+        );
+        q.cut("a", id).unwrap();
+        q.finish("a", true);
+        assert_eq!(Queues::open(dir.path()).listed("a"), ["one", "three"]);
         assert!(q.cut("a", id).is_err());
         let first = q.take_head("a");
         assert!(q.cut("a", first[0].id).is_err());

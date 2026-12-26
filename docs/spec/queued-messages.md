@@ -53,3 +53,4 @@ the other action is unavailable for that queue.
 - queue_submit_preserves_modifiers
 - queue_words_explain_steering
 - side_chat_claim_excludes_delivery_and_restores_the_same_position_on_refusal
+- a message being turned into a side chat is still queued after the work host stops
