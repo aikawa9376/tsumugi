@@ -8,29 +8,14 @@ use tsumugi_nvim::notation;
 use tsumugi_protocol::{Answer, Ask};
 
 use super::Ui;
+use crate::content::Tab;
 use crate::prompts::Op;
 use crate::viewers;
 use crate::{complete, keys};
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_refused_prompt_keeps_its_leading_and_trailing_blank_lines() {
-        let text = "\ntry again\n\n";
-        let mut drafts = crate::prompts::Drafts::default();
-        let tab = Some(crate::content::Tab::Session(
-            tsumugi_model::EnvironmentId::unbound(),
-            "s".into(),
-        ));
-        let Op::Add(target, lines, _) = restore_text(tab.clone(), text.into()) else {
-            panic!("expected the refused text to be put back");
-        };
-        assert_eq!(lines.join("\n"), text);
-        assert!(!drafts.add(&target, &lines));
-        assert_eq!(drafts.show(tab, String::new()).as_deref(), Some(text));
-    }
+/// The words of a prompt that was not taken, as they were written.
+fn restore_text(tab: Option<Tab>, text: String) -> Op {
+    Op::Add(tab, text.split('\n').map(String::from).collect(), None)
 }
 
 /// Hand the view state's effects that live here to `ui`, once.
@@ -304,9 +289,8 @@ impl Ui {
                 if self.app.remote_status_of(&environment).is_some() {
                     return;
                 }
-                let lines: Vec<String> = text.lines().map(String::from).collect();
                 let _ = prompts.send(Op::RestoreImages(tab.clone(), images));
-                let _ = prompts.send(Op::Add(tab, lines, None));
+                let _ = prompts.send(restore_text(tab, text));
             }
             Effect::RemoveImage(path) => {
                 let _ = prompts.send(Op::RemoveImage(path));
@@ -316,5 +300,26 @@ impl Ui {
             }
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_refused_prompt_keeps_its_leading_and_trailing_blank_lines() {
+        let text = "\ntry again\n\n";
+        let mut drafts = crate::prompts::Drafts::default();
+        let tab = Some(Tab::Session(
+            tsumugi_model::EnvironmentId::unbound(),
+            "s".into(),
+        ));
+        let Op::Add(target, lines, _) = restore_text(tab.clone(), text.into()) else {
+            panic!("expected the refused text to be put back");
+        };
+        assert_eq!(lines.join("\n"), text);
+        assert!(!drafts.add(&target, &lines));
+        assert_eq!(drafts.show(tab, String::new()).as_deref(), Some(text));
     }
 }
