@@ -187,3 +187,47 @@ async fn a_resume_the_host_refuses_or_cannot_confirm_says_so() {
         ResumeOutcome::Unknown { why: text }
     );
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_summary_allows_the_full_model_run_but_stops_after_65_seconds() {
+    for delay in [60, 66] {
+        let (read, mut host) = tokio::io::duplex(1024);
+        let mut work = Work {
+            events: Frames::new(BufReader::new(read)),
+            requests: tokio::io::sink(),
+            version: ENDED_SUMMARIES,
+        };
+        let reply = async {
+            tokio::time::sleep(Duration::from_secs(delay)).await;
+            let event = Event::Answer {
+                asked: 1,
+                answer: Answer::Told {
+                    text: "done".into(),
+                },
+            };
+            host.write_all(encode(&event).as_bytes()).await.unwrap();
+        };
+        let start = tokio::time::Instant::now();
+        let ask = async {
+            let outcome = ended::write_summary(&mut work, "f9vu".parse().unwrap()).await;
+            (outcome, start.elapsed())
+        };
+        let ((outcome, elapsed), ()) = tokio::join!(ask, reply);
+        if delay == 60 {
+            assert_eq!(
+                outcome,
+                AiSummaryOutcome::Written {
+                    text: "done".into()
+                }
+            );
+        } else {
+            assert_eq!(elapsed, Duration::from_secs(65));
+            assert_eq!(
+                outcome,
+                AiSummaryOutcome::Failed {
+                    why: "the work host did not answer".into()
+                }
+            );
+        }
+    }
+}

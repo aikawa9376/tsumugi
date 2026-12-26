@@ -9,6 +9,9 @@ use tsumugi_model::SessionCode;
 use tsumugi_model::ended::Resumable;
 use tsumugi_protocol::{ENDED_SESSIONS, Hello, HostPath, SessionStart};
 
+// The host gives the model 60 seconds before returning its answer.
+const SUMMARY_WAIT: Duration = Duration::from_secs(65);
+
 pub(super) fn supported(hello: &Hello, version: Version) -> bool {
     hello.supports_ended_sessions(version)
 }
@@ -62,7 +65,18 @@ pub(crate) async fn summarize(
     if !hello.supports_ended_summaries(work.version) {
         return AiSummaryOutcome::Unsupported;
     }
-    match work.ask(Ask::SummarizeEndedSession { code }).await {
+    write_summary(&mut work, code).await
+}
+
+pub(super) async fn write_summary<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
+    work: &mut Work<R, W>,
+    code: SessionCode,
+) -> AiSummaryOutcome {
+    let failed = |why: String| AiSummaryOutcome::Failed { why };
+    match work
+        .ask_with_timeout(Ask::SummarizeEndedSession { code }, SUMMARY_WAIT)
+        .await
+    {
         Ok(Answer::Told { text }) => AiSummaryOutcome::Written { text },
         Ok(Answer::Failed { text }) => failed(text),
         Ok(_) => failed("The work machine did not return a summary".into()),
