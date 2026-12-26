@@ -6,7 +6,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use dioxus::prelude::{document, spawn};
 use serde::{Deserialize, Serialize};
 use tsumugi_core::actions::Action;
-use tsumugi_core::content::Tab;
+use tsumugi_core::content::{Tab, WindowId};
 use tsumugi_core::effect::Effect;
 use tsumugi_core::msg::Msg;
 use tsumugi_core::state::ViewState;
@@ -51,6 +51,7 @@ pub(crate) struct Start {
     at: Instant,
     direct: Option<Kind>,
     tab: Option<u64>,
+    window: Option<WindowId>,
     picker: bool,
     sidebar: bool,
     details: bool,
@@ -64,9 +65,10 @@ impl Start {
             Msg::PanelDragMove { .. } if state.chrome.panels.drag.is_some() => {
                 Some(Kind::PanelDrag)
             }
-            Msg::TabShow(_) | Msg::TabReveal(_) => Some(Kind::TabSwitch),
-            Msg::ShowSession(..) => Some(Kind::SessionOpen),
-            Msg::Key { .. }
+            Msg::TabShow(_)
+            | Msg::TabReveal(_)
+            | Msg::ShowSession(..)
+            | Msg::Key { .. }
             | Msg::Text { .. }
             | Msg::Perform { .. }
             | Msg::Window(_)
@@ -92,15 +94,20 @@ impl Start {
             at: Instant::now(),
             direct,
             tab: state.content.windows.current().map(|t| t.key()),
+            window: state.content.windows.focused_window(),
             picker: state.picker.open.is_some(),
             sidebar: layout.show_sidebar,
             details: layout.show_details,
             opening: matches!(
                 msg,
                 Msg::Perform {
-                    action: Action::CursorGo,
+                    action: Action::CursorGo
+                        | Action::CursorSplit
+                        | Action::CursorVsplit
+                        | Action::CursorTab,
                     ..
-                } | Msg::OpenRow { .. }
+                } | Msg::ShowSession(..)
+                    | Msg::OpenRow { .. }
                     | Msg::TreeKey(_)
             ),
         })
@@ -131,7 +138,7 @@ impl Start {
         let tab = state.content.windows.current().map(|t| t.key());
         if (self.opening || self.picker || self.tab.is_none())
             && matches!(state.content.active(), Some(Tab::Session(..)))
-            && (self.tab != tab || (self.picker && state.picker.open.is_none()))
+            && self.window != state.content.windows.focused_window()
         {
             return Some(Kind::SessionOpen);
         }
@@ -150,10 +157,11 @@ impl Start {
 
     pub(crate) fn measure(self, state: &ViewState, effects: &[Effect]) -> Option<Measurement> {
         let action = self.kind(state, effects)?;
-        let working = state
-            .hosts
-            .each()
-            .any(|(_, host)| tsumugi_core::tree::working(host.work.as_ref()) > 0);
+        let working = state.hosts.each().any(|(_, host)| {
+            tsumugi_core::tree::listed(host.work.as_ref())
+                .sessions()
+                .any(|(_, session)| session.state == tsumugi_model::State::Working)
+        });
         Some(Measurement {
             at: self.at,
             action,
