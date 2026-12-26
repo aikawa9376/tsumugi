@@ -180,20 +180,46 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> Work<R, W> {
         ask: Ask,
         timeout: Duration,
     ) -> Result<Answer, LinkError> {
+        let timeout = answer_wait(&ask, timeout);
         self.send(&Request::Ask {
             asked: 1,
             ask: Box::new(ask),
         })
         .await?;
+        let deadline = tokio::time::Instant::now() + timeout;
         loop {
-            if let Event::Answer { asked: 1, answer } = tokio::time::timeout(timeout, self.next())
-                .await
-                .map_err(|_| LinkError::Lost("the work host did not answer".into()))??
+            if let Event::Answer { asked: 1, answer } =
+                tokio::time::timeout_at(deadline, self.next())
+                    .await
+                    .map_err(|_| LinkError::Lost("the work host did not answer".into()))??
             {
                 return Ok(answer);
             }
         }
     }
+}
+
+fn answer_wait(ask: &Ask, requested: Duration) -> Duration {
+    let seconds = match ask {
+        // Mutation dispatch can queue for 5 seconds and wait 15 for a result.
+        Ask::Apply { .. } => 25,
+        // The host allows 90 seconds for a GitHub refresh.
+        Ask::ReadPullRequestComments { .. } => 95,
+        // The connector token exchange has a 30-second curl limit.
+        Ask::FinishBotConnectorLogin { .. } => 35,
+        // Slack verification has six consecutive 15-second network waits.
+        Ask::ChangeBotSlack {
+            change: tsumugi_protocol::SlackChange::Connect { .. },
+            ..
+        } => 95,
+        // These can chain several VCS reads, each limited to 30 seconds.
+        Ask::ReadMobileReadiness { .. }
+        | Ask::ReadMobileReview { .. }
+        | Ask::Review { .. }
+        | Ask::ReviewGuide { .. } => 95,
+        _ => return requested,
+    };
+    requested.max(Duration::from_secs(seconds))
 }
 
 /// The event `line` tells, or none for one of a kind this app does not know,
@@ -357,4 +383,54 @@ pub(super) async fn apply(
     })
     .await
     .map_err(|_| LinkError::Lost("the work machine took too long to confirm the request".into()))?
+}
+
+#[tokio::test(start_paused = true)]
+async fn passing_events_do_not_extend_an_asks_deadline() {
+    let (read, mut host) = tokio::io::duplex(1024);
+    let mut work = Work {
+        events: Frames::new(BufReader::new(read)),
+        requests: tokio::io::sink(),
+        version: SPOKEN[0],
+    };
+    let start = tokio::time::Instant::now();
+    let pushes = async {
+        for _ in 0..4 {
+            tokio::time::sleep(Duration::from_secs(3)).await;
+            host.write_all(encode(&Event::Pong).as_bytes())
+                .await
+                .unwrap();
+        }
+    };
+    let result = tokio::select! {
+        result = work.ask_with_timeout(Ask::MutationEpoch, STEP) => result,
+        () = pushes => panic!("events kept the ask alive past its deadline"),
+    };
+    assert_eq!(
+        result.unwrap_err(),
+        LinkError::Lost("the work host did not answer".into())
+    );
+    assert_eq!(start.elapsed(), STEP);
+}
+
+#[test]
+fn slow_host_operations_have_room_to_report_their_own_timeouts() {
+    let pull = PullKey {
+        repository: "owner/repo".into(),
+        number: 1,
+    };
+    assert!(answer_wait(&Ask::ReadPullRequestComments { pull }, OUTCOME) > Duration::from_secs(90));
+    let stamp = MutationStamp {
+        instance: "local".into(),
+        work: "w".into(),
+        terminal: "t".into(),
+        epoch: 1,
+        id: "id".into(),
+    };
+    let apply = Ask::Apply {
+        stamp: stamp.clone(),
+        request: Box::new(Request::Release { id: 1 }),
+    };
+    assert!(answer_wait(&apply, STEP) > Duration::from_secs(20));
+    assert_eq!(answer_wait(&Ask::MutationStatus { stamp }, STEP), STEP);
 }

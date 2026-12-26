@@ -7,7 +7,10 @@ use super::*;
 use crate::ended::{AiSummaryOutcome, EndedOutcome, EndedSummary, ResumeOutcome};
 use tsumugi_model::SessionCode;
 use tsumugi_model::ended::Resumable;
-use tsumugi_protocol::{ENDED_SESSIONS, Hello, HostPath, SessionStart};
+use tsumugi_protocol::{Hello, HostPath, SessionStart};
+
+// The host gives the model 60 seconds before returning its answer.
+const SUMMARY_WAIT: Duration = Duration::from_secs(65);
 
 pub(super) fn supported(hello: &Hello, version: Version) -> bool {
     hello.supports_ended_sessions(version)
@@ -62,7 +65,18 @@ pub(crate) async fn summarize(
     if !hello.supports_ended_summaries(work.version) {
         return AiSummaryOutcome::Unsupported;
     }
-    match work.ask(Ask::SummarizeEndedSession { code }).await {
+    write_summary(&mut work, code).await
+}
+
+pub(super) async fn write_summary<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
+    work: &mut Work<R, W>,
+    code: SessionCode,
+) -> AiSummaryOutcome {
+    let failed = |why: String| AiSummaryOutcome::Failed { why };
+    match work
+        .ask_with_timeout(Ask::SummarizeEndedSession { code }, SUMMARY_WAIT)
+        .await
+    {
         Ok(Answer::Told { text }) => AiSummaryOutcome::Written { text },
         Ok(Answer::Failed { text }) => failed(text),
         Ok(_) => failed("The work machine did not return a summary".into()),
@@ -83,27 +97,8 @@ pub(crate) async fn resume(
         let code: SessionCode = code
             .parse()
             .map_err(|_| not_sent("This is not the code of a session"))?;
-        let (mut work, epoch) = open_mutation(remote, identity).await?;
-        if work.version < ENDED_SESSIONS {
-            return Err(not_sent("The work machine does not tell of ended sessions"));
-        }
-        let start = match work.ask(Ask::ReadEndedSession { code }).await {
-            Ok(Answer::EndedSession(session)) => match session.resume {
-                Resumable::Ready { past } => SessionStart {
-                    agent: past.agent,
-                    profile: Some(past.profile),
-                    name: session.name,
-                    cwd: HostPath::local(&past.cwd),
-                    resume: Some(past.id),
-                    home: past.home,
-                    ..SessionStart::default()
-                },
-                Resumable::Refused { why } => return Err(not_sent(why)),
-            },
-            Ok(Answer::Failed { text }) => return Err(not_sent(text)),
-            Ok(_) => return Err(not_sent("The work machine did not return the session")),
-            Err(error) => return Err(not_sent(error.to_string())),
-        };
+        let (mut work, epoch, hello) = open_mutation_hello(remote, identity).await?;
+        let start = resume_start(&mut work, &hello, code).await?;
         check_current(still_current)?;
         let request = Request::Ask {
             asked: 1,
@@ -141,4 +136,32 @@ pub(crate) async fn resume(
             why: "The work machine did not confirm that the session started".into(),
         },
     }
+}
+
+pub(super) async fn resume_start<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
+    work: &mut Work<R, W>,
+    hello: &Hello,
+    code: SessionCode,
+) -> Result<SessionStart, Outcome> {
+    if !supported(hello, work.version) {
+        return Err(not_sent("The work machine does not tell of ended sessions"));
+    }
+    let start = match work.ask(Ask::ReadEndedSession { code }).await {
+        Ok(Answer::EndedSession(session)) => match session.resume {
+            Resumable::Ready { past } => SessionStart {
+                agent: past.agent,
+                profile: Some(past.profile),
+                name: session.name,
+                cwd: HostPath::local(&past.cwd),
+                resume: Some(past.id),
+                home: past.home,
+                ..SessionStart::default()
+            },
+            Resumable::Refused { why } => return Err(not_sent(why)),
+        },
+        Ok(Answer::Failed { text }) => return Err(not_sent(text)),
+        Ok(_) => return Err(not_sent("The work machine did not return the session")),
+        Err(error) => return Err(not_sent(error.to_string())),
+    };
+    Ok(start)
 }
