@@ -818,7 +818,11 @@ mod tests {
         fn route(self: &Arc<Self>) -> Arc<UpdateRoute> {
             let bridge = Route::new(self.clone(), "tcSecret").unwrap();
             Arc::new(UpdateRoute {
-                remote: Remote::new(Identity::generate().unwrap(), Fingerprint::of(b"test"), bridge.address()),
+                remote: Remote::new(
+                    Identity::generate().unwrap(),
+                    Fingerprint::of(b"test"),
+                    bridge.address(),
+                ),
                 bridge: Some(bridge),
             })
         }
@@ -830,15 +834,23 @@ mod tests {
 
     #[tokio::test]
     async fn failed_gateway_probes_never_publish_a_bridge_or_keep_it_during_backoff_or_refusal() {
-        for error in [LinkError::Lost("offline".into()), LinkError::NotPaired, LinkError::OtherMachine] {
+        for error in [
+            LinkError::Lost("offline".into()),
+            LinkError::NotPaired,
+            LinkError::OtherMachine,
+        ] {
             let bridge = Arc::new(RecordingBridge::default());
             let route = bridge.route();
             let (candidate, routes) = watch::channel(None);
-            let (_display, mut phase) = watch::channel(DisplayPhase { revision: 1, foreground: true });
-            let result = probe_gateway(&candidate, &route, &mut phase, 1, async {
+            let (_display, mut phase) = watch::channel(DisplayPhase {
+                revision: 1,
+                foreground: true,
+            });
+            let result = probe_gateway(&candidate, &route, &mut phase, 1, async |_: &Remote| {
                 assert!(routes.borrow().is_none());
                 Err(error.clone())
-            }).await;
+            })
+            .await;
             assert!(matches!(result, Some(Err(e)) if e == error));
             publish_update_route(&candidate, update_fallback(None, route, &error));
             assert!(!routes.has_changed().unwrap());
@@ -852,11 +864,18 @@ mod tests {
         let bridge = Arc::new(RecordingBridge::default());
         let route = bridge.route();
         let (candidate, routes) = watch::channel(Some(old.route()));
-        let (display, mut phase) = watch::channel(DisplayPhase { revision: 1, foreground: true });
-        let result = probe_gateway(&candidate, &route, &mut phase, 1, async {
-            display.send_replace(DisplayPhase { revision: 2, foreground: false });
+        let (display, mut phase) = watch::channel(DisplayPhase {
+            revision: 1,
+            foreground: true,
+        });
+        let result = probe_gateway(&candidate, &route, &mut phase, 1, async |_: &Remote| {
+            display.send_replace(DisplayPhase {
+                revision: 2,
+                foreground: false,
+            });
             std::future::pending().await
-        }).await;
+        })
+        .await;
         assert!(result.is_none());
         drop(route);
         assert!(routes.borrow().is_none());
@@ -866,13 +885,21 @@ mod tests {
 
     #[test]
     fn a_gateway_without_compatible_work_keeps_one_update_offer_and_the_download_bridge() {
-        for error in [LinkError::WorkUnavailable, LinkError::AppTooOld, LinkError::HostTooOld] {
+        for error in [
+            LinkError::WorkUnavailable,
+            LinkError::AppTooOld,
+            LinkError::HostTooOld,
+        ] {
             let bridge = Arc::new(RecordingBridge::default());
             let route = bridge.route();
             let (candidate, mut routes) = watch::channel(None);
-            publish_update_route(&candidate, update_fallback(None, route.clone(), &error));
-            let download = routes.borrow_and_update().clone().unwrap();
             publish_update_route(&candidate, update_fallback(None, route, &error));
+            let download = routes.borrow_and_update().clone().unwrap();
+            let retry = Arc::new(UpdateRoute {
+                remote: download.remote.clone(),
+                bridge: download.bridge.clone(),
+            });
+            publish_update_route(&candidate, update_fallback(None, retry, &error));
             assert!(!routes.has_changed().unwrap());
             publish_update_route(&candidate, None);
             assert_eq!(*bridge.0.lock().unwrap(), [("start", 1234)]);
