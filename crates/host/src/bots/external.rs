@@ -138,13 +138,16 @@ async fn started(session: &str, record: SessionId) -> Result<tsumugi_model::Agen
 /// that a prompt would only wait.
 pub(super) fn occupied(watched: &Watched, project: &str, bot: &str) -> bool {
     let home = tsumugi_model::bot::home(&crate::projects::projects_root(), project, bot);
-    occupies(watched.host().work().tree().sessions(), &home)
+    occupies(watched.host().work().tree().sessions(), &home, bot)
 }
 
-fn occupies(sessions: &[Session], home: &std::path::Path) -> bool {
+fn occupies(sessions: &[Session], home: &std::path::Path, bot: &str) -> bool {
     sessions.iter().any(|s| {
         s.rest.is_none()
-            && s.started_in.as_ref().unwrap_or(&s.cwd) == home
+            && s.started_as.is_none()
+            && s.home_chat
+                .as_deref()
+                .map_or_else(|| s.started_dir() == home, |id| id == bot)
             && !accepts_external_prompt(&s.state)
     })
 }
@@ -260,7 +263,11 @@ async fn read_draft(
     // It can have answered just before its program left.
     let ended = automatic && chat.rest.is_some();
     if !readable(&chat, slack_reply) {
-        return Ok(Draft::Pending);
+        return Ok(if ended {
+            Draft::Settled
+        } else {
+            Draft::Pending
+        });
     }
     let context = crate::programs::of_session(&chat).await?;
     crate::environment::spawn_blocking(move || {
@@ -281,7 +288,7 @@ async fn read_draft(
             return Draft::Pending;
         };
         let answer = draft_from_reader(reader.as_mut(), chat.agent, &reference, slack_reply);
-        if slack_reply && matches!(answer, Draft::Pending) {
+        if slack_reply && !ended && matches!(answer, Draft::Pending) {
             let mut held = PENDING.lock().unwrap_or_else(|e| e.into_inner());
             held.truncate(3);
             held.push_front(Pending {
@@ -339,7 +346,7 @@ fn readable(chat: &Session, slack_reply: bool) -> bool {
         return false;
     }
     if slack_reply {
-        return chat.rest.is_none() && matches!(chat.state, State::Idle | State::Done);
+        return chat.rest.is_some() || matches!(chat.state, State::Idle | State::Done);
     }
     chat.rest.is_some() || matches!(chat.state, State::Idle | State::Done | State::Awaiting)
 }
@@ -543,6 +550,37 @@ mod tests {
     }
 
     #[test]
+    fn slack_reads_a_rested_home_chat_and_ignores_side_chats_and_tidy() {
+        use tsumugi_model::Rest;
+        let home = std::path::Path::new("/bots/b");
+        let mut chat = tsumugi_model::testing::session("chat")
+            .cwd(home)
+            .session_id("saved")
+            .state(State::Working)
+            .build();
+        let busy = |chat| occupies(std::slice::from_ref(chat), home, "b");
+        assert!(busy(&chat));
+        assert!(!readable(&chat, true));
+        chat.started_as = Some("b".into());
+        assert!(!busy(&chat));
+        chat.started_as = None;
+        chat.home_chat = Some("other".into());
+        assert!(!busy(&chat));
+        chat.home_chat = Some("b".into());
+        assert!(busy(&chat));
+        for rest in [Rest::Exited, Rest::Hibernated] {
+            chat.rest = Some(rest);
+            assert!(readable(&chat, true));
+            assert!(readable(&chat, false));
+            assert!(!busy(&chat));
+        }
+        chat.rest = None;
+        chat.state = State::Awaiting;
+        assert!(!readable(&chat, true));
+        assert!(readable(&chat, false));
+    }
+
+    #[test]
     fn a_home_chat_at_work_or_waiting_is_occupied_and_a_resting_one_is_not() {
         let home = std::path::Path::new("/bots/b");
         let chat = |state| {
@@ -550,15 +588,20 @@ mod tests {
             chat.cwd = home.into();
             chat
         };
-        assert!(occupies(&[chat(State::Working)], home));
+        assert!(occupies(&[chat(State::Working)], home, "b"));
         assert!(!occupies(
             &[chat(State::Working)],
-            std::path::Path::new("/bots/c")
+            std::path::Path::new("/bots/c"),
+            "b"
         ));
-        assert!(!occupies(&[chat(State::Idle), chat(State::Done)], home));
+        assert!(!occupies(
+            &[chat(State::Idle), chat(State::Done)],
+            home,
+            "b"
+        ));
         let mut asleep = chat(State::Working);
         asleep.rest = Some(tsumugi_model::Rest::Hibernated);
-        assert!(!occupies(&[asleep], home));
+        assert!(!occupies(&[asleep], home, "b"));
     }
 
     #[test]

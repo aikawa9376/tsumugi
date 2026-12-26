@@ -586,9 +586,13 @@ again. Use `ignore` to dismiss a request or `revoke` to withdraw access
 and cancel outstanding answers. The sender gets a delivery receipt in
 the thread. A DM that arrives while the Home Chat works or waits for an
 answer waits up to ten minutes for it, and then the sender is told that it
-was not delivered.
+was not delivered. Side chats and Tidy do not delay delivery to an
+available Home Chat.
+
 Only new messages with automatic replies enabled can receive the bot's
-designated final answer. Long answers arrive in order in the same thread.
+designated final answer. If the Home Chat exits or goes to sleep, Slack
+can still receive its saved reply without waking the chat. Long answers
+arrive in order in the same thread.
 If delivery stops partway through, Tsumugi leaves the partial answer in
 place and does not resend it. Messages arriving together wait their turn
 in the Home Chat. Turn replies off with `auto-reply BOT off`.
@@ -869,6 +873,7 @@ claiming a review or lost confirmation, check its Home Chat and the
 - a message an external MCP client sends a bot arrives as an external message that names its origin, and the client cannot switch the Home Chat
 - long Slack replies preserve Unicode and normalize line endings
 - only an answered Slack turn can settle without a designated reply
+- Slack reads a rested Home Chat and ignores side chats and Tidy
 - a delivery pass dispatches only one DM
 - refused Slack credentials stop the worker
 - socket traffic defers idle pings but cannot replace a pong

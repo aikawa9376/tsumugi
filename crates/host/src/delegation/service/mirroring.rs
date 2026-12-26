@@ -77,9 +77,16 @@ async fn read(context: &Context, caller: &Session) -> Result<()> {
 /// reads.
 type Held = (String, Box<dyn ConversationReader>);
 
-/// The reader of each session's transcript read, kept while the work host
-/// runs so that a call is read from where the last was.
+/// The reader of each session's transcript read, kept while it runs so
+/// that a call is read from where the last was.
 static READERS: LazyLock<Mutex<HashMap<SessionId, Held>>> = LazyLock::new(Default::default);
+
+pub(crate) fn keep_only(kept: &[SessionId]) {
+    READERS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .retain(|id, _| kept.contains(id));
+}
 
 /// The latest call of the plan tool in `session`'s transcript.
 async fn latest(session: tsumugi_model::Session) -> Option<tsumugi_agents::links::PlanCall> {
@@ -148,6 +155,28 @@ mod tests {
     use super::super::fixtures::conversation_watch;
     use super::*;
     use crate::delegation::Code;
+
+    #[test]
+    fn only_active_transcript_readers_are_kept() {
+        struct Reader;
+        impl ConversationReader for Reader {
+            fn read(&mut self) -> tsumugi_agents::links::Links {
+                unreachable!()
+            }
+        }
+        let active = SessionId::new();
+        let ended = SessionId::new();
+        for id in [active, ended] {
+            READERS
+                .lock()
+                .unwrap()
+                .insert(id, (String::new(), Box::new(Reader)));
+        }
+        keep_only(&[active]);
+        let mut readers = READERS.lock().unwrap();
+        assert!(readers.remove(&active).is_some());
+        assert!(!readers.contains_key(&ended));
+    }
 
     fn told(tool: &str, input: Value) -> protocol::Plan {
         protocol::Plan {

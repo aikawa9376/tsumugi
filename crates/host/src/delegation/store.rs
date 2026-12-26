@@ -477,6 +477,7 @@ pub struct Store {
     projects_cache: ReadCache<Arc<[tsumugi_model::project::Project]>>,
     issues_cache: ReadCache<Arc<[tsumugi_model::LocalIssue]>, PathBuf>,
     stamp_cache: ReadCache<Stamp>,
+    publication_cache: ReadCache<Arc<()>>,
 }
 
 impl Store {
@@ -508,7 +509,14 @@ impl Store {
             projects_cache: Default::default(),
             issues_cache: Default::default(),
             stamp_cache: Default::default(),
+            publication_cache: Default::default(),
         })
+    }
+
+    // A generation belongs to one connection. A different pool entry must
+    // miss even if its two SQLite counters happen to match.
+    pub(crate) fn publication_generation(&self) -> Result<Arc<()>> {
+        self.read_cached(&self.publication_cache, (), || Ok(Arc::new(())))
     }
 
     /// Fails once a newer tsumugi has upgraded the database this one opened.
@@ -2154,6 +2162,29 @@ mod tests {
 
         let store = Store::open(&dir.path().join("delegation/state.sqlite3")).unwrap();
         assert_eq!(store.known(id).unwrap().name, "legacy");
+    }
+
+    #[test]
+    fn publication_generation_tracks_both_writers_and_connection_replacement() {
+        let (dir, mut first) = store();
+        let mut second = Store::open(&dir.path().join("delegation/state.sqlite3")).unwrap();
+        let before = first.publication_generation().unwrap();
+        assert!(Arc::ptr_eq(
+            &before,
+            &first.publication_generation().unwrap()
+        ));
+        assert!(!Arc::ptr_eq(
+            &before,
+            &second.publication_generation().unwrap()
+        ));
+        first.create_project("a", "A", "").unwrap();
+        let local = first.publication_generation().unwrap();
+        assert!(!Arc::ptr_eq(&before, &local));
+        second.create_project("b", "B", "").unwrap();
+        assert!(!Arc::ptr_eq(
+            &local,
+            &first.publication_generation().unwrap()
+        ));
     }
 
     pub(super) fn store() -> (tempfile::TempDir, Store) {

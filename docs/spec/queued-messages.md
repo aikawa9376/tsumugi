@@ -42,6 +42,7 @@ Cursor CLI has no **Send now**.
 ## Tests
 
 - ordinary_text_steers_only_at_a_working_input
+- blank_rows_below_the_input_do_not_interrupt_a_working_turn
 - antigravity_steers_with_the_alternate_key_by_default
 - queue_submit_preserves_modifiers
 - queue_words_explain_steering

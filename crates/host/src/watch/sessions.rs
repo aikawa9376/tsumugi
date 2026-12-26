@@ -2,7 +2,8 @@
 //! each runs, listed every two seconds or as soon as a window asks.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use tsumugi_agents::Followed;
@@ -46,6 +47,9 @@ fn needs_error(s: &Session) -> bool {
 }
 
 pub(super) async fn watch(mut watched: Watched) {
+    let mut published = None;
+    let mut workspaces = crate::workspaces::Cached::default();
+    let mut members = Arc::<[PathBuf]>::default();
     let mut previews = HashMap::new();
     let mut starts = HashMap::new();
     let daemon = crate::daemon::daemon();
@@ -68,6 +72,14 @@ pub(super) async fn watch(mut watched: Watched) {
         let requests = crate::approvals::secret_requests();
         match read_cached(&daemon, &watched.inputs(), &mut claude).await {
             Ok((mut sessions, terminals)) => {
+                let active: Vec<_> = sessions
+                    .iter()
+                    .filter(|s| s.rest.is_none())
+                    .filter_map(|s| s.delegation)
+                    .collect();
+                crate::delegation::service::mirroring::keep_only(&active);
+                let records: Vec<_> = sessions.iter().filter_map(|s| s.delegation).collect();
+                crate::programs::keep_only(&records);
                 crate::approvals::withdraw_ended(requests, &sessions);
                 let mut current = HashMap::new();
                 for s in sessions.iter_mut().filter(|s| needs_error(s)) {
@@ -117,38 +129,26 @@ pub(super) async fn watch(mut watched: Watched) {
                 if let Err(error) = crate::schedules::wake(&watched, &sessions).await {
                     tracing::warn!(%error, "cannot wake the sessions schedules tick");
                 }
-                let projects = match crate::projects::publish(&watched).await {
-                    Ok(projects) => projects,
-                    Err(error) => {
-                        tracing::warn!(%error, "cannot read the projects");
-                        Vec::new()
-                    }
-                };
-                let members = crate::projects::listed_repositories(&projects);
-                if let Err(error) =
-                    crate::workspaces::keep(&crate::paths::instance_state(), members)
-                {
-                    tracing::warn!(%error, "cannot keep the projects' repositories in the tree");
-                }
                 if let Err(error) = crate::syncs::tick(&watched).await {
                     tracing::warn!(%error, "cannot follow the synced worktrees");
-                }
-                if let Err(error) = crate::resources::publish(&watched).await {
-                    tracing::warn!(%error, "cannot read the resources projects keep");
-                }
-                if let Err(error) = crate::saved_commands::publish(&watched).await {
-                    tracing::warn!(%error, "cannot read the commands projects keep");
-                }
-                if let Err(error) = crate::checkpoints::publish(&watched).await {
-                    tracing::warn!(%error, "cannot read what worktrees say of their work");
                 }
                 if let Err(error) = crate::reports::follow(&sessions).await {
                     tracing::warn!(%error, "cannot keep what scheduled runs reported");
                 }
-                if let Err(error) = crate::schedules::publish(&watched).await {
-                    tracing::warn!(%error, "cannot read the schedules");
-                }
-                let mut kept = kept_workspaces();
+                published = publish(&watched, published, &mut members).await;
+                let roots = members.clone();
+                let loaded = crate::environment::spawn_blocking(move || {
+                    let kept = workspaces.directories(&crate::paths::instance_state(), &roots);
+                    (workspaces, kept)
+                })
+                .await;
+                let (cache_after_read, result) =
+                    loaded.unwrap_or_else(|error| (Default::default(), Err(error.to_string())));
+                workspaces = cache_after_read;
+                let mut kept = result.unwrap_or_else(|error| {
+                    tracing::warn!(%error, "cannot read the workspaces the tree keeps");
+                    Vec::new()
+                });
                 kept.extend(issue_dirs.into_iter().filter(|dir| dir.is_dir()));
                 kept.sort();
                 kept.dedup();
@@ -224,16 +224,93 @@ fn every_worktree(seen: &[Seen]) -> bool {
     seen.iter().any(|s| s.sight.tree.every_worktree)
 }
 
-/// The workspaces the tree keeps that are still on disk; none while they
-/// cannot be read.
-fn kept_workspaces() -> Vec<PathBuf> {
-    match crate::workspaces::load(&crate::paths::instance_state()) {
-        Ok(kept) => kept.into_iter().filter(|dir| dir.is_dir()).collect(),
-        Err(error) => {
-            tracing::warn!(%error, "cannot read the workspaces the tree keeps");
-            Vec::new()
+struct Published {
+    generation: Arc<()>,
+    revision: u64,
+    root: PathBuf,
+    at: u64,
+    next: Option<u64>,
+    calendar: bool,
+}
+
+impl Published {
+    fn fresh(&self, generation: &Arc<()>, revision: u64, root: &Path, now: u64) -> bool {
+        Arc::ptr_eq(&self.generation, generation)
+            && self.revision == revision
+            && self.root == root
+            && self.at <= now
+            && self.next.is_none_or(|next| now < next)
+    }
+}
+
+async fn publish(
+    watched: &Watched,
+    previous: Option<Published>,
+    members: &mut Arc<[PathBuf]>,
+) -> Option<Published> {
+    use crate::delegation::app::{root, with_store};
+    let generation = with_store(&root(), |store| store.publication_generation())
+        .await
+        .ok();
+    let revision = watched.publication_revision();
+    let root = crate::projects::projects_root();
+    let now = tsumugi_model::time::now_ms();
+    let fresh = previous
+        .as_ref()
+        .zip(generation.as_ref())
+        .is_some_and(|(cache, current)| cache.fresh(current, revision, &root, now));
+    let mut success = true;
+    if !fresh {
+        match crate::projects::publish(watched).await {
+            Ok(projects) => *members = crate::projects::listed_repositories(&projects).into(),
+            Err(error) => {
+                *members = Arc::default();
+                tracing::warn!(%error, "cannot read the projects");
+                success = false;
+            }
+        }
+        if let Err(error) = crate::resources::publish(watched).await {
+            tracing::warn!(%error, "cannot read the resources projects keep");
+            success = false;
+        }
+        if let Err(error) = crate::saved_commands::publish(watched).await {
+            tracing::warn!(%error, "cannot read the commands projects keep");
+            success = false;
+        }
+        if let Err(error) = crate::checkpoints::publish(watched).await {
+            tracing::warn!(%error, "cannot read what worktrees say of their work");
+            success = false;
         }
     }
+    if fresh && previous.as_ref().is_some_and(|cache| !cache.calendar) {
+        return previous;
+    }
+    let now = tsumugi_model::time::now_ms();
+    if let Err(error) = crate::schedules::publish_at(watched, now).await {
+        tracing::warn!(%error, "cannot read the schedules");
+        return None;
+    }
+    let host = watched.host();
+    // Another publisher may have read older rows before our generation
+    // check and recorded them afterwards. Trust only our own publications.
+    let expected = revision.wrapping_add(if fresh { 1 } else { 5 });
+    if !success || watched.publication_revision() != expected {
+        return None;
+    }
+    // Calendar schedules consult the system time zone database. An interval
+    // depends only on the clock until its next occurrence.
+    let mut enabled = host.work().tree().schedules.iter().filter(|s| s.enabled);
+    let next = enabled.clone().filter_map(|s| s.next_ms).min();
+    let calendar = enabled
+        .any(|s| s.next_ms.is_none() || !matches!(s.cadence, tsumugi_model::Cadence::Every { .. }));
+    Some(Published {
+        generation: generation?,
+        revision: expected,
+        root,
+        at: now,
+        next,
+        calendar,
+    })
 }
 
 /// The sessions and terminals already seen running, by their ids.
@@ -710,6 +787,25 @@ where
 mod tests {
     use tsumugi_model::Agent;
     use tsumugi_model::testing::{session, shell, tree};
+    #[test]
+    fn publications_expire_at_the_deadline_on_clock_reversal_or_a_change() {
+        let generation = Arc::new(());
+        let cache = Published {
+            generation: generation.clone(),
+            revision: 7,
+            root: PathBuf::new(),
+            at: 10,
+            next: Some(20),
+            calendar: false,
+        };
+        let fresh = |g: &Arc<()>, revision, now| cache.fresh(g, revision, &PathBuf::new(), now);
+        assert!(fresh(&generation, 7, 19));
+        assert!(!fresh(&generation, 7, 20));
+        assert!(!fresh(&generation, 7, 9));
+        assert!(!fresh(&Arc::new(()), 7, 11));
+        assert!(!fresh(&generation, 8, 11));
+    }
+
     #[test]
     fn codex_child_keeps_an_idle_turn_in_the_background_until_it_ends() {
         use std::io::Write;

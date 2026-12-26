@@ -163,14 +163,21 @@ pub fn for_profile(settings: &Settings, id: &ProfileId) -> Result<AgentContext, 
     in_login(settings, &profile)
 }
 
+static KNOWN: LazyLock<Mutex<HashMap<SessionId, AgentContext>>> = LazyLock::new(Default::default);
+
+pub(crate) fn keep_only(kept: &[SessionId]) {
+    KNOWN
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .retain(|id, _| kept.contains(id));
+}
+
 /// The context `session` runs in, as it was started: from its record's
 /// settings, in the folder it ran in, whatever the settings say now. A
 /// session without a record ran in its agent's own environment; one that
 /// names a folder of its own but has no record is refused rather than taken
 /// to any login.
 pub async fn of_session(session: &tsumugi_model::Session) -> Result<AgentContext, String> {
-    static KNOWN: LazyLock<Mutex<HashMap<SessionId, AgentContext>>> =
-        LazyLock::new(Default::default);
     let Some(record) = session.delegation else {
         return match &session.home {
             None => Ok(AgentContext::new(
@@ -217,6 +224,22 @@ mod tests {
     use std::path::Path;
 
     use super::*;
+
+    #[test]
+    fn only_listed_agent_contexts_are_kept() {
+        let active = SessionId::new();
+        let ended = SessionId::new();
+        for id in [active, ended] {
+            KNOWN
+                .lock()
+                .unwrap()
+                .insert(id, AgentContext::builtin(Agent::Codex));
+        }
+        keep_only(&[active]);
+        let mut known = KNOWN.lock().unwrap();
+        assert!(known.remove(&active).is_some());
+        assert!(!known.contains_key(&ended));
+    }
 
     const PROFILES: &str = r#"profile = "claude-work"
 

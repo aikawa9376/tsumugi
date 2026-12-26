@@ -374,6 +374,7 @@ pub struct Host {
     /// The commands agents gave the browser, which windows have not answered.
     browser: std::sync::Arc<crate::browser::Relay>,
     pub(crate) pull_request_comments: std::sync::Arc<crate::pull_request_comments::Watch>,
+    pub(crate) publications: std::sync::Arc<std::sync::atomic::AtomicU64>,
     pub(crate) usage_readings: std::sync::Arc<crate::usage_guard::Readings>,
     pub(crate) task_overlaps: BTreeMap<PathBuf, Vec<tsumugi_protocol::TaskOverlap>>,
 }
@@ -413,6 +414,7 @@ impl Host {
             browser: Default::default(),
             pull_request_comments: Default::default(),
             usage_readings: Default::default(),
+            publications: Default::default(),
             task_overlaps: BTreeMap::new(),
         }
     }
@@ -861,7 +863,25 @@ impl Host {
         changes: impl IntoIterator<Item = C>,
         to: impl Fn(&Sight) -> bool,
     ) -> Vec<Sent> {
-        let changes: Vec<Change> = changes.into_iter().map(Into::into).collect();
+        let changes: Vec<Change> = changes
+            .into_iter()
+            .map(Into::into)
+            .inspect(|change| {
+                if matches!(
+                    change,
+                    Change::Tree(
+                        TreeChange::Projects { .. }
+                            | TreeChange::Resources { .. }
+                            | TreeChange::SavedCommands { .. }
+                            | TreeChange::Checkpoints { .. }
+                            | TreeChange::Schedules { .. }
+                    )
+                ) {
+                    self.publications
+                        .fetch_add(1, std::sync::atomic::Ordering::Release);
+                }
+            })
+            .collect();
         let shared: Vec<Change> = changes
             .iter()
             .filter(|c| {

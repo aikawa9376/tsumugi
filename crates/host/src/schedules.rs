@@ -29,7 +29,10 @@ pub(crate) fn listed(store: &Store, now_ms: u64) -> crate::delegation::Result<Ve
 }
 
 pub(crate) async fn publish(watched: &Watched) -> Result<(), String> {
-    let now = tsumugi_model::time::now_ms();
+    publish_at(watched, tsumugi_model::time::now_ms()).await
+}
+
+pub(crate) async fn publish_at(watched: &Watched, now: u64) -> Result<(), String> {
     let (schedules, reports) = with_store(&root(), move |store| {
         Ok((listed(store, now)?, store.reports()?))
     })
