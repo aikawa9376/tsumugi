@@ -12,6 +12,27 @@ use crate::prompts::Op;
 use crate::viewers;
 use crate::{complete, keys};
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_refused_prompt_keeps_its_leading_and_trailing_blank_lines() {
+        let text = "\ntry again\n\n";
+        let mut drafts = crate::prompts::Drafts::default();
+        let tab = Some(crate::content::Tab::Session(
+            tsumugi_model::EnvironmentId::unbound(),
+            "s".into(),
+        ));
+        let Op::Add(target, lines, _) = restore_text(tab.clone(), text.into()) else {
+            panic!("expected the refused text to be put back");
+        };
+        assert_eq!(lines.join("\n"), text);
+        assert!(!drafts.add(&target, &lines));
+        assert_eq!(drafts.show(tab, String::new()).as_deref(), Some(text));
+    }
+}
+
 /// Hand the view state's effects that live here to `ui`, once.
 pub(crate) fn use_effects(ui: &Ui) {
     let ui = ui.clone();
