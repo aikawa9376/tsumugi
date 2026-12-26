@@ -539,6 +539,10 @@ optional configuration error, and an opaque revision fingerprint of
 `settings.toml`. Raw configuration text, environment variables, execution
 commands and login folder paths are omitted.
 
+Work protocol 94 adds `usage_guard.agents`. A phone only sends overrides
+when the host includes this list in its snapshot. A patch replaces the
+list, an empty list clears it, and omission preserves stored overrides.
+
 `Ask::PatchMobileSettings` is a mutation carrying `expected_revision` and a
 partial patch of changed fields. Under the same settings file lock as
 `Ask::SaveSettingsChecked`, the host compares the current revision, refuses a

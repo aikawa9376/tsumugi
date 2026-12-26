@@ -1889,6 +1889,41 @@ private fun LazyListScope.usageGuardSettings(
             onValid = { n -> onEdit { it.guarded { copy(weekMinLeftPct = n.toUByte()) } } },
         )
     }
+    if (guard.agents != null) {
+        current.usageReportingAgents().forEach { profile ->
+            val key = profile.agentKey
+            val row = guard.agents?.firstOrNull { it.agentKey == key }
+            listOf("Session", "Week").forEach { limit ->
+                val session = limit == "Session"
+                val value = if (session) row?.sessionMinLeftPct else row?.weekMinLeftPct
+                val default = if (session) guard.sessionMinLeftPct else guard.weekMinLeftPct
+                fun update(percent: UByte?) {
+                    onEdit { settings ->
+                        settings.guarded {
+                            val latest = agents?.firstOrNull { it.agentKey == key }
+                            if (session) withAgentThreshold(key, percent, latest?.weekMinLeftPct)
+                            else withAgentThreshold(key, latest?.sessionMinLeftPct, percent)
+                        }
+                    }
+                }
+                item {
+                    RangeNumberField(
+                        fieldKey = "$machineKey/usageGuard/$key/$limit",
+                        label = "${profile.agentLabel} · $limit reserve (%)",
+                        hint = "Leave blank to use the global value. 0 ignores this limit.",
+                        value = value?.toUInt(),
+                        placeholder = default.toString(),
+                        externalRevision = externalRevision,
+                        min = 0,
+                        max = 100,
+                        enabled = editable,
+                        onClear = { update(null) },
+                        onValid = { update(it.toUByte()) },
+                    )
+                }
+            }
+        }
+    }
     item {
         EditorDropdown(
             label = "When less is left",
@@ -1940,7 +1975,9 @@ private fun RangeNumberField(
     fieldKey: String,
     label: String,
     hint: String,
-    value: UInt,
+    value: UInt?,
+    placeholder: String? = null,
+    onClear: (() -> Unit)? = null,
     externalRevision: Long,
     min: Int,
     max: Int,
@@ -1949,14 +1986,18 @@ private fun RangeNumberField(
 ) {
     val field = rememberSyncedTextFieldState(
         key = fieldKey,
-        text = value.toString(),
+        text = value?.toString().orEmpty(),
         externalRevision = externalRevision,
-        validate = { validateIntRange(it, min, max) != null },
-        onUserEdit = { next -> validateIntRange(next, min, max)?.let(onValid) },
+        validate = { (onClear != null && it.isBlank()) || validateIntRange(it, min, max) != null },
+        onUserEdit = { next ->
+            if (onClear != null && next.isBlank()) onClear()
+            else validateIntRange(next, min, max)?.let(onValid)
+        },
     )
     OutlinedTextField(
         state = field.state,
         label = { Text(label) },
+        placeholder = { if (placeholder != null) Text(placeholder) },
         isError = !field.valid,
         supportingText = { Text(if (field.valid) hint else "Enter a number between $min and $max") },
         enabled = enabled,

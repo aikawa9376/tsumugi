@@ -251,6 +251,7 @@ pub const BOT_MCP_SERVERS: Version = Version(91);
 /// home screen widget, and whose session states name a Home Chat's bot.
 pub const BOT_WIDGET: Version = Version(92);
 pub const BOT_SIDE_CHAT: Version = Version(93);
+pub const AGENT_USAGE_GUARD: Version = Version(94);
 
 /// An older host ignores the request to end and may reopen the chat.
 pub const TIDY_AND_END: Version = Version(84);
@@ -321,6 +322,7 @@ pub const SPOKEN: &[Version] = &[
     BOT_MCP_SERVERS,
     BOT_WIDGET,
     BOT_SIDE_CHAT,
+    AGENT_USAGE_GUARD,
 ];
 
 /// The version two peers work in: the newest both speak, or none.
@@ -1275,4 +1277,10 @@ fn talking_to_a_bot_needs_an_explicit_advertisement() {
     assert!(!host.supports_bot_widget(PROJECT_SECRETS));
     host.speaks.retain(|v| *v != BOT_WIDGET);
     assert!(!host.supports_bot_widget(BOT_WIDGET));
+}
+
+#[test]
+fn per_agent_reserves_are_spoken_at_version_94() {
+    assert_eq!(AGENT_USAGE_GUARD, Version(94));
+    assert!(SPOKEN.contains(&AGENT_USAGE_GUARD));
 }

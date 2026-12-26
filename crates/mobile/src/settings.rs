@@ -1,19 +1,19 @@
 //! Curated work-machine settings for Android and minimal diffing into a
 //! protocol v55 patch.
 
-use tsumugi_model::Set;
 use tsumugi_model::config::{
     AntigravityOptions, CodexOptions, CursorOptions, GenericOptions, OpenCodeOptions, PiOptions,
     PromptDelivery, SessionOptions, format_rules, parse_rules,
 };
 use tsumugi_model::profile::ProfileId;
 use tsumugi_model::usage::{GuardAction, ShownLimits};
+use tsumugi_model::{Agent, Set};
 use tsumugi_protocol::{
-    MobileAgentOptions, MobileAgentProfile, MobileAgentProfilePatch, MobileDiscretionPatch,
-    MobileDiscretionSettings, MobileGeneralPatch, MobileGeneralSettings, MobileLeaderPatch,
-    MobileLeaderSettings, MobileLessonsPatch, MobileMachineSettings, MobileModelTarget,
-    MobileProfileModels, MobileProgramsPatch, MobileProgramsSettings, MobileSettingsPatch,
-    MobileSettingsSnapshot, MobileSuggestionsPatch, MobileSuggestionsSettings,
+    MobileAgentOptions, MobileAgentProfile, MobileAgentProfilePatch, MobileAgentUsageGuard,
+    MobileDiscretionPatch, MobileDiscretionSettings, MobileGeneralPatch, MobileGeneralSettings,
+    MobileLeaderPatch, MobileLeaderSettings, MobileLessonsPatch, MobileMachineSettings,
+    MobileModelTarget, MobileProfileModels, MobileProgramsPatch, MobileProgramsSettings,
+    MobileSettingsPatch, MobileSettingsSnapshot, MobileSuggestionsPatch, MobileSuggestionsSettings,
     MobileUsageGuardPatch, MobileUsageGuardSettings, MobileVoiceInputPatch,
     MobileVoiceInputSettings,
 };
@@ -98,6 +98,13 @@ impl From<MachineGuardAction> for GuardAction {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct MachineAgentUsageGuard {
+    pub agent_key: String,
+    pub session_min_left_pct: Option<u8>,
+    pub week_min_left_pct: Option<u8>,
+}
+
 /// The guard that holds starts while their account has little usage left. A
 /// percentage of 0 leaves that limit out.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -108,12 +115,23 @@ pub struct MachineUsageGuard {
     pub action: MachineGuardAction,
     pub fallback_profile: Option<String>,
     pub fallback_profiles: Option<Vec<String>>,
+    #[uniffi(default = None)]
+    pub agents: Option<Vec<MachineAgentUsageGuard>>,
 }
 
 impl From<MobileUsageGuardSettings> for MachineUsageGuard {
     fn from(guard: MobileUsageGuardSettings) -> Self {
         Self {
             enabled: guard.enabled,
+            agents: guard.agents.map(|rows| {
+                rows.into_iter()
+                    .map(|row| MachineAgentUsageGuard {
+                        agent_key: row.agent.key().into(),
+                        session_min_left_pct: row.session_min_left_pct,
+                        week_min_left_pct: row.week_min_left_pct,
+                    })
+                    .collect()
+            }),
             session_min_left_pct: guard.session_min_left_pct,
             week_min_left_pct: guard.week_min_left_pct,
             action: guard.action.into(),
@@ -840,6 +858,22 @@ pub(crate) fn diff_machine_settings(
     {
         let changed = |was: u8, next: u8| (was != next).then_some(next);
         patch.usage_guard = Some(MobileUsageGuardPatch {
+            agents: match (&was.agents, &next.agents) {
+                (Some(old), Some(rows)) if old != rows => Some(
+                    rows.iter()
+                        .map(|row| {
+                            let agent = Agent::parse(&row.agent_key)
+                                .ok_or_else(|| format!("Unknown agent: {}", row.agent_key))?;
+                            Ok(MobileAgentUsageGuard {
+                                agent,
+                                session_min_left_pct: row.session_min_left_pct,
+                                week_min_left_pct: row.week_min_left_pct,
+                            })
+                        })
+                        .collect::<Result<Vec<_>, String>>()?,
+                ),
+                _ => None,
+            },
             enabled: (was.enabled != next.enabled).then_some(next.enabled),
             session_min_left_pct: changed(was.session_min_left_pct, next.session_min_left_pct),
             week_min_left_pct: changed(was.week_min_left_pct, next.week_min_left_pct),
@@ -944,6 +978,7 @@ mod tests {
                 neovim_env_count: 0,
             },
             usage_guard: Some(MachineUsageGuard {
+                agents: Some(vec![]),
                 enabled: true,
                 session_min_left_pct: 20,
                 week_min_left_pct: 10,
@@ -989,6 +1024,42 @@ mod tests {
         let patch = diff_machine_settings(&was, &next, true).unwrap();
         assert_eq!(patch.leader.unwrap().light_fallbacks, Some(vec![]));
         assert_eq!(patch.usage_guard.unwrap().fallback_profiles, Some(vec![]));
+    }
+
+    #[test]
+    fn agent_reserves_diff_only_for_hosts_that_sent_them() {
+        let mut was = sample();
+        let mut next = was.clone();
+        let row = MachineAgentUsageGuard {
+            agent_key: "codex".into(),
+            session_min_left_pct: Some(0),
+            week_min_left_pct: None,
+        };
+        next.usage_guard.as_mut().unwrap().agents = Some(vec![row.clone()]);
+        let diff = |a: &MachineSettings, b: &MachineSettings| {
+            diff_machine_settings(a, b, true)
+                .unwrap()
+                .usage_guard
+                .unwrap()
+                .agents
+        };
+        assert_eq!(
+            diff(&was, &next),
+            Some(vec![MobileAgentUsageGuard {
+                agent: Agent::Codex,
+                session_min_left_pct: Some(0),
+                week_min_left_pct: None
+            }])
+        );
+        assert_eq!(diff(&next, &was), Some(vec![]));
+        next.usage_guard.as_mut().unwrap().agents = Some(vec![MachineAgentUsageGuard {
+            agent_key: "unknown".into(),
+            ..row
+        }]);
+        assert!(diff_machine_settings(&was, &next, true).is_err());
+        was.usage_guard.as_mut().unwrap().agents = None;
+        next.usage_guard.as_mut().unwrap().enabled = false;
+        assert_eq!(diff(&was, &next), None);
     }
 
     #[test]
