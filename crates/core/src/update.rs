@@ -354,6 +354,10 @@ pub fn update(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
         } => crate::browser::open_link(state, environment, url, modifier),
         Msg::WindowFocus(id) => content::focus_window(state, id),
         Msg::TabShow(at) => content::show_tab(state, at),
+        Msg::ConversationEarlier { tab, messages } => {
+            content::read_earlier(state, tab, messages);
+            Vec::new()
+        }
         Msg::SessionConversation { tab, shown } => content::show_conversation(state, tab, shown),
         Msg::TabReveal(tab) => content::reveal(state, &tab),
         Msg::Replace { from, to } => content::replace(&mut state.content, &from, to),

@@ -26,8 +26,8 @@ use crate::chrome::panels::layout::Layout;
 use crate::effect::Effect;
 use crate::tree::{Place, nav};
 
-pub(crate) use conversation::show_conversation;
-pub use conversation::{conversation_read, conversation_read_joined};
+pub(crate) use conversation::{CONVERSATION_TAIL, read_earlier, show_conversation};
+pub use conversation::{conversation_earlier, conversation_read, conversation_read_joined};
 pub(crate) use editing::*;
 pub use focus::*;
 pub(crate) use homes::{browser_worktree, close_pages_in, follow_homes, home_looked_for};
@@ -66,6 +66,7 @@ pub struct ContentView {
     pub diff_views: crate::diff_view::DiffViews,
     /// The sessions read as conversation instead of console in this window.
     conversations: std::collections::HashSet<Tab>,
+    pub(crate) conversation_tails: HashMap<Tab, (String, usize)>,
     /// Where a session started with nothing open runs.
     scratch: PathBuf,
     /// Where the keys are.
@@ -114,6 +115,7 @@ impl Default for ContentView {
             drafts: Drafts::default(),
             diff_views: crate::diff_view::DiffViews::default(),
             conversations: std::collections::HashSet::new(),
+            conversation_tails: HashMap::new(),
             scratch: PathBuf::new(),
             spot: Spot::SIDEBAR,
             restore: None,

@@ -56,6 +56,7 @@ const RULES: &[Rule] = &[
     picker_offered,
     picker_kept,
     picker_listed,
+    content_conversation_tails,
     watched,
 ];
 
@@ -532,6 +533,31 @@ fn picker_listed(state: &mut ViewState, _: &mut Vec<Effect>) {
     picker::take_listed(&mut state.picker, &state.hosts);
 }
 
+fn content_conversation_tails(state: &mut ViewState, _: &mut Vec<Effect>) {
+    if state.content.conversation_tails.is_empty() {
+        return;
+    }
+    let visible = state
+        .content
+        .windows
+        .current()
+        .map(|tab| tab.windows())
+        .unwrap_or_default();
+    state
+        .content
+        .conversation_tails
+        .retain(|tab, (conversation, _)| {
+            let Tab::Session(environment, id) = tab else {
+                return false;
+            };
+            visible.iter().any(|w| &w.shows == tab)
+                && state
+                    .hosts
+                    .session(environment, id)
+                    .is_some_and(|(_, s)| s.session_id == *conversation)
+        });
+}
+
 /// Each environment's host keeps read what the tree shows of it, what the
 /// picker offers from it, and the terminals shown of it; the host of the
 /// environment shown in the middle keeps read what the details panel and
@@ -641,7 +667,7 @@ pub(crate) fn sight(state: &ViewState, environment: &EnvironmentId) -> Sight {
     }
     // The profiles listed are of the machine shown.
     let profiled = shown;
-    Sight {
+    let mut sight = Sight {
         agents: profiled && details::lists_profiles(&state.details),
         task_usage: state
             .overlays
@@ -775,7 +801,21 @@ pub(crate) fn sight(state: &ViewState, environment: &EnvironmentId) -> Sight {
             ))
             .collect(),
         ..shown_part
+    };
+    sight.tails = sight
+        .conversations
+        .iter()
+        .map(|id| (id.clone(), content::CONVERSATION_TAIL))
+        .collect();
+    for (tab, (_, messages)) in &state.content.conversation_tails {
+        if let Tab::Session(e, id) = tab
+            && e == environment
+            && let Some(tail) = sight.tails.get_mut(id)
+        {
+            *tail = *messages;
+        }
     }
+    sight
 }
 
 fn linked_pulls(

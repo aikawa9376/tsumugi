@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use arto_frontend::Libraries;
 use dioxus::prelude::*;
-use tsumugi_core::content::{Tab, WindowId};
+use tsumugi_core::content::{Tab, WindowId, conversation_earlier};
 use tsumugi_core::msg::Msg;
 use tsumugi_core::viewers::{Effect, MarkdownState, ViewerState};
 
@@ -117,8 +117,10 @@ pub(crate) fn ConversationScreen(
             .as_ref()
             .map(|r| r.messages.as_slice())
             .unwrap_or_default();
-        let fragment = renderer.borrow_mut().render(
-            conversation,
+        let earlier = read.as_deref().and_then(conversation_earlier);
+        let before = read.as_ref().map_or(0, |r| r.before);
+        let fragment = renderer.borrow_mut().render_at(
+            (conversation, before),
             messages,
             working,
             &known.read(),
@@ -127,13 +129,13 @@ pub(crate) fn ConversationScreen(
                 .unwrap_or_default(),
             &thumbs.read(),
         );
-        (conversation.to_owned(), fragment)
+        (conversation.to_owned(), earlier, fragment)
     });
     use_effect({
         let (media_id, nonce) = (media_id.clone(), nonce.clone());
         move || {
             let rendered = rendered.read();
-            let (conversation, fragment) = &*rendered;
+            let (conversation, earlier, fragment) = &*rendered;
             let libraries = Libraries::for_fragment(fragment);
             let issue_numbers = issue_numbers();
             if frame_doc.peek().is_none() {
@@ -143,6 +145,7 @@ pub(crate) fn ConversationScreen(
                     &theme.peek(),
                     &nonce,
                     conversation,
+                    *earlier,
                     &issue_numbers,
                 )));
             } else {
@@ -151,7 +154,7 @@ pub(crate) fn ConversationScreen(
                     .map(|n| format!("{}{}/{n}", viewers::ORIGIN, viewers::ARTO_PREFIX))
                     .collect();
                 let message =
-                    serde_json::json!({"markdown":fragment,"scripts":scripts,"conversation":conversation,"issueNumbers":issue_numbers}).to_string();
+                    serde_json::json!({"markdown":fragment,"scripts":scripts,"conversation":conversation,"earlier":earlier,"issueNumbers":issue_numbers}).to_string();
                 document::eval(&viewers::conversation_update_script(&media_id, &message));
             }
         }
@@ -162,9 +165,10 @@ pub(crate) fn ConversationScreen(
             document::eval(&frame_script(&media_id, &theme_message(&theme())));
         }
     });
+    let current_tab = use_hook(|| Rc::new(std::cell::RefCell::new(tab.clone())));
+    current_tab.replace(tab.clone());
     use_hook({
         let media_id = media_id.clone();
-        let environment = tab.environment().clone();
         move || {
             spawn(async move {
                 let mut heard = document::eval(&format!(
@@ -172,11 +176,24 @@ pub(crate) fn ConversationScreen(
                     const f=document.getElementById({media_id:?});
                     if(!f || e.source!==f.contentWindow)return;
                     const m=e.data;
-                    if(m && (m.tsumugiConversationCopy===1 || m.tsumugiViewerOpen===1 || m.tsumugiConversationFocus===1 || typeof m.tsumugiLocalIssue==='string' || typeof m.tsumugiConversationPicture==='string' || typeof m.tsumugiSessionCode==='string'))dioxus.send(m);
+                    if(m && (typeof m.tsumugiConversationEarlier==='number' || m.tsumugiConversationCopy===1 || m.tsumugiViewerOpen===1 || m.tsumugiConversationFocus===1 || typeof m.tsumugiLocalIssue==='string' || typeof m.tsumugiConversationPicture==='string' || typeof m.tsumugiSessionCode==='string'))dioxus.send(m);
                 }}); await new Promise(() => {{}});"
             ));
                 while let Ok(m) = heard.recv::<serde_json::Value>().await {
-                    if m["tsumugiConversationFocus"] == 1 {
+                    let tab = current_tab.borrow().clone();
+                    let environment = tab.environment().clone();
+                    if let Some(messages) = m["tsumugiConversationEarlier"]
+                        .as_u64()
+                        .and_then(|n| usize::try_from(n).ok())
+                    {
+                        let valid = read.peek().as_deref().is_some_and(|r| {
+                            m["conversation"].as_str() == Some(r.id.as_str())
+                                && conversation_earlier(r).is_some_and(|next| messages <= next)
+                        });
+                        if valid {
+                            app.dispatch(Msg::ConversationEarlier { tab, messages });
+                        }
+                    } else if m["tsumugiConversationFocus"] == 1 {
                         app.dispatch(Msg::WindowFocus(window));
                         app.dispatch(Msg::Focus(tsumugi_core::content::Area::Console));
                     } else if m["tsumugiConversationCopy"] == 1 {

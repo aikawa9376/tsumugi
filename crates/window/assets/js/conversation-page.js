@@ -1,6 +1,12 @@
 (function(){
 var opened=new Map(),following=true,top=0,conversation=null;
+var earlier=0,askedEarlier=0,pendingPrepend=null,switched=false;
 var issueNumbers='[]';
+function askEarlier(){
+  if(!earlier||askedEarlier===earlier)return;
+  askedEarlier=earlier;
+  parent.postMessage({tsumugiConversationEarlier:earlier,conversation:conversation},'*');
+}
 function bottom(){scrollTo(0,document.documentElement.scrollHeight);}
 // When each message was said, in the reader's own time: the hour alone for
 // today's, the day too for an earlier one's.
@@ -88,11 +94,37 @@ window.tsumugiPatch=function(thread,html){
   var t=document.createElement('template');t.innerHTML=html;
   var next=Array.prototype.slice.call(t.content.childNodes);
   var old=Array.prototype.slice.call(thread.childNodes);
+  next.forEach(function(n){n.tsumugiSource=source(n);});
+  // The button may disappear on the last page. Align the first unchanged
+  // block after it, even if a run split across the old cut has grown.
+  var reset=switched;
+  switched=false;
+  if(!reset&&old[0]?.hasAttribute?.('data-conversation-earlier')&&
+      (!next[0]?.hasAttribute?.('data-conversation-earlier')||old[1]?.tsumugiSource!==next[1]?.tsumugiSource)){
+    var start=next[0]?.hasAttribute?.('data-conversation-earlier')?1:0;
+    var positions=new Map();
+    var matched=false;
+    for(var j=start;j<next.length;j++)positions.set(next[j].tsumugiSource,j);
+    for(var k=1;k<old.length;k++){
+      var anchor=old[k],at=positions.get(anchor.tsumugiSource);
+      if(at===undefined||anchor.nodeType!==1||anchor.classList.contains('conversation-turn-end'))continue;
+      matched=true;
+      if(at!==k||!start){
+        if(!following)pendingPrepend={anchor:anchor,y:anchor.getBoundingClientRect().top};
+        var keep=start;
+        while(keep<k)thread.removeChild(old[keep++]);
+        for(var i=start;i<at;i++)thread.insertBefore(next[i],anchor);
+        old=old.slice(k);
+        next=next.slice(at);
+      }
+      break;
+    }
+    if(!matched)reset=true;
+  }
   next.forEach(function(n,i){
-    var raw=source(n),was=old[i];
-    if(was&&was.tsumugiSource===raw)return;
-    n.tsumugiSource=raw;
-    if(!was&&old.length&&n.nodeType===1)n.classList.add("new");
+    var raw=n.tsumugiSource,was=old[i];
+    if(!reset&&was&&was.tsumugiSource===raw)return;
+    if(!reset&&!was&&old.length&&n.nodeType===1)n.classList.add("new");
     if(was)thread.replaceChild(n,was);else thread.appendChild(n);
   });
   for(var i=next.length;i<old.length;i++)thread.removeChild(old[i]);
@@ -100,9 +132,18 @@ window.tsumugiPatch=function(thread,html){
 };
 addEventListener('resize',function(){if(following)bottom();});
 addEventListener('scroll',function(){
+  var up=scrollY<top;
   top=scrollY;
-  following=document.documentElement.scrollHeight-scrollY-innerHeight<64;
+  var height=document.documentElement.scrollHeight;
+  following=height-scrollY-innerHeight<64;
+  if(up&&top<=300&&height>innerHeight)askEarlier();
 },{passive:true});
+addEventListener('wheel',function(e){
+  if(e.deltaY<0&&scrollY<=0)askEarlier();
+},{passive:true});
+document.addEventListener('click',function(e){
+  if(e.target&&e.target.closest&&e.target.closest('[data-conversation-earlier]'))askEarlier();
+});
 // Run before the Markdown page replaces the contents, while the old scroll
 // height still tells whether the user was following the latest reply.
 addEventListener('message',function(e){
@@ -111,7 +152,10 @@ addEventListener('message',function(e){
   top=scrollY;
   if(typeof m.conversation==='string' && m.conversation!==conversation){
     conversation=m.conversation;opened.clear();following=true;top=0;
+    askedEarlier=0;pendingPrepend=null;switched=true;
   }
+  earlier=m.earlier||0;
+  if(earlier!==askedEarlier)askedEarlier=0;
   if(Array.isArray(m.issueNumbers))issueNumbers=JSON.stringify(m.issueNumbers);
 });
 document.addEventListener('toggle',function(e){
@@ -152,6 +196,7 @@ document.addEventListener('DOMContentLoaded',function(){
   var thread=document.querySelector('.conversation-thread');
   if(!thread)return;
   conversation=thread.getAttribute('data-conversation');
+  earlier=Number(thread.getAttribute('data-earlier'));
   issueNumbers=thread.getAttribute('data-issue-numbers')||'[]';
   kept(thread);
   times(thread);
@@ -161,7 +206,14 @@ document.addEventListener('DOMContentLoaded',function(){
     thread.querySelectorAll('details[data-progress]').forEach(function(d){
       d.open=opened.get(d.getAttribute('data-progress'))??(d.getAttribute('data-default')==='open');
     });
-    if(following)requestAnimationFrame(bottom);else scrollTo(0,top);
+    var prepend=pendingPrepend;
+    pendingPrepend=null;
+    if(following)requestAnimationFrame(bottom);
+    else{
+      if(prepend)top=scrollY+prepend.anchor.getBoundingClientRect().top-prepend.y;
+      scrollTo(0,top);
+      top=scrollY;
+    }
   }).observe(thread,{childList:true});
   // What is drawn after the replies are put in, as highlighted code or an
   // image read, makes the page taller with no change to its children.

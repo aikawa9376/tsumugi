@@ -202,6 +202,7 @@ pub fn conversation_document(
     theme: &Document,
     nonce: &str,
     conversation: &str,
+    earlier: Option<usize>,
     issue_numbers: &BTreeSet<String>,
 ) -> String {
     discussion_document(
@@ -209,7 +210,7 @@ pub fn conversation_document(
         libraries,
         theme,
         nonce,
-        Some((conversation, issue_numbers)),
+        Some((conversation, earlier, issue_numbers)),
     )
 }
 
@@ -218,13 +219,14 @@ fn discussion_document(
     libraries: Libraries,
     theme: &Document,
     nonce: &str,
-    conversation: Option<(&str, &BTreeSet<String>)>,
+    conversation: Option<(&str, Option<usize>, &BTreeSet<String>)>,
 ) -> String {
     let metadata = conversation
-        .map(|(id, issue_numbers)| {
+        .map(|(id, earlier, issue_numbers)| {
+            let earlier = earlier.unwrap_or_default();
             let numbers = serde_json::to_string(issue_numbers).expect("issue numbers are strings");
             format!(
-                " data-conversation=\"{}\" data-issue-numbers=\"{}\"",
+                " data-conversation=\"{}\" data-earlier=\"{earlier}\" data-issue-numbers=\"{}\"",
                 escape(id),
                 escape(&numbers)
             )

@@ -51,7 +51,7 @@ pub fn conversation_fragment(
 pub struct ConversationRenderer {
     id: String,
     known: KnownCodes,
-    parts: Vec<RenderedPart>,
+    parts: HashMap<usize, RenderedPart>,
     #[cfg(test)]
     draws: usize,
 }
@@ -64,9 +64,22 @@ struct RenderedPart {
 }
 
 impl ConversationRenderer {
-    pub fn render(
+    #[cfg(test)]
+    fn render(
         &mut self,
         id: &str,
+        messages: &[Message],
+        working: bool,
+        known: &KnownCodes,
+        pictures: &[MessagePictures],
+        thumbs: &HashMap<PathBuf, Option<Arc<str>>>,
+    ) -> String {
+        self.render_at((id, 0), messages, working, known, pictures, thumbs)
+    }
+
+    pub fn render_at(
+        &mut self,
+        (id, before): (&str, usize),
         messages: &[Message],
         working: bool,
         known: &KnownCodes,
@@ -78,9 +91,14 @@ impl ConversationRenderer {
             id.clone_into(&mut self.id);
             self.known.clone_from(known);
         }
+        let mut out = String::new();
+        if before > 0 {
+            out.push_str(r#"<button type="button" class="conversation-earlier" data-conversation-earlier>Show earlier messages</button>"#);
+        }
         if messages.is_empty() {
             self.parts.clear();
-            return "<p class=\"conversation-empty\">No conversation yet.</p>".into();
+            out.push_str(r#"<p class="conversation-empty">No conversation yet.</p>"#);
+            return out;
         }
         let mut buttons = HashMap::<usize, String>::new();
         for picture in pictures {
@@ -89,7 +107,7 @@ impl ConversationRenderer {
                     && let Some(path) = path.to_str()
                 {
                     let path = escape(path);
-                    buttons.entry(picture.message).or_default().push_str(&format!(
+                    buttons.entry(before + picture.message).or_default().push_str(&format!(
                     "<button type=\"button\" class=\"conversation-picture\" data-conversation-picture=\"{path}\" \
                      title=\"Enlarge picture\"><img src=\"{}\" alt=\"{path}\"></button>",
                     escape(url)
@@ -99,7 +117,7 @@ impl ConversationRenderer {
         }
         let parts = runs::parts(messages);
         let last = parts.len().saturating_sub(1);
-        let mut out = String::new();
+        let mut cached = std::mem::replace(&mut self.parts, HashMap::with_capacity(parts.len()));
         // When the turn under way began and when it last said or did anything.
         let mut turn: Option<(Option<u64>, Option<u64>)> = None;
         for (n, part) in parts.iter().enumerate() {
@@ -122,20 +140,22 @@ impl ConversationRenderer {
                 | Part::Plan(i, ..)
                 | Part::Asked(i, ..) => vec![*i],
             };
+            let index = before + indices[0];
             let images = match part {
-                Part::Said(i, _) => buttons.remove(i).unwrap_or_default(),
+                Part::Said(..) => buttons.remove(&index).unwrap_or_default(),
                 _ => String::new(),
             };
-            if let Some(previous) = self.parts.get(n)
+            if let Some(previous) = cached.remove(&index)
                 && previous.live == live
                 && previous.buttons == images
                 && previous
                     .messages
                     .iter()
                     .map(|(i, m)| (*i, m))
-                    .eq(indices.iter().map(|&i| (i, &messages[i])))
+                    .eq(indices.iter().map(|&i| (before + i, &messages[i])))
             {
                 out.push_str(&previous.html);
+                self.parts.insert(index, previous);
                 continue;
             }
             #[cfg(test)]
@@ -144,41 +164,36 @@ impl ConversationRenderer {
             }
             let start = out.len();
             match part {
-                Part::Incoming(i, card) => out.push_str(&incoming(*i, card, known)),
-                Part::TurnError(i, m) => out.push_str(&format!(
-                    "<section class=\"conversation-message conversation-error\" data-message=\"{i}\">\
+                Part::Incoming(_, card) => out.push_str(&incoming(index, card, known)),
+                Part::TurnError(_, m) => out.push_str(&format!(
+                    "<section class=\"conversation-message conversation-error\" data-message=\"{index}\">\
                     <details><summary>Turn error: {}</summary><pre>{}</pre></details>{}</section>",
                     escape(&runs::error_preview(&m.text)),
                     escape(&m.text),
                     foot(m)
                 )),
-                Part::Said(i, m) => out.push_str(&said(
+                Part::Said(_, m) => out.push_str(&said(
                     m,
-                    *i,
+                    index,
                     known,
                     &images,
                 )),
-                Part::Plan(i, tool, steps) => out.push_str(&plan(tool, steps, *i)),
-                Part::Asked(i, tool, asked) => out.push_str(&question(tool, asked, *i, live)),
-                Part::Progress(i, m) => out.push_str(&progress(m, *i, known)),
-                Part::Work(work) => out.push_str(&run(work, live, known)),
+                Part::Plan(_, tool, steps) => out.push_str(&plan(tool, steps, index)),
+                Part::Asked(_, tool, asked) => out.push_str(&question(tool, asked, index, live)),
+                Part::Progress(_, m) => out.push_str(&progress(m, index, known)),
+                Part::Work(work) => out.push_str(&run(work, before, live, known)),
             }
             let rendered = RenderedPart {
                 messages: indices
                     .into_iter()
-                    .map(|i| (i, messages[i].clone()))
+                    .map(|i| (before + i, messages[i].clone()))
                     .collect(),
                 live,
                 buttons: images,
                 html: out[start..].to_owned(),
             };
-            if let Some(previous) = self.parts.get_mut(n) {
-                *previous = rendered;
-            } else {
-                self.parts.push(rendered);
-            }
+            self.parts.insert(index, rendered);
         }
-        self.parts.truncate(parts.len());
         if !working {
             out.push_str(&turn_end(turn));
         }
@@ -347,8 +362,8 @@ fn progress(m: &Message, index: usize, known: &KnownCodes) -> String {
 
 /// The work between two things said: one line for a single thing done,
 /// else one folded line telling all of it, which opens to a line each.
-fn run(work: &[(usize, &Message)], live: bool, known: &KnownCodes) -> String {
-    let lines = lines(work, live, known);
+fn run(work: &[(usize, &Message)], before: usize, live: bool, known: &KnownCodes) -> String {
+    let lines = lines(work, before, live, known);
     if lines.len() == 1 {
         return lines.into_iter().next().unwrap_or_default();
     }
@@ -376,7 +391,7 @@ fn run(work: &[(usize, &Message)], live: bool, known: &KnownCodes) -> String {
         "<details class=\"conversation-run {state}\" data-progress=\"run-{}\">\
         <summary>{mark}<span class=\"conversation-run-heading\">{}</span>{counts}{failed}{}</summary>\
         <div class=\"conversation-run-lines\">{}</div></details>",
-        work[0].0,
+        before + work[0].0,
         escape(&heading.text),
         icon(Icon::ChevronRight),
         lines.concat(),
@@ -384,15 +399,16 @@ fn run(work: &[(usize, &Message)], live: bool, known: &KnownCodes) -> String {
 }
 
 /// A line for each thing the work did: thinking that follows on, as one.
-fn lines(work: &[(usize, &Message)], live: bool, known: &KnownCodes) -> Vec<String> {
+fn lines(work: &[(usize, &Message)], before: usize, live: bool, known: &KnownCodes) -> Vec<String> {
     runs::items(work)
         .into_iter()
         .map(|item| match item {
-            Item::Call { index, tool } => call(tool, index, live),
+            Item::Call { index, tool } => call(tool, before + index, live),
             Item::Thought { index, text } => format!(
-                "<details class=\"conversation-thought\" data-progress=\"thought-{index}\">\
+                "<details class=\"conversation-thought\" data-progress=\"thought-{}\">\
                 <summary>{}<span class=\"conversation-tool-verb\">Thought</span>{}</summary>\
                 <div class=\"conversation-thought-text markdown-body\">{}</div></details>",
+                before + index,
                 icon(Icon::Message),
                 icon(Icon::ChevronRight),
                 post(&text, known),
@@ -608,6 +624,60 @@ fn plan(tool: &Tool, steps: &[(Step, String)], index: usize) -> String {
         icon(Icon::ListTree),
         steps.len(),
     )
+}
+
+#[test]
+fn reading_back_keeps_absolute_messages_folds_and_pictures_without_redrawing_the_tail() {
+    let mut messages = vec![
+        Message {
+            role: Role::User,
+            text: "hello".into(),
+            at_ms: None,
+            thinking: false,
+            incoming: None,
+            turn_error: false,
+            narration: false,
+            tool: None,
+        };
+        400
+    ];
+    messages[201].role = Role::Assistant;
+    messages[201].thinking = true;
+    let mut renderer = ConversationRenderer::default();
+    let thumbs = HashMap::from([(
+        PathBuf::from("/a"),
+        Some(Arc::<str>::from("data:image/png;base64,AA")),
+    )]);
+    let known = KnownCodes::default();
+    for before in [300, 100] {
+        let draws = renderer.draws;
+        let pictures = [MessagePictures {
+            message: 300 - before,
+            paths: vec!["/a".into()],
+        }];
+        let html = renderer.render_at(
+            ("a", before),
+            &messages[before - 100..],
+            false,
+            &known,
+            &pictures,
+            &thumbs,
+        );
+        assert!(html.contains("data-conversation-earlier"));
+        let (_, tail) = html.split_once(r#"data-message="300""#).unwrap();
+        assert!(
+            tail.split_once("</section>")
+                .unwrap()
+                .0
+                .contains(r#"data-conversation-picture="/a""#)
+        );
+        assert!(tail.contains(r#"data-progress="thought-301""#));
+        assert_eq!(renderer.draws - draws, 200);
+    }
+    assert!(
+        !conversation_fragment(&messages, false, &known, &[], &thumbs)
+            .contains("data-conversation-earlier")
+    );
 }
 
 #[cfg(test)]
