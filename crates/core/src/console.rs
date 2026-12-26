@@ -362,10 +362,11 @@ pub(crate) fn press(state: &mut ViewState, key: Key, probe: Probe) -> Vec<Effect
         // A sequence of the console's own begun with Ctrl, as Ctrl-g begins
         // some, is the same read as live.
         let first = console.pending.first().unwrap_or(&key);
+        let own = route::for_agent(vec![Context::Console], agent);
         let own_sequence = first.ctrl
             && route::escape_to_prompt(state.content.active(), waits(state))
             && state.chrome.keymap.resolve(&[Context::Global], &[], first) == Step::Nothing
-            && state.chrome.keymap.resolve(&[Context::Console], &[], first) == Step::Wait;
+            && state.chrome.keymap.resolve(&own, &[], first) == Step::Wait;
         windowing = !own_sequence
             && (!console.pending.is_empty()
                 || route::app_key(&key)
@@ -647,6 +648,10 @@ pub(crate) fn ask_input(state: &ViewState) -> Vec<Effect> {
     if waits(state)
         || works(state)
         || console.direct
+        // Its Ctrl-g would come into the middle of keys the user is pressing.
+        // What was typed is still asked for once the prompt is entered.
+        || console.send_next
+        || !console.pending.is_empty()
         || !console.stale.contains(tab)
         || !console.prompt_runs
         || !console.answers

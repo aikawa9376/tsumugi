@@ -31,6 +31,7 @@ fn footer_view(
         area,
         shown: window.content.active(),
         direct: window.console.direct,
+        next: window.console.send_next,
         answering: answer.answering,
         reading: reader_mode.as_deref(),
         prompt: window.prompt.mode,

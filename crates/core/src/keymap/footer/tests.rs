@@ -180,6 +180,7 @@ impl Footer<'_> {
             dialog: false,
             answering: false,
             direct: false,
+            next: false,
             reading: false,
             filtering: false,
         }

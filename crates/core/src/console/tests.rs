@@ -684,6 +684,18 @@ fn a_session_that_stops_taking_every_key_is_asked_for_its_input_a_moment_later()
 }
 
 #[test]
+fn a_session_is_not_asked_for_its_input_in_the_middle_of_keys() {
+    let ctrl_g = press(Key::new("g").ctrl(), with_pane());
+    for keys in [ctrl_g, Msg::ConsoleSendNext] {
+        let run = asking().send(keys).send(Msg::AskInput);
+        assert_eq!(run.last_effects(), []);
+        assert!(run.state().console.stale.contains(&tab("a")));
+    }
+    let run = asking().send(Msg::AskInput);
+    assert_eq!(run.last_effects(), [Effect::AskInput(tab("a"))]);
+}
+
+#[test]
 fn keys_and_text_that_answer_a_waiting_session_leave_its_input_alone() {
     let waiting = session("a").waiting(Wait::Permission);
     let answering = |area| {
@@ -948,6 +960,27 @@ fn an_agent_s_own_bindings_come_before_the_console_s_live_and_read() {
             run.last_effects(),
             [Effect::PerformKey(want, tab.clone())],
             "{agent:?} {keys:?} {read}"
+        );
+    }
+}
+
+#[test]
+fn an_agent_s_own_sequence_is_the_same_live_and_read() {
+    let keys = "[\"console.claude\"]\n\"Ctrl+x i\" = \"window.split\"\n";
+    for read in [false, true] {
+        let mut run = agent_window(tsumugi_model::Agent::Claude, keys);
+        let mut probe = with_pane();
+        if read {
+            run = run.send(Msg::ReadingStarted);
+            probe = reading(true, 5, false);
+        }
+        let run = run
+            .send(press(Key::new("x").ctrl(), probe.clone()))
+            .send(press(Key::new("i"), probe));
+        assert_eq!(
+            run.last_effects(),
+            [Effect::PerformKey(Action::WindowSplit, Key::new("i"))],
+            "{read}"
         );
     }
 }

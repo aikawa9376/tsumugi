@@ -261,6 +261,7 @@ fn the_footer_names_what_the_keys_do_where_they_are() {
         area,
         shown,
         direct: false,
+        next: false,
         answering: false,
         reading: None,
         prompt: ("insert", "INSERT"),
@@ -294,6 +295,13 @@ fn the_footer_names_what_the_keys_do_where_they_are() {
                 ..at(Area::Console, Some(&session))
             },
             ("DIRECT", "pass"),
+        ),
+        (
+            Footing {
+                next: true,
+                ..at(Area::Console, Some(&session))
+            },
+            ("NEXT", "pass"),
         ),
         (
             Footing {

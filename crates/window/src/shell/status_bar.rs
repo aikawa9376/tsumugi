@@ -27,7 +27,7 @@ pub(crate) fn StatusBar(
     let (line, open) = status();
     let band = match mode.as_str() {
         "CONSOLE" | "READ" | "VISUAL" => "footer operating",
-        "DIRECT" | "PASS" => "footer passing",
+        "DIRECT" | "NEXT" | "PASS" => "footer passing",
         _ => "footer",
     };
     rsx! {
@@ -78,6 +78,7 @@ pub(crate) fn mode_tip(mode: &str, dialog: bool) -> &'static str {
         }
         "PASS" => "Every key goes to the console's program, but Ctrl+q sequences",
         "DIRECT" => "Every key goes to the session until Esc. Ctrl+c sends Esc",
+        "NEXT" => "The next key goes to the session as it is, whatever it is bound to",
         "PICK" => "Choosing where a session works: type to narrow, Enter chooses, Esc closes",
         "INSERT" => "Writing a prompt: Ctrl+Enter or Ctrl+s sends it, Esc stops writing",
         "NORMAL" => "The prompt takes Vim commands: i writes again, Ctrl+q k goes up",

@@ -101,6 +101,7 @@ impl Window<'_> {
             dialog: self.console.dialog && matches!(shown, Some(Tab::Session(..))),
             answering,
             direct: self.console.direct,
+            next: self.console.send_next,
             reading: self.console.reading,
             filtering: if self.sidebar.panel == Panel::Agents {
                 self.sidebar.filtering
@@ -136,6 +137,7 @@ struct Footer<'a> {
     dialog: bool,
     answering: bool,
     direct: bool,
+    next: bool,
     reading: bool,
     filtering: bool,
 }
@@ -307,6 +309,8 @@ impl Footer<'_> {
         } else if self.area == Area::Console && self.direct {
             h.add("Esc", "read");
             h.add("Ctrl+c", "send Esc")
+        } else if self.area == Area::Console && self.next {
+            h.say("the next key goes to the session as it is".into())
         } else if self.area == Area::Console && self.reading {
             if to_prompt {
                 h.add("q", "live");

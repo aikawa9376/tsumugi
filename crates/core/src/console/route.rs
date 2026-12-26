@@ -203,6 +203,8 @@ pub struct Footing<'a> {
     pub shown: Option<&'a Tab>,
     /// The console passes every key on.
     pub direct: bool,
+    /// The console passes the next key on.
+    pub next: bool,
     /// The session shown waits on an answer, or shows a dialog.
     pub answering: bool,
     /// The reader's mode, while the console is read.
@@ -219,6 +221,7 @@ impl Footing<'_> {
             _ if self.picking => ("PICK", "normal"),
             _ if self.repeating => ("REPEAT", "pass"),
             Area::Console if self.direct => ("DIRECT", "pass"),
+            Area::Console if self.next => ("NEXT", "pass"),
             Area::Console if let Some(mode) = self.reading => {
                 if mode.starts_with("visual") || mode.starts_with("select") {
                     ("VISUAL", "normal")
