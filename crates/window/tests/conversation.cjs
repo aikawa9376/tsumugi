@@ -281,3 +281,6 @@ refresh('another', 400, recent);
 fire('wheel', { deltaY: -1 });
 fire('wheel', { deltaY: -1 });
 assert.deepEqual(requests(), [400, 800, 400, 400], 'click and upward wheel work on short tails, reset per conversation');
+refresh('another', 800, earlierButton + '|<p>old</p>|<p>older work</p>|<details data-progress="run-180"></details>');
+assert.ok(history.childNodes.every(n => !n.classList.has('new')),
+  'a single folded run that grows across the cut is still history');

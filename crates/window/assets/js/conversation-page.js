@@ -103,10 +103,12 @@ window.tsumugiPatch=function(thread,html){
       (!next[0]?.hasAttribute?.('data-conversation-earlier')||old[1]?.tsumugiSource!==next[1]?.tsumugiSource)){
     var start=next[0]?.hasAttribute?.('data-conversation-earlier')?1:0;
     var positions=new Map();
+    var matched=false;
     for(var j=start;j<next.length;j++)positions.set(next[j].tsumugiSource,j);
     for(var k=1;k<old.length;k++){
       var anchor=old[k],at=positions.get(anchor.tsumugiSource);
       if(at===undefined||anchor.nodeType!==1||anchor.classList.contains('conversation-turn-end'))continue;
+      matched=true;
       if(at!==k||!start){
         if(!following)pendingPrepend={anchor:anchor,y:anchor.getBoundingClientRect().top};
         var keep=start;
@@ -117,6 +119,7 @@ window.tsumugiPatch=function(thread,html){
       }
       break;
     }
+    if(!matched)reset=true;
   }
   next.forEach(function(n,i){
     var raw=n.tsumugiSource,was=old[i];
