@@ -142,10 +142,7 @@ mod tests {
     #[cfg_attr(windows, ignore = "fakes the agent with a shell script")]
     async fn the_probe_reads_the_models_from_claude_code() {
         let answer = answer();
-        let (dir, claude) = program(
-            "claude",
-            &format!("read line\necho '{answer}'\nexec sleep 30"),
-        );
+        let (dir, claude) = program("claude", &format!("read line\necho '{answer}'\nread eof"));
 
         let got = probe(launching(&claude), dir.path(), Duration::from_secs(5)).await;
 

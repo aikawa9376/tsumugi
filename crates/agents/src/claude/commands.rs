@@ -142,7 +142,7 @@ mod tests {
         let (_dir, p) = program(
             "claude",
             &format!(
-                "[ \"$1\" = --wrapped ] && [ \"$2\" = --output-format ] && [ \"$WRAPPED\" = yes ] || exit 1\nread line\necho '{answer}'\nexec sleep 30"
+                "[ \"$1\" = --wrapped ] && [ \"$2\" = --output-format ] && [ \"$WRAPPED\" = yes ] || exit 1\nread line\necho '{answer}'\nread eof"
             ),
         );
         let program = p.to_str().unwrap().to_string();
@@ -168,7 +168,7 @@ mod tests {
         let answer = answer();
         let (_dir, p) = program(
             "claude",
-            &format!("read line\necho '{{\"type\":\"system\"}}'\necho '{answer}'\nexec sleep 30"),
+            &format!("read line\necho '{{\"type\":\"system\"}}'\necho '{answer}'\nread eof"),
         );
         let got = ask(&p, Duration::from_secs(5)).await.unwrap();
         assert_eq!(got.len(), 2);
@@ -181,7 +181,7 @@ mod tests {
         let (_dir, p) = program(
             "claude",
             &format!(
-                "IFS= read -r line\nprintf '%s\\n' \"$line\" > \"$(dirname \"$0\")/stdin\"\necho '{answer}'\nexec sleep 30"
+                "IFS= read -r line\nprintf '%s\\n' \"$line\" > \"$(dirname \"$0\")/stdin\"\necho '{answer}'\nread eof"
             ),
         );
         ask(&p, Duration::from_secs(5)).await.unwrap();
@@ -206,7 +206,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_program_that_does_not_answer_in_time_offers_nothing() {
-        let (_dir, p) = program("claude", "exec sleep 30");
+        let (_dir, p) = program("claude", "read line\nread eof");
         let started = Instant::now();
         assert_eq!(ask(&p, Duration::from_millis(300)).await, None);
         assert!(started.elapsed() < Duration::from_secs(10));

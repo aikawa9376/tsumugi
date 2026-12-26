@@ -265,7 +265,7 @@ mod tests {
         let (_dir, p) = program(
             "claude",
             &format!(
-                "IFS= read -r line\nprintf '%s\\n' \"$line\" > \"$(dirname \"$0\")/stdin\"\necho '{{\"type\":\"system\"}}'\necho '{answer}'\nexec sleep 30"
+                "IFS= read -r line\nprintf '%s\\n' \"$line\" > \"$(dirname \"$0\")/stdin\"\necho '{{\"type\":\"system\"}}'\necho '{answer}'\nread eof"
             ),
         );
         let dir = p.parent().unwrap();
@@ -280,10 +280,7 @@ mod tests {
     #[tokio::test]
     async fn a_refusal_leaves_the_limits_unknown() {
         let refusal = control_error("Unknown subtype");
-        let (_dir, p) = program(
-            "claude",
-            &format!("read line\necho '{refusal}'\nexec sleep 30"),
-        );
+        let (_dir, p) = program("claude", &format!("read line\necho '{refusal}'\nread eof"));
         let got = probe(launching(&p), p.parent().unwrap(), Duration::from_secs(5)).await;
         assert_eq!(got, None);
     }
