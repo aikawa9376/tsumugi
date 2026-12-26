@@ -759,7 +759,7 @@ fn recording_agent(dir: &Path, runs: &Path) -> PathBuf {
     std::fs::write(
         &path,
         format!(
-            "printf '%s ' \"$@\" | tr '\\n' ' ' >> '{}'\necho >> '{}'\nexec sleep 600\n",
+            "case \" $* \" in *' --plugin-dir '*) ;; *) exit 0;; esac\nprintf '%s ' \"$@\" | tr '\\n' ' ' >> '{}'\necho >> '{}'\nexec sleep 600\n",
             runs.display(),
             runs.display()
         ),
@@ -798,7 +798,7 @@ fn an_existing_mcp_bridge_reaches_the_work_host_after_restart() {
     let credential = root.join("credential");
     let agent = root.join("agent.sh");
     std::fs::write(&agent, format!(
-        "if [ -n \"$TSUMUGI_DELEGATION_TOKEN\" ]; then printf '%s\\n' \"$@\" > '{}.args'; printf '%s\\n%s\\n' \"$TSUMUGI_DELEGATION_ROOT\" \"$TSUMUGI_DELEGATION_TOKEN\" > '{}.tmp'; mv '{}.tmp' '{}'; fi\nexec sleep 600\n",
+        "if [ -n \"$TSUMUGI_DELEGATION_TOKEN\" ]; then printf '%s\\n' \"$@\" > '{}.args'; printf '%s\\n%s\\n' \"$TSUMUGI_DELEGATION_ROOT\" \"$TSUMUGI_DELEGATION_TOKEN\" > '{}.tmp'; mv '{}.tmp' '{}'; exec sleep 600; fi\n",
         credential.display(), credential.display(), credential.display(), credential.display()
     )).unwrap();
     let config = root.join("config/tsumugi");
