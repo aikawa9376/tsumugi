@@ -127,7 +127,9 @@ internal fun App(
             onDone = { adding = false },
         )
         else -> CompositionLocalProvider(
-            LocalPictures provides remember(model) { PictureLoader { path, whole -> model.picture(path, whole) } },
+            LocalPictures provides remember(model, screen.machine, screen.session) {
+                model.pictureLoader(screen.machine, screen.session)
+            },
             LocalStartSideChat provides model::startSideChat,
             LocalSendQueuedNow provides model::sendQueuedNow,
             LocalReviewActions provides model.reviewActions,

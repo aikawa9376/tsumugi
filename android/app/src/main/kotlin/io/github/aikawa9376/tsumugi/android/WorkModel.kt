@@ -298,7 +298,11 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
 
     private val confirmation = MutableStateFlow<Intent?>(null)
     val installConfirmation: StateFlow<Intent?> = confirmation.asStateFlow()
-    private val pictures = BytesCache(24 * 1024 * 1024)
+    private val pictures = PictureStore()
+
+    internal fun pictureLoader(machine: String?, session: String?) =
+        PictureLoader(machine, session, pictures, ::picture)
+
     private val commandPreferences = application.getSharedPreferences("recent-prompt-commands", Context.MODE_PRIVATE)
     private val recentCommands = RecentCommands(
         readSlot = { commandPreferences.getString(it.toString(), null) },
@@ -972,7 +976,9 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         return if (secretWatch(source) === watch) result else Result.failure(changed)
     }
 
-    internal val projectChanges = ProjectChanges(viewModelScope) { source, change ->
+    internal val projectChanges = ProjectChanges(viewModelScope, report = { why ->
+        state.update { it.copy(problem = "Project change: $why") }
+    }) { source, change ->
         manageAsk(source, { ProjectOutcome.Failed(it) }, { ProjectOutcome.Unconfirmed(it) }) {
             phone.changeProject(it, source.generation, change)
         }
@@ -1670,14 +1676,14 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** A picture a message carried, as the work machine keeps it: whole, or as the small copy a list draws. */
-    suspend fun picture(path: String, whole: Boolean): ByteArray? {
-        val key = "$whole:$path"
-        pictures[key]?.let { return it }
+    private suspend fun picture(key: PictureKey, whole: Boolean): ByteArray? {
+        val screen = state.value
+        if (screen.machine != key.machine || screen.session != key.session) return null
         val watch = watching ?: return null
-        val generation = state.value.generation ?: return null
-        val bytes = withContext(Dispatchers.IO) { runCatching { phone.picture(watch, generation, path, whole) }.getOrNull() }
-        if (bytes != null) pictures.put(key, bytes)
-        return bytes
+        val generation = screen.generation ?: return null
+        return withContext(Dispatchers.IO) {
+            runCatching { phone.picture(watch, generation, key.path, whole) }.getOrNull()
+        }
     }
 
     /** Send what waits in the session's queue now, which makes the agent leave what it is doing. */

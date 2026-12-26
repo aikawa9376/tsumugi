@@ -14,26 +14,43 @@ import io.github.aikawa9376.tsumugi.core.ProjectChange
 import io.github.aikawa9376.tsumugi.core.ProjectOutcome
 import io.github.aikawa9376.tsumugi.core.ProjectStatus
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 
-/** The work model owns a pending save so a rotated sheet can still receive its answer. */
 internal class ProjectChanges(
     private val scope: CoroutineScope,
+    private val report: (String) -> Unit,
     private val send: suspend (SettingsSource, ProjectChange) -> ProjectOutcome,
 ) {
-    private val requests = mutableStateMapOf<Pair<String, String>, Deferred<ProjectOutcome>>()
+    private val requests = mutableStateMapOf<Pair<String, String>, Unit>()
+    private val editors = mutableMapOf<Pair<String, String>, (String?) -> Unit>()
 
     fun submit(source: SettingsSource, id: String, change: ProjectChange) {
         val key = source.machine to id
         if (key in requests) return
-        requests[key] = scope.async { send(source, change) }
+        requests[key] = Unit
+        scope.launch {
+            val problem = try {
+                when (val answer = send(source, change)) {
+                    ProjectOutcome.Done -> null
+                    is ProjectOutcome.Failed -> answer.why
+                    is ProjectOutcome.Refused -> answer.why
+                    is ProjectOutcome.Unconfirmed -> "Change unconfirmed. Check the project before retrying. ${answer.why}"
+                }
+            } finally {
+                requests.remove(key)
+            }
+            val editor = editors[key]
+            if (editor != null) editor(problem)
+            else if (problem != null) report(problem)
+        }
     }
 
-    fun pending(machine: String?, id: String) = machine?.let { requests[it to id] }
+    fun pending(machine: String?, id: String) = machine != null && (machine to id) in requests
 
-    fun consumed(machine: String?, id: String) {
-        if (machine != null) requests.remove(machine to id)
+    fun observe(machine: String, id: String, receive: (String?) -> Unit): () -> Unit {
+        val key = machine to id
+        editors[key] = receive
+        return { editors.remove(key, receive) }
     }
 }
 
@@ -60,8 +77,7 @@ internal fun ProjectEditor(
     var confirming by rememberSaveable { mutableStateOf(false) }
     var problem by rememberSaveable { mutableStateOf<String?>(null) }
     val source = screen.projectSource()
-    val pending = changes.pending(screen.machine, id)
-    val busy = pending != null
+    val busy = changes.pending(screen.machine, id)
 
     fun send(action: ProjectChange) {
         if (busy || source == null) return
@@ -69,15 +85,12 @@ internal fun ProjectEditor(
         changes.submit(source, id, action)
     }
 
-    LaunchedEffect(pending) {
-        if (pending == null) return@LaunchedEffect
-        val answer = pending.await()
-        changes.consumed(screen.machine, id)
-        when (answer) {
-            ProjectOutcome.Done -> onSaved()
-            is ProjectOutcome.Failed -> problem = answer.why
-            is ProjectOutcome.Refused -> problem = answer.why
-            is ProjectOutcome.Unconfirmed -> problem = "Change unconfirmed. Check the project before retrying. ${answer.why}"
+    val saved by rememberUpdatedState(onSaved)
+    screen.machine?.let { machine ->
+        DisposableEffect(changes, machine, id) {
+            onDispose(changes.observe(machine, id) { failure ->
+                if (failure == null) saved() else problem = failure
+            })
         }
     }
 
