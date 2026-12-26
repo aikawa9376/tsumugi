@@ -25,6 +25,15 @@ use crate::held::{RELEASE, held_by};
 use crate::screen::{Overrides, screen_of};
 use crate::{Key, Palette, Presence, Rgb, Screen};
 
+/// The parts of a screen needed when a native terminal draws the cells.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ScreenSummary {
+    pub cols: usize,
+    pub rows: usize,
+    pub background: Rgb,
+    pub caret: Option<(usize, usize)>,
+}
+
 /// How large a pane is, in cells and in the pixels of a cell.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Size {
@@ -503,6 +512,27 @@ impl Pane {
                 _slot: slot,
             })
             .is_ok()
+    }
+
+    /// The current grid size in columns and rows.
+    pub fn dims(&self) -> (u16, u16) {
+        let s = self.state.lock().unwrap();
+        let grid = s.shadow.screen();
+        (grid.cols(), grid.rows())
+    }
+
+    pub fn summary(&self) -> ScreenSummary {
+        let s = self.state.lock().unwrap();
+        let grid = s.shadow.screen();
+        ScreenSummary {
+            cols: grid.cols().into(),
+            rows: grid.rows().into(),
+            background: s.overrides.background.unwrap_or(s.palette.background),
+            caret: (s.shadow.viewport() == 0).then(|| {
+                let cursor = grid.cursor();
+                (cursor.row.into(), cursor.col.into())
+            }),
+        }
     }
 
     /// The screen as the view is scrolled now.
@@ -1013,6 +1043,61 @@ fn merged(draws: Vec<ImageDraw>) -> Vec<ImageDraw> {
 mod tests {
     use super::*;
     use crate::held::gated;
+
+    #[tokio::test]
+    async fn pane_summary_matches_the_screen_with_hidden_cursor_osc_11_and_scrollback() {
+        let dims = GridDims {
+            cols: 43,
+            rows: 7,
+            pixel_w: 0,
+            pixel_h: 0,
+        };
+        let pane = Pane {
+            id: 1,
+            last_input_ms: AtomicU64::new(0),
+            input: Default::default(),
+            state: Arc::new(Mutex::new(State::new(
+                dims,
+                Palette::default(),
+                false,
+                (8.0, 16.0),
+            ))),
+            out: mpsc::unbounded_channel().0,
+            slots: None,
+            waker: Arc::new(|| {}),
+            reader: tokio::spawn(async {}),
+        };
+        let check = || {
+            let screen = pane.screen();
+            assert_eq!(pane.dims(), (screen.cols as u16, screen.rows as u16));
+            let summary = pane.summary();
+            assert_eq!((summary.cols, summary.rows), (screen.cols, screen.rows));
+            assert_eq!(summary.background, screen.background);
+            assert_eq!(summary.caret, screen.caret);
+            summary
+        };
+        assert_eq!(check().background, Palette::default().background);
+        let apply = |msg| assert!(pane.state.lock().unwrap().grid(&msg));
+        apply(GridMsg::CursorState {
+            row: 2,
+            col: 7,
+            visible: false,
+            style: Default::default(),
+            blink: false,
+        });
+        apply(GridMsg::ThemeColor {
+            channel: ThemeChannel::Background,
+            action: felis_protocol::messages::ThemeAction::Set { rgb: (1, 2, 3) },
+        });
+        assert_eq!(check().background, Rgb::new(1, 2, 3));
+        assert_eq!(check().caret, Some((2, 7)));
+        apply(GridMsg::ViewportState {
+            lines_from_bottom: 1,
+            max: 10,
+            anchor: None,
+        });
+        assert_eq!(check().caret, None);
+    }
 
     fn draw(id: u32, x: f32, y: f32) -> ImageDraw {
         ImageDraw {

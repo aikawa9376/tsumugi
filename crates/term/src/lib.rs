@@ -25,7 +25,7 @@ pub use daemon::{
 pub use held::{HOLD, hold};
 pub use input::{Input, Key};
 pub use palette::{Palette, Rgb};
-pub use pane::{Drawn, Pane, Picture, Size};
+pub use pane::{Drawn, Pane, Picture, ScreenSummary, Size};
 pub use permission::InputPermission;
 pub use presence::Presence;
 pub use screen::{Cursor, CursorShape, Line, Part, Run, Screen, Style, block, set_apart};
