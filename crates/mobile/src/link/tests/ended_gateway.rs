@@ -231,3 +231,25 @@ async fn a_summary_allows_the_full_model_run_but_stops_after_65_seconds() {
         }
     }
 }
+
+#[tokio::test]
+async fn resume_requires_80_even_when_the_host_speaks_81() {
+    let hello = Hello {
+        speaks: vec![ENDED_SUMMARIES],
+        build: "test".into(),
+        endpoint: None,
+        terminal: None,
+        mutation_epoch: None,
+    };
+    let mut work = Work {
+        events: Frames::new(BufReader::new(tokio::io::empty())),
+        requests: Vec::new(),
+        version: ENDED_SUMMARIES,
+    };
+    let result = ended::resume_start(&mut work, &hello, "f9vu".parse().unwrap()).await;
+    assert_eq!(
+        result.unwrap_err(),
+        not_sent("The work machine does not tell of ended sessions")
+    );
+    assert!(work.requests.is_empty());
+}
