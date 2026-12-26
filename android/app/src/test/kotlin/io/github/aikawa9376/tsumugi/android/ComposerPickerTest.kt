@@ -1,5 +1,6 @@
 package io.github.aikawa9376.tsumugi.android
 
+import androidx.compose.material3.SwipeToDismissBoxValue
 import io.github.aikawa9376.tsumugi.core.Conversation
 import io.github.aikawa9376.tsumugi.core.ConversationPart
 import io.github.aikawa9376.tsumugi.core.PromptCommand
@@ -11,6 +12,22 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class ComposerPickerTest {
+    @Test
+    fun composer_and_left_swipe_only_dismiss_a_reply() {
+        val called = mutableListOf<String>()
+        val actions = ReplyDismissals(setOf("reply")) { called.add(it) }
+        assertNull(actions.action("permission"))
+        assertNull(actions.action("question"))
+        assertNull(ReplyDismissals(emptySet()) {}.action("reply"))
+        val dismiss = requireNotNull(actions.action("reply"))
+        dismiss()
+        actions.swipe("question", SwipeToDismissBoxValue.EndToStart)
+        actions.swipe("reply", SwipeToDismissBoxValue.StartToEnd)
+        assertEquals(listOf("reply"), called)
+        actions.swipe("reply", SwipeToDismissBoxValue.EndToStart)
+        assertEquals(listOf("reply", "reply"), called)
+    }
+
     @Test
     fun attachment_only_drafts_offer_side_chat_but_empty_or_starting_drafts_do_not() {
         assertEquals(true, offersComposerSideChat(offered = true, sendEnabled = true))

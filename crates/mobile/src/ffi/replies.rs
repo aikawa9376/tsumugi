@@ -118,6 +118,24 @@ impl Phone {
         outcome.into()
     }
 
+    pub fn dismiss_reply_wait(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+        session: String,
+    ) -> Result<(), PhoneError> {
+        let current = || watch.route_for_reply_dismiss(&generation, &session);
+        let route = current().ok_or_else(|| failed("The reply wait or connection changed"))?;
+        self.runtime
+            .block_on(link::dismiss_reply_wait(
+                &route.remote,
+                &route.identity,
+                session.clone(),
+                || current().is_some_and(|live| Arc::ptr_eq(&live, &route)),
+            ))
+            .map_err(failed)
+    }
+
     pub fn start_side_chat(
         &self,
         watch: Arc<WorkWatch>,

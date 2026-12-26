@@ -21,6 +21,16 @@ class NotificationTransitionsTest {
     private val reported = session("done", Prompt.Message)
 
     @Test
+    fun dismissing_a_reply_clears_its_notification_without_announcing_another_turn() {
+        listing(working)
+        listing(reply)
+        val cleared = mutableListOf<SessionKey>()
+        val alerts = tracker.take("host", listOf(reported), null, everything) { cleared.add(it) }
+        assertEquals(emptyList<SessionAlert>(), alerts)
+        assertEquals(listOf(SessionKey("work", "session")), cleared)
+    }
+
+    @Test
     fun the_first_listing_for_a_work_host_sets_the_baseline_for_notifications() {
         assertEquals(emptyList<SessionAlert>(), listing(permission))
         assertEquals(emptyList<SessionAlert>(), tracker.take("restarted", listOf(reply), null))

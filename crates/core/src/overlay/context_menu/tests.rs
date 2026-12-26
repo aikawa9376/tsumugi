@@ -2,7 +2,7 @@ use super::*;
 use crate::testing::here;
 
 fn grouped(target: Target, s: Option<&Session>) -> Vec<Vec<Action>> {
-    groups(&target, s, Reach::Here)
+    groups(&target, s, Reach::Here, false)
         .into_iter()
         .map(|g| g.into_iter().map(|(a, _)| a).collect())
         .collect()
@@ -611,4 +611,25 @@ fn a_session_whose_program_exited_is_offered_a_restart_first() {
         )
         .contains(&Action::SessionRestart)
     );
+}
+
+#[test]
+fn only_a_dismissible_reply_adds_the_session_action() {
+    let s = session();
+    for target in [
+        Target::Row(Item::Bot(here(), "p".into(), "b".into())),
+        Target::Row(Item::Session(here(), "a".into())),
+        Target::Row(Item::Waiting(here(), "a".into())),
+        Target::Tab(Tab::Session(here(), "a".into())),
+    ] {
+        for enabled in [false, true] {
+            assert_eq!(
+                groups(&target, Some(&s), Reach::Here, enabled)
+                    .into_iter()
+                    .flatten()
+                    .any(|(a, _)| a == Action::SessionDismissReplyWait),
+                enabled
+            );
+        }
+    }
 }

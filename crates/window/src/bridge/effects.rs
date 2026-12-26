@@ -245,6 +245,17 @@ impl AppCtx {
                 name,
                 force,
             } => self.new_bot_chat(environment, id, name, force),
+            Effect::SessionDismissReplyWait { environment, id } => {
+                let app = *self;
+                let asked = app.ask_in(&environment, Ask::DismissReplyWait { session: id });
+                self.keep(async move {
+                    match asked.await {
+                        Answer::Done => (),
+                        Answer::Failed { text } | Answer::Unconfirmed { text } => app.notice(text),
+                        answer => app.notice(format!("the work host answered {answer:?}")),
+                    }
+                });
+            }
             Effect::DropResource { environment, id } => {
                 let app = *self;
                 let dropped = app.ask_in(&environment, Ask::DropResource { id });

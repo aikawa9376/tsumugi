@@ -1826,6 +1826,21 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         files = files.map { PromptFile(it.name, it.bytes) },
     )
 
+    fun dismissReplyWait(session: String, onFailure: (String) -> Unit) {
+        val watch = watching
+        val generation = state.value.generation
+        if (watch == null || generation == null) {
+            onFailure("The work machine is disconnected")
+            return
+        }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { phone.dismissReplyWait(watch, generation, session) }
+            }
+            result.onFailure { onFailure(it.message ?: "Could not dismiss the reply wait") }
+        }
+    }
+
     fun startSideChat(key: SessionKey, item: ULong?, completed: (Result<String>) -> Unit) {
         val watch = watching ?: return
         val screen = state.value

@@ -142,6 +142,10 @@ pub enum Effect {
         name: String,
         force: bool,
     },
+    SessionDismissReplyWait {
+        environment: EnvironmentId,
+        id: String,
+    },
     /// Ask the work host of `environment` to keep the resource of `id` no
     /// more.
     DropResource {

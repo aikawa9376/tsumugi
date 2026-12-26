@@ -111,6 +111,10 @@ fn waiting_for(wait: &Wait) -> String {
     }
 }
 
+pub(crate) fn dismissible(session: &Session, replies: Replies) -> bool {
+    replies.is_some() && of(session, replies).asks == Some(Asks::Reply)
+}
+
 /// How `session` stands, `replies` saying which of the sessions whose
 /// turn ended wait for the user's reply.
 pub fn of(session: &Session, replies: Replies) -> Standing {
@@ -441,5 +445,16 @@ mod tests {
             of_state(&State::Waiting(Wait::Input)).icon,
             Some(Icon::Bell)
         );
+    }
+}
+
+#[test]
+fn dismiss_requires_a_finished_turn_named_by_the_host() {
+    let replies = BTreeSet::from(["a".to_owned()]);
+    let session = |state| tsumugi_model::testing::session("a").state(state).build();
+    assert!(dismissible(&session(State::Done), Some(&replies)));
+    assert!(!dismissible(&session(State::Done), None));
+    for wait in [Wait::Permission, Wait::Input] {
+        assert!(!dismissible(&session(State::Waiting(wait)), Some(&replies)));
     }
 }

@@ -82,6 +82,9 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
         ask @ (Ask::ListProjectSecrets { .. }
         | Ask::SaveProjectSecret { .. }
         | Ask::DeleteProjectSecret { .. }) => crate::project_secrets::answer(ask).await,
+        Ask::DismissReplyWait { session } => crate::replies::dismiss(watched, &session)
+            .await
+            .map(|()| Answer::Done),
         Ask::ReadCatchUp => crate::catch_up::read(watched).await,
         Ask::AcknowledgeCatchUp { through } => crate::catch_up::acknowledge(through).await,
         Ask::ReadReport { id } => crate::reports::read(id).await,

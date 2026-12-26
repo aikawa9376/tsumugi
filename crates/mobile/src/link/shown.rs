@@ -34,6 +34,7 @@ pub struct Shown {
     pub(super) reads_task_usage: bool,
     pub(super) notifications_only: bool,
     pub(super) reads_questions: bool,
+    pub(super) reply_dismiss_supported: bool,
     pub(super) side_chat_supported: bool,
     pub(super) syncing: bool,
     pub(super) paused: bool,
@@ -314,12 +315,18 @@ impl Shown {
     }
 
     pub(crate) fn board(&self) -> Board {
-        crate::issues::board(
+        let mut board = crate::issues::board(
             &self.work,
             self.reads_linked_pulls,
             self.reads_pull_feedback,
             self.can_edit_predecessors,
-        )
+        );
+        if !self.reply_dismiss_supported {
+            for need in &mut board.overview.needs_you {
+                need.can_dismiss_reply = false;
+            }
+        }
+        board
     }
 
     pub(crate) fn take_board(&mut self) -> Option<Board> {

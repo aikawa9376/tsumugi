@@ -48,6 +48,7 @@ fn needs_error(s: &Session) -> bool {
 
 pub(super) async fn watch(mut watched: Watched) {
     let mut published = None;
+    let mut previous_live = None;
     let mut workspaces = crate::workspaces::Cached::default();
     let mut members = Arc::<[PathBuf]>::default();
     let mut previews = HashMap::new();
@@ -166,6 +167,17 @@ pub(super) async fn watch(mut watched: Watched) {
                 let current = tree(&[]);
                 notices.look(&current, observed_at);
                 failures.look(&current, observed_at);
+                let _publish = crate::replies::PUBLISH.lock().await;
+                let live: std::collections::BTreeSet<_> =
+                    sessions.iter().map(|s| s.id.clone()).collect();
+                if previous_live.as_ref() != Some(&live) {
+                    use crate::delegation::app::{root, with_store};
+                    let keep = live.clone();
+                    match with_store(&root(), move |store| store.retain_reply_waits(&keep)).await {
+                        Ok(()) => previous_live = Some(live),
+                        Err(error) => tracing::warn!(%error, "cannot prune dismissed reply waits"),
+                    }
+                }
                 watched.record([
                     TreeChange::Notices {
                         notices: notices.list().to_vec(),
@@ -175,6 +187,7 @@ pub(super) async fn watch(mut watched: Watched) {
                         replies: Some(crate::replies::look(&sessions).await),
                     },
                 ]);
+                drop(_publish);
                 let started = ran.started(&current, &sessions, &terminals);
                 if !started.is_empty()
                     && let Err(error) =
