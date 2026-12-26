@@ -334,6 +334,8 @@ return and continue the same attempt.
 
 On a host that supports [side chats](bots.md#side-chats), send a draft
 or a message still waiting at the host to the working bot in parallel.
+A draft can consist of attachments alone. While the side chat starts, the
+composer shows progress and keeps the draft locked.
 Stay in the current conversation or tap the notice to open the new one.
 
 The app sends messages through a running session's normal prompt. A reply to a
@@ -1365,6 +1367,8 @@ calls out requests for your reply without pulsing.
 - a message's pictures, and the queued messages, come with the session's detail; Claude Code's queue only while the session works, a queue the host keeps whenever it holds something
 - the queue panel names the session's agent, says when it takes the messages in, and offers Send now only for an agent with a key that stops a turn
 - queued messages are listed a line each and sent now only while connected and once at a time
+- a side chat accepts any sendable draft, including attachments alone
+- a Send now failure stays with its queue until retry or the queue empties
 - a picture's bytes are kept until they outgrow the cache, and a zoomed picture moves only to its edges
 - uploads fit the work host's mutation limit and their kept paths are
   submitted with the reply
