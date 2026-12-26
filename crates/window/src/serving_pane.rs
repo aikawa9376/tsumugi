@@ -2,16 +2,18 @@
 //! services, pairing other computers and forgetting them.
 
 use std::collections::HashMap;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use dioxus::prelude::*;
 use tsumugi_connect::serving::{self as services, Asking, Client, Serving, ThisComputer};
 
-use crate::components::{Button, SettingGroup, SettingRow, SettingsError, Toggle};
+use crate::components::{
+    Button, ConfirmInline, Select, SettingGroup, SettingRow, SettingsError, Toggle,
+};
 
 /// How often the pane asks the gateway again, so a request a client just
 /// sent shows without the operator reaching for a button.
-const LOOK_AGAIN: Duration = Duration::from_secs(1);
+const LOOK_AGAIN: Duration = Duration::from_secs(3);
 
 /// The start of a fingerprint, as the CLI shows it.
 pub(crate) fn short(fingerprint: &str) -> &str {
@@ -61,11 +63,125 @@ fn since(then: u64, now: u64) -> String {
     format!("{count} {unit}{plural} ago")
 }
 
+fn remaining_at(seconds: Option<u64>, elapsed: Duration) -> Option<u64> {
+    seconds.map(|secs| secs.saturating_sub(elapsed.as_secs()))
+}
+
+fn format_remaining(seconds: u64) -> String {
+    if seconds < 60 {
+        format!("{seconds}s")
+    } else {
+        format!("{}m {}s", seconds / 60, seconds % 60)
+    }
+}
+
+fn copy(text: &str, mut error: Signal<Option<String>>, mut notice: Signal<Option<String>>) {
+    error.set(None);
+    notice.set(None);
+    match crate::clipboard::copy_to_clipboard(text) {
+        Ok(()) => notice.set(Some("Copied to clipboard.".into())),
+        Err(_) => error.set(Some("Could not copy to the clipboard.".into())),
+    }
+}
+
+fn qr_code(address: &str) -> Element {
+    match crate::qr::svg_path(address) {
+        Ok((_, svg)) => rsx! {
+            div { class: "serving-qr", role: "img", aria_label: "Connection QR code", dangerous_inner_html: svg }
+        },
+        Err(_) => {
+            rsx! { SettingsError { "Could not create a QR code. Copy the address instead." } }
+        }
+    }
+}
+
+#[component]
+fn TailcatAddress(
+    enabled: bool,
+    error: Signal<Option<String>>,
+    notice: Signal<Option<String>>,
+) -> Element {
+    let mut address = use_signal(|| None::<String>);
+    let mut revealed = use_signal(|| false);
+    use_future(move || async move {
+        let here = ThisComputer::current();
+        loop {
+            let current = here.tailcat_address(enabled);
+            if *address.peek() != current {
+                revealed.set(false);
+                address.set(current);
+            }
+            tokio::time::sleep(LOOK_AGAIN).await;
+        }
+    });
+    rsx! {
+        if address.read().is_some() {
+            SettingRow { label: "Tailcat address", hint: "The address and QR code contain a secret. Keep them out of screenshots, screen sharing and shared clipboards.",
+                Button { onclick: move |_| {
+                    if let Some(text) = address.read().as_deref() { copy(text, error, notice); }
+                }, "Copy address" }
+                Button { onclick: move |_| revealed.toggle(),
+                    if revealed() { "Hide" } else { "Show QR & address" }
+                }
+            }
+            if revealed() {
+                if let Some(text) = address.read().as_deref() {
+                    div { class: "serving-addresses",
+                        {qr_code(text)}
+                        code { class: "serving-detail", "{text}" }
+                    }
+                }
+            }
+        } else if enabled {
+            SettingRow { label: "Tailcat address", hint: "Waiting for the tunnel to publish its address…" }
+        }
+    }
+}
+
+#[component]
+fn LanAddress(
+    addresses: Vec<String>,
+    error: Signal<Option<String>>,
+    notice: Signal<Option<String>>,
+) -> Element {
+    let mut selected = use_signal(String::new);
+    let mut show = use_signal(|| false);
+    let Some(first) = addresses.first() else {
+        return rsx! { SettingRow { label: "Local address", hint: "No local address available." } };
+    };
+    let address = addresses
+        .iter()
+        .find(|a| **a == *selected.read())
+        .unwrap_or(first);
+    rsx! {
+        SettingRow { label: "Local address", hint: "Choose an address on the same network as the other device.",
+            Select {
+                label: "Local address",
+                class: "serving-select",
+                value: address.clone(),
+                choices: addresses.iter().map(|a| (a.clone(), a.clone())).collect::<Vec<_>>(),
+                onchange: move |value| selected.set(value),
+            }
+            Button { onclick: {
+                let address = address.clone();
+                move |_| copy(&address, error, notice)
+            }, "Copy" }
+            Button { onclick: move |_| show.toggle(), if show() { "Hide" } else { "Show QR" } }
+        }
+        if show() {
+            div { class: "serving-addresses", {qr_code(address)} }
+        }
+    }
+}
+
 #[component]
 pub(crate) fn ServingPane() -> Element {
     let here = use_hook(ThisComputer::current);
     // None until the gateway was first asked.
     let mut serving = use_signal(|| None::<Option<Serving>>);
+    let mut revoking = use_signal(|| None::<String>);
+    let refresh = use_signal(|| std::rc::Rc::new(tokio::sync::Notify::new()));
+    let mut remaining = use_signal(|| None::<u64>);
     let mut asking = use_signal(Vec::<Asking>::new);
     let mut clients = use_signal(Vec::<Client>::new);
     let mut codes = use_signal(HashMap::<u64, String>::new);
@@ -80,8 +196,11 @@ pub(crate) fn ServingPane() -> Element {
         move || {
             let here = here.clone();
             async move {
+                let wake = refresh();
                 loop {
                     let now = here.serving().await;
+                    let sampled = Instant::now();
+                    let seconds = now.as_ref().and_then(|status| status.open_remaining_secs);
                     let waiting = match &now {
                         Some(now) if now.pairing => here.asking().await.unwrap_or_default(),
                         _ => Vec::new(),
@@ -99,13 +218,28 @@ pub(crate) fn ServingPane() -> Element {
                         Ok(_) => {}
                         Err(why) => error.set(Some(why)),
                     }
-                    tokio::time::sleep(LOOK_AGAIN).await;
+                    let poll = tokio::time::sleep(LOOK_AGAIN);
+                    tokio::pin!(poll);
+                    loop {
+                        let left = remaining_at(seconds, sampled.elapsed());
+                        if *remaining.peek() != left {
+                            remaining.set(left);
+                        }
+                        tokio::select! {
+                            _ = &mut poll => break,
+                            _ = wake.notified() => break,
+                            _ = tokio::time::sleep(Duration::from_secs(1)), if left.is_some() => {}
+                        }
+                    }
                 }
             }
         }
     });
     let on = matches!(&*serving.read(), Some(Some(_)));
-    let pairing = matches!(&*serving.read(), Some(Some(now)) if now.pairing);
+    let remaining = remaining();
+    let pairing =
+        matches!(&*serving.read(), Some(Some(now)) if now.pairing) && remaining != Some(0);
+    let enabled = matches!(&*tailcat.read(), Some(Ok(status)) if status.enabled);
     rsx! {
         // Above the groups, so what was just done is seen without scrolling.
         if let Some(why) = error() { SettingsError { "{why}" } }
@@ -127,6 +261,7 @@ pub(crate) fn ServingPane() -> Element {
                                         Ok(notes) => notice.set(Some(notes.join(" "))),
                                         Err(why) => error.set(Some(why)),
                                     }
+                                    refresh().notify_one();
                                     busy.set(false);
                                 });
                             }
@@ -138,6 +273,7 @@ pub(crate) fn ServingPane() -> Element {
                             spawn(async move {
                                 if let Err(why) = services::disable().await { error.set(Some(why)); }
                                 tailcat.restart();
+                                refresh().notify_one();
                                 busy.set(false);
                             });
                         }, if busy() { "Stopping…" } else { "Turn off" } }
@@ -157,6 +293,7 @@ pub(crate) fn ServingPane() -> Element {
                             let here = here.clone();
                             spawn(async move {
                                 if let Err(why) = here.serve(announce).await { error.set(Some(why)); }
+                                refresh().notify_one();
                                 busy.set(false);
                             });
                         }
@@ -177,6 +314,7 @@ pub(crate) fn ServingPane() -> Element {
                                         Err(why) => error.set(Some(why)),
                                     }
                                     tailcat.restart();
+                                    refresh().notify_one();
                                     busy.set(false);
                                 });
                             },
@@ -190,27 +328,42 @@ pub(crate) fn ServingPane() -> Element {
                     SettingRow { label: "Internet (Tailcat)", hint: "Checking…" }
                 },
             }
+            if !busy() {
+                TailcatAddress { key: "{enabled}", enabled, error, notice }
+            }
         }
         if on {
             SettingGroup { title: "Pair a computer",
-                SettingRow { label: if pairing { "Waiting for requests" } else { "Allow pairing" },
-                    hint: if pairing { "On the other computer, choose Add environment below the main window's tree and pick this computer or type its address." } else { "Accept pairing requests for the next ten minutes." },
+                SettingRow { label: if pairing {
+                        remaining.map_or_else(|| "Waiting for requests".to_owned(), |secs| format!("Waiting for requests · expires in {}", format_remaining(secs)))
+                    } else { "Allow pairing".to_owned() },
+                    hint: if pairing { "On the other device, select this computer or enter its address." } else { "Accept pairing requests for the next ten minutes." },
                     if pairing {
+                        Button { title: "Extend pairing by ten minutes", onclick: {
+                            let here = here.clone();
+                            move |_| {
+                                let here = here.clone();
+                                spawn(async move {
+                                    error.set(here.extend_pairing(remaining.unwrap_or_default()).await.err());
+                                    refresh().notify_one();
+                                });
+                            }
+                        }, "Extend" }
                         Button { onclick: {
                             let here = here.clone();
-                            move |_| { let here = here.clone(); spawn(async move { error.set(here.close_pairing().await.err()); }); }
+                            move |_| { let here = here.clone(); spawn(async move { error.set(here.close_pairing().await.err()); refresh().notify_one(); }); }
                         }, "Stop" }
                     } else {
                         Button { kind: "primary", onclick: {
                             let here = here.clone();
-                            move |_| { let here = here.clone(); notice.set(None); spawn(async move { error.set(here.open_pairing().await.err()); }); }
+                            move |_| { let here = here.clone(); notice.set(None); spawn(async move { error.set(here.open_pairing().await.err()); refresh().notify_one(); }); }
                         }, "Allow pairing" }
                     }
                 }
                 if pairing && asking.read().is_empty() {
                     SettingRow { label: "No request yet", hint: "A request shows here as soon as the other computer asks." }
                 }
-                for request in asking.read().clone() {
+                for request in asking.read().iter().filter(|_| pairing).cloned() {
                     SettingRow { key: "{request.id}", label: named(&request.name, request.this_computer), hint: asking_hint(&request),
                         // Kept on every key, so Pair is enabled as soon as a code is typed.
                         input { class: "settings-command", r#type: "text", aria_label: "Code shown on {request.name}", placeholder: "Code", autocomplete: "off", spellcheck: false,
@@ -219,7 +372,7 @@ pub(crate) fn ServingPane() -> Element {
                         }
                         Button { onclick: {
                             let here = here.clone();
-                            move |_| { let here = here.clone(); spawn(async move { error.set(here.refuse(request.id).await.err()); }); }
+                            move |_| { let here = here.clone(); spawn(async move { error.set(here.refuse(request.id).await.err()); refresh().notify_one(); }); }
                         }, "Refuse" }
                         Button { kind: "primary", disabled: codes.read().get(&request.id).is_none_or(|code| code.trim().is_empty()), onclick: {
                             let here = here.clone();
@@ -233,6 +386,7 @@ pub(crate) fn ServingPane() -> Element {
                                         Ok(()) => notice.set(Some(format!("Paired {name}. Pairing is closed now; allow it again to pair another computer."))),
                                         Err(why) => error.set(Some(format!("Not paired: {why}. If {name} still asks, it shows a new code."))),
                                     }
+                                    refresh().notify_one();
                                     codes.write().remove(&request.id);
                                 });
                             }
@@ -248,31 +402,43 @@ pub(crate) fn ServingPane() -> Element {
             for client in clients.read().clone() {
                 SettingRow { key: "{client.fingerprint}", label: named(&client.name, client.this_computer), hint: format!("Paired {} · Key {}", since(client.paired_at, now()), short(&client.fingerprint)),
                     Button { kind: "danger", onclick: {
-                        let here = here.clone();
-                        let client = client.clone();
-                        move |_| {
-                            let (here, client) = (here.clone(), client.clone());
-                            spawn(async move {
-                                match here.revoke(&client.fingerprint).await {
-                                    Ok(()) => notice.set(Some(format!("{} can no longer connect.", client.name))),
-                                    Err(why) => error.set(Some(why)),
-                                }
-                            });
-                        }
-                    }, "Revoke" }
+                        let fingerprint = client.fingerprint.clone();
+                        move |_| revoking.set(Some(fingerprint.clone()))
+                    }, "Revoke…" }
+                }
+                if revoking().as_ref() == Some(&client.fingerprint) {
+                    ConfirmInline {
+                        question: "Revoke access for {client.name}?",
+                        confirm: "Revoke",
+                        onkeep: move |()| revoking.set(None),
+                        onconfirm: {
+                            let here = here.clone();
+                            let client = client.clone();
+                            move |_| {
+                                revoking.set(None);
+                                let (here, client) = (here.clone(), client.clone());
+                                spawn(async move {
+                                    match here.revoke(&client.fingerprint).await {
+                                        Ok(()) => notice.set(Some(format!("{} can no longer connect.", client.name))),
+                                        Err(why) => error.set(Some(why)),
+                                    }
+                                    refresh().notify_one();
+                                });
+                            }
+                        },
+                        p { class: "settings-agent-note", "This disconnects the device. It will need to pair again." }
+                    }
                 }
             }
         }
         if let Some(Some(now)) = &*serving.read() {
             SettingGroup { title: "How to reach it",
-                SettingRow { label: "Addresses", hint: "Type one of these on the other computer, or find this computer on the local network.",
-                    ul { class: "serving-detail serving-addresses",
-                        for address in now.addresses.iter() {
-                            li { key: "{address}", "{address}" }
-                        }
-                    }
-                }
+                LanAddress { addresses: now.addresses.clone(), error, notice }
                 SettingRow { label: "This computer's key", hint: "Paired computers check it every time they connect.",
+                    Button { onclick: {
+                        let key = now.server.clone();
+                        move |_| copy(&key, error, notice)
+                    }, "Copy" }
                     code { class: "serving-detail", title: "{now.server}", "{short(&now.server)}" }
                 }
             }
@@ -283,6 +449,21 @@ pub(crate) fn ServingPane() -> Element {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn local_ticks_count_from_the_sample_and_stop_at_zero() {
+        assert_eq!(remaining_at(Some(10), Duration::from_millis(1920)), Some(9));
+        assert_eq!(remaining_at(Some(10), Duration::from_secs(12)), Some(0));
+        assert_eq!(remaining_at(None, Duration::from_secs(1)), None);
+    }
+
+    #[test]
+    fn remaining_time_shows_minutes_and_seconds() {
+        assert_eq!(format_remaining(582), "9m 42s");
+        assert_eq!(format_remaining(60), "1m 0s");
+        assert_eq!(format_remaining(1), "1s");
+        assert_eq!(format_remaining(0), "0s");
+    }
 
     #[test]
     fn a_pairing_is_dated_by_how_long_ago_it_was() {

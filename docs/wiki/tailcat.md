@@ -33,7 +33,7 @@ Linux で systemd を使う場合、メモリ不足で子プロセスが終了�
 | やりたいこと | 操作 |
 | --- | --- |
 | サービスを有効にする | Settings → **Accept connections** → **Internet (Tailcat)**、または `tsumugi remote tailcat enable` |
-| 状態を確認する | `tsumugi remote tailcat status`。アドレスと QR コードはインスタンスのリモート用ディレクトリの `tailcat.log` に出ます |
+| 状態を確認する | `tsumugi remote tailcat status`。既定インスタンスのアドレスと QR コードは Settings → **Accept connections** → **Show QR & address** で表示します |
 | Tailcat を止める | 同じスイッチをオフにするか、`tsumugi remote tailcat disable`。ゲートウェイは引き続き接続を受け付けます |
 
 ## 「No session waits on you.」が出るとき

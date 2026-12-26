@@ -150,8 +150,14 @@ struct State {
 }
 
 impl State {
+    fn open_remaining(&self) -> Option<Duration> {
+        self.open_until?
+            .checked_duration_since(Instant::now())
+            .filter(|d| !d.is_zero())
+    }
+
     fn is_open(&self) -> bool {
-        self.open_until.is_some_and(|until| Instant::now() < until)
+        self.open_remaining().is_some()
     }
 }
 
@@ -185,6 +191,10 @@ impl Pairing {
                 let _ = decide.send(Decision::Reject);
             }
         }
+    }
+
+    pub fn open_remaining(&self) -> Option<Duration> {
+        self.state.lock().unwrap().open_remaining()
     }
 
     pub fn is_open(&self) -> bool {
@@ -605,6 +615,23 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn remaining_time_ends_on_close_or_expiry() {
+        let pairing = server().pairing;
+        assert_eq!(pairing.open_remaining(), None);
+        pairing.open(crate::PAIRING_PERIOD);
+        assert!(
+            pairing
+                .open_remaining()
+                .is_some_and(|d| !d.is_zero() && d <= crate::PAIRING_PERIOD)
+        );
+        pairing.close();
+        assert_eq!(pairing.open_remaining(), None);
+        pairing.open(Duration::ZERO);
+        assert_eq!(pairing.open_remaining(), None);
+    }
+
     use std::sync::Mutex;
     use tokio::io::DuplexStream;
 

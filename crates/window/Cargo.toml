@@ -22,6 +22,7 @@ lol_html = "3.0.3"
 dioxus = { version = "0.7.10", default-features = false, features = ["desktop", "macro", "html", "signals", "hooks", "launch", "document"] }
 fontdb = "0.24.0"
 image.workspace = true
+qrcodegen.workspace = true
 resvg = { workspace = true, features = ["text"] }
 serde.workspace = true
 serde_json.workspace = true

@@ -72,6 +72,7 @@ mod pull_links;
 pub mod rename;
 mod review;
 use tsumugi_core::settings;
+mod qr;
 mod scaling;
 mod screen_capture;
 mod serving_pane;
