@@ -6,6 +6,15 @@ use tsumugi_model::{Agent, Key};
 use crate::content::{Area, Tab};
 use crate::keymap::{Chord, Context};
 
+pub(crate) fn escape_to_prompt(shown: Option<&Tab>, waits: bool) -> bool {
+    crate::content::shows_prompt(shown)
+        && !passes(
+            Area::Console,
+            matches!(shown, Some(Tab::Session(..))),
+            waits,
+        )
+}
+
 /// Whether every key but the window's own goes to the program in the
 /// console: a shell's from the console, and a session waiting on a choice
 /// from the prompt as well, so its choices move without leaving the prompt.
@@ -234,6 +243,7 @@ impl Footing<'_> {
             {
                 ("VIEWER", "normal")
             }
+            Area::Console if matches!(self.shown, Some(Tab::Session(..))) => ("READ", "normal"),
             Area::Console => ("CONSOLE", "normal"),
             Area::Prompt => (self.prompt.1, self.prompt.0),
             Area::Sidebar => ("TREE", "normal"),

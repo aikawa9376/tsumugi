@@ -102,8 +102,11 @@ fn two_escapes_focus_and_show_the_file_tree_from_every_other_area() {
         let run = run.send(key("Escape"));
         assert_eq!(
             run.state().content.focus,
-            area,
-            "one Escape keeps the current area"
+            if area == Area::Console {
+                Area::Prompt
+            } else {
+                area
+            }
         );
         let run = run.send(key("Escape"));
         assert_eq!(run.state().content.focus, Area::Sidebar, "{area:?}");
@@ -160,20 +163,42 @@ fn two_escapes_leave_a_reader_a_conversation_or_direct_console_input() {
     let reader = window()
         .send(Msg::ReadingStarted)
         .send(press(Key::new("Escape"), reading(true, 1, false)));
-    assert!(!reader.state().console.reading);
-    let reader = reader.send(key("Escape"));
-    assert_eq!(reader.state().content.focus, Area::Sidebar);
+    assert!(reader.last_effects().contains(&Effect::ConsoleLive));
     let conversation = window()
         .send(Msg::SessionConversation {
             tab: tab("a"),
             shown: true,
         })
-        .send_all([key("Escape"), key("Escape")]);
-    assert_eq!(conversation.state().content.focus, Area::Sidebar);
+        .send(key("Escape"));
     let direct = window().send(Msg::ConsolePassEveryKey).send(key("Escape"));
-    assert!(!direct.state().console.direct);
-    let direct = direct.send(key("Escape"));
-    assert_eq!(direct.state().content.focus, Area::Sidebar);
+    for run in [reader, conversation, direct, window().send(key("Escape"))] {
+        assert_eq!(run.state().content.focus, Area::Prompt);
+        assert!(!run.state().console.reading);
+        assert!(!run.state().console.direct);
+        assert!(
+            !run.last_effects()
+                .iter()
+                .any(|e| matches!(e, Effect::PromptKey(_) | Effect::PaneKey(_)))
+        );
+        let run = run.send(key("Escape"));
+        assert_eq!(run.state().content.focus, Area::Sidebar);
+        assert_eq!(run.state().sidebar.panel, crate::sidebar::Panel::Tree);
+    }
+}
+
+#[test]
+fn escape_goes_live_when_reading_a_shell_or_waiting_session() {
+    let waiting = session("a").waiting(Wait::Permission);
+    for run in [
+        window().send(show(Tab::Terminal(here(), 1))),
+        window().event(patch(2).listed(listing([waiting, session("b")]))),
+    ] {
+        let run = run
+            .send(Msg::ReadingStarted)
+            .send(press(Key::new("Escape"), reading(true, 1, false)));
+        assert_eq!(run.state().content.focus, Area::Console);
+        assert_eq!(run.last_effects(), [Effect::ConsoleLive]);
+    }
 }
 
 #[test]
@@ -311,7 +336,10 @@ fn passing_every_key_sends_them_as_they_are_until_escape() {
     // What the keys typed into the session's input is asked for once they
     // stop going there.
     let run = run.send(key("Escape"));
-    assert_eq!(run.last_effects(), [Effect::AskInputAfter(PULL_AFTER_FREE)]);
+    assert!(
+        run.last_effects()
+            .contains(&Effect::AskInputAfter(PULL_AFTER_FREE))
+    );
     assert!(!run.state().console.direct);
 }
 
@@ -467,6 +495,7 @@ fn read_the_console_takes_its_keys_and_leaves_with_its_own() {
     }
     let left = run().send(press(Key::new("q"), reading(true, 5, true)));
     assert!(!left.state().console.reading);
+    assert_eq!(left.state().content.focus, Area::Console);
     let top = run()
         .send(press(Key::new("g"), reading(true, 5, true)))
         .send(press(Key::new("g"), reading(true, 5, true)));
@@ -615,6 +644,8 @@ fn keys_and_text_that_answer_a_waiting_session_leave_its_input_alone() {
             .send(Msg::Focus(area))
     };
     for area in [Area::Console, Area::Prompt] {
+        let run = answering(area).send(key("Escape"));
+        assert_eq!(run.last_effects(), [Effect::PaneKey(Key::new("Escape"))]);
         let run = answering(area).send(key("Enter"));
         assert_eq!(run.last_effects(), [Effect::PaneKey(Key::new("Enter"))]);
         let run = run.send(Msg::Text {

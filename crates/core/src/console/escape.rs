@@ -12,6 +12,16 @@ pub(super) fn plain(key: &Key) -> bool {
     key.key == "Escape" && !key.ctrl && !key.alt && !key.shift && !key.meta
 }
 
+pub(super) fn focus_prompt(state: &mut ViewState) -> Vec<Effect> {
+    let effects = super::step(state, super::Msg::Focus(Area::Prompt));
+    super::keep_to_area(state);
+    state.console.escaped_from = Some((
+        crate::content::spot_of(state.content.focus, &state.content.windows),
+        state.content.active().cloned(),
+    ));
+    effects
+}
+
 pub(super) fn press(state: &mut ViewState, key: &Key, probe: &Probe) -> Option<Vec<Effect>> {
     let previous = state.console.escaped_from.take();
     if state.content.focus == Area::Sidebar {
