@@ -36,12 +36,16 @@ fn external_prompt(reference: &str, text: &str, slack_reply: bool) -> Result<Str
     Ok(incoming::external(reference, text.trim(), slack_reply))
 }
 
+/// How an error starts that leaves the Home Chat as it was, to be asked again.
+pub(super) const NOT_READY: &str = "The Home Chat did not become ready";
+
 pub(crate) async fn prompt(
     watched: &Watched,
     project: String,
     bot: String,
     text: &str,
     slack_reply: bool,
+    before_typing: impl AsyncFnOnce() -> Result<(), String>,
 ) -> Result<Delivered, String> {
     let reference = SessionId::new().to_string();
     let text = external_prompt(&reference, text, slack_reply)?;
@@ -54,8 +58,13 @@ pub(crate) async fn prompt(
     let session = crate::sessions::hex(terminal);
     let agent = tokio::time::timeout(Duration::from_secs(25), ready(&session, chat.id))
         .await
-        .map_err(|_| "The Home Chat did not become ready for an external message")??;
-    match crate::asks::submit_prompt(&session, agent, &text, &[], None, true).await? {
+        .map_err(|_| format!("{NOT_READY} for an external message"))??;
+    before_typing().await?;
+    // An error, unlike an unconfirmed answer, came before anything was typed.
+    match crate::asks::submit_prompt(&session, agent, &text, &[], None, true)
+        .await
+        .map_err(|error| format!("{NOT_READY}: {error}"))?
+    {
         Answer::Done => Ok(Delivered {
             session,
             code: chat.code,
@@ -288,7 +297,7 @@ async fn read_draft(
             return Draft::Pending;
         };
         let answer = draft_from_reader(reader.as_mut(), chat.agent, &reference, slack_reply);
-        if slack_reply && !ended && matches!(answer, Draft::Pending) {
+        if slack_reply && matches!(answer, Draft::Pending) {
             let mut held = PENDING.lock().unwrap_or_else(|e| e.into_inner());
             held.truncate(3);
             held.push_front(Pending {

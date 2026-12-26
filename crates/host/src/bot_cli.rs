@@ -610,6 +610,7 @@ async fn carry_out(
                 bot,
                 &input.unwrap_or_default(),
                 slack_reply,
+                async || Ok(()),
             )
             .await
             .map_err(refused)?,

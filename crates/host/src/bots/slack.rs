@@ -452,13 +452,21 @@ fn reply_parts(answer: &str) -> Vec<String> {
 #[derive(Default)]
 struct Pass {
     dispatched: bool,
+    /// A DM is put off, and those after it wait behind it.
+    deferred: bool,
     pending: bool,
 }
 
 impl Pass {
     fn can_dispatch(&mut self) -> bool {
-        self.pending |= self.dispatched;
-        !self.dispatched
+        let held = self.dispatched || self.deferred;
+        self.pending |= held;
+        !held
+    }
+
+    fn defer(&mut self) {
+        self.deferred = true;
+        self.pending = true;
     }
 
     fn delivered(&mut self, automatic: bool) {
@@ -479,7 +487,7 @@ async fn deliver(w: &Watched, project: &str, b: &str, t: &Tokens, wake: &Notify)
                 }
                 let patient = (tsumugi_model::time::now_ms() as i64) < j.created + PATIENCE_MS;
                 if patient && super::external::occupied(w, project, b) {
-                    pass.pending = true;
+                    pass.defer();
                     continue;
                 }
                 let Some(auto) = database(b, move |db, b| claim(db, b, &id, false))
@@ -489,17 +497,23 @@ async fn deliver(w: &Watched, project: &str, b: &str, t: &Tokens, wake: &Notify)
                     continue;
                 };
                 let text = tsumugi_model::conversation::incoming::slack(&j.user, body);
+                let id = j.id.clone();
+                let typing = async || match database(b, move |db, b| typing(db, b, &id)).await {
+                    Ok(true) => Ok(()),
+                    Ok(false) => Err("The message was withdrawn".into()),
+                    Err(error) => Err(error.message),
+                };
                 let delivery =
-                    super::external::prompt(w, project.into(), b.into(), &text, auto).await;
+                    super::external::prompt(w, project.into(), b.into(), &text, auto, typing).await;
                 let busy = matches!(&delivery, Err(e) if e.starts_with("Answer the Home Chat")
-                    || e.starts_with("The Home Chat did not become ready"));
+                    || e.starts_with(super::external::NOT_READY));
                 if busy && patient {
                     // Nothing was typed yet, so asking again repeats nothing.
                     let (id, body) = (j.id.clone(), body.clone());
                     database(b, move |db, b| requeue(db, b, &id, &body))
                         .await
                         .map_err(storage)?;
-                    pass.pending = true;
+                    pass.defer();
                     continue;
                 }
                 let receipt = match &delivery {

@@ -210,7 +210,13 @@ pub(crate) fn receive(db: &mut Connection, b: &str, m: &MessageData<'_>) -> Resu
     Ok(())
 }
 
+/// A DM that still has its body was claimed but not yet being typed.
 pub(crate) fn recover(db: &Connection, b: &str) -> Result<()> {
+    db.execute(
+        "UPDATE slack_events SET status='queued'
+         WHERE bot=? AND status='dispatching' AND body IS NOT NULL",
+        [b],
+    )?;
     db.execute("UPDATE slack_events SET status='uncertain',body=NULL WHERE bot=? AND status IN ('dispatching','replying')",[b])?;
     Ok(())
 }
@@ -256,7 +262,7 @@ pub(crate) fn claim(db: &Connection, b: &str, id: &str, reply: bool) -> Result<O
     };
     Ok(db
         .query_row(
-            "UPDATE slack_events SET status=?1,body=NULL WHERE bot=?2 AND id=?3 AND status=?4
+            "UPDATE slack_events SET status=?1 WHERE bot=?2 AND id=?3 AND status=?4
  AND EXISTS(SELECT 1 FROM slack_members m JOIN slack_apps a USING(bot)
  WHERE m.bot=?2 AND m.member=slack_events.member AND m.allowed AND a.enabled
  AND (NOT ?5 OR (a.automatic AND slack_events.automatic AND deadline>?6)))
@@ -265,6 +271,15 @@ pub(crate) fn claim(db: &Connection, b: &str, id: &str, reply: bool) -> Result<O
             |r| r.get(0),
         )
         .optional()?)
+}
+
+/// Lets go of the body as the DM is about to be typed, after which a work host
+/// that stops cannot know whether it was. False once it was withdrawn.
+pub(crate) fn typing(db: &Connection, b: &str, id: &str) -> Result<bool> {
+    Ok(db.execute(
+        "UPDATE slack_events SET body=NULL WHERE bot=? AND id=? AND status='dispatching'",
+        [b, id],
+    )? == 1)
 }
 
 /// Puts back a DM known not to have reached the Home Chat.
@@ -286,7 +301,7 @@ pub(crate) fn finish(
     let (session, reference) = result.unzip();
     Ok(db.execute(
         "UPDATE slack_events SET status=CASE WHEN ?1 IS NULL THEN 'uncertain' ELSE 'sent' END,
- session=?1,reference=?2,deadline=?3 WHERE bot=?4 AND id=?5 AND status='dispatching'
+ body=NULL,session=?1,reference=?2,deadline=?3 WHERE bot=?4 AND id=?5 AND status='dispatching'
  AND EXISTS(SELECT 1 FROM slack_members m JOIN slack_apps a USING(bot)
  WHERE m.bot=?4 AND m.member=slack_events.member AND m.allowed AND a.enabled)",
         params![session, reference, now_ms() as i64 + 600000, b, id],

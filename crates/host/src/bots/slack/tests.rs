@@ -29,6 +29,15 @@ fn a_delivery_pass_dispatches_only_one_dm() {
     assert!(pass.pending);
 }
 
+#[test]
+fn a_dm_put_off_holds_back_those_after_it() {
+    let mut pass = Pass::default();
+    assert!(pass.can_dispatch());
+    pass.defer();
+    assert!(!pass.can_dispatch());
+    assert!(pass.pending && !pass.dispatched);
+}
+
 #[tokio::test(start_paused = true)]
 async fn socket_traffic_defers_idle_pings_but_cannot_replace_a_pong() {
     let (client, server) = tokio::io::duplex(8192);
@@ -152,10 +161,21 @@ fn interrupted_work_is_never_replayed() {
     db.execute_batch(SCHEMA).unwrap();
     db.execute_batch(
         "INSERT INTO slack_apps(bot,team,app,workspace,enabled) VALUES('b','T','A','team',1);
- INSERT INTO slack_events(bot,id,status) VALUES('b','1','dispatching'),('b','2','replying');",
+ INSERT INTO slack_events(bot,id,status,body) VALUES('b','1','dispatching',NULL),
+ ('b','2','replying',NULL),('b','3','dispatching','not typed yet'),('b','4','dispatching','typed');",
     )
     .unwrap();
+    assert!(typing(&db, "b", "4").unwrap());
+    assert!(!typing(&db, "b", "2").unwrap());
     recover(&db, "b").unwrap();
+    let queued: String = db
+        .query_row(
+            "SELECT id FROM slack_events WHERE status='queued'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(queued, "3");
     assert_eq!(
         db.query_row(
             "SELECT count(*) FROM slack_events WHERE status='uncertain'",
@@ -163,7 +183,7 @@ fn interrupted_work_is_never_replayed() {
             |r| r.get::<_, i64>(0)
         )
         .unwrap(),
-        2
+        3
     );
 }
 

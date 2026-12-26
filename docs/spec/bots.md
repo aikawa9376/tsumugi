@@ -894,7 +894,8 @@ claiming a review or lost confirmation, check its Home Chat and the
 - automatic replies respect the current Slack binding and original opt-in
 - the bridge recovers from claim and completion write errors without repeating delivery
 - an approved reply goes only to the original authorized Slack thread
-- queued events survive restart and claimed events are never replayed
+- queued events survive restart, a claimed DM that was not being typed yet waits again, and one that was is never replayed
+- a DM put off holds back those after it
 - GitHub routes signed submitted reviews for the bound repository and pull request author
 - redeliveries with new delivery ids still name the same review across restarts
 - a GitHub review uses the ordinary bot entry without posting to Slack or passing credentials

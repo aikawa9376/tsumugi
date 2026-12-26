@@ -294,9 +294,16 @@ pub(super) async fn bot_chat_as_client(
     });
     if let Some(message) = asked.message.filter(|m| !m.trim().is_empty()) {
         let told = format!("{FROM_A_CLIENT}\n\n{}", message.trim());
-        let delivered = crate::bots::prompt(&context.watched, bot.project, bot.id, &told, false)
-            .await
-            .map_err(|why| Error::new(Code::Refused, why))?;
+        let delivered = crate::bots::prompt(
+            &context.watched,
+            bot.project,
+            bot.id,
+            &told,
+            false,
+            async || Ok(()),
+        )
+        .await
+        .map_err(|why| Error::new(Code::Refused, why))?;
         answered["delivered"] = serde_json::json!({"reference": delivered.reference});
     }
     answer(answered)
