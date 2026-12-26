@@ -39,10 +39,18 @@ pub(crate) mod reports;
 pub(crate) mod review;
 pub(crate) mod settings;
 pub(crate) mod skills;
+mod transport;
 pub(crate) mod voice_input;
 pub(crate) mod widget;
 
 pub use issues::{create_issue, edit_issue, hide_issue, move_issue, order_issue, set_predecessors};
+pub use transport::{LinkError, Work, info, versions};
+use transport::{
+    apply, check_current, mutation_epoch, not_sent, open_mutation, open_mutation_hello, same_hosts,
+    stamp, unknown,
+};
+#[cfg(test)]
+use transport::{greeting, hello, read, read_info};
 
 use tsumugi_model::references::with_references;
 
@@ -68,240 +76,6 @@ const GATHER: Duration = Duration::from_millis(100);
 pub(crate) const MAX_PROMPT_IMAGE_BYTES: u32 = 750 * 1024;
 /// The most bytes of a file one upload carries: what the work host keeps.
 pub(crate) const MAX_PROMPT_FILE_BYTES: u32 = MAX_KEPT_FILE_BYTES;
-
-/// Why the phone is not connected.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub enum LinkError {
-    /// The machine answered and refused this phone: revoked, or never
-    /// paired. Connecting again does not help.
-    #[error("the work machine does not know this phone; pair it again")]
-    NotPaired,
-    #[error("the machine at this address is not the one paired")]
-    OtherMachine,
-    #[error("this app is too old for Tsumugi on the work machine; update the app")]
-    AppTooOld,
-    #[error("Tsumugi on the work machine is too old for this app; update it there")]
-    HostTooOld,
-    #[error(
-        "The Tsumugi gateway answered, but the work host did not. Check the work and terminal hosts in Tsumugi on the PC"
-    )]
-    WorkUnavailable,
-    /// Nothing answered, or the connection was lost: it may come back.
-    #[error("{0}")]
-    Lost(String),
-}
-
-impl LinkError {
-    /// Whether connecting again may help.
-    pub fn passing(&self) -> bool {
-        matches!(self, LinkError::Lost(_) | LinkError::WorkUnavailable)
-    }
-}
-
-impl From<tsumugi_net::Error> for LinkError {
-    fn from(error: tsumugi_net::Error) -> Self {
-        match error {
-            tsumugi_net::Error::NotPaired => LinkError::NotPaired,
-            tsumugi_net::Error::OtherServer => LinkError::OtherMachine,
-            tsumugi_net::Error::Unreachable(address) => LinkError::Lost(format!(
-                "Nothing answered at {address}. Check that the Tsumugi gateway is running and reachable"
-            )),
-            error => LinkError::Lost(error.to_string()),
-        }
-    }
-}
-
-impl From<std::io::Error> for LinkError {
-    fn from(error: std::io::Error) -> Self {
-        tsumugi_net::Error::from(error).into()
-    }
-}
-
-/// Which side is to update, for versions that share none.
-pub fn versions(ours: &[Version], theirs: &[Version]) -> Result<Version, LinkError> {
-    agree(ours, theirs).ok_or_else(|| {
-        if theirs.iter().max() > ours.iter().max() {
-            LinkError::AppTooOld
-        } else {
-            LinkError::HostTooOld
-        }
-    })
-}
-
-type Stream = TlsStream<TcpStream>;
-
-fn hello(
-    read: Result<std::io::Result<Option<String>>, tokio::time::error::Elapsed>,
-) -> Result<Hello, LinkError> {
-    use std::io::ErrorKind;
-    match read {
-        Ok(Ok(Some(line))) => decode(line).map_err(|error| LinkError::Lost(error.to_string())),
-        Ok(Err(error))
-            if !matches!(
-                error.kind(),
-                ErrorKind::UnexpectedEof | ErrorKind::ConnectionReset
-            ) =>
-        {
-            Err(error.into())
-        }
-        Ok(Ok(None)) | Ok(Err(_)) | Err(_) => Err(LinkError::WorkUnavailable),
-    }
-}
-
-/// A connection to the work host, welcomed in a version both speak.
-pub struct Work<R = ReadHalf<Stream>, W = WriteHalf<Stream>> {
-    events: Frames<BufReader<R>>,
-    requests: W,
-    version: Version,
-}
-
-impl Work {
-    pub async fn open(remote: &Remote) -> Result<(Self, Hello), LinkError> {
-        Self::open_watch(remote, false).await
-    }
-
-    pub(crate) async fn open_ask(remote: &Remote) -> Result<(Self, Hello), LinkError> {
-        Self::open_watch(remote, true).await
-    }
-
-    async fn open_watch(
-        remote: &Remote,
-        notifications_only: bool,
-    ) -> Result<(Self, Hello), LinkError> {
-        let stream = remote.open(Channel::Work).await?;
-        let (read, requests) = tokio::io::split(stream);
-        let mut work = Self {
-            events: Frames::new(BufReader::new(read)),
-            requests,
-            version: Version(0),
-        };
-        let hello = hello(tokio::time::timeout(STEP, work.events.next()).await)?;
-        versions(SPOKEN, &hello.speaks)?;
-        work.send(&greeting(notifications_only, &hello.speaks))
-            .await?;
-        loop {
-            match work.next_timed().await? {
-                Event::Welcome { version } => {
-                    work.version = version;
-                    return Ok((work, hello));
-                }
-                Event::Refused { versions: theirs } => {
-                    return Err(versions(SPOKEN, &theirs)
-                        .err()
-                        .unwrap_or(LinkError::HostTooOld));
-                }
-                _ => {}
-            }
-        }
-    }
-}
-
-impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> Work<R, W> {
-    pub async fn send(&mut self, request: &Request) -> Result<(), LinkError> {
-        let line = encode(request);
-        tokio::time::timeout(STEP, async {
-            self.requests.write_all(line.as_bytes()).await?;
-            self.requests.flush().await
-        })
-        .await
-        .map_err(|_| LinkError::Lost("writing to the work host timed out".into()))?
-        .map_err(LinkError::from)
-    }
-
-    /// The next event the host tells; an error once it hangs up.
-    pub async fn next(&mut self) -> Result<Event, LinkError> {
-        loop {
-            match self.events.next().await? {
-                Some(line) => {
-                    if let Some(event) = read(&line)? {
-                        return Ok(event);
-                    }
-                }
-                None => return Err(LinkError::Lost("the work host hung up".into())),
-            }
-        }
-    }
-
-    async fn next_timed(&mut self) -> Result<Event, LinkError> {
-        tokio::time::timeout(STEP, self.next())
-            .await
-            .map_err(|_| LinkError::Lost("the work host did not answer".into()))?
-    }
-
-    async fn next_with_keepalive(&mut self) -> Result<Event, LinkError> {
-        match tokio::time::timeout(NOTIFICATION_IDLE, self.next()).await {
-            Ok(event) => event,
-            Err(_) => {
-                self.send(&Request::Ping).await?;
-                self.next_timed().await
-            }
-        }
-    }
-
-    /// What the host answers `ask`, asked as the only ask on this
-    /// connection.
-    async fn ask(&mut self, ask: Ask) -> Result<Answer, LinkError> {
-        self.ask_with_timeout(ask, STEP).await
-    }
-
-    async fn ask_with_timeout(&mut self, ask: Ask, timeout: Duration) -> Result<Answer, LinkError> {
-        self.send(&Request::Ask {
-            asked: 1,
-            ask: Box::new(ask),
-        })
-        .await?;
-        loop {
-            if let Event::Answer { asked: 1, answer } = tokio::time::timeout(timeout, self.next())
-                .await
-                .map_err(|_| LinkError::Lost("the work host did not answer".into()))??
-            {
-                return Ok(answer);
-            }
-        }
-    }
-}
-
-/// The event `line` tells, or none for one of a kind this app does not know,
-/// which a newer host may send. The work itself is not skippable: an app that
-/// cannot read a snapshot or a patch would wait for work that never comes, and
-/// one that cannot read an answer would wait for it while the work flows on.
-fn read(line: &str) -> Result<Option<Event>, LinkError> {
-    if let Ok(event) = decode(line) {
-        return Ok(Some(event));
-    }
-    let carries_work = serde_json::from_str::<serde_json::Value>(line)
-        .ok()
-        .and_then(|value| {
-            value
-                .get("type")?
-                .as_str()
-                .map(|t| matches!(t, "snapshot" | "patch" | "answer"))
-        })
-        .unwrap_or(false);
-    if carries_work {
-        Err(LinkError::AppTooOld)
-    } else {
-        Ok(None)
-    }
-}
-
-fn greeting(notifications_only: bool, versions: &[Version]) -> Request {
-    if notifications_only
-        && agree(SPOKEN, versions).is_some_and(|version| version >= SESSION_STATES)
-    {
-        Request::HelloSessionStates {
-            versions: SPOKEN.to_vec(),
-        }
-    } else {
-        Request::Hello {
-            versions: SPOKEN.to_vec(),
-        }
-    }
-}
-
-fn same_hosts(hello: &Hello, info: &RemoteInfo) -> bool {
-    hello.endpoint.as_ref() == Some(&info.work) && hello.terminal.as_ref() == Some(&info.terminal)
-}
 
 pub(crate) async fn prompt_history(
     remote: &Remote,
@@ -1137,28 +911,6 @@ async fn watch_session_states(
     }
 }
 
-/// The hosts' identities, as the gateway tells them.
-pub async fn info(remote: &Remote) -> Result<RemoteInfo, LinkError> {
-    let read = tokio::time::timeout(STEP, remote.info())
-        .await
-        .map_err(|_| LinkError::Lost("the gateway did not answer".into()))?;
-    read_info(read)
-}
-
-fn read_info(read: Result<Vec<u8>, tsumugi_net::Error>) -> Result<RemoteInfo, LinkError> {
-    let bytes = match read {
-        Ok(bytes) if bytes.is_empty() => return Err(LinkError::WorkUnavailable),
-        Err(tsumugi_net::Error::Io(error)) if error.kind() == std::io::ErrorKind::UnexpectedEof => {
-            return Err(LinkError::WorkUnavailable);
-        }
-        other => other?,
-    };
-    let info: RemoteInfo =
-        serde_json::from_slice(&bytes).map_err(|e| LinkError::Lost(e.to_string()))?;
-    info.validate().map_err(LinkError::Lost)?;
-    Ok(info)
-}
-
 /// A normal prompt, or a reply naming the wait it answers.
 fn submit(
     session: &str,
@@ -1857,100 +1609,6 @@ pub async fn picture(
         Ok(_) => Err("The work machine did not send the picture".into()),
         Err(error) => Err(error.to_string()),
     }
-}
-
-fn not_sent(why: impl ToString) -> Outcome {
-    Outcome::NotSent {
-        why: why.to_string(),
-    }
-}
-
-fn unknown(error: LinkError) -> Outcome {
-    Outcome::Unknown {
-        why: error.to_string(),
-    }
-}
-
-fn check_current(still_current: impl FnOnce() -> bool) -> Result<(), Outcome> {
-    if still_current() {
-        Ok(())
-    } else {
-        Err(not_sent("the session or connection changed before sending"))
-    }
-}
-
-async fn open_mutation(remote: &Remote, identity: &RemoteInfo) -> Result<(Work, u64), Outcome> {
-    let (work, epoch, _) = open_mutation_hello(remote, identity).await?;
-    Ok((work, epoch))
-}
-
-/// [`open_mutation`], with what the work host advertised, for a change that
-/// needs an explicit advertisement.
-async fn open_mutation_hello(
-    remote: &Remote,
-    identity: &RemoteInfo,
-) -> Result<(Work, u64, Hello), Outcome> {
-    let (mut work, hello) = Work::open_ask(remote).await.map_err(not_sent)?;
-    if !same_hosts(&hello, identity) {
-        return Err(not_sent("the work or terminal host changed"));
-    }
-    let epoch = mutation_epoch(&mut work).await.map_err(not_sent)?;
-    Ok((work, epoch, hello))
-}
-
-async fn mutation_epoch(work: &mut Work) -> Result<u64, LinkError> {
-    match work.ask(Ask::MutationEpoch).await? {
-        Answer::MutationEpoch { epoch } => Ok(epoch),
-        _ => Err(LinkError::Lost(
-            "the work machine takes no replies from a phone".into(),
-        )),
-    }
-}
-
-fn stamp(identity: &RemoteInfo, epoch: u64) -> MutationStamp {
-    MutationStamp {
-        instance: identity.instance.clone(),
-        work: identity.work.generation.clone(),
-        terminal: identity.terminal.generation.clone(),
-        epoch,
-        id: uuid::Uuid::new_v4().simple().to_string(),
-    }
-}
-
-async fn apply(
-    work: &mut Work,
-    stamp: MutationStamp,
-    request: Request,
-) -> Result<MutationState, LinkError> {
-    let apply = Ask::Apply {
-        stamp: stamp.clone(),
-        request: Box::new(request),
-    };
-    tokio::time::timeout(OUTCOME, async {
-        let mut answer = work.ask(apply).await?;
-        loop {
-            match answer {
-                Answer::Mutation {
-                    status: MutationState::Accepted,
-                } => {
-                    tokio::time::sleep(Duration::from_millis(200)).await;
-                    answer = work
-                        .ask(Ask::MutationStatus {
-                            stamp: stamp.clone(),
-                        })
-                        .await?;
-                }
-                Answer::Mutation { status } => return Ok(status),
-                _ => {
-                    return Err(LinkError::Lost(
-                        "the work machine did not confirm the request".into(),
-                    ));
-                }
-            }
-        }
-    })
-    .await
-    .map_err(|_| LinkError::Lost("the work machine took too long to confirm the request".into()))?
 }
 
 #[cfg(test)]
