@@ -4,6 +4,20 @@
 //! window asks it, and this holds what the keys have decided.
 
 use crate::diff_view::Way;
+use std::borrow::Cow;
+use std::collections::{BTreeMap, HashMap};
+
+#[derive(Default)]
+pub struct ThreadIndex<'a> {
+    pub standing: Vec<bool>,
+    ending: HashMap<usize, Vec<&'a Judged>>,
+}
+
+impl<'a> ThreadIndex<'a> {
+    pub fn ending_at(&self, i: usize) -> &[&'a Judged] {
+        self.ending.get(&i).map_or(&[], Vec::as_slice)
+    }
+}
 use tsumugi_model::github::LineThread;
 use tsumugi_model::repository::{DiffKind, DiffLine, Rev};
 use tsumugi_model::review::{self, Anchor, Change, Comment, Freshness, Judged, NewComment, Side};
@@ -17,7 +31,7 @@ pub struct Reading<'a> {
     pub path: &'a str,
     pub rev: &'a Rev,
     pub comments: &'a [Judged],
-    numbers: Vec<review::Numbers>,
+    numbers: Cow<'a, [review::Numbers]>,
     /// Where each file's heading is.
     heads: Vec<usize>,
 }
@@ -29,6 +43,16 @@ impl<'a> Reading<'a> {
         rev: &'a Rev,
         comments: &'a [Judged],
     ) -> Reading<'a> {
+        Self::numbered(lines, path, rev, comments, review::numbered(lines).into())
+    }
+
+    pub fn numbered(
+        lines: &'a [DiffLine],
+        path: &'a str,
+        rev: &'a Rev,
+        comments: &'a [Judged],
+        numbers: Cow<'a, [review::Numbers]>,
+    ) -> Self {
         let heads = lines
             .iter()
             .enumerate()
@@ -40,7 +64,7 @@ impl<'a> Reading<'a> {
             path,
             rev,
             comments,
-            numbers: review::numbered(lines),
+            numbers,
             heads,
         }
     }
@@ -133,6 +157,44 @@ impl<'a> Reading<'a> {
             Side::Old => n.old,
             Side::New => n.new,
         }
+    }
+
+    pub fn index(&self) -> ThreadIndex<'a> {
+        let mut index = ThreadIndex {
+            standing: vec![false; self.lines.len()],
+            ..Default::default()
+        };
+        if self.comments.is_empty() {
+            return index;
+        }
+        let mut positions = BTreeMap::new();
+        let mut path = self.path;
+        for (i, line) in self.lines.iter().enumerate() {
+            if line.kind == DiffKind::File {
+                path = &line.text;
+            }
+            for side in [Side::Old, Side::New] {
+                if let Some(n) = self.number(i, side) {
+                    positions.insert((path, side, n, i), ());
+                }
+            }
+        }
+        for j in self.comments {
+            if j.freshness != Freshness::Current || j.comment.rev != *self.rev {
+                continue;
+            }
+            let a = &j.comment.anchor;
+            let key = |n, i| (a.path.as_str(), a.side, n, i);
+            for (&(_, _, n, i), _) in
+                positions.range(key(a.start.min(a.end), 0)..=key(a.end, usize::MAX))
+            {
+                index.standing[i] |= n >= a.start;
+                if n == a.end {
+                    index.ending.entry(i).or_default().push(j);
+                }
+            }
+        }
+        index
     }
 
     fn covers(&self, comment: &Comment, line: usize) -> bool {
@@ -1104,6 +1166,34 @@ mod tests {
                     body: "Agreed".into(),
                 },
             ],
+        }
+    }
+
+    #[test]
+    fn indexed_threads_match_each_line_across_files() {
+        let mut lines = diff();
+        lines.extend(stream());
+        let base = Rev::Base("abc".into());
+        let mut comments = github_threads(
+            &diff(),
+            "",
+            &base,
+            &[
+                github(Side::New, 2, "TWO", false),
+                github(Side::Old, 2, "two", true),
+            ],
+        );
+        for path in ["a.rs", "b.rs"] {
+            let mut j = stored(1, Side::New, 1, "one", Freshness::Current);
+            j.comment.rev = base.clone();
+            j.comment.anchor.path = path.into();
+            comments.push(j);
+        }
+        let r = Reading::new(&lines, "", &base, &comments);
+        let index = r.index();
+        for i in 0..lines.len() {
+            assert_eq!(index.standing[i], !r.standing_on(i).is_empty());
+            assert_eq!(index.ending_at(i), r.ending_at(i).as_slice());
         }
     }
 

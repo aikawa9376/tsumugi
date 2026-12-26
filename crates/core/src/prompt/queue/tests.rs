@@ -217,3 +217,15 @@ fn side_chat_stays_in_place_and_cannot_be_started_twice_until_the_host_answers()
         assert!(run.state().chrome.status.open.is_none());
     }
 }
+
+#[test]
+fn sending_now_and_starting_a_side_chat_exclude_each_other() {
+    let tab = session_tab("a");
+    let send = Msg::SendQueuedNow(tab.clone());
+    let side = Msg::SideChat(tab, Some(42));
+    for (first, second) in [(send.clone(), side.clone()), (side, send)] {
+        let run = bot().send(first);
+        assert!(!run.last_effects().is_empty());
+        assert!(run.send(second).last_effects().is_empty());
+    }
+}

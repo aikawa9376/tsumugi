@@ -33,6 +33,7 @@ fn kind_icon(kind: Kind) -> Icon {
     }
 }
 
+#[cfg(test)]
 /// The conversation as the page draws it. `working`: the session is still
 /// at its turn, whose last calls may still run and whose time is not yet
 /// known. The codes of the sessions `known` link to them.
@@ -43,64 +44,146 @@ pub fn conversation_fragment(
     pictures: &[MessagePictures],
     thumbs: &HashMap<PathBuf, Option<Arc<str>>>,
 ) -> String {
-    if messages.is_empty() {
-        return "<p class=\"conversation-empty\">No conversation yet.</p>".into();
-    }
-    let mut buttons = HashMap::<usize, String>::new();
-    for picture in pictures {
-        for path in &picture.paths {
-            if let Some(Some(url)) = thumbs.get(path)
-                && let Some(path) = path.to_str()
-            {
-                let path = escape(path);
-                buttons.entry(picture.message).or_default().push_str(&format!(
+    ConversationRenderer::default().render("", messages, working, known, pictures, thumbs)
+}
+
+#[derive(Default)]
+pub struct ConversationRenderer {
+    id: String,
+    known: KnownCodes,
+    parts: Vec<RenderedPart>,
+    #[cfg(test)]
+    draws: usize,
+}
+
+struct RenderedPart {
+    messages: Vec<(usize, Message)>,
+    live: bool,
+    buttons: String,
+    html: String,
+}
+
+impl ConversationRenderer {
+    pub fn render(
+        &mut self,
+        id: &str,
+        messages: &[Message],
+        working: bool,
+        known: &KnownCodes,
+        pictures: &[MessagePictures],
+        thumbs: &HashMap<PathBuf, Option<Arc<str>>>,
+    ) -> String {
+        if self.id != id || self.known != *known {
+            self.parts.clear();
+            id.clone_into(&mut self.id);
+            self.known.clone_from(known);
+        }
+        if messages.is_empty() {
+            self.parts.clear();
+            return "<p class=\"conversation-empty\">No conversation yet.</p>".into();
+        }
+        let mut buttons = HashMap::<usize, String>::new();
+        for picture in pictures {
+            for path in &picture.paths {
+                if let Some(Some(url)) = thumbs.get(path)
+                    && let Some(path) = path.to_str()
+                {
+                    let path = escape(path);
+                    buttons.entry(picture.message).or_default().push_str(&format!(
                     "<button type=\"button\" class=\"conversation-picture\" data-conversation-picture=\"{path}\" \
                      title=\"Enlarge picture\"><img src=\"{}\" alt=\"{path}\"></button>",
                     escape(url)
                 ));
+                }
             }
         }
-    }
-    let parts = runs::parts(messages);
-    let last = parts.len().saturating_sub(1);
-    let mut out = String::new();
-    // When the turn under way began and when it last said or did anything.
-    let mut turn: Option<(Option<u64>, Option<u64>)> = None;
-    for (n, part) in parts.iter().enumerate() {
-        let live = n == last && working;
-        if let Part::Said(_, m) = part
-            && m.role == Role::User
-        {
-            out.push_str(&turn_end(turn.take()));
-            turn = Some((m.at_ms, None));
-        } else if let Some((_, end)) = &mut turn {
-            *end = part_at(messages, part).or(*end);
+        let parts = runs::parts(messages);
+        let last = parts.len().saturating_sub(1);
+        let mut out = String::new();
+        // When the turn under way began and when it last said or did anything.
+        let mut turn: Option<(Option<u64>, Option<u64>)> = None;
+        for (n, part) in parts.iter().enumerate() {
+            let live = n == last && working;
+            if let Part::Said(_, m) = part
+                && m.role == Role::User
+            {
+                out.push_str(&turn_end(turn.take()));
+                turn = Some((m.at_ms, None));
+            } else if let Some((_, end)) = &mut turn {
+                *end = part_at(messages, part).or(*end);
+            }
+
+            let indices = match part {
+                Part::Work(work) => work.iter().map(|(i, _)| *i).collect::<Vec<_>>(),
+                Part::Incoming(i, _)
+                | Part::TurnError(i, _)
+                | Part::Said(i, _)
+                | Part::Progress(i, _)
+                | Part::Plan(i, ..)
+                | Part::Asked(i, ..) => vec![*i],
+            };
+            let images = match part {
+                Part::Said(i, _) => buttons.remove(i).unwrap_or_default(),
+                _ => String::new(),
+            };
+            if let Some(previous) = self.parts.get(n)
+                && previous.live == live
+                && previous.buttons == images
+                && previous
+                    .messages
+                    .iter()
+                    .map(|(i, m)| (*i, m))
+                    .eq(indices.iter().map(|&i| (i, &messages[i])))
+            {
+                out.push_str(&previous.html);
+                continue;
+            }
+            #[cfg(test)]
+            {
+                self.draws += 1;
+            }
+            let start = out.len();
+            match part {
+                Part::Incoming(i, card) => out.push_str(&incoming(*i, card, known)),
+                Part::TurnError(i, m) => out.push_str(&format!(
+                    "<section class=\"conversation-message conversation-error\" data-message=\"{i}\">\
+                    <details><summary>Turn error: {}</summary><pre>{}</pre></details>{}</section>",
+                    escape(&runs::error_preview(&m.text)),
+                    escape(&m.text),
+                    foot(m)
+                )),
+                Part::Said(i, m) => out.push_str(&said(
+                    m,
+                    *i,
+                    known,
+                    &images,
+                )),
+                Part::Plan(i, tool, steps) => out.push_str(&plan(tool, steps, *i)),
+                Part::Asked(i, tool, asked) => out.push_str(&question(tool, asked, *i, live)),
+                Part::Progress(i, m) => out.push_str(&progress(m, *i, known)),
+                Part::Work(work) => out.push_str(&run(work, live, known)),
+            }
+            let rendered = RenderedPart {
+                messages: indices
+                    .into_iter()
+                    .map(|i| (i, messages[i].clone()))
+                    .collect(),
+                live,
+                buttons: images,
+                html: out[start..].to_owned(),
+            };
+            if let Some(previous) = self.parts.get_mut(n) {
+                *previous = rendered;
+            } else {
+                self.parts.push(rendered);
+            }
         }
-        match part {
-            Part::Incoming(i, card) => out.push_str(&incoming(*i, card, known)),
-            Part::TurnError(i, m) => out.push_str(&format!(
-                "<section class=\"conversation-message conversation-error\" data-message=\"{i}\">\
-                <details><summary>Turn error: {}</summary><pre>{}</pre></details>{}</section>",
-                escape(&runs::error_preview(&m.text)),
-                escape(&m.text),
-                foot(m)
-            )),
-            Part::Said(i, m) => out.push_str(&said(
-                m,
-                *i,
-                known,
-                buttons.get(i).map_or("", String::as_str),
-            )),
-            Part::Plan(i, tool, steps) => out.push_str(&plan(tool, steps, *i)),
-            Part::Asked(i, tool, asked) => out.push_str(&question(tool, asked, *i, live)),
-            Part::Progress(i, m) => out.push_str(&progress(m, *i, known)),
-            Part::Work(work) => out.push_str(&run(work, live, known)),
+        self.parts.truncate(parts.len());
+        if !working {
+            out.push_str(&turn_end(turn));
         }
+        out
     }
-    if !working {
-        out.push_str(&turn_end(turn));
-    }
-    out
 }
 
 /// When the latest of a part's messages was recorded.

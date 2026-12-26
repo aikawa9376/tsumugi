@@ -1,6 +1,7 @@
 //! The session's human conversation, drawn in the document viewer's frame.
 
 use std::collections::BTreeSet;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use arto_frontend::Libraries;
@@ -43,88 +44,101 @@ pub(crate) fn ConversationScreen(
     let command = use_memo(move || commands().filter(|(w, _)| *w == window).map(|(_, c)| c));
     let last =
         use_hook(|| std::rc::Rc::new(std::cell::Cell::new(command.peek().map_or(0, |c| c.seq))));
-    let read = use_memo({
-        let tab = tab.clone();
-        move || {
-            tsumugi_core::content::conversation_read_joined(
-                &app.hosts.read(),
-                &app.readings.read(),
-                &tab,
-            )
+    let read = use_memo(use_reactive((&tab,), {
+        let snapshot = use_hook(|| {
+            Rc::new(std::cell::RefCell::new(
+                None::<Rc<tsumugi_protocol::TranscriptRead>>,
+            ))
+        });
+        move |(tab,)| {
+            let hosts = app.hosts.read();
+            let readings = app.readings.read();
+            let current = tsumugi_core::content::conversation_read_joined(&hosts, &readings, &tab);
+            let mut previous = snapshot.borrow_mut();
+            if previous.as_deref() != current {
+                *previous = current.cloned().map(Rc::new);
+            }
+            previous.clone()
+        }
+    }));
+    let paths = use_memo(move || {
+        read.read()
+            .iter()
+            .flat_map(|r| &r.pictures)
+            .flat_map(|p| &p.paths)
             .cloned()
-        }
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect::<Vec<_>>()
     });
-    let paths = read
-        .read()
-        .iter()
-        .flat_map(|r| &r.pictures)
-        .flat_map(|p| &p.paths)
-        .cloned()
-        .collect::<BTreeSet<_>>();
-    let thumbs = crate::attach::use_thumbs(tab.environment().clone(), paths.into_iter().collect());
-    let issue_numbers = use_memo({
-        let environment = tab.environment().clone();
-        move || {
-            app.hosts
-                .read()
-                .work(&environment)
-                .into_iter()
-                .flat_map(|work| &work.tree.local_issues)
-                .filter(|issue| issue.number != 0)
-                .map(|issue| issue.number.to_string())
-                .collect::<BTreeSet<_>>()
-        }
-    });
+    let thumbs = crate::attach::use_thumbs(tab.environment().clone(), paths());
+    let issue_numbers = use_memo(use_reactive((tab.environment(),), move |(environment,)| {
+        app.hosts
+            .read()
+            .work(&environment)
+            .into_iter()
+            .flat_map(|work| &work.tree.local_issues)
+            .filter(|issue| issue.number != 0)
+            .map(|issue| issue.number.to_string())
+            .collect::<BTreeSet<_>>()
+    }));
     // The sessions a code said in it leads to.
-    let known = use_memo({
-        let tab = tab.clone();
-        move || tsumugi_core::ended::known(&app.hosts.read(), &app.readings.read(), &tab)
-    });
+    let known = use_memo(use_reactive((&tab,), move |(tab,)| {
+        tsumugi_core::ended::known(&app.hosts.read(), &app.readings.read(), &tab)
+    }));
     // The session is still at its turn: its last calls may run and its
     // time is not yet known.
-    let working = use_memo({
-        let tab = tab.clone();
-        move || match &tab {
-            Tab::Session(environment, id) => {
-                app.hosts
-                    .read()
-                    .session(environment, id)
-                    .is_some_and(|(_, s)| {
-                        matches!(
-                            s.state,
-                            tsumugi_model::State::Working
-                                | tsumugi_model::State::Waiting(_)
-                                | tsumugi_model::State::Starting
-                        )
-                    })
-            }
-            _ => false,
+    let working = use_memo(use_reactive((&tab,), move |(tab,)| match &tab {
+        Tab::Session(environment, id) => {
+            app.hosts
+                .read()
+                .session(environment, id)
+                .is_some_and(|(_, s)| {
+                    matches!(
+                        s.state,
+                        tsumugi_model::State::Working
+                            | tsumugi_model::State::Waiting(_)
+                            | tsumugi_model::State::Starting
+                    )
+                })
         }
+        _ => false,
+    }));
+    let renderer = use_hook(|| {
+        Rc::new(std::cell::RefCell::new(
+            viewers::ConversationRenderer::default(),
+        ))
+    });
+    let rendered = use_memo(move || {
+        let read = read.read();
+        let working = working();
+        let conversation = read.as_ref().map(|r| r.id.as_str()).unwrap_or_default();
+        let messages = read
+            .as_ref()
+            .map(|r| r.messages.as_slice())
+            .unwrap_or_default();
+        let fragment = renderer.borrow_mut().render(
+            conversation,
+            messages,
+            working,
+            &known.read(),
+            read.as_ref()
+                .map(|r| r.pictures.as_slice())
+                .unwrap_or_default(),
+            &thumbs.read(),
+        );
+        (conversation.to_owned(), fragment)
     });
     use_effect({
         let (media_id, nonce) = (media_id.clone(), nonce.clone());
         move || {
-            let read = read.read();
-            let working = working();
-            let conversation = read.as_ref().map(|r| r.id.as_str()).unwrap_or_default();
-            let messages = read
-                .as_ref()
-                .map(|r| r.messages.as_slice())
-                .unwrap_or_default();
-            let fragment = viewers::conversation_fragment(
-                messages,
-                working,
-                &known.read(),
-                read.as_ref()
-                    .map(|r| r.pictures.as_slice())
-                    .unwrap_or_default(),
-                &thumbs.read(),
-            );
-            let libraries = Libraries::for_fragment(&fragment);
+            let rendered = rendered.read();
+            let (conversation, fragment) = &*rendered;
+            let libraries = Libraries::for_fragment(fragment);
             let issue_numbers = issue_numbers();
             if frame_doc.peek().is_none() {
                 frame_doc.set(Some(viewers::conversation_document(
-                    &fragment,
+                    fragment,
                     libraries,
                     &theme.peek(),
                     &nonce,
@@ -232,7 +246,7 @@ pub(crate) fn ConversationScreen(
         ViewerState::Markdown(s) => s.zoom.factor(),
         _ => 1.0,
     };
-    let answering = {
+    let answering = use_memo(use_reactive((&tab,), move |(tab,)| {
         let hosts = app.hosts.read();
         match &tab {
             Tab::Session(environment, id) => {
@@ -243,7 +257,7 @@ pub(crate) fn ConversationScreen(
             }
             _ => false,
         }
-    };
+    }))();
     rsx! {
         div { class: "conversation-screen",
             style { {viewers::CSS} }

@@ -607,6 +607,46 @@ fn Thread(judged: Judged, at: bool, outdated: bool) -> Element {
     } }
 }
 
+struct PreparedDiff {
+    lines: Vec<DiffLine>,
+    two: bool,
+    guided: bool,
+    numbers: Vec<notes::Numbers>,
+    drawn: Vec<Row>,
+    marks: Vec<Vec<(usize, usize)>>,
+    folded: Vec<(usize, u32)>,
+}
+
+impl PreparedDiff {
+    fn get<'a>(
+        cache: &'a mut Option<Self>,
+        lines: &[DiffLine],
+        two: bool,
+        guided: bool,
+        mark: impl FnOnce(&[DiffLine]) -> Vec<Vec<(usize, usize)>>,
+    ) -> &'a Self {
+        if cache
+            .as_ref()
+            .is_some_and(|p| p.two != two || p.guided != guided || p.lines != lines)
+        {
+            *cache = None;
+        }
+        cache.get_or_insert_with(|| Self {
+            lines: lines.to_vec(),
+            two,
+            guided,
+            numbers: notes::numbered(lines),
+            drawn: if two {
+                rows(lines)
+            } else {
+                (0..lines.len()).map(Row::Whole).collect()
+            },
+            marks: mark(lines),
+            folded: if guided { Vec::new() } else { folds(lines) },
+        })
+    }
+}
+
 /// A change's line diff, every file under its heading, reviewed: `command`
 /// is what the keys ask of it. The cursor is brought to the file `start`
 /// whenever it changes, and `current` is told the file the cursor is in.
@@ -787,14 +827,33 @@ pub(crate) fn ReviewRows(
             ));
         },
     ));
+    let cache = use_hook(|| Rc::new(std::cell::RefCell::new(None)));
+    let mut cache = cache.borrow_mut();
+    let PreparedDiff {
+        numbers,
+        drawn,
+        marks,
+        folded,
+        ..
+    } = PreparedDiff::get(&mut cache, &lines, two, guided, word_marks);
+    let original = guide.as_ref().map_or(&lines, |g| g.original.as_ref());
+    let github = use_memo(use_reactive(
+        (original, &path, &rev),
+        move |(original, path, rev)| {
+            tsumugi_core::review::github_threads(&original, &path, &rev, &threads.read())
+        },
+    ));
+    let mut all = comments.read().clone();
+    all.extend(github());
+    let reading = Reading::numbered(&lines, &path, &rev, &all, numbers.as_slice().into());
+    let index = reading.index();
+    let state = pane.read().clone();
+    let cursor = state.cursor(&reading);
+    let here = (cursor < lines.len()).then(|| reading.path_at(cursor).to_string());
     use_effect(use_reactive(
-        (&lines, &path, &guide_sections),
-        move |(lines, path, guide_sections)| {
+        (&cursor, &here, &guide_sections),
+        move |(at, here, guide_sections)| {
             let Some(mut current) = current else { return };
-            let comments = comments.read();
-            let reading = Reading::new(&lines, &path, &Rev::WorkingCopy, &comments);
-            let at = pane.read().cursor(&reading);
-            let here = (at < lines.len()).then(|| reading.path_at(at).to_string());
             if here.is_some() && *current.peek() != here {
                 current.set(here);
             }
@@ -807,10 +866,9 @@ pub(crate) fn ReviewRows(
         },
     ));
     let scrolled = use_hook(|| Rc::new(Cell::new(false)));
-    use_effect({
-        let id = id.clone();
-        move || {
-            let _ = pane.read().clone();
+    use_effect(use_reactive(
+        (&cursor, &lines, &path, &rev, &guided, &two, &id),
+        move |(_, _, _, _, guided, _, id)| {
             // Guide mode opens on the summary card, above the first cursor line.
             if !scrolled.replace(true) && guided {
                 return;
@@ -818,16 +876,11 @@ pub(crate) fn ReviewRows(
             document::eval(&format!(
                 "requestAnimationFrame(()=>document.querySelector('#{id} .rv-cursor')?.scrollIntoView({{block:'nearest'}}))"
             ));
-        }
-    });
-    let mut all = comments.read().clone();
-    all.extend(this.github_threads(&threads.read()));
-    let reading = this.reading(&all);
-    let state = pane.read().clone();
-    let cursor = state.cursor(&reading);
+        },
+    ));
     let (first, last_marked) = state.span(&reading);
     let marking = state.marking();
-    let numbers = notes::numbered(&lines);
+
     let outdated = reading.outdated();
     let kept_count = all.iter().filter(|j| !j.comment.is_github()).count();
     let open = all
@@ -836,19 +889,6 @@ pub(crate) fn ReviewRows(
         .count();
     let from_github = all.len() - kept_count;
     let choices = destinations(app, &environment, &worktree);
-    // In one column every line is a row; a removed and an added line are
-    // still compared, to mark the words each does not share.
-    let drawn = if two {
-        rows(&lines)
-    } else {
-        (0..lines.len()).map(Row::Whole).collect()
-    };
-    let marks = word_marks(&lines);
-    let folded = if guide.is_some() {
-        Vec::new()
-    } else {
-        folds(&lines)
-    };
     let written_now = written.read().clone();
     let by: Vec<Option<String>> = reading
         .written_by(&written_now)
@@ -892,13 +932,13 @@ pub(crate) fn ReviewRows(
                     match *row {
                         Row::Whole(i) if two && lines[i].kind == DiffKind::Context && numbers[i].old.is_some() => rsx! {
                             div { key: "{k}", class: "rv-row2",
-                                LineCell { i, line: lines[i].clone(), number: numbers[i].old, marks: Vec::new(), class: line_class(lines[i].kind, i == cursor, marking && (first..=last_marked).contains(&i), !reading.standing_on(i).is_empty()), pane }
-                                LineCell { i, line: lines[i].clone(), number: numbers[i].new, by: by[i].clone(), marks: Vec::new(), class: line_class(lines[i].kind, i == cursor, marking && (first..=last_marked).contains(&i), !reading.standing_on(i).is_empty()), pane }
+                                LineCell { i, line: lines[i].clone(), number: numbers[i].old, marks: Vec::new(), class: line_class(lines[i].kind, i == cursor, marking && (first..=last_marked).contains(&i), index.standing[i]), pane }
+                                LineCell { i, line: lines[i].clone(), number: numbers[i].new, by: by[i].clone(), marks: Vec::new(), class: line_class(lines[i].kind, i == cursor, marking && (first..=last_marked).contains(&i), index.standing[i]), pane }
                             }
                         },
                         Row::Whole(i) => rsx! {
                             div { key: "{k}",
-                                class: line_class(lines[i].kind, i == cursor, marking && (first..=last_marked).contains(&i), !reading.standing_on(i).is_empty()),
+                                class: line_class(lines[i].kind, i == cursor, marking && (first..=last_marked).contains(&i), index.standing[i]),
                                 onclick: move |_| {
                                     app.dispatch(Msg::Focus(Area::Console));
                                     let mut pane = pane;
@@ -921,17 +961,17 @@ pub(crate) fn ReviewRows(
                         Row::Pair(old, new) if two => rsx! {
                             div { key: "{k}", class: "rv-row2",
                                 if let Some(i) = old {
-                                    LineCell { i, line: lines[i].clone(), number: numbers[i].old, marks: marks[i].clone(), class: line_class(lines[i].kind, i == cursor, marking && (first..=last_marked).contains(&i), !reading.standing_on(i).is_empty()), pane }
+                                    LineCell { i, line: lines[i].clone(), number: numbers[i].old, marks: marks[i].clone(), class: line_class(lines[i].kind, i == cursor, marking && (first..=last_marked).contains(&i), index.standing[i]), pane }
                                 } else { div { class: "rv-line rv-empty" } }
                                 if let Some(i) = new {
-                                    LineCell { i, line: lines[i].clone(), number: numbers[i].new, by: by[i].clone(), marks: marks[i].clone(), class: line_class(lines[i].kind, i == cursor, marking && (first..=last_marked).contains(&i), !reading.standing_on(i).is_empty()), pane }
+                                    LineCell { i, line: lines[i].clone(), number: numbers[i].new, by: by[i].clone(), marks: marks[i].clone(), class: line_class(lines[i].kind, i == cursor, marking && (first..=last_marked).contains(&i), index.standing[i]), pane }
                                 } else { div { class: "rv-line rv-empty" } }
                             }
                         },
                         Row::Pair(old, new) => rsx! {
                             for i in old.into_iter().chain(new) {
                                 div { key: "{k}-{i}",
-                                    class: line_class(lines[i].kind, i == cursor, marking && (first..=last_marked).contains(&i), !reading.standing_on(i).is_empty()),
+                                    class: line_class(lines[i].kind, i == cursor, marking && (first..=last_marked).contains(&i), index.standing[i]),
                                     onclick: move |_| {
                                         app.dispatch(Msg::Focus(Area::Console));
                                         let mut pane = pane;
@@ -964,7 +1004,7 @@ pub(crate) fn ReviewRows(
                                 }
                             }
                         }
-                        for judged in reading.ending_at(i).into_iter().filter(|j| !(hide_notes() && j.comment.is_note())) {
+                        for judged in index.ending_at(i).iter().copied().filter(|j| !(hide_notes() && j.comment.is_note())) {
                             Thread { key: "{i}-{judged.comment.id}", judged: judged.clone(), at: reading.comment_at(cursor).is_some_and(|c| c.comment.id == judged.comment.id), outdated: false }
                         }
                     }
@@ -1079,6 +1119,30 @@ pub(crate) fn ReviewRows(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn prepared_diff_reuses_marks_across_pane_updates() {
+        let mut cache = None;
+        let calls = Cell::new(0);
+        let mut lines = vec![DiffLine {
+            kind: DiffKind::Context,
+            text: "a".into(),
+        }];
+        for (text, two, guided, count) in [
+            ("a", false, false, 1),
+            ("a", false, false, 1),
+            ("b", false, false, 2),
+            ("b", true, false, 3),
+            ("b", true, true, 4),
+        ] {
+            lines[0].text = text.into();
+            PreparedDiff::get(&mut cache, &lines, two, guided, |lines| {
+                calls.set(calls.get() + 1);
+                word_marks(lines)
+            });
+            assert_eq!(calls.get(), count);
+        }
+    }
+
     use super::*;
 
     #[test]

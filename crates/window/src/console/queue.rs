@@ -3,7 +3,7 @@
 use dioxus::prelude::*;
 use tsumugi_core::content::Tab;
 use tsumugi_core::msg::Msg;
-use tsumugi_core::prompt::queue::{QueueCard, card, offers_side_chat};
+use tsumugi_core::prompt::queue::{QueueCard, card, offers_side_chat, side_chat_busy};
 
 use crate::bridge::AppCtx;
 use crate::components::Button;
@@ -22,13 +22,13 @@ pub(crate) fn SessionQueue(tab: Tab) -> Element {
             &of,
         )
     });
-    let busy = app.prompt.read().is_sending();
+    let busy = use_memo(move || app.prompt.read().is_sending());
     let target = tab.clone();
     rsx! {
         if let Some(queue) = shown() {
             QueueBand {
                 queue,
-                busy,
+                busy: busy(),
                 onside: move |item| app.dispatch(Msg::SideChat(target.clone(), Some(item))),
                 onsend: move |()| app.dispatch(Msg::SendQueuedNow(tab.clone())),
             }
@@ -39,6 +39,9 @@ pub(crate) fn SessionQueue(tab: Tab) -> Element {
 #[component]
 pub(super) fn PromptSideChat(tab: Tab) -> Element {
     let app = use_context::<AppCtx>();
+    let busy = use_memo(use_reactive((&tab,), move |(tab,)| {
+        side_chat_busy(&app.prompt.read(), &tab)
+    }));
     let offered = use_memo({
         let tab = tab.clone();
         move || offers_side_chat(&app.hosts.read(), &tab)
@@ -47,7 +50,7 @@ pub(super) fn PromptSideChat(tab: Tab) -> Element {
         if offered() {
             SideButton {
                 label: "Side chat from prompt",
-                busy: app.prompt.read().is_sending(),
+                busy: busy(),
                 onstart: move |_| app.dispatch(Msg::SideChat(tab.clone(), None)),
             }
         }
@@ -81,6 +84,7 @@ fn QueueBand(
     onside: EventHandler<u64>,
     onsend: EventHandler<()>,
 ) -> Element {
+    let busy = busy || queue.sending;
     let count = queue.queued.len();
     let send = if queue.sending {
         "Sending…"
@@ -88,7 +92,7 @@ fn QueueBand(
         "Send now"
     };
     rsx! {
-        div { class: "prompt-queue",
+        div { class: "prompt-queue", onmousedown:move |e:MouseEvent| e.stop_propagation(),
             div { class: "prompt-queue-bar",
                 details { class: "prompt-queue-list",
                     summary { "Queued · {count}" }
@@ -109,11 +113,13 @@ fn QueueBand(
                     div { class: "prompt-queue-note", "{queue.note}" }
                 }
                 if queue.send_now {
+                    span { onmousedown:move |e:MouseEvent| {e.stop_propagation(); e.prevent_default();},
                     Button {
                         kind: "compact",
-                        disabled: queue.sending,
+                        disabled: busy,
                         onclick: move |_| onsend.call(()),
                         "{send}"
+                    }
                     }
                 }
             }
@@ -129,13 +135,23 @@ mod tests {
     use super::*;
 
     fn drawn(send_now: bool, sending: bool, failed: Option<&str>) -> String {
+        format!("{:?}", mutations(send_now, sending, false, failed).edits)
+    }
+
+    fn mutations(
+        send_now: bool,
+        sending: bool,
+        busy: bool,
+        failed: Option<&str>,
+    ) -> dioxus::core::Mutations {
         #[derive(Clone, PartialEq, Props)]
         struct Shown {
             queue: QueueCard,
+            busy: bool,
         }
         fn frame(shown: Shown) -> Element {
             rsx! {
-                QueueBand { queue: shown.queue, busy: false, onside: |_| {}, onsend: |_| {} }
+                QueueBand { queue: shown.queue, busy: shown.busy, onside: |_| {}, onsend: |_| {} }
             }
         }
         let queue = QueueCard {
@@ -146,10 +162,33 @@ mod tests {
             sending,
             failed: failed.map(String::from),
         };
-        let mut dom = VirtualDom::new_with_props(frame, Shown { queue });
+        let mut dom = VirtualDom::new_with_props(frame, Shown { queue, busy });
         let mut edits = dioxus::core::Mutations::default();
         dom.rebuild(&mut edits);
-        format!("{:?}", edits.edits)
+        edits
+    }
+
+    #[test]
+    fn the_queue_handles_mouse_down_and_disables_both_actions_while_busy() {
+        use dioxus::core::Mutation;
+        for (sending, busy) in [(true, false), (false, true), (false, false)] {
+            let edits = mutations(true, sending, busy, None).edits;
+            assert_eq!(edits.iter().filter(|edit| matches!(edit,Mutation::NewEventListener{name,..} if name=="mousedown")).count(),3);
+            assert_eq!(
+                edits
+                    .iter()
+                    .filter(|edit| matches!(
+                        edit,
+                        Mutation::SetAttribute {
+                            name: "disabled",
+                            value: dioxus::core::AttributeValue::Bool(true),
+                            ..
+                        }
+                    ))
+                    .count(),
+                if sending || busy { 2 } else { 0 }
+            );
+        }
     }
 
     #[test]
