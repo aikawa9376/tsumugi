@@ -39,7 +39,14 @@ A dialog or a failed stop leaves the messages queued. If typing may have
 started, Tsumugi reports the uncertainty and does not retry the batch.
 Cursor CLI has no **Send now**.
 
+In the desktop window, using the queue leaves the prompt in its current
+mode. While the window sends a queue or starts a side chat from it,
+the other action is unavailable for that queue.
+
 ## Tests
+
+- sending_now_and_starting_a_side_chat_exclude_each_other
+- the_queue_handles_mouse_down_and_disables_both_actions_while_busy
 
 - ordinary_text_steers_only_at_a_working_input
 - antigravity_steers_with_the_alternate_key_by_default
