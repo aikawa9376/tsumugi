@@ -4,7 +4,9 @@
 use std::path::Path;
 
 use sha2::{Digest, Sha256};
-use tsumugi_core::settings::{Discretion, Refiner, Settings, Suggester, WorkerTier};
+use tsumugi_core::settings::{
+    AgentUsageGuard, Discretion, Refiner, Settings, Suggester, WorkerTier,
+};
 use tsumugi_model::config::{
     AntigravityOptions, CodexOptions, CursorOptions, GenericOptions, OpenCodeOptions, OpenCodeRule,
     PiOptions, SessionOptions,
@@ -13,12 +15,13 @@ use tsumugi_model::profile::{AgentOptions, ProfileId};
 use tsumugi_model::{ProfileModels, Set, agent_efforts, effort_fits};
 use tsumugi_protocol::{
     Answer, ConfigFile, FileText, MobileAgentOptions, MobileAgentProfile, MobileAgentProfilePatch,
-    MobileDiscretionPatch, MobileDiscretionSettings, MobileGeneralPatch, MobileGeneralSettings,
-    MobileLeaderPatch, MobileLeaderSettings, MobileLessonsPatch, MobileLessonsSettings,
-    MobileMachineSettings, MobileModelChoice, MobileModelTarget, MobileProfileModels,
-    MobileProgramsPatch, MobileProgramsSettings, MobileSettingsPatch, MobileSettingsSnapshot,
-    MobileSuggestionsPatch, MobileSuggestionsSettings, MobileUsageGuardPatch,
-    MobileUsageGuardSettings, MobileVoiceInputPatch, MobileVoiceInputSettings, MobileWorkerTiers,
+    MobileAgentUsageGuard, MobileDiscretionPatch, MobileDiscretionSettings, MobileGeneralPatch,
+    MobileGeneralSettings, MobileLeaderPatch, MobileLeaderSettings, MobileLessonsPatch,
+    MobileLessonsSettings, MobileMachineSettings, MobileModelChoice, MobileModelTarget,
+    MobileProfileModels, MobileProgramsPatch, MobileProgramsSettings, MobileSettingsPatch,
+    MobileSettingsSnapshot, MobileSuggestionsPatch, MobileSuggestionsSettings,
+    MobileUsageGuardPatch, MobileUsageGuardSettings, MobileVoiceInputPatch,
+    MobileVoiceInputSettings, MobileWorkerTiers,
 };
 
 use crate::settings;
@@ -206,6 +209,17 @@ fn curate(settings: &Settings) -> MobileMachineSettings {
         usage_guard: Some({
             let guard = &settings.governor.usage_guard;
             MobileUsageGuardSettings {
+                agents: Some(
+                    guard
+                        .agents
+                        .iter()
+                        .map(|row| MobileAgentUsageGuard {
+                            agent: row.agent,
+                            session_min_left_pct: row.session_min_left_pct,
+                            week_min_left_pct: row.week_min_left_pct,
+                        })
+                        .collect(),
+                ),
                 enabled: guard.enabled,
                 session_min_left_pct: guard.session_min_left_pct,
                 week_min_left_pct: guard.week_min_left_pct,
@@ -286,6 +300,9 @@ fn apply_patch(
     catalog: &[ProfileModels],
     patch: MobileSettingsPatch,
 ) -> Result<(), String> {
+    if let Some(guard) = patch.usage_guard {
+        apply_usage_guard(settings, guard)?;
+    }
     if let Some(suggestions) = patch.suggestions {
         apply_suggestions(settings, suggestions)?;
     }
@@ -304,9 +321,6 @@ fn apply_patch(
     if let Some(programs) = patch.programs {
         apply_programs(settings, programs);
     }
-    if let Some(guard) = patch.usage_guard {
-        apply_usage_guard(settings, guard)?;
-    }
     if let Some(voice_input) = patch.voice_input {
         apply_voice_input(settings, voice_input)?;
     }
@@ -320,13 +334,21 @@ fn apply_patch(
 }
 
 fn apply_usage_guard(settings: &mut Settings, patch: MobileUsageGuardPatch) -> Result<(), String> {
-    for percentage in [patch.session_min_left_pct, patch.week_min_left_pct]
-        .into_iter()
-        .flatten()
-    {
-        if percentage > 100 {
-            return Err(format!("{percentage}% is more than all of a limit"));
+    let validate = |session: Option<u8>, week: Option<u8>| {
+        for percentage in [session, week].into_iter().flatten() {
+            if percentage > 100 {
+                return Err(format!("{percentage}% is more than all of a limit"));
+            }
         }
+        Ok(())
+    };
+    validate(patch.session_min_left_pct, patch.week_min_left_pct)?;
+    let mut seen = std::collections::HashSet::new();
+    for row in patch.agents.iter().flatten() {
+        if !seen.insert(row.agent) {
+            return Err(format!("Duplicate usage reserve for {}", row.agent.label()));
+        }
+        validate(row.session_min_left_pct, row.week_min_left_pct)?;
     }
     if let Set::To(profile) = &patch.fallback_profile {
         ensure_profile_exists(settings, profile)?;
@@ -335,6 +357,17 @@ fn apply_usage_guard(settings: &mut Settings, patch: MobileUsageGuardPatch) -> R
         ensure_profile_exists(settings, id)?;
     }
     let guard = &mut settings.governor.usage_guard;
+    if let Some(rows) = patch.agents {
+        guard.agents = rows
+            .into_iter()
+            .filter(|row| row.session_min_left_pct.is_some() || row.week_min_left_pct.is_some())
+            .map(|row| AgentUsageGuard {
+                agent: row.agent,
+                session_min_left_pct: row.session_min_left_pct,
+                week_min_left_pct: row.week_min_left_pct,
+            })
+            .collect();
+    }
     if let Some(ids) = patch.fallback_profiles {
         guard.fallback_profiles = ids;
     }
@@ -929,18 +962,48 @@ mod tests {
         let mut settings = Settings::default();
         let read = |s: &Settings| curate(s).usage_guard.unwrap();
         let patch = |agents, enabled| MobileSettingsPatch {
-            usage_guard: Some(MobileUsageGuardPatch { agents, enabled: Some(enabled), ..Default::default() }),
+            usage_guard: Some(MobileUsageGuardPatch {
+                agents,
+                enabled: Some(enabled),
+                ..Default::default()
+            }),
             ..Default::default()
         };
-        let codex = MobileAgentUsageGuard { agent: Agent::Codex, session_min_left_pct: Some(0), week_min_left_pct: None };
-        let empty = MobileAgentUsageGuard { agent: Agent::Claude, session_min_left_pct: None, week_min_left_pct: None };
+        let codex = MobileAgentUsageGuard {
+            agent: Agent::Codex,
+            session_min_left_pct: Some(0),
+            week_min_left_pct: None,
+        };
+        let empty = MobileAgentUsageGuard {
+            agent: Agent::Claude,
+            session_min_left_pct: None,
+            week_min_left_pct: None,
+        };
         assert_eq!(read(&settings).agents, Some(vec![]));
-        apply_patch(&mut settings, &[], patch(Some(vec![codex.clone(), empty.clone()]), true)).unwrap();
+        apply_patch(
+            &mut settings,
+            &[],
+            patch(Some(vec![codex.clone(), empty.clone()]), true),
+        )
+        .unwrap();
         apply_patch(&mut settings, &[], patch(None, false)).unwrap();
         let saved = read(&settings);
         assert_eq!(saved.agents, Some(vec![codex.clone()]));
-        for invalid in [codex.clone(), MobileAgentUsageGuard { week_min_left_pct: Some(101), ..empty }] {
-            assert!(apply_patch(&mut settings, &[], patch(Some(vec![codex.clone(), invalid]), true)).is_err());
+        for invalid in [
+            codex.clone(),
+            MobileAgentUsageGuard {
+                week_min_left_pct: Some(101),
+                ..empty
+            },
+        ] {
+            assert!(
+                apply_patch(
+                    &mut settings,
+                    &[],
+                    patch(Some(vec![codex.clone(), invalid]), true)
+                )
+                .is_err()
+            );
             assert_eq!(read(&settings), saved);
         }
         apply_patch(&mut settings, &[], patch(Some(vec![]), true)).unwrap();
