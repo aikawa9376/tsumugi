@@ -29,6 +29,9 @@ internal fun subagentLabel(kind: String?) = if (kind.isNullOrBlank()) "Subagent"
 
 private fun SubagentStep.line() = listOfNotNull(tool, text.takeIf { it.isNotEmpty() }).joinToString(" ")
 
+internal fun subagentPreview(agent: SubagentEntry): String? =
+    agent.report?.takeIf(String::isNotBlank) ?: agent.steps.firstOrNull()?.line()?.takeIf(String::isNotBlank)
+
 @Composable
 private fun SubagentHeader(agent: SubagentEntry, now: Long) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -52,7 +55,7 @@ internal fun SubagentCard(agent: SubagentEntry, now: Long, onOpen: () -> Unit) {
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SubagentHeader(agent, now)
-            (agent.steps.firstOrNull()?.line() ?: agent.report)?.let {
+            subagentPreview(agent)?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }

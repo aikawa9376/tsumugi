@@ -180,7 +180,9 @@ returns to the conversation.
 
 When a session reports subagents, Timeline lists them separately from child
 sessions and tasks, even if the session has recorded no tasks. The tab counts
-those still running. Tap a subagent to read and select its prompt, recent
+those still running. Each card previews the latest step while the subagent
+runs and its final report when available.
+Tap a subagent to read and select its prompt, recent
 steps and report when available. If its title changed, the sheet also shows
 its original description.
 
