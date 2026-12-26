@@ -12,6 +12,8 @@ use tsumugi_core::msg::Msg;
 use tsumugi_core::state::ViewState;
 
 mod log;
+#[cfg(test)]
+mod tests;
 pub use log::cli;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
