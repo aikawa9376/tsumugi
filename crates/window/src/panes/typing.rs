@@ -109,6 +109,11 @@ fn remote_send(shown: Option<&Tab>) -> RemoteSend {
     }
 }
 
+fn enter_target((tab, text, images): &crate::prompts::Taken) -> Option<&Tab> {
+    let tab = tab.as_ref()?;
+    (images.is_empty() && passes_enter(Some(tab), text).is_some()).then_some(tab)
+}
+
 fn side_chat_ask(session: &str, taken: &Taken) -> Option<Ask> {
     (!taken.text.trim().is_empty() || !taken.images.is_empty()).then(|| Ask::StartBotSideChat {
         session: session.into(),
@@ -214,14 +219,9 @@ impl Ui {
             };
             // Sent empty, the key itself goes to the session, as it would
             // in Claude Code's own input.
-            if let Some(id) = taken
-                .as_ref()
-                .filter(|(_, _, images)| images.is_empty())
-                .and_then(|(tab, text, _)| passes_enter(tab.as_ref(), text))
-            {
-                let tab = Tab::Session(app.environment(), id);
-                let size = ui.local.console_size_for(&tab);
-                if let Some(p) = pane_for(app, &ui.hub, &tab, size).await {
+            if let Some(tab) = taken.as_ref().and_then(enter_target) {
+                let size = ui.local.console_size_for(tab);
+                if let Some(p) = pane_for(app, &ui.hub, tab, size).await {
                     p.key(&Key::new("Enter").ctrl());
                 }
             }
@@ -515,6 +515,18 @@ impl Ui {
 mod tests {
     use super::*;
     use tsumugi_model::EnvironmentId;
+
+    #[test]
+    fn empty_enter_stays_in_the_environment_of_the_taken_prompt() {
+        let tab = Tab::Session(EnvironmentId::new("other"), "s".into());
+        let mut taken = (Some(tab.clone()), " \n".into(), Vec::new());
+        assert_eq!(enter_target(&taken), Some(&tab));
+        taken.2.push("photo.png".into());
+        assert_eq!(enter_target(&taken), None);
+        taken.2.clear();
+        taken.1 = "send".into();
+        assert_eq!(enter_target(&taken), None);
+    }
 
     #[test]
     fn only_a_done_answer_counts_as_taken() {
