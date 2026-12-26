@@ -46,7 +46,7 @@ pub use issues::{create_issue, edit_issue, hide_issue, move_issue, order_issue, 
 
 use tsumugi_model::references::with_references;
 
-use crate::issues::PullRequest;
+use crate::issues::{Board, PullRequest};
 use crate::pull_comments::{
     CommentArrivals, PullFeedback, PullFeedbackDelivery, PullFeedbackSelection,
 };
@@ -406,6 +406,7 @@ pub struct Shown {
     syncing: bool,
     paused: bool,
     detail_changed: bool,
+    board_changed: bool,
 }
 
 #[derive(Debug, PartialEq)]
@@ -421,6 +422,7 @@ impl Shown {
             Event::Snapshot(work) => {
                 self.work = *work;
                 self.syncing = false;
+                self.board_changed = true;
                 self.detail_changed = true;
             }
             Event::Patch(_) if self.syncing => return Next::Nothing,
@@ -431,6 +433,12 @@ impl Shown {
                     .is_some_and(sessions::offers_side_chat);
                 let command_context = self.selected_session().map(sessions::command_sight);
                 for change in patch.changes {
+                    self.board_changed |= matches!(
+                        &change,
+                        Change::Tree(_)
+                            | Change::PullRequestInbox(_)
+                            | Change::Details(DetailsChange::TaskUsage { .. })
+                    );
                     self.detail_changed |= match &change {
                         Change::Details(
                             DetailsChange::Transcript { session, .. }
@@ -580,6 +588,7 @@ impl Shown {
 
     fn set_paused(&mut self, paused: bool) -> Next {
         self.paused = paused;
+        self.board_changed |= !paused;
         self.detail_changed = true;
         if self.syncing {
             return Next::Nothing;
@@ -662,6 +671,19 @@ impl Shown {
         } else {
             self.work.tree.listed.as_ref().map(|_| self.entries())
         }
+    }
+
+    pub(crate) fn board(&self) -> Board {
+        crate::issues::board(
+            &self.work,
+            self.reads_linked_pulls,
+            self.reads_pull_feedback,
+            self.can_edit_predecessors,
+        )
+    }
+
+    pub(crate) fn take_board(&mut self) -> Option<Board> {
+        std::mem::take(&mut self.board_changed).then(|| self.board())
     }
 
     /// An absent detail after a change clears a session no longer listed.
@@ -2801,6 +2823,7 @@ mod tests {
             crate::sessions::Prompt::AtWindow { .. }
         ));
 
+        assert!(shown.take_board().is_some());
         let append = DetailsChange::TranscriptAppend {
             session: "a".into(),
             id: "c".into(),
@@ -2811,11 +2834,55 @@ mod tests {
             queued_ids: Vec::new(),
         };
         shown.take(Event::Patch(patch(6).change(append).build()));
+        assert!(shown.take_board().is_none());
 
         assert!(matches!(
             prompt(&shown),
             crate::sessions::Prompt::Question { wait: 3, .. }
         ));
+    }
+
+    #[test]
+    fn board_updates_follow_snapshots_resumes_and_board_inputs() {
+        let mut shown = Shown::default();
+        shown.take(Event::Snapshot(Box::new(work_with(&[("a", 1)]))));
+        assert!(shown.take_board().is_some());
+        assert!(shown.take_board().is_none());
+        let streaming = [
+            DetailsChange::Conversation {
+                session: "a".into(),
+                conversation: tsumugi_protocol::ConversationRead {
+                    id: "c".into(),
+                    stats: Default::default(),
+                    queued: vec![],
+                    queued_ids: vec![],
+                },
+            },
+            DetailsChange::Timeline {
+                session: "a".into(),
+                entries: vec![],
+            },
+        ];
+        for (seq, change) in (6..).zip(streaming) {
+            shown.take(patch(seq).change(change).into());
+            assert!(shown.take_board().is_none());
+        }
+        let inputs = [
+            Change::Tree(waits(&[("a", 2)])),
+            Change::PullRequestInbox(vec![]),
+            Change::Details(DetailsChange::TaskUsage {
+                task: "task".into(),
+                usage: None,
+            }),
+        ];
+        for (seq, change) in (8..).zip(inputs) {
+            shown.take(patch(seq).change(change).into());
+            assert!(shown.take_board().is_some());
+            assert!(shown.take_board().is_none());
+        }
+        shown.set_paused(true);
+        shown.set_paused(false);
+        assert!(shown.take_board().is_some());
     }
 
     #[test]
