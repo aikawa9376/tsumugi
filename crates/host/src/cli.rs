@@ -515,6 +515,13 @@ mod tests {
         assert_eq!(got, 42);
     }
 
+    #[test]
+    fn metrics_reads_local_files_without_host_routing() {
+        let cmd = asked(&["metrics", "--json"]).unwrap();
+        assert!(!cmd.routed());
+        assert_eq!(cmd, Command::Metrics(vec!["--json".into()]));
+    }
+
     fn asked(words: &[&str]) -> Option<Command> {
         let args: Vec<String> = words.iter().map(|w| w.to_string()).collect();
         command(&args)
