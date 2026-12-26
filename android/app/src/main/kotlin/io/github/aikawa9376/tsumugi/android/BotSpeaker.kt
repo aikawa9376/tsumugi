@@ -5,7 +5,6 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
-import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
@@ -130,11 +129,8 @@ internal class BotSpeaker private constructor(
                 link?.close()
                 link = null
                 val notice = app.speechNotification(id, "Reading ${config.botName}'s reply", false)
-                if (service == null) {
-                    app.getSystemService(NotificationManager::class.java).notify(DIRECT, SPEECH_NOTIFICATION, notice)
-                } else {
-                    service.startForeground(SPEECH_NOTIFICATION, notice, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
-                }
+                val tag = if (service == null) DIRECT else null
+                app.getSystemService(NotificationManager::class.java).notify(tag, SPEECH_NOTIFICATION, notice)
                 speak(reply.orEmpty(), reading)
             }
         }
