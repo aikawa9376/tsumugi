@@ -537,10 +537,35 @@ impl Pool {
 
 pub(crate) use agent::enqueue;
 
+fn prune_pages(
+    open: &[BrowserId],
+    mut titles: Signal<HashMap<BrowserId, String>>,
+    live: impl IntoIterator<Item = BrowserId>,
+    freed: impl IntoIterator<Item = BrowserId>,
+    mut close: impl FnMut(BrowserId) -> Option<String>,
+) {
+    let gone = |id: &BrowserId| open.binary_search(id).is_err();
+    let mut ids: std::collections::HashSet<_> =
+        live.into_iter().chain(freed).filter(gone).collect();
+    ids.extend(closed::unlisted(open));
+    START.with(|start| ids.extend(start.borrow().keys().copied().filter(gone)));
+    ids.extend(titles.peek().keys().copied().filter(gone));
+    profiles::prune(open);
+    viewport::prune(open);
+    for id in ids {
+        let pending = START.with(|start| start.borrow_mut().remove(&id));
+        closed::closing_at(id, close(id).or(pending).unwrap_or_default());
+        reuse::forget(id);
+        if titles.peek().contains_key(&id) {
+            titles.write().remove(&id);
+        }
+    }
+}
+
 pub(crate) fn use_browsers(app: AppCtx) {
     use_page_focus();
     let browsers = use_context_provider(Browsers::default);
-    use_context_provider(|| Titles(Signal::new(HashMap::new())));
+    let titles = use_context_provider(|| Titles(Signal::new(HashMap::new()))).0;
     let mut freed = use_context_provider(|| Freed(Signal::new(Default::default()))).0;
     use_context_provider(|| Moves(Signal::new(0)));
     use_hook(move || {
@@ -552,35 +577,27 @@ pub(crate) fn use_browsers(app: AppCtx) {
                 // each from 1.
                 let listed = app.content.peek().pages();
                 closed::track(&listed);
+                // Content::pages sorts by id, so each map can use binary search.
                 let open: Vec<BrowserId> = listed.iter().map(|(_, page)| page.id).collect();
                 let mut pool = browsers.0.borrow_mut();
-                let gone: Vec<BrowserId> = pool
+                let live = pool
                     .pages
                     .keys()
-                    .filter(|id| !open.contains(id))
                     .copied()
-                    .collect();
-                for id in gone {
-                    retention::forget(id);
-                    if let Some(page) = pool.pages.remove(&id) {
-                        reuse::forget(id);
-                        let url = page.view.url().unwrap_or_default();
-                        let address = page
-                            .ports
+                    .filter(|id| open.binary_search(id).is_err())
+                    .collect::<Vec<_>>();
+                prune_pages(&open, titles, live, retention::freed(), |id| {
+                    let saved = retention::forget(id);
+                    let Some(page) = pool.pages.remove(&id) else {
+                        return saved;
+                    };
+                    let url = page.view.url().unwrap_or_default();
+                    Some(
+                        page.ports
                             .borrow_mut()
-                            .shown(&url, |local| app.work_port(&page.environment, local));
-                        closed::closing_at(id, address);
-                    }
-                }
-                // A page closed while it was freed can still be reopened.
-                for id in retention::freed()
-                    .into_iter()
-                    .filter(|id| !open.contains(id))
-                {
-                    if let Some(address) = retention::forget(id) {
-                        closed::closing_at(id, address);
-                    }
-                }
+                            .shown(&url, |local| app.work_port(&page.environment, local)),
+                    )
+                });
                 retention::sweep(app, &mut pool, &open);
                 drop(pool);
                 let now = retention::freed();

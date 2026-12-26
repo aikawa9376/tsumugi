@@ -24,6 +24,14 @@ thread_local! {
     static MADE: RefCell<Option<Vec<String>>> = const { RefCell::new(None) };
 }
 
+pub(super) fn prune(open: &[BrowserId]) {
+    CHOSEN.with(|chosen| {
+        chosen
+            .borrow_mut()
+            .retain(|id, _| open.binary_search(id).is_ok())
+    });
+}
+
 /// The profile page `id` is in, unless it is the default one.
 pub(super) fn chosen(id: BrowserId) -> Option<String> {
     CHOSEN.with(|chosen| chosen.borrow().get(&id).cloned())
