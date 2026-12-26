@@ -46,7 +46,8 @@ import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-internal data class PictureKey(val machine: String?, val session: String?, val path: String)
+/** A picture of a conversation: `whole`, or the small copy a list draws. */
+internal data class PictureKey(val machine: String?, val session: String?, val path: String, val whole: Boolean = false)
 
 internal class PictureStore {
     val bytes = BytesCache<PictureKey, ByteArray>(24 * 1024 * 1024) { it.size }
@@ -57,7 +58,7 @@ internal class PictureLoader(
     private val machine: String?,
     private val session: String?,
     private val store: PictureStore,
-    private val fetch: suspend (PictureKey, Boolean) -> ByteArray?,
+    private val fetch: suspend (PictureKey) -> ByteArray?,
 ) {
     private fun key(path: String) = PictureKey(machine, session, path)
 
@@ -66,14 +67,15 @@ internal class PictureLoader(
     suspend fun thumbnail(path: String): ImageBitmap? {
         val picture = key(path)
         store.thumbnails[picture]?.let { return it }
-        val bytes = store.bytes[picture] ?: fetch(picture, false) ?: return null
-        val decoded = decodeFitting(bytes, 512) ?: return null
-        store.bytes.put(picture, bytes)
+        val decoded = decodeFitting(bytes(picture), 512) ?: return null
         store.thumbnails.put(picture, decoded)
         return decoded
     }
 
-    suspend fun whole(path: String) = fetch(key(path), true)
+    suspend fun whole(path: String) = bytes(key(path).copy(whole = true))
+
+    private suspend fun bytes(picture: PictureKey): ByteArray? =
+        store.bytes[picture] ?: fetch(picture)?.also { store.bytes.put(picture, it) }
 }
 
 internal val LocalPictures = compositionLocalOf<PictureLoader?> { null }
@@ -87,8 +89,7 @@ internal class BytesCache<K, V : Any>(private val maxBytes: Int, private val siz
     operator fun get(key: K): V? = kept[key]
 
     @Synchronized
-    fun put(key: K, value: V?) {
-        if (value == null) return
+    fun put(key: K, value: V) {
         val weight = sizeOf(value)
         if (weight > maxBytes) return
         kept.put(key, value)?.let { size -= sizeOf(it) }

@@ -1378,7 +1378,7 @@ calls out requests for your reply without pulsing.
 - a Send now failure stays with its queue until retry or the queue empties
 - a picture's bytes are kept until they outgrow the cache, and a zoomed picture moves only to its edges
 - decoded thumbnails share a byte limit and the least recently viewed goes first
-- a failed thumbnail can be retried and duplicate rows count the same picture once
+- duplicate rows count the same picture once, apart for each conversation and size
 - uploads fit the work host's mutation limit and their kept paths are
   submitted with the reply
 - a refused upload leaves the prompt unsent

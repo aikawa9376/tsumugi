@@ -1676,13 +1676,13 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** A picture a message carried, as the work machine keeps it: whole, or as the small copy a list draws. */
-    private suspend fun picture(key: PictureKey, whole: Boolean): ByteArray? {
+    private suspend fun picture(key: PictureKey): ByteArray? {
         val screen = state.value
         if (screen.machine != key.machine || screen.session != key.session) return null
         val watch = watching ?: return null
         val generation = screen.generation ?: return null
         return withContext(Dispatchers.IO) {
-            runCatching { phone.picture(watch, generation, key.path, whole) }.getOrNull()
+            runCatching { phone.picture(watch, generation, key.path, key.whole) }.getOrNull()
         }
     }
 

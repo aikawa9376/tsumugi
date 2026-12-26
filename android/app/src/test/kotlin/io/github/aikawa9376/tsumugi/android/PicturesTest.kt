@@ -67,16 +67,15 @@ class PicturesTest {
     }
 
     @Test
-    fun failedThumbnailsCanRetryAndDuplicateRowsShareOneEntryPerConversation() {
+    fun duplicateRowsShareOneEntryPerConversationAndSize() {
         val cache = BytesCache<PictureKey, Int>(8) { it }
         val key = PictureKey("m", "s", "path")
-        cache.put(key, null)
-        assertNull(cache[key])
         cache.put(key, 4)
         cache.put(key.copy(session = "other"), 4)
         cache.put(key, 4)
         assertEquals(4, cache[key])
         assertEquals(4, cache[key.copy(session = "other")])
         assertNull(cache[key.copy(machine = "other")])
+        assertNull(cache[key.copy(whole = true)])
     }
 }
