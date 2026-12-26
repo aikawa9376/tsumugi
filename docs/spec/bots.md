@@ -557,6 +557,9 @@ agent. `tsumugi bot mcp` does the same from the command line, and
 `tsumugi bot show` names the ones turned on. A change applies to sessions
 started afterwards. Deleting the server leaves nothing to give.
 
+From the desktop bot sheet, the user can open the work machine's Settings
+and refresh the MCP server list without closing the sheet.
+
 ## Slack
 
 In a saved bot’s Slack messages settings, copy the manifest to create an app,
@@ -962,6 +965,7 @@ claiming a review or lost confirmation, check its Home Chat and the
 - a busy port leaves the paste field to finish the login
 - a work host that does not speak the sign-in is signed in to with the terminal script
 - a bot has no MCP server of its own until one is turned on, and turning it on twice changes nothing
+- the bot sheet offers settings and refresh or retry for the MCP server list
 - only a server for selected bots can be turned on, and turning one off always works
 - deleting a bot forgets the servers turned on for it
 - the bot's servers are shown by `bot show` and changed by `bot mcp`
