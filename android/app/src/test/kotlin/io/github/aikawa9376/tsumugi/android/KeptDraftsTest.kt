@@ -169,6 +169,18 @@ class KeptDraftsTest {
     }
 
     @Test
+    fun at_start_only_the_photo_the_camera_has_yet_to_return_stays() {
+        dir.resolve("capture-1.jpg").writeBytes(byteArrayOf(1))
+        dir.resolve("capture-2.jpg").writeBytes(byteArrayOf(2))
+
+        removeLeftCaptures(dir, "capture-2.jpg")
+
+        assertEquals(listOf("capture-2.jpg"), dir.listFiles().orEmpty().map { it.name })
+        removeLeftCaptures(dir, null)
+        assertTrue(dir.listFiles().orEmpty().isEmpty())
+    }
+
+    @Test
     fun a_damaged_index_restores_nothing_instead_of_failing() {
         dir.resolve(DraftStore.Index).writeBytes(byteArrayOf(0, 1, 2))
         assertTrue(DraftStore(dir).read().messages.isEmpty())

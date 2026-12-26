@@ -104,9 +104,12 @@ import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
@@ -293,8 +296,31 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     private val phone = work.phone
     private val multicast = work.multicast
     private val installedVersion = installedVersion(application)
-    private val state = MutableStateFlow(Screen(phoneKey = phone.key()))
-    internal val draftFields = DraftFields(viewModelScope, state)
+    private val draftStore = DraftStore(application.noBackupFilesDir.resolve("drafts"))
+    // Read at once rather than on IO: a photo the camera returns after Android ended the app must find its draft.
+    private val restoredDrafts = draftStore.read().restored()
+    private val state = MutableStateFlow(
+        Screen(phoneKey = phone.key(), drafts = restoredDrafts.drafts(), issueDrafts = restoredDrafts.issueDrafts()),
+    )
+    internal val draftFields = DraftFields(viewModelScope, state).also { it.restore(restoredDrafts.words()) }
+    private val draftWrites = Channel<KeptDrafts>(Channel.CONFLATED)
+
+    init {
+        viewModelScope.launch(Dispatchers.IO) {
+            for (kept in draftWrites) {
+                try {
+                    draftStore.write(kept)
+                } catch (_: IOException) {
+                }
+            }
+        }
+        // The first write also removes the files of drafts that were sent or discarded before the last exit.
+        viewModelScope.launch {
+            state.map { it.drafts to it.issueDrafts }
+                .distinctUntilChanged { old, new -> old.first === new.first && old.second === new.second }
+                .collect { keepDrafts() }
+        }
+    }
     internal val voiceDrafts = VoiceDrafts(
         viewModelScope, draftFields, { state.value.drafts[it].sending }, ::correctDictation,
     )
@@ -1613,6 +1639,11 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
             onSuccess = { PromptHistory.Ready(historyEntries(it, current.detail, source.session)) },
             onFailure = { PromptHistory.Failed(it.message ?: "Could not read history") },
         )
+    }
+
+    /** Keep the drafts as they are now; the words typed change no [Screen], so leaving the app asks for this. */
+    internal fun keepDrafts() {
+        draftWrites.trySend(keptDrafts(state.value, draftFields.words()))
     }
 
     internal fun importImage(target: ImageTarget, source: ImageDecoder.Source, temporary: File? = null) {
