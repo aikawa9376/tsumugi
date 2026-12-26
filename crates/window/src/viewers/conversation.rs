@@ -612,3 +612,27 @@ fn plan(tool: &Tool, steps: &[(Step, String)], index: usize) -> String {
 
 #[cfg(test)]
 mod tests;
+
+#[test]
+fn reading_back_keeps_absolute_messages_folds_and_pictures_without_redrawing_the_tail() {
+    let mut messages = vec![Message {
+        role: Role::User, text: "hello".into(), at_ms: None, thinking: false,
+        incoming: None, turn_error: false, narration: false, tool: None,
+    }; 400];
+    messages[201].role = Role::Assistant;
+    messages[201].thinking = true;
+    let mut renderer = ConversationRenderer::default();
+    let thumbs = HashMap::from([(PathBuf::from("/a"), Some(Arc::<str>::from("data:image/png;base64,AA")))]);
+    let known = KnownCodes::default();
+    for before in [300, 100] {
+        let draws = renderer.draws;
+        let pictures = [MessagePictures {message: 300-before, paths: vec!["/a".into()]}];
+        let html = renderer.render_at(("a", before), &messages[before-100..], false, &known, &pictures, &thumbs);
+        assert!(html.contains("data-conversation-earlier"));
+        let (_, tail) = html.split_once(r#"data-message="300""#).unwrap();
+        assert!(tail.split_once("</section>").unwrap().0.contains(r#"data-conversation-picture="/a""#));
+        assert!(tail.contains(r#"data-progress="thought-301""#));
+        assert_eq!(renderer.draws - draws, 200);
+    }
+    assert!(!conversation_fragment(&messages, false, &known, &[], &thumbs).contains("data-conversation-earlier"));
+}

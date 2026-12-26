@@ -216,3 +216,63 @@ vm.runInNewContext(fs.readFileSync(`${__dirname}/../assets/js/viewer-page.js`, '
 const beforeEnter = sent.length;
 fire('keydown', { target: { tagName: 'BUTTON', hasAttribute: name => name === 'data-conversation-picture' }, key: 'Enter' });
 assert.equal(sent.length, beforeEnter, 'Enter activates the picture button without forwarding a reading key');
+
+fire('keydown', { target: { tagName: 'BUTTON', hasAttribute: name => name === 'data-conversation-earlier' }, key: 'Enter' });
+assert.equal(sent.length, beforeEnter, 'Enter activates the earlier button');
+
+const requests = () => sent.filter(m => m.tsumugiConversationEarlier).map(m => m.tsumugiConversationEarlier);
+const earlierButton = '<button data-conversation-earlier>Show earlier messages</button>';
+const history = {
+  ...thread, childNodes: [], querySelectorAll: () => [],
+  insertBefore(n, ref) { this.childNodes.splice(this.childNodes.indexOf(ref), 0, n); },
+};
+function refresh(conversation, earlier, markdown) {
+  fire('message', { source: parent, data: { tsumugiViewer: 1, conversation, earlier, markdown } });
+  context.tsumugiPatch(history, markdown);
+  redraw();
+}
+function clickEarlier() {
+  fire('click', { target: { closest: selector => selector === '[data-conversation-earlier]' ? {} : null },
+    preventDefault() {}, stopImmediatePropagation() {} });
+}
+const recent = earlierButton + '|<details data-progress="run-300"></details>';
+refresh('long', 400, recent);
+fire('scroll');
+assert.deepEqual(requests(), [], 'opening at the latest reply does not read back');
+context.scrollY = 300;
+fire('scroll');
+fire('scroll');
+clickEarlier();
+assert.deepEqual(requests(), [400], 'the same step is asked only once');
+const anchor = history.childNodes[1];
+anchor.getBoundingClientRect = () => ({ top: history.childNodes.indexOf(anchor) * 180 - context.scrollY });
+anchor.outerHTML = '<details open></details>';
+const fold = { ...detail, getAttribute: () => 'run-300', open: true };
+details = [fold];
+fire('toggle', { target: fold });
+refresh('long', 800, earlierButton + '|<p>old</p>|' + anchor.tsumugiSource);
+assert.equal(history.childNodes[2], anchor);
+assert.ok(!history.childNodes[1].classList.has('new'));
+assert.equal(fold.open, true);
+assert.equal(context.scrollY, 480, 'reading position follows the retained node');
+context.scrollY = 0;
+fire('scroll');
+context.scrollY = 1500;
+fire('scroll');
+refresh('long', null, '<p>first</p>|<p>old</p>|' + anchor.tsumugiSource);
+assert.equal(history.childNodes[2], anchor);
+assert.equal(context.scrollY, 1500, 'returning to the bottom resumes following');
+context.scrollY = 0;
+fire('scroll');
+clickEarlier();
+assert.deepEqual(requests(), [400, 800], 'reading stops at the beginning');
+context.document.documentElement.scrollHeight = 400;
+refresh('short', 400, recent);
+fire('scroll');
+assert.deepEqual(requests(), [400, 800], 'a short tail waits for intent');
+clickEarlier();
+clickEarlier();
+refresh('another', 400, recent);
+fire('wheel', { deltaY: -1 });
+fire('wheel', { deltaY: -1 });
+assert.deepEqual(requests(), [400, 800, 400, 400], 'click and upward wheel work on short tails, reset per conversation');
