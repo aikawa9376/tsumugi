@@ -13,6 +13,7 @@ use super::Watched;
 
 pub(super) async fn watch(mut watched: Watched) {
     let mut cache = HashMap::new();
+    let mut last = None;
     let mut request = watched.read_request();
     loop {
         let current = watched.read_request();
@@ -28,9 +29,22 @@ pub(super) async fn watch(mut watched: Watched) {
                 standings.insert(path, standing);
             }
         }
-        watched.record([TreeChange::Standings { standings }]);
+        if let Some(change) = changed(&mut last, standings) {
+            watched.record([change]);
+        }
         watched.wait(Duration::from_secs(3), |_| ()).await;
     }
+}
+
+fn changed(
+    last: &mut Option<BTreeMap<PathBuf, Standing>>,
+    standings: BTreeMap<PathBuf, Standing>,
+) -> Option<TreeChange> {
+    if last.as_ref() == Some(&standings) {
+        return None;
+    }
+    *last = Some(standings.clone());
+    Some(TreeChange::Standings { standings })
 }
 
 pub(super) struct Reading {
@@ -67,4 +81,24 @@ pub(super) async fn read(
         },
     );
     standing
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_first_read_and_a_worktree_removal_are_each_sent_once() {
+        let mut last = None;
+        let one = BTreeMap::from([(PathBuf::from("/r"), Standing::default())]);
+        assert!(changed(&mut last, one.clone()).is_some());
+        assert!(changed(&mut last, one).is_none());
+        assert_eq!(
+            changed(&mut last, BTreeMap::new()),
+            Some(TreeChange::Standings {
+                standings: BTreeMap::new()
+            })
+        );
+        assert!(changed(&mut last, BTreeMap::new()).is_none());
+    }
 }

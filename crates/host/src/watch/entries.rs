@@ -14,7 +14,13 @@ use crate::work::Seen;
 
 pub(super) async fn watch(mut watched: Watched) {
     loop {
-        let dirs = listed_dirs(&watched.seen());
+        let seen = watched.seen();
+        let windows = listings(&seen);
+        if windows.is_empty() {
+            Watched::sight_changes(&mut watched.seen, Some(windows), &listings).await;
+            continue;
+        }
+        let dirs: BTreeSet<_> = windows.into_iter().flatten().collect();
         let read = crate::environment::spawn_blocking(move || {
             dirs.into_iter()
                 .map(|dir| {
@@ -27,13 +33,18 @@ pub(super) async fn watch(mut watched: Watched) {
         if let Ok(read) = read {
             watched.record(read);
         }
-        watched.wait(Duration::from_secs(2), listed_dirs).await;
+        watched
+            .wait_since(Duration::from_secs(2), &seen, listings)
+            .await;
     }
 }
 
-/// Every directory a window lists, in its tree or its picker.
-fn listed_dirs(seen: &[Seen]) -> BTreeSet<PathBuf> {
-    seen.iter().flat_map(|s| s.sight.listed_dirs()).collect()
+// A second window listing the same directory still needs its first read.
+fn listings(seen: &[Seen]) -> Vec<BTreeSet<PathBuf>> {
+    seen.iter()
+        .map(|s| s.sight.listed_dirs())
+        .filter(|dirs| !dirs.is_empty())
+        .collect()
 }
 
 /// The entries directly inside `dir`, as [`sorted`] orders them. A link to
@@ -57,6 +68,16 @@ fn read(dir: &Path) -> Vec<Entry> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_listing_needs_no_read_and_a_second_window_needs_its_own_update() {
+        let mut window = Seen::default();
+        assert!(listings(std::slice::from_ref(&window)).is_empty());
+        window.sight.tree.listed.insert("/r".into());
+        let first = listings(std::slice::from_ref(&window));
+        assert!(!first.is_empty());
+        assert_ne!(first, listings(&[window.clone(), window]));
+    }
 
     #[cfg(unix)]
     fn dirs(dir: &Path) -> Vec<std::path::PathBuf> {
