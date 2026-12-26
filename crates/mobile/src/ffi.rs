@@ -21,7 +21,7 @@ use crate::catch_up::{CatchUpAcknowledgment, CatchUpSnapshot};
 use crate::connector_login::{self, ConnectorLoginOutcome, ConnectorLoginStart};
 use crate::ended::{AiSummaryOutcome, EndedOutcome, ResumeOutcome};
 use crate::held::{self, HeldStartEntry};
-use crate::issues::{self, Board, IssueChange, NewIssue, PullRequest};
+use crate::issues::{Board, IssueChange, NewIssue, PullRequest};
 use crate::link::{self, DisplayPhase, LinkError};
 use crate::machines::{self, Machine, Machines};
 use crate::pairing::{self, Step};
@@ -472,7 +472,7 @@ pub struct WorkView {
     pub system_resources: Option<Vec<SystemResource>>,
     pub config_revision: u64,
     /// The issues and tasks grouped under what they belong to, and how the
-    /// machine stands; none in what a notification watch tells.
+    /// machine stands. Omitted when unchanged and on notification watches.
     pub board: Option<Board>,
     pub machine_ports: Vec<sessions::MachinePort>,
     /// The limits the work host last told of each login.
@@ -1407,12 +1407,7 @@ impl Phone {
                                     let sessions = shown.entries();
                                     let projects = sessions::bot_projects(shown.work());
                                     let held_starts = held::entries(shown.work());
-                                    let board = issues::board(
-                                        shown.work(),
-                                        shown.reads_linked_pulls,
-                                        shown.reads_pull_feedback,
-                                        shown.can_edit_predecessors,
-                                    );
+                                    let mut board = shown.take_board();
                                     let history = shown.selected_session().map(|session| {
                                         (session.id.clone(), sessions::command_sight(session))
                                     });
@@ -1460,6 +1455,13 @@ impl Phone {
                                         {
                                             state.preview = None;
                                         }
+                                        let previous = state.live.take().filter(|work| {
+                                            work.route.generation == view_route.generation
+                                        });
+                                        let live_board = match previous {
+                                            Some(work) if board.is_none() => work.board,
+                                            _ => board.get_or_insert_with(|| shown.board()).clone(),
+                                        };
                                         state.live = Some(LiveWork {
                                             review_supported: shown.review_supported,
                                             route: view_route.clone(),
@@ -1480,7 +1482,7 @@ impl Phone {
                                             console_supported: shown.console_supported,
                                             config: shown.work().config.clone(),
                                             profile_models: shown.work().profile_models.clone(),
-                                            board: board.clone(),
+                                            board: live_board,
                                             machine_ports: machine_ports.clone(),
                                             history,
                                         });
@@ -1496,7 +1498,7 @@ impl Phone {
                                         detail: shown.take_detail().flatten(),
                                         system_resources: usage::system_resources(shown.work()),
                                         config_revision,
-                                        board: Some(board),
+                                        board,
                                         machine_ports,
                                         usage: usage::accounts(shown.work()),
                                         held_starts,

@@ -101,6 +101,12 @@ internal fun botTriggers(choices: BotChoices?, projects: List<BotProject>, addre
 internal fun BotTrigger.asked(enabled: Boolean = this.enabled, mode: String = this.mode, rest: String = this.rest) =
     BotAction.Trigger(source, enabled, mode, rest)
 
+internal fun botSavedProfile(projects: List<BotProject>, address: BotAddress): String? =
+    projects.firstOrNull { it.id == address.project }?.bots?.firstOrNull { it.id == address.bot }?.fields?.profile
+
+internal fun botEditorBusy(edit: Boolean, switching: Boolean, schedules: Boolean, slack: Boolean) =
+    edit || switching || schedules || slack
+
 internal data class BotEditorKey(val machine: String, val address: BotAddress)
 internal data class BotEditorTarget(val key: BotEditorKey, val projectName: String, val first: BotFields)
 internal data class BotEditorSource(val key: BotEditorKey, val watchId: Long, val generation: String)
@@ -171,22 +177,25 @@ internal fun BotEditor(
 ) {
     val source = screen.botSource(target.key)
     val switches by actions.switches.collectAsStateWithLifecycle()
-    val switching = switches[target.key] ?: BotSwitch()
+    val switching = switches[target.key]?.takeUnless { it.sending && it.requested != source } ?: BotSwitch()
     var was by remember(target) { mutableStateOf(target.first) }
     var draft by remember(target) { mutableStateOf(target.first) }
     var choices by remember(target) { mutableStateOf<BotChoices?>(null) }
     var catalogError by remember(target) { mutableStateOf<String?>(null) }
     var connectors by remember(target) { mutableStateOf<List<BotConnectorState>?>(null) }
     var tidy by remember(source) { mutableStateOf<BotTidyState?>(null) }
-    var mcpServers by remember(target) { mutableStateOf<List<BotMcpServer>?>(null) }
+    val savedProfile = botSavedProfile(screen.botProjects, target.key.address)
+    var mcpError by remember(source, savedProfile, screen.configRevision) { mutableStateOf<String?>(null) }
+    var mcpServers by remember(source, savedProfile, screen.configRevision) { mutableStateOf<List<BotMcpServer>?>(null) }
     var detailsError by remember(target) { mutableStateOf<String?>(null) }
     var note by remember(target) { mutableStateOf<String?>(null) }
     var problem by remember(target) { mutableStateOf<String?>(null) }
-    var busy by remember(target) { mutableStateOf(false) }
+    var busy by remember(source) { mutableStateOf(false) }
     var reload by remember(target) { mutableStateOf(0) }
     var offerSwitch by remember(target) { mutableStateOf(false) }
     var signInFor by remember(target) { mutableStateOf<SignInTarget?>(null) }
     val signInRules = remember { SignInRules() }
+    // Not tied to the source: a change its connection cut off still tells how it ended.
     val scope = rememberCoroutineScope()
 
     ForegroundPolling(source, reload) {
@@ -209,7 +218,6 @@ internal fun BotEditor(
         coroutineScope {
             val readConnectors = async { actions.connectors(source) }
             val readTidy = async { actions.tidy(source) }
-            val readMcpServers = async { actions.mcpServers(source) }
             readConnectors.await().fold(
                 onSuccess = { connectors = it },
                 onFailure = { detailsError = it.message },
@@ -218,11 +226,14 @@ internal fun BotEditor(
                 onSuccess = { tidy = it },
                 onFailure = { if (detailsError == null) detailsError = it.message },
             )
-            readMcpServers.await().fold(
-                onSuccess = { mcpServers = it },
-                onFailure = { if (detailsError == null) detailsError = it.message },
-            )
         }
+    }
+    LaunchedEffect(source, reload, savedProfile, screen.configRevision) {
+        if (source == null) return@LaunchedEffect
+        actions.mcpServers(source).fold(
+            onSuccess = { mcpServers = it; mcpError = null },
+            onFailure = { mcpError = it.message },
+        )
     }
     ForegroundPolling(source, tidy?.running) {
         if (source != null && tidy?.running == true) {
@@ -242,9 +253,12 @@ internal fun BotEditor(
         }
     }
 
-    val enabled = source != null && choices?.editable == true && !busy && !switching.sending
+    var schedulesBusy by remember(source) { mutableStateOf(false) }
+    var slackBusy by remember(source) { mutableStateOf(false) }
+    val blocked = botEditorBusy(busy, switching.sending, schedulesBusy, slackBusy)
+    val enabled = source != null && choices?.editable == true && !blocked
     val close = {
-        if (!busy && !switching.sending) {
+        if (!blocked) {
             actions.clearSwitch(target.key)
             onClose()
         }
@@ -299,7 +313,7 @@ internal fun BotEditor(
     }
     val loginSupported = choices?.connectorLogin == true
     val signOut: (BotConnectorState) -> Unit = signOut@{ connector ->
-        if (source == null || busy || switching.sending || !loginSupported) return@signOut
+        if (source == null || blocked || !loginSupported) return@signOut
         busy = true
         problem = null
         note = null
@@ -336,7 +350,7 @@ internal fun BotEditor(
     val changed by remember(draft, was, name, description) {
         derivedStateOf { cleaned().let { it.name.isNotEmpty() && it != was } }
     }
-    val canDismiss by rememberUpdatedState(!busy && !switching.sending)
+    val canDismiss by rememberUpdatedState(!blocked)
     ModalBottomSheet(
         onDismissRequest = close,
         sheetState = rememberBottomSheetState(
@@ -402,7 +416,7 @@ internal fun BotEditor(
                     onClick = { update(BotAction.Save(was, cleaned())) },
                     enabled = enabled && changed,
                 ) { Text("Save") }
-                TextButton(onClick = close, enabled = !busy && !switching.sending) { Text("Close") }
+                TextButton(onClick = close, enabled = !blocked) { Text("Close") }
             }
             note?.let { Text(it) }
             problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -450,7 +464,7 @@ internal fun BotEditor(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         for (action in row.actions) {
                             TextButton(
-                                enabled = source != null && !busy && !switching.sending,
+                                enabled = source != null && !blocked,
                                 onClick = {
                                     when (action) {
                                         ConnectorAction.SignOut -> signOut(connector)
@@ -481,7 +495,7 @@ internal fun BotEditor(
                 }
             }
 
-            SlackMessages(source, was.name, actions, !busy && !switching.sending)
+            key(source) { SlackMessages(source, was.name, actions, !blocked) { slackBusy = it } }
 
             crossProjectRead(choices, screen.botProjects, target.key.address)?.let { on ->
                 HorizontalDivider()
@@ -523,7 +537,7 @@ internal fun BotEditor(
             val offered = choices
             val schedules = botSchedules(offered, screen.botProjects, target.key.address)
             if (offered != null && schedules != null) {
-                key(target) { BotSchedules(source, schedules, offered, actions, enabled) }
+                key(target) { BotSchedules(source, schedules, offered, actions, enabled) { schedulesBusy = it } }
             }
 
             HorizontalDivider()
@@ -546,9 +560,9 @@ internal fun BotEditor(
                     }
                 }
             }
-            detailsError?.let {
+            (detailsError ?: mcpError)?.let {
                 Text(it, color = MaterialTheme.colorScheme.error)
-                TextButton(onClick = { reload += 1 }, enabled = source != null && !busy) { Text("Reload settings") }
+                TextButton(onClick = { reload += 1 }, enabled = source != null && !blocked) { Text("Reload settings") }
             }
         }
     }
@@ -618,14 +632,44 @@ internal fun BotToggle(
     }
 }
 
+internal data class SlackUiState(
+    val settings: BotSlackView? = null,
+    val readError: String? = null,
+    val uncertain: String? = null,
+) {
+    val visible get() = settings != null || readError != null || uncertain != null
+
+    fun onReadSuccess(view: BotSlackView?) = SlackUiState(view)
+
+    fun onChange(result: SlackOutcome?) = when {
+        result == null || result.recheck -> SlackUiState(
+            uncertain = result?.error ?: "The work machine did not confirm the change. Checking Slack settings again.",
+        )
+        else -> result.state?.let { onReadSuccess(it) } ?: this
+    }
+}
+
 @Composable
-private fun SlackMessages(source: BotEditorSource?, name: String, actions: BotEditorActions, editable: Boolean) {
+internal fun ReportBotChange(source: BotEditorSource?, changing: Boolean, onBusyChange: (Boolean) -> Unit) {
+    DisposableEffect(source, changing) {
+        onBusyChange(changing)
+        onDispose { onBusyChange(false) }
+    }
+}
+
+@Composable
+private fun SlackMessages(
+    source: BotEditorSource?,
+    name: String,
+    actions: BotEditorActions,
+    editable: Boolean,
+    onBusyChange: (Boolean) -> Unit,
+) {
+    if (source == null) return
     val scope = rememberCoroutineScope()
     var changing by remember { mutableStateOf(false) }
-    var uncertain by remember { mutableStateOf<String?>(null) }
-    if (source == null) return
-    var settings by remember(source) { mutableStateOf<BotSlackView?>(null) }
-    var readError by remember(source) { mutableStateOf<String?>(null) }
+    ReportBotChange(source, changing, onBusyChange)
+    var ui by remember { mutableStateOf(SlackUiState()) }
     var error by remember(source) { mutableStateOf<String?>(null) }
     var notice by remember(source) { mutableStateOf<String?>(null) }
     var revision by remember(source) { mutableStateOf(0) }
@@ -633,20 +677,20 @@ private fun SlackMessages(source: BotEditorSource?, name: String, actions: BotEd
     ForegroundPolling(source, changing, revision) {
         if (changing) return@ForegroundPolling
         val started = revision
-        while (settings == null || settings?.refresh == true) {
-            if (settings != null) delay(5_000)
+        while (ui.settings == null || ui.settings?.refresh == true) {
+            if (ui.settings != null) delay(5_000)
             val result = actions.slack(source)
             // An earlier read must not overwrite a change that has already finished.
             if (changing || started != revision) return@ForegroundPolling
             result.fold(
-                onSuccess = { settings = it; readError = null },
-                onFailure = { readError = it.message ?: "Cannot read Slack settings." },
+                onSuccess = { ui = ui.onReadSuccess(it) },
+                onFailure = { ui = ui.copy(readError = it.message ?: "Cannot read Slack settings.") },
             )
-            if (settings == null) return@ForegroundPolling
+            if (ui.settings == null) return@ForegroundPolling
         }
     }
-    val state = settings
-    if (state == null && readError == null) return
+    val state = ui.settings
+    if (!ui.visible) return
 
     fun change(action: SlackAction, app: String = "", bot: String = "") {
         if (changing || !editable) return
@@ -654,31 +698,33 @@ private fun SlackMessages(source: BotEditorSource?, name: String, actions: BotEd
         revision++
         error = null
         notice = null
-        uncertain = null
         scope.launch {
-            val result = actions.changeSlack(source, action, app, bot).getOrNull()
-            if (result == null || result.recheck) {
-                uncertain = result?.error ?: "The work machine did not confirm the change. Checking Slack settings again."
-                settings = null
-            } else {
-                result.state?.let { settings = it; readError = null }
-                notice = result.notice
-                error = result.error
+            try {
+                val result = actions.changeSlack(source, action, app, bot).getOrNull()
+                ui = ui.onChange(result)
+                if (result != null && !result.recheck) {
+                    notice = result.notice
+                    error = result.error
+                }
+            } finally {
+                changing = false
             }
-            changing = false
         }
     }
 
     HorizontalDivider()
     SectionHeading("Slack messages")
     val enabled = editable && !changing
-    readError?.let {
+    ui.readError?.let {
         Text(it, color = MaterialTheme.colorScheme.error)
         if (state == null) TextButton(onClick = { revision++ }, enabled = enabled) { Text("Retry") }
     }
-    (uncertain ?: error)?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    (ui.uncertain ?: error)?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     notice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-    if (state == null) return
+    if (state == null) {
+        if (ui.readError == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+        return
+    }
     val receive = state.receive
     if (receive == null) {
         key(source) {

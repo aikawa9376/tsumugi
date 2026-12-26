@@ -8,24 +8,33 @@ import io.github.aikawa9376.tsumugi.core.WorkView
 /**
  * The work views one watch tells, each made to share with the one before what did not change.
  *
- * The core tells the whole view each time, read into new objects, and Compose skips a row only when it is
+ * Each received row is a new object, and Compose skips a row only when it is
  * given the very object it drew before. Sharing also makes comparing two screens cheap.
  * Called on the core's thread, one view at a time.
  */
 internal class KeptView {
     private var last: WorkView? = null
+    private var board: Board? = null
     private var detail: SessionDetail? = null
 
     fun next(view: WorkView): WorkView {
-        val before = last
+        val before = last?.takeIf {
+            it.generation == view.generation && it.workGeneration == view.workGeneration
+        }
+        if (before == null) {
+            detail = null
+            board = null
+        }
+        // Told with every view, though the core sends it only when it changed: a view the app drops loses no board.
+        view.board?.let { incoming -> board = board?.let { incoming.keeping(it) } ?: incoming }
         val shown = view.detail?.keeping(detail)
         if (shown != null) detail = shown
-        val kept = if (before == null) view.copy(detail = shown) else view.copy(
+        val kept = if (before == null) view.copy(detail = shown, board = board) else view.copy(
             sessions = keptList(before.sessions, view.sessions) { it.session },
             projects = keptList(before.projects, view.projects) { it.id },
             detail = shown,
             systemResources = kept(before.systemResources, view.systemResources),
-            board = before.board?.let { view.board?.keeping(it) } ?: view.board,
+            board = board,
             machinePorts = kept(before.machinePorts, view.machinePorts),
             usage = kept(before.usage, view.usage),
             heldStarts = keptList(before.heldStarts, view.heldStarts) { it.id },

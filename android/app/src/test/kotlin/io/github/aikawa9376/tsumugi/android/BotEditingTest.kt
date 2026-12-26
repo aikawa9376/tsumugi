@@ -15,12 +15,40 @@ import io.github.aikawa9376.tsumugi.core.BotTrigger
 import io.github.aikawa9376.tsumugi.core.EditorChoice
 import io.github.aikawa9376.tsumugi.core.EditorProfile
 import io.github.aikawa9376.tsumugi.core.MobileStatusTone
+import io.github.aikawa9376.tsumugi.core.BotSlackView
+import io.github.aikawa9376.tsumugi.core.SlackOutcome
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BotEditingTest {
+    @Test
+    fun slackRecheckStaysVisibleUntilRead() {
+        val view = BotSlackView(null, null, false, "", false, false, emptyList(), emptyList(), null, false, "")
+        val checking = SlackUiState(view).onChange(SlackOutcome(null, null, "Checking", true))
+        assertTrue(checking.visible)
+        assertEquals(null, checking.settings)
+        assertEquals("Checking", checking.uncertain)
+        assertEquals(SlackUiState(view), checking.copy(readError = "offline").onReadSuccess(view))
+        assertFalse(checking.onReadSuccess(null).visible)
+    }
+
+    @Test
+    fun savedProfileFollowsTheAddressedBot() {
+        fun projects(profile: String) = listOf(BotProject("p", "P", listOf(BotEntry("a", "Ops", null, bot(profile)))))
+        val address = BotAddress("p", "a")
+        assertEquals("first", botSavedProfile(projects("first"), address))
+        assertEquals("second", botSavedProfile(projects("second"), address))
+        assertEquals(null, botSavedProfile(projects("second"), BotAddress("p", "b")))
+    }
+
+    @Test
+    fun eachPendingEditKeepsTheSheetOpen() {
+        assertFalse(botEditorBusy(false, false, false, false))
+        for (i in 0..3) assertTrue(botEditorBusy(i == 0, i == 1, i == 2, i == 3))
+    }
+
     @Test
     fun slackTokenFieldsForgetBothValuesWhenSetupEnds() {
         val tokens = SlackTokens()

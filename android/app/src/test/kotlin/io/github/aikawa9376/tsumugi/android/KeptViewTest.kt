@@ -112,6 +112,22 @@ class KeptViewTest {
     }
 
     @Test
+    fun omitted_boards_preserve_rows_only_within_one_connection() {
+        val kept = KeptView()
+        val tick = view(emptyList())
+        val first = board(listOf("a", "b"), listOf("c"))
+        kept.next(tick.copy(board = first))
+        assertSame(first, kept.next(tick).board)
+        val next = kept.next(tick.copy(board = board(listOf("a", "B"), listOf("c")))).board!!
+        assertSame(first.groups[0].issues[0], next.groups[0].issues[0])
+        assertSame(first.groups[1], next.groups[1])
+        val fresh = board(listOf("a", "B"), listOf("c"))
+        assertSame(fresh, kept.next(tick.copy(generation = "new", board = fresh)).board)
+        val restart = board(listOf("a", "B"), listOf("c"))
+        assertSame(restart, kept.next(tick.copy(generation = "new", workGeneration = "new", board = restart)).board)
+    }
+
+    @Test
     fun another_sessions_detail_shares_nothing() {
         val kept = KeptView()
         kept.next(view(listOf("a", "b"), detail("a", "one")))

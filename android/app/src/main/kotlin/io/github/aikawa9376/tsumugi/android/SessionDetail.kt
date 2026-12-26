@@ -103,6 +103,8 @@ import kotlin.math.roundToInt
 
 private val SWIPE_BACK_DISTANCE = 96.dp
 
+internal fun offersComposerSideChat(offered: Boolean, sendEnabled: Boolean): Boolean = offered && sendEnabled
+
 internal fun waitingInComposer(target: PromptTarget?, timeline: Boolean): Boolean =
     target?.wait != null && !timeline
 
@@ -347,6 +349,7 @@ internal fun SessionPane(
                         reply = waitingInInput,
                         compactHeight = compactHeight,
                         canSend = { text -> !starting && target != null && connected && screen.drafts.canSend(target, text) },
+                        sideChatStarting = starting,
                         onSideChat = if (detail?.offersSideChat == true) ({ sideChat(null) }) else null,
                         canAttach = screen.drafts.canAttach(selection),
                         canChoose = screen.drafts.canChoose(selection),
@@ -604,6 +607,7 @@ private fun Composer(
     onRemoveImage: (DraftAttachment) -> Unit,
     onReplaceImage: (DraftImage, DraftImage) -> Unit,
     onSend: () -> Unit,
+    sideChatStarting: Boolean,
     onSideChat: (() -> Unit)?,
     onAllowAnotherSend: () -> Unit,
     consoleSupported: Boolean,
@@ -612,6 +616,7 @@ private fun Composer(
     pause: PauseStatus,
     onPause: () -> Unit,
 ) {
+    val busy = draft.sending || sideChatStarting
     val actions = LocalComposerPickerActions.current
     var showCommands by remember(pickerSource) { mutableStateOf(false) }
     var showHistory by remember(pickerSource.selection) { mutableStateOf(false) }
@@ -627,7 +632,7 @@ private fun Composer(
     LaunchedEffect(pickerSource.selection, restoreFocus) {
         if (restoreFocus) {
             withFrameNanos { }
-            if (!draft.sending) {
+            if (!busy) {
                 inputFocus.requestFocus()
                 keyboard?.show()
             }
@@ -672,12 +677,12 @@ private fun Composer(
                         justSent = false
                     }
                 }
-                val voice = rememberVoiceInput(pickerSource.session, enabled = !draft.sending)
+                val voice = rememberVoiceInput(pickerSource.session, enabled = !busy)
                 val voiceDrafts = LocalVoiceDrafts.current
                 val voiceNote by remember(voiceDrafts, pickerSource.session) {
                     derivedStateOf { voiceDrafts?.note(pickerSource.session) }
                 }
-                ComposerImages(draft.attachments, draft.sending, compactHeight, onRemoveImage, onReplaceImage)
+                ComposerImages(draft.attachments, busy, compactHeight, onRemoveImage, onReplaceImage)
                 voice?.dictation?.let {
                     DictationPanel(it, compactHeight)
                     return@Column
@@ -686,7 +691,7 @@ private fun Composer(
                     draftFields.edit(pickerSource.session) { if (it.isBlank()) suggestion else it }
                 }
                 voiceNote?.let { note ->
-                    VoiceNoteRow(note, field.text.toString(), enabled = !draft.sending) {
+                    VoiceNoteRow(note, field.text.toString(), enabled = !busy) {
                         voiceDrafts?.swap(pickerSource.session)
                     }
                 }
@@ -696,13 +701,13 @@ private fun Composer(
                 // top left corner, taking no room from the text. Dictation folds into the plus
                 // menu once typed and while the session can be paused.
                 val attached = draft.images.isNotEmpty() || draft.files.isNotEmpty() || draft.preparingImage
-                val button = composerButton(consoleSupported, live, canInterrupt, typing, attached, draft.sending)
+                val button = composerButton(consoleSupported, live, canInterrupt, typing, attached, busy)
                 val mic = micInField(typing, button)
                 val menu: @Composable () -> Unit = {
                     ComposerMenuButton(
                         floating = typing,
-                        onSideChat = onSideChat?.takeIf { typing && input.sendEnabled },
-                        enabled = !draft.sending,
+                        onSideChat = if (offersComposerSideChat(onSideChat != null, input.sendEnabled)) onSideChat else null,
+                        enabled = !busy,
                         canAttach = canAttach,
                         canChoose = canChoose,
                         canReadCommands = pickerSource.generation != null,
@@ -726,7 +731,7 @@ private fun Composer(
                             placeholder = { Text(if (reply) "Reply · Waiting" else "Message…") },
                             leadingIcon = if (typing) null else menu,
                             trailingIcon = if (!mic || voice == null) null else ({ VoiceInputButton(voice) }),
-                            enabled = !draft.sending,
+                            enabled = !busy,
                             lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = if (compactHeight) 2 else 4),
                             // A pill while empty; typed, a rounded box that holds several lines.
                             shape = if (typing) RoundedCornerShape(14.dp) else CircleShape,
@@ -751,7 +756,7 @@ private fun Composer(
                         ComposerButton.Send -> SendButton(
                             onSend = onSend,
                             enabled = input.sendEnabled,
-                            sending = draft.sending,
+                            sending = busy,
                             justSent = justSent,
                             ready = typing,
                         )

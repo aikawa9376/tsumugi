@@ -334,6 +334,8 @@ return and continue the same attempt.
 
 On a host that supports [side chats](bots.md#side-chats), send a draft
 or a message still waiting at the host to the working bot in parallel.
+A draft can consist of attachments alone. While the side chat starts, the
+composer shows progress and keeps the draft locked.
 Stay in the current conversation or tap the notice to open the new one.
 
 The app sends messages through a running session's normal prompt. A reply to a
@@ -525,7 +527,8 @@ Connector, memory tidy, **Read all projects' progress**
 ([other projects](bots.md#other-projects)) and
 **GitHub events** ([event triggers](event-triggers.md)) settings apply
 immediately. The last two are offered only where the work host takes them. **Save** applies the bot's basic
-fields.
+fields. The editor stays open while saving a change, including a schedule
+or Slack setting, or switching Home Chat.
 
 On hosts that support memory tidy, **Tidy now** works even without a running
 Home Chat. With a running chat, you can let the bot switch to a new one as
@@ -549,7 +552,8 @@ On a host that supports Slack messages, the editor of a saved bot can
 connect its Slack app, show connection problems, pause or resume delivery,
 manage senders and choose automatic replies. Disconnecting asks first.
 The phone masks both tokens and never saves them. If connection is uncertain,
-it checks the host again without resending the tokens.
+it checks the host again without resending the tokens. The editor shows the
+uncertainty until that check succeeds.
 
 ### Signing a bot in to a connector
 
@@ -974,8 +978,8 @@ The widget never polls. It changes while the app is open and connected, when
 [background notifications](#notifications) see the bot's Home Chat change, and
 when you tap **↻**. Without either of the last two it shows what it last heard.
 A work machine older than [work protocol 92](work-protocol.md#talking-to-a-bot-from-a-widget)
-cannot answer the widget, which says so. A widget with no reply to show says why
-it could not read the bot.
+cannot answer the widget, which says so. If the widget cannot read the bot,
+it shows why and keeps the last reply readable.
 
 ### Talking to a bot
 
@@ -1365,6 +1369,8 @@ calls out requests for your reply without pulsing.
 - a message's pictures, and the queued messages, come with the session's detail; Claude Code's queue only while the session works, a queue the host keeps whenever it holds something
 - the queue panel names the session's agent, says when it takes the messages in, and offers Send now only for an agent with a key that stops a turn
 - queued messages are listed a line each and sent now only while connected and once at a time
+- a side chat accepts any sendable draft, including attachments alone
+- a Send now failure stays with its queue until retry or the queue empties
 - a picture's bytes are kept until they outgrow the cache, and a zoomed picture moves only to its edges
 - uploads fit the work host's mutation limit and their kept paths are
   submitted with the reply
@@ -1378,6 +1384,9 @@ calls out requests for your reply without pulsing.
 - tidy_now_leaves_the_chat_to_the_bots_switch_setting
 - the_last_completed_tidy_reports_its_time_memory_and_chat_outcome
 - tidyActionsFollowTheChatAndDisableTogetherWhileRunning
+- slackRecheckStaysVisibleUntilRead
+- savedProfileFollowsTheAddressedBot
+- eachPendingEditKeepsTheSheetOpen
 - a_new_schedule_is_asked_for_the_bot_in_the_mode_chosen
 - a_draft_that_cannot_be_read_is_refused_before_it_is_sent
 - the_editor_shows_only_the_bots_schedules_with_when_they_run_and_how_the_last_ended
@@ -1519,6 +1528,7 @@ calls out requests for your reply without pulsing.
 - only the last piece completes a reading normally
 - an error or interruption ends only the current reading
 - a widget keeps why its bot could not be read until a read succeeds or another bot is chosen
+- an offline widget shows the failure separately only when it has a saved reply
 - the whole of a reply whose start a list told is read once it is written, and not again by the lists after it
 - a widget's reply keeps its lines and loses the marks of its Markdown
 - a widget with no reply asks for one when it first hears that its bot is not working, and not on each list after a failed read
@@ -1567,6 +1577,8 @@ calls out requests for your reply without pulsing.
 - the overview has no done count of sessions
 - the count rows read waiting, working, failed, idle and asleep for sessions and leave out zero
 - the issue count rows are toned as the issue states are, and queued is working
+- board_updates_follow_snapshots_resumes_and_board_inputs
+- omitted_boards_preserve_rows_only_within_one_connection
 - the rollup count rows say not started as the desktop does and tone as it does
 - a card of the rollup is toned as the desktop tones its node, and not started rests
 - Catch Up count rows skip zeros and keep the review order and tones

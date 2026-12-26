@@ -11,6 +11,13 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class ComposerPickerTest {
+    @Test
+    fun attachment_only_drafts_offer_side_chat_but_empty_or_starting_drafts_do_not() {
+        assertEquals(true, offersComposerSideChat(offered = true, sendEnabled = true))
+        assertEquals(false, offersComposerSideChat(offered = true, sendEnabled = false))
+        assertEquals(false, offersComposerSideChat(offered = false, sendEnabled = true))
+    }
+
     private val session = SessionKey("machine", "a")
     private val review = PromptCommand("review", "Check the change", "[file]")
     private val compact = PromptCommand("compact", "Compress notes", "")

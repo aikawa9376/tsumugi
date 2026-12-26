@@ -8,6 +8,20 @@ import org.junit.Test
 
 class QueuedMessagesTest {
     @Test
+    fun success_removes_the_entry_and_only_obsolete_failures_are_swept() {
+        val key = SessionKey("machine", "a")
+        val sending = QueueSends().sending(key)
+        assertTrue(sending.settled(key, null).isEmpty)
+        val failed = sending.settled(key, "offline")
+        assertEquals("offline", failed.prune(setOf(key), null, false)[key].note)
+        assertNull(failed.sending(key)[key].note)
+        assertTrue(failed.prune(emptySet(), null, false).isEmpty)
+        assertTrue(failed.prune(setOf(key), key, false).isEmpty)
+        assertTrue(failed.prune(setOf(key), null, true).isEmpty)
+        assertTrue(sending.prune(emptySet(), key, true)[key].sending)
+    }
+
+    @Test
     fun a_queued_message_is_one_line_cut_to_what_fits() {
         assertEquals("fix the build", queuedLine("fix   the\n  build "))
         assertEquals("a".repeat(59) + "…", queuedLine("a".repeat(80)))
