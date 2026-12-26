@@ -284,6 +284,10 @@ fun SessionEntry.target(key: SessionKey, generation: String?): PromptTarget? {
     }
 }
 
+internal fun nextEarlier(
+    current: Pair<String, UInt>?, session: String?, machineChanged: Boolean = false,
+): Pair<String, UInt>? = current?.takeIf { !machineChanged && it.first == session }
+
 class WorkModel(application: Application) : AndroidViewModel(application) {
     private val work = application as TsumugiApplication
     private val phone = work.phone
@@ -315,6 +319,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     private val updateInstaller = UpdateInstaller(application, ::installStatus)
     private var readyUpdate: File? = null
 
+    private val widgetOwner = Any()
     @Volatile
     private var watching: WorkWatch? = null
     private val connectivity = application.getSystemService(ConnectivityManager::class.java)
@@ -384,6 +389,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
 
     fun stop() {
         if (!connection.foreground) return
+        widgetReads.release(widgetOwner)
         val healthy = watching?.pause(++displayRevision) == true
         val pause = connection.stop(SystemClock.elapsedRealtime(), healthy)
         if (pause == null) {
@@ -426,13 +432,15 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     )
 
     private fun clearWatch() {
+        widgetReads.release(widgetOwner)
         watching?.stop()
         watching?.close()
         watching = null
         state.update { it.disconnectDisplay().copy(watchId = it.watchId + 1) }
     }
 
-    private fun restartWatch(resetRoute: Boolean = true) {
+    private fun restartWatch(resetRoute: Boolean = true, machineChanged: Boolean = false) {
+        clearEarlier(machineChanged)
         connection.invalidate()
         cancelExpiry()
         clearWatch()
@@ -463,7 +471,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         taskUsageShown = null
         issuePullsShown = emptyList()
         state.update { it.showMachine(key) }
-        restartWatch()
+        restartWatch(machineChanged = true)
     }
 
     private fun Screen.showMachine(key: String?): Screen {
@@ -504,6 +512,18 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
 
     /** How far back the open conversation is read, which a new watch declares again. */
     private var earlierShown: Pair<String, UInt>? = null
+
+    private fun clearEarlier(machineChanged: Boolean = false) {
+        val current = earlierShown ?: return
+        earlierShown = nextEarlier(current, state.value.session, machineChanged)
+        // The core takes the larger of the requested and default tails for the matching session.
+        if (earlierShown == null) watching?.showEarlier("", 0u)
+    }
+
+    private fun selectSession() {
+        clearEarlier()
+        watching?.select(state.value.session)
+    }
 
     /** Read the open conversation's last [messages], once it is scrolled back to where it begins. */
     fun showEarlier(messages: UInt) {
@@ -554,7 +574,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                 it
             } else it.showSession(session?.session)
         }
-        watching?.select(state.value.session)
+        selectSession()
     }
 
     internal fun openNotification(target: SessionKey) {
@@ -567,7 +587,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
             it.showMachine(target.machine).showSession(session)
                 .copy(notificationOpen = navigation, heldOpen = held, pullComments = null)
         }
-        if (before.machine == target.machine) watching?.select(session) else restartWatch()
+        if (before.machine == target.machine) selectSession() else restartWatch(machineChanged = true)
     }
 
     /** A widget's bot, to be opened once its machine lists it. */
@@ -599,9 +619,12 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     /** Read what the bots of these widgets said, where the list did not carry it. */
     private fun readForWidgets(watch: WorkWatch, generation: String, reads: Map<WidgetConfig, List<Int>>) {
         for ((config, ids) in reads) {
+            val request = widgetReads.start(config.target, widgetOwner, generation)
             val started = System.currentTimeMillis()
             viewModelScope.launch {
                 val read = withContext(Dispatchers.IO) { work.readWidgetReply(watch, generation, config) }
+                if (watching !== watch || state.value.generation != generation) return@launch
+                if (!widgetReads.finish(config.target, request)) return@launch
                 BotWidgets.show(work, ids, config, started, read, generation)
             }
         }
@@ -622,7 +645,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                 notificationOpen = navigation, heldOpen = false, pullComments = target.pull,
             )
         }
-        if (before.machine != target.machine) restartWatch()
+        if (before.machine != target.machine) restartWatch(machineChanged = true)
     }
 
     internal val catchUpActions = CatchUpActions(::refreshCatchUp, ::acknowledgeCatchUp, ::readReport, ::settleLesson)
@@ -883,7 +906,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         val outcome = withContext(Dispatchers.IO) { phone.resumeEndedSession(watch, ask.generation, ask.code) }
         if (outcome is ResumeOutcome.Resumed && watching === watch && state.value.generation == ask.generation) {
             state.update { it.showSession(outcome.session) }
-            watch.select(outcome.session)
+            selectSession()
         }
         return outcome
     }
@@ -1174,7 +1197,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                             }
                         }
                     }
-                    watch.select(session)
+                    selectSession()
                     opened()
                 },
                 onFailure = { error ->
@@ -1205,6 +1228,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                 val watch = current(revision) ?: return@post
                 val live = standing == Standing.Live
                 if (live && (state.value.generation == null || watch.liveGeneration() != state.value.generation)) return@post
+                if (!live) widgetReads.release(widgetOwner)
                 val currentMachines = if (live) runCatching { phone.machines() }.getOrNull() else null
                 state.update {
                     val connectionChanged = (it.standing == Standing.Live) != live
@@ -1235,7 +1259,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                 val now = System.currentTimeMillis()
                 state.value.machine?.let { heard = it to now }
                 state.value.machine?.let {
-                    readForWidgets(watch, generation, BotWidgets.take(work, it, sessions, generation))
+                    readForWidgets(watch, generation, widgetReads.take(work, it, sessions, widgetOwner, generation))
                 }
                 var autoRefreshMachine: String? = null
                 state.update { screen ->
@@ -2126,8 +2150,9 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
             override fun paired(machine: MachineEntry) {
                 viewModelScope.launch {
                     val current = machines()
+                    val changed = state.value.machine != machine.key
                     state.update { it.showMachine(machine.key).copy(pairing = null, machines = current) }
-                    restartWatch()
+                    restartWatch(machineChanged = changed)
                 }
             }
 
@@ -2170,7 +2195,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         change { phone.forget(key) }
         if (state.value.machine == key && state.value.machines.none { it.key == key }) {
             state.update { it.showMachine(it.machines.firstOrNull()?.key) }
-            restartWatch()
+            restartWatch(machineChanged = true)
         }
     }
 

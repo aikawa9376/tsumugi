@@ -19,7 +19,9 @@ import android.os.IBinder
 import android.os.Looper
 import android.util.Log
 import java.util.UUID
-import kotlin.concurrent.thread
+import java.lang.ref.WeakReference
+import java.util.concurrent.Executors
+import io.github.aikawa9376.tsumugi.core.SessionEntry
 import io.github.aikawa9376.tsumugi.core.PullRequest
 import io.github.aikawa9376.tsumugi.core.MachineEntry
 import io.github.aikawa9376.tsumugi.core.MobileStatusTone
@@ -161,7 +163,58 @@ internal fun NotificationManager.postSessionAlert(target: SessionKey, notificati
     notify(target.notificationUri().toString(), ALERT_ID, notification)
 }
 
+internal fun shouldDeliverWidgetReply(activeToken: Any, capturedToken: Any, destroyed: Boolean): Boolean =
+    !destroyed && activeToken === capturedToken
+
+// Both watches consume the same cached preview on the main thread. An unchanged
+// preview will not request the full reply again when its first reader goes away.
+internal class WidgetReads {
+    private class Pending(var owner: Any?, val generation: String)
+    private val pending = mutableMapOf<BotTarget, Pending>()
+
+    fun start(target: BotTarget, owner: Any, generation: String): Any =
+        Pending(owner, generation).also { pending[target] = it }
+
+    fun release(owner: Any) {
+        for (read in pending.values) if (read.owner === owner) read.owner = null
+    }
+
+    fun retry(machine: String, owner: Any, generation: String): Set<BotTarget> =
+        pending.filter { (target, read) ->
+            target.machine == machine && (read.owner == null || read.owner === owner && read.generation != generation)
+        }.keys
+
+    fun finish(target: BotTarget, request: Any): Boolean {
+        val read = pending[target] ?: return false
+        if (read !== request || read.owner == null) return false
+        pending.remove(target)
+        return true
+    }
+
+    fun take(
+        work: TsumugiApplication, machine: String, sessions: List<SessionEntry>, owner: Any, generation: String,
+    ): Map<WidgetConfig, List<Int>> {
+        val reads = BotWidgets.take(work, machine, sessions, generation)
+        val retry = retry(machine, owner, generation)
+        if (retry.isEmpty()) return reads
+        pending.keys.removeAll(retry)
+        val store = BotWidgets.store(work)
+        val ids = store.ids().filter { id ->
+            val target = store.cache(id)?.config?.target ?: return@filter false
+            target in retry
+        }
+        return store.reads(ids + reads.values.flatten())
+    }
+}
+
+internal val widgetReads = WidgetReads()
+
 class SessionNotificationService : Service() {
+    private var destroyed = false
+    // A native read may outlive shutdownNow and must not queue a new connection behind it.
+    private val replies = Executors.newCachedThreadPool { task ->
+        Thread(task, "widget-reply").apply { isDaemon = true }
+    }
     private val work get() = application as TsumugiApplication
     private val manager get() = getSystemService(NotificationManager::class.java)
     private val connectivity get() = getSystemService(ConnectivityManager::class.java)
@@ -252,7 +305,10 @@ class SessionNotificationService : Service() {
         private val transitions = NotificationTransitions(key)
         private var token = Any()
 
+        private fun accepts(current: Any) = shouldDeliverWidgetReply(token, current, destroyed)
+
         fun stop() {
+            widgetReads.release(token)
             token = Any()
             work.notificationWatches.remove(key)
             watch?.stop()
@@ -263,11 +319,20 @@ class SessionNotificationService : Service() {
         /** Read what the bots of these widgets said, now that their turn ended or they ask. */
         private fun readForWidgets(reads: Map<WidgetConfig, List<Int>>, generation: String) {
             val watch = watch ?: return
+            val current = token
+            val owner = WeakReference(this)
+            val app = work
+            val main = handler
             for ((config, ids) in reads) {
+                val request = widgetReads.start(config.target, current, generation)
                 val started = System.currentTimeMillis()
-                thread(name = "widget-reply") {
-                    val read = work.readWidgetReply(watch, generation, config)
-                    handler.post { BotWidgets.show(work, ids, config, started, read, generation) }
+                replies.execute {
+                    val read = app.readWidgetReply(watch, generation, config)
+                    main.post {
+                        if (owner.get()?.accepts(current) != true) return@post
+                        if (!widgetReads.finish(config.target, request)) return@post
+                        BotWidgets.show(app, ids, config, started, read, generation)
+                    }
                 }
             }
         }
@@ -276,7 +341,9 @@ class SessionNotificationService : Service() {
             stop()
             val current = token
             val listener = object : WorkListener {
-                override fun standing(revision: ULong, standing: Standing) = Unit
+                override fun standing(revision: ULong, standing: Standing) {
+                    if (standing != Standing.Live) handler.post { widgetReads.release(current) }
+                }
                 override fun updateAvailable(revision: ULong, offer: UpdateOffer?) = Unit
 
                 override fun newPullFeedback(pulls: List<PullRequest>) {
@@ -297,7 +364,7 @@ class SessionNotificationService : Service() {
                             stopSelf()
                             return@post
                         }
-                        val reads = BotWidgets.take(work, key, view.sessions, view.generation)
+                        val reads = widgetReads.take(work, key, view.sessions, current, view.generation)
                         readForWidgets(reads, view.generation)
                         for (alert in transitions.take(
                             view.workGeneration, view.sessions, work.visibleSession,
@@ -355,6 +422,8 @@ class SessionNotificationService : Service() {
     }
 
     override fun onDestroy() {
+        destroyed = true
+        replies.shutdownNow()
         if (observingNetwork) {
             observingNetwork = false
             connectivity.unregisterNetworkCallback(networkCallback)
