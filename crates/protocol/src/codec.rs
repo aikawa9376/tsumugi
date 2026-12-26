@@ -1460,6 +1460,7 @@ mod tests {
             details: true,
             overview: true,
             turn_snapshots: true,
+            host_processes: true,
             suggestions: BTreeSet::from(["s".into()]),
             task_usage: Some("task-a".into()),
             linked_pulls: Default::default(),
@@ -2909,4 +2910,42 @@ fn slack_settings_round_trip_without_recording_or_showing_tokens() {
         },
     };
     assert_eq!(decode::<Answer>(encode(&answer)).unwrap(), answer);
+}
+
+#[cfg(test)]
+#[test]
+fn host_processes_are_optional_on_both_sides() {
+    use crate::{HostProcessUsage, ProcessCount, Sight, SystemUsage};
+    let legacy = serde_json::to_value(Sight::default()).unwrap();
+    assert!(legacy.get("host_processes").is_none());
+    assert!(
+        !serde_json::from_value::<Sight>(legacy)
+            .unwrap()
+            .host_processes
+    );
+    let legacy = serde_json::to_value(SystemUsage::default()).unwrap();
+    assert!(legacy.get("host_processes").is_none());
+    assert_eq!(
+        serde_json::from_value::<SystemUsage>(legacy)
+            .unwrap()
+            .host_processes,
+        None
+    );
+    let usage = SystemUsage {
+        host_processes: Some(HostProcessUsage {
+            idle_secs: Some(60),
+            idle_warning: true,
+            cpu_us: Some(123),
+            counts: vec![ProcessCount {
+                kind: "git".into(),
+                recent: 20,
+                total: 30,
+            }],
+        }),
+        ..Default::default()
+    };
+    assert_eq!(
+        serde_json::from_value::<SystemUsage>(serde_json::to_value(&usage).unwrap()).unwrap(),
+        usage
+    );
 }

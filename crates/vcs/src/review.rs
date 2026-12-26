@@ -158,6 +158,7 @@ async fn blob(path: &Path, object: &str) -> Option<Vec<u8>> {
 /// The blob `object` names, if it is at most `max` bytes.
 pub(crate) async fn blob_upto(path: &Path, object: &str, max: usize) -> Option<Vec<u8>> {
     use tokio::io::AsyncReadExt;
+    tsumugi_sys::spawned::count(tsumugi_sys::spawned::Kind::Git);
     let mut child = Command::new("git")
         .arg("-C")
         .arg(path)

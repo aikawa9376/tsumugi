@@ -446,6 +446,7 @@ fn package_command(package: &Package) -> Result<(String, Vec<String>), String> {
 
 /// Fetch with curl, bounded in time and in the bytes read.
 pub(crate) fn curl(url: &str) -> Result<Reply, FetchError> {
+    tsumugi_sys::spawned::count(tsumugi_sys::spawned::Kind::Other);
     let mut child = Command::new("curl")
         .args([
             "-q",

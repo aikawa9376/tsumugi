@@ -19,4 +19,4 @@ mod usage;
 
 pub(crate) use panel::*;
 pub(crate) use tsumugi_core::details::*;
-pub(crate) use usage::Gauges;
+pub(crate) use usage::{Gauges, process_rows};

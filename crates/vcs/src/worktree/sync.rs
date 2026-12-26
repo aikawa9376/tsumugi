@@ -190,6 +190,7 @@ async fn git(dir: &Path, args: &[&str], index: Option<&Index>) -> Result<String>
 }
 
 pub(crate) fn git_command(dir: &Path, index: Option<&Index>) -> tokio::process::Command {
+    tsumugi_sys::spawned::count(tsumugi_sys::spawned::Kind::Git);
     let mut process = tokio::process::Command::new("git");
     process.current_dir(dir).kill_on_drop(true);
     for key in [

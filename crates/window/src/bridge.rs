@@ -2510,7 +2510,7 @@ mod tests {
             (id.clone(), DetailsWork::default()),
             (EnvironmentId::unbound(), DetailsWork::default()),
         ]);
-        for step in 0..5 {
+        for step in 0..6 {
             let work = source.get_mut(&id).unwrap();
             match step {
                 0 => work.system = Some(Default::default()),
@@ -2521,6 +2521,7 @@ mod tests {
                 3 => {
                     work.repositories.insert("/repo".into(), vec![]);
                 }
+                4 => work.system.as_mut().unwrap().host_processes = Some(Default::default()),
                 _ => {
                     source.remove(&id);
                 }
@@ -2530,7 +2531,7 @@ mod tests {
             dom.in_runtime(|| {
                 assert_eq!(
                     same_readings_without_system(source.iter(), &readings.peek()),
-                    step == 1
+                    matches!(step, 1 | 4)
                 );
                 publish_readings(|| source.iter(), readings, samples);
                 assert!(readings.peek().values().all(|d| d.system.is_none()));
@@ -2538,7 +2539,7 @@ mod tests {
             });
             dom.render_immediate(&mut dioxus::core::NoOpMutations);
             assert_eq!(watch.meters.get(), usize::from(!matches!(step, 2 | 3)));
-            assert_eq!(watch.panels.get(), usize::from(step != 1));
+            assert_eq!(watch.panels.get(), usize::from(!matches!(step, 1 | 4)));
         }
     }
 

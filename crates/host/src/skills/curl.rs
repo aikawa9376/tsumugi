@@ -50,6 +50,7 @@ impl Fetch for Curl {
                 "That address is not one skills are read from".into(),
             ));
         }
+        tsumugi_sys::spawned::count(tsumugi_sys::spawned::Kind::Other);
         let mut child = Command::new("curl")
             .args([
                 "--silent",

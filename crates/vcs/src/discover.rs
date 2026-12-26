@@ -82,6 +82,7 @@ async fn main_work_tree(common_dir: &Path) -> Option<PathBuf> {
 /// The repository a directory belongs to, as Git names its shared directory,
 /// so worktrees of one repository answer the same.
 pub async fn common_dir(dir: &Path) -> Option<PathBuf> {
+    tsumugi_sys::spawned::count(tsumugi_sys::spawned::Kind::Git);
     let output = tokio::time::timeout(
         Duration::from_secs(5),
         tokio::process::Command::new("git")

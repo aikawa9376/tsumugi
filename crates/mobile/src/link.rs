@@ -2692,6 +2692,7 @@ mod tests {
                 gpu_note: "GPU model".into(),
                 memory_note: "8 / 16 GiB".into(),
                 storage_note: "950 / 1000 GiB".into(),
+                host_processes: None,
             },
         };
         assert_eq!(

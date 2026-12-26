@@ -2,7 +2,8 @@
 
 use std::time::Duration;
 
-use tsumugi_protocol::{DetailsChange, Sight};
+use tsumugi_protocol::{DetailsChange, HostProcessUsage, ProcessCount, Sight};
+use tsumugi_sys::spawned::{self, Kind};
 
 use super::{Seen, Watched};
 use crate::settings::UsageSettings;
@@ -18,7 +19,7 @@ const IDLE: Duration = Duration::from_secs(30);
 pub(super) async fn watch(mut watched: Watched) {
     let mut sampler = Sampler::default();
     loop {
-        let settings = sampled(&watched.sights(), crate::settings::current().usage);
+        let (settings, processes) = demand(&watched.sights(), crate::settings::current().usage);
         if settings.any() {
             let sampled = crate::environment::spawn_blocking(move || {
                 let usage = sampler.sample(settings);
@@ -33,17 +34,63 @@ pub(super) async fn watch(mut watched: Watched) {
                         usage.gpu = gpu.used;
                         usage.gpu_note = gpu.note;
                     }
+                    if processes {
+                        usage.host_processes = Some(process_usage(&watched));
+                    }
                     watched.record([DetailsChange::System { usage }]);
                 }
                 Err(_) => sampler = Sampler::default(),
             }
+        } else if processes {
+            let usage = tsumugi_protocol::SystemUsage {
+                host_processes: Some(process_usage(&watched)),
+                ..Default::default()
+            };
+            watched.record([DetailsChange::System { usage }]);
         }
         watched
-            .wait(gap(settings), |seen| {
-                sampled(&sights(seen), crate::settings::current().usage)
+            .wait(gap(settings, processes), |seen| {
+                demand(&sights(seen), crate::settings::current().usage)
             })
             .await;
     }
+}
+
+fn demand(sights: &[Sight], own: UsageSettings) -> (UsageSettings, bool) {
+    (
+        sampled(sights, own),
+        sights.iter().any(|s| s.details && s.host_processes),
+    )
+}
+
+fn process_usage(watched: &Watched) -> HostProcessUsage {
+    let idle_secs = watched
+        .host()
+        .idle_since
+        .map(|since| since.elapsed().as_secs());
+    let counts = spawned::reading();
+    HostProcessUsage {
+        idle_secs,
+        idle_warning: warns(idle_secs, &counts.map(|(kind, recent, _)| (kind, recent))),
+        cpu_us: spawned::child_cpu_us(),
+        counts: counts
+            .into_iter()
+            .filter(|(_, _, total)| *total > 0)
+            .map(|(kind, recent, total)| ProcessCount {
+                kind: kind.name().into(),
+                recent,
+                total,
+            })
+            .collect(),
+    }
+}
+
+fn warns(idle: Option<u64>, counts: &[(Kind, u64)]) -> bool {
+    idle.is_some_and(|secs| secs >= 60)
+        && (counts
+            .iter()
+            .any(|&(kind, recent)| kind != Kind::Other && recent >= 20)
+            || counts.iter().map(|&(_, recent)| recent).sum::<u64>() >= 60)
 }
 
 fn sights(seen: &[Seen]) -> Vec<Sight> {
@@ -51,8 +98,12 @@ fn sights(seen: &[Seen]) -> Vec<Sight> {
 }
 
 /// How long to wait before looking again when `settings` were sampled.
-fn gap(settings: UsageSettings) -> Duration {
-    if settings.any() { SAMPLING } else { IDLE }
+fn gap(settings: UsageSettings, processes: bool) -> Duration {
+    if processes || settings.any() {
+        SAMPLING
+    } else {
+        IDLE
+    }
 }
 
 /// What to sample for `sights`: every resource a window with the details
@@ -78,8 +129,24 @@ mod tests {
 
     #[test]
     fn the_machine_is_not_looked_at_every_beat_while_nothing_is_sampled() {
-        assert_eq!(gap(only_memory()), SAMPLING);
-        assert!(gap(UsageSettings::NONE) > SAMPLING);
+        assert_eq!(gap(UsageSettings::NONE, true), SAMPLING);
+        assert_eq!(gap(only_memory(), false), SAMPLING);
+        assert!(gap(UsageSettings::NONE, false) > SAMPLING);
+    }
+
+    #[test]
+    fn process_demand_wakes_only_for_open_details_and_keeps_meters_off() {
+        let mut sight = Sight {
+            host_processes: true,
+            system: Some(UsageSettings::NONE),
+            ..Default::default()
+        };
+        assert_eq!(
+            demand(&[sight.clone()], only_memory()),
+            (UsageSettings::NONE, false)
+        );
+        sight.details = true;
+        assert_eq!(demand(&[sight], only_memory()), (UsageSettings::NONE, true));
     }
 
     #[test]
@@ -130,5 +197,16 @@ mod tests {
                 ..UsageSettings::NONE
             }
         );
+    }
+
+    #[test]
+    fn frequent_launches_warn_only_after_a_full_idle_minute() {
+        let warning = |idle, git, other| warns(idle, &[(Kind::Git, git), (Kind::Other, other)]);
+        assert!(!warning(None, 60, 0));
+        assert!(!warning(Some(59), 20, 0));
+        assert!(warning(Some(60), 20, 0));
+        assert!(!warning(Some(60), 0, 30));
+        assert!(!warning(Some(60), 19, 40));
+        assert!(warning(Some(60), 19, 41));
     }
 }

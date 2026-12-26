@@ -207,6 +207,7 @@ fn gpu_sample(report: &str) -> GpuSample {
 pub async fn gpu_usage() -> GpuSample {
     #[cfg(target_os = "macos")]
     {
+        tsumugi_sys::spawned::count(tsumugi_sys::spawned::Kind::Other);
         let mut command = tokio::process::Command::new("/usr/sbin/ioreg");
         command
             .args(["-r", "-c", "IOAccelerator", "-l"])

@@ -2833,3 +2833,44 @@ fn machine_readings_follow_visible_meters_and_arrive_when_opened() {
         );
     }
 }
+
+#[test]
+fn host_processes_can_be_watched_without_hardware_meters() {
+    let mut host = Host::default();
+    host.handle(A, hello(&[SPOKEN[0].0]));
+    let mut sight = Sight {
+        host_processes: true,
+        system: Some(crate::settings::UsageSettings::NONE),
+        ..Default::default()
+    };
+    let reading = DetailsChange::System {
+        usage: tsumugi_protocol::SystemUsage {
+            host_processes: Some(Default::default()),
+            ..Default::default()
+        },
+    };
+    host.watch(A, sight.clone());
+    assert!(host.record([reading.clone()]).is_empty());
+    sight.details = true;
+    assert_eq!(changes(to(A, host.watch(A, sight)).pop()), vec![reading]);
+}
+
+#[test]
+fn active_sessions_restart_the_host_idle_clock() {
+    let mut host = Host::default();
+    let listing = |state| TreeChange::Listed {
+        listed: Box::new(
+            listed()
+                .session(session("a").agent(Agent::Claude).state(state))
+                .build(),
+        ),
+    };
+    for state in [State::Starting, State::Working, State::Background] {
+        host.record([listing(state)]);
+        assert!(host.idle_since.is_none());
+        host.record([listing(State::Idle)]);
+        let since = host.idle_since.unwrap();
+        host.record([listing(State::Done)]);
+        assert_eq!(host.idle_since, Some(since));
+    }
+}

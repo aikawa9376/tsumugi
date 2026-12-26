@@ -49,6 +49,7 @@ pub(super) async fn codex_queue(
         ],
         vec![],
     );
+    tsumugi_sys::spawned::count(tsumugi_sys::spawned::Kind::Codex);
     let mut child = tokio::process::Command::new(program)
         .args(args)
         .envs(env)
