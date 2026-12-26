@@ -323,15 +323,16 @@ fn line_of(buffer: &ScreenBuffer, cells: &[Cell], cols: usize, colours: &Colours
     let mut col = 0;
     while col < cols {
         let cell = at(col);
-        let text = match cell.grapheme {
+        let mut utf8 = [0; 4];
+        let text: &str = match cell.grapheme {
             Grapheme::Spacer | Grapheme::SizedSpacer => {
                 col += 1;
                 continue;
             }
-            Grapheme::Empty => " ".to_string(),
-            Grapheme::Ascii(b) => char::from(b).to_string(),
-            Grapheme::Char(c) => c.to_string(),
-            Grapheme::Cluster(id) => buffer.cluster_str(id).unwrap_or(" ").to_string(),
+            Grapheme::Empty => " ",
+            Grapheme::Ascii(b) => char::from(b).encode_utf8(&mut utf8),
+            Grapheme::Char(c) => c.encode_utf8(&mut utf8),
+            Grapheme::Cluster(id) => buffer.cluster_str(id).unwrap_or(" "),
         };
         let wide = col + 1 < cols && matches!(at(col + 1).grapheme, Grapheme::Spacer);
         let width = if wide { 2 } else { 1 };
@@ -339,21 +340,29 @@ fn line_of(buffer: &ScreenBuffer, cells: &[Cell], cols: usize, colours: &Colours
         // A placeholder cell is where an image is drawn; the image covers
         // it, and its character has no glyph of its own.
         let hidden = attrs.flags.contains(AttrFlags::CONCEAL) || text.starts_with(PLACEHOLDER);
-        let text = if hidden {
-            " ".repeat(text.chars().count().max(1))
-        } else {
-            text
-        };
         let style = colours.style(attrs);
-        let first = text.chars().next().unwrap_or(' ');
+        let first = if hidden {
+            ' '
+        } else {
+            text.chars().next().unwrap_or(' ')
+        };
         let apart = wide || set_apart(first);
+        let spaces = || text.chars().count().max(1);
         match out.runs.last_mut() {
             Some(last) if last.style == style && !last.apart && !apart => {
-                last.text.push_str(&text);
+                if hidden {
+                    last.text.extend(std::iter::repeat_n(' ', spaces()));
+                } else {
+                    last.text.push_str(text);
+                }
                 last.width += width;
             }
             _ => out.runs.push(Run {
-                text,
+                text: if hidden {
+                    " ".repeat(spaces())
+                } else {
+                    text.to_owned()
+                },
                 width,
                 wide,
                 apart,
