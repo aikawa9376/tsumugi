@@ -284,6 +284,10 @@ fun SessionEntry.target(key: SessionKey, generation: String?): PromptTarget? {
     }
 }
 
+internal fun nextEarlier(
+    current: Pair<String, UInt>?, session: String?, machineChanged: Boolean = false,
+): Pair<String, UInt>? = current?.takeIf { !machineChanged && it.first == session }
+
 class WorkModel(application: Application) : AndroidViewModel(application) {
     private val work = application as TsumugiApplication
     private val phone = work.phone
@@ -432,7 +436,8 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         state.update { it.disconnectDisplay().copy(watchId = it.watchId + 1) }
     }
 
-    private fun restartWatch(resetRoute: Boolean = true) {
+    private fun restartWatch(resetRoute: Boolean = true, machineChanged: Boolean = false) {
+        clearEarlier(machineChanged)
         connection.invalidate()
         cancelExpiry()
         clearWatch()
@@ -463,7 +468,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         taskUsageShown = null
         issuePullsShown = emptyList()
         state.update { it.showMachine(key) }
-        restartWatch()
+        restartWatch(machineChanged = true)
     }
 
     private fun Screen.showMachine(key: String?): Screen {
@@ -504,6 +509,18 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
 
     /** How far back the open conversation is read, which a new watch declares again. */
     private var earlierShown: Pair<String, UInt>? = null
+
+    private fun clearEarlier(machineChanged: Boolean = false) {
+        val current = earlierShown ?: return
+        earlierShown = nextEarlier(current, state.value.session, machineChanged)
+        // The core takes the larger of the requested and default tails for the matching session.
+        if (earlierShown == null) watching?.showEarlier("", 0u)
+    }
+
+    private fun selectSession() {
+        clearEarlier()
+        watching?.select(state.value.session)
+    }
 
     /** Read the open conversation's last [messages], once it is scrolled back to where it begins. */
     fun showEarlier(messages: UInt) {
@@ -554,7 +571,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                 it
             } else it.showSession(session?.session)
         }
-        watching?.select(state.value.session)
+        selectSession()
     }
 
     internal fun openNotification(target: SessionKey) {
@@ -567,7 +584,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
             it.showMachine(target.machine).showSession(session)
                 .copy(notificationOpen = navigation, heldOpen = held, pullComments = null)
         }
-        if (before.machine == target.machine) watching?.select(session) else restartWatch()
+        if (before.machine == target.machine) selectSession() else restartWatch(machineChanged = true)
     }
 
     /** A widget's bot, to be opened once its machine lists it. */
@@ -622,7 +639,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                 notificationOpen = navigation, heldOpen = false, pullComments = target.pull,
             )
         }
-        if (before.machine != target.machine) restartWatch()
+        if (before.machine != target.machine) restartWatch(machineChanged = true)
     }
 
     internal val catchUpActions = CatchUpActions(::refreshCatchUp, ::acknowledgeCatchUp, ::readReport, ::settleLesson)
@@ -883,7 +900,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         val outcome = withContext(Dispatchers.IO) { phone.resumeEndedSession(watch, ask.generation, ask.code) }
         if (outcome is ResumeOutcome.Resumed && watching === watch && state.value.generation == ask.generation) {
             state.update { it.showSession(outcome.session) }
-            watch.select(outcome.session)
+            selectSession()
         }
         return outcome
     }
@@ -1174,7 +1191,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                             }
                         }
                     }
-                    watch.select(session)
+                    selectSession()
                     opened()
                 },
                 onFailure = { error ->
@@ -2126,8 +2143,9 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
             override fun paired(machine: MachineEntry) {
                 viewModelScope.launch {
                     val current = machines()
+                    val changed = state.value.machine != machine.key
                     state.update { it.showMachine(machine.key).copy(pairing = null, machines = current) }
-                    restartWatch()
+                    restartWatch(machineChanged = changed)
                 }
             }
 
@@ -2170,7 +2188,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         change { phone.forget(key) }
         if (state.value.machine == key && state.value.machines.none { it.key == key }) {
             state.update { it.showMachine(it.machines.firstOrNull()?.key) }
-            restartWatch()
+            restartWatch(machineChanged = true)
         }
     }
 
