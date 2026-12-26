@@ -719,6 +719,8 @@ mod tests {
         .await
         .unwrap();
         assert!(matches!(answer, Answer::Failed { text } if text.contains("Tidy & end")));
+        let answer = tokio::time::timeout(Duration::from_secs(2), link.ask(Ask::DismissReplyWait { session: "s".into() })).await.unwrap();
+        assert!(matches!(answer, Answer::Failed { text } if text.contains("reply wait")));
     }
 
     #[tokio::test]

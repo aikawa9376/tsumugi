@@ -371,6 +371,12 @@ pub(super) fn GroupedRows(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_the_state_badge_offers_to_dismiss_a_reply() {
+        assert!(dismiss_on("State", true));
+        assert!(!dismiss_on("Git", true));
+        assert!(!dismiss_on("State", false));
+    }
     use super::*;
 
     #[test]

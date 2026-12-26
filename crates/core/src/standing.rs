@@ -443,3 +443,14 @@ mod tests {
         );
     }
 }
+
+#[test]
+fn dismiss_requires_a_finished_turn_named_by_the_host() {
+    let replies = BTreeSet::from(["a".to_owned()]);
+    let session = |state| tsumugi_model::testing::session("a").state(state).build();
+    assert!(dismissible(&session(State::Done), Some(&replies)));
+    assert!(!dismissible(&session(State::Done), None));
+    for wait in [Wait::Permission, Wait::Input] {
+        assert!(!dismissible(&session(State::Waiting(wait)), Some(&replies)));
+    }
+}
