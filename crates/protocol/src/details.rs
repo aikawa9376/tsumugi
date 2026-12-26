@@ -28,6 +28,8 @@ pub struct Sight {
     pub session: Option<String>,
     /// Whether the details panel is open.
     pub details: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub host_processes: bool,
     /// Whether the panel is showing turn snapshots for the session it names.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub turn_snapshots: bool,
@@ -371,6 +373,25 @@ pub struct SystemUsage {
     pub gpu_note: String,
     pub memory_note: String,
     pub storage_note: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_processes: Option<HostProcessUsage>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct HostProcessUsage {
+    /// None while at least one session is active.
+    pub idle_secs: Option<u64>,
+    pub idle_warning: bool,
+    /// All children reaped since startup, where the OS reports it.
+    pub cpu_us: Option<u64>,
+    pub counts: Vec<ProcessCount>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProcessCount {
+    pub kind: String,
+    pub recent: u64,
+    pub total: u64,
 }
 
 /// One change to what the host read for the details. Each names the session,

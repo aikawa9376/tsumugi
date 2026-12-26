@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use std::path::PathBuf;
+use std::time::Instant;
 
 use tokio::sync::{mpsc, watch};
 use tsumugi_model::{Agent, Session, State, TerminalProgram, TerminalSession};
@@ -41,6 +42,18 @@ impl Work {
 
     pub fn details(&self) -> &DetailsWork {
         &self.0.details
+    }
+
+    fn active(&self) -> bool {
+        self.tree().listed.as_ref().is_some_and(|listed| {
+            listed.tree.sessions().any(|(_, session)| {
+                session.rest.is_none()
+                    && matches!(
+                        session.state,
+                        State::Starting | State::Working | State::Background
+                    )
+            })
+        })
     }
 
     pub fn tree(&self) -> &TreeWork {
@@ -333,6 +346,7 @@ fn unlist_hidden(issues: &mut Vec<tsumugi_model::LocalIssue>) {
 
 #[derive(Debug)]
 pub struct Host {
+    pub(crate) idle_since: Option<Instant>,
     /// What every window is sent, and what was read for what any window
     /// shows.
     work: Work,
@@ -391,6 +405,7 @@ impl Host {
         let (redrawn, redraws) = mpsc::unbounded_channel();
         let (quit, quits) = mpsc::unbounded_channel();
         Self {
+            idle_since: (!work.active()).then(Instant::now),
             work,
             windows: BTreeMap::new(),
             session_watchers: BTreeMap::new(),
@@ -964,6 +979,11 @@ impl Host {
 
     /// The session each window shows, as the sessions are listed now.
     fn relisted(&mut self) {
+        if self.work.active() {
+            self.idle_since = None;
+        } else {
+            self.idle_since.get_or_insert_with(Instant::now);
+        }
         let ids: Vec<WindowId> = self.windows.keys().copied().collect();
         for id in ids {
             let shows = self.windows[&id].seen.sight.session.clone();
@@ -1348,7 +1368,7 @@ pub(crate) fn every_port(sight: &Sight) -> bool {
 }
 
 fn wants_system(sight: &Sight) -> bool {
-    sight.details && sight.system.is_none_or(|settings| settings.any())
+    sight.details && (sight.host_processes || sight.system.is_none_or(|settings| settings.any()))
 }
 
 fn details_in_sight(change: &DetailsChange, sight: &Sight) -> bool {

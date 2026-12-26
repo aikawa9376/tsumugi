@@ -648,6 +648,7 @@ fn usage(cpu: f32) -> tsumugi_protocol::SystemUsage {
         gpu_note: String::new(),
         memory_note: String::new(),
         storage_note: String::new(),
+        host_processes: None,
     }
 }
 

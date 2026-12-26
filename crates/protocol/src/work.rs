@@ -222,6 +222,7 @@ mod tests {
             gpu_note: String::new(),
             memory_note: String::new(),
             storage_note: String::new(),
+            host_processes: None,
         }
     }
 
