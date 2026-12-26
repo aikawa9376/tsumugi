@@ -76,9 +76,18 @@ fn conversation(path: &Path, dir: Option<&Path>, names: &HashMap<String, String>
         .duration_since(UNIX_EPOCH)
         .ok()?
         .as_millis() as u64;
-    let mut lines = BufReader::new(file.take(HEAD))
-        .split(b'\n')
-        .map_while(Result::ok);
+    let mut row = record(BufReader::new(file.take(HEAD)), dir, names)?;
+    row.at_ms = at_ms;
+    row.log = Some(path.to_path_buf());
+    Some(row)
+}
+
+fn record(
+    input: impl BufRead,
+    dir: Option<&Path>,
+    names: &HashMap<String, String>,
+) -> Option<Past> {
+    let mut lines = input.split(b'\n').map_while(Result::ok);
     let meta: Value = serde_json::from_slice(&lines.next()?).ok()?;
     if meta["type"] != "session_meta" {
         return None;
@@ -94,15 +103,20 @@ fn conversation(path: &Path, dir: Option<&Path>, names: &HashMap<String, String>
     if dir.is_some_and(|dir| dir != cwd) {
         return None;
     }
-    let prompt = lines.find_map(|line| typed(&line));
-    let title = names.get(&id).cloned().or(prompt)?;
+    let title = names.get(&id).cloned().or_else(|| {
+        lines.find_map(|line| {
+            let text = std::str::from_utf8(&line).ok()?;
+            if !text.contains("user") && !text.contains("\\u") {
+                return None;
+            }
+            typed(&serde_json::from_str(text).ok()?)
+        })
+    })?;
     Some(Past {
         agent: Agent::Codex,
         title: title_of(&title),
         id,
         cwd,
-        at_ms,
-        log: Some(path.to_path_buf()),
         ..Default::default()
     })
 }
@@ -122,7 +136,7 @@ pub(super) fn turn(v: &Value) -> Option<Turn> {
     match p["role"].as_str()? {
         "user" => Some(Turn {
             speaker: Speaker::User,
-            text: typed(&serde_json::to_vec(v).ok()?)?,
+            text: typed(v)?,
         }),
         "assistant" => Some(Turn {
             speaker: Speaker::Agent,
@@ -132,11 +146,10 @@ pub(super) fn turn(v: &Value) -> Option<Turn> {
     }
 }
 
-/// What the user typed, when `line` records a message of theirs. What Codex
+/// What the user typed, when `v` records a message of theirs. What Codex
 /// adds in their name, the instructions it read and its context among it,
 /// is not.
-fn typed(line: &[u8]) -> Option<String> {
-    let v: Value = serde_json::from_slice(line).ok()?;
+fn typed(v: &Value) -> Option<String> {
     let p = &v["payload"];
     let text = match (v["type"].as_str()?, p["type"].as_str()?) {
         ("response_item", "message") if p["role"] == "user" => p["content"]

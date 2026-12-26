@@ -2,7 +2,7 @@
 //! per conversation, in a folder per directory.
 
 use std::fs::File;
-use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
+use std::io::{BufRead, BufReader, Read, Seek};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
@@ -43,7 +43,7 @@ fn entries(dir: &Path) -> impl Iterator<Item = PathBuf> {
 /// was written in.
 fn conversation(path: &Path) -> Option<Past> {
     let id = path.file_stem()?.to_str()?.to_string();
-    let mut file = File::open(path).ok()?;
+    let file = File::open(path).ok()?;
     let meta = file.metadata().ok()?;
     let at_ms = meta
         .modified()
@@ -51,30 +51,7 @@ fn conversation(path: &Path) -> Option<Past> {
         .duration_since(UNIX_EPOCH)
         .ok()?
         .as_millis() as u64;
-    let mut seen = Seen::default();
-    for line in BufReader::new((&file).take(HEAD))
-        .split(b'\n')
-        .map_while(Result::ok)
-    {
-        seen.read(&line);
-        if seen.prompt.is_some() && seen.cwd.is_some() {
-            break;
-        }
-    }
-    if meta.len() > HEAD {
-        let mut tail = Vec::new();
-        file.seek(SeekFrom::Start(meta.len() - TAIL)).ok()?;
-        file.read_to_end(&mut tail).ok()?;
-        // The first line read is likely cut.
-        for line in tail.split(|b| *b == b'\n').skip(1) {
-            seen.read_title(line);
-        }
-    } else {
-        file.seek(SeekFrom::Start(0)).ok()?;
-        for line in BufReader::new(&file).split(b'\n').map_while(Result::ok) {
-            seen.read_title(&line);
-        }
-    }
+    let seen = scan(file, meta.len())?;
     let prompt = seen.prompt?;
     Some(Past {
         agent: Agent::Claude,
@@ -114,12 +91,57 @@ struct Seen {
     title: Option<String>,
 }
 
+fn scan(file: impl Read + Seek, len: u64) -> Option<Seen> {
+    let mut reader = BufReader::new(file);
+    let mut seen = Seen::default();
+    let mut line = Vec::new();
+    let mut consumed = 0;
+    while seen.prompt.is_none() || seen.cwd.is_none() {
+        line.clear();
+        let n = reader
+            .by_ref()
+            .take(HEAD - consumed)
+            .read_until(b'\n', &mut line)
+            .ok()?;
+        if n == 0 {
+            return None;
+        }
+        consumed += n as u64;
+        seen.read(&line);
+    }
+
+    // The prompt can already be in the tail. Never rewind into the head,
+    // including bytes buffered beyond the last complete line.
+    if len > HEAD && consumed <= len - TAIL {
+        reader
+            .seek_relative((len - TAIL - consumed).try_into().ok()?)
+            .ok()?;
+        consumed = len - TAIL + reader.by_ref().take(TAIL).skip_until(b'\n').ok()? as u64;
+    }
+    let mut rest = reader.take(len.saturating_sub(consumed));
+    loop {
+        line.clear();
+        if rest.read_until(b'\n', &mut line).ok()? == 0 {
+            break;
+        }
+        let Ok(text) = std::str::from_utf8(&line) else {
+            continue;
+        };
+        if (text.contains("custom-title") || text.contains("\\u"))
+            && let Ok(v) = serde_json::from_str::<Value>(text)
+        {
+            seen.read_title(&v);
+        }
+    }
+    Some(seen)
+}
+
 impl Seen {
     fn read(&mut self, line: &[u8]) {
-        self.read_title(line);
         let Ok(v) = serde_json::from_slice::<Value>(line) else {
             return;
         };
+        self.read_title(&v);
         if self.cwd.is_none()
             && let Some(cwd) = v["cwd"].as_str()
         {
@@ -134,11 +156,7 @@ impl Seen {
         }
     }
 
-    /// The name the conversation was last given in `line`, when it gives one.
-    fn read_title(&mut self, line: &[u8]) {
-        let Ok(v) = serde_json::from_slice::<Value>(line) else {
-            return;
-        };
+    fn read_title(&mut self, v: &Value) {
         if v["type"] == "custom-title"
             && let Some(title) = v["customTitle"].as_str().filter(|t| !t.trim().is_empty())
         {
@@ -192,18 +210,19 @@ mod tests {
             }
         }
         impl Seek for Once {
-            fn seek(&mut self, pos: SeekFrom) -> std::io::Result<u64> {
+            fn seek(&mut self, pos: std::io::SeekFrom) -> std::io::Result<u64> {
                 let before = self.0.position();
                 let after = self.0.seek(pos)?;
                 assert!(after >= before, "reread at {after} after reaching {before}");
                 Ok(after)
             }
         }
-        for padding in [0, HEAD - TAIL / 2] {
+        for (before, after) in [(0, 0), (HEAD - TAIL / 2, TAIL / 2), (0, HEAD * 2)] {
             let text = format!(
-                "{}{}{}",
-                "\n".repeat(padding as usize),
+                "{}\n{}{}\n{}",
+                "x".repeat(before as usize),
                 user("/r", json!("hello")),
+                "x".repeat(after as usize),
                 line(json!({"type":"custom-title","customTitle":"latest"}))
             );
             let len = text.len() as u64;
