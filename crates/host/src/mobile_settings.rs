@@ -213,7 +213,12 @@ fn curate(settings: &Settings) -> MobileMachineSettings {
                     guard
                         .agents
                         .iter()
-                        .map(|row| MobileAgentUsageGuard {
+                        .enumerate()
+                        // The last entry for an agent wins, and a patch refuses doubles.
+                        .filter(|(at, row)| {
+                            guard.agents[at + 1..].iter().all(|r| r.agent != row.agent)
+                        })
+                        .map(|(_, row)| MobileAgentUsageGuard {
                             agent: row.agent,
                             session_min_left_pct: row.session_min_left_pct,
                             week_min_left_pct: row.week_min_left_pct,
@@ -979,6 +984,13 @@ mod tests {
             week_min_left_pct: None,
         };
         assert_eq!(read(&settings).agents, Some(vec![]));
+        let reserve = |session| AgentUsageGuard {
+            agent: Agent::Codex,
+            session_min_left_pct: Some(session),
+            week_min_left_pct: None,
+        };
+        settings.governor.usage_guard.agents = vec![reserve(20), reserve(0)];
+        assert_eq!(read(&settings).agents, Some(vec![codex.clone()]));
         apply_patch(
             &mut settings,
             &[],
