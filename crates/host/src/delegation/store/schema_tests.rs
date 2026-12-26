@@ -4,6 +4,19 @@ use super::tests::{bodies, fresh_store as store, new, register};
 use super::*;
 
 #[test]
+fn a_failed_creation_leaves_no_partial_schema_for_the_next_opener() {
+    let mut db = Connection::open_in_memory().unwrap();
+    // A view passes the initial check for tables but conflicts with a later step.
+    db.execute_batch("CREATE VIEW timeline AS SELECT 1")
+        .unwrap();
+    assert!(migrate(&mut db).is_err());
+    assert_eq!(schema(&db).unwrap(), 0);
+    db.execute_batch("DROP VIEW timeline").unwrap();
+    migrate(&mut db).unwrap();
+    assert_eq!(schema(&db).unwrap(), SCHEMA_VERSION);
+}
+
+#[test]
 fn a_new_database_is_opened_by_several_at_once() {
     for _ in 0..20 {
         let dir = tempfile::tempdir().unwrap();

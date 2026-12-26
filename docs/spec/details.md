@@ -27,6 +27,10 @@ icon alone names itself, with those keys, under the pointer, and tabs wider
 than the panel scroll, the one shown kept in sight. With a single tab, no
 tabs are drawn.
 
+Elapsed and relative times stay current while you read a list or a row
+opened from it. Reopening the panel shows the time that has passed while
+it was closed.
+
 As Tsumugi comes, a window's panel has the tabs Overview (readiness, the session, its
 change, the branch's pull request, the three newest trees of its timeline,
 what runs for it, the ports it listens on and About), Code (changes, log and

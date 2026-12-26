@@ -411,7 +411,7 @@ fn a_command_that_ends_early_or_cannot_start_or_stays_silent_is_told_apart() {
 
     let started = Instant::now();
     let silent = Budget {
-        within: Duration::from_millis(400),
+        within: Duration::from_millis(100),
         ..Budget::default()
     };
     assert_eq!(
@@ -531,19 +531,13 @@ fn a_remote_server_that_does_not_answer_in_time_or_answers_too_much_is_told_so()
     // Leave the connection queued until the client gives up. The listener
     // completes the TCP handshake without sending an HTTP response.
     let quick = Budget {
-        within: Duration::from_secs(1),
+        within: Duration::from_millis(150),
         ..Budget::default()
     };
     let status = probed_with(local(&url), Some(SECRET), &begin, quick);
-    assert!(
-        matches!(
-            status,
-            McpProbeStatus::Failed {
-                reason: McpProbeFailure::Timeout,
-                ..
-            }
-        ),
-        "{status:?}"
+    assert_eq!(
+        status,
+        failed(McpProbeFailure::Timeout, "No answer in 0.15 seconds")
     );
     drop(listener);
     let (url, _) = fake::server(vec![json_reply(&"x".repeat(5000))]);

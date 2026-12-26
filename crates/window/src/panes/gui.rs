@@ -12,6 +12,7 @@ use std::time::Duration;
 use tsumugi_core::settings::TerminalRenderer;
 use tsumugi_model::{TerminalProgram, TerminalResourceId};
 use tsumugi_nvim::Gui;
+use tsumugi_term::Palette;
 
 pub(crate) type Guis = Rc<RefCell<HashMap<Tab, Arc<Gui>>>>;
 
@@ -36,7 +37,41 @@ fn resource(app: AppCtx, tab: &Tab) -> Option<TerminalResourceId> {
         .map(|terminal| terminal.resource_id)
 }
 
+#[derive(Default)]
+struct PaletteSync {
+    last: Option<Palette>,
+}
+
+impl PaletteSync {
+    fn begin(&mut self, palette: &Palette, colours_changed: bool) -> bool {
+        if !colours_changed && self.last.as_ref() == Some(palette) {
+            return false;
+        }
+        // A timeout must retry even if only Neovim changed its colours.
+        self.last = None;
+        true
+    }
+
+    fn sent(&mut self, palette: &Palette) {
+        self.last = Some(palette.clone());
+    }
+
+    async fn update(&mut self, gui: &Gui, palette: Palette) -> bool {
+        if !self.begin(&palette, gui.take_colour_change()) {
+            return false;
+        }
+        if let Ok(Ok(())) =
+            tokio::time::timeout(Duration::from_secs(1), gui.set_palette(&palette)).await
+        {
+            self.sent(&palette);
+            return true;
+        }
+        false
+    }
+}
+
 pub(crate) async fn follow(app: AppCtx, hub: Hub) {
+    let mut palettes = HashMap::<Tab, PaletteSync>::new();
     loop {
         // Keep the handle on the hub when its tab is hidden; only ending the
         // pane or the window detaches the GUI. The process stays in its host.
@@ -45,29 +80,28 @@ pub(crate) async fn follow(app: AppCtx, hub: Hub) {
                 && resource(app, tab).is_some()
                 && hub.panes.borrow().get(tab).is_some_and(|p| !p.exited())
         });
+        palettes.retain(|tab, _| hub.guis.borrow().contains_key(tab));
         let candidates: Vec<_> = hub
             .panes
             .borrow()
             .iter()
             .filter(|(_, pane)| !pane.exited())
             .filter_map(|(tab, pane)| {
-                resource(app, tab).map(|resource| {
-                    let screen = pane.screen();
-                    (
-                        tab.clone(),
-                        resource,
-                        screen.cols as u16,
-                        screen.rows as u16,
-                    )
-                })
+                resource(app, tab).map(|resource| (tab.clone(), resource, pane.dims()))
             })
             .collect();
-        for (tab, resource, cols, rows) in candidates {
+        for (tab, resource, (cols, rows)) in candidates {
             let existing = hub.guis.borrow().get(&tab).cloned();
             if let Some(gui) = existing {
                 let palette = hub.palette.peek().clone();
-                let _ =
-                    tokio::time::timeout(Duration::from_secs(1), gui.set_palette(&palette)).await;
+                if palettes
+                    .entry(tab.clone())
+                    .or_default()
+                    .update(&gui, palette)
+                    .await
+                {
+                    let _ = hub.wake.send(tab);
+                }
                 let _ = tokio::time::timeout(Duration::from_secs(2), gui.resize(cols, rows)).await;
                 continue;
             }
@@ -87,7 +121,10 @@ pub(crate) async fn follow(app: AppCtx, hub: Hub) {
             match gui {
                 Ok(Ok(gui)) => {
                     let palette = hub.palette.peek().clone();
-                    let _ = tokio::time::timeout(Duration::from_secs(1), gui.set_palette(&palette))
+                    palettes
+                        .entry(tab.clone())
+                        .or_default()
+                        .update(&gui, palette)
                         .await;
                     hub.guis.borrow_mut().insert(tab.clone(), Arc::new(gui));
                     let _ = hub.wake.send(tab);
@@ -119,6 +156,25 @@ impl crate::shell::Ui {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn palette_sync_retries_incomplete_requests_and_follows_both_sources_of_colour() {
+        let mut sync = PaletteSync::default();
+        let mut palette = Palette::default();
+        assert!(sync.begin(&palette, false));
+        assert!(sync.begin(&palette, false));
+        sync.sent(&palette);
+        assert!(!sync.begin(&palette, false));
+        assert!(sync.begin(&palette, true));
+        assert!(sync.begin(&palette, false));
+        sync.sent(&palette);
+        assert!(!sync.begin(&palette, false));
+        palette.background = palette.foreground;
+        assert!(sync.begin(&palette, false));
+        sync.sent(&palette);
+        assert!(!sync.begin(&palette, false));
+        assert!(PaletteSync::default().begin(&palette, false));
+    }
 
     #[test]
     fn local_file_editors_are_drawn_through_their_gui_unless_kitty_draws_consoles() {

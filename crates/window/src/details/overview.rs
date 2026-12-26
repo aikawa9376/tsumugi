@@ -133,7 +133,11 @@ pub(super) fn selected_row(app: &AppCtx) -> Option<usize> {
 
 /// The subagent, message, process or task opened from a component's rows.
 #[component]
-pub(super) fn OpenedRow(back_keys: String, on_kill: EventHandler<(Session, Process)>) -> Element {
+pub(super) fn OpenedRow(
+    now_ms: u64,
+    back_keys: String,
+    on_kill: EventHandler<(Session, Process)>,
+) -> Element {
     let app = use_context::<AppCtx>();
     let details = app.details.read().clone();
     let environment = app.shown_environment();
@@ -141,7 +145,6 @@ pub(super) fn OpenedRow(back_keys: String, on_kill: EventHandler<(Session, Proce
     let readings = app.readings.read();
     let work = hosts.joined(&environment, &readings);
     let session = shown_session(&details, work.map(|w| w.work())).cloned();
-    let now_ms = tsumugi_model::time::now_ms();
     rsx! {
         if let Some(detail) = opened_task(&details, work) {
             TaskView {

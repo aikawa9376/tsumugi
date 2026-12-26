@@ -323,15 +323,16 @@ fn line_of(buffer: &ScreenBuffer, cells: &[Cell], cols: usize, colours: &Colours
     let mut col = 0;
     while col < cols {
         let cell = at(col);
-        let text = match cell.grapheme {
+        let mut utf8 = [0; 4];
+        let text: &str = match cell.grapheme {
             Grapheme::Spacer | Grapheme::SizedSpacer => {
                 col += 1;
                 continue;
             }
-            Grapheme::Empty => " ".to_string(),
-            Grapheme::Ascii(b) => char::from(b).to_string(),
-            Grapheme::Char(c) => c.to_string(),
-            Grapheme::Cluster(id) => buffer.cluster_str(id).unwrap_or(" ").to_string(),
+            Grapheme::Empty => " ",
+            Grapheme::Ascii(b) => char::from(b).encode_utf8(&mut utf8),
+            Grapheme::Char(c) => c.encode_utf8(&mut utf8),
+            Grapheme::Cluster(id) => buffer.cluster_str(id).unwrap_or(" "),
         };
         let wide = col + 1 < cols && matches!(at(col + 1).grapheme, Grapheme::Spacer);
         let width = if wide { 2 } else { 1 };
@@ -339,21 +340,29 @@ fn line_of(buffer: &ScreenBuffer, cells: &[Cell], cols: usize, colours: &Colours
         // A placeholder cell is where an image is drawn; the image covers
         // it, and its character has no glyph of its own.
         let hidden = attrs.flags.contains(AttrFlags::CONCEAL) || text.starts_with(PLACEHOLDER);
-        let text = if hidden {
-            " ".repeat(text.chars().count().max(1))
-        } else {
-            text
-        };
         let style = colours.style(attrs);
-        let first = text.chars().next().unwrap_or(' ');
+        let first = if hidden {
+            ' '
+        } else {
+            text.chars().next().unwrap_or(' ')
+        };
         let apart = wide || set_apart(first);
+        let spaces = || text.chars().count().max(1);
         match out.runs.last_mut() {
             Some(last) if last.style == style && !last.apart && !apart => {
-                last.text.push_str(&text);
+                if hidden {
+                    last.text.extend(std::iter::repeat_n(' ', spaces()));
+                } else {
+                    last.text.push_str(text);
+                }
                 last.width += width;
             }
             _ => out.runs.push(Run {
-                text,
+                text: if hidden {
+                    " ".repeat(spaces())
+                } else {
+                    text.to_owned()
+                },
                 width,
                 wide,
                 apart,
@@ -465,6 +474,44 @@ pub(crate) mod tests {
         };
         let s = screen_with(4, 1, b"\x1b[31mx", overrides);
         assert_eq!(s.lines[0].runs[0].style.fg, Rgb::new(1, 2, 3));
+    }
+
+    #[test]
+    fn adjacent_wide_cells_and_fallback_symbols_split_multibyte_text() {
+        let s = screen(9, 1, "aé界👩‍💻※b".as_bytes());
+        let runs: Vec<_> = s.lines[0]
+            .runs
+            .iter()
+            .map(|r| (r.text.as_str(), r.width, r.wide, r.apart))
+            .collect();
+        assert_eq!(
+            runs,
+            [
+                ("aé", 2, false, false),
+                ("界", 2, true, true),
+                ("👩‍💻", 2, true, true),
+                ("※", 1, false, true),
+                ("b ", 2, false, false),
+            ]
+        );
+    }
+
+    #[test]
+    fn concealed_symbols_and_placeholders_join_the_surrounding_text() {
+        let input = format!("a\x1b[8m※e\u{301}\x1b[28m{PLACEHOLDER}\u{305}b");
+        let s = screen(5, 1, input.as_bytes());
+        let expected = screen(5, 1, b"a   b");
+        let mut line = expected.lines[0].clone();
+        line.runs[0].text = "a     b".into();
+        assert_eq!(s.lines[0], line);
+    }
+
+    #[test]
+    fn a_concealed_wide_cluster_keeps_two_columns_and_one_space_per_scalar() {
+        let s = screen(4, 1, "a\x1b[8m👩‍💻\x1b[28mb".as_bytes());
+        let mut expected = screen(4, 1, "a界b".as_bytes());
+        expected.lines[0].runs[1].text = "   ".into();
+        assert_eq!(s, expected);
     }
 
     #[test]

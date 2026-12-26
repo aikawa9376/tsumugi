@@ -111,6 +111,16 @@ pub async fn end(main: &Path, before: &Before, last: &str) -> Result<()> {
             main.display()
         ));
     }
+    if let Some(branch) = &before.branch {
+        let reference = format!("refs/heads/{branch}");
+        let current = git(main, &["show-ref", "--verify", "--hash", &reference], None).await?;
+        if current.trim_end() != before.head {
+            return Err(format!(
+                "{branch} moved while {} was synced, so it is left as it is",
+                main.display()
+            ));
+        }
+    }
     let to = git(
         main,
         &["rev-parse", &format!("{}^{{tree}}", before.head)],
@@ -130,7 +140,7 @@ pub async fn end(main: &Path, before: &Before, last: &str) -> Result<()> {
                 None,
             )
             .await?;
-            git(main, &["reset", "--quiet", "--mixed", &before.head], None).await?;
+            git(main, &["reset", "--quiet", "--mixed"], None).await?;
         }
         None => {
             git(
@@ -308,6 +318,24 @@ mod tests {
             Some("later"),
             "the worktree is left alone"
         );
+    }
+
+    #[tokio::test]
+    async fn ending_a_sync_never_rewinds_a_branch_advanced_elsewhere() {
+        let dir = tempfile::tempdir().unwrap();
+        let (main, task) = repository(dir.path());
+        let before = begin(&main).await.unwrap();
+        let Step::Shown { tree } = show(&main, &task, None).await.unwrap() else {
+            panic!("shown");
+        };
+        run(&main, &["branch", "-f", "main", "task"]);
+        assert!(end(&main, &before, &tree).await.is_err());
+        assert_eq!(
+            run(&main, &["rev-parse", "main"]),
+            run(&task, &["rev-parse", "HEAD"])
+        );
+        assert_eq!(run(&main, &["branch", "--show-current"]), "");
+        assert_eq!(read(&main, "a.txt").as_deref(), Some("uncommitted"));
     }
 
     #[tokio::test]

@@ -207,18 +207,6 @@ impl Publication {
         if generation_socket.as_os_str().len() > 100 {
             return Err(invalid("remote generation socket path is too long"));
         }
-        // Paired clients know a host by a socket its generation names, so a
-        // host listening where its windows reach it is linked there.
-        if let Some(socket) = socket {
-            #[cfg(unix)]
-            std::os::unix::fs::symlink(socket, &generation_socket)?;
-            #[cfg(not(unix))]
-            return Err(invalid(format!(
-                "paired clients cannot reach {} here",
-                socket.display()
-            )));
-        }
-        let socket = generation_socket;
         let protocols = if role == "work" {
             tsumugi_protocol::SPOKEN.iter().map(|v| v.0).collect()
         } else {
@@ -227,14 +215,29 @@ impl Publication {
         let endpoint = RemoteEndpoint {
             instance: identity,
             generation,
-            socket,
+            socket: generation_socket,
             pid: std::process::id(),
             build: crate::standing::build(),
             protocols,
         };
         let record = dir.join(format!("{role}.json"));
         let bytes = serde_json::to_vec(&endpoint).map_err(invalid)?;
-        tsumugi_sys::fs::replace(&record, bytes, 0o600)?;
+        // Paired clients know a host by a socket its generation names, so a
+        // host listening where its windows reach it is linked there.
+        if let Some(socket) = socket {
+            #[cfg(unix)]
+            std::os::unix::fs::symlink(socket, &endpoint.socket)?;
+            #[cfg(not(unix))]
+            return Err(invalid(format!(
+                "paired clients cannot reach {} here",
+                socket.display()
+            )));
+        }
+        tsumugi_sys::fs::replace(&record, bytes, 0o600).inspect_err(|_| {
+            if socket.is_some() {
+                let _ = std::fs::remove_file(&endpoint.socket);
+            }
+        })?;
         Ok(Self {
             endpoint,
             record,
@@ -331,6 +334,22 @@ mod tests {
         });
         assert!(values.iter().all(|v| v == &values[0] && is_generation(v)));
         assert_eq!(instance(dir.path()).unwrap(), values[0]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_terminal_publication_removes_its_generation_link() {
+        let state = tempfile::tempdir().unwrap();
+        let dir = state.path().join("remote");
+        let socket = state.path().join("terminal.sock");
+        let first = Publication::create_in(&dir, "terminal", Some(&socket)).unwrap();
+        let sockets = first.socket().parent().unwrap().to_owned();
+        drop(first);
+        std::fs::create_dir(dir.join("terminal.json")).unwrap();
+
+        assert!(Publication::create_in(&dir, "terminal", Some(&socket)).is_err());
+        assert!(std::fs::read_dir(&sockets).unwrap().next().is_none());
+        std::fs::remove_dir(sockets).unwrap();
     }
 
     #[tokio::test]

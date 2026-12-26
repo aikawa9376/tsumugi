@@ -975,8 +975,9 @@ machine, a project and one of its bots; each widget keeps its own choice, and
 Chat stands (Working, Waiting, Idle, Error or Offline, in the app's status
 colours), the latest reply, and the buttons **Talk** and
 **Listen**. A reply longer than the widget scrolls inside it; before Android 12
-only its first three lines show. It is plain text, without its Markdown marks.
-Tapping the reply opens the bot's Home Chat in the app. The reply is
+only its first three lines show. Replies keep their Markdown formatting.
+Tapping anywhere in the reply, including a link, opens the bot’s Home Chat
+in the app. The reply is
 on your home screen for anyone who can see it. A widget you have just placed
 shows how the Home Chat stands and reads its latest reply once. While you
 choose, a work machine that cannot be reached or refuses the phone is reported
@@ -1235,7 +1236,9 @@ identical build again is safe. A different build must have a higher version
 code. A failed publication leaves the current update available.
 
 While the app is open, it checks the selected machine's paired gateway for
-a newer version, even when the gateway cannot relay the work protocol.
+a newer version once the gateway answers, even when the work host is
+unavailable or its protocol is incompatible. Retrying the work connection
+over the same working route keeps the current offer.
 It checks when it connects, when you return to it, and every ten minutes while
 it stays open. Update checks pause in the background. When the same connection
 is retained, the app restores its last offer.

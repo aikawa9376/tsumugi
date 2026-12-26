@@ -64,6 +64,10 @@ back. It also draws terminal images and,
 unless kitty draws consoles, file editors through Neovim's GUI. Conversation views, the prompt, the console reader
 and unfocused splits keep their existing displays.
 
+A file editor drawn through Neovim's GUI follows changes to its colorscheme
+even while its tab is hidden. Where the editor leaves the foreground or
+background unset, it uses the window theme's colour.
+
 ## settings.toml
 
 The settings are kept in `settings.toml`, in `$XDG_CONFIG_HOME/tsumugi/`, or in

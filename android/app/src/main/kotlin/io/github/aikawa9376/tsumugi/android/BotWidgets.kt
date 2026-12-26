@@ -13,6 +13,7 @@ import io.github.aikawa9376.tsumugi.core.BotAddress
 import io.github.aikawa9376.tsumugi.core.BotReplyOutcome
 import io.github.aikawa9376.tsumugi.core.SessionEntry
 import io.github.aikawa9376.tsumugi.core.WorkWatch
+import io.github.aikawa9376.tsumugi.core.markdown
 
 private const val PREFERENCES = "bot_widgets"
 private const val TRIGGER_ON = "trigger.on"
@@ -95,7 +96,7 @@ internal object BotWidgets {
         val banner = widgetErrorBanner(cache)
         views.setTextViewText(R.id.widget_error, banner.orEmpty())
         views.setViewVisibility(R.id.widget_error, if (banner == null) View.GONE else View.VISIBLE)
-        showReply(context, views, id, config, cache.reply ?: cache.problem ?: "No reply yet.")
+        showReply(context, views, id, cache)
         views.setTextViewText(R.id.widget_talk_label, context.getString(R.string.widget_talk))
         val speaking = BotSpeechService.speaking == id
         views.setTextViewText(R.id.widget_listen_label, if (speaking) "Stop" else context.getString(R.string.widget_listen))
@@ -113,24 +114,32 @@ internal object BotWidgets {
         AppWidgetManager.getInstance(context).updateAppWidget(id, views)
     }
 
-    /** The reply as a list of one, which scrolls; its first lines before Android 12. */
-    private fun showReply(context: Context, views: RemoteViews, id: Int, config: WidgetConfig, reply: String) {
+    private fun showReply(context: Context, views: RemoteViews, id: Int, cache: WidgetCache) {
+        val config = cache.config
+        val lines = widgetLines(cache, cache.problem ?: "No reply yet.", ::markdown)
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
             views.setViewVisibility(R.id.widget_replies, View.GONE)
             views.setViewVisibility(R.id.widget_reply, View.VISIBLE)
-            views.setTextViewText(R.id.widget_reply, reply)
+            views.setTextViewText(R.id.widget_reply, widgetText(context, lines, singleView = true))
             views.setOnClickPendingIntent(R.id.widget_reply, openBot(context, id, config))
             return
         }
         views.setViewVisibility(R.id.widget_replies, View.VISIBLE)
         views.setViewVisibility(R.id.widget_reply, View.GONE)
         views.setTextViewText(R.id.widget_reply, "")
-        val row = RemoteViews(context.packageName, R.layout.widget_reply)
-        row.setTextViewText(R.id.widget_reply_text, reply)
-        row.setOnClickFillInIntent(R.id.widget_reply_text, Intent())
-        views.setRemoteAdapter(
-            R.id.widget_replies, RemoteViews.RemoteCollectionItems.Builder().addItem(0, row).build(),
-        )
+        val items = RemoteViews.RemoteCollectionItems.Builder().setViewTypeCount(3)
+        for ((index, line) in lines.withIndex()) {
+            val layout = when {
+                line.code -> R.layout.widget_code
+                line.rule -> R.layout.widget_rule
+                else -> R.layout.widget_reply
+            }
+            val row = RemoteViews(context.packageName, layout)
+            if (!line.rule) row.setTextViewText(R.id.widget_reply_text, widgetText(context, listOf(line)))
+            row.setOnClickFillInIntent(R.id.widget_reply_text, Intent())
+            items.addItem(index.toLong(), row)
+        }
+        views.setRemoteAdapter(R.id.widget_replies, items.build())
         // What a row adds to is filled in when tapped, so it cannot be immutable; it names its activity.
         views.setPendingIntentTemplate(
             R.id.widget_replies,

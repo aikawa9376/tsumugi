@@ -5,6 +5,26 @@ use crate::delegation::service::fixtures::{conversation_watch, watching};
 use crate::settings::Settings;
 
 #[tokio::test]
+async fn an_attachment_after_the_terminal_snapshot_is_not_judged_by_it() {
+    let (dir, context, _, native) = watching(Agent::Claude, None, vec![]);
+    let listing = async {
+        let mut store = context.store.lock().unwrap();
+        let id = super::super::fixtures::register(&mut store, Agent::Claude, "new", dir.path());
+        store.attach(id, native.id, None).unwrap();
+        Ok(Vec::new())
+    };
+    Watcher::default()
+        .listed(&context, listing, |_| async { Ok(Vec::new()) }, async {
+            Ok(false)
+        })
+        .await
+        .unwrap();
+    let records = context.store.lock().unwrap().sessions().unwrap();
+    let new = records.iter().find(|s| s.name == "new").unwrap();
+    assert!(!new.ended);
+}
+
+#[tokio::test]
 async fn the_conversation_another_agent_s_session_is_tagged_with_is_recorded() {
     let next = "223e4567-e89b-12d3-a456-426614174000";
     for agent in [Agent::Claude, Agent::Pi, Agent::OpenCode] {
@@ -497,7 +517,7 @@ async fn failed_and_silent_screens_leave_other_starts_conversations_and_deliveri
     watcher
         .listed(
             &context,
-            &listed,
+            async { Ok(listed) },
             |id| async move {
                 match id {
                     1 => Err(tsumugi_term::Error::InputDisabled),
@@ -536,7 +556,7 @@ async fn a_silent_host_defers_judgement_and_a_missing_final_screen_gets_one_retr
     watcher
         .listed(
             &context,
-            listed,
+            async { Ok(listed.to_vec()) },
             |_| std::future::pending(),
             std::future::pending(),
         )
@@ -545,9 +565,12 @@ async fn a_silent_host_defers_judgement_and_a_missing_final_screen_gets_one_retr
     assert!(!known().ended && !known().interrupted && known().exit.is_none());
     for retry in [false, true] {
         watcher
-            .listed(&context, listed, |_| std::future::pending(), async {
-                Ok(false)
-            })
+            .listed(
+                &context,
+                async { Ok(listed.to_vec()) },
+                |_| std::future::pending(),
+                async { Ok(false) },
+            )
             .await
             .unwrap();
         assert_eq!(known().exit.is_some(), retry);
