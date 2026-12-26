@@ -54,14 +54,23 @@ async fn type_into(pane: &Pane, typing: &[Typing]) {
 /// prompt goes on without it, as the work host waits for a phone's.
 const CHIP_WAIT: Duration = Duration::from_secs(10);
 
+fn prompt_steps(taken: &Taken) -> (Vec<&[Typing]>, &[Typing]) {
+    let pictures = taken
+        .images
+        .iter()
+        .filter(|path| tsumugi_core::attach::is_picture(path))
+        .count();
+    tsumugi_core::prompt::chips::image_steps(taken.agent, taken.shell, pictures, &taken.typing)
+}
+
 /// Type a prompt into `pane`, waiting after each image Claude Code is given
 /// until it shows the image's chip: an Enter pressed before that sends the
 /// prompt without it, and the image joins the next prompt.
 async fn type_prompt_into(pane: &Pane, taken: &Taken) {
-    use tsumugi_core::prompt::chips::{image_steps, newest_image_number};
+    use tsumugi_core::prompt::chips::newest_image_number;
     let shown = || newest_image_number(&pane.screen().text());
-    let (pastes, rest) = image_steps(taken.agent, taken.shell, taken.images.len(), &taken.typing);
-    let mut taken_in = shown();
+    let (pastes, rest) = prompt_steps(taken);
+    let mut taken_in = if pastes.is_empty() { None } else { shown() };
     for paste in pastes {
         type_into(pane, paste).await;
         let until = tokio::time::Instant::now() + CHIP_WAIT;
@@ -515,6 +524,39 @@ impl Ui {
 mod tests {
     use super::*;
     use tsumugi_model::EnvironmentId;
+
+    #[test]
+    fn only_pictures_require_a_chip_before_the_message() {
+        let mut taken = Taken {
+            agent: Agent::Claude,
+            images: vec!["notes.md".into(), "https://example.org/photo.png".into()],
+            typing: vec![
+                Typing::Paste {
+                    text: "notes".into(),
+                },
+                Typing::Pause { ms: 40 },
+                Typing::Key {
+                    name: "Enter".into(),
+                },
+            ],
+            ..Default::default()
+        };
+        assert_eq!(prompt_steps(&taken), (vec![], taken.typing.as_slice()));
+        taken.images.push("photo.png".into());
+        taken.typing.splice(
+            ..0,
+            [
+                Typing::Paste {
+                    text: "photo.png".into(),
+                },
+                Typing::Pause { ms: 80 },
+            ],
+        );
+        assert_eq!(
+            prompt_steps(&taken),
+            (vec![&taken.typing[..2]], &taken.typing[2..])
+        );
+    }
 
     #[test]
     fn empty_enter_stays_in_the_environment_of_the_taken_prompt() {
