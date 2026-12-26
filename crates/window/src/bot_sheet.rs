@@ -490,7 +490,7 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
                         }
                     }
                     label { r#for: "bot-profile", "Agent" }
-                    select { id: "bot-profile", class: "form-field", disabled: busy(), value: "{chosen}",
+                    select { id: "bot-profile", onkeydown: field_key, class: "form-field", disabled: busy(), value: "{chosen}",
                         onchange: move |e| {
                             let value = e.value();
                             profile.set((!value.is_empty()).then_some(value));
@@ -603,7 +603,6 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
                         agent: saved_agent,
                         on: kept.as_ref().map(|b| b.mcp_servers.clone()).unwrap_or_default(),
                         disabled: busy(),
-                        reload,
                         onset: set_server,
                     }
                 }
