@@ -2,10 +2,10 @@
 //! the overview of how the machine stands, and the issues the phone saves.
 //! All of it is made from the work the phone already holds.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use tsumugi_core::tone;
+use tsumugi_core::{predecessors, tone};
 use tsumugi_model::github::{LinkedPull, PullStage};
 use tsumugi_model::project::{Project, task_title};
 use tsumugi_model::{LocalIssue, LocalIssueState, NewLocalIssue, Priority, Rest, SessionId, State};
@@ -353,49 +353,34 @@ pub fn max_task_title_chars() -> u32 {
 /// ones. What the draft already holds is not left out.
 #[uniffi::export]
 pub fn predecessor_candidates(board: Board, issue_id: String, query: String) -> Vec<IssueLink> {
-    let entries: Vec<&IssueEntry> = board
+    let entries = board
         .groups
         .iter()
         .chain(&board.hidden_groups)
-        .flat_map(|group| &group.issues)
-        .collect();
-    let mut barred: BTreeSet<&str> = BTreeSet::from([issue_id.as_str()]);
-    let mut frontier = vec![issue_id.as_str()];
-    while let Some(id) = frontier.pop() {
-        for follower in entries
-            .iter()
-            .filter(|entry| entry.id == id)
-            .flat_map(|entry| &entry.successors)
-        {
-            if barred.insert(&follower.id) {
-                frontier.push(&follower.id);
-            }
-        }
-    }
-    let query = query.trim();
-    let number = query.strip_prefix('#');
-    let digits = number.unwrap_or(query);
-    let by_number = !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit());
-    let words = query.to_lowercase();
-    let mut seen = BTreeSet::new();
-    entries
-        .into_iter()
-        .filter(|entry| !barred.contains(entry.id.as_str()) && seen.insert(entry.id.as_str()))
-        .filter(|entry| {
-            query.is_empty()
-                || (by_number && entry.number != 0 && entry.number.to_string().starts_with(digits))
-                || (number.is_none() && entry.title.to_lowercase().contains(&words))
-        })
-        .map(|entry| IssueLink {
-            number: entry.number,
-            id: entry.id.clone(),
-            title: entry.title.clone(),
-            state: entry.state.clone(),
-            standing: entry.standing.clone(),
-            blocking: !LocalIssueState::parse(&entry.state)
-                .is_some_and(LocalIssueState::is_finished),
-        })
-        .collect()
+        .flat_map(|group| &group.issues);
+    predecessors::candidates_from(
+        entries
+            .clone()
+            .map(|i| (i, i.id.as_str(), i.number, i.title.as_str())),
+        entries.flat_map(|i| {
+            i.successors
+                .iter()
+                .map(move |next| (i.id.as_str(), next.id.as_str()))
+        }),
+        &issue_id,
+        &[],
+        &query,
+    )
+    .into_iter()
+    .map(|entry| IssueLink {
+        number: entry.number,
+        id: entry.id.clone(),
+        title: entry.title.clone(),
+        state: entry.state.clone(),
+        standing: entry.standing.clone(),
+        blocking: LocalIssueState::parse(&entry.state).is_none_or(LocalIssueState::holds_back),
+    })
+    .collect()
 }
 
 /// The predecessors of an issue being edited: what the phone saw, and what
@@ -423,71 +408,74 @@ pub struct PredecessorChanges {
     pub changed: bool,
 }
 
+impl From<PredecessorDraft> for predecessors::Draft {
+    fn from(draft: PredecessorDraft) -> Self {
+        Self::from_lists(draft.original, draft.current)
+    }
+}
+
+impl From<predecessors::Draft> for PredecessorDraft {
+    fn from(draft: predecessors::Draft) -> Self {
+        let (original, current) = draft.into_lists();
+        Self { original, current }
+    }
+}
+
+impl From<predecessors::Changes> for PredecessorChanges {
+    fn from(changes: predecessors::Changes) -> Self {
+        Self {
+            changed: changes.any(),
+            added: changes.added,
+            removed: changes.removed,
+            cleared: changes.cleared,
+        }
+    }
+}
+
 /// A draft of an issue that follows `original`, as listed, with no change yet.
 #[uniffi::export]
 pub fn predecessor_draft(original: Vec<String>) -> PredecessorDraft {
-    PredecessorDraft {
-        current: original.clone(),
-        original,
-    }
+    predecessors::Draft::from_lists(original.clone(), original).into()
 }
 
 /// The draft with `id` added at the end; one it already holds stays where it
 /// is.
 #[uniffi::export]
 pub fn predecessor_draft_add(draft: PredecessorDraft, id: String) -> PredecessorDraft {
-    let mut current = draft.current;
-    if !current.contains(&id) {
-        current.push(id);
-    }
-    PredecessorDraft { current, ..draft }
+    let mut draft = predecessors::Draft::from(draft);
+    draft.add(&id);
+    draft.into()
 }
 
 /// The draft without `id`; the others stay.
 #[uniffi::export]
 pub fn predecessor_draft_remove(draft: PredecessorDraft, id: String) -> PredecessorDraft {
-    let mut current = draft.current;
-    current.retain(|held| *held != id);
-    PredecessorDraft { current, ..draft }
+    let mut draft = predecessors::Draft::from(draft);
+    draft.remove(&id);
+    draft.into()
 }
 
 /// The draft that holds none: saving it frees the issue. Not
 /// [`predecessor_draft_revert`], which gives up the edits.
 #[uniffi::export]
 pub fn predecessor_draft_clear(draft: PredecessorDraft) -> PredecessorDraft {
-    PredecessorDraft {
-        current: Vec::new(),
-        ..draft
-    }
+    let mut draft = predecessors::Draft::from(draft);
+    draft.clear();
+    draft.into()
 }
 
 /// The draft with every edit undone: what the issue followed to begin with.
 #[uniffi::export]
 pub fn predecessor_draft_revert(draft: PredecessorDraft) -> PredecessorDraft {
-    predecessor_draft(draft.original)
+    let mut draft = predecessors::Draft::from(draft);
+    draft.revert();
+    draft.into()
 }
 
 /// What saving `draft` would change, compared as sets, as the work host does.
 #[uniffi::export]
 pub fn predecessor_draft_changes(draft: PredecessorDraft) -> PredecessorChanges {
-    let added: Vec<String> = draft
-        .current
-        .iter()
-        .filter(|id| !draft.original.contains(id))
-        .cloned()
-        .collect();
-    let removed: Vec<String> = draft
-        .original
-        .iter()
-        .filter(|id| !draft.current.contains(id))
-        .cloned()
-        .collect();
-    PredecessorChanges {
-        cleared: draft.current.is_empty() && !draft.original.is_empty(),
-        changed: !added.is_empty() || !removed.is_empty(),
-        added,
-        removed,
-    }
+    predecessors::Draft::from(draft).changes().into()
 }
 
 impl NewIssue {
@@ -955,6 +943,7 @@ fn overview(work: &WorkSnapshot) -> Overview {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeSet;
 
     fn board(work: &WorkSnapshot) -> Board {
         super::board(work, true, true, true)

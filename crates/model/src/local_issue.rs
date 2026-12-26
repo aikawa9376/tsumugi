@@ -251,7 +251,7 @@ impl LocalIssue {
     /// Whether, as an issue another follows, it still holds that one back:
     /// until it is done or closed.
     pub fn holds_back(&self) -> bool {
-        !self.state.is_finished()
+        self.state.holds_back()
     }
 
     /// The issues it follows that are not finished, of `all`: what a person
@@ -508,6 +508,11 @@ impl LocalIssueState {
         matches!(self, Self::Done | Self::Closed)
     }
 
+    /// Whether this state prevents a following issue from starting.
+    pub fn holds_back(self) -> bool {
+        !self.is_finished()
+    }
+
     /// Whether a session is at work on it, or about to be.
     pub fn is_active(self) -> bool {
         matches!(self, Self::Starting | Self::Running | Self::Waiting)
@@ -532,9 +537,25 @@ impl LocalIssueState {
     }
 }
 
+/// Whether two predecessor lists name the same issues, regardless of order.
+pub fn same_predecessor_set(a: &[String], b: &[String]) -> bool {
+    a.iter().all(|id| b.contains(id)) && b.iter().all(|id| a.contains(id))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn predecessor_sets_ignore_order_and_duplicates() {
+        let ids = ["a".into(), "b".into()];
+        assert!(same_predecessor_set(
+            &ids,
+            &["b".into(), "a".into(), "a".into()]
+        ));
+        assert!(!same_predecessor_set(&ids, &ids[..1]));
+        assert!(!same_predecessor_set(&ids[..1], &ids));
+    }
 
     #[test]
     fn every_state_and_action_is_read_back_from_its_word() {
@@ -689,6 +710,7 @@ mod tests {
             (Done, false),
             (Closed, false),
         ] {
+            assert_eq!(state.holds_back(), held);
             assert_eq!(issue("a", state, &[]).holds_back(), held, "{state:?}");
         }
         let all = [

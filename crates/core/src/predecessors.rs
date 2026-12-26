@@ -2,6 +2,8 @@
 //! issues sit on each side, which of them hold the issue back, which issues
 //! may be followed without closing a cycle, and the draft that is saved as one
 //! list. The Issues details of the window show what is decided here.
+use std::collections::{BTreeMap, BTreeSet};
+
 use tsumugi_model::{EnvironmentId, LocalIssue, LocalIssueState};
 use tsumugi_protocol::{Answer, Ask, ISSUE_AFTER_EDIT};
 
@@ -72,24 +74,6 @@ pub fn rows(all: &[LocalIssue], of: &str, side: Side, path: &[String]) -> Vec<Ro
         .collect()
 }
 
-/// The issues that follow `issue`, directly or through others.
-fn successors<'a>(all: &'a [LocalIssue], issue: &str) -> Vec<&'a LocalIssue> {
-    let mut found: Vec<&LocalIssue> = Vec::new();
-    let mut frontier = vec![issue];
-    while let Some(id) = frontier.pop() {
-        for follower in all
-            .iter()
-            .filter(|other| other.after.iter().any(|a| a == id))
-        {
-            if !found.iter().any(|seen| seen.id == follower.id) {
-                found.push(follower);
-                frontier.push(&follower.id);
-            }
-        }
-    }
-    found
-}
-
 /// The issues of `all` that `issue` can be given to follow whose number or
 /// title match `query`: not the issue itself, not one that follows it even
 /// through others, which would close a cycle, and not one in `chosen`. The
@@ -103,23 +87,53 @@ pub fn candidates<'a>(
     chosen: &[String],
     query: &str,
 ) -> Vec<&'a LocalIssue> {
-    let barred = successors(all, issue);
+    candidates_from(
+        all.iter()
+            .map(|i| (i, i.id.as_str(), i.number, i.title.as_str())),
+        all.iter()
+            .flat_map(|i| i.after.iter().map(move |id| (id.as_str(), i.id.as_str()))),
+        issue,
+        chosen,
+        query,
+    )
+}
+
+/// Rows (value, id, number, title) in display order and edges from predecessor
+/// to successor. Only the first row for each id participates in the search.
+pub fn candidates_from<'a, T: 'a>(
+    rows: impl IntoIterator<Item = (&'a T, &'a str, u64, &'a str)>,
+    edges: impl IntoIterator<Item = (&'a str, &'a str)>,
+    issue: &str,
+    chosen: &[String],
+    query: &str,
+) -> Vec<&'a T> {
+    let mut successors = BTreeMap::<_, Vec<_>>::new();
+    for (before, after) in edges {
+        successors.entry(before).or_default().push(after);
+    }
+    let mut barred = BTreeSet::from([issue]);
+    let mut frontier = vec![issue];
+    while let Some(id) = frontier.pop() {
+        for next in successors.remove(id).into_iter().flatten() {
+            if barred.insert(next) {
+                frontier.push(next);
+            }
+        }
+    }
+    barred.extend(chosen.iter().map(String::as_str));
     let query = query.trim();
     let hashed = query.strip_prefix('#');
     let digits = hashed.unwrap_or(query);
     let by_number = !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit());
     let words = query.to_lowercase();
-    all.iter()
-        .filter(|other| {
-            other.id != issue
-                && !chosen.contains(&other.id)
-                && !barred.iter().any(|barred| barred.id == other.id)
-        })
-        .filter(|other| {
+    rows.into_iter()
+        .filter(|(_, id, _, _)| barred.insert(*id))
+        .filter(|(_, _, number, title)| {
             query.is_empty()
-                || (by_number && other.number != 0 && other.number.to_string().starts_with(digits))
-                || (hashed.is_none() && other.title.to_lowercase().contains(&words))
+                || (by_number && *number != 0 && number.to_string().starts_with(digits))
+                || (hashed.is_none() && title.to_lowercase().contains(&words))
         })
+        .map(|(row, ..)| row)
         .collect()
 }
 
@@ -146,20 +160,33 @@ impl Changes {
 /// at, which a save is checked against, and what they have made of it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Draft {
-    issue: String,
+    issue: Option<String>,
     original: Vec<String>,
     current: Vec<String>,
 }
 
-fn same_set(a: &[String], b: &[String]) -> bool {
-    a.iter().all(|id| b.contains(id)) && b.iter().all(|id| a.contains(id))
-}
-
 impl Draft {
+    /// Restore an edit whose caller handles saving the issue separately.
+    pub fn from_lists(original: Vec<String>, current: Vec<String>) -> Self {
+        Self {
+            issue: None,
+            original,
+            current,
+        }
+    }
+
+    pub fn original(&self) -> &[String] {
+        &self.original
+    }
+
+    pub fn into_lists(self) -> (Vec<String>, Vec<String>) {
+        (self.original, self.current)
+    }
+
     /// A draft of `issue` as it stands, with no edit yet.
     pub fn of(issue: &LocalIssue) -> Self {
         Self {
-            issue: issue.id.clone(),
+            issue: Some(issue.id.clone()),
             original: issue.after.clone(),
             current: issue.after.clone(),
         }
@@ -215,7 +242,7 @@ impl Draft {
     /// Whether the issue follows other issues now than the draft was begun
     /// from: it was changed elsewhere, and a save would be refused.
     pub fn is_stale(&self, latest: &LocalIssue) -> bool {
-        !same_set(&self.original, &latest.after)
+        !tsumugi_model::same_predecessor_set(self.original(), &latest.after)
     }
 
     /// Begin again from the latest, dropping the edits.
@@ -224,10 +251,11 @@ impl Draft {
     }
 
     /// The ask that saves the draft, checked against the list it began from;
-    /// none when nothing would change.
+    /// none for a detached draft or when nothing would change.
     pub fn ask(&self) -> Option<Ask> {
+        let issue = self.issue.as_ref()?;
         self.changes().any().then(|| Ask::OrderLocalIssue {
-            id: self.issue.clone(),
+            id: issue.clone(),
             priority: None,
             after: Some(self.current.clone()),
             expected_after: Some(self.original.clone()),
@@ -278,6 +306,28 @@ mod tests {
     use tsumugi_protocol::Version;
 
     use super::*;
+
+    #[test]
+    fn candidates_from_board_rows_keep_the_first_match_per_id_in_order() {
+        let rows = ["root", "next", "last", "chosen", "z", "a", "z"];
+        let entries = rows.iter().map(|id| (id, *id, 123, "Title"));
+        let edges = [("root", "next"), ("next", "last"), ("last", "next")];
+        assert_eq!(
+            candidates_from(entries, edges, "root", &["chosen".into()], " #12 "),
+            vec![&"z", &"a"]
+        );
+    }
+
+    #[test]
+    fn draft_lists_round_trip_without_an_issue_to_save() {
+        let original = vec!["a".into(), "b".into()];
+        let current = vec!["c".into(), "a".into()];
+        let draft = Draft::from_lists(original.clone(), current.clone());
+        assert_eq!(draft.original(), original);
+        assert_eq!(draft.current(), current);
+        assert!(draft.ask().is_none());
+        assert_eq!(draft.into_lists(), (original, current));
+    }
 
     fn issue(id: &str, number: u64, state: LocalIssueState, after: &[&str]) -> LocalIssue {
         LocalIssue {
