@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 use tsumugi_model::repository::{Listing, Rev, Spot};
-use tsumugi_model::review::{Anchor, Change, NewComment, Side};
+use tsumugi_model::review::{Anchor, Change, GuideDraft, NewComment, Side};
 
 use super::serve::answer;
 use crate::delegation::{Code, Error, Result, Session, protocol};
@@ -66,6 +66,44 @@ pub(super) async fn read(caller: &Session, asked: protocol::ReadReview) -> Resul
             .map_err(|e| Error::new(Code::Storage, e))?;
     let judged = crate::review_comments::judge(&worktree, comments).await;
     answer(judged)
+}
+
+pub(super) async fn write_guide(
+    caller: &Session,
+    asked: protocol::WriteReviewGuide,
+) -> Result<Value> {
+    let worktree = worktree_of(caller, asked.dir.as_ref()).await?;
+    write_at(crate::paths::instance_state(), worktree, asked).await
+}
+
+async fn write_at(
+    directory: PathBuf,
+    worktree: PathBuf,
+    asked: protocol::WriteReviewGuide,
+) -> Result<Value> {
+    let rev = change_of(&worktree, asked.change.as_deref()).await?;
+    if asked.delete {
+        if asked.summary.is_some() || asked.sections.is_some() {
+            return Err(invalid("omit summary and sections when deleting a guide"));
+        }
+        crate::asks::blocking(move || crate::review_guides::delete(&directory, &worktree, &rev))
+            .await
+            .map_err(|e| Error::new(Code::Storage, e))?;
+        return Ok(serde_json::json!({"deleted": true}));
+    }
+    let draft = GuideDraft {
+        summary: asked
+            .summary
+            .ok_or_else(|| invalid("give the guide's summary"))?,
+        sections: asked
+            .sections
+            .ok_or_else(|| invalid("give the guide's sections"))?,
+    };
+    answer(
+        crate::review_guides::save_draft(directory, worktree, rev, draft)
+            .await
+            .map_err(invalid)?,
+    )
 }
 
 /// Leave the note asked for, or change or delete one the caller left.

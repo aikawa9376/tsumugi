@@ -117,9 +117,24 @@ pub(crate) async fn keep_draft(
     rev: Rev,
     draft: GuideDraft,
 ) -> Result<Answer, String> {
+    let judged = save_draft(crate::paths::instance_state(), worktree, rev, draft).await?;
+    Ok(Answer::ReviewGuide {
+        guide: Some(Box::new(judged)),
+    })
+}
+
+pub(crate) async fn save_draft(
+    directory: PathBuf,
+    worktree: PathBuf,
+    rev: Rev,
+    draft: GuideDraft,
+) -> Result<JudgedGuide, String> {
     let files = diff(&worktree, &rev).await?;
+    if files.is_empty() {
+        return Err("There is no change to write a review guide for".into());
+    }
     let guide = checked(rev, draft, &files)?;
-    keep_judged(worktree, guide, Replacement::Any).await
+    save(directory, worktree, guide, Replacement::Any).await
 }
 
 pub(crate) async fn keep_judged(
@@ -127,13 +142,22 @@ pub(crate) async fn keep_judged(
     guide: Guide,
     replacement: Replacement,
 ) -> Result<Answer, String> {
-    let directory = crate::paths::instance_state();
+    let judged = save(crate::paths::instance_state(), worktree, guide, replacement).await?;
+    Ok(Answer::ReviewGuide {
+        guide: Some(Box::new(judged)),
+    })
+}
+
+async fn save(
+    directory: PathBuf,
+    worktree: PathBuf,
+    guide: Guide,
+    replacement: Replacement,
+) -> Result<JudgedGuide, String> {
     let at = worktree.clone();
     let stored = guide.clone();
     crate::asks::blocking(move || keep(&directory, &at, stored, replacement)).await?;
-    Ok(Answer::ReviewGuide {
-        guide: Some(Box::new(judge(&worktree, guide).await)),
-    })
+    Ok(judge(&worktree, guide).await)
 }
 
 pub(crate) fn parse(reply: &str) -> Result<GuideDraft, String> {

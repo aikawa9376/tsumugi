@@ -221,6 +221,7 @@ async fn dispatch(context: &Context, request: Request) -> Result<Value> {
             super::commands::worktree_checkpoint(context, &caller, asked).await
         }
         Command::ReadReview(asked) => super::review::read(&caller, asked).await,
+        Command::WriteReviewGuide(asked) => super::review::write_guide(&caller, asked).await,
         Command::Annotate(asked) => super::review::annotate(&caller, asked).await,
         Command::Writing(asked) => super::review::writing(&caller, asked).await,
         Command::Plan(told) => super::mirroring::follow(context, &caller, told).await,
