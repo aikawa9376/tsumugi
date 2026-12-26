@@ -51,6 +51,19 @@ class ConversationViewTest {
     }
 
     @Test
+    fun a_run_cut_at_the_start_keeps_its_key_when_what_precedes_it_is_read() {
+        fun said(at: Int) = ConversationPart.Said(at.toUInt(), true, "x", null, emptyList())
+        fun work(at: Int) = ConversationPart.Work(at.toUInt(), null, emptyList())
+        val keys = PartKeys()
+        assertEquals(listOf(300L, 500L, 501L), keys.of(listOf(work(300), said(500), work(501))))
+        assertEquals(listOf(300L, 500L, 501L), keys.of(listOf(work(100), said(500), work(501))))
+        assertEquals(
+            listOf(0L, 40L, 90L, 300L, 500L, 501L),
+            keys.of(listOf(said(0), work(40), said(90), work(91), said(500), work(501))),
+        )
+    }
+
+    @Test
     fun a_plan_counts_the_steps_done() {
         val steps = listOf(
             PlanStep(StepState.DONE, "a"),

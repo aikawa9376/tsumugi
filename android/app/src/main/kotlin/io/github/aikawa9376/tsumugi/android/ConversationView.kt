@@ -40,6 +40,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -71,6 +73,7 @@ import io.github.aikawa9376.tsumugi.core.RunHeading
 import io.github.aikawa9376.tsumugi.core.RunItem
 import io.github.aikawa9376.tsumugi.core.StepState
 import io.github.aikawa9376.tsumugi.core.WorkState
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** What opens a part again after the conversation grows: the message each begins at. */
@@ -82,6 +85,24 @@ internal fun partKey(part: ConversationPart): Long = when (part) {
     is ConversationPart.TurnError -> part.index.toLong()
     is ConversationPart.Progress -> part.index.toLong()
     is ConversationPart.Work -> part.index.toLong()
+}
+
+/**
+ * The list's keys for a conversation read from its end. Where it was cut may lie inside a run of
+ * work, which then begins earlier once more is read: the run keeps the key it was first shown with.
+ */
+internal class PartKeys {
+    private val cuts = linkedSetOf<Long>()
+
+    fun of(parts: List<ConversationPart>): List<Long> {
+        val keys = parts.mapIndexed { i, part ->
+            val start = partKey(part)
+            val end = parts.getOrNull(i + 1)?.let(::partKey) ?: Long.MAX_VALUE
+            if (part is ConversationPart.Work) cuts.firstOrNull { it in start until end } ?: start else start
+        }
+        if (parts.firstOrNull() is ConversationPart.Work) cuts += keys.first()
+        return keys
+    }
 }
 
 /** How a plan stands, as its header counts it. */
@@ -100,9 +121,13 @@ internal val LocalShowEarlier = staticCompositionLocalOf<(UInt) -> Unit> { {} }
 
 @Composable
 internal fun ConversationContent(conversation: Conversation?, agent: String, loading: Boolean) {
+    val showEarlier = LocalShowEarlier.current
     if (conversation == null || conversation.parts.isEmpty()) {
+        // What was read may hold nothing to show, with more before it.
+        val earlier = conversation?.earlier
+        LaunchedEffect(conversation?.id, earlier) { earlier?.let(showEarlier) }
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            WorkspaceEmpty(R.drawable.ic_message, if (loading) "Loading conversation…" else "No conversation recorded", kind = Kind.Session)
+            WorkspaceEmpty(R.drawable.ic_message, if (loading || earlier != null) "Loading conversation…" else "No conversation recorded", kind = Kind.Session)
         }
         return
     }
@@ -116,10 +141,15 @@ internal fun ConversationContent(conversation: Conversation?, agent: String, loa
             }
         }
         // The parts keep their keys as more come before them, so the place read stays.
-        val nearStart by remember(list) { derivedStateOf { list.firstVisibleItemIndex < NEAR_START } }
-        val showEarlier = LocalShowEarlier.current
-        LaunchedEffect(nearStart, conversation.earlier) {
-            if (nearStart) conversation.earlier?.let(showEarlier)
+        val keys = remember { PartKeys() }.let { kept -> remember(parts) { kept.of(parts) } }
+        val count by rememberUpdatedState(parts.size)
+        LaunchedEffect(list, conversation.earlier) {
+            val earlier = conversation.earlier ?: return@LaunchedEffect
+            // Parts just come before the place read move it only once they are laid out.
+            snapshotFlow {
+                list.layoutInfo.totalItemsCount == count && list.firstVisibleItemIndex < NEAR_START
+            }.first { it }
+            showEarlier(earlier)
         }
         Box(Modifier.fillMaxSize()) {
             LazyColumn(
@@ -128,7 +158,7 @@ internal fun ConversationContent(conversation: Conversation?, agent: String, loa
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                itemsIndexed(parts, key = { _, part -> partKey(part) }) { _, part ->
+                itemsIndexed(parts, key = { i, _ -> keys[i] }) { _, part ->
                     PartView(part, agent)
                 }
             }
