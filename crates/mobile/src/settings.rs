@@ -944,6 +944,7 @@ mod tests {
                 neovim_env_count: 0,
             },
             usage_guard: Some(MachineUsageGuard {
+                agents: Some(vec![]),
                 enabled: true,
                 session_min_left_pct: 20,
                 week_min_left_pct: 10,
@@ -989,6 +990,22 @@ mod tests {
         let patch = diff_machine_settings(&was, &next, true).unwrap();
         assert_eq!(patch.leader.unwrap().light_fallbacks, Some(vec![]));
         assert_eq!(patch.usage_guard.unwrap().fallback_profiles, Some(vec![]));
+    }
+
+    #[test]
+    fn agent_reserves_diff_only_for_hosts_that_sent_them() {
+        let mut was = sample();
+        let mut next = was.clone();
+        let row = MachineAgentUsageGuard { agent_key: "codex".into(), session_min_left_pct: Some(0), week_min_left_pct: None };
+        next.usage_guard.as_mut().unwrap().agents = Some(vec![row.clone()]);
+        let diff = |a, b| diff_machine_settings(a, b, true).unwrap().usage_guard.unwrap().agents;
+        assert_eq!(diff(&was, &next), Some(vec![MobileAgentUsageGuard { agent: Agent::Codex, session_min_left_pct: Some(0), week_min_left_pct: None }]));
+        assert_eq!(diff(&next, &was), Some(vec![]));
+        next.usage_guard.as_mut().unwrap().agents = Some(vec![MachineAgentUsageGuard { agent_key: "unknown".into(), ..row }]);
+        assert!(diff_machine_settings(&was, &next, true).is_err());
+        was.usage_guard.as_mut().unwrap().agents = None;
+        next.usage_guard.as_mut().unwrap().enabled = false;
+        assert_eq!(diff(&was, &next), None);
     }
 
     #[test]
