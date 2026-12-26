@@ -185,7 +185,7 @@ pub(super) async fn watch(mut watched: Watched) {
             {
                 // The terminal can change without a write to the transcript.
                 if reads_question {
-                    let messages = held.reader.messages();
+                    let messages = question_messages(&s, || held.reader.messages());
                     watched.record([question_change(&s, messages).await]);
                 }
                 // Sessions end without a write to the transcript too.
@@ -201,6 +201,7 @@ pub(super) async fn watch(mut watched: Watched) {
             let host_queued = sample.queued.clone();
             held.last = Some(sample);
             let mut kept = std::mem::take(&mut thumbs);
+            let copy_for_question = reads_question && !transcript && waiting_for_input(&s);
             let read = crate::environment::spawn_blocking(move || {
                 let reader = &mut held.reader;
                 let (links, stats) =
@@ -250,7 +251,7 @@ pub(super) async fn watch(mut watched: Watched) {
                 if !overview {
                     held.images.clear();
                 }
-                let asked = (asks && !transcript).then(|| reader.messages());
+                let asked = copy_for_question.then(|| reader.messages());
                 (
                     held, links, stats, kept, messages, asked, queued, queued_ids,
                 )
@@ -295,14 +296,13 @@ pub(super) async fn watch(mut watched: Watched) {
                         queued_ids: queued_ids.clone(),
                     },
                 }];
-                if let Some(asked) = asked
-                    && reads_question
-                {
-                    changes.push(question_change(&s, asked).await);
+                if reads_question && !transcript {
+                    changes.push(question_change(&s, asked.unwrap_or_default()).await);
                 }
                 if let Some((mut messages, pictures)) = messages {
                     if reads_question {
-                        changes.push(question_change(&s, messages.clone()).await);
+                        let copy = question_messages(&s, || messages.clone());
+                        changes.push(question_change(&s, copy).await);
                     }
                     crate::asked::complete(&s, &mut messages);
                     changes.push(DetailsChange::Transcript {
@@ -403,6 +403,18 @@ pub(crate) async fn stats_at_stop(session: &Session) -> Option<ConversationStats
     crate::environment::spawn_blocking(move || reader.refresh_stats())
         .await
         .ok()
+}
+
+fn waiting_for_input(session: &Session) -> bool {
+    session.rest.is_none() && session.state == State::Waiting(tsumugi_model::Wait::Input)
+}
+
+// A poll must still clear an old question after the wait ends.
+fn question_messages(
+    session: &Session,
+    read: impl FnOnce() -> Vec<tsumugi_model::conversation::Message>,
+) -> Vec<tsumugi_model::conversation::Message> {
+    waiting_for_input(session).then(read).unwrap_or_default()
 }
 
 /// The question the host can answer for `session`, read from its
@@ -551,6 +563,21 @@ fn sample_conversation(
 mod tests {
     use super::*;
     use tsumugi_model::testing::session;
+
+    #[test]
+    fn checking_for_questions_only_copies_messages_while_waiting_for_input() {
+        let mut s = session("shown").state(State::Working).build();
+        assert!(question_messages(&s, || panic!("copied a working session")).is_empty());
+        s.state = State::Waiting(tsumugi_model::Wait::Input);
+        let mut read = false;
+        let _ = question_messages(&s, || {
+            read = true;
+            Vec::new()
+        });
+        assert!(read);
+        s.rest = Some(tsumugi_model::Rest::Exited);
+        assert!(question_messages(&s, || panic!("copied an exited session")).is_empty());
+    }
 
     #[test]
     fn a_conversation_is_read_for_a_changed_stamp_or_sight_and_without_a_stamp() {
