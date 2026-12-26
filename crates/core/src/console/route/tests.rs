@@ -333,7 +333,7 @@ fn the_footer_names_what_the_keys_do_where_they_are() {
             ("VISUAL", "normal"),
         ),
         (at(Area::Console, Some(&viewer)), ("VIEWER", "normal")),
-        (at(Area::Console, Some(&session)), ("CONSOLE", "normal")),
+        (at(Area::Console, Some(&session)), ("READ", "normal")),
         (
             Footing {
                 answering: true,

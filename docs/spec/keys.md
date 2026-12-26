@@ -79,8 +79,8 @@ that takes every key keeps them for itself.
 
 Outside the left sidebar, two consecutive Escapes focus the file tree,
 showing the sidebar if it was hidden. The first Escape keeps its ordinary
-meaning in the prompt, console or viewer. Other input or moving to another
-area or window breaks the pair. Overlays keep their own Escape behaviour.
+meaning, including when it returns you to the prompt. Other input or any
+other change of area or window breaks the pair. Overlays keep their own Escape behaviour.
 An input-source switch between the Escapes does not break the pair, including
 one sent by a keyboard's custom Escape key.
 
@@ -250,6 +250,8 @@ In a session's console all four arrows go to the agent by default.
 `i` and `a` type in the console directly until `Escape`, with `Ctrl+c`
 sending `Escape` meanwhile; `o` writes in the prompt, as `i` and `a` do where a
 conversation is shown in the console's place.
+With a prompt available, `Escape` returns to it from direct input or, when
+unbound, from the live console or conversation.
 Ctrl+p and Ctrl+n recall sent prompts. Unbound Vim motion, paging, search
 and selection keys start reading. The reader receives the whole sequence
 when its first key starts reading. Other unbound keys do nothing.
@@ -257,7 +259,8 @@ when its first key starts reading. Other unbound keys do nothing.
 What the console holds, scrolled off and on screen, colours kept,
 is read in Neovim, with your own Vim keys for moving, scrolling, searching and
 selecting, and a yank copies to the clipboard. It follows what the session
-writes meanwhile. `q`, `Esc` or `G` in normal mode goes back to the console live,
+writes meanwhile. In normal mode, `Escape` returns to the prompt if available
+and otherwise goes live. `q` and `G` always go live,
 `i` and `a` type in it directly (`console.pass_every_key`) until `Escape`,
 and `o` goes to the prompt; `Ctrl-q` sequences stay `global`, and
 one that ends no binding does nothing. `console.read` starts reading any

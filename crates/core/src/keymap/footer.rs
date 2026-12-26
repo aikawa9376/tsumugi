@@ -267,6 +267,7 @@ impl Hints<'_> {
 impl Footer<'_> {
     pub fn hints(&self, km: &Keymap) -> Vec<FooterHint> {
         let session = matches!(self.shown, Some(Tab::Session(..)));
+        let to_prompt = route::escape_to_prompt(self.shown, self.answering || self.dialog);
         let contexts = if self.area == Area::Console && self.conversation {
             vec![
                 Context::Conversation,
@@ -304,15 +305,17 @@ impl Footer<'_> {
             h.add("Enter", "keep filter");
             h.add("Esc", "clear filter")
         } else if self.area == Area::Console && self.direct {
-            h.add("Esc", "return");
+            h.add("Esc", if to_prompt { "prompt" } else { "return" });
             h.add("Ctrl+c", "send Esc")
         } else if self.area == Area::Console && self.reading {
-            h.add("q/Esc", "live");
-            if session && !self.answering && !self.dialog {
+            if to_prompt {
+                h.add("q", "live");
+                h.add("Esc", "prompt");
                 h.contexts =
                     route::for_agent(route::help_contexts(self.area, self.shown), self.agent);
                 h.one(Action::ConsolePassEveryKey, "type here");
-                h.one(Action::PromptWrite, "prompt");
+            } else {
+                h.add("q/Esc", "live");
             }
             h.add("v/V", "select");
             h.add("y", "copy");

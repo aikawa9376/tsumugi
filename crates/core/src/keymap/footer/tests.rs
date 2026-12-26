@@ -296,6 +296,32 @@ fn a_session_s_console_names_i_to_type_in_it_live_and_read() {
 }
 
 #[test]
+fn escape_names_the_prompt_only_when_it_is_available() {
+    let session = Tab::Session(EnvironmentId::new("here"), "s".into());
+    for (direct, answering, keys, label) in [
+        (true, false, "Esc", "prompt"),
+        (false, false, "q", "live"),
+        (false, false, "Esc", "prompt"),
+        (false, true, "q/Esc", "live"),
+    ] {
+        let hints = Footer {
+            area: Area::Console,
+            shown: Some(&session),
+            reading: !direct,
+            direct,
+            answering,
+            ..Footer::new()
+        }
+        .hints(&Keymap::defaults());
+        assert!(
+            hints
+                .iter()
+                .any(|h| h.label == label && h.keys.as_deref() == Some(keys))
+        );
+    }
+}
+
+#[test]
 fn questions_reading_and_passing_replace_the_normal_hints() {
     for (question, reading, direct, first) in [
         (true, false, false, "choose"),

@@ -49,7 +49,7 @@ pub struct Repeat {
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ConsoleView {
-    /// Where an Escape was just pressed, before its ordinary effect ran.
+    /// Where a second Escape can complete the pair.
     pub(crate) escaped_from: Option<(crate::content::Spot, Option<Tab>)>,
     /// The keys pressed so far of a binding not complete yet.
     pub pending: Vec<Key>,
@@ -312,6 +312,9 @@ pub(crate) fn press(state: &mut ViewState, key: Key, probe: Probe) -> Vec<Effect
         return vec![Effect::PaneKey(key)];
     }
     let pane = probe.pane && area == Area::Console;
+    let to_prompt = area == Area::Console
+        && escape::plain(&key)
+        && route::escape_to_prompt(state.content.active(), waits(state));
     // Any key but one that repeats ends the repeating.
     let repeat = state.console.repeat.take();
     let console = &mut state.console;
@@ -331,7 +334,11 @@ pub(crate) fn press(state: &mut ViewState, key: Key, probe: Probe) -> Vec<Effect
                 }
                 None => {
                     state.console.direct = false;
-                    Vec::new()
+                    if to_prompt {
+                        escape::focus_prompt(state)
+                    } else {
+                        Vec::new()
+                    }
                 }
             };
         }
@@ -346,8 +353,7 @@ pub(crate) fn press(state: &mut ViewState, key: Key, probe: Probe) -> Vec<Effect
         return vec![Effect::PaneKey(key)];
     }
     // Reading, the keys are the reader's, but for those that begin a
-    // global binding and those that leave it from its normal mode: Escape,
-    // q and G for the live console, i and a to type in it, o for the prompt. A key taken
+    // global binding and those that leave it from normal mode. A key taken
     // as global is only global: the console's binding of it is for the live
     // console.
     let mut windowing = false;
@@ -372,6 +378,7 @@ pub(crate) fn press(state: &mut ViewState, key: Key, probe: Probe) -> Vec<Effect
             let session = matches!(state.content.active(), Some(Tab::Session(_, _)));
             let passes = route::passes(area, session, waits(state));
             match reader::exit(&key, reader.normal) {
+                Some(Exit::Live) if to_prompt => return escape::focus_prompt(state),
                 Some(Exit::Live) => return leave_reading(&mut state.console),
                 Some(Exit::Direct | Exit::Prompt) if passes => {
                     return leave_reading(&mut state.console);
@@ -448,6 +455,7 @@ pub(crate) fn press(state: &mut ViewState, key: Key, probe: Probe) -> Vec<Effect
             }
             action
         }
+        Step::Nothing if to_prompt && seq.is_empty() => return escape::focus_prompt(state),
         Step::Nothing => {
             if pane
                 && route::starts_reading(
