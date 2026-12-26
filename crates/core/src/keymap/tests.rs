@@ -1,5 +1,12 @@
 use super::*;
 
+const WINDOW_AREAS: [Context; 4] = [
+    Context::Tree,
+    Context::Details,
+    Context::Console,
+    Context::Prompt,
+];
+
 fn press(chord: &str) -> Key {
     Chord::parse(chord).unwrap().key()
 }
@@ -183,12 +190,7 @@ fn the_details_panel_moves_opens_and_goes_back_with_the_cursor_and_scrolls_by_ha
 #[test]
 fn the_tabs_are_switched_by_the_keys_each_platform_and_vim_switch_tabs_with() {
     let map = Keymap::defaults();
-    for ctx in [
-        Context::Tree,
-        Context::Details,
-        Context::Console,
-        Context::Prompt,
-    ] {
+    for ctx in WINDOW_AREAS {
         let areas = [ctx, Context::Global];
         for (pending, key, action) in [
             (&[][..], "Ctrl+Tab", Action::TabRecent),
@@ -261,12 +263,7 @@ fn a_ctrl_key_bound_alone_everywhere_reaches_the_window_from_the_prompt_s_insert
 #[test]
 fn any_session_is_a_key_away_from_every_area() {
     let map = Keymap::defaults();
-    for ctx in [
-        Context::Tree,
-        Context::Details,
-        Context::Console,
-        Context::Prompt,
-    ] {
+    for ctx in WINDOW_AREAS {
         let areas = [ctx, Context::Global];
         assert_eq!(
             step(&map, &areas, &[], "Mod+p"),
@@ -297,12 +294,7 @@ fn any_session_is_a_key_away_from_every_area() {
 #[test]
 fn another_workspace_is_a_key_away_from_every_area() {
     let map = Keymap::defaults();
-    for ctx in [
-        Context::Tree,
-        Context::Details,
-        Context::Console,
-        Context::Prompt,
-    ] {
+    for ctx in WINDOW_AREAS {
         let areas = [ctx, Context::Global];
         assert_eq!(
             step(&map, &areas, &["Ctrl+q"], "}"),
@@ -341,12 +333,7 @@ fn each_tab_of_the_details_panel_has_a_digit_of_its_own_there() {
 #[test]
 fn mod_and_a_digit_shows_the_tab_of_that_number_as_browsers_do() {
     let map = Keymap::defaults();
-    for ctx in [
-        Context::Tree,
-        Context::Details,
-        Context::Console,
-        Context::Prompt,
-    ] {
+    for ctx in WINDOW_AREAS {
         for n in 1..=9 {
             assert_eq!(
                 map.resolve(&[ctx], &[], &press(&format!("Mod+{n}"))),
@@ -355,17 +342,6 @@ fn mod_and_a_digit_shows_the_tab_of_that_number_as_browsers_do() {
                 ctx.name()
             );
         }
-    }
-}
-
-#[test]
-fn window_motions_reach_every_area() {
-    let map = Keymap::defaults();
-    for ctx in [Context::Tree, Context::Details, Context::Console] {
-        assert_eq!(
-            step(&map, &[ctx, Context::Global], &["Ctrl+q"], "l"),
-            Step::Run(Action::WindowRight)
-        );
     }
 }
 
@@ -886,12 +862,7 @@ fn keys_that_share_their_first_key_are_shown_together() {
 #[test]
 fn window_and_tab_commands_begin_with_ctrl_q_in_every_area() {
     let map = Keymap::defaults();
-    for ctx in [
-        Context::Tree,
-        Context::Details,
-        Context::Console,
-        Context::Prompt,
-    ] {
+    for ctx in WINDOW_AREAS {
         let areas = [ctx, Context::Global];
         for (key, action) in [
             ("h", Action::WindowLeft),
@@ -934,12 +905,7 @@ fn window_and_tab_commands_begin_with_ctrl_q_in_every_area() {
 #[test]
 fn ctrl_q_splits_closes_moves_and_resizes_the_content_s_windows_in_every_area() {
     let map = Keymap::defaults();
-    for ctx in [
-        Context::Tree,
-        Context::Details,
-        Context::Console,
-        Context::Prompt,
-    ] {
+    for ctx in WINDOW_AREAS {
         let areas = [ctx, Context::Global];
         for (key, action) in [
             ("v", Action::WindowVsplit),
