@@ -236,6 +236,7 @@ class BotVoiceActivity : ComponentActivity() {
         if (!store.armAutoRead(widgetId, config, sent, baseline)) return
         if (config.machine in app.notificationWatches) {
             link = null
+            connected.keep()
             BotSpeaker.begin(app, widgetId, config, sent, existing = connected)
         } else {
             try {
@@ -248,8 +249,14 @@ class BotVoiceActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        link?.keep()
+    }
+
     override fun onStop() {
         super.onStop()
+        link?.release()
         dictation?.background()
         if (counting) {
             stopCountdown()
