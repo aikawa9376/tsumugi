@@ -111,6 +111,10 @@ fn waiting_for(wait: &Wait) -> String {
     }
 }
 
+pub(crate) fn dismissible(session: &Session, replies: Replies) -> bool {
+    replies.is_some() && of(session, replies).asks == Some(Asks::Reply)
+}
+
 /// How `session` stands, `replies` saying which of the sessions whose
 /// turn ended wait for the user's reply.
 pub fn of(session: &Session, replies: Replies) -> Standing {

@@ -2,7 +2,7 @@ use super::*;
 use crate::testing::here;
 
 fn grouped(target: Target, s: Option<&Session>) -> Vec<Vec<Action>> {
-    groups(&target, s, Reach::Here)
+    groups(&target, s, Reach::Here, false)
         .into_iter()
         .map(|g| g.into_iter().map(|(a, _)| a).collect())
         .collect()
@@ -623,8 +623,13 @@ fn only_a_dismissible_reply_adds_the_session_action() {
         Target::Tab(Tab::Session(here(), "a".into())),
     ] {
         for enabled in [false, true] {
-            assert_eq!(groups(&target, Some(&s), Reach::Here, enabled).into_iter().flatten()
-                .any(|(a, _)| a == Action::SessionDismissReplyWait), enabled);
+            assert_eq!(
+                groups(&target, Some(&s), Reach::Here, enabled)
+                    .into_iter()
+                    .flatten()
+                    .any(|(a, _)| a == Action::SessionDismissReplyWait),
+                enabled
+            );
         }
     }
 }

@@ -34,6 +34,10 @@ pub(crate) struct LinkMenu {
     pub pinned: bool,
 }
 
+fn dismiss_on(label: &str, enabled: bool) -> bool {
+    enabled && label == "State"
+}
+
 /// The session's name, state, model and times, and where it runs.
 #[component]
 pub(super) fn SessionHead(live_input_ms: Option<u64>, now_ms: u64) -> Element {
@@ -56,6 +60,17 @@ pub(super) fn SessionHead(live_input_ms: Option<u64>, now_ms: u64) -> Element {
     // The home of a work machine is not this computer's.
     let home = machine.is_none().then(crate::paths::home);
     let place = shown_place(&details, work, machine, home.as_deref());
+    let dismiss = hosts.can_dismiss_reply(&environment, &s.id);
+    let dismiss_wait = {
+        let environment = environment.clone();
+        let id = s.id.clone();
+        EventHandler::new(move |_: MouseEvent| {
+            app.dispatch(Msg::SessionDismissReplyWait {
+                environment: environment.clone(),
+                id: id.clone(),
+            })
+        })
+    };
     let facts = head_facts(
         &s,
         &stats,
@@ -72,6 +87,9 @@ pub(super) fn SessionHead(live_input_ms: Option<u64>, now_ms: u64) -> Element {
                         if let Some(tone) = fact.tone {
                             span { class: "details-facts-value",
                                 span { class: "state-badge {tone}", "{fact.value}" }
+                                if dismiss_on(fact.label, dismiss) {
+                                    crate::components::LinkButton { icon: Icon::Check, title: "Dismiss reply wait", onclick: dismiss_wait, "Dismiss" }
+                                }
                                 if let Some(note) = &fact.note {
                                     span { class: "details-facts-note", "{note}" }
                                 }

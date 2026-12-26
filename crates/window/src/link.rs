@@ -510,6 +510,7 @@ impl Keep {
             ..
         } = connection;
         let mut catch_up = false;
+        let mut dismiss_reply = false;
         let mut tidy_and_end = false;
         let mut in_flight = HashSet::new();
         let greeting = Request::Hello {
@@ -526,6 +527,7 @@ impl Keep {
                     Ok(Some(event)) => {
                         if let Event::Welcome { version } = event {
                             catch_up = hello.supports_catch_up(version);
+                            dismiss_reply = hello.supports_reply_wait_dismiss(version);
                             tidy_and_end = hello.supports_tidy_and_end(version);
                         }
                         self.take(event, &mut in_flight, catch_up);
@@ -544,6 +546,14 @@ impl Keep {
                                 && let Some(waiting) = lock(&self.waiting).remove(&asked)
                             {
                                 let _ = waiting.reply.send(Answer::Failed { text: NOT_SENT.into() });
+                            }
+                            continue;
+                        }
+                        if !dismiss_reply && let Request::Ask { asked, ask } = &request
+                            && matches!(ask.as_ref(), Ask::DismissReplyWait { .. })
+                        {
+                            if let Some(waiting) = lock(&self.waiting).remove(asked) {
+                                let _ = waiting.reply.send(Answer::Failed { text: "Update the work host to dismiss a reply wait".into() });
                             }
                             continue;
                         }
@@ -719,7 +729,14 @@ mod tests {
         .await
         .unwrap();
         assert!(matches!(answer, Answer::Failed { text } if text.contains("Tidy & end")));
-        let answer = tokio::time::timeout(Duration::from_secs(2), link.ask(Ask::DismissReplyWait { session: "s".into() })).await.unwrap();
+        let answer = tokio::time::timeout(
+            Duration::from_secs(2),
+            link.ask(Ask::DismissReplyWait {
+                session: "s".into(),
+            }),
+        )
+        .await
+        .unwrap();
         assert!(matches!(answer, Answer::Failed { text } if text.contains("reply wait")));
     }
 

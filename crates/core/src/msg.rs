@@ -468,6 +468,10 @@ pub enum Msg {
     MutesRestored(crate::notices::Mutes),
     /// What the window arranged of the tree when it last closed.
     OrganizeRestored(crate::tree::Organize),
+    SessionDismissReplyWait {
+        environment: EnvironmentId,
+        id: String,
+    },
     /// Mark a session unread, as if it had finished out of view.
     SessionMarkUnread {
         environment: EnvironmentId,
