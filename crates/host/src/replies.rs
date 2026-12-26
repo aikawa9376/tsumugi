@@ -24,8 +24,10 @@ pub struct Replies {
     turns: BTreeMap<String, (String, String)>,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug)]
 struct Ended {
+    conversation: String,
+    last_input_ms: Option<u64>,
     since: Instant,
     awaits: bool,
 }
@@ -43,6 +45,12 @@ impl Replies {
         self.ended.get(id).is_some_and(|e| e.awaits)
     }
 
+    fn previous(&self, session: &Session) -> Option<&Ended> {
+        self.ended.get(&session.id).filter(|e| {
+            e.conversation == session.session_id && e.last_input_ms == session.last_input_ms
+        })
+    }
+
     /// The sessions among `sessions` whose conversation is to be read, as
     /// their turn ended lately or was not judged yet.
     pub fn to_read<'a>(
@@ -54,8 +62,7 @@ impl Replies {
             .into_iter()
             .filter(|s| ended(s))
             .filter(|s| {
-                self.ended
-                    .get(&s.id)
+                self.previous(s)
                     .is_none_or(|e| now.duration_since(e.since) < SETTLE)
             })
             .collect()
@@ -72,7 +79,7 @@ impl Replies {
     ) -> BTreeSet<String> {
         let mut after = BTreeMap::new();
         for session in sessions.into_iter().filter(|s| ended(s)) {
-            let before = self.ended.get(&session.id).copied();
+            let before = self.previous(session);
             let awaits = read
                 .get(&session.id)
                 .copied()
@@ -81,6 +88,8 @@ impl Replies {
             after.insert(
                 session.id.clone(),
                 Ended {
+                    conversation: session.session_id.clone(),
+                    last_input_ms: session.last_input_ms,
                     since: before.map_or(now, |e| e.since),
                     awaits,
                 },
@@ -487,7 +496,10 @@ mod tests {
         let later = now + SETTLE * 3;
         sessions[0].last_input_ms = Some(101);
         assert_eq!(replies.to_read(&sessions, later).len(), 1);
-        assert_eq!(ids(&replies.look(&sessions, &read(&[("a", true)]), later)), ["a"]);
+        assert_eq!(
+            ids(&replies.look(&sessions, &read(&[("a", true)]), later)),
+            ["a"]
+        );
         assert_eq!(replies.to_read(&sessions, later + SETTLE / 2).len(), 1);
     }
 

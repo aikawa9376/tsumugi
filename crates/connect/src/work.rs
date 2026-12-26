@@ -177,6 +177,11 @@ impl Work {
         {
             return Err("The work host does not support Catch Up".into());
         }
+        if matches!(&request, Request::Ask { ask, .. } if matches!(ask.as_ref(), Ask::DismissReplyWait { .. }))
+            && !link.hello.supports_reply_wait_dismiss(version)
+        {
+            return Err("Update the work host to dismiss a reply wait".into());
+        }
         if matches!(&request, Request::Ask { ask, .. } if matches!(ask.as_ref(), Ask::TidyBot { end_chat: true, .. }))
             && !link.hello.supports_tidy_and_end(version)
         {
@@ -409,7 +414,13 @@ mod tests {
 
     #[tokio::test]
     async fn dismiss_reply_wait_checks_the_mutation_connection_before_journaling() {
-        refuses_before_journaling(Ask::DismissReplyWait { session: "a".into() }, "Update the work host to dismiss a reply wait").await;
+        refuses_before_journaling(
+            Ask::DismissReplyWait {
+                session: "a".into(),
+            },
+            "Update the work host to dismiss a reply wait",
+        )
+        .await;
     }
 
     async fn refuses_before_journaling(ask: Ask, why: &str) {
