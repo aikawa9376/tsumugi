@@ -199,6 +199,7 @@ window or such a row is described.
   week ([below](#usage)).
 - **cpu**, **gpu**, **memory** and **storage** — the machine's meter of each
   ([below](#usage)).
+- **host-processes** — short-lived commands the work host launches, by kind.
 - **environment** — how the machine's connection stands, when it last worked,
   its address and key, and what went wrong.
 - **environment-waiting** — the changes and drafts waiting for it.
@@ -890,7 +891,17 @@ support opening, copying the address and stopping the owning process. Older
 layouts with a separate Profiles tab show those accounts in a foldable section
 of Status.
 
+Status shows command counts for the last minute and since host startup.
+It warns of frequent launches after a full minute without active sessions.
+Interactive terminals and user commands are excluded from the counts. On
+Unix the separate CPU total covers all children the host has reaped since
+startup. Closing Details stops sampling without interrupting the counts.
+
 ## Tests
+
+- recent launches expire after sixty seconds but totals remain
+- frequent launches warn only after a full idle minute
+- host processes can be watched without hardware meters
 - Codex and Antigravity list direct children and refresh their steps between parent turns
 - legacy profiles tabs merge into Status once
 - profiles toggle from their configured fold
