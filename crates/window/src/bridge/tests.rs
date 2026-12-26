@@ -358,8 +358,8 @@ async fn work_started_from_an_overlay_outlives_the_overlay() {
     let mut dom = VirtualDom::new(Frame).with_root_context(done.clone());
     dom.rebuild_in_place();
     for _ in 0..4 {
-        let _ = tokio::time::timeout(std::time::Duration::from_millis(50), dom.wait_for_work())
-            .await;
+        let _ =
+            tokio::time::timeout(std::time::Duration::from_millis(50), dom.wait_for_work()).await;
         dom.render_immediate(&mut dioxus::core::NoOpMutations);
     }
     assert!(done.get());
