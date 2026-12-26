@@ -599,3 +599,60 @@ fn incoming_cards_link_the_sender_and_limit_long_bodies() {
     }
     assert!(!html.contains("working in"));
 }
+
+#[test]
+fn incremental_parts_match_a_fresh_fragment_and_drop_removed_history() {
+    use tsumugi_model::conversation::incoming::{parse, schedule};
+    let mut error = said(Role::Assistant, "oops", false);
+    error.turn_error = true;
+    let mut messages = vec![
+        at(1, said(Role::User, "hello", false)),
+        parse(&schedule("daily"), None).unwrap(),
+        called("Read", "{}", None, false),
+        called(
+            "TodoWrite",
+            r#"{"todos":[{"content":"Read","status":"completed"}]}"#,
+            Some("ok"),
+            false,
+        ),
+        progress("checking"),
+        error,
+        at(9000, asked(None, false)),
+    ];
+    let pictures = [MessagePictures {
+        message: 0,
+        paths: vec!["/a".into()],
+    }];
+    let thumbs = HashMap::from([(
+        PathBuf::from("/a"),
+        Some(Arc::<str>::from("data:image/png;base64,AA")),
+    )]);
+    let mut cache = ConversationRenderer::default();
+    let mut check = |id: &str,
+                     messages: &[Message],
+                     working,
+                     known: &KnownCodes,
+                     thumbs: &HashMap<PathBuf, Option<Arc<str>>>,
+                     count| {
+        let before = cache.draws;
+        assert_eq!(
+            cache.render(id, messages, working, known, &pictures, thumbs),
+            conversation_fragment(messages, working, known, &pictures, thumbs)
+        );
+        assert_eq!(cache.draws - before, count);
+        assert_eq!(cache.parts.len(), runs::parts(messages).len());
+    };
+    let mut known = KnownCodes::default();
+    check("a", &messages, true, &known, &HashMap::new(), 7);
+    check("a", &messages, true, &known, &thumbs, 1);
+    check("a", &messages, false, &known, &thumbs, 1);
+    messages.push(said(Role::Assistant, "9tyv", false));
+    check("a", &messages, false, &known, &thumbs, 1);
+    messages.last_mut().unwrap().text.push_str(" done");
+    check("a", &messages, false, &known, &thumbs, 1);
+    known.running.insert("9tyv".parse().unwrap());
+    check("a", &messages, false, &known, &thumbs, 8);
+    check("b", &messages, false, &known, &thumbs, 8);
+    check("b", &messages[..2], false, &known, &thumbs, 0);
+    check("b", &[], false, &known, &thumbs, 0);
+}
