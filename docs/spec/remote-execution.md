@@ -185,8 +185,8 @@ enabled and whether the required Tailcat version is available.
 `tsumugi host restart` also restarts the installed Tailcat service so it picks
 up a newly installed executable.
 
-The service keeps Tailcat's output, including its address and QR code, in
-`tailcat.log` in the instance's private remote directory. On Linux, enabling
+The service keeps its address and QR code out of new log output. Reveal
+them in Accept connections on the serving computer. On Linux, enabling
 replaces an existing hand-written
 `tsumugi-<instance>-tailcat.service` in the user's service directory.
 It keeps the instance's existing Tailcat identity and address.
