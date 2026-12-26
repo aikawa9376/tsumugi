@@ -265,7 +265,8 @@ writes meanwhile. In normal mode, `Escape` returns to the prompt if available
 and otherwise goes live. `q` and `G` always go live,
 `i` and `a` type in it directly (`console.pass_every_key`) until `Escape`,
 and `o` goes to the prompt; `Ctrl-q` sequences stay `global`, and
-one that ends no binding does nothing. `console.read` starts reading any
+one that ends no binding does nothing. In a session's console, the `console`
+sequences begun with Ctrl, such as `Ctrl+g i`, are the same as live. `console.read` starts reading any
 console, from it or from a session's prompt below it: a shell's, or a
 session's that takes every key while it asks or shows a dialog, as one
 logging in does with the address to open. Read so, `i`, `a` and `o` go back

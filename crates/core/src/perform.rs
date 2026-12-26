@@ -25,6 +25,15 @@ use crate::update::step;
 use crate::viewers::ViewerAction;
 use crate::zoom;
 
+/// The console live again before its keys go to the program.
+fn leave_reader(state: &mut ViewState) -> Vec<Effect> {
+    if state.console.reading {
+        step(state, Msg::ReaderQuit)
+    } else {
+        Vec::new()
+    }
+}
+
 /// Run `action`, which `key` ran, or a click when none, with what the
 /// window knows of its programs now. From the sidebar and the details
 /// panel an action is on the selected row; from elsewhere, on what the
@@ -288,18 +297,18 @@ pub(crate) fn perform(
             }
             _ => Vec::new(),
         },
-        Action::ConsoleSendNext => step(state, Msg::ConsoleSendNext),
+        Action::ConsoleSendNext => {
+            let mut effects = leave_reader(state);
+            effects.extend(step(state, Msg::ConsoleSendNext));
+            effects
+        }
         // A conversation shown in the console's place, or a session not
         // started, is written to in the prompt.
         Action::ConsolePassEveryKey if !pane || state.content.reading_conversation() => {
             perform(state, Action::PromptWrite, key, probe)
         }
         Action::ConsolePassEveryKey => {
-            let mut effects = if state.console.reading {
-                step(state, Msg::ReaderQuit)
-            } else {
-                Vec::new()
-            };
+            let mut effects = leave_reader(state);
             effects.extend(step(state, Msg::ConsolePassEveryKey));
             effects
         }

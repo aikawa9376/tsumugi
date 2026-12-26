@@ -74,7 +74,7 @@ pub(crate) fn mode_tip(mode: &str, dialog: bool) -> &'static str {
             "The viewer has the keys: j and k scroll, + and - zoom, q closes it. Ctrl+q h goes back to the tree"
         }
         "READ" | "VISUAL" => {
-            "Vim's keys move, search, select and yank in the console; q, Esc or G goes back to it live, i writes a prompt"
+            "Vim's keys move, search, select and yank in the console; q or G shows its end, i types in it, Esc goes back to the prompt"
         }
         "PASS" => "Every key goes to the console's program, but Ctrl+q sequences",
         "DIRECT" => "Every key goes to the session until Esc. Ctrl+c sends Esc",

@@ -205,6 +205,40 @@ fn escape_goes_from_typing_or_selecting_in_the_console_to_reading_then_the_promp
 }
 
 #[test]
+fn a_sequence_of_the_console_s_begun_with_ctrl_is_the_same_read_as_live() {
+    let ctrl = |key: &str| press(Key::new(key).ctrl(), reading(true, 5, false));
+    let begun = || window().send(Msg::ReadingStarted).send(ctrl("g"));
+    assert_eq!(begun().last_effects(), []);
+    for (second, action) in [
+        (Key::new("i"), Action::ConsolePassEveryKey),
+        (Key::new("o").ctrl(), Action::ConsoleSendNext),
+    ] {
+        let at = reading(true, 5, false);
+        let run = begun().send(press(second.clone(), at));
+        assert_eq!(
+            run.last_effects(),
+            [Effect::PerformKey(action.clone(), second)]
+        );
+        let run = run.send(Msg::Perform {
+            action,
+            key: None,
+            probe: Box::new(reading(true, 5, false)),
+        });
+        assert!(!run.state().console.reading);
+        assert!(run.last_effects().contains(&Effect::ConsoleLive));
+    }
+    let neither = begun().send(press(Key::new("j"), reading(true, 5, false)));
+    assert!(neither.state().console.reading);
+    assert_eq!(neither.last_effects(), []);
+    // The reader keeps its own keys held with Ctrl.
+    let paged = window().send(Msg::ReadingStarted).send(ctrl("d"));
+    assert_eq!(
+        paged.last_effects(),
+        [Effect::ReaderKey(Key::new("d").ctrl())]
+    );
+}
+
+#[test]
 fn escape_goes_live_when_reading_a_shell_or_waiting_session() {
     let waiting = session("a").waiting(Wait::Permission);
     for run in [

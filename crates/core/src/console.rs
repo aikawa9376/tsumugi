@@ -359,16 +359,24 @@ pub(crate) fn press(state: &mut ViewState, key: Key, probe: Probe) -> Vec<Effect
     {
         let console = &state.console;
         let global = state.chrome.keymap.resolve(&[Context::Global], &[], &key);
-        windowing = !console.pending.is_empty()
-            || route::app_key(&key)
-            || (global != Step::Nothing && !(global == Step::Wait && escape::plain(&key)))
-            || repeated(state, &[Context::Global], repeat.as_ref(), &key).is_some();
+        // A sequence of the console's own begun with Ctrl, as Ctrl-g begins
+        // some, is the same read as live.
+        let first = console.pending.first().unwrap_or(&key);
+        let own_sequence = first.ctrl
+            && route::escape_to_prompt(state.content.active(), waits(state))
+            && state.chrome.keymap.resolve(&[Context::Global], &[], first) == Step::Nothing
+            && state.chrome.keymap.resolve(&[Context::Console], &[], first) == Step::Wait;
+        windowing = !own_sequence
+            && (!console.pending.is_empty()
+                || route::app_key(&key)
+                || (global != Step::Nothing && !(global == Step::Wait && escape::plain(&key)))
+                || repeated(state, &[Context::Global], repeat.as_ref(), &key).is_some());
         // The agent's own bindings hold in its console read as live; they
         // are looked up below with the console's.
         let agent_binds = agent.is_some_and(|a| {
             state.chrome.keymap.resolve(&[Context::Agent(a)], &[], &key) != Step::Nothing
         });
-        if !windowing && !agent_binds {
+        if !windowing && !agent_binds && !own_sequence {
             // A console that takes every key has no prompt to write in: the
             // keys that would write one go back to it live instead.
             let session = matches!(state.content.active(), Some(Tab::Session(_, _)));
