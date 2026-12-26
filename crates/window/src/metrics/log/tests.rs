@@ -1,3 +1,4 @@
+use super::super::{Effect, Msg, Start, ViewState};
 use super::*;
 
 fn row(day: u64, build: &str, ms: u64) -> Sample {
