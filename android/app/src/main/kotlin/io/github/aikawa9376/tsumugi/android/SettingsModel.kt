@@ -1,6 +1,7 @@
 package io.github.aikawa9376.tsumugi.android
 
 import io.github.aikawa9376.tsumugi.core.MachineAgentProfile
+import io.github.aikawa9376.tsumugi.core.MachineAgentUsageGuard
 import io.github.aikawa9376.tsumugi.core.MachineDiscretion
 import io.github.aikawa9376.tsumugi.core.MachineGuardAction
 import io.github.aikawa9376.tsumugi.core.MachineModelTarget
@@ -123,6 +124,21 @@ internal fun MachineGuardAction.words(): String = when (this) {
 internal fun <T> List<T>.reordered(index: Int, to: Int?): List<T> = toMutableList().apply {
     val item = removeAt(index)
     if (to != null) add(to, item)
+}
+
+internal fun MachineSettings.usageReportingAgents() =
+    profiles.filter { it.reportsUsage }.distinctBy { it.agentKey }
+
+internal fun MachineUsageGuard.withAgentThreshold(agentKey: String, session: UByte?, week: UByte?): MachineUsageGuard {
+    val rows = agents?.toMutableList() ?: return this
+    val index = rows.indexOfFirst { it.agentKey == agentKey }
+    if (session == null && week == null) {
+        if (index >= 0) rows.removeAt(index)
+    } else {
+        val row = MachineAgentUsageGuard(agentKey, session, week)
+        if (index < 0) rows.add(row) else rows[index] = row
+    }
+    return copy(agents = rows)
 }
 
 internal fun MachineUsageGuard.withFallbacks(ids: List<String>) =
