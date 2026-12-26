@@ -18,8 +18,18 @@ ORDER = ("headless", "tsumugi_host", "tsumugi_agents", "integration",
 
 def programs(lines):
     tests = []
+    paths = []
+    outputs = {}
     for line in lines:
         item = json.loads(line)
+        if item["reason"] == "build-script-executed":
+            outputs[item["package_id"]] = item["out_dir"]
+            for path in item["linked_paths"]:
+                kind, _, value = path.partition("=")
+                if kind in ("native", "dependency", "crate", "framework", "all"):
+                    path = value
+                if path not in paths:
+                    paths.append(path)
         if (item["reason"] == "compiler-artifact" and item["executable"]
                 and item["profile"]["test"]):
             tests.append(item)
@@ -28,7 +38,7 @@ def programs(lines):
         name = item["target"]["name"]
         return ORDER.index(name) if name in ORDER else len(ORDER)
 
-    return sorted(tests, key=priority)
+    return sorted(tests, key=priority), paths, outputs
 
 
 def summarize(results):
@@ -48,11 +58,14 @@ def summarize(results):
     return (passed, failed, ignored), failures
 
 
-def environment(pkg, program, index):
+def environment(pkg, program, index, linked, outputs):
     env = os.environ.copy()
     for key in ("ZDOTDIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME"):
         env[key] = os.path.join(env[key], str(index))
 
+    env.pop("OUT_DIR", None)
+    if pkg["id"] in outputs:
+        env["OUT_DIR"] = outputs[pkg["id"]]
     manifest = Path(pkg["manifest_path"])
     env["CARGO_MANIFEST_DIR"] = str(manifest.parent)
     env["CARGO_MANIFEST_PATH"] = str(manifest)
@@ -68,7 +81,8 @@ def environment(pkg, program, index):
     key = {"win32": "PATH", "darwin": "DYLD_FALLBACK_LIBRARY_PATH"}.get(
         sys.platform, "LD_LIBRARY_PATH")
     deps = Path(program["executable"]).parent
-    paths = [str(deps), str(deps.parent)]
+    paths = [path for path in linked if deps.parent in Path(path).parents]
+    paths.extend([str(deps), str(deps.parent)])
     if env.get(key):
         paths.append(env[key])
     env[key] = os.pathsep.join(paths)
@@ -108,10 +122,9 @@ def capture(args, **options):
                     pass
 
 
-def run_test(index, program, pkg, threads):
+def run_test(program, env, threads):
     target = program["target"]
     name = f"{target['name']} ({target['kind'][0]})"
-    env = environment(pkg, program, index)
     start = time.monotonic()
     try:
         status, output = capture(
@@ -133,7 +146,7 @@ def main(cores, cargo, *args):
                              "--message-format=json-render-diagnostics"])
     if status:
         return status
-    tests = programs(build.splitlines())
+    tests, linked, outputs = programs(build.splitlines())
     if not tests:
         sys.exit("Cargo reported no test executables")
     status, metadata = capture([cargo, "metadata", "--format-version=1", "--no-deps"])
@@ -147,8 +160,11 @@ def main(cores, cargo, *args):
     times = []
     start = time.monotonic()
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        jobs = [pool.submit(run_test, i, test, packages[test["package_id"]], threads)
-                for i, test in enumerate(tests)]
+        jobs = []
+        for index, test in enumerate(tests):
+            pkg = packages[test["package_id"]]
+            env = environment(pkg, test, index, linked, outputs)
+            jobs.append(pool.submit(run_test, test, env, threads))
         for job in as_completed(jobs):
             name, status, output, elapsed = job.result()
             print(f"Running {name}\n{output}", flush=True)

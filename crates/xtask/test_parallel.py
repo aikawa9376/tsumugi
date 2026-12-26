@@ -20,7 +20,14 @@ class ParallelTests(unittest.TestCase):
             artifact("bin", test=False), artifact("dep", executable=False),
             '{"reason":"build-finished","success":true}',
         ]
-        selected = programs(lines)
+        lines.append(json.dumps({
+            "reason": "build-script-executed", "package_id": "one",
+            "linked_paths": ["native=target/debug/build/lib", "outside"],
+            "out_dir": "target/debug/build/out",
+        }))
+        selected, paths, outputs = programs(lines)
+        self.assertEqual(paths, ["target/debug/build/lib", "outside"])
+        self.assertEqual(outputs, {"one": "target/debug/build/out"})
         self.assertEqual([p["executable"] for p in selected],
                          ["headless", "tsumugi_host", "other"])
         self.assertEqual(selected[0]["manifest_path"], "C:\\some dir\\Cargo.toml")
