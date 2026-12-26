@@ -247,6 +247,9 @@ The mouse wheel scrolls the console back in either case, and what is sent to
 it shows the bottom again.
 
 In a session's console all four arrows go to the agent by default.
+`i` and `a` type in the console directly until `Escape`, with `Ctrl+c`
+sending `Escape` meanwhile; `o` writes in the prompt, as `i` and `a` do where a
+conversation is shown in the console's place.
 Ctrl+p and Ctrl+n recall sent prompts. Unbound Vim motion, paging, search
 and selection keys start reading. The reader receives the whole sequence
 when its first key starts reading. Other unbound keys do nothing.
@@ -255,7 +258,8 @@ What the console holds, scrolled off and on screen, colours kept,
 is read in Neovim, with your own Vim keys for moving, scrolling, searching and
 selecting, and a yank copies to the clipboard. It follows what the session
 writes meanwhile. `q`, `Esc` or `G` in normal mode goes back to the console live,
-and `i`, `a` and `o` to the prompt; `Ctrl-q` sequences stay `global`, and
+`i` and `a` type in it directly (`console.pass_every_key`) until `Escape`,
+and `o` goes to the prompt; `Ctrl-q` sequences stay `global`, and
 one that ends no binding does nothing. `console.read` starts reading any
 console, from it or from a session's prompt below it: a shell's, or a
 session's that takes every key while it asks or shows a dialog, as one

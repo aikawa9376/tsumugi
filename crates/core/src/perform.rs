@@ -289,8 +289,20 @@ pub(crate) fn perform(
             _ => Vec::new(),
         },
         Action::ConsoleSendNext => step(state, Msg::ConsoleSendNext),
-        Action::ConsolePassEveryKey if pane => step(state, Msg::ConsolePassEveryKey),
-        Action::ConsolePassEveryKey => Vec::new(),
+        // A conversation shown in the console's place, or a session not
+        // started, is written to in the prompt.
+        Action::ConsolePassEveryKey if !pane || state.content.reading_conversation() => {
+            perform(state, Action::PromptWrite, key, probe)
+        }
+        Action::ConsolePassEveryKey => {
+            let mut effects = if state.console.reading {
+                step(state, Msg::ReaderQuit)
+            } else {
+                Vec::new()
+            };
+            effects.extend(step(state, Msg::ConsolePassEveryKey));
+            effects
+        }
         Action::ConsoleRead if pane => {
             let mut effects = match area {
                 Area::Prompt => step(state, Msg::Focus(Area::Console)),

@@ -311,6 +311,7 @@ impl Footer<'_> {
             if session && !self.answering && !self.dialog {
                 h.contexts =
                     route::for_agent(route::help_contexts(self.area, self.shown), self.agent);
+                h.one(Action::ConsolePassEveryKey, "type here");
                 h.one(Action::PromptWrite, "prompt");
             }
             h.add("v/V", "select");
@@ -545,9 +546,9 @@ impl Footer<'_> {
                     h.add(arrows, "agent");
                 }
                 h.unclaimed(&["j", "k"], "read");
+                h.one(ConsolePassEveryKey, "type here");
                 h.one(PromptWrite, "prompt");
                 h.one(ConsoleSend(Chord::parse("Escape").ok()), "send Esc");
-                h.one(ConsolePassEveryKey, "pass every key");
                 h.one(SessionStop, "end");
                 return;
             }

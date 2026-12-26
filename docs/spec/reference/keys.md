@@ -164,10 +164,10 @@ changes them ([keys](../keys.md)).
 | `scroll.top` |  | scroll to the top, what `scroll.down` scrolls | `viewer`: `g g` |
 | `scroll.bottom` |  | scroll to the bottom, what `scroll.down` scrolls | `viewer`: `G` |
 | `console.send_next` |  | send the next key as it is, whatever it is bound to | `console`: `Ctrl+g Ctrl+o` |
-| `console.pass_every_key` |  | send every key as it is until `Escape`; `Ctrl+c` sends `Escape` meanwhile | `console`: `Ctrl+g i`, `Ctrl+g Ctrl+i` |
+| `console.pass_every_key` |  | send every key as it is until `Escape`; `Ctrl+c` sends `Escape` meanwhile | `console`: `Ctrl+g i`, `Ctrl+g Ctrl+i`, `i`, `a`, `I`, `A` |
 | `console.read` |  | read the console with Vim's keys, to move, search, select and yank in it, whatever it shows: a shell or a session showing a dialog too, whose keys are otherwise all its own; from a session's prompt, read the console above it | `global`: `Ctrl+q [` |
 | `prompt.focus` | Prompt | give the prompt the keys |  |
-| `prompt.write` |  | give the prompt the keys, and the key pressed with them | `tree`: `i`, `a`<br>`agents`: `i`, `a`<br>`console`: `i`, `a`, `I`, `A`, `o`, `O`<br>`conversation`: `i`, `a`, `I`, `A`, `o`, `O` |
+| `prompt.write` |  | give the prompt the keys, and the key pressed with them | `tree`: `i`, `a`<br>`agents`: `i`, `a`<br>`console`: `o`, `O`<br>`conversation`: `i`, `a`, `I`, `A`, `o`, `O` |
 | `prompt.side_chat` |  | start a side chat with the working bot | `prompt`: `Mod+Alt+s` |
 | `prompt.send` | Send Prompt | send what the prompt holds |  |
 | `prompt.images` | Select Attached Image | select an attached image | `prompt`: `Mod+i` |
@@ -632,10 +632,10 @@ changes them ([keys](../keys.md)).
 "Ctrl+g Ctrl+o" = "console.send_next"
 "Ctrl+g i" = "console.pass_every_key"
 "Ctrl+g Ctrl+i" = "console.pass_every_key"
-"i" = "prompt.write"
-"a" = "prompt.write"
-"I" = "prompt.write"
-"A" = "prompt.write"
+"i" = "console.pass_every_key"
+"a" = "console.pass_every_key"
+"I" = "console.pass_every_key"
+"A" = "console.pass_every_key"
 "o" = "prompt.write"
 "O" = "prompt.write"
 "X" = "session.stop"

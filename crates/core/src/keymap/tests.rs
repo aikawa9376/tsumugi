@@ -615,8 +615,15 @@ fn the_prompt_leaves_the_keys_of_its_own_actions_to_its_neovim() {
 }
 
 #[test]
-fn in_the_console_keys_that_start_writing_go_to_the_prompt() {
-    for k in ["i", "a", "I", "A", "o", "O"] {
+fn in_the_console_i_and_a_type_in_it_and_o_writes_in_the_prompt() {
+    for k in ["i", "a", "I", "A"] {
+        assert_eq!(
+            console(&[], k),
+            Step::Run(Action::ConsolePassEveryKey),
+            "{k}"
+        );
+    }
+    for k in ["o", "O"] {
         assert_eq!(console(&[], k), Step::Run(Action::PromptWrite), "{k}");
     }
 }

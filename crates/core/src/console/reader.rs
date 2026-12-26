@@ -42,6 +42,8 @@ pub fn past_edge(key: &Key, at: Edge) -> Option<i32> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Exit {
     Live,
+    /// The program itself, which every key then goes to.
+    Direct,
     Prompt,
 }
 
@@ -53,7 +55,8 @@ pub fn exit(key: &Key, normal: bool) -> Option<Exit> {
     }
     match key.key.as_str() {
         "Escape" | "q" | "G" => Some(Exit::Live),
-        "i" | "a" | "I" | "A" | "o" | "O" => Some(Exit::Prompt),
+        "i" | "a" | "I" | "A" => Some(Exit::Direct),
+        "o" | "O" => Some(Exit::Prompt),
         _ => None,
     }
 }
@@ -133,14 +136,21 @@ mod tests {
     }
 
     #[test]
-    fn leaving_read_mode_uses_the_same_keys_for_live_and_prompt() {
+    fn leaving_read_mode_uses_the_same_keys_for_live_direct_and_prompt() {
         for k in ["q", "Escape", "G"] {
             assert_eq!(exit(&key(k), true), Some(Exit::Live), "{k}");
             assert_eq!(exit(&key(k), false), None, "{k}");
             assert_eq!(exit(&key(k).ctrl(), true), None, "{k}");
         }
-        for k in ["i", "a", "I", "A", "o", "O"] {
-            assert_eq!(exit(&key(k), true), Some(Exit::Prompt), "{k}");
+        for (k, to) in [
+            ("i", Exit::Direct),
+            ("a", Exit::Direct),
+            ("I", Exit::Direct),
+            ("A", Exit::Direct),
+            ("o", Exit::Prompt),
+            ("O", Exit::Prompt),
+        ] {
+            assert_eq!(exit(&key(k), true), Some(to), "{k}");
             assert_eq!(exit(&key(k), false), None, "{k}");
             assert_eq!(exit(&key(k).meta(), true), None, "{k}");
         }

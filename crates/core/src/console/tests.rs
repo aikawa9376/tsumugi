@@ -368,7 +368,7 @@ fn the_next_key_alone_goes_to_the_session_as_it_is() {
     let run = run.send(key("i"));
     assert!(matches!(
         run.last_effects(),
-        [Effect::PerformKey(Action::PromptWrite, _)]
+        [Effect::PerformKey(Action::ConsolePassEveryKey, _)]
     ));
 }
 
@@ -1023,6 +1023,47 @@ fn a_shell_s_console_read_is_left_for_the_live_console_by_the_keys_that_write_a_
     let left = run().send(press(Key::new("i"), reading(true, 5, false)));
     assert_eq!(left.last_effects(), [Effect::ConsoleLive]);
     assert!(!left.state().console.reading);
+}
+
+#[test]
+fn i_and_a_type_in_a_session_s_console_from_its_reader_and_live() {
+    for name in ["i", "a"] {
+        for read in [true, false] {
+            let probe = || {
+                if read {
+                    reading(true, 5, false)
+                } else {
+                    with_pane()
+                }
+            };
+            let mut run = window();
+            if read {
+                run = run.send(Msg::ReadingStarted);
+            }
+            let run = run.send(press(Key::new(name), probe()));
+            assert_eq!(
+                run.last_effects(),
+                [Effect::PerformKey(
+                    Action::ConsolePassEveryKey,
+                    Key::new(name)
+                )]
+            );
+            let run = run.send(Msg::Perform {
+                action: Action::ConsolePassEveryKey,
+                key: Some(Key::new(name)),
+                probe: Box::new(probe()),
+            });
+            assert!(run.state().console.direct, "{name} {read}");
+            assert!(!run.state().console.reading, "{name} {read}");
+            assert_eq!(run.state().content.focus, Area::Console);
+            assert!(
+                !run.last_effects()
+                    .contains(&Effect::PaneKey(Key::new(name)))
+            );
+            let run = run.send(key("x"));
+            assert_eq!(run.last_effects(), [Effect::PaneKey(Key::new("x"))]);
+        }
+    }
 }
 
 #[test]

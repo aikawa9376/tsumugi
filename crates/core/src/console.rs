@@ -347,7 +347,7 @@ pub(crate) fn press(state: &mut ViewState, key: Key, probe: Probe) -> Vec<Effect
     }
     // Reading, the keys are the reader's, but for those that begin a
     // global binding and those that leave it from its normal mode: Escape,
-    // q and G for the live console, i, a and o for the prompt. A key taken
+    // q and G for the live console, i and a to type in it, o for the prompt. A key taken
     // as global is only global: the console's binding of it is for the live
     // console.
     let mut windowing = false;
@@ -373,8 +373,10 @@ pub(crate) fn press(state: &mut ViewState, key: Key, probe: Probe) -> Vec<Effect
             let passes = route::passes(area, session, waits(state));
             match reader::exit(&key, reader.normal) {
                 Some(Exit::Live) => return leave_reading(&mut state.console),
-                Some(Exit::Prompt) if passes => return leave_reading(&mut state.console),
-                Some(Exit::Prompt) => {}
+                Some(Exit::Direct | Exit::Prompt) if passes => {
+                    return leave_reading(&mut state.console);
+                }
+                Some(Exit::Direct | Exit::Prompt) => {}
                 // Held with Ctrl, Enter is what it is without: it was meant
                 // for the prompt, where it sends.
                 None => {
