@@ -358,6 +358,12 @@ fn SettingsWindow(agents: AgentsWork, hosts: Signal<Hosts>) -> Element {
         });
     };
     let page = agent_pages::shown(&now.read(), chosen.read().as_ref());
+    let agents = hosts
+        .read()
+        .work(&edited.environment)
+        .map(|w| w.agents.clone())
+        .filter(|a| !a.agents.is_empty())
+        .unwrap_or_else(|| agents.clone());
     let catalog = hosts
         .read()
         .work(&edited.environment)
@@ -454,7 +460,7 @@ fn SettingsWindow(agents: AgentsWork, hosts: Signal<Hosts>) -> Element {
                         Pane::Window => rsx! { WindowPane { now: now(), change } },
                         Pane::Details => rsx! { details::DetailsPane { now: now(), change } },
                         Pane::General => rsx! {
-                            General { now: now(), change }
+                            General { now: now(), agents: agents.clone(), change }
                             if let Some(home) = obsidian_home {
                                 obsidian::VaultEditor { home }
                             }
@@ -465,12 +471,7 @@ fn SettingsWindow(agents: AgentsWork, hosts: Signal<Hosts>) -> Element {
                             profiles::AgentsPane {
                                 page: page.clone(),
                                 now: now(),
-                                agents: hosts
-                                    .read()
-                                    .work(&edited.environment)
-                                    .map(|w| w.agents.clone())
-                                    .filter(|a| !a.agents.is_empty())
-                                    .unwrap_or_else(|| agents.clone()),
+                                agents: agents.clone(),
                                 catalog: catalog.clone(),
                                 change,
                                 choose: move |to: AgentPage| chosen.set(Some(to)),
@@ -561,7 +562,7 @@ fn set_number<T: std::str::FromStr + 'static>(
 }
 
 #[component]
-fn General(now: Settings, change: Callback<Change>) -> Element {
+fn General(now: Settings, agents: AgentsWork, change: Callback<Change>) -> Element {
     let remote = use_context::<Link>().remote_status().is_some();
     rsx! {
         SettingGroup {
@@ -615,7 +616,7 @@ fn General(now: Settings, change: Callback<Change>) -> Element {
                 }
             }
         }
-        usage_guard::UsageGuard { now: now.clone(), change }
+        usage_guard::UsageGuard { now: now.clone(), agents, change }
         SettingGroup { title: "Details panel",
             SettingRow { label: "Changes in Log", hint: "How many changes the log lists.",
                 NumberField {

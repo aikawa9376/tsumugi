@@ -1573,3 +1573,28 @@ fn ordered_fallbacks_round_trip_after_the_legacy_profile() {
         "sonnet"
     );
 }
+
+#[test]
+fn agent_reserves_round_trip_and_inherit_each_limit_independently() {
+    let table = "[[governor.usage_guard.agents]]";
+    assert!(
+        !toml::to_string_pretty(&Settings::default())
+            .unwrap()
+            .contains(table)
+    );
+    let s = Settings::parse(&format!(
+        "{table}\nagent='codex'\nweek_min_left_pct=45\n\
+         {table}\nagent='codex'\nsession_min_left_pct=0\n\
+         {table}\nagent='claude'\nweek_min_left_pct=201\nsession_min_left_pct=101\n\
+         {table}\nagent='antigravity'"
+    ))
+    .unwrap();
+    let guard = &s.governor.usage_guard;
+    assert_eq!(guard.agents.len(), 2);
+    assert_eq!(guard.session_min_left_pct_for(Agent::Codex), 0);
+    assert_eq!(guard.week_min_left_pct_for(Agent::Codex), 10);
+    assert_eq!(guard.session_min_left_pct_for(Agent::Claude), 100);
+    assert_eq!(guard.week_min_left_pct_for(Agent::Claude), 100);
+    assert_eq!(written_and_read(&s), s);
+    assert!(Settings::parse(&format!("{table}\nagent='codex'\nunknown=1")).is_err());
+}

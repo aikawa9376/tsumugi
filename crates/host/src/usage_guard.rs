@@ -420,8 +420,8 @@ fn shortage(
         .filter(|limit| limit.resets_ms.is_none_or(|at| at > now_ms))
         .filter_map(|limit| {
             let keep = match limit.window {
-                Window::Session => guard.session_min_left_pct,
-                Window::Week => guard.week_min_left_pct,
+                Window::Session => guard.session_min_left_pct_for(profile.agent()),
+                Window::Week => guard.week_min_left_pct_for(profile.agent()),
                 Window::WeekOf(_) | Window::Other(_) => 0,
             };
             let left = (100.0 - limit.percent).clamp(0.0, 100.0);
@@ -579,7 +579,10 @@ pub(crate) fn verdict(
                     db.usage_report(
                         &account,
                         history::since(14),
-                        settings.governor.usage_guard.session_min_left_pct,
+                        settings
+                            .governor
+                            .usage_guard
+                            .session_min_left_pct_for(profile.agent()),
                     )
                 }) {
                     let mut limits = limits.clone();

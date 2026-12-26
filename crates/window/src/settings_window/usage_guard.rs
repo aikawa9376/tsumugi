@@ -2,9 +2,10 @@
 //! of a start that would run on one with less left.
 
 use dioxus::prelude::*;
-use tsumugi_core::settings::GuardAction;
-use tsumugi_model::ProviderModel;
+use tsumugi_core::settings::{GuardAction, UsageGuardSettings};
 use tsumugi_model::profile::{AgentProfile, ProfileId};
+use tsumugi_model::{Agent, ProviderModel};
+use tsumugi_protocol::AgentsWork;
 
 use super::{Change, set_number};
 use crate::components::{ModelPicker, NumberField, Select, SettingGroup, SettingRow, Toggle};
@@ -96,9 +97,54 @@ fn edit_profiles(s: &mut Settings, edit: impl FnOnce(&mut Vec<ProfileId>)) {
     guard.set_candidates(ids);
 }
 
+#[derive(Clone, Copy)]
+enum Reserve {
+    Session,
+    Week,
+}
+
+fn edit_reserve(guard: &mut UsageGuardSettings, agent: Agent, limit: Reserve, value: &str) {
+    let value = if value.is_empty() {
+        None
+    } else if let Ok(n) = value.parse::<u8>() {
+        Some(n)
+    } else {
+        return;
+    };
+    let entry = guard.agent_override(agent);
+    let mut session = entry.and_then(|e| e.session_min_left_pct);
+    let mut week = entry.and_then(|e| e.week_min_left_pct);
+    match limit {
+        Reserve::Session => session = value,
+        Reserve::Week => week = value,
+    }
+    guard.set_agent_override(agent, session, week);
+}
+
 #[component]
-pub(super) fn UsageGuard(now: Settings, change: Callback<Change>) -> Element {
+pub(super) fn UsageGuard(now: Settings, agents: AgentsWork, change: Callback<Change>) -> Element {
     let guard = now.governor.usage_guard.clone();
+    let mut reserves = Vec::new();
+    for agent in Agent::ALL {
+        let entry = guard.agent_override(agent);
+        if entry.is_none() && !agents.of(agent).is_some_and(|facts| facts.usage_limits) {
+            continue;
+        }
+        reserves.push((
+            agent,
+            Reserve::Session,
+            "Session",
+            entry.and_then(|e| e.session_min_left_pct),
+            guard.session_min_left_pct,
+        ));
+        reserves.push((
+            agent,
+            Reserve::Week,
+            "Week",
+            entry.and_then(|e| e.week_min_left_pct),
+            guard.week_min_left_pct,
+        ));
+    }
     let ids = guard.candidates().cloned().collect::<Vec<_>>();
     let profiles = found_by_name(&tsumugi_core::profiles::startable(&now));
     let names = ids
@@ -128,6 +174,21 @@ pub(super) fn UsageGuard(now: Settings, change: Callback<Change>) -> Element {
                         min: "0", max: "100",
                         value: "{guard.week_min_left_pct}",
                         onchange: set_number::<u8>(change, |s, n| s.governor.usage_guard.week_min_left_pct = n),
+                    }
+                }
+                for (agent, limit, name, value, shared) in reserves {
+                    SettingRow {
+                        key: "{agent.key()}-{name}",
+                        label: format!("{} · Keep of the {name} limit (%)", agent.label()),
+                        hint: "Leave blank to use the shared value. Enter 0 to ignore this limit.",
+                        NumberField {
+                            min: "0", max: "100",
+                            placeholder: shared.to_string(),
+                            value: value.map(|n| n.to_string()).unwrap_or_default(),
+                            onchange: move |value: String| change(Box::new(move |s: &mut Settings| {
+                                edit_reserve(&mut s.governor.usage_guard, agent, limit, &value);
+                            })),
+                        }
                     }
                 }
                 SettingRow { label: "When less is left", hint: "Asking holds the start until you choose. Fallback asks when all alternatives are short.",
@@ -179,7 +240,22 @@ pub(super) fn UsageGuard(now: Settings, change: Callback<Change>) -> Element {
 mod tests {
     use super::*;
     use crate::components::rows;
-    use tsumugi_model::Agent;
+
+    #[test]
+    fn clearing_both_limits_removes_only_the_edited_override() {
+        let mut s = Settings::default();
+        let guard = &mut s.governor.usage_guard;
+        guard.set_agent_override(Agent::Generic, Some(7), None);
+        edit_reserve(guard, Agent::Codex, Reserve::Session, "0");
+        edit_reserve(guard, Agent::Codex, Reserve::Week, "25");
+        assert_eq!(guard.session_min_left_pct_for(Agent::Codex), 0);
+        edit_reserve(guard, Agent::Codex, Reserve::Session, "");
+        assert_eq!(guard.session_min_left_pct_for(Agent::Codex), 20);
+        assert_eq!(guard.week_min_left_pct_for(Agent::Codex), 25);
+        edit_reserve(guard, Agent::Codex, Reserve::Week, "");
+        assert_eq!(guard.agents.len(), 1);
+        assert_eq!(guard.agents[0].agent, Agent::Generic);
+    }
 
     #[test]
     fn fallback_buttons_name_the_profile_and_disable_moves_at_the_ends() {

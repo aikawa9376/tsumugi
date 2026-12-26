@@ -165,7 +165,10 @@ async fn record(
     use crate::delegation::{app, store::history};
     let a = account.clone();
     let settings = crate::settings::current();
-    let keep = settings.governor.usage_guard.session_min_left_pct;
+    let keep = settings
+        .governor
+        .usage_guard
+        .session_min_left_pct_for(account.agent);
     let report = app::with_store(&app::root(), move |db| {
         db.read_usage(&a, limits.as_deref().unwrap_or_default())?;
         db.usage_report(&a, history::since(14), keep)
