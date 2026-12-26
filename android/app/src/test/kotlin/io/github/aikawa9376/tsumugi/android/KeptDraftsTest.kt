@@ -1,5 +1,6 @@
 package io.github.aikawa9376.tsumugi.android
 
+import io.github.aikawa9376.tsumugi.core.GroupKind
 import java.io.File
 import java.nio.file.Files
 import org.junit.After
@@ -119,14 +120,46 @@ class KeptDraftsTest {
     }
 
     @Test
-    fun empty_drafts_and_sent_ones_are_not_kept() {
+    fun empty_messages_and_sent_ones_are_not_kept() {
         val drafts = Drafts().sending(target).settled(target, Delivery.Sent)
-        val issues = IssueDrafts().opened(issue) { "id-1" }
         val other = SessionKey("machine", "b")
-        val kept = keptDrafts(Screen(drafts = drafts, issueDrafts = issues), mapOf(key to KeptWords("", 0, 0), other to KeptWords("", 0, 0)))
+        val kept = keptDrafts(Screen(drafts = drafts), mapOf(key to KeptWords("", 0, 0), other to KeptWords("", 0, 0)))
 
         assertTrue(kept.messages.isEmpty())
-        assertTrue(kept.issues.isEmpty())
+    }
+
+    @Test
+    fun an_issue_opened_only_to_take_a_photo_still_takes_it_after_the_process_dies() {
+        val issues = IssueDrafts().opened(issue) { "id-1" }
+        val back = afterProcessDeath(keptDrafts(Screen(issueDrafts = issues), emptyMap()))
+
+        assertTrue(back.issueDrafts().canAttach(issue))
+    }
+
+    @Test
+    fun an_edit_left_as_it_was_opened_starts_again_from_the_issue_and_a_changed_one_goes_on() {
+        val edit = issueEditKey("machine", "issue-9")
+        val opened = IssueDrafts().openedEdit(edit, "issue-9", "Old title", "Old words")
+        fun later(drafts: IssueDrafts) = afterProcessDeath(keptDrafts(Screen(issueDrafts = drafts), emptyMap()))
+            .issueDrafts().openedEdit(edit, "issue-9", "New title", "New words")[edit]!!
+
+        assertEquals("New words", later(opened).body)
+        assertEquals("My words", later(opened.edited(edit, body = "My words")).body)
+    }
+
+    @Test
+    fun the_drafts_of_a_forgotten_machine_go_and_the_others_stay() {
+        val other = SessionKey("machine-2", "a")
+        val picture = DraftImage("image/png", byteArrayOf(1))
+        val drafts = Drafts().attach(key, picture).attach(other, picture).without("machine")
+        assertEquals(setOf(other), drafts.entries.keys)
+
+        val edit = issueEditKey("machine", "issue-9")
+        val kept = issueDraftKey("machine-2", GroupKind.PROJECT, "p")
+        val issues = IssueDrafts().openedEdit(edit, "issue-9", "T", "B")
+            .opened(issueDraftKey("machine", GroupKind.PROJECT, "p")) { "id-1" }
+            .opened(kept) { "id-2" }
+        assertEquals(setOf(kept), issues.without("machine").entries.keys)
     }
 
     @Test

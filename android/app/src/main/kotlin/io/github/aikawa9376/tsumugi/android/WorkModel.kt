@@ -2258,6 +2258,10 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                 state.update { it.showMachine(it.machines.firstOrNull()?.key) }
                 restartWatch(machineChanged = true)
             }
+            if (state.value.machines.none { it.key == key }) {
+                draftFields.forget(key)
+                state.update { it.copy(drafts = it.drafts.without(key), issueDrafts = it.issueDrafts.without(key)) }
+            }
         }
     }
 

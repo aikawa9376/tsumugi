@@ -426,7 +426,9 @@ just taken are there again when you return. A draft that was being sent
 when the app closed comes back as unconfirmed and is not sent again by
 itself. An annotated image comes back flattened, without its editable
 marks. The app keeps attachments in its own storage only while a draft
-holds them, and never keeps what is typed into secret, key or login fields.
+holds them, drops the drafts of a machine you forget, and never keeps what is
+typed into secret, key or login fields. An issue you opened to edit and left
+unchanged starts again from the issue's own words.
 
 ### Pausing a session and its console
 

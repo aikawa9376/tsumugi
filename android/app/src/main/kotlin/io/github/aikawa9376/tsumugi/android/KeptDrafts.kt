@@ -56,11 +56,8 @@ internal fun keptDrafts(screen: Screen, words: Map<SessionKey, KeptWords>): Kept
         if (!worth) null
         else key to KeptMessage(draft, typed?.selectionStart ?: draft.text.length, typed?.selectionEnd ?: draft.text.length)
     }.toMap()
-    val issues = screen.issueDrafts.entries.filterValues {
-        it.title.isNotBlank() || it.body.isNotBlank() || it.attachments.images.isNotEmpty() ||
-            it.attachments.files.isNotEmpty() || it.sending || it.note != null
-    }
-    return KeptDrafts(messages, issues)
+    // An issue just opened is kept too: the camera may be the first thing used on it.
+    return KeptDrafts(messages, screen.issueDrafts.entries)
 }
 
 /**
@@ -135,6 +132,7 @@ internal class DraftStore(private val dir: File) {
             string(issue.id)
             string(issue.title)
             string(issue.body)
+            writeBoolean(issue.touched)
             writeBoolean(issue.sending)
             note(issue.note?.let { note ->
                 when (note) {
@@ -181,6 +179,7 @@ internal class DraftStore(private val dir: File) {
             val id = string()
             val title = string()
             val body = string()
+            val touched = readBoolean()
             val sending = readBoolean()
             val note = note()?.let { (kind, why) ->
                 when (kind) {
@@ -191,7 +190,7 @@ internal class DraftStore(private val dir: File) {
                 }
             }
             val (images, files) = attachments()
-            key to IssueDraft(id, title, body, Attachments(images = images, files = files), sending, note)
+            key to IssueDraft(id, title, body, Attachments(images = images, files = files), sending, note, touched)
         }.toMap()
         return KeptDrafts(messages, issues)
     }

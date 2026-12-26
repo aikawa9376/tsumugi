@@ -29,6 +29,11 @@ internal class DraftFields(
         }
     }
 
+    /** The words written to sessions of `machine`, which was forgotten, are dropped. */
+    fun forget(machine: String) {
+        fields.keys.removeAll { it.machine == machine }
+    }
+
     fun words(): Map<SessionKey, KeptWords> = fields.mapValues { (_, field) ->
         KeptWords(field.text.toString(), field.selection.start, field.selection.end)
     }

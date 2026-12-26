@@ -119,6 +119,9 @@ class Drafts(private val bySession: Map<SessionKey, Draft> = emptyMap()) {
     internal val entries: Map<SessionKey, Draft>
         get() = bySession
 
+    /** The drafts without those of `machine`, which was forgotten. */
+    internal fun without(machine: String) = Drafts(bySession.filterKeys { it.machine != machine })
+
     fun note(target: PromptTarget): Delivery? = get(target.session).let { draft ->
         draft.delivery.takeIf { draft.deliveryTarget == target || draft.canAllowAnotherSend }
     }

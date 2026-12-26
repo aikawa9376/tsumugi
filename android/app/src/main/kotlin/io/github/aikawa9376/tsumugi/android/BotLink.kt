@@ -64,11 +64,12 @@ internal class BotLink(context: Context, private val machine: String) {
 
     private suspend fun <T> ask(call: (WorkWatch, String) -> T): T? {
         if (!app.canUseLocalNetwork()) return null
-        open()
-        val watch = watch ?: return null
-        val generation = withTimeoutOrNull(CONNECT_MS) { generation.filterNotNull().first() } ?: return null
+        // Counted from before it connects, so that leaving the screen meanwhile does not lose what was sent.
         asking++
         try {
+            open()
+            val watch = watch ?: return null
+            val generation = withTimeoutOrNull(CONNECT_MS) { generation.filterNotNull().first() } ?: return null
             // An ask blocks its thread; awaiting it apart lets whoever waits give up on it.
             return CoroutineScope(Dispatchers.IO).async {
                 try {

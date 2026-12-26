@@ -68,6 +68,9 @@ internal fun issueDraftKey(machine: String, kind: GroupKind, group: String): Str
 /** What is written for the changes to one issue, apart from what is written for a new issue of its group. */
 internal fun issueEditKey(machine: String, issue: String): String = "$machine/edit/$issue"
 
+/** Whether a draft kept under this key is written to an issue of `machine`. */
+private fun String.ofMachine(machine: String): Boolean = startsWith("$machine/")
+
 /** Only an issue that is still open can be edited; the work host refuses the rest. */
 internal fun IssueEntry.editable(): Boolean = state == "open"
 
@@ -127,10 +130,17 @@ data class IssueDraft(
     val attachments: Attachments = Attachments(),
     val sending: Boolean = false,
     val note: IssueNote? = null,
+    /** Whether its words were changed since it was opened. */
+    val touched: Boolean = false,
 ) {
     /** Once it is on its way, or may already be saved, what is written stays as it was sent. */
     val locked: Boolean
         get() = sending || note is IssueNote.Unknown
+
+    /** Whether there is anything of the user's in it. */
+    val begun: Boolean
+        get() = touched || sending || note != null || attachments.preparing ||
+            attachments.images.isNotEmpty() || attachments.files.isNotEmpty()
 }
 
 /** How many characters of a title are left to a task's limit; none for an issue that has no limit. */
@@ -150,18 +160,25 @@ class IssueDrafts(private val byGroup: Map<String, IssueDraft> = emptyMap()) {
     internal val entries: Map<String, IssueDraft>
         get() = byGroup
 
+    /** The drafts without those of `machine`, which was forgotten. */
+    fun without(machine: String): IssueDrafts =
+        IssueDrafts(byGroup.filterKeys { !it.ofMachine(machine) })
+
     /** The draft of `group`, started with an id from `newId` only when it has none. */
     fun opened(group: String, newId: () -> String): IssueDrafts =
         if (group in byGroup) this else IssueDrafts(byGroup + (group to IssueDraft(newId())))
 
-    /** The changes to issue `id`, started from its words only when none were begun. */
+    /**
+     * The changes to issue `id`, started from its words when none were begun: a draft outlives the app, so
+     * one left as it was opened may hold words the issue has since lost.
+     */
     fun openedEdit(key: String, id: String, title: String, body: String): IssueDrafts =
-        if (key in byGroup) this else IssueDrafts(byGroup + (key to IssueDraft(id, title, body)))
+        if (byGroup[key]?.begun == true) this else IssueDrafts(byGroup + (key to IssueDraft(id, title, body)))
 
     /** The draft with the words given; none while it is being sent or when it may already be saved. */
     fun edited(group: String, title: String? = null, body: String? = null): IssueDrafts = change(group) {
         if (it.locked) it else {
-            it.copy(title = title ?: it.title, body = body ?: it.body, note = null)
+            it.copy(title = title ?: it.title, body = body ?: it.body, note = null, touched = true)
         }
     }
 
