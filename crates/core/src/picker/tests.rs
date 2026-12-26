@@ -78,7 +78,7 @@ fn picker(run: &Scenario) -> &GoPicker {
 }
 
 /// The rows the picker lists, as drawn.
-fn names(run: &Scenario) -> Vec<String> {
+fn picker_lines(run: &Scenario) -> Vec<Line> {
     let view = &run.state().picker;
     go_lines(
         picker(run),
@@ -86,9 +86,10 @@ fn names(run: &Scenario) -> Vec<String> {
         &run.state().hosts,
         &run.state().tree,
     )
-    .into_iter()
-    .map(|l| l.name)
-    .collect()
+}
+
+fn names(run: &Scenario) -> Vec<String> {
+    picker_lines(run).into_iter().map(|l| l.name).collect()
 }
 
 fn asked(run: &Scenario) -> Option<Option<PickSight>> {
@@ -523,16 +524,10 @@ fn picking_in_two() -> Scenario {
 
 /// The rows the picker lists, as drawn: each name with where it is.
 fn lines_of(run: &Scenario) -> Vec<(String, Option<String>)> {
-    let view = &run.state().picker;
-    go_lines(
-        picker(run),
-        &view.home,
-        &run.state().hosts,
-        &run.state().tree,
-    )
-    .into_iter()
-    .map(|l| (l.name, l.place))
-    .collect()
+    picker_lines(run)
+        .into_iter()
+        .map(|l| (l.name, l.place))
+        .collect()
 }
 
 fn asked_of(run: &Scenario, environment: &EnvironmentId) -> Option<Option<PickSight>> {
@@ -848,16 +843,10 @@ fn the_scratch_row_starts_a_draft_in_the_scratch_directory_of_the_tree_s_environ
 
 /// The rows the picker lists, as drawn: each name with its badge.
 fn badges(run: &Scenario) -> Vec<(String, String)> {
-    let view = &run.state().picker;
-    go_lines(
-        picker(run),
-        &view.home,
-        &run.state().hosts,
-        &run.state().tree,
-    )
-    .into_iter()
-    .map(|l| (l.name, l.badge))
-    .collect()
+    picker_lines(run)
+        .into_iter()
+        .map(|l| (l.name, l.badge))
+        .collect()
 }
 
 #[test]
@@ -1299,12 +1288,7 @@ fn choosing_an_action_closes_the_picker_and_runs_it() {
 #[test]
 fn the_actions_are_listed_under_their_name_and_leave_out_those_that_need_a_number() {
     let run = scoped("").send(Msg::PickerQuery(">".into()));
-    let lines = go_lines(
-        picker(&run),
-        &run.state().picker.home,
-        &run.state().hosts,
-        &run.state().tree,
-    );
+    let lines = picker_lines(&run);
     assert!(lines.iter().all(|l| l.mark == Mark::Action));
     assert_eq!(lines[0].heading, Some("Actions"));
     let all = |q: &str| names(&run.send(Msg::PickerQuery(q.into())));
@@ -1577,12 +1561,7 @@ fn the_files_of_a_directory_outside_git_are_those_of_the_worktrees_the_tree_list
         .tell(files_of("/tasks/t1/api", &["src/main.rs"]))
         .tell(files_of("/tasks/t1/web", &["src/main.ts", "README.md"]))
         .send(Msg::PickerQuery(";main".into()));
-    let lines = go_lines(
-        picker(&run),
-        &run.state().picker.home,
-        &run.state().hosts,
-        &run.state().tree,
-    );
+    let lines = picker_lines(&run);
     let shown: Vec<_> = lines
         .iter()
         .map(|l| (l.name.as_str(), l.place.as_deref()))
@@ -1663,12 +1642,7 @@ fn a_scope_mixing_sources_lists_their_rows_in_the_order_it_names_them() {
         )]))
         .tell(files_of("/r/a", &["a.rs"]))
         .send(Msg::PickerQuery("&a".into()));
-    let lines = go_lines(
-        picker(&run),
-        &run.state().picker.home,
-        &run.state().hosts,
-        &run.state().tree,
-    );
+    let lines = picker_lines(&run);
     let headings: Vec<_> = lines.iter().filter_map(|l| l.heading).collect();
     assert_eq!(headings, ["Worktrees", "Resources", "Files"]);
 }
@@ -1754,12 +1728,7 @@ fn branches_say_where_they_are_checked_out_and_a_remote_one_is_left_out_beside_i
 {
     let run = branching().send(Msg::PickerQuery("@".into()));
     assert_eq!(names(&run), ["main", "topic", "origin/feat"]);
-    let lines = go_lines(
-        picker(&run),
-        &run.state().picker.home,
-        &run.state().hosts,
-        &run.state().tree,
-    );
+    let lines = picker_lines(&run);
     assert_eq!(lines[0].heading, Some("Branches"));
     assert!(lines.iter().all(|l| l.mark == Mark::Branch));
     assert_eq!(lines[0].badge, "checked out");
@@ -1960,12 +1929,7 @@ fn searching() -> Scenario {
 fn the_conversations_found_are_listed_as_the_host_found_them_with_what_was_said() {
     let run = searching();
     assert_eq!(names(&run), ["the login is fixed", "fix the login"]);
-    let lines = go_lines(
-        picker(&run),
-        &run.state().picker.home,
-        &run.state().hosts,
-        &run.state().tree,
-    );
+    let lines = picker_lines(&run);
     assert_eq!(lines[0].heading, Some("Conversations"));
     assert!(lines.iter().all(|l| l.mark == Mark::Conversation));
     assert_eq!(lines[0].place.as_deref(), Some("conv-b title · ~/src"));

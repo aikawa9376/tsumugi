@@ -172,6 +172,16 @@ fn tree() -> Tree {
         .build()
 }
 
+fn session_offers() -> Vec<SessionOffer> {
+    sessions(
+        &EnvironmentId::default(),
+        &tree(),
+        None,
+        &Completions::default(),
+        &Changes::default(),
+    )
+}
+
 fn offered(found: &[SessionOffer]) -> Vec<(&str, &str, &str)> {
     found
         .iter()
@@ -182,13 +192,7 @@ fn offered(found: &[SessionOffer]) -> Vec<(&str, &str, &str)> {
 #[test]
 fn every_session_is_offered_in_the_sidebar_s_order_with_where_it_runs_and_how_it_stands() {
     assert_eq!(
-        offered(&sessions(
-            &EnvironmentId::default(),
-            &tree(),
-            None,
-            &Completions::default(),
-            &Changes::default()
-        )),
+        offered(&session_offers()),
         vec![
             ("a", "api › main", "working"),
             ("o", "api › oauth", "waiting"),
@@ -199,13 +203,7 @@ fn every_session_is_offered_in_the_sidebar_s_order_with_where_it_runs_and_how_it
 
 #[test]
 fn a_session_is_found_by_its_name_or_by_where_it_runs() {
-    let all = sessions(
-        &EnvironmentId::default(),
-        &tree(),
-        None,
-        &Completions::default(),
-        &Changes::default(),
-    );
+    let all = session_offers();
     let ids = |q: &str| -> Vec<String> {
         matching_sessions(&all, q, 10)
             .into_iter()
@@ -272,13 +270,7 @@ fn chosen(found: &[Choice]) -> Vec<String> {
 
 #[test]
 fn the_sessions_come_before_the_directories_each_ranked_among_its_own() {
-    let all = sessions(
-        &EnvironmentId::default(),
-        &tree(),
-        None,
-        &Completions::default(),
-        &Changes::default(),
-    );
+    let all = session_offers();
     let ds = dirs(&["/w/x/api", "/w/api"]);
     let pick = |q: &str| chosen(&choices(&all, &ds, q, Path::new(HOME), 10));
     assert_eq!(pick(""), ["scratch", "o", "a", "z", "/w/x/api", "/w/api"]);
@@ -290,13 +282,7 @@ fn the_sessions_come_before_the_directories_each_ranked_among_its_own() {
 
 #[test]
 fn each_group_keeps_no_more_than_the_cap() {
-    let all = sessions(
-        &EnvironmentId::default(),
-        &tree(),
-        None,
-        &Completions::default(),
-        &Changes::default(),
-    );
+    let all = session_offers();
     let ds = dirs(&["/a", "/b", "/c"]);
     let found = choices(&all, &ds, "", Path::new(HOME), 2);
     assert_eq!(chosen(&found), ["scratch", "o", "a", "/a", "/b"]);
@@ -304,13 +290,7 @@ fn each_group_keeps_no_more_than_the_cap() {
 
 #[test]
 fn a_scratch_session_is_offered_above_everything_while_the_query_answers_to_it() {
-    let all = sessions(
-        &EnvironmentId::default(),
-        &tree(),
-        None,
-        &Completions::default(),
-        &Changes::default(),
-    );
+    let all = session_offers();
     let pick = |q: &str| chosen(&choices(&all, &[], q, Path::new(HOME), 10));
     assert_eq!(pick("")[0], "scratch");
     // The session named scratch answers too, after it.
@@ -321,13 +301,7 @@ fn a_scratch_session_is_offered_above_everything_while_the_query_answers_to_it()
 
 #[test]
 fn each_group_is_headed_once_above_its_first_row() {
-    let all = sessions(
-        &EnvironmentId::default(),
-        &tree(),
-        None,
-        &Completions::default(),
-        &Changes::default(),
-    );
+    let all = session_offers();
     let ds = dirs(&["/a", "/b"]);
     let headings = |found: &[Choice]| -> Vec<Option<&str>> {
         lines(found, Path::new(HOME))
@@ -349,13 +323,7 @@ fn each_group_is_headed_once_above_its_first_row() {
 #[test]
 fn a_row_draws_a_directory_by_its_short_path_a_session_by_its_name_and_place_and_the_scratch_row_by_what_it_starts()
  {
-    let all = sessions(
-        &EnvironmentId::default(),
-        &tree(),
-        None,
-        &Completions::default(),
-        &Changes::default(),
-    );
+    let all = session_offers();
     let found = [
         Choice::Scratch,
         Choice::Session(all[1].clone()),
@@ -558,13 +526,7 @@ fn a_term_at_a_state_keeps_the_sessions_in_that_state() {
 
 #[test]
 fn a_query_naming_a_state_offers_only_sessions() {
-    let all = sessions(
-        &EnvironmentId::default(),
-        &tree(),
-        None,
-        &Completions::default(),
-        &Changes::default(),
-    );
+    let all = session_offers();
     let ds = dirs(&["/w/api"]);
     let pick = |q: &str| chosen(&choices(&all, &ds, q, Path::new(HOME), 10));
     assert_eq!(pick("@"), ["o", "a", "z"]);
