@@ -1235,7 +1235,9 @@ identical build again is safe. A different build must have a higher version
 code. A failed publication leaves the current update available.
 
 While the app is open, it checks the selected machine's paired gateway for
-a newer version, even when the gateway cannot relay the work protocol.
+a newer version once the gateway answers, even when the work host is
+unavailable or its protocol is incompatible. Retrying the work connection
+over the same working route keeps the current offer.
 It checks when it connects, when you return to it, and every ten minutes while
 it stays open. Update checks pause in the background. When the same connection
 is retained, the app restores its last offer.
