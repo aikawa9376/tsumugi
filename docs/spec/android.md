@@ -527,7 +527,8 @@ Connector, memory tidy, **Read all projects' progress**
 ([other projects](bots.md#other-projects)) and
 **GitHub events** ([event triggers](event-triggers.md)) settings apply
 immediately. The last two are offered only where the work host takes them. **Save** applies the bot's basic
-fields.
+fields. The editor stays open while saving a change, including a schedule
+or Slack setting, or switching Home Chat.
 
 On hosts that support memory tidy, **Tidy now** works even without a running
 Home Chat. With a running chat, you can let the bot switch to a new one as
@@ -551,7 +552,8 @@ On a host that supports Slack messages, the editor of a saved bot can
 connect its Slack app, show connection problems, pause or resume delivery,
 manage senders and choose automatic replies. Disconnecting asks first.
 The phone masks both tokens and never saves them. If connection is uncertain,
-it checks the host again without resending the tokens.
+it checks the host again without resending the tokens. The editor shows the
+uncertainty until that check succeeds.
 
 ### Signing a bot in to a connector
 
@@ -1382,6 +1384,9 @@ calls out requests for your reply without pulsing.
 - tidy_now_leaves_the_chat_to_the_bots_switch_setting
 - the_last_completed_tidy_reports_its_time_memory_and_chat_outcome
 - tidyActionsFollowTheChatAndDisableTogetherWhileRunning
+- slackRecheckStaysVisibleUntilRead
+- savedProfileFollowsTheAddressedBot
+- eachPendingEditKeepsTheSheetOpen
 - a_new_schedule_is_asked_for_the_bot_in_the_mode_chosen
 - a_draft_that_cannot_be_read_is_refused_before_it_is_sent
 - the_editor_shows_only_the_bots_schedules_with_when_they_run_and_how_the_last_ended
