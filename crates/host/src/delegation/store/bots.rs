@@ -725,6 +725,25 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_mcp_write_rolls_back_grants_and_a_failed_cleanup_blocks_the_write() {
+        let (_dir, mut store) = store();
+        project(&mut store, "p1");
+        store.create_bot("b1", "p1", "R", "", None, None).unwrap();
+        store.set_bot_mcp_server("b1", "s1", true).unwrap();
+        let error = store
+            .clear_mcp_grants(&["s1"], || Err("write failed".into()))
+            .unwrap_err();
+        assert!(error.contains("write failed"));
+        assert_eq!(store.bot("b1").unwrap().mcp_servers, ["s1"]);
+        store.connection.execute_batch("CREATE TRIGGER refuse BEFORE DELETE ON bot_mcp_servers BEGIN SELECT RAISE(ABORT, 'cleanup failed'); END;").unwrap();
+        let error = store
+            .clear_mcp_grants(&["s1"], || panic!("must not write"))
+            .unwrap_err();
+        assert!(error.contains("cleanup failed"));
+        assert_eq!(store.bot("b1").unwrap().mcp_servers, ["s1"]);
+    }
+
+    #[test]
     fn a_bot_has_no_mcp_server_until_one_is_turned_on_and_deleting_it_forgets_them() {
         let (_dir, mut store) = store();
         project(&mut store, "p1");

@@ -988,3 +988,48 @@ fn why_a_server_is_not_resolved_is_said_without_a_value() {
         assert!(!why.to_string().is_empty());
     }
 }
+
+#[test]
+fn server_grants_survive_renames_but_not_scope_changes_or_removal() {
+    let dir = new_dir();
+    let mut store =
+        crate::delegation::store::Store::open(&dir.path().with_file_name("state.sqlite3")).unwrap();
+    store.create_project("p1", "Project", "").unwrap();
+    let mut a = bots_only(stdio("a", "files", false));
+    let b = bots_only(stdio("b", "other", false));
+    let save_list = |store: &mut crate::delegation::store::Store, servers: Vec<McpServer>| {
+        saved(
+            save_in(
+                store,
+                dir.path(),
+                &current(dir.path()).revision,
+                servers.into_iter().map(|s| edit(s, None)).collect(),
+                &[],
+            )
+            .unwrap(),
+        )
+    };
+    save_list(&mut store, vec![a.clone(), b.clone()]);
+    for id in ["one", "two"] {
+        store.create_bot(id, "p1", id, "", None, None).unwrap();
+        for server in ["a", "b"] {
+            store.set_bot_mcp_server(id, server, true).unwrap();
+        }
+    }
+    a.name = "renamed".into();
+    save_list(&mut store, vec![a.clone(), b.clone()]);
+    assert_eq!(store.bot("one").unwrap().mcp_servers, ["a", "b"]);
+    a.scope = Some(McpScope::All);
+    save_list(&mut store, vec![a.clone(), b.clone()]);
+    for id in ["one", "two"] {
+        assert_eq!(store.bot(id).unwrap().mcp_servers, ["b"]);
+    }
+    a.scope = Some(McpScope::Bots);
+    save_list(&mut store, vec![a.clone()]);
+    for id in ["one", "two"] {
+        assert!(store.bot(id).unwrap().mcp_servers.is_empty());
+    }
+    store.set_bot_mcp_server("one", "b", true).unwrap();
+    save_list(&mut store, vec![a, b]);
+    assert!(store.bot("one").unwrap().mcp_servers.is_empty());
+}
