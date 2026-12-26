@@ -306,8 +306,54 @@ where
 
 /// Whether `line` asks the work host to stop.
 fn asks_to_stop(line: &[u8]) -> bool {
-    serde_json::from_slice::<serde_json::Value>(line)
-        .is_ok_and(|value| value.get("op").and_then(|op| op.as_str()) == Some("stop"))
+    use serde::Deserializer;
+    use serde::de::{IgnoredAny, MapAccess, Visitor};
+
+    #[derive(serde::Deserialize)]
+    #[serde(field_identifier, rename_all = "lowercase")]
+    enum Field {
+        Op,
+        #[serde(other)]
+        Other,
+    }
+
+    #[derive(serde::Deserialize)]
+    #[serde(untagged)]
+    enum Operation<'a> {
+        Name(#[serde(borrow)] std::borrow::Cow<'a, str>),
+        Other(IgnoredAny),
+    }
+
+    struct Request;
+
+    impl<'de> Visitor<'de> for Request {
+        type Value = bool;
+
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("a work request")
+        }
+
+        fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> Result<bool, M::Error> {
+            // A derived struct rejects duplicate keys, which would let a stop through.
+            let mut stop = false;
+            while let Some(field) = map.next_key::<Field>()? {
+                match field {
+                    Field::Op => {
+                        if let Operation::Name(name) = map.next_value::<Operation<'_>>()? {
+                            stop |= name == "stop";
+                        }
+                    }
+                    Field::Other => {
+                        map.next_value::<IgnoredAny>()?;
+                    }
+                }
+            }
+            Ok(stop)
+        }
+    }
+
+    let mut json = serde_json::Deserializer::from_slice(line);
+    matches!(json.deserialize_map(Request), Ok(true)) && json.end().is_ok()
 }
 
 /// A paired work machine, reached at `address`.
@@ -630,6 +676,33 @@ mod tests {
         let setup = setup().await;
         let (_, remote) = paired(&setup);
         assert_eq!(remote.info().await.unwrap(), b"{\"instance\":\"default\"}");
+    }
+
+    #[test]
+    fn any_top_level_stop_in_a_valid_request_is_blocked() {
+        for line in [
+            r#"{"op":"stop"}"#,
+            r#"{"op":"\u0073top"}"#,
+            r#"{"op":"stop","op":"list"}"#,
+            r#"{"op":"list","\u006fp":"stop"}"#,
+            r#"{"op":42,"op":"stop","op":null}"#,
+        ] {
+            assert!(asks_to_stop(line.as_bytes()), "{line}");
+        }
+        for line in [
+            r#"{"op":"list","payload":{"op":"stop"}}"#,
+            r#"{"op":["stop"]}"#,
+            r#"{"op":false}"#,
+            r#"{"op":"stop","bad":}"#,
+            r#"{"op":"stop"} trailing"#,
+        ] {
+            assert!(!asks_to_stop(line.as_bytes()), "{line}");
+        }
+        let payload = "x".repeat(MAX_LINE - 64);
+        for op in ["list", "stop"] {
+            let line = format!(r#"{{"payload":"{payload}","op":"{op}"}}"#);
+            assert_eq!(asks_to_stop(line.as_bytes()), op == "stop");
+        }
     }
 
     #[tokio::test]
