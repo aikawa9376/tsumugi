@@ -501,7 +501,7 @@ for good, by showing no dialog for some seconds without a break while nothing
 else asks for your answer, is taken as lost: the session shows as done at its
 prompt, in the background when work still runs behind it, or working when a
 turn runs on its screen.
-Work it started, such as subagents or shells, still running after a report
+Work it started, such as subagents, shells or monitors, still running after a report
 that its turn ended, as its screen or its transcript tells, shows it as in the
 background, not done, until that work ends. For Codex and Antigravity,
 a child counts only while the parent program runs. It stops counting when
@@ -757,6 +757,7 @@ short summary of the error that ended the turn.
 - how a program left is kept with its session after it is closed
 - a summary of an ended session is asked for only by its button, read only of a host that can write one, and its answer is dropped once the sheet shows another
 - Codex's conversation names are read from the latest part of its index, and a cut line is passed over
+- Claude Code's footer tells work running behind a turn that ended when it counts shells, monitors or, where a timer is set beside them, background tasks, and not when it counts agents
 - a report of waiting whose screen shows no dialog for twenty seconds without a break is taken as lost and stands as done, in the background or working as the screen reads
 - a dialog on screen, an unreadable or undecided screen, a question unanswered in the transcript, a host-held approval or another report keeps or resets the wait
 - no recorded or known permission, question, trust or picker dialog of any agent reads as idle, working or in the background

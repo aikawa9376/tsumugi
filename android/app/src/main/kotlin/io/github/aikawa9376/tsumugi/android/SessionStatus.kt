@@ -45,7 +45,9 @@ internal fun sessionStatus(session: SessionEntry): SessionStatusInfo {
             else -> SessionStatusInfo("Reporting to $lead", StatusTone.Idle)
         }
         else -> when (session.state) {
-            "working", "background" -> SessionStatusInfo("Working", StatusTone.Working)
+            "working" -> SessionStatusInfo("Working", StatusTone.Working)
+            // Its turn ended, and work it started, such as a build, goes on behind it.
+            "background" -> SessionStatusInfo("In background", StatusTone.Working)
             "starting" -> SessionStatusInfo("Starting", StatusTone.Working)
             // Waiting for other sessions, not for the user: no tone calls it out.
             "awaiting" -> when (lead) {

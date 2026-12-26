@@ -64,9 +64,10 @@ A sleeping or exited session can still be read while the work host lists it.
 
 Each session shows how it stands in a compact coloured badge beside its name,
 in the list and above its conversation: what it waits for, such as permission,
-a choice or a reply; working; idle; failed or exited. A status is worded
+a choice or a reply; working; in background, while work it started goes on
+behind a turn that ended; idle; failed or exited. A status is worded
 rather than drawn as an icon because what a session waits for takes words to
-tell apart. Working is blue, waiting on you amber, idle muted, and failed or
+tell apart. Working and in background are blue, waiting on you amber, idle muted, and failed or
 exited red, in the light and the dark theme.
 
 ### Status colours and words
@@ -1574,6 +1575,7 @@ calls out requests for your reply without pulsing.
 - an update must be newer and match the advertised version, app and signer
 - an update hands over the compile profile packed in it, and one without a profile still installs
 
+- a session whose turn ended with work still running says In background, not Working, in the working tone
 - a session's status is worded by what it waits for, and toned by whether it works, waits on you, is done, is idle or has failed
 - a worker's turn ending or reply is badged by whom it reports to in the idle tone, and its question is still waiting on you
 - a session waiting on its workers is idle, badged as waiting on its opener for a worker and as waiting for workers for any other
