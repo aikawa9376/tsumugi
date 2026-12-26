@@ -6736,7 +6736,6 @@ name = "tsumugi-agents"
 version = "0.0.0"
 dependencies = [
  "base64 0.23.1",
- "libc",
  "regex",
  "rusqlite",
  "serde",
@@ -6792,7 +6791,6 @@ dependencies = [
  "serde",
  "serde_json",
  "shell-words",
- "tempfile",
  "toml 1.1.8+spec-1.1.0",
  "toml_edit 0.25.17+spec-1.1.0",
  "tsumugi-model",
@@ -6839,7 +6837,6 @@ dependencies = [
  "tsumugi-sys",
  "tsumugi-term",
  "tsumugi-vcs",
- "wuff",
 ]
 
 [[package]]
@@ -6848,7 +6845,6 @@ version = "0.0.0"
 dependencies = [
  "base64 0.23.1",
  "pulldown-cmark",
- "rustls",
  "serde",
  "serde_json",
  "tempfile",
@@ -6947,7 +6943,6 @@ dependencies = [
  "image",
  "libc",
  "png 0.18.1",
- "serde_json",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
