@@ -1,0 +1,629 @@
+use dioxus::prelude::*;
+use tsumugi_core::content::kept_text;
+use tsumugi_core::details::Scroll;
+
+use super::{Action, Answer, AppCtx, Ask, Effect, EnvironmentId, HostLink, Key, Links, Msg, Rc};
+use crate::layout::Kept as _;
+
+impl AppCtx {
+    pub(super) fn run(&self, effects: Vec<Effect>) {
+        // Taken out, as a request run may show another environment.
+        let links = self.links.peek().clone();
+        let local = |effect: Effect| match refused(&effect, |e| self.remote_status_of(e).is_some())
+        {
+            Some(why) => self.notice(why.into()),
+            None => self.run_local(effect),
+        };
+        run(effects, &links, local);
+    }
+
+    /// Carry out `effect`, one the window does itself rather than a host.
+    fn run_local(&self, effect: Effect) {
+        match effect {
+            // The scaling hook draws chrome.zoom with this window's monitor
+            // factor. Applying the raw adjustment here would briefly undo it.
+            Effect::Zoom(_) => {}
+            Effect::Open { target, .. } => open([target]),
+            Effect::OpenPort {
+                environment,
+                port,
+                url,
+            } => match self.forward_port(&environment, port) {
+                Ok(local) if local == port => open([url]),
+                Ok(local) => {
+                    self.notice(format!(
+                        "Forwarded port {port} of the work machine to localhost:{local}"
+                    ));
+                    open([format!("http://localhost:{local}")]);
+                }
+                Err(text) => self.notice(text),
+            },
+            Effect::Reveal { path, .. } => open(["-R".into(), path]),
+            Effect::PullWorktree { .. }
+            | Effect::SetCheckpoint { .. }
+            | Effect::Sleep { .. }
+            | Effect::CleanupScan { .. }
+            | Effect::CleanupSetPinned { .. }
+            | Effect::SwitchBranch { .. }
+            | Effect::WorktreeStarts { .. }
+            | Effect::WorktreeCreate { .. }
+            | Effect::WorktreeSetup { .. }
+            | Effect::WorktreeInspect { .. }
+            | Effect::LookForPageHome { .. }
+            | Effect::WorktreeMergeInspect { .. }
+            | Effect::WorktreeMerge { .. }
+            | Effect::WorktreeResolve { .. }
+            | Effect::WorktreeDelete { .. }
+            | Effect::Git { .. }
+            | Effect::GitHubWrite { .. }
+            | Effect::GenerateText { .. }
+            | Effect::ReviewGuide { .. }
+            | Effect::ReadReview { .. }
+            | Effect::MoveReviewPosition { .. }
+            | Effect::ConfirmReviewPoint { .. }
+            | Effect::GitHubFixContext { .. } => self.run_worktree_effect(effect),
+            Effect::Copy { text, done } => {
+                let told = match crate::clipboard::copy_to_clipboard(&text) {
+                    Ok(()) => done,
+                    Err(e) => format!("cannot copy: {e}"),
+                };
+                self.notice(told);
+            }
+            Effect::FocusTurnSnapshots => {
+                document::eval(
+                    "document.querySelector('.details-scroll .snapshot-target')?.focus()",
+                );
+            }
+            Effect::ScrollDetails(scroll) => {
+                let by = match scroll {
+                    Scroll::Down => "17",
+                    Scroll::Up => "-17",
+                    Scroll::HalfDown => "b.clientHeight / 2",
+                    Scroll::HalfUp => "-b.clientHeight / 2",
+                    Scroll::Top => "-b.scrollHeight",
+                    Scroll::Bottom => "b.scrollHeight",
+                };
+                document::eval(&format!(
+                    "const b = document.querySelector('.details-scroll'); if (b) b.scrollBy(0, {by});"
+                ));
+            }
+            Effect::Notice(text) => self.notice(text),
+            Effect::MakeEntry {
+                environment,
+                worktree,
+                path,
+                dir,
+            } => {
+                let app = *self;
+                let made = app.ask_in(
+                    &environment,
+                    Ask::MakeEntry {
+                        path: path.clone(),
+                        dir,
+                    },
+                );
+                spawn(async move {
+                    match made.await {
+                        Answer::Done => app.dispatch(Msg::EntryMade {
+                            environment,
+                            worktree,
+                            path,
+                            dir,
+                        }),
+                        Answer::Failed { text } => app.notice(text),
+                        answer => app.notice(format!("the work host answered {answer:?}")),
+                    }
+                });
+            }
+            Effect::ShowReport(environment, id) => self.dispatch(Msg::ReportShow(environment, id)),
+            Effect::ScrollReport(scroll) => crate::report_sheet::scroll(scroll),
+            Effect::ShowEnded(environment, code) => {
+                self.dispatch(Msg::EndedShow(environment, code))
+            }
+            Effect::AskEnded {
+                environment,
+                code,
+                asked,
+            } => {
+                let app = *self;
+                let read = app.ask_in(&environment, Ask::ReadEndedSession { code });
+                self.keep(async move {
+                    let answer = Box::new(read.await);
+                    app.dispatch(Msg::EndedRead { asked, answer });
+                });
+            }
+            Effect::AskEndedSummary {
+                environment,
+                code,
+                asked,
+            } => {
+                let app = *self;
+                let written = app.ask_in(&environment, Ask::SummarizeEndedSession { code });
+                self.keep(async move {
+                    let answer = Box::new(written.await);
+                    app.dispatch(Msg::EndedSummarized { asked, answer });
+                });
+            }
+            Effect::ScrollEnded(scroll) => crate::ended_sheet::scroll(scroll),
+            Effect::ShowSession(environment, id) => {
+                self.dispatch(Msg::ShowSession(environment, id))
+            }
+            Effect::Show { thing, how } => self.dispatch(Msg::Show {
+                thing,
+                place: None,
+                how: Some(how),
+            }),
+            Effect::OpenFile {
+                environment,
+                path,
+                how,
+            } => self.dispatch(Msg::OpenFileIn(environment, path, how)),
+            Effect::OpenAddress {
+                environment,
+                worktree,
+                url,
+                how,
+            } => crate::browser::open_at(*self, environment, worktree, url, how),
+            Effect::FindInPage(window) => crate::browser::ask_find(window),
+            Effect::ReopenPage {
+                environment,
+                worktree,
+            } => crate::browser::reopen(*self, environment, worktree),
+            Effect::KeepResource {
+                environment,
+                dir,
+                target,
+                label,
+            } => {
+                let app = *self;
+                let kept = app.ask_in(
+                    &environment,
+                    Ask::KeepResource {
+                        dir,
+                        target: target.clone(),
+                        label,
+                        note: None,
+                    },
+                );
+                spawn(async move {
+                    match kept.await {
+                        Answer::Done => app.notice(format!("Kept {target} in resources")),
+                        Answer::Failed { text } | Answer::Unconfirmed { text } => app.notice(text),
+                        answer => app.notice(format!("the work host answered {answer:?}")),
+                    }
+                });
+            }
+            Effect::CaptureScreen { delay } => crate::screen_capture::take(*self, delay),
+            Effect::KeepCapture {
+                keeping,
+                screen,
+                part,
+            } => crate::screen_capture::keep(*self, keeping, screen, part),
+            Effect::OpenTreeMenu(row) => crate::shell::overlays::open_tree_menu(*self, row),
+            Effect::OpenAttachMenu(input) => crate::attach::open_menu(*self, input),
+            Effect::KeepAttachment { into, mime, data } => {
+                crate::attach::keep(*self, into, mime, data)
+            }
+            Effect::BrowseFiles(input) => crate::attach::browse(*self, input),
+            Effect::UploadFiles { into, paths } => crate::attach::upload(*self, into, paths),
+            Effect::KeepAttachmentFiles { into, paths } => {
+                crate::attach::keep_files(*self, into, paths)
+            }
+            Effect::DropCapture => crate::screen_capture::drop_stills(),
+            Effect::SyncTask {
+                environment,
+                id,
+                on,
+            } => {
+                let app = *self;
+                let asked = app.ask_in(&environment, Ask::SyncTask { id, on });
+                spawn(async move {
+                    match asked.await {
+                        Answer::Done if on => app.notice("The main checkouts show the task".into()),
+                        Answer::Done => {
+                            app.notice("The main checkouts are back where they were".into())
+                        }
+                        Answer::Failed { text } | Answer::Unconfirmed { text } => app.notice(text),
+                        answer => app.notice(format!("the work host answered {answer:?}")),
+                    }
+                });
+            }
+            Effect::ChangeProject { environment, ask } => {
+                let app = *self;
+                let asked = app.ask_in(&environment, ask);
+                spawn(async move {
+                    match asked.await {
+                        Answer::Done => {}
+                        Answer::Failed { text } | Answer::Unconfirmed { text } => app.notice(text),
+                        answer => app.notice(format!("the work host answered {answer:?}")),
+                    }
+                });
+            }
+            Effect::NewBotChat {
+                environment,
+                id,
+                name,
+                force,
+            } => self.new_bot_chat(environment, id, name, force),
+            Effect::DropResource { environment, id } => {
+                let app = *self;
+                let dropped = app.ask_in(&environment, Ask::DropResource { id });
+                spawn(async move {
+                    match dropped.await {
+                        Answer::Done => app.notice("Removed from resources".into()),
+                        Answer::Failed { text } | Answer::Unconfirmed { text } => app.notice(text),
+                        answer => app.notice(format!("the work host answered {answer:?}")),
+                    }
+                });
+            }
+            Effect::Lightbox(thing) => self.dispatch(Msg::LightboxOpen(thing)),
+            Effect::KeepContent(kept) => {
+                let path = content_path();
+                if let Some(dir) = path.parent() {
+                    let _ = std::fs::create_dir_all(dir);
+                }
+                if std::fs::write(path, kept_text(&kept)).is_ok() {
+                    let _ = std::fs::remove_file(shown_path());
+                }
+            }
+            // Told only while the window is not in front, and by one window
+            // of the instance alone.
+            Effect::NotifyWaiting(told) | Effect::NotifyNotices(told) => {
+                if !crate::input::in_front()
+                    && crate::window_socket::first_open(
+                        &crate::window_socket::windows(),
+                        crate::window_socket::number(),
+                    )
+                {
+                    for (name, why) in told {
+                        spawn(crate::alerts::notify_waiting(&name, &why));
+                    }
+                }
+            }
+            Effect::KeepReads(reads) => {
+                let path = reads_path();
+                if let Some(dir) = path.parent() {
+                    let _ = std::fs::create_dir_all(dir);
+                }
+                if let Err(error) = std::fs::write(&path, reads.to_json()) {
+                    tracing::warn!(%error, "cannot keep what was read of the notices");
+                }
+            }
+            Effect::KeepMutes(mutes) => {
+                let path = mutes_path();
+                if let Some(dir) = path.parent() {
+                    let _ = std::fs::create_dir_all(dir);
+                }
+                if let Err(error) = std::fs::write(&path, mutes.to_json()) {
+                    tracing::warn!(%error, "cannot keep what was muted");
+                }
+            }
+            Effect::KeepOrganize(organize) => {
+                let path = organize_path();
+                if let Some(dir) = path.parent() {
+                    let _ = std::fs::create_dir_all(dir);
+                }
+                if let Err(error) = std::fs::write(&path, organize.to_json()) {
+                    tracing::warn!(%error, "cannot keep how the tree is arranged");
+                }
+            }
+            Effect::CatchUpAsk {
+                view,
+                environment,
+                epoch,
+                operation,
+            } => {
+                let link = self.exact_link(&environment);
+                let app = *self;
+                self.keep(async move {
+                    let Some(link) = link else {
+                        app.dispatch(Msg::CatchUpConnection {
+                            view,
+                            connection: None,
+                        });
+                        return;
+                    };
+                    let answer = link.ask_catch_up_on(epoch, operation).await;
+                    let connection = app
+                        .exact_link(&environment)
+                        .filter(|current| Rc::ptr_eq(current, &link))
+                        .and_then(|link| link.catch_up_connection());
+                    app.dispatch(Msg::CatchUpConnection { view, connection });
+                    app.dispatch(Msg::CatchUpResult {
+                        view,
+                        epoch,
+                        operation,
+                        answer,
+                        at_ms: tsumugi_model::time::now_ms(),
+                    });
+                });
+            }
+            Effect::OpenSettings(environment) => self.open_settings(&environment),
+            Effect::EnvironmentClosed(environment) => {
+                let mut links = self.links;
+                links.write().remove(&environment);
+            }
+            Effect::RetryEnvironment(environment) => self.retry_remote(&environment),
+            Effect::PairAgain(environment) => match crate::connection::work_machine(&environment) {
+                Some(machine) => {
+                    self.pair_again(machine.address, self.environment_name(&environment))
+                }
+                None => self.notice("this computer has no work machine to pair with".into()),
+            },
+            Effect::OpenRemoteEditor(environment) => {
+                let editor = std::env::var("TSUMUGI_REMOTE_EDITOR")
+                    .ok()
+                    .filter(|editor| !editor.trim().is_empty())
+                    .unwrap_or_else(|| "code".into());
+                match crate::connection::ssh_destination(&environment) {
+                    None => self.notice(
+                        "this machine was not paired by `tsumugi connect ssh`, so there is no ssh destination to open an editor on".into(),
+                    ),
+                    Some(host) => match tsumugi_connect::ssh::remote_editor(&editor, &host, None) {
+                        None => self.notice(format!(
+                            "cannot open {editor} on {host}: only VS Code, VS Code Insiders, Cursor and Zed open ssh hosts; name one in $TSUMUGI_REMOTE_EDITOR"
+                        )),
+                        Some(words) => {
+                            if let Err(e) = std::process::Command::new(&words[0])
+                                .args(&words[1..])
+                                .spawn()
+                            {
+                                self.notice(format!("cannot run {}: {e}", words[0]));
+                            }
+                        }
+                    },
+                }
+            }
+            Effect::CloseWindow => dioxus::desktop::window().close(),
+            Effect::OpenWindow => {
+                if let Err(e) = open_another_window() {
+                    self.notice(format!("cannot open another window: {e}"));
+                }
+            }
+            effect @ (Effect::Viewer { .. }
+            | Effect::TakeSuggestion { .. }
+            | Effect::EndShell { .. }
+            | Effect::FilterFocus(_)
+            | Effect::BoardSearch(_)
+            | Effect::PromptOffer(_)
+            | Effect::PromptCommands(_)
+            | Effect::Palette(_)
+            | Effect::PromptRoot(_)
+            | Effect::StartFloating { .. }
+            | Effect::FloatingKey(_)
+            | Effect::FloatingText { .. }
+            | Effect::StartTerminal(_)
+            | Effect::SavedCommand(_)
+            | Effect::StartDiffEditor { .. }
+            | Effect::OpenLogin { .. }
+            | Effect::Clone { .. }
+            | Effect::PromptClose(_)
+            | Effect::StartWriting
+            | Effect::KeepPanes { .. }
+            | Effect::PaneKey(_)
+            | Effect::PaneScrollKey(_)
+            | Effect::PaneText { .. }
+            | Effect::PaneWheel(_)
+            | Effect::ReaderKey(_)
+            | Effect::ReadConsole(_)
+            | Effect::ConsoleLive
+            | Effect::PromptKey(_)
+            | Effect::PromptText { .. }
+            | Effect::KeepImage { .. }
+            | Effect::KeepImageFiles(_)
+            | Effect::Annotation(_)
+            | Effect::PromptAttach(_)
+            | Effect::AskInput(_)
+            | Effect::SideChat(..)
+            | Effect::SendQueuedNow { .. }
+            | Effect::PromptRecall { .. }
+            | Effect::RemoveImage(_)
+            | Effect::TakePrompt
+            | Effect::SendPrompt(_)
+            | Effect::StartDraft(_)
+            | Effect::PromptSent
+            | Effect::PromptRestore { .. }
+            | Effect::PromptShow(_)
+            | Effect::Resume { .. }
+            | Effect::Fork { .. }
+            | Effect::RestartDaemon(_)
+            | Effect::BringBack { .. }
+            | Effect::LetGo { .. }
+            | Effect::Browser { .. }
+            | Effect::TypeInto { .. }) => self.hand(effect),
+            Effect::Perform(action) => self.perform(action, None),
+            Effect::PerformKey(action, key) => self.perform(action, Some(key)),
+            Effect::AskInputAfter(after) => self.later(after, Msg::AskInput),
+            Effect::LapsePull { pull, after } => self.later(after, Msg::PullLapsed(pull)),
+            Effect::LapseCompose { asked, after } => {
+                self.later(after, Msg::ComposeLapsed(asked));
+            }
+            Effect::KeepLayout(layout) => layout.save(),
+            Effect::ScrollKeysHelp(lines) => crate::keys_help_view::scroll(lines),
+            Effect::LapseNotice {
+                notice,
+                text,
+                after,
+            } => self.later(after, Msg::NoticeLapsed { notice, text }),
+            Effect::Host { .. } => unreachable!("requests go to the host link"),
+        }
+    }
+
+    /// Dispatch `msg` once `after` has passed.
+    fn later(&self, after: std::time::Duration, msg: Msg) {
+        let app = *self;
+        spawn(async move {
+            tokio::time::sleep(after).await;
+            app.dispatch(msg);
+        });
+    }
+}
+
+impl AppCtx {
+    pub(crate) fn perform(&self, action: Action, key: Option<Key>) {
+        let performer = self.performer.read().clone();
+        if let Some(perform) = performer {
+            perform(action, key);
+        }
+    }
+
+    fn hand(&self, effect: Effect) {
+        let mut handed = self.handed;
+        let now = handed.write().hand(effect);
+        if let Some((run, effect)) = now {
+            run(effect);
+        }
+    }
+}
+
+/// Why the window does not carry out `effect` itself, where `remote` says
+/// which environments are on a work machine: a path of such an environment
+/// is not on this computer for a local application, the Finder or a viewer
+/// to open, while an address opens from anywhere and a path of an
+/// environment on this computer still opens.
+pub(super) fn refused(
+    effect: &Effect,
+    remote: impl Fn(&EnvironmentId) -> bool,
+) -> Option<&'static str> {
+    match effect {
+        Effect::Open {
+            environment,
+            target,
+        } if remote(environment)
+            && !target.starts_with("https://")
+            && !target.starts_with("http://") =>
+        {
+            Some("Opening a remote path in a local application is unavailable")
+        }
+        Effect::Reveal { environment, .. } if remote(environment) => {
+            Some("This path is on the work machine and cannot be revealed here")
+        }
+        Effect::Viewer { environment, .. } if remote(environment) => {
+            Some("Remote file previews are unavailable")
+        }
+        _ => None,
+    }
+}
+
+/// `/usr/bin/open` run with `args`, without waiting for it.
+pub(crate) fn open<const N: usize>(args: [String; N]) {
+    open_args(args);
+}
+
+/// `/usr/bin/open` run with `args`, without waiting for it: `-R` and a path
+/// shows it in the Finder, `-t` and a path opens it in the text editor, and a
+/// path or an address alone opens it as the Finder would.
+#[cfg(target_os = "macos")]
+pub(crate) fn open_args(args: impl IntoIterator<Item = impl AsRef<std::ffi::OsStr>>) {
+    super::run_detached("/usr/bin/open", args);
+}
+
+/// Open local files and addresses through the Linux desktop's default handlers.
+#[cfg(target_os = "linux")]
+pub(crate) fn open_args(args: impl IntoIterator<Item = impl AsRef<std::ffi::OsStr>>) {
+    let args = args
+        .into_iter()
+        .map(|arg| arg.as_ref().to_owned())
+        .collect::<Vec<_>>();
+    if let Some(command) = tsumugi_sys::desktop::open_command(&args) {
+        super::run_detached("xdg-open", command.get_args());
+    }
+}
+
+/// What `/usr/bin/open` does with `args` on a Mac, done by Windows' own:
+/// Explorer shows a path or opens it as its type says, and Notepad edits text.
+#[cfg(windows)]
+pub(crate) fn open_args(args: impl IntoIterator<Item = impl AsRef<std::ffi::OsStr>>) {
+    let args: Vec<std::ffi::OsString> = args.into_iter().map(|a| a.as_ref().into()).collect();
+    match args.as_slice() {
+        [how, path] if how == "-R" => {
+            let mut select = std::ffi::OsString::from("/select,");
+            select.push(path);
+            super::run_detached("explorer", [select]);
+        }
+        [how, path] if how == "-t" => super::run_detached("notepad", [path]),
+        [target] => super::run_detached("explorer", [target]),
+        _ => {}
+    }
+}
+
+/// `program` run with `args`, without waiting for it.
+pub(crate) fn run_detached(
+    program: &str,
+    args: impl IntoIterator<Item = impl AsRef<std::ffi::OsStr>>,
+) {
+    let mut cmd = tokio::process::Command::new(program);
+    cmd.args(args);
+    spawn(async move {
+        let _ = cmd.status().await;
+    });
+}
+
+/// Open another window of this instance, in a process of its own as every
+/// window is.
+fn open_another_window() -> std::io::Result<()> {
+    let program = crate::panes::tsumugi_program();
+    let mut window = std::process::Command::new(program)
+        .args([
+            "--instance",
+            &tsumugi_model::paths::instance(),
+            "--new-window",
+        ])
+        .stdin(std::process::Stdio::null())
+        .spawn()?;
+    // Waited for, so a window closed before this one leaves nothing behind.
+    std::thread::spawn(move || window.wait());
+    Ok(())
+}
+
+/// Where this window keeps its content, under its number.
+pub(super) fn content_path() -> std::path::PathBuf {
+    crate::window_socket::kept_path("content.json")
+}
+
+/// Where this window keeps which notices it has read, under its number.
+pub(super) fn reads_path() -> std::path::PathBuf {
+    crate::window_socket::kept_path("notice-reads.json")
+}
+
+/// Where this window keeps which workspaces and worktrees it silenced,
+/// under its number.
+pub(super) fn mutes_path() -> std::path::PathBuf {
+    crate::window_socket::kept_path("notice-mutes.json")
+}
+
+/// Where this window keeps how it arranged the tree, under its number.
+pub(super) fn organize_path() -> std::path::PathBuf {
+    crate::window_socket::kept_path("tree-organize.json")
+}
+
+/// Where this window kept the one tab its focused window showed, before it
+/// kept the whole content.
+pub(super) fn shown_path() -> std::path::PathBuf {
+    crate::window_socket::kept_path("shown")
+}
+
+/// `effects` carried out in order: requests sent through the link of the
+/// environment they are for, the rest done by the window through `local`.
+pub(super) fn run(
+    effects: Vec<Effect>,
+    links: &Links<impl HostLink>,
+    mut local: impl FnMut(Effect),
+) {
+    for effect in effects {
+        match effect {
+            Effect::Host {
+                environment,
+                request,
+            } => match links.get(&environment) {
+                Some(link) => link.send(request),
+                None => tracing::warn!(
+                    ?environment,
+                    ?request,
+                    "no link to the environment; the request is dropped"
+                ),
+            },
+            effect => local(effect),
+        }
+    }
+}
