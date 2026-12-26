@@ -410,6 +410,7 @@ fn saved_issues_wait_for_start_then_run_in_order_and_survive_a_work_host_restart
     let agent = root.join("agent.sh");
     let runs = root.join("runs");
     let release = root.join("release");
+    let finished = root.join("finished");
     std::fs::write(
         &agent,
         format!(
@@ -417,10 +418,11 @@ fn saved_issues_wait_for_start_then_run_in_order_and_survive_a_work_host_restart
          printf '%s ' \"$@\" | tr '\\n' ' ' >> '{}'\necho >> '{}'\n\
          printf '\\033]7501;state=working\\033\\\\'\n\
          while [ ! -f '{}' ]; do sleep 0.05; done\n\
-         printf '\\033]7501;state=done\\033\\\\'\nexec sleep 600\n",
+         printf '\\033]7501;state=done\\033\\\\'\necho done >> '{}'\nexec sleep 600\n",
             runs.display(),
             runs.display(),
             release.display(),
+            finished.display(),
         ),
     )
     .unwrap();
@@ -487,7 +489,16 @@ fn saved_issues_wait_for_start_then_run_in_order_and_survive_a_work_host_restart
     // next one to start.
     drop(connection);
     std::fs::write(&release, "continue").unwrap();
-    std::thread::sleep(Duration::from_secs(3));
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while std::fs::read_to_string(&finished)
+        .unwrap_or_default()
+        .matches("done\n")
+        .count()
+        < 2
+    {
+        assert!(Instant::now() < deadline, "the agents did not finish");
+        std::thread::sleep(Duration::from_millis(25));
+    }
     let mut connection = link(root);
     let done = waiting_for(&mut connection, |issues| {
         issues.len() == 2 && issues.iter().all(|i| i.state == LocalIssueState::Done)
