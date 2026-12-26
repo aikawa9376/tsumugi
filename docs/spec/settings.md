@@ -20,6 +20,11 @@ settings.
 Accept connections also has an Internet (Tailcat) switch for the
 [Tailcat service](remote-execution.md#paired-work-machines) of the default
 instance. It shows when Tailcat is missing or needs a different version.
+The operator can copy the computer key and connection addresses, choose a
+local address and show either address as a QR code. The Tailcat address
+and its QR code stay hidden until revealed and hide again on leaving the
+pane or disabling the service. The operator can see how long pairing
+remains open, extend it or stop it, and must confirm revoking a client.
 
 The appearance, the light theme and the dark theme are chosen once, on this
 computer, and the window writes them into the work settings of each
