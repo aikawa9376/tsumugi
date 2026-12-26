@@ -93,9 +93,19 @@ fn set_focus(id: BrowserId, on: bool) {
     }
 }
 
-fn hide_page(page: &Page, id: BrowserId) {
-    page.view.set_visible(false);
-    set_focus(id, false);
+fn sync_visibility(current: &mut Option<bool>, wanted: bool) -> bool {
+    current.replace(wanted) != Some(wanted)
+}
+
+fn show_page(page: &Page, id: BrowserId, wanted: bool) {
+    let mut current = page.visible.get();
+    if sync_visibility(&mut current, wanted) {
+        page.visible.set(current);
+        page.view.set_visible(wanted);
+        if !wanted {
+            set_focus(id, false);
+        }
+    }
 }
 
 /// What each page is called, by where it is: the tree and the tab bar show
@@ -250,6 +260,7 @@ fn load_pending<E: std::fmt::Display>(
 /// made again, as the one it was loaded through went with the connection that
 /// made it; any other is reloaded as it is, past the cache when `hard`.
 fn reload_page(app: AppCtx, page: &Page, mut error: Signal<String>, hard: bool) {
+    page.visible.set(None);
     let home = page.home.borrow().clone();
     let url = page.view.url().unwrap_or_default();
     let blank = url.is_empty() || url == "about:blank";
@@ -292,9 +303,28 @@ fn scripts() -> Vec<&'static str> {
     ]
 }
 
+#[derive(Default)]
+struct Notes {
+    items: RefCell<Vec<annotations::Note>>,
+    version: Cell<u64>,
+}
+
+impl Notes {
+    fn borrow(&self) -> std::cell::Ref<'_, Vec<annotations::Note>> {
+        self.items.borrow()
+    }
+
+    fn borrow_mut(&self) -> std::cell::RefMut<'_, Vec<annotations::Note>> {
+        let items = self.items.borrow_mut();
+        self.version.set(self.version.get().wrapping_add(1));
+        items
+    }
+}
+
 struct Page {
     environment: EnvironmentId,
     view: Box<dyn PageView>,
+    visible: Cell<Option<bool>>,
     /// Why the page's process ended, until the page's loop says so.
     terminated: Rc<Cell<Option<Termination>>>,
     /// Whether the user has typed into the page since it loaded; such a page
@@ -314,7 +344,7 @@ struct Page {
     loads: Rc<Cell<u64>>,
     pending: Arc<Mutex<Option<String>>>,
     selection: Rc<RefCell<annotations::Selection>>,
-    notes: Rc<RefCell<Vec<annotations::Note>>>,
+    notes: Notes,
     /// What the page was asked to download, which the shelf lists.
     downloads: Rc<RefCell<downloads::Shelf>>,
     next_note: Cell<u64>,
@@ -486,6 +516,7 @@ impl Pool {
         let page = Rc::new(Page {
             environment: environment.clone(),
             view,
+            visible: Cell::new(None),
             terminated,
             edited,
             scroll,
@@ -506,10 +537,35 @@ impl Pool {
 
 pub(crate) use agent::enqueue;
 
+fn prune_pages(
+    open: &[BrowserId],
+    mut titles: Signal<HashMap<BrowserId, String>>,
+    live: impl IntoIterator<Item = BrowserId>,
+    freed: impl IntoIterator<Item = BrowserId>,
+    mut close: impl FnMut(BrowserId) -> Option<String>,
+) {
+    let gone = |id: &BrowserId| open.binary_search(id).is_err();
+    let mut ids: std::collections::HashSet<_> =
+        live.into_iter().chain(freed).filter(gone).collect();
+    ids.extend(closed::unlisted(open));
+    START.with(|start| ids.extend(start.borrow().keys().copied().filter(gone)));
+    ids.extend(titles.peek().keys().copied().filter(gone));
+    profiles::prune(open);
+    viewport::prune(open);
+    for id in ids {
+        let pending = START.with(|start| start.borrow_mut().remove(&id));
+        closed::closing_at(id, close(id).or(pending).unwrap_or_default());
+        reuse::forget(id);
+        if titles.peek().contains_key(&id) {
+            titles.write().remove(&id);
+        }
+    }
+}
+
 pub(crate) fn use_browsers(app: AppCtx) {
     use_page_focus();
     let browsers = use_context_provider(Browsers::default);
-    use_context_provider(|| Titles(Signal::new(HashMap::new())));
+    let titles = use_context_provider(|| Titles(Signal::new(HashMap::new()))).0;
     let mut freed = use_context_provider(|| Freed(Signal::new(Default::default()))).0;
     use_context_provider(|| Moves(Signal::new(0)));
     use_hook(move || {
@@ -521,35 +577,27 @@ pub(crate) fn use_browsers(app: AppCtx) {
                 // each from 1.
                 let listed = app.content.peek().pages();
                 closed::track(&listed);
+                // Content::pages sorts by id, so each map can use binary search.
                 let open: Vec<BrowserId> = listed.iter().map(|(_, page)| page.id).collect();
                 let mut pool = browsers.0.borrow_mut();
-                let gone: Vec<BrowserId> = pool
+                let live = pool
                     .pages
                     .keys()
-                    .filter(|id| !open.contains(id))
                     .copied()
-                    .collect();
-                for id in gone {
-                    retention::forget(id);
-                    if let Some(page) = pool.pages.remove(&id) {
-                        reuse::forget(id);
-                        let url = page.view.url().unwrap_or_default();
-                        let address = page
-                            .ports
+                    .filter(|id| open.binary_search(id).is_err())
+                    .collect::<Vec<_>>();
+                prune_pages(&open, titles, live, retention::freed(), |id| {
+                    let saved = retention::forget(id);
+                    let Some(page) = pool.pages.remove(&id) else {
+                        return saved;
+                    };
+                    let url = page.view.url().unwrap_or_default();
+                    Some(
+                        page.ports
                             .borrow_mut()
-                            .shown(&url, |local| app.work_port(&page.environment, local));
-                        closed::closing_at(id, address);
-                    }
-                }
-                // A page closed while it was freed can still be reopened.
-                for id in retention::freed()
-                    .into_iter()
-                    .filter(|id| !open.contains(id))
-                {
-                    if let Some(address) = retention::forget(id) {
-                        closed::closing_at(id, address);
-                    }
-                }
+                            .shown(&url, |local| app.work_port(&page.environment, local)),
+                    )
+                });
                 retention::sweep(app, &mut pool, &open);
                 drop(pool);
                 let now = retention::freed();
@@ -682,7 +730,8 @@ fn BrowserView(
             let _ = page
                 .view
                 .evaluate_script("window.tsumugiInspector?.set(false)");
-            hide_page(&page, id);
+            show_page(&page, id, false);
+            page.visible.set(None);
         }
     });
     let listed = environment.clone();
@@ -793,6 +842,8 @@ fn BrowserView(
                         error.set(message);
                     }
                     if let Some(reason) = page.terminated.take() {
+                        page.visible.set(None);
+                        bounds = None;
                         error.set(termination_message(reason).into());
                     }
                     let shown_url = page.view.url().unwrap_or_default();
@@ -840,7 +891,7 @@ fn BrowserView(
                         || drawing.peek().is_some()
                         || route.peek().is_away()
                     {
-                        hide_page(&page, id);
+                        show_page(&page, id, false);
                         continue;
                     }
                     let mut query = document::eval(&format!(
@@ -849,7 +900,7 @@ fn BrowserView(
                     let rect = query.recv::<Option<[f64; 4]>>().await.ok().flatten();
                     if !app.held().is_empty() || draft.peek().is_some() || drawing.peek().is_some()
                     {
-                        hide_page(&page, id);
+                        show_page(&page, id, false);
                         continue;
                     }
                     if let Some(rect) =
@@ -863,9 +914,9 @@ fn BrowserView(
                             page.view.set_bounds(rect);
                             bounds = Some(rect);
                         }
-                        page.view.set_visible(true);
+                        show_page(&page, id, true);
                     } else {
-                        hide_page(&page, id);
+                        show_page(&page, id, false);
                     }
                     if let Ok(url) = page.view.url()
                         && url != "about:blank"
@@ -1273,6 +1324,27 @@ fn BrowserView(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn visibility_is_applied_once_per_transition() {
+        let mut current = None;
+        for wanted in [false, true, false] {
+            assert!(sync_visibility(&mut current, wanted));
+            assert!(!sync_visibility(&mut current, wanted));
+        }
+        current = None;
+        assert!(sync_visibility(&mut current, true));
+    }
+
+    #[test]
+    fn notes_change_version_on_writes_only() {
+        let notes = Notes::default();
+        let seen = notes.version.get();
+        assert!(notes.borrow().is_empty());
+        assert_eq!(notes.version.get(), seen);
+        notes.borrow_mut().clear();
+        assert_ne!(notes.version.get(), seen);
+    }
 
     #[test]
     fn only_the_page_that_took_the_keys_can_give_them_back() {

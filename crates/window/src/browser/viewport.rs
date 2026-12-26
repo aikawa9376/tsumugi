@@ -67,6 +67,14 @@ thread_local! {
     static CHOSEN: RefCell<HashMap<BrowserId, &'static str>> = RefCell::new(HashMap::new());
 }
 
+pub(super) fn prune(open: &[BrowserId]) {
+    CHOSEN.with(|chosen| {
+        chosen
+            .borrow_mut()
+            .retain(|id, _| open.binary_search(id).is_ok())
+    });
+}
+
 /// The preset by this id.
 pub(super) fn preset(id: &str) -> Option<Preset> {
     PRESETS.iter().copied().find(|p| p.id == id)

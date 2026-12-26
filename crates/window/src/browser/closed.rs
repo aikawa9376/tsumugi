@@ -32,6 +32,18 @@ pub(super) fn track(listed: &[(EnvironmentId, Listed)]) {
     });
 }
 
+/// The origins to consume with closing_at, including pages never mounted.
+pub(super) fn unlisted(open: &[BrowserId]) -> Vec<BrowserId> {
+    ORIGINS.with(|origins| {
+        origins
+            .borrow()
+            .keys()
+            .copied()
+            .filter(|id| open.binary_search(id).is_err())
+            .collect()
+    })
+}
+
 /// The page `id`, which was at `url` as its environment writes it, is closed:
 /// it can come back.
 pub(super) fn closing_at(id: BrowserId, url: String) {
@@ -141,6 +153,69 @@ mod tests {
 
     fn env(name: &str) -> EnvironmentId {
         EnvironmentId::new(name)
+    }
+
+    #[test]
+    fn closing_live_freed_and_unmounted_pages_releases_their_state() {
+        use super::super::{START, profiles, reuse, start_at, viewport};
+        use dioxus::prelude::*;
+
+        let mut dom = VirtualDom::new(|| {
+            let [live, freed, pending, kept] = std::array::from_fn(|_| BrowserId::new());
+            let ids = [live, freed, pending, kept];
+            let listed = ids.map(|id| {
+                (
+                    env("a"),
+                    Listed {
+                        id,
+                        worktree: "/w".into(),
+                    },
+                )
+            });
+            track(&listed);
+            let titles = use_signal(move || HashMap::from(ids.map(|id| (id, "title".into()))));
+            for id in ids {
+                profiles::choose(id, Some("work".into()));
+                viewport::choose(id, "tablet");
+                reuse::at(id, "https://old.example/".into());
+            }
+            start_at(pending, "https://pending.example/".into());
+            start_at(kept, "https://kept.example/".into());
+            super::super::prune_pages(&[kept], titles, [live], [freed], |id| {
+                if id == live {
+                    Some("https://live.example/".into())
+                } else if id == freed {
+                    Some("https://freed.example/".into())
+                } else {
+                    None
+                }
+            });
+            for id in ids {
+                assert_eq!(titles.peek().contains_key(&id), id == kept);
+                assert_eq!(START.with(|s| s.borrow().contains_key(&id)), id == kept);
+                assert_eq!(ORIGINS.with(|s| s.borrow().contains_key(&id)), id == kept);
+                assert_eq!(profiles::chosen(id).is_some(), id == kept);
+                assert_eq!(viewport::chosen(id).is_some(), id == kept);
+            }
+            assert_eq!(
+                reuse::existing(&listed, &env("a"), Path::new("/w"), "https://old.example/"),
+                None
+            );
+            CLOSED.with(|closed| {
+                let mut urls: Vec<_> = closed.borrow().0.iter().map(|p| p.url.clone()).collect();
+                urls.sort();
+                assert_eq!(
+                    urls,
+                    [
+                        "https://freed.example/",
+                        "https://live.example/",
+                        "https://pending.example/"
+                    ]
+                );
+            });
+            rsx! {}
+        });
+        dom.rebuild_in_place();
     }
 
     #[test]
