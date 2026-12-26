@@ -48,6 +48,9 @@ is read as selected bots, never as all sessions. A save that says nothing of a
 server's scope, as one from a client that does not know scopes, keeps the
 scope the work host holds.
 
+Removing a server or making it available to all sessions clears its bot
+selection. Restricting it again starts with no bots selected.
+
 For a command restricted to selected bots, Tsumugi's wrapper uses the
 session credential to check access. The command cannot inherit that
 credential, even when its definition requests it.
@@ -239,6 +242,10 @@ A window connected to an older host explains this and leaves the other
 server controls available.
 
 ## Tests
+
+- Removing a server clears its grants across bots and leaves other servers alone.
+- Changing scope to all sessions and back clears grants, while renaming a server keeps them.
+- A failed definition write preserves grants, and a failed grant deletion reports the error and blocks the change.
 
 - The name of a server, its address and its entries are checked, and the
   names Tsumugi uses are refused.

@@ -175,6 +175,26 @@ impl Store {
         Ok(servers)
     }
 
+    pub(crate) fn clear_mcp_grants(
+        &mut self,
+        servers: &[&str],
+        write: impl FnOnce() -> std::result::Result<(), String>,
+    ) -> std::result::Result<(), String> {
+        if servers.is_empty() {
+            return write();
+        }
+        let failure = |error| format!("Could not clear bot MCP server access: {error}");
+        let transaction = self.connection.transaction().map_err(failure)?;
+        for server in servers {
+            transaction
+                .execute("DELETE FROM bot_mcp_servers WHERE server = ?1", [*server])
+                .map_err(failure)?;
+        }
+        // Keep the deletion reversible until the definition file is replaced.
+        write()?;
+        transaction.commit().map_err(failure)
+    }
+
     /// Turn the MCP server of id `server` on or off for the bot of `id`;
     /// either is a no-op when it is so already. Whether the server can be
     /// turned on is for the caller, which holds the servers, to say.
@@ -722,6 +742,25 @@ mod tests {
             )
             .unwrap();
         assert_eq!(cleared.role, None);
+    }
+
+    #[test]
+    fn a_failed_mcp_write_rolls_back_grants_and_a_failed_cleanup_blocks_the_write() {
+        let (_dir, mut store) = store();
+        project(&mut store, "p1");
+        store.create_bot("b1", "p1", "R", "", None, None).unwrap();
+        store.set_bot_mcp_server("b1", "s1", true).unwrap();
+        let error = store
+            .clear_mcp_grants(&["s1"], || Err("write failed".into()))
+            .unwrap_err();
+        assert!(error.contains("write failed"));
+        assert_eq!(store.bot("b1").unwrap().mcp_servers, ["s1"]);
+        store.connection.execute_batch("CREATE TRIGGER refuse BEFORE DELETE ON bot_mcp_servers BEGIN SELECT RAISE(ABORT, 'cleanup failed'); END;").unwrap();
+        let error = store
+            .clear_mcp_grants(&["s1"], || panic!("must not write"))
+            .unwrap_err();
+        assert!(error.contains("cleanup failed"));
+        assert_eq!(store.bot("b1").unwrap().mcp_servers, ["s1"]);
     }
 
     #[test]

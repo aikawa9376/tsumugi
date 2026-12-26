@@ -121,3 +121,15 @@ pub(crate) fn save_confirmed(dir: &Path, edits: Vec<McpServerEdit>) -> McpServer
         other => panic!("{other:?}"),
     }
 }
+
+pub(crate) fn save(
+    dir: &Path,
+    expected: &str,
+    edits: Vec<McpServerEdit>,
+    reviewed: &[McpReviewed],
+) -> Result<Answer, String> {
+    let db = tempfile::tempdir().unwrap();
+    let mut store =
+        crate::delegation::store::Store::open(&db.path().join("state.sqlite3")).unwrap();
+    save_in(&mut store, dir, expected, edits, reviewed)
+}

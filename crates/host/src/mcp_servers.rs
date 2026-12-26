@@ -272,7 +272,8 @@ pub(crate) fn read(dir: &Path) -> Result<Answer, String> {
 
 /// Replace the list with `edits` if `expected` is still its revision, writing
 /// the secret values given. Nothing is written when the answer is a refusal.
-pub(crate) fn save(
+fn save_in(
+    store: &mut crate::delegation::store::Store,
     dir: &Path,
     expected: &str,
     edits: Vec<McpServerEdit>,
@@ -290,6 +291,7 @@ pub(crate) fn save(
     let (mut ids, mut names) = (BTreeSet::new(), BTreeSet::new());
     let mut next = Held::default();
     let mut needs = Vec::new();
+    let mut clear = Vec::new();
     for edit in edits {
         let mut server = edit.server;
         let before = held.servers.iter().find(|kept| kept.id == server.id);
@@ -349,6 +351,11 @@ pub(crate) fn save(
             }
         }
         server.scope = server.scope.or_else(|| before.and_then(|kept| kept.scope));
+        // Clients can reuse a removed id. Clear old selections on entry
+        // to Bots too, in case an earlier cleanup was interrupted.
+        if before.map(McpServer::scope) != Some(server.scope()) {
+            clear.push(server.id.clone());
+        }
         // Only the work host says what was confirmed.
         server.reviewed = before.and_then(|kept| kept.reviewed.clone());
         let fingerprint = fingerprint(&server);
@@ -373,6 +380,9 @@ pub(crate) fn save(
         return Ok(refused(McpRefusal::NeedsReview { reviews: needs }, &held));
     }
     for old in &held.servers {
+        if !ids.contains(&old.id) {
+            clear.push(old.id.clone());
+        }
         if let McpTransport::Remote { url, .. } = &old.transport
             && !next.servers.iter().any(|s| {
                 s.id == old.id
@@ -386,7 +396,20 @@ pub(crate) fn save(
             crate::connectors::remote::forget(dir, &old.id)?;
         }
     }
-    write(dir, &next)?;
+    let ids: Vec<_> = clear.iter().map(String::as_str).collect();
+    let mut replaced = false;
+    if let Err(error) = store.clear_mcp_grants(&ids, || {
+        write(dir, &next)?;
+        replaced = true;
+        Ok(())
+    }) {
+        if replaced {
+            write(dir, &held).map_err(|restore| {
+                format!("{error}. Could not restore MCP definitions: {restore}")
+            })?;
+        }
+        return Err(error);
+    }
     Ok(Answer::McpServersSaved(Box::new(list(&next))))
 }
 
@@ -584,11 +607,11 @@ pub(crate) fn declared_for(agent: Agent) -> Vec<ResolvedServer> {
     enabled_in(&root(), agent, &|name| std::env::var(name).ok(), &|_| true)
 }
 
-/// Why the server `id` of `dir` cannot be turned on for a bot.
-pub(crate) fn grantable(dir: &Path, id: &str) -> Result<(), String> {
-    let _lock = locked(dir, false)?;
+/// Hold the scope stable until the grant has been recorded.
+pub(crate) fn grantable(dir: &Path, id: &str) -> Result<std::fs::File, String> {
+    let lock = locked(dir, false)?;
     match definition(dir, id)?.scope() {
-        McpScope::Bots => Ok(()),
+        McpScope::Bots => Ok(lock),
         McpScope::All => Err("The server is for all sessions already".into()),
     }
 }
@@ -688,10 +711,18 @@ pub(crate) async fn answer(ask: Ask) -> Result<Answer, String> {
             servers,
             reviewed,
         } => {
-            blocking(Box::new(move || {
-                save(&root(), &expected_revision, servers, &reviewed)
-            }))
+            use crate::delegation::app;
+            app::with_store(&app::root(), move |store| {
+                Ok(save_in(
+                    store,
+                    &root(),
+                    &expected_revision,
+                    servers,
+                    &reviewed,
+                ))
+            })
             .await
+            .map_err(|error| error.to_string())?
         }
         Ask::SearchMcpRegistry {
             query,

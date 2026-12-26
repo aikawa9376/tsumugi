@@ -822,16 +822,16 @@ pub(crate) async fn set_mcp_server(
     server: String,
     on: bool,
 ) -> crate::delegation::Result<Bot> {
-    if on {
-        let server = server.clone();
-        tokio::task::spawn_blocking(move || {
-            crate::mcp_servers::grantable(&crate::mcp_servers::root(), &server)
-        })
-        .await
-        .map_err(Error::storage)?
-        .map_err(|why| Error::new(Code::Invalid, why))?;
-    }
     let changed = with_store(&root(), move |store| {
+        // A save must not revoke the selection between validation and insertion.
+        let _lock = if on {
+            Some(
+                crate::mcp_servers::grantable(&crate::mcp_servers::root(), &server)
+                    .map_err(|why| Error::new(Code::Invalid, why))?,
+            )
+        } else {
+            None
+        };
         store.set_bot_mcp_server(&id, &server, on)
     })
     .await?;

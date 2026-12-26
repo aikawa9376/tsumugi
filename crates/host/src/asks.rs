@@ -340,7 +340,15 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
         | Ask::SaveMcpServers { .. }
         | Ask::SearchMcpRegistry { .. }
         | Ask::McpOAuth { .. }
-        | Ask::ProbeMcpServer { .. }) => crate::mcp_servers::answer(ask).await,
+        | Ask::ProbeMcpServer { .. }) => {
+            let result = crate::mcp_servers::answer(ask).await;
+            if matches!(result, Ok(Answer::McpServersSaved(_)))
+                && let Err(error) = crate::projects::publish(watched).await
+            {
+                tracing::warn!(%error, "Could not refresh bot access after saving MCP servers");
+            }
+            result
+        }
         Ask::DiscoverMcpServers => crate::mcp_servers::discovery::answer(watched).await,
         Ask::ReadBotTidy { id } => crate::bots::tidy_state(id)
             .await

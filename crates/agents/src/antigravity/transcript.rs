@@ -172,32 +172,31 @@ impl Follow for Transcript {
                 let Some(content) = record["content"].as_str() else {
                     return;
                 };
-                let text = super::past::unwrap_request(content);
+                let super::past::Request { text, messages } = super::past::request(content);
                 if text.is_empty() {
-                    if content.contains("<SYSTEM_MESSAGE>") {
+                    if !messages.is_empty() {
                         self.found.note_turn_boundary();
-                        if let Some((_, rest)) = content.split_once("<SYSTEM_MESSAGE>")
-                            && let Some((body, _)) = rest.split_once("</SYSTEM_MESSAGE>")
-                            && tsumugi_model::conversation::incoming::recognizes(body.trim())
-                        {
-                            self.found
-                                .said("user", timestamp, json!(body.trim()), &|p| p.is_file());
+                    }
+                } else {
+                    if !tsumugi_model::conversation::incoming::recognizes(text) {
+                        self.stats.user_turns += 1;
+                        if at_ms.is_some() {
+                            self.stats.last_user_ms = at_ms;
                         }
                     }
-                    return;
+                    self.found.said(
+                        "user",
+                        timestamp,
+                        json!([{"type": "text", "text": text}]),
+                        &|p| p.is_file(),
+                    );
                 }
-                if !tsumugi_model::conversation::incoming::recognizes(text) {
-                    self.stats.user_turns += 1;
-                    if at_ms.is_some() {
-                        self.stats.last_user_ms = at_ms;
+                for body in messages {
+                    if tsumugi_model::conversation::incoming::recognizes(body) {
+                        self.found
+                            .said("user", timestamp, json!(body), &|p| p.is_file());
                     }
                 }
-                self.found.said(
-                    "user",
-                    timestamp,
-                    json!([{"type": "text", "text": text}]),
-                    &|p| p.is_file(),
-                );
             }
             Some("PLANNER_RESPONSE") => {
                 self.close_open();
@@ -698,6 +697,34 @@ mod tests {
         assert_eq!(calls[5].summary, "/r/src");
         assert_eq!(calls[6].name, "mcp__tsumugi__resources");
         assert_eq!(calls[6].summary, "1");
+    }
+
+    #[test]
+    fn notifications_are_delivered_in_order_with_or_without_a_prompt() {
+        for prompt in ["", "<USER_REQUEST>hello</USER_REQUEST>"] {
+            let root = tempfile::tempdir().unwrap();
+            let content = format!(
+                "{prompt}<SYSTEM_MESSAGE>[schedule]\nfirst</SYSTEM_MESSAGE><SYSTEM_MESSAGE>ignored</SYSTEM_MESSAGE><SYSTEM_MESSAGE>[schedule]\nsecond</SYSTEM_MESSAGE><SYSTEM_MESSAGE>[schedule]\npartial"
+            );
+            kept(
+                root.path(),
+                "c1",
+                &[line(json!({"type":"USER_INPUT","content":content}))],
+            );
+            let mut r = Transcript::open(root.path().into(), "c1".into(), root.path(), root.path());
+            r.read();
+            let count = usize::from(!prompt.is_empty());
+            assert_eq!(r.stats().user_turns, count as u64);
+            let messages = r.messages();
+            assert_eq!(messages.len(), count + 2);
+            if count == 1 {
+                assert_eq!(messages[0].text, "hello");
+            }
+            for (message, body) in messages[count..].iter().zip(["first", "second"]) {
+                assert!(message.incoming.is_some());
+                assert_eq!(message.tool.as_ref().unwrap().output.as_deref(), Some(body));
+            }
+        }
     }
 
     #[test]
