@@ -539,6 +539,11 @@ The host reads the conversation of every agent it can read, and never takes a
 session whose conversation it cannot read for one that waits. A question or a
 permission dialog waits on you as it always did, whatever the agent said.
 
+You can dismiss a finished turn’s request for a reply without sending a message.
+The host releases the wait for everyone, even across restarts. The next turn
+can ask again. A running agent’s permission and input prompts still need an
+answer.
+
 ## How a session is marked
 
 Every window marks a session as the phone does, in its row in the tree, in the
