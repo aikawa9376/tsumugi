@@ -135,6 +135,3 @@
 .resume-flag { padding: 0 6px; border: 1px solid var(--line); border-radius: var(--radius-lg); color: var(--text-2); font-size: var(--ui-font-caption); }
 .resume-comment { display: grid; gap: 4px; padding: 6px 0; border-top: 1px solid var(--line); }
 .resume-said { overflow-wrap: anywhere; white-space: pre-wrap; }
-.win.focused:has(.prompt.dimmed) .win-bar { outline: 1px solid color-mix(in srgb, var(--run) 45%, transparent); outline-offset: -1px; }
-/* Over the rows, which would hide a frame of the screen's own, and down to the prompt. */
-.console:has(.console-screen.reading)::after { content: ""; position: absolute; inset: 0 0 var(--composer, 0px); z-index: 2; border: 1px solid color-mix(in srgb, var(--run) 45%, transparent); pointer-events: none; }

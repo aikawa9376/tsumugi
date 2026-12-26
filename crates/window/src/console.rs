@@ -332,7 +332,7 @@ pub fn ReaderScreen(
     };
     rsx! {
         div {
-            class: "console-screen reading",
+            class: "console-screen",
             // Images stop at the grid's end.
             style: "bottom:auto;height:{line_top + ch}px",
             onwheel,
