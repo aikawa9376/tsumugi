@@ -864,7 +864,17 @@ fn an_existing_mcp_bridge_reaches_the_work_host_after_restart() {
         assert_eq!(ask(sessions(2))["result"]["isError"], false);
         let stopped = isolated(root).args(["host", "stop"]).output().unwrap();
         assert!(stopped.status.success());
+        // A missing stream socket is retried throughout the replacement
+        // window. A datagram socket makes the same connect fail at once.
+        let socket = tsumugi_host::delegation::protocol::socket(Path::new(delegation_root));
+        assert!(std::os::unix::net::UnixStream::connect(&socket).is_err());
+        if socket.exists() {
+            std::fs::remove_file(&socket).unwrap();
+        }
+        let unavailable = std::os::unix::net::UnixDatagram::bind(&socket).unwrap();
         assert_eq!(ask(sessions(20))["result"]["isError"], true);
+        drop(unavailable);
+        std::fs::remove_file(socket).unwrap();
         let restarted = isolated(root).args(["host", "restart"]).output().unwrap();
         assert!(
             restarted.status.success(),
