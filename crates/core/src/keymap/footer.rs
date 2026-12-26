@@ -305,7 +305,7 @@ impl Footer<'_> {
             h.add("Enter", "keep filter");
             h.add("Esc", "clear filter")
         } else if self.area == Area::Console && self.direct {
-            h.add("Esc", if to_prompt { "prompt" } else { "return" });
+            h.add("Esc", "read");
             h.add("Ctrl+c", "send Esc")
         } else if self.area == Area::Console && self.reading {
             if to_prompt {
@@ -550,7 +550,7 @@ impl Footer<'_> {
                 }
                 h.unclaimed(&["j", "k"], "read");
                 h.one(ConsolePassEveryKey, "type here");
-                h.one(PromptWrite, "prompt");
+                h.add("Esc", "prompt");
                 h.one(ConsoleSend(Chord::parse("Escape").ok()), "send Esc");
                 h.one(SessionStop, "end");
                 return;

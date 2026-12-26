@@ -299,7 +299,7 @@ fn a_session_s_console_names_i_to_type_in_it_live_and_read() {
 fn escape_names_the_prompt_only_when_it_is_available() {
     let session = Tab::Session(EnvironmentId::new("here"), "s".into());
     for (direct, answering, keys, label) in [
-        (true, false, "Esc", "prompt"),
+        (true, false, "Esc", "read"),
         (false, false, "q", "live"),
         (false, false, "Esc", "prompt"),
         (false, true, "q/Esc", "live"),
@@ -326,7 +326,7 @@ fn questions_reading_and_passing_replace_the_normal_hints() {
     for (question, reading, direct, first) in [
         (true, false, false, "choose"),
         (false, true, false, "live"),
-        (false, false, true, "return"),
+        (false, false, true, "read"),
     ] {
         let labels = hints(Footer {
             area: Area::Console,

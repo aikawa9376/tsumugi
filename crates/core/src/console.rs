@@ -334,11 +334,7 @@ pub(crate) fn press(state: &mut ViewState, key: Key, probe: Probe) -> Vec<Effect
                 }
                 None => {
                     state.console.direct = false;
-                    if to_prompt {
-                        escape::focus_prompt(state)
-                    } else {
-                        Vec::new()
-                    }
+                    Vec::new()
                 }
             };
         }

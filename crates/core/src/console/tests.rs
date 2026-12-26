@@ -159,7 +159,7 @@ fn the_first_escape_reaches_insert_mode_and_a_shell_but_the_second_leaves_them()
 }
 
 #[test]
-fn two_escapes_leave_a_reader_a_conversation_or_direct_console_input() {
+fn two_escapes_leave_a_reader_a_conversation_or_a_live_console() {
     let reader = window()
         .send(Msg::ReadingStarted)
         .send(press(Key::new("Escape"), reading(true, 1, false)));
@@ -170,8 +170,7 @@ fn two_escapes_leave_a_reader_a_conversation_or_direct_console_input() {
             shown: true,
         })
         .send(key("Escape"));
-    let direct = window().send(Msg::ConsolePassEveryKey).send(key("Escape"));
-    for run in [reader, conversation, direct, window().send(key("Escape"))] {
+    for run in [reader, conversation, window().send(key("Escape"))] {
         assert_eq!(run.state().content.focus, Area::Prompt);
         assert!(!run.state().console.reading);
         assert!(!run.state().console.direct);
@@ -183,6 +182,25 @@ fn two_escapes_leave_a_reader_a_conversation_or_direct_console_input() {
         let run = run.send(key("Escape"));
         assert_eq!(run.state().content.focus, Area::Sidebar);
         assert_eq!(run.state().sidebar.panel, crate::sidebar::Panel::Tree);
+    }
+}
+
+#[test]
+fn escape_goes_from_typing_or_selecting_in_the_console_to_reading_then_the_prompt() {
+    let typing = window()
+        .send_all([Msg::ConsolePassEveryKey, key("x")])
+        .send(key("Escape"));
+    let selecting = window()
+        .send(Msg::ReadingStarted)
+        .send(press(Key::new("Escape"), reading(false, 1, false)));
+    assert!(selecting.state().console.reading);
+    for (run, next) in [(typing, with_pane()), (selecting, reading(true, 1, false))] {
+        assert_eq!(run.state().content.focus, Area::Console);
+        assert!(!run.state().console.direct);
+        let run = run.send(press(Key::new("Escape"), next));
+        assert_eq!(run.state().content.focus, Area::Prompt);
+        let run = run.send(key("Escape"));
+        assert_eq!(run.state().content.focus, Area::Sidebar);
     }
 }
 
@@ -336,10 +354,7 @@ fn passing_every_key_sends_them_as_they_are_until_escape() {
     // What the keys typed into the session's input is asked for once they
     // stop going there.
     let run = run.send(key("Escape"));
-    assert!(
-        run.last_effects()
-            .contains(&Effect::AskInputAfter(PULL_AFTER_FREE))
-    );
+    assert_eq!(run.last_effects(), [Effect::AskInputAfter(PULL_AFTER_FREE)]);
     assert!(!run.state().console.direct);
 }
 

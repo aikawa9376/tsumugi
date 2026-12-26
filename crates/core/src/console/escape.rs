@@ -27,6 +27,13 @@ pub(super) fn press(state: &mut ViewState, key: &Key, probe: &Probe) -> Option<V
     if state.content.focus == Area::Sidebar {
         return None;
     }
+    // There Escape goes back one step at a time, to the prompt, from which
+    // the pair is counted.
+    if state.content.focus == Area::Console
+        && super::route::escape_to_prompt(state.content.active(), super::waits(state))
+    {
+        return None;
+    }
     let here = (
         crate::content::spot_of(state.content.focus, &state.content.windows),
         state.content.active().cloned(),

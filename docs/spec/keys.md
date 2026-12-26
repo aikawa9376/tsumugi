@@ -79,7 +79,9 @@ that takes every key keeps them for itself.
 
 Outside the left sidebar, two consecutive Escapes focus the file tree,
 showing the sidebar if it was hidden. The first Escape keeps its ordinary
-meaning, including when it returns you to the prompt. Other input or any
+meaning. In a session's console with a prompt below it, each Escape goes
+back one step instead, from typing or selecting to reading to the prompt,
+and the pair counts from the one that reached the prompt. Other input or any
 other change of area or window breaks the pair. Overlays keep their own Escape behaviour.
 An input-source switch between the Escapes does not break the pair, including
 one sent by a keyboard's custom Escape key.
@@ -250,8 +252,8 @@ In a session's console all four arrows go to the agent by default.
 `i` and `a` type in the console directly until `Escape`, with `Ctrl+c`
 sending `Escape` meanwhile; `o` writes in the prompt, as `i` and `a` do where a
 conversation is shown in the console's place.
-With a prompt available, `Escape` returns to it from direct input or, when
-unbound, from the live console or conversation.
+`Escape` ends that typing and stays in the console. With a prompt available, the next
+one, when unbound, returns to it from the live console or conversation.
 Ctrl+p and Ctrl+n recall sent prompts. Unbound Vim motion, paging, search
 and selection keys start reading. The reader receives the whole sequence
 when its first key starts reading. Other unbound keys do nothing.
