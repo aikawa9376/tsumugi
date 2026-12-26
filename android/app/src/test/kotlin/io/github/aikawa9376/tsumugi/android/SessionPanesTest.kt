@@ -1,11 +1,40 @@
 package io.github.aikawa9376.tsumugi.android
 
+import io.github.aikawa9376.tsumugi.core.MobileStatusTone
+import io.github.aikawa9376.tsumugi.core.RollupCard
+import io.github.aikawa9376.tsumugi.core.RollupStanding
+import io.github.aikawa9376.tsumugi.core.RollupSummary
+import io.github.aikawa9376.tsumugi.core.SubagentEntry
+import io.github.aikawa9376.tsumugi.core.TimelineRollup
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SessionPanesTest {
+    @Test
+    fun only_the_active_timeline_with_unfinished_work_needs_a_clock() {
+        val agent = SubagentEntry(
+            "a", "Survey", null, null, "", "running", "Running", MobileStatusTone.WORKING,
+            1uL, null, null, emptyList(),
+        )
+        val done = agent.copy(standing = "done", endedMs = 2uL)
+        val card = RollupCard(
+            key = "b", depth = 0u, task = false, title = "Review", standing = RollupStanding.RUNNING,
+            word = "Running", tone = MobileStatusTone.WORKING, percent = null, code = null, session = "b",
+            startedMs = 1uL, endedMs = null, below = 0u, cut = 0u, steps = emptyList(), expandable = false,
+            progressLabel = null, current = null, open = true,
+        )
+        val rollup = TimelineRollup(RollupSummary(1u, 0u, 0u, 0u, 0u, 0u), listOf(card), null, 0u, false)
+        val finished = rollup.copy(cards = listOf(card.copy(standing = RollupStanding.DONE, endedMs = 2uL)))
+
+        assertFalse(timelineNeedsClock(false, rollup, listOf(agent)))
+        assertFalse(timelineNeedsClock(true, null, emptyList()))
+        assertFalse(timelineNeedsClock(true, finished, listOf(done)))
+        assertTrue(timelineNeedsClock(true, finished, listOf(done, agent)))
+        assertTrue(timelineNeedsClock(true, rollup, listOf(done)))
+    }
+
     @Test
     fun only_a_conversation_with_a_reply_target_moves_its_waiting_status_into_the_input_field() {
         val message = PromptTarget(SessionKey("work", "session"), "generation")
