@@ -1276,3 +1276,9 @@ fn talking_to_a_bot_needs_an_explicit_advertisement() {
     host.speaks.retain(|v| *v != BOT_WIDGET);
     assert!(!host.supports_bot_widget(BOT_WIDGET));
 }
+
+#[test]
+fn per_agent_reserves_are_spoken_at_version_94() {
+    assert_eq!(AGENT_USAGE_GUARD, Version(94));
+    assert!(SPOKEN.contains(&AGENT_USAGE_GUARD));
+}

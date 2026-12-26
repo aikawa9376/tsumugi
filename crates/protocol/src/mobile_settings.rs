@@ -519,6 +519,7 @@ mod tests {
                     neovim_env_count: 0,
                 },
                 usage_guard: Some(MobileUsageGuardSettings {
+                    agents: Some(vec![MobileAgentUsageGuard { agent: Agent::Codex, session_min_left_pct: Some(0), week_min_left_pct: None }]),
                     enabled: true,
                     session_min_left_pct: 20,
                     week_min_left_pct: 10,
@@ -615,6 +616,18 @@ mod tests {
     }
 
     #[test]
+    fn missing_agent_reserves_are_absent_in_both_directions() {
+        let mut guard = sample_snapshot().settings.usage_guard.unwrap();
+        guard.agents = None;
+        let wire = serde_json::to_value(&guard).unwrap();
+        assert!(wire.get("agents").is_none());
+        assert_eq!(serde_json::from_value::<MobileUsageGuardSettings>(wire).unwrap(), guard);
+        let patch: MobileUsageGuardPatch = serde_json::from_str("{}").unwrap();
+        assert_eq!(patch.agents, None);
+        assert!(serde_json::to_value(patch).unwrap().get("agents").is_none());
+    }
+
+    #[test]
     fn the_usage_guard_crosses_the_wire_and_a_snapshot_without_it_reads_with_none() {
         let snapshot = sample_snapshot();
         let mut written = serde_json::to_value(&snapshot).unwrap();
@@ -635,6 +648,7 @@ mod tests {
         ] {
             let patch = MobileSettingsPatch {
                 usage_guard: Some(MobileUsageGuardPatch {
+                    agents: Some(vec![]),
                     enabled: Some(false),
                     session_min_left_pct: Some(0),
                     week_min_left_pct: None,
