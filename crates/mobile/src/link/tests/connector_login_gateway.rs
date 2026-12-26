@@ -139,6 +139,7 @@ async fn watched(speaks: &'static [Version], read_shown: fn(&Shown) -> bool) -> 
                 session_usage,
                 machine_ports: None,
                 task_usage: None,
+                earlier: None,
                 issue_pulls: None,
                 display: None,
             },

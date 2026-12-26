@@ -34,6 +34,11 @@ pub struct Sight {
     /// The sessions whose conversation is read in the content's windows.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub conversations: BTreeSet<String>,
+    /// How many of its last messages are wanted at least of a conversation
+    /// named here, by its session; of any other all are. A client that wants
+    /// more of one names a larger number. An older host sends all of each.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub tails: BTreeMap<String, usize>,
     /// The sessions shown in a console, not as a conversation, whose
     /// questions and permission requests are read for the card above their
     /// prompt; their transcript is not sent.
@@ -262,6 +267,11 @@ pub struct ConversationRead {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TranscriptRead {
     pub id: String,
+    /// How many messages come before the first of `messages` and were left
+    /// out, for a client that wants only the last ones
+    /// ([`crate::Sight::tails`]).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub before: usize,
     pub messages: Vec<tsumugi_model::conversation::Message>,
     /// User attachments and local images in replies on the work host.
     /// Left out when there are none, which is all an older
@@ -274,6 +284,53 @@ pub struct TranscriptRead {
     /// Parallel to queued. Only prompts held by the host have an id.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub queued_ids: Vec<Option<u64>>,
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
+}
+
+impl TranscriptRead {
+    /// How many messages the conversation has, the ones left out counted.
+    pub fn total(&self) -> usize {
+        self.before + self.messages.len()
+    }
+
+    /// The place to cut a conversation at to keep about its last `tail`
+    /// messages: where a turn begins, when one begins not far before.
+    pub fn tail_from(&self, tail: usize) -> usize {
+        let from = self.messages.len().saturating_sub(tail);
+        let starts = |m: &tsumugi_model::conversation::Message| {
+            m.role == tsumugi_model::conversation::Role::User && m.tool.is_none()
+        };
+        let turn = (from.saturating_sub(tail)..=from)
+            .rev()
+            .find(|&at| self.messages.get(at).is_some_and(starts));
+        self.before + turn.unwrap_or(from)
+    }
+
+    /// The conversation with what comes before the place `from` left out.
+    pub fn since(&self, from: usize) -> Self {
+        let from = from.clamp(self.before, self.total());
+        let cut = from - self.before;
+        let pictures = self
+            .pictures
+            .iter()
+            .filter(|p| p.message >= cut)
+            .map(|p| MessagePictures {
+                message: p.message - cut,
+                paths: p.paths.clone(),
+            })
+            .collect();
+        Self {
+            id: self.id.clone(),
+            before: from,
+            messages: self.messages[cut..].to_vec(),
+            pictures,
+            queued: self.queued.clone(),
+            queued_ids: self.queued_ids.clone(),
+        }
+    }
 }
 
 /// The pictures one message carried.

@@ -12,6 +12,10 @@ use crate::sessions::{QuestionOption, option};
 pub struct Conversation {
     pub id: String,
     pub parts: Vec<ConversationPart>,
+    /// How many messages to ask for to read further back; none when all of
+    /// the conversation is here.
+    #[uniffi(default = None)]
+    pub earlier: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
@@ -287,6 +291,32 @@ pub fn with_pictures(
                 .map(|path| path.to_string_lossy().into_owned())
                 .collect();
         }
+    }
+}
+
+/// Name each of `parts` by its place in the whole conversation, of which
+/// `before` messages were left out: it keeps that name when more is read.
+pub fn placed(parts: &mut [ConversationPart], before: usize) {
+    let before = before as u32;
+    for part in parts {
+        let index = match part {
+            ConversationPart::Incoming { index, .. }
+            | ConversationPart::TurnError { index, .. }
+            | ConversationPart::Said { index, .. }
+            | ConversationPart::Plan { index, .. }
+            | ConversationPart::Asked { index, .. }
+            | ConversationPart::Progress { index, .. } => index,
+            ConversationPart::Work { index, items, .. } => {
+                for item in items {
+                    match item {
+                        RunItem::Thought { index, .. } => *index += before,
+                        RunItem::Call { call } => call.index += before,
+                    }
+                }
+                index
+            }
+        };
+        *index += before;
     }
 }
 

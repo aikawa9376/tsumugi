@@ -554,6 +554,7 @@ pub struct WorkWatch {
     machine_ports_shown: watch::Sender<bool>,
     session_usage_shown: watch::Sender<bool>,
     task_usage_shown: watch::Sender<Option<String>>,
+    earlier_shown: watch::Sender<Option<(String, usize)>>,
     issue_pulls_shown: watch::Sender<BTreeSet<String>>,
     update_routes: watch::Receiver<Option<Arc<UpdateRoute>>>,
     state: Arc<Mutex<WatchState>>,
@@ -626,6 +627,13 @@ impl WorkWatch {
     /// Say which task's details show its recorded consumption.
     pub fn show_task_usage(&self, task: Option<String>) {
         self.task_usage_shown.send_replace(task);
+    }
+
+    /// Read the conversation of `session` from further back: its last
+    /// `messages`, as [`Conversation::earlier`] tells how many to ask for.
+    pub fn show_earlier(&self, session: String, messages: u32) {
+        self.earlier_shown
+            .send_replace(Some((session, messages as usize)));
     }
 
     /// Say which issue rows show their linked pull requests.
@@ -1201,6 +1209,7 @@ impl Phone {
         let (machine_ports_shown, machine_ports_wanted) = watch::channel(false);
         let (session_usage_shown, session_usage_wanted) = watch::channel(false);
         let (task_usage_shown, task_usage_wanted) = watch::channel(None);
+        let (earlier_shown, earlier_wanted) = watch::channel(None);
         let (issue_pulls_shown, issue_pulls_wanted) = watch::channel(BTreeSet::new());
         let state = Arc::new(Mutex::new(WatchState::default()));
         let current = state.clone();
@@ -1303,6 +1312,7 @@ impl Phone {
                                     session_usage: session_usage_wanted.clone(),
                                     task_usage: (!notifications_only)
                                         .then(|| task_usage_wanted.clone()),
+                                    earlier: (!notifications_only).then(|| earlier_wanted.clone()),
                                     issue_pulls: (!notifications_only)
                                         .then(|| issue_pulls_wanted.clone()),
                                     display: (!notifications_only).then(|| phase.clone()),
@@ -1601,6 +1611,7 @@ impl Phone {
             machine_ports_shown,
             session_usage_shown,
             task_usage_shown,
+            earlier_shown,
             issue_pulls_shown,
             update_routes,
             state,

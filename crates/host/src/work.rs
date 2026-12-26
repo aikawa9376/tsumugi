@@ -690,6 +690,7 @@ impl Host {
         if was.session != sight.session
             || was.overview != sight.overview
             || was.conversations != sight.conversations
+            || was.tails != sight.tails
             || was.questions != sight.questions
         {
             shown.seen.conversation_sight = revision;
@@ -1005,6 +1006,7 @@ impl Host {
         let reads_pull_request_comments = shown.reads_pull_request_comments;
         let reads_held_starts = shown.reads_held_starts;
         let reads_ended_codes = shown.reads_ended_codes;
+        let tails = &shown.seen.sight.tails;
         let work = &mut shown.work;
         let changes: Vec<Change> = changes
             .into_iter()
@@ -1077,7 +1079,17 @@ impl Host {
                 }
                 change
             })
-            .filter_map(|change| {
+            .filter_map(|mut change| {
+                if let Change::Details(DetailsChange::Transcript {
+                    session,
+                    transcript,
+                }) = &mut change
+                    && let Some(&tail) = tails.get(session)
+                {
+                    let held = work.0.details.sessions.get(session);
+                    let held = held.and_then(|s| s.transcript.as_ref());
+                    *transcript = tailed(session, held, transcript, tail);
+                }
                 // What the window is sent is what it needs of the change to
                 // hold the same as the host does.
                 if let Change::Details(DetailsChange::Transcript {
@@ -1119,12 +1131,33 @@ impl Host {
 /// gone on from: a call finishes after the ones asked beside it.
 const REWRITTEN: usize = 64;
 
+/// `read` as a window is told it that wants its last `tail` messages at
+/// least: from where what the window holds begins, while the conversation
+/// goes on from that, so that it is sent only what was added.
+fn tailed(
+    session: &str,
+    held: Option<&tsumugi_protocol::TranscriptRead>,
+    read: &tsumugi_protocol::TranscriptRead,
+    tail: usize,
+) -> tsumugi_protocol::TranscriptRead {
+    if let Some(held) = held
+        && held.before <= read.messages.len()
+        && (held.before == 0 || held.messages.len() >= tail)
+    {
+        let going_on = read.since(held.before);
+        if *held == going_on || appended(session, held, &going_on).is_some() {
+            return going_on;
+        }
+    }
+    read.since(read.tail_from(tail))
+}
+
 fn appended(
     session: &str,
     held: &tsumugi_protocol::TranscriptRead,
     read: &tsumugi_protocol::TranscriptRead,
 ) -> Option<DetailsChange> {
-    if held.id != read.id {
+    if held.id != read.id || held.before != read.before {
         return None;
     }
     let keep = held

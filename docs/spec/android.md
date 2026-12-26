@@ -221,6 +221,11 @@ Code wrote before a call is not folded into a line: it stands between the runs
 as a dimmed note headed *Progress (summary)*. A plan is a checklist. The
 light and the dark theme each have colours of their own for them.
 
+The phone first reads the end of a conversation, some 200 messages back to where
+a turn begins. Scrolling up towards the first of them reads further back, and
+the place being read stays where it is. A work machine too old for this sends
+the whole conversation.
+
 [Conversation pictures](content.md#reading-a-conversation) appear below an agent's reply.
 In your bubble they replace the `[Image #7]` words the agent wrote for them.
 Tapping one opens it over the whole screen, where pinching zooms and a double
@@ -1663,6 +1668,8 @@ calls out requests for your reply without pulsing.
 - a resource shows its rounded percentage or N/A and uses desktop warning thresholds
 
 - a part of the conversation is kept by the message it begins at, so a longer conversation keeps what is open
+- a conversation read from its end names its parts by their place in the whole, and tells how to read further back
+- reading further back is asked of the open session alone, and again after a new connection
 - a plan counts the steps done, and an edit tells the lines it added and removed
 - every kind of work has an icon and a colour of its own in the light and the dark theme
 - every coloured word of code has a colour of its own in both themes and plain text has none

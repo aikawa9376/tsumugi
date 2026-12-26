@@ -157,6 +157,7 @@ internal fun App(
                     model::showSessionUsage, model::refreshUsageProfiles,
                 )
             },
+            LocalShowEarlier provides model::showEarlier,
             LocalComposerPickerActions provides remember(model) {
                 ComposerPickerActions(model::recentPromptCommands, model::promptHistory, model::pickPrompt)
             },
