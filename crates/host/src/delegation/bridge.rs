@@ -1615,6 +1615,39 @@ mod tests {
     use super::*;
     use std::sync::Mutex as Plain;
     #[test]
+    fn only_sessions_can_write_or_delete_a_review_guide_with_known_fields_and_kinds() {
+        let tool = tools()
+            .into_iter()
+            .find(|t| t["name"] == "write_review_guide")
+            .unwrap();
+        let schema = &tool["inputSchema"];
+        assert_eq!(schema["additionalProperties"], false);
+        assert!(schema["properties"]["sections"].is_object());
+        assert_eq!(
+            schema["$defs"]["GuideKind"]["enum"],
+            json!(["core", "supporting", "glue", "test"])
+        );
+        let send = |args| command("write_review_guide", args);
+        let mut args = json!({"summary":"why\nwhat","sections":[{
+            "title":"start","kind":"core","explanation":"why","items":[{"path":"a","hunks":[1]}]
+        }]});
+        let write = send(args.clone()).unwrap();
+        assert!(write.acts());
+        assert!(write.client_grant().is_none());
+        let Command::WriteReviewGuide(write) = write else {
+            panic!()
+        };
+        assert!(!write.delete);
+        assert_eq!(write.sections.unwrap()[0].items[0].path, "a");
+        assert!(
+            matches!(send(json!({"delete":true})), Ok(Command::WriteReviewGuide(w)) if w.delete)
+        );
+        assert!(send(json!({"delete":true,"rev":"branch"})).is_err());
+        args["sections"][0]["kind"] = json!("other");
+        assert!(send(args).is_err());
+    }
+
+    #[test]
     fn session_and_client_schemas_omit_redundant_metadata_and_keep_argument_guidance() {
         fn check(value: &Value) {
             match value {
@@ -3014,6 +3047,7 @@ mod tests {
                 "set_worktree_checkpoint",
                 "review",
                 "annotate",
+                "write_review_guide",
                 "rename_session",
                 "close_session",
                 "timeline_tasks",
