@@ -81,6 +81,29 @@ pub struct Gateway {
     live: Mutex<HashMap<Fingerprint, watch::Sender<()>>>,
 }
 
+struct PeerWatch<'a> {
+    // Drop the receiver before checking whether the sender is still needed.
+    revoked: watch::Receiver<()>,
+    _cleanup: WatchCleanup<'a>,
+}
+
+struct WatchCleanup<'a> {
+    gateway: &'a Gateway,
+    peer: Fingerprint,
+}
+
+impl Drop for WatchCleanup<'_> {
+    fn drop(&mut self) {
+        let mut live = self.gateway.live.lock().unwrap();
+        if live
+            .get(&self.peer)
+            .is_some_and(|sender| sender.receiver_count() == 0)
+        {
+            live.remove(&self.peer);
+        }
+    }
+}
+
 impl Gateway {
     pub fn new(
         identity: &Identity,
@@ -158,15 +181,15 @@ impl Gateway {
         })
         .await
         .map_err(|_| Error::Protocol)??;
-        let mut revoked = self.watch(peer);
+        let mut connection = self.watch(peer);
         // A peer can be revoked after its TLS handshake, before it names
         // its channel and starts watching for the revocation.
-        if channel.is_android_update() && !self.peers.admits(&peer) {
+        if !self.peers.admits(&peer) {
             return Err(Error::NotPaired);
         }
         tokio::select! {
             biased;
-            _ = revoked.changed() => Ok(()),
+            _ = connection.revoked.changed() => Ok(()),
             served = self.relay(stream, channel) => served,
         }
     }
@@ -178,13 +201,21 @@ impl Gateway {
         }
     }
 
-    fn watch(&self, peer: Fingerprint) -> watch::Receiver<()> {
-        self.live
+    fn watch(&self, peer: Fingerprint) -> PeerWatch<'_> {
+        let revoked = self
+            .live
             .lock()
             .unwrap()
             .entry(peer)
             .or_insert_with(|| watch::channel(()).0)
-            .subscribe()
+            .subscribe();
+        PeerWatch {
+            revoked,
+            _cleanup: WatchCleanup {
+                gateway: self,
+                peer,
+            },
+        }
     }
 
     async fn relay<S>(&self, mut stream: S, channel: Channel) -> Result<(), Error>
@@ -803,7 +834,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_update_channel_opened_after_revocation_is_refused() {
+    async fn every_channel_opened_after_revocation_is_refused() {
+        for channel in (0..=u8::MAX).filter_map(Channel::from_byte) {
+            check_revocation(channel).await;
+        }
+    }
+
+    async fn check_revocation(channel: Channel) {
         #[derive(Debug)]
         struct Admission {
             paired: std::sync::atomic::AtomicBool,
@@ -844,13 +881,31 @@ mod tests {
             .paired
             .store(false, std::sync::atomic::Ordering::SeqCst);
         gateway.disconnect(&client.fingerprint());
-        stream
-            .write_u8(Channel::AndroidUpdateInfo as u8)
-            .await
-            .unwrap();
+        stream.write_u8(channel as u8).await.unwrap();
         stream.flush().await.unwrap();
-        assert!(stream.read_u8().await.is_err());
-        assert!(matches!(serving.await.unwrap(), Err(Error::NotPaired)));
+        drop(stream);
+        assert!(
+            matches!(serving.await.unwrap(), Err(Error::NotPaired)),
+            "{channel:?}"
+        );
+        assert_eq!(
+            setup.hosts.reads.load(std::sync::atomic::Ordering::SeqCst),
+            0
+        );
+        assert!(gateway.live.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn only_the_last_connection_releases_the_peer_watch() {
+        let setup = setup().await;
+        let peer = setup.server.fingerprint();
+        let other = setup.gateway.watch(peer);
+        let first = setup.gateway.watch(peer);
+        drop(first);
+        assert!(setup.gateway.live.lock().unwrap().contains_key(&peer));
+        drop(other);
+        assert!(setup.gateway.live.lock().unwrap().is_empty());
+        setup.gateway.disconnect(&peer);
     }
 
     #[tokio::test]
