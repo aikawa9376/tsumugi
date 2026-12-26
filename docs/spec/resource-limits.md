@@ -26,6 +26,11 @@ switch it off, and compares what is left of the account's Session and Week
 limits with a threshold for each; a threshold of 0 leaves that limit out.
 Limits of a single model are not compared.
 
+On the desktop you can override either threshold for each agent. Leave a
+field blank to use the shared threshold or enter 0 to keep no reserve for
+that limit. Each profile, including each fallback, uses its own agent’s
+thresholds.
+
 For the Session limit, the guard reserves the expected remaining use of
 active sessions on the same login when recent runs of their profile, model
 and effort give enough evidence. Status and Android show a typical cost and
