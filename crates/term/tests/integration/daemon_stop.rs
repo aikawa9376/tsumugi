@@ -7,8 +7,7 @@ use std::time::Duration;
 
 use tsumugi_term::Daemon;
 
-mod support;
-use support::{sh, socket_dir};
+use super::support::{sh, socket_dir};
 
 const SOCKET_ENV: &str = "TSUMUGI_TEST_STOP_SOCKET";
 
@@ -21,7 +20,12 @@ struct Served {
 
 async fn run(fixture: &str, socket: &Path) -> Served {
     let mut child = tokio::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", fixture, "--ignored", "--nocapture"])
+        .args([
+            "--exact",
+            &format!("daemon_stop::{fixture}"),
+            "--ignored",
+            "--nocapture",
+        ])
         .env(SOCKET_ENV, socket)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
