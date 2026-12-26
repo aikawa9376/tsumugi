@@ -17,6 +17,11 @@ private const val TRIGGER_ON = "trigger.on"
 private const val TRIGGER_PHRASE = "trigger.phrase"
 internal const val DEFAULT_TRIGGER = "送信して"
 
+private val WidgetCache.offlineReason get() = error ?: "Out of reach. Tap ↻ to try again."
+
+internal fun widgetErrorBanner(cache: WidgetCache): String? =
+    if (cache.state == WidgetState.Offline && cache.reply != null) cache.offlineReason else null
+
 private class PreferenceValues(private val preferences: SharedPreferences) : KeyValues {
     override fun get(key: String): String? = preferences.getString(key, null)
     override fun keys(): Set<String> = preferences.all.keys
@@ -75,10 +80,13 @@ internal object BotWidgets {
         }
         views.setTextViewText(R.id.widget_state, "● $label")
         views.setTextColor(R.id.widget_state, context.getColor(color))
+        val banner = widgetErrorBanner(cache)
+        views.setTextViewText(R.id.widget_error, banner.orEmpty())
+        views.setViewVisibility(R.id.widget_error, if (banner == null) View.GONE else View.VISIBLE)
         showReply(
             context, views, id, config,
             cache.reply ?: if (cache.state == WidgetState.Offline) {
-                cache.error ?: "Out of reach. Tap ↻ to try again."
+                cache.offlineReason
             } else {
                 "No reply yet."
             },

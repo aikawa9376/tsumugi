@@ -22,6 +22,15 @@ private fun chat(bot: String, state: String = "working", lastAgent: String? = nu
     testSession("s-$bot", state = state).copy(homeChat = BotAddress("p", bot), lastAgent = lastAgent)
 
 class BotWidgetModelTest {
+    @Test
+    fun only_an_offline_widget_with_a_saved_reply_needs_a_separate_error() {
+        val cache = WidgetCache(config("a"), WidgetState.Offline, "saved", 0, "Update host")
+        assertEquals("Update host", widgetErrorBanner(cache))
+        assertEquals("Out of reach. Tap ↻ to try again.", widgetErrorBanner(cache.copy(error = null)))
+        assertNull(widgetErrorBanner(cache.copy(reply = null)))
+        assertNull(widgetErrorBanner(cache.copy(state = WidgetState.Idle)))
+    }
+
     private val values = MapValues()
     private val store = WidgetStore(values)
 
