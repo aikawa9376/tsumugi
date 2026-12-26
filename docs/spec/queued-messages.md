@@ -47,7 +47,6 @@ the other action is unavailable for that queue.
 
 - sending_now_and_starting_a_side_chat_exclude_each_other
 - the_queue_handles_mouse_down_and_disables_both_actions_while_busy
-
 - ordinary_text_steers_only_at_a_working_input
 - blank_rows_below_the_input_do_not_interrupt_a_working_turn
 - antigravity_steers_with_the_alternate_key_by_default
