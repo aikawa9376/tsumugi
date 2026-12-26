@@ -101,10 +101,7 @@ impl Store {
             let now = followed_by(&transaction)?
                 .remove(&issue.id)
                 .unwrap_or_default();
-            let same = |a: &[String], b: &[String]| {
-                a.iter().all(|id| b.contains(id)) && b.iter().all(|id| a.contains(id))
-            };
-            if !same(expected, &now) {
+            if !tsumugi_model::same_predecessor_set(expected, &now) {
                 return Err(Error::new(
                     Code::Refused,
                     format!(
