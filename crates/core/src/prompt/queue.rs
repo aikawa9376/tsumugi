@@ -108,7 +108,7 @@ pub(crate) fn send_now(state: &mut ViewState, tab: Tab) -> Vec<Effect> {
     };
     let (session_id, agent) = (id.clone(), session.agent);
     let queues = &mut state.prompt.queues;
-    if queues.sending.contains(&tab) {
+    if queues.side_chat || queues.sending.contains(&tab) {
         return Vec::new();
     }
     queues.failed.remove(&tab);
@@ -146,8 +146,12 @@ pub fn offers_side_chat(hosts: &Hosts, tab: &Tab) -> bool {
         })
 }
 
+pub fn side_chat_busy(prompt: &PromptView, tab: &Tab) -> bool {
+    prompt.is_sending() || prompt.queues.sending.contains(tab)
+}
+
 pub(super) fn start_side_chat(state: &mut ViewState, tab: Tab, item: Option<u64>) -> Vec<Effect> {
-    if state.prompt.is_sending()
+    if side_chat_busy(&state.prompt, &tab)
         || state.content.active() != Some(&tab)
         || !offers_side_chat(&state.hosts, &tab)
     {
