@@ -360,9 +360,13 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     private var pairingTask: Task? = null
 
     init {
+        // Read at once: the first frame chooses between pairing and a machine, and the first watch needs it.
         val machines = machines()
         state.update { it.copy(machines = machines, machine = machines.firstOrNull()?.key) }
     }
+
+    /** machines.json is read and written off the main thread, one call at a time in the order asked. */
+    private val machinesIo = Dispatchers.IO.limitedParallelism(1)
 
     private fun machines(): List<MachineEntry> = try {
         phone.machines()
@@ -370,6 +374,13 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         state.update { it.copy(problem = error.message) }
         emptyList()
     }
+
+    private suspend fun loadMachines(): List<MachineEntry> =
+        withContext(machinesIo) { runCatching { phone.machines() } }.getOrElse { error ->
+            if (error !is PhoneException) throw error
+            state.update { it.copy(problem = error.message) }
+            emptyList()
+        }
 
     private fun observeNetwork() {
         if (networkCallback != null) return
@@ -1255,7 +1266,10 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                 val live = standing == Standing.Live
                 if (live && (state.value.generation == null || watch.liveGeneration() != state.value.generation)) return@post
                 if (!live) widgetReads.release(widgetOwner)
-                val currentMachines = if (live) runCatching { phone.machines() }.getOrNull() else null
+                if (live) viewModelScope.launch {
+                    val current = withContext(machinesIo) { runCatching { phone.machines() }.getOrNull() }
+                    if (current != null) state.update { it.copy(machines = current) }
+                }
                 state.update {
                     val connectionChanged = (it.standing == Standing.Live) != live
                     it.copy(
@@ -1264,7 +1278,6 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                         catchUp = if (live) it.catchUp else it.catchUp.mapValues { (_, review) -> review.connection(null) },
                         machineSettings = if (live) it.machineSettings else it.machineSettings.mapValues { (_, settings) -> settings.connection(null) },
                         generation = it.generation.takeIf { live },
-                        machines = currentMachines ?: it.machines,
                         promptPickerRevision = if (connectionChanged) it.promptPickerRevision + 1 else it.promptPickerRevision,
                     )
                 }
@@ -2195,7 +2208,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
 
             override fun paired(machine: MachineEntry) {
                 viewModelScope.launch {
-                    val current = machines()
+                    val current = loadMachines()
                     val changed = state.value.machine != machine.key
                     state.update { it.showMachine(machine.key).copy(pairing = null, machines = current) }
                     restartWatch(machineChanged = changed)
@@ -2224,33 +2237,47 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     fun readdress(key: String, address: String) {
         val previous = state.value.machines.firstOrNull { it.key == key }?.address
         if (address.isBlank()) return
-        change { phone.readdress(key, address) }
-        val current = state.value.machines.firstOrNull { it.key == key }?.address
-        if (state.value.machine == key && previous != current) restartWatch()
-    }
-
-    fun setTailcat(key: String, address: String) {
-        if (address.isBlank()) return
-        change { phone.setTailcat(key, address) }
-        if (state.value.machine == key) restartWatch()
-    }
-
-    fun rename(key: String, name: String) = change { phone.rename(key, name) }
-
-    fun forget(key: String) {
-        change { phone.forget(key) }
-        if (state.value.machine == key && state.value.machines.none { it.key == key }) {
-            state.update { it.showMachine(it.machines.firstOrNull()?.key) }
-            restartWatch(machineChanged = true)
+        change({ phone.readdress(key, address) }) {
+            val current = state.value.machines.firstOrNull { it.key == key }?.address
+            if (state.value.machine == key && previous != current) restartWatch()
         }
     }
 
-    private fun change(change: () -> Unit) {
-        try {
-            change()
-            state.update { it.copy(machines = machines(), problem = null) }
-        } catch (error: PhoneException) {
-            state.update { it.copy(problem = error.message) }
+    /** `edited` follows the change of machines.json, and so every change asked before it. */
+    fun setTailcat(key: String, address: String, edited: () -> Unit = {}) {
+        change({ if (address.isNotBlank()) phone.setTailcat(key, address) }, edited) {
+            if (address.isNotBlank() && state.value.machine == key) restartWatch()
+        }
+    }
+
+    fun rename(key: String, name: String) = change({ phone.rename(key, name) })
+
+    fun forget(key: String, edited: () -> Unit = {}) {
+        change({ phone.forget(key) }, edited) {
+            if (state.value.machine == key && state.value.machines.none { it.key == key }) {
+                state.update { it.showMachine(it.machines.firstOrNull()?.key) }
+                restartWatch(machineChanged = true)
+            }
+        }
+    }
+
+    /**
+     * Change machines.json and show the machines it then holds; `then` follows only a change that was made,
+     * `edited` any.
+     */
+    private fun change(change: () -> Unit, edited: () -> Unit = {}, then: () -> Unit = {}) {
+        viewModelScope.launch {
+            withContext(machinesIo) { runCatching { change(); phone.machines() } }.fold(
+                onSuccess = { machines ->
+                    state.update { it.copy(machines = machines, problem = null) }
+                    then()
+                },
+                onFailure = { error ->
+                    if (error !is PhoneException) throw error
+                    state.update { it.copy(problem = error.message) }
+                },
+            )
+            edited()
         }
     }
 

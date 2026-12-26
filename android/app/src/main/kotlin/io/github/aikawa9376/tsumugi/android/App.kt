@@ -237,13 +237,11 @@ internal fun App(
             onSave = { name, address, tailcat ->
                 model.rename(machine.key, name)
                 model.readdress(machine.key, address)
-                model.setTailcat(machine.key, tailcat)
-                onMachineEdited(machine.key)
+                model.setTailcat(machine.key, tailcat) { onMachineEdited(machine.key) }
                 editing = null
             },
             onForget = {
-                model.forget(machine.key)
-                onMachineEdited(machine.key)
+                model.forget(machine.key) { onMachineEdited(machine.key) }
                 editing = null
             },
             onDismiss = { editing = null },
