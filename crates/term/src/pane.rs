@@ -25,6 +25,15 @@ use crate::held::{RELEASE, held_by};
 use crate::screen::{Overrides, screen_of};
 use crate::{Key, Palette, Presence, Rgb, Screen};
 
+/// The parts of a screen needed when a native terminal draws the cells.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ScreenSummary {
+    pub cols: usize,
+    pub rows: usize,
+    pub background: Rgb,
+    pub caret: Option<(usize, usize)>,
+}
+
 /// How large a pane is, in cells and in the pixels of a cell.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Size {
@@ -503,6 +512,27 @@ impl Pane {
                 _slot: slot,
             })
             .is_ok()
+    }
+
+    /// The current grid size in columns and rows.
+    pub fn dims(&self) -> (u16, u16) {
+        let s = self.state.lock().unwrap();
+        let grid = s.shadow.screen();
+        (grid.cols(), grid.rows())
+    }
+
+    pub fn summary(&self) -> ScreenSummary {
+        let s = self.state.lock().unwrap();
+        let grid = s.shadow.screen();
+        ScreenSummary {
+            cols: grid.cols().into(),
+            rows: grid.rows().into(),
+            background: s.overrides.background.unwrap_or(s.palette.background),
+            caret: (s.shadow.viewport() == 0).then(|| {
+                let cursor = grid.cursor();
+                (cursor.row.into(), cursor.col.into())
+            }),
+        }
     }
 
     /// The screen as the view is scrolled now.
