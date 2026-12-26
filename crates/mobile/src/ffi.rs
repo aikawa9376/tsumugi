@@ -44,7 +44,10 @@ use crate::{AgentLoginAction, AgentLoginProfile, AgentLoginProgress};
 const BACKOFF: Duration = Duration::from_secs(30);
 const NOTIFICATION_BACKOFF: Duration = Duration::from_secs(300);
 const DISCOVERY_WAIT: Duration = Duration::from_secs(3);
-const UPDATE_INTERVAL: Duration = Duration::from_secs(30);
+/// How often an app left open asks for a newer version of itself.
+const UPDATE_INTERVAL: Duration = Duration::from_secs(600);
+/// How soon it asks again when it is returned to.
+const UPDATE_RETURN: Duration = Duration::from_secs(30);
 
 #[derive(Debug, thiserror::Error, uniffi::Error)]
 #[uniffi(flat_error)]
@@ -3088,6 +3091,7 @@ async fn watch_updates(
     let mut previous: Option<Weak<UpdateRoute>> = None;
     let mut offered = None;
     let mut next_poll = Instant::now();
+    let mut returned_poll = next_poll;
     let mut published_revision = None;
     loop {
         let Ok(revision) = phase.wait_for(|p| p.foreground).await.map(|p| p.revision) else {
@@ -3104,6 +3108,7 @@ async fn watch_updates(
             next_poll = Instant::now();
         }
         if changed_route || published_revision != Some(revision) {
+            next_poll = next_poll.min(returned_poll);
             tell(revision, offered);
             published_revision = Some(revision);
         }
@@ -3118,9 +3123,11 @@ async fn watch_updates(
                 tokio::time::sleep_until(next_poll).await;
                 // Suspension can cancel a poll after it has dialed.
                 next_poll = Instant::now() + UPDATE_INTERVAL;
+                returned_poll = Instant::now() + UPDATE_RETURN;
                 let offer = check(&route.remote).await
                     .filter(|offer| u64::from(offer.version_code) > installed_version);
                 next_poll = Instant::now() + UPDATE_INTERVAL;
+                returned_poll = Instant::now() + UPDATE_RETURN;
                 if offer != offered {
                     offered = offer;
                     tell(revision, offered);
@@ -3408,14 +3415,19 @@ mod tests {
         assert_eq!(told.recv().await, Some((2, Some(offer))));
         assert_eq!(
             polled.recv().await,
-            Some(("saved".into(), start + UPDATE_INTERVAL))
+            Some(("saved".into(), start + UPDATE_RETURN))
+        );
+        let left_open = Instant::now();
+        assert_eq!(
+            polled.recv().await,
+            Some(("saved".into(), left_open + UPDATE_INTERVAL))
         );
 
         display.send_replace(DisplayPhase {
             revision: 3,
             foreground: false,
         });
-        advance(UPDATE_INTERVAL + Duration::from_secs(1)).await;
+        advance(UPDATE_RETURN + Duration::from_secs(1)).await;
         assert!(polled.try_recv().is_err());
         let resumed = Instant::now();
         display.send_replace(DisplayPhase {
