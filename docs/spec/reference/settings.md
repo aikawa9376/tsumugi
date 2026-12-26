@@ -227,6 +227,16 @@ The usage each account keeps from what Tsumugi starts for you.
 | `governor.usage_guard.session_min_left_pct` | integer | `20` | The percentage of the Session limit to keep: a start is held while less is left. `0` leaves the Session limit out. |
 | `governor.usage_guard.week_min_left_pct` | integer | `10` | The percentage of the Week limit to keep: a start is held while less is left. `0` leaves the Week limit out. |
 
+### `[[governor.usage_guard.agents]]`
+
+Per-agent reserves. The last entry for an agent wins.
+
+| Setting | Type | Default | Description |
+| --- | --- | --- | --- |
+| `governor.usage_guard.agents.agent` | one of `claude`, `codex`, `pi`, `opencode`, `cursor`, `antigravity`, `generic` |  | The agent whose profiles use these reserves. |
+| `governor.usage_guard.agents.session_min_left_pct` | integer |  | Session percentage to keep. Omit to inherit the shared value or set to 0 to ignore this limit. |
+| `governor.usage_guard.agents.week_min_left_pct` | integer |  | Week percentage to keep. Omit to inherit the shared value or set to 0 to ignore this limit. |
+
 ## `[leader]`
 
 Leader mode: the session that supervises the others, how many workers it keeps at work and how far its discretion goes.
