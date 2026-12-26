@@ -515,9 +515,7 @@ mod tests {
     use tsumugi_model::{State, Wait, testing::session};
 
     fn store() -> (tempfile::TempDir, Store) {
-        let dir = tempfile::tempdir().unwrap();
-        let store = Store::open(&dir.path().join("state.sqlite3")).unwrap();
-        (dir, store)
+        crate::delegation::store::tests::prepared("state.sqlite3")
     }
 
     fn register(store: &mut Store, parent: Option<SessionId>, name: &str) -> SessionId {

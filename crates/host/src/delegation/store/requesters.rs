@@ -599,8 +599,7 @@ pub(super) mod tests {
     use crate::settings::Settings;
 
     fn store() -> (tempfile::TempDir, Store) {
-        let dir = tempfile::tempdir().unwrap();
-        let mut store = Store::open(&dir.path().join("state.sqlite3")).unwrap();
+        let (dir, mut store) = crate::delegation::store::tests::prepared("state.sqlite3");
         store.create_project("p1", "EC", "").unwrap();
         store
             .create_bot("b1", "p1", "Reviewer", "", None, None)

@@ -238,9 +238,7 @@ mod tests {
     }
 
     fn open() -> (tempfile::TempDir, Store) {
-        let directory = tempfile::tempdir().unwrap();
-        let store = Store::open(&directory.path().join("state.sqlite3")).unwrap();
-        (directory, store)
+        crate::delegation::store::tests::prepared("state.sqlite3")
     }
 
     fn queue(store: &mut Store, new: NewLocalIssue) -> String {

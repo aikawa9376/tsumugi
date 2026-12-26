@@ -205,9 +205,7 @@ mod tests {
     use tsumugi_model::{LocalIssueState as State, NewLocalIssue, TryAs};
 
     fn store() -> (tempfile::TempDir, Store) {
-        let directory = tempfile::tempdir().unwrap();
-        let store = Store::open(&directory.path().join("state.sqlite3")).unwrap();
-        (directory, store)
+        crate::delegation::store::tests::prepared("state.sqlite3")
     }
 
     fn saved(store: &mut Store, dir: &str, title: &str) -> String {
