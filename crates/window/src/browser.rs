@@ -93,9 +93,19 @@ fn set_focus(id: BrowserId, on: bool) {
     }
 }
 
-fn hide_page(page: &Page, id: BrowserId) {
-    page.view.set_visible(false);
-    set_focus(id, false);
+fn sync_visibility(current: &mut Option<bool>, wanted: bool) -> bool {
+    current.replace(wanted) != Some(wanted)
+}
+
+fn show_page(page: &Page, id: BrowserId, wanted: bool) {
+    let mut current = page.visible.get();
+    if sync_visibility(&mut current, wanted) {
+        page.visible.set(current);
+        page.view.set_visible(wanted);
+        if !wanted {
+            set_focus(id, false);
+        }
+    }
 }
 
 /// What each page is called, by where it is: the tree and the tab bar show
@@ -250,6 +260,7 @@ fn load_pending<E: std::fmt::Display>(
 /// made again, as the one it was loaded through went with the connection that
 /// made it; any other is reloaded as it is, past the cache when `hard`.
 fn reload_page(app: AppCtx, page: &Page, mut error: Signal<String>, hard: bool) {
+    page.visible.set(None);
     let home = page.home.borrow().clone();
     let url = page.view.url().unwrap_or_default();
     let blank = url.is_empty() || url == "about:blank";
@@ -313,6 +324,7 @@ impl Notes {
 struct Page {
     environment: EnvironmentId,
     view: Box<dyn PageView>,
+    visible: Cell<Option<bool>>,
     /// Why the page's process ended, until the page's loop says so.
     terminated: Rc<Cell<Option<Termination>>>,
     /// Whether the user has typed into the page since it loaded; such a page
@@ -504,6 +516,7 @@ impl Pool {
         let page = Rc::new(Page {
             environment: environment.clone(),
             view,
+            visible: Cell::new(None),
             terminated,
             edited,
             scroll,
@@ -700,7 +713,8 @@ fn BrowserView(
             let _ = page
                 .view
                 .evaluate_script("window.tsumugiInspector?.set(false)");
-            hide_page(&page, id);
+            show_page(&page, id, false);
+            page.visible.set(None);
         }
     });
     let listed = environment.clone();
@@ -811,6 +825,8 @@ fn BrowserView(
                         error.set(message);
                     }
                     if let Some(reason) = page.terminated.take() {
+                        page.visible.set(None);
+                        bounds = None;
                         error.set(termination_message(reason).into());
                     }
                     let shown_url = page.view.url().unwrap_or_default();
@@ -858,7 +874,7 @@ fn BrowserView(
                         || drawing.peek().is_some()
                         || route.peek().is_away()
                     {
-                        hide_page(&page, id);
+                        show_page(&page, id, false);
                         continue;
                     }
                     let mut query = document::eval(&format!(
@@ -867,7 +883,7 @@ fn BrowserView(
                     let rect = query.recv::<Option<[f64; 4]>>().await.ok().flatten();
                     if !app.held().is_empty() || draft.peek().is_some() || drawing.peek().is_some()
                     {
-                        hide_page(&page, id);
+                        show_page(&page, id, false);
                         continue;
                     }
                     if let Some(rect) =
@@ -881,9 +897,9 @@ fn BrowserView(
                             page.view.set_bounds(rect);
                             bounds = Some(rect);
                         }
-                        page.view.set_visible(true);
+                        show_page(&page, id, true);
                     } else {
-                        hide_page(&page, id);
+                        show_page(&page, id, false);
                     }
                     if let Ok(url) = page.view.url()
                         && url != "about:blank"
@@ -1291,6 +1307,17 @@ fn BrowserView(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn visibility_is_applied_once_per_transition() {
+        let mut current = None;
+        for wanted in [false, true, false] {
+            assert!(sync_visibility(&mut current, wanted));
+            assert!(!sync_visibility(&mut current, wanted));
+        }
+        current = None;
+        assert!(sync_visibility(&mut current, true));
+    }
 
     #[test]
     fn notes_change_version_on_writes_only() {
