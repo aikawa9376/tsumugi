@@ -1284,3 +1284,15 @@ fn per_agent_reserves_are_spoken_at_version_94() {
     assert_eq!(AGENT_USAGE_GUARD, Version(94));
     assert!(SPOKEN.contains(&AGENT_USAGE_GUARD));
 }
+
+#[test]
+fn dismissing_a_reply_wait_needs_version_95_and_an_advertisement() {
+    let mut host = Hello {
+        speaks: SPOKEN.to_vec(), build: "x".into(), endpoint: None, terminal: None, mutation_epoch: None,
+    };
+    assert_eq!(REPLY_WAIT_DISMISS, Version(95));
+    assert!(host.supports_reply_wait_dismiss(REPLY_WAIT_DISMISS));
+    assert!(!host.supports_reply_wait_dismiss(AGENT_USAGE_GUARD));
+    host.speaks.retain(|v| *v != REPLY_WAIT_DISMISS);
+    assert!(!host.supports_reply_wait_dismiss(REPLY_WAIT_DISMISS));
+}

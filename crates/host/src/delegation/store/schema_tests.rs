@@ -792,3 +792,21 @@ fn schema_52_gains_the_table_of_the_mcp_servers_of_bots() {
     db.execute_batch("SELECT bot, server FROM bot_mcp_servers")
         .unwrap();
 }
+
+#[test]
+fn dismissed_reply_waits_survive_reopening_and_leave_with_the_session() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state.sqlite3");
+    let store = Store::open(&path).unwrap();
+    store.connection.execute_batch("DROP TABLE dismissed_reply_waits; PRAGMA user_version=53").unwrap();
+    drop(store);
+    let mut store = Store::open(&path).unwrap();
+    store.dismiss_reply_wait("a", "chat", "first").unwrap();
+    store.dismiss_reply_wait("a", "chat", "next").unwrap();
+    drop(store);
+    let mut store = Store::open(&path).unwrap();
+    assert_eq!(store.dismissed_reply_wait("a", "chat").unwrap().as_deref(), Some("next"));
+    assert_eq!(store.dismissed_reply_wait("a", "other").unwrap(), None);
+    store.forget_reply_wait("a").unwrap();
+    assert_eq!(store.dismissed_reply_wait("a", "chat").unwrap(), None);
+}

@@ -254,6 +254,25 @@ mod tests {
     use tsumugi_model::Wait;
     use tsumugi_model::testing::session;
 
+    #[tokio::test]
+    async fn a_dismissed_reply_releases_feedback_during_settle_and_after_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let sessions = listed(&[("a", State::Done)]);
+        let session = &sessions[0];
+        let conversation = session.session_id.clone();
+        with_store(root, move |store| store.dismiss_reply_wait("a", &conversation, "first")).await.unwrap();
+        let now = Instant::now();
+        for mut replies in [Replies::default(), Replies::default()] {
+            for at in [now, now + SETTLE / 2] {
+                let holds = still_waits(root, session, "first").await;
+                assert!(!holds);
+                assert!(replies.look(&sessions, &read(&[("a", holds)]), at).is_empty());
+            }
+            assert!(still_waits(root, session, "next").await);
+        }
+    }
+
     fn listed(states: &[(&str, State)]) -> Vec<Session> {
         states
             .iter()
@@ -439,6 +458,15 @@ mod tests {
             said(Role::Assistant, "Choose one."),
             said(Role::Assistant, "Notification handled."),
         ];
+        let key = turn_key(&messages, 0);
+        let mut longer = messages.clone();
+        longer.push(said(Role::Assistant, "Anything else?"));
+        assert_eq!(turn_key(&longer, 0), key);
+        longer[0].at_ms = Some(42);
+        assert_ne!(turn_key(&longer, 0), key);
+        longer[0] = said(Role::User, "Different");
+        assert_ne!(turn_key(&longer, 0), key);
+        assert_ne!(turn_key(&messages, 3), key);
         assert!(turn_awaits_reply(&SliceReader {
             messages: messages.clone(),
             start: 0,
