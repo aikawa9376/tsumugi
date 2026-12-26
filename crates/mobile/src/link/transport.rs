@@ -185,10 +185,12 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> Work<R, W> {
             ask: Box::new(ask),
         })
         .await?;
+        let deadline = tokio::time::Instant::now() + timeout;
         loop {
-            if let Event::Answer { asked: 1, answer } = tokio::time::timeout(timeout, self.next())
-                .await
-                .map_err(|_| LinkError::Lost("the work host did not answer".into()))??
+            if let Event::Answer { asked: 1, answer } =
+                tokio::time::timeout_at(deadline, self.next())
+                    .await
+                    .map_err(|_| LinkError::Lost("the work host did not answer".into()))??
             {
                 return Ok(answer);
             }
@@ -357,4 +359,32 @@ pub(super) async fn apply(
     })
     .await
     .map_err(|_| LinkError::Lost("the work machine took too long to confirm the request".into()))?
+}
+
+#[tokio::test(start_paused = true)]
+async fn passing_events_do_not_extend_an_asks_deadline() {
+    let (read, mut host) = tokio::io::duplex(1024);
+    let mut work = Work {
+        events: Frames::new(BufReader::new(read)),
+        requests: tokio::io::sink(),
+        version: SPOKEN[0],
+    };
+    let start = tokio::time::Instant::now();
+    let pushes = async {
+        for _ in 0..4 {
+            tokio::time::sleep(Duration::from_secs(3)).await;
+            host.write_all(encode(&Event::Pong).as_bytes())
+                .await
+                .unwrap();
+        }
+    };
+    let result = tokio::select! {
+        result = work.ask_with_timeout(Ask::MutationEpoch, STEP) => result,
+        () = pushes => panic!("events kept the ask alive past its deadline"),
+    };
+    assert_eq!(
+        result.unwrap_err(),
+        LinkError::Lost("the work host did not answer".into())
+    );
+    assert_eq!(start.elapsed(), STEP);
 }
