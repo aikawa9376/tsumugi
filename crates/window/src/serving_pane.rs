@@ -452,6 +452,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn local_ticks_count_from_the_sample_and_stop_at_zero() {
+        assert_eq!(remaining_at(Some(10), Duration::from_millis(1920)), Some(9));
+        assert_eq!(remaining_at(Some(10), Duration::from_secs(12)), Some(0));
+        assert_eq!(remaining_at(None, Duration::from_secs(1)), None);
+    }
+
+    #[test]
     fn remaining_time_shows_minutes_and_seconds() {
         assert_eq!(format_remaining(582), "9m 42s");
         assert_eq!(format_remaining(60), "1m 0s");
