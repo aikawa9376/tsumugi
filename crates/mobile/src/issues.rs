@@ -1762,6 +1762,25 @@ mod tests {
     }
 
     #[test]
+    fn only_finished_reply_waits_can_be_dismissed() {
+        let mut work = work(Vec::new(), &[]);
+        let sessions = [
+            session("reply").state(State::Done),
+            session("question").state(State::Waiting(Wait::Input)),
+            session("permission").state(State::Waiting(Wait::Permission)),
+        ];
+        work.tree.listed.as_mut().unwrap().tree.workspaces[0].worktrees[0].sessions =
+            sessions.into_iter().map(Into::into).collect();
+        work.tree.waits.insert("reply".into(), 3);
+        work.tree.replies = Some(["reply".to_owned()].into_iter().collect());
+        let needs = board(&work).overview.needs_you;
+        assert_eq!(needs.len(), 3);
+        for need in needs {
+            assert_eq!(need.can_dismiss_reply, need.session == "reply");
+        }
+    }
+
+    #[test]
     fn the_overview_counts_sessions_by_state_and_names_those_waiting_on_the_user() {
         let mut work = work(Vec::new(), &[]);
         let sessions = [
