@@ -54,14 +54,23 @@ async fn type_into(pane: &Pane, typing: &[Typing]) {
 /// prompt goes on without it, as the work host waits for a phone's.
 const CHIP_WAIT: Duration = Duration::from_secs(10);
 
+fn prompt_steps(taken: &Taken) -> (Vec<&[Typing]>, &[Typing]) {
+    let pictures = taken
+        .images
+        .iter()
+        .filter(|path| tsumugi_core::attach::is_picture(path))
+        .count();
+    tsumugi_core::prompt::chips::image_steps(taken.agent, taken.shell, pictures, &taken.typing)
+}
+
 /// Type a prompt into `pane`, waiting after each image Claude Code is given
 /// until it shows the image's chip: an Enter pressed before that sends the
 /// prompt without it, and the image joins the next prompt.
 async fn type_prompt_into(pane: &Pane, taken: &Taken) {
-    use tsumugi_core::prompt::chips::{image_steps, newest_image_number};
+    use tsumugi_core::prompt::chips::newest_image_number;
     let shown = || newest_image_number(&pane.screen().text());
-    let (pastes, rest) = image_steps(taken.agent, taken.shell, taken.images.len(), &taken.typing);
-    let mut taken_in = shown();
+    let (pastes, rest) = prompt_steps(taken);
+    let mut taken_in = if pastes.is_empty() { None } else { shown() };
     for paste in pastes {
         type_into(pane, paste).await;
         let until = tokio::time::Instant::now() + CHIP_WAIT;
@@ -107,6 +116,11 @@ fn remote_send(shown: Option<&Tab>) -> RemoteSend {
         None => RemoteSend::Scratch,
         Some(_) => RemoteSend::Kept,
     }
+}
+
+fn enter_target((tab, text, images): &crate::prompts::Taken) -> Option<&Tab> {
+    let tab = tab.as_ref()?;
+    (images.is_empty() && passes_enter(Some(tab), text).is_some()).then_some(tab)
 }
 
 fn side_chat_ask(session: &str, taken: &Taken) -> Option<Ask> {
@@ -214,14 +228,9 @@ impl Ui {
             };
             // Sent empty, the key itself goes to the session, as it would
             // in Claude Code's own input.
-            if let Some(id) = taken
-                .as_ref()
-                .filter(|(_, _, images)| images.is_empty())
-                .and_then(|(tab, text, _)| passes_enter(tab.as_ref(), text))
-            {
-                let tab = Tab::Session(app.environment(), id);
-                let size = ui.local.console_size_for(&tab);
-                if let Some(p) = pane_for(app, &ui.hub, &tab, size).await {
+            if let Some(tab) = taken.as_ref().and_then(enter_target) {
+                let size = ui.local.console_size_for(tab);
+                if let Some(p) = pane_for(app, &ui.hub, tab, size).await {
                     p.key(&Key::new("Enter").ctrl());
                 }
             }
@@ -515,6 +524,51 @@ impl Ui {
 mod tests {
     use super::*;
     use tsumugi_model::EnvironmentId;
+
+    #[test]
+    fn only_pictures_require_a_chip_before_the_message() {
+        let mut taken = Taken {
+            agent: Agent::Claude,
+            images: vec!["notes.md".into(), "https://example.org/photo.png".into()],
+            typing: vec![
+                Typing::Paste {
+                    text: "notes".into(),
+                },
+                Typing::Pause { ms: 40 },
+                Typing::Key {
+                    name: "Enter".into(),
+                },
+            ],
+            ..Default::default()
+        };
+        assert_eq!(prompt_steps(&taken), (vec![], taken.typing.as_slice()));
+        taken.images.push("photo.png".into());
+        taken.typing.splice(
+            ..0,
+            [
+                Typing::Paste {
+                    text: "photo.png".into(),
+                },
+                Typing::Pause { ms: 80 },
+            ],
+        );
+        assert_eq!(
+            prompt_steps(&taken),
+            (vec![&taken.typing[..2]], &taken.typing[2..])
+        );
+    }
+
+    #[test]
+    fn empty_enter_stays_in_the_environment_of_the_taken_prompt() {
+        let tab = Tab::Session(EnvironmentId::new("other"), "s".into());
+        let mut taken = (Some(tab.clone()), " \n".into(), Vec::new());
+        assert_eq!(enter_target(&taken), Some(&tab));
+        taken.2.push("photo.png".into());
+        assert_eq!(enter_target(&taken), None);
+        taken.2.clear();
+        taken.1 = "send".into();
+        assert_eq!(enter_target(&taken), None);
+    }
 
     #[test]
     fn only_a_done_answer_counts_as_taken() {
