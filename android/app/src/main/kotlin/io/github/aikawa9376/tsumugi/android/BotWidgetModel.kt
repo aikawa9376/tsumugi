@@ -34,6 +34,9 @@ internal data class WidgetCache(
     /** The start of the reply as a list of sessions last told it. */
     val heard: String? = null,
     val markdown: String? = null,
+    val autoRead: Boolean = false,
+    val pendingAutoReadAtMs: Long? = null,
+    val pendingBaseline: String? = null,
 )
 
 /** A widget whose picture changed, and whether what its bot said last is to be read. */
@@ -65,8 +68,19 @@ internal fun widgetReply(reply: String): String = reply.lines()
 /** As much of a reply as is handed to the home screen. */
 internal const val REPLY_MOST = 4000
 private const val PREFIX = "widget."
-private val history = listOf("state", "reply", "markdown", "at", "error", "heard", "success", "failedGeneration")
+internal const val AUTO_READ_MS = 300_000L
+internal enum class AutoRead { Wait, Skip, Play }
+
+// Every receiver and watch can open a separate store over the same preferences.
+private val autoReadLock = Any()
+private val history = listOf(
+    "autoRead", "pending", "baseline", "state", "reply", "markdown", "at", "error", "heard", "success", "failedGeneration",
+)
 private val fields = listOf("machine", "project", "bot", "botName", "projectName") + history
+
+internal fun List<SessionEntry>.widgetChat(config: WidgetConfig) =
+    filter { it.homeChat?.project == config.project && it.homeChat?.bot == config.bot }
+        .minByOrNull { if (it.state == "exited" || it.state == "sleeping") 1 else 0 }
 
 /** Every widget by its id, each with its bot and what was last heard of it. */
 internal class WidgetStore(private val values: KeyValues) {
@@ -90,10 +104,44 @@ internal class WidgetStore(private val values: KeyValues) {
         return WidgetCache(
             config, state, read("reply")?.ifBlank { null }, read("at")?.toLongOrNull() ?: 0,
             read("error"), read("heard"), read("markdown"),
+            read("autoRead").toBoolean(), read("pending")?.toLongOrNull(), read("baseline"),
         )
     }
 
-    fun configure(id: Int, config: WidgetConfig) {
+    fun toggleAutoRead(id: Int) = synchronized(autoReadLock) {
+        val before = cache(id) ?: return@synchronized false
+        val enabled = !before.autoRead
+        values.put(mapOf(key(id, "autoRead") to enabled.toString(), key(id, "pending") to null, key(id, "baseline") to null))
+        enabled
+    }
+
+    fun armAutoRead(id: Int, config: WidgetConfig, now: Long, baseline: String?): Boolean = synchronized(autoReadLock) {
+        val before = cache(id) ?: return@synchronized false
+        if (before.config.target != config.target || !before.autoRead) return@synchronized false
+        values.put(mapOf(key(id, "pending") to now.toString(), key(id, "baseline") to baseline))
+        true
+    }
+
+    fun cancelAutoRead(id: Int) = synchronized(autoReadLock) {
+        values.put(mapOf(key(id, "pending") to null, key(id, "baseline") to null))
+    }
+
+    fun consumeAutoRead(
+        id: Int, config: WidgetConfig, started: Long, now: Long, reply: String?,
+        working: Boolean, call: Boolean, visible: Boolean,
+    ): AutoRead = synchronized(autoReadLock) {
+        val before = cache(id) ?: return@synchronized AutoRead.Wait
+        val sent = before.pendingAutoReadAtMs ?: return@synchronized AutoRead.Wait
+        if (before.config.target != config.target || started < sent) return@synchronized AutoRead.Wait
+        val expired = now - sent !in 0L until AUTO_READ_MS
+        if (working && !expired) return@synchronized AutoRead.Wait
+        cancelAutoRead(id)
+        if (!before.autoRead || expired || reply.isNullOrBlank() || reply == before.pendingBaseline || call || visible) {
+            AutoRead.Skip
+        } else AutoRead.Play
+    }
+
+    fun configure(id: Int, config: WidgetConfig) = synchronized(autoReadLock) {
         val before = cache(id)?.config
         val same = before?.target == config.target
         val changes = mutableMapOf<String, String?>(
@@ -107,7 +155,7 @@ internal class WidgetStore(private val values: KeyValues) {
         values.put(changes)
     }
 
-    fun remove(id: Int) = values.put(fields.associate { key(id, it) to null })
+    fun remove(id: Int) = synchronized(autoReadLock) { values.put(fields.associate { key(id, it) to null }) }
 
     fun reads(requested: List<Int>, setup: Int? = null): Map<WidgetConfig, List<Int>> {
         val targets = (requested + listOfNotNull(setup)).mapNotNull { cache(it)?.config }
@@ -171,9 +219,7 @@ internal class WidgetStore(private val values: KeyValues) {
         val failed = values.get(key(id, "failedGeneration"))
         val retry = failed != null && generation != null && failed != generation
         if (retry) values.put(mapOf(key(id, "failedGeneration") to generation))
-        val chat = sessions
-            .filter { it.homeChat?.project == before.config.project && it.homeChat?.bot == before.config.bot }
-            .minByOrNull { if (it.state == "exited" || it.state == "sleeping") 1 else 0 }
+        val chat = sessions.widgetChat(before.config)
             ?: return@mapNotNull if (retry) WidgetChange(id, true) else null
         val state = widgetState(sessionStatus(chat).tone)
         val heard = chat.lastAgent?.takeIf { it != before.heard }
@@ -182,7 +228,8 @@ internal class WidgetStore(private val values: KeyValues) {
         keep(id, chat, heard, now, preview = true)
         val changed = state != before.state
         val ended = changed && before.state == WidgetState.Working
-        val wanted = before.error == null &&
+        val pending = before.pendingAutoReadAtMs?.let { now - it in 0L until AUTO_READ_MS } == true
+        val wanted = (before.error == null || pending) &&
             (changed && state == WidgetState.Waiting ||
                 (heard != null || before.reply == null) && state != WidgetState.Working)
         // The list tells the start of a reply on one line; the whole of it is read once it is written.

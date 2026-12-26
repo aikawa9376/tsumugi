@@ -87,8 +87,8 @@ class BotWidgetConfigActivity : ComponentActivity() {
 
     private fun finishWith(id: Int, config: WidgetConfig, sessions: List<SessionEntry>) {
         val store = BotWidgets.store(this)
-        if (BotSpeechService.speaking == id && store.cache(id)?.config?.target != config.target) {
-            stopService(Intent(this, BotSpeechService::class.java))
+        if (store.cache(id)?.config?.target != config.target) {
+            BotSpeaker.stop(id)
         }
         store.configure(id, config)
         // A change taken here is not told again, so other widgets of the machine read now too.

@@ -7,7 +7,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-private class MapValues : KeyValues {
+internal class MapValues : KeyValues {
     val kept = mutableMapOf<String, String>()
     override fun get(key: String) = kept[key]
     override fun keys(): Set<String> = kept.keys.toSet()

@@ -1018,12 +1018,18 @@ sends nothing. **Cancel** leaves the words in the field.
 
 **Listen** reads the bot's latest reply aloud with the device's text-to-speech,
 and shows **Stop** while it plays. Code blocks, long addresses and Markdown marks
-are not read out. A reply is read only when you tap, never by itself. Music is
+are not read out. Music is
 turned down meanwhile, and a call ends the reading. Starting
 another reply or choosing another bot for the widget stops the one playing.
 If the speech engine interrupts a reply, the notification disappears and
 the widget returns to **Listen**. If Android closes the app during playback,
 tapping **Stop** restores **Listen** without starting playback.
+
+**Auto-read** starts off for each widget. Switch it on or off on the widget
+or in the Talk sheet. After you send from that sheet, it reads the next
+new reply aloud unless you are in a call or viewing that chat. It waits up
+to five minutes even with background notifications off. You can cancel
+the wait or stop playback at any time.
 
 ## Settings
 
