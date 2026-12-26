@@ -22,7 +22,15 @@ pub(crate) fn svg_path(text: &str) -> Result<(u32, String), String> {
             while x < qr.size() && qr.get_module(x, y) {
                 x += 1;
             }
-            write!(svg, "M{} {}h{}v1H{}z", start + 4, y + 4, x - start, start + 4).unwrap();
+            write!(
+                svg,
+                "M{} {}h{}v1H{}z",
+                start + 4,
+                y + 4,
+                x - start,
+                start + 4
+            )
+            .unwrap();
         }
     }
     svg.push_str(r#""/></svg>"#);

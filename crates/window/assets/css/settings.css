@@ -25,8 +25,10 @@ button.settings-nav-item.on { background: var(--select); }
 .settings-fields { border: 0; padding: 0; margin: 0; min-width: 0; }
 /* Addresses and keys are typed or compared on another machine, so they can be selected. */
 .serving-detail { color: var(--text-2); font-size: var(--ui-font-small); user-select: text; overflow-wrap: anywhere; }
-/* One address a line: joined in a line, the row grew past the pane and cut the last ones off. */
-.serving-addresses { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.serving-select { max-width: min(38vw, 19rem); }
+.serving-addresses { padding: 0 var(--space-6) var(--space-5); display: flex; flex-direction: column; align-items: center; gap: var(--space-4); }
+.serving-qr { width: min(100%, 18rem); }
+.serving-qr svg { display: block; width: 100%; }
 /* Prose set the width of a wide window is not read, so the column stops and centres. */
 .settings-measure, .settings-pane-head { max-width: 680px; margin-inline: auto; }
 .settings-measure { padding-top: var(--space-6); }
