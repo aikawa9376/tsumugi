@@ -958,7 +958,6 @@ mod tests {
 
     #[test]
     fn agent_reserves_replace_atomically_and_survive_older_phones() {
-        use tsumugi_model::Agent;
         let mut settings = Settings::default();
         let read = |s: &Settings| curate(s).usage_guard.unwrap();
         let patch = |agents, enabled| MobileSettingsPatch {
