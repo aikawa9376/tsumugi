@@ -2098,6 +2098,7 @@ pub(super) async fn release_held(context: &Context) -> Result<()> {
         return Ok(());
     }
     let settings = context.settings()?;
+    let mut review = crate::usage_guard::Review::new(&context.watched, &context.root, &settings);
     let mut changed = false;
     for row in rows {
         let (Some(opener), Some(start)) = (row.opener, row.held.start.clone()) else {
@@ -2117,14 +2118,9 @@ pub(super) async fn release_held(context: &Context) -> Result<()> {
         let moved = match row.held.cleared() {
             Some(moved) => moved,
             None => {
-                let verdict = crate::usage_guard::verdict(
-                    &context.watched,
-                    &context.root,
-                    &settings,
-                    &row.held.short.profile,
-                    start.tier,
-                    |_| true,
-                );
+                let verdict = review
+                    .verdict(&row.held.short.profile, start.tier, |_| true)
+                    .await;
                 let now = crate::delegation::now_ms();
                 match crate::usage_guard::again(&row.held, &verdict, now) {
                     None | Some(Verdict::Unread) => continue,
