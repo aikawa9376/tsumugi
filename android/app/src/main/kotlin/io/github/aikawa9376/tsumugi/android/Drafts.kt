@@ -116,6 +116,9 @@ data class Draft(
 class Drafts(private val bySession: Map<SessionKey, Draft> = emptyMap()) {
     operator fun get(session: SessionKey): Draft = bySession[session] ?: Draft()
 
+    internal val entries: Map<SessionKey, Draft>
+        get() = bySession
+
     fun note(target: PromptTarget): Delivery? = get(target.session).let { draft ->
         draft.delivery.takeIf { draft.deliveryTarget == target || draft.canAllowAnotherSend }
     }

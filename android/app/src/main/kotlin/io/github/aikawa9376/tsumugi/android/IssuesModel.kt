@@ -147,6 +147,9 @@ internal fun IssueDraft.savable(kind: GroupKind, most: Int): Boolean =
 class IssueDrafts(private val byGroup: Map<String, IssueDraft> = emptyMap()) {
     operator fun get(group: String): IssueDraft? = byGroup[group]
 
+    internal val entries: Map<String, IssueDraft>
+        get() = byGroup
+
     /** The draft of `group`, started with an id from `newId` only when it has none. */
     fun opened(group: String, newId: () -> String): IssueDrafts =
         if (group in byGroup) this else IssueDrafts(byGroup + (group to IssueDraft(newId())))
