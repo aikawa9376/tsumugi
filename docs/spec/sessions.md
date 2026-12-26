@@ -73,7 +73,8 @@ permission mode and denied tools do not apply to Codex.
 
 Codex sessions started by Tsumugi list their conversation's artifacts, images,
 links and files in the details panel ([details](details.md#components)). The list follows the current
-conversation, including after switching conversations in Codex.
+conversation, including after switching conversations in Codex. It keeps following the
+conversation across midnight and when Codex archives it.
 For a Codex session already running when Tsumugi was updated, run
 `/title app-name thread-id` in Codex to have the details panel list them.
 
