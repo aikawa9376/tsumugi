@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
@@ -85,14 +86,34 @@ impl<T: Clone> Cache<T> {
     }
 }
 
+// Same-length saves can share a timestamp on coarse filesystems.
+static SAVES: AtomicUsize = AtomicUsize::new(0);
+
+pub(crate) fn saved() {
+    SAVES.fetch_add(1, Ordering::Release);
+}
+
 #[derive(Default)]
 pub(crate) struct Poll {
+    saves: usize,
     pub keys: Cache<ConfigFile>,
     bound: Cache<bool>,
     preferences: Cache<Preferences>,
 }
 
 impl Poll {
+    pub(crate) fn begin(&mut self) {
+        self.after_saves(SAVES.load(Ordering::Acquire));
+    }
+
+    fn after_saves(&mut self, saves: usize) {
+        if self.saves != saves {
+            self.keys.value = None;
+            self.preferences.value = None;
+            self.saves = saves;
+        }
+    }
+
     pub(crate) fn chosen(&mut self) -> Option<Preferences> {
         let state = tsumugi_model::paths::instance_state();
         if !self
@@ -290,7 +311,9 @@ pub(crate) fn load() -> Result<Preferences, String> {
 
 pub(crate) fn save(settings: &Settings) -> Result<(), String> {
     load()?;
-    tsumugi_connect::environments::write(&path(), &Preferences::of(&settings.clone().sane()))
+    tsumugi_connect::environments::write(&path(), &Preferences::of(&settings.clone().sane()))?;
+    saved();
+    Ok(())
 }
 
 /// The preferences in force: this computer's, once it is bound to an

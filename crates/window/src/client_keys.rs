@@ -19,7 +19,9 @@ pub(crate) fn read() -> ConfigFile {
 
 /// Make `text` the key bindings.
 pub(crate) fn save(text: &str) -> Result<(), String> {
-    save_at(&path(), text)
+    save_at(&path(), text)?;
+    crate::client_settings::saved();
+    Ok(())
 }
 
 pub(crate) fn cached_at(

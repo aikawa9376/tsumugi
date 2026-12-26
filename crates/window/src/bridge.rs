@@ -467,6 +467,7 @@ impl AppCtx {
     /// files changed, and the appearance written into the work settings of
     /// each environment that names another.
     fn refresh_client_settings(&self, poll: &mut crate::client_settings::Poll) {
+        poll.begin();
         let keys = crate::client_keys::cached_at(&mut poll.keys, &crate::client_keys::path());
         if self.view.read().config.keys.as_ref() != Some(&keys) {
             self.dispatch(Msg::KeysRead(keys));
