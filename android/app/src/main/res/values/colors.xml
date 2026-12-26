@@ -3,6 +3,9 @@
     <!-- The background of assets/logo/tsumugi-icon.svg. -->
     <color name="ic_launcher_background">#182430</color>
     <color name="widget_surface">#FFFEFA</color>
+    <color name="widget_code_bg">#E9F1ED</color>
+    <color name="widget_rule">#72877F</color>
+    <color name="widget_link">#005F78</color>
     <color name="widget_text">#1B2925</color>
     <color name="widget_muted">#4D6059</color>
     <color name="widget_button">#D6ECE4</color>

@@ -63,7 +63,7 @@ internal fun widgetReply(reply: String): String = reply.lines()
     .let { if (it.length > REPLY_MOST) it.take(REPLY_MOST) + "…" else it }
 
 /** As much of a reply as is handed to the home screen. */
-private const val REPLY_MOST = 4000
+internal const val REPLY_MOST = 4000
 private const val PREFIX = "widget."
 private val history = listOf("state", "reply", "markdown", "at", "error", "heard", "success", "failedGeneration")
 private val fields = listOf("machine", "project", "bot", "botName", "projectName") + history
