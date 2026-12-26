@@ -54,6 +54,21 @@ internal object BotWidgets {
         preferences(context).edit().putBoolean(TRIGGER_ON, on).putString(TRIGGER_PHRASE, phrase).apply()
     }
 
+    fun toggleAutoRead(context: Context, id: Int) {
+        if (!store(context).toggleAutoRead(id)) BotSpeaker.stop(id, automaticOnly = true)
+        render(context, id)
+    }
+
+    fun observeAutoRead(context: Context, id: Int, changed: (Boolean) -> Unit): () -> Unit {
+        val prefs = preferences(context)
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+            changed(store(context).cache(id)?.autoRead == true)
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        changed(store(context).cache(id)?.autoRead == true)
+        return { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+
     fun take(
         context: Context, machine: String, sessions: List<SessionEntry>, generation: String? = null, setup: Int? = null,
     ): Map<WidgetConfig, List<Int>> {
@@ -111,9 +126,19 @@ internal object BotWidgets {
             R.id.widget_listen,
             if (speaking) BotWidgetProvider.stopping(context, id) else BotSpeechService.playing(context, id),
         )
+        val auto = R.id.widget_auto_read
+        views.setViewVisibility(R.id.widget_auto_on, if (cache.autoRead) View.VISIBLE else View.GONE)
+        views.setViewVisibility(R.id.widget_auto_off, if (cache.autoRead) View.GONE else View.VISIBLE)
+        views.setContentDescription(auto, if (cache.autoRead) "Auto-read replies: On" else "Auto-read replies: Off")
+        views.setOnClickPendingIntent(auto, BotWidgetProvider.toggling(context, id))
         views.setOnClickPendingIntent(R.id.widget_refresh, BotWidgetProvider.refreshing(context, id))
         views.setViewVisibility(R.id.widget_refresh, View.VISIBLE)
-        AppWidgetManager.getInstance(context).updateAppWidget(id, views)
+        val manager = AppWidgetManager.getInstance(context)
+        val width = manager.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
+        val icons = if (width in 1 until 224) View.GONE else View.VISIBLE
+        views.setViewVisibility(R.id.widget_talk_icon, icons)
+        views.setViewVisibility(R.id.widget_listen_icon, icons)
+        manager.updateAppWidget(id, views)
     }
 
     private fun showReply(context: Context, views: RemoteViews, id: Int, cache: WidgetCache) {
