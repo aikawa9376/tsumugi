@@ -5,7 +5,9 @@ use std::path::Path;
 
 use tsumugi_model::Worktree;
 
-use crate::{Change, Commit, DIFF_BYTES, DiffKind, DiffLine, Error, Rev, Revision, run, run_head};
+use crate::{
+    Change, Commit, DIFF_BYTES, DiffKind, DiffLine, Error, Rev, Revision, run_head, run_read,
+};
 
 pub fn parse_revision(out: &str) -> Option<Revision> {
     let mut fields = out.splitn(3, '\0');
@@ -17,7 +19,7 @@ pub fn parse_revision(out: &str) -> Option<Revision> {
 }
 
 pub async fn revision(path: &Path, rev: &str) -> Result<Revision, Error> {
-    let out = run(
+    let out = run_read(
         "git",
         &[
             "show",
@@ -192,11 +194,22 @@ pub(crate) fn git_dir(path: &Path) -> Result<&str, Error> {
     })
 }
 
-/// What git, asked `args` about the worktree at `path`, prints.
-pub(crate) async fn git(path: &Path, args: &[&str]) -> Result<String, Error> {
+fn git_args<'a>(path: &'a Path, args: &[&'a str]) -> Result<Vec<&'a str>, Error> {
     let mut all = vec!["-C", git_dir(path)?];
     all.extend(args);
-    run("git", &all, None).await
+    Ok(all)
+}
+
+pub(crate) async fn git_read(path: &Path, args: &[&str]) -> Result<String, Error> {
+    run_read("git", &git_args(path, args)?, None).await
+}
+
+pub(crate) async fn git_long_read(path: &Path, args: &[&str]) -> Result<String, Error> {
+    crate::run_with_limit("git", &git_args(path, args)?, None, crate::WRITE_LIMIT).await
+}
+
+pub(crate) async fn git_write(path: &Path, args: &[&str]) -> Result<String, Error> {
+    crate::run_local_write(&git_args(path, args)?).await
 }
 
 /// The paths of a `-z` listing, at most [`FILES`].
@@ -211,7 +224,7 @@ fn nul_paths(out: &str) -> Vec<String> {
 /// The files changed in a worktree, staged or not, and every untracked one,
 /// each file of an untracked directory too.
 pub async fn changes(path: &Path) -> Result<Vec<Change>, Error> {
-    let out = git(
+    let out = git_long_read(
         path,
         &["status", "--porcelain", "-z", "--untracked-files=all"],
     )
@@ -222,13 +235,13 @@ pub async fn changes(path: &Path) -> Result<Vec<Change>, Error> {
 /// The last `n` commits of a worktree's branch, each before its parents.
 pub async fn history(path: &Path, n: usize) -> Result<Vec<Commit>, Error> {
     let count = format!("-n{n}");
-    let out = git(path, &["log", "--topo-order", &count, LOG_FORMAT]).await?;
+    let out = git_long_read(path, &["log", "--topo-order", &count, LOG_FORMAT]).await?;
     Ok(parse_log(&out))
 }
 
 /// The files commit `rev` changed.
 pub async fn commit_files(path: &Path, rev: &str) -> Result<Vec<Change>, Error> {
-    let out = git(
+    let out = git_long_read(
         path,
         &[
             "-c",
@@ -319,7 +332,7 @@ pub async fn base_diff(
 /// every untracked one.
 pub async fn base_files(path: &Path, since: &str) -> Result<Vec<Change>, Error> {
     let mut files = compared_files(path, &[since]).await?;
-    let untracked = git(
+    let untracked = git_long_read(
         path,
         &[
             "-c",
@@ -412,7 +425,8 @@ pub(crate) async fn guide_file(
                 format!("symlink {target}"),
             ))
         } else if metadata.is_file() {
-            let identity = git(path, &["hash-object", "--no-filters", "--", &change.path]).await?;
+            let identity =
+                git_long_read(path, &["hash-object", "--no-filters", "--", &change.path]).await?;
             Ok((file_diff(path, None, change, lines).await?, identity))
         } else {
             Ok((vec![], String::new()))
@@ -448,7 +462,7 @@ async fn compared_files(path: &Path, revs: &[&str]) -> Result<Vec<Change>, Error
     ];
     args.extend(revs);
     args.push("--");
-    let out = git(path, &args).await?;
+    let out = git_long_read(path, &args).await?;
     Ok(parse_name_status(&out))
 }
 
@@ -463,7 +477,7 @@ pub async fn commit_id(path: &Path, rev: &str) -> Result<String, Error> {
         return Err(refused());
     }
     let named = format!("{rev}^{{commit}}");
-    let out = git(
+    let out = git_read(
         path,
         &[
             "rev-parse",
@@ -547,7 +561,7 @@ pub fn parse_worktrees(out: &str) -> Vec<Worktree> {
 /// directory when that is not its `.git`, as for a submodule, so `repo` is
 /// taken for it instead.
 pub async fn worktrees(repo: &Path) -> Result<Vec<Worktree>, Error> {
-    let out = git(repo, &["worktree", "list", "--porcelain"]).await?;
+    let out = git_read(repo, &["worktree", "list", "--porcelain"]).await?;
     Ok(parse_worktrees(&out)
         .into_iter()
         .map(|w| Worktree {
@@ -567,7 +581,7 @@ pub const FILES: usize = 5000;
 
 /// The files of a worktree git tracks or would track, at most [`FILES`].
 pub async fn files(path: &Path) -> Result<Vec<String>, Error> {
-    let out = git(
+    let out = git_long_read(
         path,
         &[
             "ls-files",
@@ -584,7 +598,7 @@ pub async fn files(path: &Path) -> Result<Vec<String>, Error> {
 /// The paths in a worktree git ignores, relative to it; a directory ignored
 /// whole is named once, with a trailing `/`.
 pub async fn ignored(path: &Path) -> Result<Vec<String>, Error> {
-    let out = git(
+    let out = git_long_read(
         path,
         &[
             "-c",

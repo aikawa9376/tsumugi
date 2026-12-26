@@ -4,16 +4,16 @@ use std::path::PathBuf;
 
 use tsumugi_model::CloneTarget;
 
-use crate::run;
+use crate::run_read;
 
 /// The repositories ghq keeps, or none when ghq is not installed.
 pub async fn list() -> Vec<PathBuf> {
-    lines(run("ghq", &["list", "--full-path"], None).await.ok())
+    lines(run_read("ghq", &["list", "--full-path"], None).await.ok())
 }
 
 /// The folders ghq keeps repositories under.
 pub async fn roots() -> Vec<PathBuf> {
-    lines(run("ghq", &["root", "--all"], None).await.ok())
+    lines(run_read("ghq", &["root", "--all"], None).await.ok())
 }
 
 /// The program and arguments that clone `target`, run where the user can

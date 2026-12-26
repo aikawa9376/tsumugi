@@ -100,22 +100,80 @@ impl Repo {
     }
 }
 
-/// What `program` prints, run with `args` in `cwd`, or why it failed.
-async fn run(program: &str, args: &[&str], cwd: Option<&Path>) -> Result<String, Error> {
+fn command(program: &str, args: &[&str], cwd: Option<&Path>) -> Command {
     let mut cmd = Command::new(program);
     cmd.args(args);
     if let Some(cwd) = cwd {
         cmd.current_dir(cwd);
     }
-    run_output(program, &mut cmd).await
+    cmd
 }
 
-async fn run_output(program: &str, command: &mut Command) -> Result<String, Error> {
-    tsumugi_sys::spawned::count(tsumugi_sys::spawned::Kind::program(program));
-    let out = command.output().await.map_err(|source| Error::Spawn {
+async fn run_read(program: &str, args: &[&str], cwd: Option<&Path>) -> Result<String, Error> {
+    run_with_limit(program, args, cwd, READ_LIMIT).await
+}
+
+async fn run_with_limit(
+    program: &str,
+    args: &[&str],
+    cwd: Option<&Path>,
+    limit: Duration,
+) -> Result<String, Error> {
+    run_output_with_limit(program, &mut command(program, args, cwd), limit).await
+}
+
+async fn run_output_with_limit(
+    program: &str,
+    command: &mut Command,
+    limit: Duration,
+) -> Result<String, Error> {
+    if program == "git" {
+        // A cancelled status must not leave an index lock behind.
+        command.env("GIT_OPTIONAL_LOCKS", "0");
+    }
+    stdout(program, run_bounded(program, command, limit).await?)
+}
+
+async fn run_write(program: &str, args: &[&str], cwd: Option<&Path>) -> Result<String, Error> {
+    stdout(
+        program,
+        write_output(program, command(program, args, cwd), Some(WRITE_LIMIT)).await?,
+    )
+}
+
+// A disconnected caller must not close a writer's pipes or cancel its wait.
+// Local index and worktree updates can leave locks or partial edits if timed out.
+async fn write_output(
+    program: &str,
+    mut command: Command,
+    limit: Option<Duration>,
+) -> Result<Output, Error> {
+    let name = program.to_owned();
+    tokio::spawn(async move {
+        if let Some(limit) = limit {
+            return run_bounded(&name, &mut command, limit).await;
+        }
+        prepare(&name, &mut command);
+        command.output().await.map_err(|source| Error::Spawn {
+            program: name,
+            source,
+        })
+    })
+    .await
+    .map_err(|error| Error::Failed {
         program: program.into(),
-        source,
-    })?;
+        stderr: error.to_string(),
+    })?
+}
+
+async fn run_local_write(args: &[&str]) -> Result<String, Error> {
+    stdout(
+        "git",
+        write_output("git", command("git", args, None), None).await?,
+    )
+}
+
+fn stdout(program: &str, out: Output) -> Result<String, Error> {
     if !out.status.success() {
         return Err(Error::Failed {
             program: program.into(),
@@ -129,9 +187,16 @@ async fn run_output(program: &str, command: &mut Command) -> Result<String, Erro
 /// no longer worth the wait.
 pub(crate) const READ_LIMIT: Duration = Duration::from_secs(30);
 
-/// How long a git command that writes is given. A commit runs its hooks and a
-/// push waits on a remote, so it is far longer than a read's.
+/// Hooks, remote writes and large reads can take longer than a status query.
 pub(crate) const WRITE_LIMIT: Duration = Duration::from_secs(300);
+
+fn prepare(program: &str, command: &mut Command) {
+    tsumugi_sys::spawned::count(tsumugi_sys::spawned::Kind::program(program));
+    command.stdin(std::process::Stdio::null());
+    if program == "git" {
+        command.env("GIT_TERMINAL_PROMPT", "0");
+    }
+}
 
 /// What `command` printed on both outputs and how it ended, or why it did
 /// not: a command still running after `limit` is killed and reaped, so none
@@ -144,9 +209,8 @@ pub(crate) async fn run_bounded(
 ) -> Result<Output, Error> {
     use std::process::Stdio;
     use tokio::io::AsyncReadExt;
-    tsumugi_sys::spawned::count(tsumugi_sys::spawned::Kind::program(program));
+    prepare(program, command);
     let mut child = command
-        .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true)
@@ -190,7 +254,7 @@ pub(crate) async fn run_bounded(
     }
 }
 
-/// What [`run`] prints, up to `max_lines` lines and `max_bytes` bytes: the
+/// What [`run_read`] prints, up to `max_lines` lines and `max_bytes` bytes: the
 /// program is killed once either is read, so output past them is never read
 /// nor waited for. Whether it would have failed is then unknown, and not told.
 async fn run_head(
@@ -200,12 +264,7 @@ async fn run_head(
     max_lines: usize,
     max_bytes: usize,
 ) -> Result<String, Error> {
-    let mut command = Command::new(program);
-    command.args(args);
-    if let Some(cwd) = cwd {
-        command.current_dir(cwd);
-    }
-    run_command_head(command, program, max_lines, max_bytes).await
+    run_command_head(command(program, args, cwd), program, max_lines, max_bytes).await
 }
 
 async fn run_command_head(
@@ -220,9 +279,8 @@ async fn run_command_head(
         program: program.into(),
         source,
     };
-    tsumugi_sys::spawned::count(tsumugi_sys::spawned::Kind::program(program));
+    prepare(program, &mut cmd);
     let mut child = cmd
-        .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true)
@@ -296,6 +354,85 @@ mod tests {
         assert_eq!(Backend::of(dir.join("jj/wt")), Some(Backend::Git));
         assert_eq!(Backend::of(dir.join("plain")), Some(Backend::Git));
         assert_eq!(Repo::open(dir.join("colo")), Repo::Git(dir.join("colo")));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn a_timed_out_read_is_reaped_before_returning() {
+        let dir = tempfile::tempdir().unwrap();
+        let error = run_with_limit(
+            "sh",
+            &["-c", "echo $$ > pid; exec sleep 30"],
+            Some(dir.path()),
+            Duration::from_millis(500),
+        )
+        .await
+        .unwrap_err();
+        assert!(error.to_string().contains("timed out"), "{error}");
+        let pid = std::fs::read_to_string(dir.path().join("pid")).unwrap();
+        assert!(!Path::new("/proc").join(pid.trim()).exists());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn dropping_a_read_kills_the_child() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut read = Box::pin(run_read(
+            "sh",
+            &["-c", "echo $$ > pid; exec sleep 30"],
+            Some(dir.path()),
+        ));
+        let pid = tokio::select! {
+            result = &mut read => panic!("read ended early: {result:?}"),
+            pid = tokio::time::timeout(Duration::from_secs(5), async {
+                loop {
+                    if let Ok(pid) = std::fs::read_to_string(dir.path().join("pid"))
+                        && let Ok(pid) = pid.trim().parse::<u32>() {
+                        break pid;
+                    }
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            }) => pid.unwrap(),
+        };
+        drop(read);
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while Path::new("/proc").join(pid.to_string()).exists() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_write_keeps_its_output_pipe_after_cancellation() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut write = Box::pin(run_write(
+            "sh",
+            &[
+                "-c",
+                "touch ready; for i in 1 2 3 4 5; do test -f resume && break; sleep 1; done; echo output && touch done",
+            ],
+            Some(dir.path()),
+        ));
+        tokio::select! {
+            result = &mut write => panic!("write ended early: {result:?}"),
+            result = tokio::time::timeout(Duration::from_secs(5), async {
+                while !dir.path().join("ready").exists() {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            }) => result.unwrap(),
+        }
+        drop(write);
+        std::fs::write(dir.path().join("resume"), "").unwrap();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while !dir.path().join("done").exists() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
     }
 
     #[tokio::test]

@@ -10,7 +10,7 @@ use tsumugi_model::github::{
 };
 
 use super::{reason, remote, review_of};
-use crate::{Error, run};
+use crate::{Error, READ_LIMIT, WRITE_LIMIT, run_read, run_with_limit};
 
 /// The most bytes of images a thread carries, short enough of the largest
 /// frame the work host sends once in base64 to leave room for the text.
@@ -96,10 +96,13 @@ pub(super) async fn api(root: &Path, path: &str, items: Option<&str>) -> Result<
         "Accept: application/vnd.github.full+json",
         path,
     ];
-    if let Some(items) = items {
+    let limit = if let Some(items) = items {
         args.extend(["--paginate", "--jq", items]);
-    }
-    match run("gh", &args, Some(root)).await {
+        WRITE_LIMIT
+    } else {
+        READ_LIMIT
+    };
+    match run_with_limit("gh", &args, Some(root), limit).await {
         Ok(out) => Ok(out),
         Err(Error::Failed { stderr, .. }) => Err(reason(&stderr)),
         Err(e) => Err(e.to_string()),
@@ -118,7 +121,7 @@ async fn graphql(root: &Path, owner: &str, name: &str, number: u64) -> Result<St
     let args = [
         "api", "graphql", "-f", &query, "-F", &owner, "-F", &name, "-F", &number,
     ];
-    match run("gh", &args, Some(root)).await {
+    match run_read("gh", &args, Some(root)).await {
         Ok(out) => Ok(out),
         Err(Error::Failed { stderr, .. }) => Err(reason(&stderr)),
         Err(e) => Err(e.to_string()),
@@ -892,7 +895,7 @@ async fn fetch(
                 "%{content_type}",
                 &address,
             ];
-            let kind = run("curl", &args, None).await.ok()?;
+            let kind = run_read("curl", &args, None).await.ok()?;
             Some((n, written, file, mime(&kind)?))
         });
     }

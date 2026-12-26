@@ -9,7 +9,7 @@ use tsumugi_model::github::{LinkedPull, PullKey, PullStage};
 use tsumugi_model::review::Side;
 
 use super::{Remote, lines, reason, remotes, review_of, slug_of};
-use crate::{Error, run, run_output};
+use crate::{Error, READ_LIMIT, run_output_with_limit, run_read};
 
 const PULL: &str = "number title url state isDraft reviewDecision reviewRequests(first:1){totalCount} headRepository{nameWithOwner} headRefName baseRefName headRefOid";
 const REMARK: &str = "id authorAssociation author{__typename login ... on Node{id}} body url";
@@ -154,7 +154,7 @@ pub fn checked_pull_key(repository: &str, number: u64) -> Result<PullKey, String
 /// Every GitHub fetch remote is a possible base repository for discovery.
 /// A destination is matched by the branch's own remote separately.
 pub async fn github_remotes(root: &Path) -> Vec<Remote> {
-    let Ok(out) = run("git", &["remote", "-v"], Some(root)).await else {
+    let Ok(out) = run_read("git", &["remote", "-v"], Some(root)).await else {
         return Vec::new();
     };
     remotes(&out)
@@ -173,12 +173,12 @@ pub async fn branch_repository(root: &Path, branch: &str, remotes: &[Remote]) ->
     let tracked = format!("refs/heads/{branch}");
     let fields = "%(push:remotename)%00%(upstream:remotename)";
     let format = format!("--format={fields}");
-    let out = run("git", &["for-each-ref", &format, &tracked], Some(root))
+    let out = run_read("git", &["for-each-ref", &format, &tracked], Some(root))
         .await
         .ok()?;
     let (push, upstream) = out.trim_end().split_once('\0').unwrap_or_default();
     if !push.is_empty() {
-        let url = run("git", &["remote", "get-url", "--push", push], Some(root))
+        let url = run_read("git", &["remote", "get-url", "--push", push], Some(root))
             .await
             .ok()?;
         return slug_of(url.trim());
@@ -192,7 +192,7 @@ pub async fn branch_repository(root: &Path, branch: &str, remotes: &[Remote]) ->
     // With more than one possible head repository a branch without tracking
     // cannot identify a fork by its name alone.
     let [remote] = remotes else { return None };
-    let push_url = run(
+    let push_url = run_read(
         "git",
         &["remote", "get-url", "--push", &remote.name],
         Some(root),
@@ -417,8 +417,8 @@ impl Graph<'_> {
             args.extend(["-F".into(), format!("number={number}")]);
         }
         let mut command = tokio::process::Command::new(self.0);
-        command.args(args).kill_on_drop(true);
-        let out = run_output(self.0, &mut command)
+        command.args(args);
+        let out = run_output_with_limit(self.0, &mut command, READ_LIMIT)
             .await
             .map_err(|error| match error {
                 Error::Failed { stderr, .. } => reason(&stderr),

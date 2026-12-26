@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use tsumugi_model::Worktree;
 
-use crate::run;
+use crate::run_read;
 
 /// The main checkout of the repository a worktree belongs to, from git's
 /// common directory and the `core.worktree` it names: the directory holding
@@ -27,7 +27,7 @@ pub async fn inspect(path: &Path) -> Option<Worktree> {
         return None;
     }
     let dir = path.to_str()?;
-    let out = run(
+    let out = run_read(
         "git",
         &[
             "-C",
@@ -45,7 +45,7 @@ pub async fn inspect(path: &Path) -> Option<Worktree> {
     let top = PathBuf::from(lines.next()?);
     let common = PathBuf::from(lines.next()?);
     let work_tree = main_work_tree(&common).await;
-    let branch = run("git", &["-C", dir, "branch", "--show-current"], None)
+    let branch = run_read("git", &["-C", dir, "branch", "--show-current"], None)
         .await
         .ok()
         .map(|b| b.trim().to_string())
@@ -62,7 +62,7 @@ pub async fn inspect(path: &Path) -> Option<Worktree> {
 /// worktree.
 async fn main_work_tree(common_dir: &Path) -> Option<PathBuf> {
     let config = common_dir.join("config");
-    let out = run(
+    let out = run_read(
         "git",
         &[
             "config",

@@ -9,8 +9,8 @@ use tsumugi_model::github::{LinkedPull, PullKey, PullStage};
 
 use super::{PullSummary, Remote};
 
-use crate::git::git;
-use crate::{Error, run, write};
+use crate::git::git_read;
+use crate::{Error, run_read, run_write, write};
 
 /// A pull request to open.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,7 +43,7 @@ async fn create_with(gh: &str, path: &Path, new: &NewPull) -> Result<Created, Er
         return Err(failed("the pull request title is empty".into()));
     }
     authenticate(gh, path).await?;
-    let branch = git(path, &["symbolic-ref", "--quiet", "--short", "HEAD"])
+    let branch = git_read(path, &["symbolic-ref", "--quiet", "--short", "HEAD"])
         .await
         .map(|b| b.trim().to_string())
         .map_err(|_| failed("HEAD is not on a branch; check one out first".into()))?;
@@ -54,7 +54,7 @@ async fn create_with(gh: &str, path: &Path, new: &NewPull) -> Result<Created, Er
             "the base is {branch}, the branch itself; choose another base"
         )));
     }
-    let listed = run(
+    let listed = run_read(
         gh,
         &[
             "pr",
@@ -115,7 +115,7 @@ async fn publish_draft_with(
     let repo = format!("--repo={}", remote.slug);
     let base = match new.base.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         Some(base) => base.to_owned(),
-        None => run(
+        None => run_read(
             gh,
             &[
                 "repo",
@@ -145,7 +145,7 @@ async fn publish_draft_with(
         "{},headRefOid,baseRefName,isCrossRepository",
         super::PULL_SUMMARY_FIELDS
     );
-    let listed = run(
+    let listed = run_read(
         gh,
         &[
             "pr",
@@ -192,8 +192,8 @@ async fn publish_draft_with(
     }
     before_push().map_err(failed)?;
     let refspec = format!("{commit}:refs/heads/{branch}");
-    git(
-        path,
+    run_write(
+        "git",
         &[
             "push",
             "--no-follow-tags",
@@ -202,6 +202,7 @@ async fn publish_draft_with(
             &remote.name,
             &refspec,
         ],
+        Some(path),
     )
     .await
     .map_err(push_failed)?;
@@ -223,7 +224,7 @@ async fn publish_draft_with(
 }
 
 async fn authenticate(gh: &str, path: &Path) -> Result<(), Error> {
-    match run(gh, &["auth", "status"], Some(path)).await {
+    match run_read(gh, &["auth", "status"], Some(path)).await {
         Ok(_) => {}
         Err(Error::Spawn { .. }) => {
             return Err(failed(
@@ -266,7 +267,7 @@ async fn create_pushed(
     let args = create_args(branch, new);
     let mut args: Vec<&str> = args.iter().map(String::as_str).collect();
     args.extend(repo);
-    let out = run(gh, &args, Some(path))
+    let out = run_write(gh, &args, Some(path))
         .await
         .map_err(|e| failed(format!("the branch was pushed, but {}", explain(&e))))?;
     created(&out).ok_or_else(|| {

@@ -12,15 +12,15 @@ use tokio::process::Command;
 use tsumugi_model::repository::{Head, Operation};
 
 use crate::branch;
-use crate::git::{git, git_dir};
-use crate::{Change, Error, WRITE_LIMIT, run, run_bounded};
+use crate::git::{git_dir, git_read, git_write};
+use crate::{Change, Error, WRITE_LIMIT, run_local_write, write_output};
 
 /// What git, asked `args` about `path`, makes of them, with every path
 /// taken literally.
 async fn make(path: &Path, args: &[&str]) -> Result<String, Error> {
     let mut all = vec!["-C", git_dir(path)?, "--literal-pathspecs"];
     all.extend(args);
-    run("git", &all, None).await
+    run_local_write(&all).await
 }
 
 /// The paths of `changes`: where a rename or copy came from, then where it
@@ -65,7 +65,7 @@ async fn refuse_during_operation(path: &Path, what: &str) -> Result<(), Error> {
 
 /// Whether the worktree has a commit yet.
 async fn born(path: &Path) -> bool {
-    git(path, &["rev-parse", "--verify", "--quiet", "HEAD"])
+    git_read(path, &["rev-parse", "--verify", "--quiet", "HEAD"])
         .await
         .is_ok()
 }
@@ -114,7 +114,7 @@ pub async fn apply_patch(
         all.extend(args);
         all
     };
-    run("git", &all, None).await.map(drop)
+    run_local_write(&all).await.map(drop)
 }
 
 /// Stage everything the worktree changes, untracked files too.
@@ -197,16 +197,12 @@ pub async fn discard(path: &Path, changes: &[Change]) -> Result<(), Error> {
 /// failure is all of it. Git is never left waiting for a person: it may not
 /// ask for a password, and a merge is not edited.
 async fn tell(path: &Path, args: &[&str]) -> Result<String, Error> {
-    let out = run_bounded(
-        "git",
-        Command::new("git")
-            .args(["-C", git_dir(path)?, "--literal-pathspecs"])
-            .args(args)
-            .env("GIT_TERMINAL_PROMPT", "0")
-            .env("GIT_EDITOR", "true"),
-        WRITE_LIMIT,
-    )
-    .await?;
+    let mut command = Command::new("git");
+    command
+        .args(["-C", git_dir(path)?, "--literal-pathspecs"])
+        .args(args)
+        .env("GIT_EDITOR", "true");
+    let out = write_output("git", command, Some(WRITE_LIMIT)).await?;
     let said = |bytes: &[u8]| String::from_utf8_lossy(bytes).trim().to_string();
     let told = [said(&out.stdout), said(&out.stderr)]
         .into_iter()
@@ -247,14 +243,14 @@ pub async fn commit(path: &Path, message: &str, amend: bool) -> Result<String, E
 /// The remote the branch checked out pushes to: the one its upstream is on,
 /// or else `origin`.
 async fn remote(path: &Path) -> Result<String, Error> {
-    let branch = git(path, &["symbolic-ref", "--quiet", "--short", "HEAD"])
+    let branch = git_read(path, &["symbolic-ref", "--quiet", "--short", "HEAD"])
         .await
         .map_err(|_| Error::Failed {
             program: "git".into(),
             stderr: "HEAD is not on a branch; check one out before you push".into(),
         })?;
     let key = format!("branch.{}.remote", branch.trim());
-    Ok(git(path, &["config", "--get", &key])
+    Ok(git_read(path, &["config", "--get", &key])
         .await
         .map(|remote| remote.trim().to_string())
         .ok()
@@ -310,7 +306,7 @@ pub async fn abort(path: &Path) -> Result<String, Error> {
 /// and a rebase that meets another conflict stops there, as told.
 pub async fn resume(path: &Path) -> Result<String, Error> {
     let operation = unfinished(path).await?;
-    let unmerged = make(path, &["ls-files", "--unmerged", "-z"]).await?;
+    let unmerged = git_read(path, &["ls-files", "--unmerged", "-z"]).await?;
     let mut left: Vec<&str> = unmerged
         .split('\0')
         .filter_map(|entry| entry.split_once('\t').map(|(_, name)| name))
@@ -330,7 +326,7 @@ pub async fn resume(path: &Path) -> Result<String, Error> {
     match tell(path, &[operation.name(), "--continue"]).await {
         Err(Error::Failed { stderr, .. })
             if branch::operation(path).await == Some(operation)
-                && !make(path, &["ls-files", "--unmerged"])
+                && !git_read(path, &["ls-files", "--unmerged"])
                     .await
                     .unwrap_or_default()
                     .is_empty() =>
@@ -385,19 +381,22 @@ fn is_dirty_refusal(stderr: &str) -> bool {
 async fn apply(path: &Path, verb: &'static str, commit: &str) -> Result<String, Error> {
     require_full_id(commit)?;
     refuse_during_operation(path, verb).await?;
-    let parents = make(path, &["show", "--no-patch", "--format=%P", commit, "--"]).await?;
+    let parents = git_read(path, &["show", "--no-patch", "--format=%P", commit, "--"]).await?;
     if parents.split_whitespace().count() > 1 {
         return Err(fail(format!("cannot {verb} a merge commit from here")));
     }
     let Err(Error::Failed { stderr, .. }) = tell(path, &[verb, "--no-edit", commit]).await else {
-        return tell(path, &["rev-parse", "--short", "HEAD"])
+        return git_read(path, &["rev-parse", "--short", "HEAD"])
             .await
-            .map(|head| format!("{verb} done, now at {head}"));
+            .map(|head| format!("{verb} done, now at {}", head.trim()));
     };
     let began = branch::operation(path)
         .await
         .is_some_and(|o| o.name() == verb);
-    let unmerged = began && !make(path, &["ls-files", "--unmerged"]).await?.is_empty();
+    let unmerged = began
+        && !git_read(path, &["ls-files", "--unmerged"])
+            .await?
+            .is_empty();
     if unmerged {
         return Ok(format!(
             "{stderr}\nresolve the conflicts, then continue or abort the {verb}"
@@ -438,11 +437,11 @@ pub async fn revert(path: &Path, commit: &str) -> Result<String, Error> {
 /// nothing is made.
 pub async fn create_branch(path: &Path, name: &str, commit: &str) -> Result<(), Error> {
     require_full_id(commit)?;
-    make(path, &["check-ref-format", "--branch", name])
+    git_read(path, &["check-ref-format", "--branch", name])
         .await
         .map_err(|_| fail(format!("{name:?} is not a branch name")))?;
     let taken = format!("refs/heads/{name}");
-    if make(path, &["rev-parse", "--verify", "--quiet", &taken])
+    if git_read(path, &["rev-parse", "--verify", "--quiet", &taken])
         .await
         .is_ok()
     {
@@ -471,7 +470,7 @@ pub async fn choose_base(path: &Path, base: Option<&str>) -> Result<(), Error> {
     match base.map(str::trim) {
         None | Some("") => {
             // A key never set is already what was asked.
-            let _ = git(path, &["config", "--unset", &key]).await;
+            let _ = git_write(path, &["config", "--unset", &key]).await;
             Ok(())
         }
         Some(base) => {
@@ -480,7 +479,7 @@ pub async fn choose_base(path: &Path, base: Option<&str>) -> Result<(), Error> {
                     "{base} does not name a commit in this repository"
                 )));
             }
-            git(path, &["config", &key, base]).await.map(drop)
+            git_write(path, &["config", &key, base]).await.map(drop)
         }
     }
 }
@@ -900,7 +899,7 @@ mod tests {
         git_in(&work, &["commit", "-q", "-am", "second"]);
         push(&work, false).await.unwrap();
         assert_eq!(log(&remote), ["second", "first"]);
-        let upstream = git(&work, &["rev-parse", "--abbrev-ref", "@{upstream}"])
+        let upstream = git_read(&work, &["rev-parse", "--abbrev-ref", "@{upstream}"])
             .await
             .unwrap();
         assert_eq!(upstream.trim(), "origin/main");
@@ -1314,7 +1313,7 @@ mod tests {
         );
         // It does not follow the branch it was cut from.
         assert!(
-            git(dir.path(), &["config", "--get", "branch.from-side.merge"])
+            git_read(dir.path(), &["config", "--get", "branch.from-side.merge"])
                 .await
                 .is_err()
         );
@@ -1342,7 +1341,7 @@ mod tests {
                 .map(|()| "".into()),
         );
         assert!(stderr.contains("feature"), "{stderr}");
-        let branches = git(dir.path(), &["branch", "--format=%(refname:short)"])
+        let branches = git_read(dir.path(), &["branch", "--format=%(refname:short)"])
             .await
             .unwrap();
         assert_eq!(branches.lines().collect::<Vec<_>>(), ["feature", "main"]);

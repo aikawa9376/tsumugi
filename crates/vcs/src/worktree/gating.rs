@@ -13,7 +13,7 @@ pub async fn head(dir: &Path) -> Result<String> {
 
 /// Whether the named commit is an ancestor of or equal to the other one.
 pub async fn reaches(dir: &Path, from: &str, to: &str) -> bool {
-    crate::git::git(dir, &["merge-base", "--is-ancestor", "--", from, to])
+    crate::git::git_long_read(dir, &["merge-base", "--is-ancestor", "--", from, to])
         .await
         .is_ok()
 }
@@ -21,7 +21,7 @@ pub async fn reaches(dir: &Path, from: &str, to: &str) -> bool {
 /// The full commit on the named local branch, if it exists.
 pub async fn branch_head(dir: &Path, branch: &str) -> Result<Option<String>> {
     let reference = format!("refs/heads/{branch}");
-    let refs = crate::git::git(
+    let refs = crate::git::git_read(
         dir,
         &[
             "for-each-ref",

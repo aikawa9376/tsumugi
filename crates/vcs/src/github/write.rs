@@ -8,7 +8,7 @@ use std::path::Path;
 use tsumugi_model::github::{Listing, Method, REACTIONS, Verdict, Write};
 
 use super::remote;
-use crate::{Error, run};
+use crate::{Error, run_write};
 
 /// Do `write` on the pull request or issue `number` of the repository at
 /// `root`, and say in a few words what was done. It fails, with nothing
@@ -39,7 +39,7 @@ async fn write_with(
 ) -> Result<String, String> {
     let args = args(slug, listing, number, write)?;
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    match run(gh, &args, Some(root)).await {
+    match run_write(gh, &args, Some(root)).await {
         Ok(_) => Ok(done(listing, number, write)),
         Err(Error::Spawn { .. }) => {
             Err("gh is not installed on the machine that holds the repository".into())

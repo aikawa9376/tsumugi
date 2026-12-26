@@ -8,7 +8,7 @@ use tsumugi_model::github::{CheckLog, Log};
 
 use super::fix::{EARLIER_SEPARATOR, read_log};
 use super::{reason, remote};
-use crate::{Error, run};
+use crate::{Error, run_read};
 
 /// How many lines after an error are looked through for the stack that
 /// belongs to it.
@@ -23,7 +23,7 @@ pub async fn job_log(root: &Path, job: u64) -> CheckLog {
     };
     let slug = remote.slug;
     let path = format!("repos/{slug}/actions/jobs/{job}");
-    match run("gh", &["api", &path, "--jq", ".status"], Some(root)).await {
+    match run_read("gh", &["api", &path, "--jq", ".status"], Some(root)).await {
         Ok(status) => {
             if let Some(why) = unfinished(status.trim()) {
                 return unread(why);
