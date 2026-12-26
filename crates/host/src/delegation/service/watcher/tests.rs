@@ -610,3 +610,15 @@ fn a_repeated_session_error_warns_once_until_recovery() {
     assert!(!should_warn(&mut last, &Ok(())));
     assert!(should_warn(&mut last, &failed));
 }
+
+#[test]
+fn only_codex_rollout_discovery_waits_between_attempts() {
+    let now = Instant::now();
+    let mut watch = SessionWatch::default();
+    assert!(watch.discovery_due(Agent::Codex, now));
+    assert!(!watch.discovery_due(Agent::Codex, now + Duration::from_millis(500)));
+    assert!(watch.discovery_due(Agent::Cursor, now));
+    assert!(watch.discovery_due(Agent::Antigravity, now));
+    assert!(watch.discovery_due(Agent::Codex, now + Duration::from_secs(2)));
+    assert!(SessionWatch::default().discovery_due(Agent::Codex, now));
+}

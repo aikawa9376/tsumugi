@@ -84,6 +84,7 @@ struct SessionWatch {
     retry_exit: bool,
     deliveries: tokio::task::JoinSet<bool>,
     cooling: Option<Instant>,
+    next_discovery: Option<Instant>,
     lookups: tokio::task::JoinSet<(String, Option<String>)>,
     resolved: Option<(String, String)>,
 }
@@ -330,6 +331,19 @@ impl SessionWatch {
         Ok(false)
     }
 
+    // Without an id Codex must check the entire tree to rule out a second
+    // match. Title resolution can still proceed while discovery waits.
+    fn discovery_due(&mut self, agent: Agent, now: Instant) -> bool {
+        if agent != Agent::Codex {
+            return true;
+        }
+        if self.next_discovery.is_some_and(|at| now < at) {
+            return false;
+        }
+        self.next_discovery = Some(now + Duration::from_secs(2));
+        true
+    }
+
     fn collect(&mut self) {
         if let Some(Ok(true)) = self.deliveries.try_join_next() {
             self.cooling = Some(Instant::now() + HANDING_OVER_AGAIN);
@@ -448,10 +462,12 @@ impl SessionWatch {
             Self::publish_conversation(context, record, native, &conversation).await?;
             return Ok(true);
         }
-        let discovering = record.conversation.is_none();
-        if (discovering || adapter.conversation_title_needs_lookup(title))
-            && self.lookups.is_empty()
-        {
+        if !self.lookups.is_empty() {
+            return Ok(false);
+        }
+        let discovering =
+            record.conversation.is_none() && self.discovery_due(record.agent, Instant::now());
+        if discovering || adapter.conversation_title_needs_lookup(title) {
             let (context, title, cwd) = (
                 context.clone(),
                 title.to_owned(),

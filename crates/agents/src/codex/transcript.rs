@@ -2,6 +2,7 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant, SystemTime};
 
 use crate::links::{Collector, Links};
 use serde_json::{Value, json};
@@ -20,7 +21,7 @@ pub(super) fn thread_id(id: &str) -> bool {
         })
 }
 
-pub(super) fn inside(dir: &Path, suffix: &str, depth: usize) -> Option<PathBuf> {
+fn inside(dir: &Path, suffix: &str, depth: usize) -> Option<PathBuf> {
     for entry in std::fs::read_dir(dir).ok()?.flatten() {
         let Ok(kind) = entry.file_type() else {
             continue;
@@ -42,18 +43,98 @@ pub(super) fn inside(dir: &Path, suffix: &str, depth: usize) -> Option<PathBuf> 
     }
     None
 }
-pub(super) fn find(root: &Path, id: &str) -> Option<PathBuf> {
-    if !thread_id(id) {
-        return None;
+
+fn modified(dir: &Path) -> Option<SystemTime> {
+    dir.metadata().ok()?.modified().ok()
+}
+
+// After the first search, watch only the likely creation directories. A
+// UUIDv7 dates the launch in UTC, but Codex files it by local calendar day.
+fn directories(root: &Path, id: &str) -> Vec<PathBuf> {
+    let sessions = root.join("sessions");
+    let mut dirs = Vec::new();
+    if let Ok(uuid) = uuid::Uuid::parse_str(id)
+        && uuid.get_version_num() == 7
+    {
+        let day = (uuid.as_u128() >> 80) as i64 / 86_400_000;
+        for d in [day, day - 1, day + 1] {
+            let (y, m, d) = crate::time::civil_from_days(d);
+            dirs.push(sessions.join(format!("{y:04}/{m:02}/{d:02}")));
+        }
     }
-    let suffix = format!("-{id}.jsonl");
-    inside(&root.join("sessions"), &suffix, 3)
-        .or_else(|| inside(&root.join("archived_sessions"), &suffix, 0))
+    dirs.push(sessions);
+    dirs.push(root.join("archived_sessions"));
+    dirs
+}
+
+const RETRY: Duration = Duration::from_secs(5);
+
+#[derive(Default)]
+pub(super) struct Lookup {
+    pub(super) path: Option<PathBuf>,
+    watched: Vec<(PathBuf, Option<SystemTime>)>,
+    retry: Option<Instant>,
+}
+
+impl Lookup {
+    pub(super) fn resolve(&mut self, root: &Path, id: &str, now: Instant) -> Option<&Path> {
+        if self.path.as_ref().is_some_and(|path| path.is_file()) {
+            return self.path.as_deref();
+        }
+        if !thread_id(id) {
+            return None;
+        }
+        let sessions = root.join("sessions");
+        let mut search = self.retry.is_none_or(|at| now >= at);
+        if self.watched.is_empty() {
+            self.watched = directories(root, id)
+                .into_iter()
+                .map(|dir| (dir, None))
+                .collect();
+        }
+        let suffix = format!("-{id}.jsonl");
+        self.path = None;
+        for (dir, at) in &mut self.watched {
+            let current = modified(dir);
+            if !search && *at == current {
+                continue;
+            }
+            // When the whole tree first appears it may already contain a legacy rollout.
+            if *dir == sessions && at.is_none() && current.is_some() {
+                search = true;
+            }
+            *at = current;
+            let depth = if *dir == sessions && search { 3 } else { 0 };
+            if let Some(path) = inside(dir, &suffix, depth) {
+                self.path = Some(path);
+                break;
+            }
+        }
+        if self.path.is_some() {
+            self.retry = None;
+            self.watched.clear();
+        } else if search {
+            self.retry = Some(now + RETRY);
+        }
+        self.path.as_deref()
+    }
+
+    pub(super) fn changed(&self) -> bool {
+        self.retry.is_some_and(|at| Instant::now() >= at)
+            || self.watched.iter().any(|(dir, at)| modified(dir) != *at)
+    }
+}
+
+#[cfg(test)]
+fn find(root: &Path, id: &str) -> Option<PathBuf> {
+    Lookup::default()
+        .resolve(root, id, Instant::now())
+        .map(Path::to_owned)
 }
 
 pub(super) struct Transcript {
     children: super::subagents::Children,
-    path: PathBuf,
+    lookup: Lookup,
     locate: Option<(PathBuf, String)>,
     cwd: PathBuf,
     tail: Tail,
@@ -71,7 +152,10 @@ pub(super) struct Transcript {
 impl Transcript {
     fn new(path: PathBuf, cwd: &Path, home: &Path) -> Self {
         Self {
-            path,
+            lookup: Lookup {
+                path: Some(path),
+                ..Default::default()
+            },
             children: Default::default(),
             locate: None,
             cwd: cwd.into(),
@@ -86,17 +170,17 @@ impl Transcript {
 
     pub(super) fn open(root: PathBuf, id: String, cwd: &Path, home: &Path) -> Self {
         let mut reader = Self::new(PathBuf::new(), cwd, home);
+        reader.lookup.path = None;
         reader.locate = Some((root, id));
         reader
     }
 
     fn refresh(&mut self) {
-        if !self.path.is_file()
-            && let Some((root, id)) = &self.locate
-        {
-            self.path = find(root, id).unwrap_or_default();
-        }
-        self.tail.read(&self.path).feed(self);
+        let path = match &self.locate {
+            Some((root, id)) => self.lookup.resolve(root, id, Instant::now()),
+            None => self.lookup.path.as_deref(),
+        };
+        self.tail.read_at(path).feed(self);
     }
 
     // The shared collector owns address recognition, ordering and file labels.
@@ -476,7 +560,7 @@ impl Follow for Transcript {
 
 impl ConversationReader for Transcript {
     fn stamp(&self) -> Option<u64> {
-        self.children.stamp(&self.path)
+        self.children.stamp(self.lookup.path.as_deref()?)
     }
 
     fn messages(&self) -> Vec<tsumugi_model::conversation::Message> {
@@ -1293,5 +1377,86 @@ mod tests {
         .unwrap();
         assert!(!judged(&mut reader));
         assert_eq!(reader.turn_start(), 0);
+    }
+}
+
+#[cfg(test)]
+mod lookup_tests {
+    use super::*;
+    use std::time::Instant;
+
+    const ID: &str = "00000000-0000-7000-8000-000000000001";
+
+    fn write(root: &Path, dir: &str, id: &str) -> PathBuf {
+        let dir = root.join(dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(format!("rollout-test-{id}.jsonl"));
+        std::fs::write(&path, "").unwrap();
+        path
+    }
+
+    #[test]
+    fn the_utc_day_and_its_neighbours_precede_the_general_search() {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path();
+        let flat = write(root, "sessions", ID);
+        let yesterday = write(root, "sessions/1969/12/31", ID);
+        let tomorrow = write(root, "sessions/1970/01/02", ID);
+        let today = write(root, "sessions/1970/01/01", ID);
+        for expected in [today, yesterday, tomorrow, flat] {
+            assert_eq!(find(root, ID).as_ref(), Some(&expected));
+            std::fs::remove_file(expected).unwrap();
+        }
+    }
+
+    #[test]
+    fn an_active_rollout_outside_the_expected_dates_still_precedes_the_archive() {
+        let root = tempfile::tempdir().unwrap();
+        let active = write(root.path(), "sessions/2000/01/01", ID);
+        write(root.path(), "archived_sessions", ID);
+        assert_eq!(find(root.path(), ID), Some(active));
+    }
+
+    #[test]
+    fn a_new_day_directory_is_checked_during_the_retry_interval() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir(root.path().join("sessions")).unwrap();
+        let mut lookup = Lookup::default();
+        let now = Instant::now();
+        assert_eq!(lookup.resolve(root.path(), ID, now), None);
+        let path = write(root.path(), "sessions/1970/01/02", ID);
+        assert_eq!(lookup.resolve(root.path(), ID, now), Some(path.as_path()));
+    }
+
+    #[test]
+    fn a_remembered_location_wins_until_it_disappears() {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path();
+        let mut lookup = Lookup::default();
+        let now = Instant::now();
+        let old = write(root, "sessions/2000/01/01", ID);
+        assert_eq!(lookup.resolve(root, ID, now), Some(old.as_path()));
+        let new = write(root, "sessions/1970/01/01", ID);
+        assert_eq!(lookup.resolve(root, ID, now), Some(old.as_path()));
+        std::fs::remove_file(old).unwrap();
+        assert_eq!(lookup.resolve(root, ID, now), Some(new.as_path()));
+        std::fs::remove_file(new).unwrap();
+        let archive = write(root, "archived_sessions", ID);
+        assert_eq!(lookup.resolve(root, ID, now), Some(archive.as_path()));
+    }
+
+    #[test]
+    fn a_miss_delays_only_the_general_search_and_retries_even_legacy_ids() {
+        for id in [ID, "01234567-89ab-cdef-0123-456789abcdef"] {
+            let root = tempfile::tempdir().unwrap();
+            let root = root.path();
+            std::fs::create_dir_all(root.join("sessions/2000/01/01")).unwrap();
+            let mut lookup = Lookup::default();
+            let now = Instant::now();
+            assert_eq!(lookup.resolve(root, id, now), None);
+            let path = write(root, "sessions/2000/01/01", id);
+            assert_eq!(lookup.resolve(root, id, now), None);
+            assert_eq!(lookup.resolve(root, id, now + RETRY), Some(path.as_path()));
+        }
     }
 }
