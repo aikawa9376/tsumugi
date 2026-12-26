@@ -702,7 +702,8 @@ pub(crate) mod fake {
         let seen = Arc::new(Mutex::new(Vec::new()));
         let kept = seen.clone();
         std::thread::spawn(move || {
-            for reply in replies {
+            let mut replies = replies.into_iter().peekable();
+            while replies.peek().is_some() {
                 let Ok((stream, _)) = listener.accept() else {
                     return;
                 };
@@ -719,6 +720,14 @@ pub(crate) mod fake {
                     }
                     head.push_str(&line);
                 }
+                // A Tsumugi running on this machine asks each new port of its
+                // sessions whether it is a web server: no request of the test.
+                if head.starts_with("HEAD / ") {
+                    continue;
+                }
+                let Some(reply) = replies.next() else {
+                    return;
+                };
                 let mut body = vec![0; length];
                 reader.read_exact(&mut body).unwrap();
                 let body = String::from_utf8(body).unwrap();
