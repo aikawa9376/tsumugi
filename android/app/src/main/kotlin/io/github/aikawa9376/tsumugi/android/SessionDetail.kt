@@ -275,6 +275,7 @@ internal fun SessionPane(
                         }
                         DetailPage.Timeline -> TimelineContent(
                             detail?.timeline, detail?.rollup, detail?.subagents.orEmpty(), loading,
+                            active = page == DetailPage.Timeline,
                         ) { openTarget(it) }
                         DetailPage.Review -> if (reviewActions != null && reviewSource != null) {
                             ReviewPane(
@@ -373,12 +374,22 @@ internal fun SessionPane(
     }
 }
 
+internal fun timelineNeedsClock(
+    active: Boolean,
+    rollup: TimelineRollup?,
+    subagents: List<SubagentEntry>,
+): Boolean = active && (
+    subagents.any { it.running && it.endedMs == null } ||
+        rollup?.cards?.any { standsOut(it.standing) && it.endedMs == null } == true
+)
+
 @Composable
 private fun TimelineContent(
     tasks: TimelineCards?,
     rollup: TimelineRollup?,
     subagents: List<SubagentEntry>,
     loading: Boolean,
+    active: Boolean,
     onOpen: (CatchUpDestination) -> Unit,
 ) {
     // A session with nothing below it, or a host that does not tell, shows its own timeline alone.
@@ -395,8 +406,9 @@ private fun TimelineContent(
     }
     // What the user folded or unfolded, over how each card's standing starts it.
     var chosen by rememberSaveable { mutableStateOf(HashMap<String, Boolean>()) }
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    ForegroundPolling(rollup) {
+    val needsClock = timelineNeedsClock(active, rollup, subagents)
+    var now by remember(needsClock) { mutableLongStateOf(System.currentTimeMillis()) }
+    if (needsClock) ForegroundPolling(needsClock) {
         while (true) {
             now = System.currentTimeMillis()
             delay(ROLLUP_CLOCK_MS)

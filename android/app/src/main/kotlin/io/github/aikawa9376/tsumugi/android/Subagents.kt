@@ -19,7 +19,7 @@ import androidx.compose.ui.unit.dp
 import io.github.aikawa9376.tsumugi.core.SubagentEntry
 import io.github.aikawa9376.tsumugi.core.SubagentStep
 
-private val SubagentEntry.running get() = standing == "running"
+internal val SubagentEntry.running get() = standing == "running"
 
 internal fun runningSubagents(agents: List<SubagentEntry>) = agents.count { it.running }
 
