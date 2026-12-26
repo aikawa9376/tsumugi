@@ -108,14 +108,92 @@ pub(crate) fn DiffWindow(
         Spot::Diff(_, change) | Spot::Lines(_, change) => Some(change.path.clone()),
         _ => None,
     };
-    let stream = app
-        .readings
-        .read()
-        .get(&environment)
-        .and_then(|d| d.repository(&worktree, &Spot::Stream(rev.clone())))
-        .map(|r| r.listing.clone());
     let view = app.content.read().diff_views.of(&environment, &worktree);
     let guided = view.mode == DiffMode::Guide;
+    let unfolded = app
+        .content
+        .read()
+        .diff_views
+        .unfolded(&environment, &worktree);
+    let use_structural = view.uses_structural();
+    let selected = use_memo(use_reactive(
+        (
+            &environment,
+            &worktree,
+            &rev,
+            &spot,
+            &use_structural,
+            &guided,
+            &unfolded,
+        ),
+        move |(environment, worktree, rev, spot, use_structural, guided, unfolded)| {
+            let stream = app
+                .readings
+                .read()
+                .get(&environment)
+                .and_then(|d| d.repository(&worktree, &Spot::Stream(rev.clone())))
+                .map(|r| r.listing.clone());
+            let merge_base = app
+                .readings
+                .read()
+                .get(&environment)
+                .and_then(|d| d.repository(&worktree, &Spot::Branch))
+                .and_then(|r| match &r.listing {
+                    Ok(Listing::Branch(b)) => b.comparison.merge_base.clone(),
+                    _ => None,
+                });
+            // Difftastic's view of the file opened, while it is asked for and read.
+            let structural = match (&spot, use_structural) {
+                (Spot::Diff(rev, change) | Spot::Lines(rev, change), true) => app
+                    .readings
+                    .read()
+                    .get(&environment)
+                    .and_then(|d| d.repository(&worktree, &Spot::Diff(rev.clone(), change.clone())))
+                    .and_then(|r| match &r.listing {
+                        Ok(Listing::Diff(lines)) => Some(lines.clone()),
+                        _ => None,
+                    }),
+                _ => None,
+            };
+            let files = files_of(app, &environment, &worktree, &rev);
+            // A file shown whole takes the place of its hunks in the stream.
+            let stream = stream.map(|read| {
+                read.map(|listing| match listing {
+                    Listing::Diff(lines) if !guided => Listing::Diff(spliced(
+                        app,
+                        &environment,
+                        &worktree,
+                        &rev,
+                        &files,
+                        &unfolded,
+                        lines,
+                    )),
+                    other => other,
+                })
+            });
+            let full = match &stream {
+                Some(Ok(Listing::Diff(lines))) => lines.clone(),
+                _ => Vec::new(),
+            };
+            // Use the same viewed digest as Files, even when one of its files was
+            // unfolded. Guide hunk ordinals still come from the untouched stream.
+            let marks_full = if guided && !unfolded.is_empty() {
+                spliced(
+                    app,
+                    &environment,
+                    &worktree,
+                    &rev,
+                    &files,
+                    &unfolded,
+                    full.clone(),
+                )
+            } else {
+                full.clone()
+            };
+            (stream, merge_base, structural, files, full, marks_full)
+        },
+    ));
+    let (stream, merge_base, structural, files, full, marks_full) = selected();
     // The stream's original hunk ordinals are stable across drawing choices.
     // A live edit in Guide mode needs a new freshness judgment from the host.
     let stamp = match &stream {
@@ -145,40 +223,6 @@ pub(crate) fn DiffWindow(
     let generating = guide_view.generating;
     let guide_error = guide_view.error;
     let guide = guide_view.guide;
-    let unfolded = app
-        .content
-        .read()
-        .diff_views
-        .unfolded(&environment, &worktree);
-    // Difftastic's view of the file opened, while it is asked for and read.
-    let structural = match (&spot, view.uses_structural()) {
-        (Spot::Diff(rev, change) | Spot::Lines(rev, change), true) => app
-            .readings
-            .read()
-            .get(&environment)
-            .and_then(|d| d.repository(&worktree, &Spot::Diff(rev.clone(), change.clone())))
-            .and_then(|r| match &r.listing {
-                Ok(Listing::Diff(lines)) => Some(lines.clone()),
-                _ => None,
-            }),
-        _ => None,
-    };
-    let files = files_of(app, &environment, &worktree, &rev);
-    // A file shown whole takes the place of its hunks in the stream.
-    let stream = stream.map(|read| {
-        read.map(|listing| match listing {
-            Listing::Diff(lines) if !guided => Listing::Diff(spliced(
-                app,
-                &environment,
-                &worktree,
-                &rev,
-                &files,
-                &unfolded,
-                lines,
-            )),
-            other => other,
-        })
-    });
     // The files marked viewed, as the work host keeps them.
     let mut marks = use_signal(Vec::<tsumugi_model::review::Viewed>::new);
     use_effect(use_reactive(
@@ -194,25 +238,6 @@ pub(crate) fn DiffWindow(
             });
         },
     ));
-    let full = match &stream {
-        Some(Ok(Listing::Diff(lines))) => lines.clone(),
-        _ => Vec::new(),
-    };
-    // Use the same viewed digest as Files, even when one of its files was
-    // unfolded. Guide hunk ordinals still come from the untouched stream.
-    let marks_full = if guided && !unfolded.is_empty() {
-        spliced(
-            app,
-            &environment,
-            &worktree,
-            &rev,
-            &files,
-            &unfolded,
-            full.clone(),
-        )
-    } else {
-        full.clone()
-    };
     let seen = diff_view::viewed(&marks_full, &rev, &marks.read());
     let toggled = use_signal(HashSet::<(Rev, usize)>::new);
     let mut guide_jump = use_signal(|| None::<usize>);
@@ -392,15 +417,6 @@ pub(crate) fn DiffWindow(
             });
         }
     };
-    let merge_base = app
-        .readings
-        .read()
-        .get(&environment)
-        .and_then(|d| d.repository(&worktree, &Spot::Branch))
-        .and_then(|r| match &r.listing {
-            Ok(Listing::Branch(b)) => b.comparison.merge_base.clone(),
-            _ => None,
-        });
     let mut choices = diff_view::changes(merge_base.as_deref());
     if !choices.contains(&rev) {
         choices.push(rev.clone());
