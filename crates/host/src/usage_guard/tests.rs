@@ -680,8 +680,13 @@ fn a_candidates_cost_and_running_reservations_must_both_fit() {
 
 #[test]
 fn each_start_and_fallback_uses_its_own_agent_reserve() {
-    let s = settings("fallback_profiles=['codex']\n[[governor.usage_guard.agents]]\nagent='codex'\nsession_min_left_pct=0");
-    assert_eq!(judge(&s, &id("codex"), None, |_| true, |_, _| session(95.), NOW), Verdict::Go);
+    let s = settings(
+        "fallback_profiles=['codex']\n[[governor.usage_guard.agents]]\nagent='codex'\nsession_min_left_pct=0",
+    );
+    assert_eq!(
+        judge(&s, &id("codex"), None, |_| true, |_, _| session(95.), NOW),
+        Verdict::Go
+    );
     let ask = held(judged(&s, session(95.), session(95.)));
     assert_eq!(ask.short.keep, 20);
     assert_eq!(ask.alternative.len(), 1);

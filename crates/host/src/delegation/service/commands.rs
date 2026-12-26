@@ -2588,7 +2588,7 @@ pub(super) mod tests;
 
 pub(super) async fn usage_stats(context: &Context, filter: protocol::UsageStats) -> Result<Value> {
     let settings = crate::settings::current();
-    let keep = settings.governor.usage_guard.session_min_left_pct;
+    let guard = settings.governor.usage_guard;
     let since = crate::delegation::store::history::since(filter.days.unwrap_or(14));
     let profiles = settings.profiles.clone();
     context
@@ -2604,6 +2604,7 @@ pub(super) async fn usage_stats(context: &Context, filter: protocol::UsageStats)
                     agent: p.agent(),
                     home: p.home.clone(),
                 };
+                let keep = guard.session_min_left_pct_for(p.agent());
                 let mut report = db.usage_report(&a, since, keep)?;
                 report.groups.retain(|g| g.profile == p.id.as_str());
                 results.push(serde_json::json!({
