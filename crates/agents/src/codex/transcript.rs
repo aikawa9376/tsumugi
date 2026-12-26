@@ -1410,6 +1410,25 @@ mod lookup_tests {
     }
 
     #[test]
+    fn an_active_rollout_outside_the_expected_dates_still_precedes_the_archive() {
+        let root = tempfile::tempdir().unwrap();
+        let active = write(root.path(), "sessions/2000/01/01", ID);
+        write(root.path(), "archived_sessions", ID);
+        assert_eq!(find(root.path(), ID), Some(active));
+    }
+
+    #[test]
+    fn a_new_day_directory_is_checked_during_the_retry_interval() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir(root.path().join("sessions")).unwrap();
+        let mut lookup = Lookup::default();
+        let now = Instant::now();
+        assert_eq!(lookup.resolve(root.path(), ID, now), None);
+        let path = write(root.path(), "sessions/1970/01/02", ID);
+        assert_eq!(lookup.resolve(root.path(), ID, now), Some(path.as_path()));
+    }
+
+    #[test]
     fn a_remembered_location_wins_until_it_disappears() {
         let root = tempfile::tempdir().unwrap();
         let root = root.path();
