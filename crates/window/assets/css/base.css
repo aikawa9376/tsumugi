@@ -18,3 +18,4 @@ html, body { margin: 0; height: 100%; background: var(--ground); color: var(--te
 :is(.tone-text, .pull-stage, .local-issue-state, .local-issue-priority, .connector-state).wait { color: var(--wait); }
 :is(.tone-text, .pull-stage, .local-issue-state, .local-issue-priority, .connector-state).done { color: var(--done); }
 :is(.tone-text, .pull-stage, .local-issue-state, .local-issue-priority, .connector-state).fail { color: var(--fail); }
+:is(.tone-text, .pull-stage, .local-issue-state, .local-issue-priority, .connector-state).dropped { color: var(--dropped); }

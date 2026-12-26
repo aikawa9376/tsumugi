@@ -97,6 +97,7 @@ class SessionStatusTest {
             MobileStatusTone.DONE to StatusTone.Done,
             MobileStatusTone.IDLE to StatusTone.Idle,
             MobileStatusTone.ERROR to StatusTone.Error,
+            MobileStatusTone.DROPPED to StatusTone.Dropped,
         )
         assertEquals(MobileStatusTone.entries, tones.map { it.first })
         for ((core, colour) in tones) assertEquals(colour, core.toStatusTone())

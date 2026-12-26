@@ -28,6 +28,7 @@
 .state-glyph.synced { color: var(--coord); }
 .state-glyph.idle { color: var(--text-3); }
 .state-glyph.fail { color: var(--fail); }
+.state-glyph.dropped { color: var(--dropped); }
 .state-glyph.run .icon svg { animation: spin var(--dur-ripple) var(--tick-spin) infinite; }
 .state-glyph.behind .icon svg { animation: behind-pulse var(--dur-ripple) var(--tick-half) infinite; }
 @keyframes behind-pulse { 50% { opacity: 0.25; } }
@@ -51,7 +52,7 @@
 .standing-dot.fail { background: var(--fail); }
 .standing-dot.busy { width: 9px; height: 9px; border: 1.5px solid var(--run); border-right-color: transparent; animation: spin var(--dur-ripple) var(--tick-spin) infinite; }
 @media (prefers-reduced-motion: reduce) { .standing-dot.busy { animation: none; } }
-/* One soft pill says a state where there is room: a heading, a card, the details panel. Its tone, one of run, wait, done, fail and idle, sets its colours; the gap and the margin keep it off what stands beside it. */
+/* One soft pill says a state where there is room: a heading, a card, the details panel. Its tone, one of run, wait, done, fail, dropped and idle, sets its colours; the gap and the margin keep it off what stands beside it. */
 .standing-pill, .state-badge { display: inline-flex; align-items: center; gap: 4px; margin: 0 2px; padding: 0 8px; border-radius: var(--radius-lg); font-weight: 500; }
 .standing-pill { flex: none; height: 22px; font-size: var(--ui-font-tiny); }
 .state-badge { height: 24px; font-size: var(--ui-font-small); }
@@ -59,6 +60,7 @@
 :is(.standing-pill, .state-badge).wait { background: var(--wait-tint); color: var(--wait); }
 :is(.standing-pill, .state-badge).done { background: var(--done-tint); color: var(--done); }
 :is(.standing-pill, .state-badge).fail { background: var(--fail-tint); color: var(--fail); }
+:is(.standing-pill, .state-badge).dropped { background: var(--dropped-tint); color: var(--dropped); }
 :is(.standing-pill, .state-badge).idle { background: var(--raised); color: var(--text-2); }
 .standing-pill.status-chip { cursor: pointer; }
 .list-row.with-summary .list-row-name { min-width: 4em; }

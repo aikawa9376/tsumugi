@@ -26,6 +26,9 @@ pub enum Tone {
     Idle,
     /// A program that finished, which only a terminal's reports.
     Done,
+    /// Given up: an issue closed or a pull request closed without a merge. No
+    /// session stands so.
+    Dropped,
 }
 
 /// What a session that needs the user waits for.
@@ -90,13 +93,14 @@ impl Standing {
 
 impl Tone {
     /// The class that colours it, in the stylesheet: `run`, `wait`, `done`,
-    /// `fail` or `idle`.
+    /// `fail`, `dropped` or `idle`.
     pub fn class(self) -> &'static str {
         match self {
             Tone::Working => "run",
             Tone::Attention => "wait",
             Tone::Done => "done",
             Tone::Error => "fail",
+            Tone::Dropped => "dropped",
             Tone::Idle => "idle",
         }
     }

@@ -61,7 +61,7 @@ pub fn lane_of(standing: &Standing, ended: bool, unread: bool, quiet_ms: u64) ->
         Tone::Working => Lane::Working,
         // A program that exited, a session asleep or one with nothing to say
         // asks nothing; one whose turn ended is seen to first.
-        Tone::Error | Tone::Idle | Tone::Done => {
+        Tone::Error | Tone::Idle | Tone::Done | Tone::Dropped => {
             if ended && standing.word == "idle" && (unread || quiet_ms < IDLE_AFTER_MS) {
                 Lane::Done
             } else {

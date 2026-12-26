@@ -46,7 +46,7 @@ internal data class WidgetChange(val id: Int, val needsReply: Boolean)
 internal fun widgetState(tone: StatusTone): WidgetState = when (tone) {
     StatusTone.Working -> WidgetState.Working
     StatusTone.Attention -> WidgetState.Waiting
-    StatusTone.Done, StatusTone.Idle -> WidgetState.Idle
+    StatusTone.Done, StatusTone.Idle, StatusTone.Dropped -> WidgetState.Idle
     StatusTone.Error -> WidgetState.Error
 }
 

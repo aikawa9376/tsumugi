@@ -9,6 +9,7 @@
 .gh-state.wait{color:var(--fgColor-attention);background:var(--bgColor-attention-muted)}
 .gh-state.done{color:var(--fgColor-success);background:var(--bgColor-success-muted)}
 .gh-state.fail{color:var(--fgColor-danger);background:var(--bgColor-danger-muted)}
+.gh-state.dropped{--rose:color-mix(in srgb,var(--fgColor-danger) 50%,var(--fgColor-muted));color:var(--rose);background:color-mix(in srgb,var(--rose) 14%,transparent)}
 .gh-state.idle{color:var(--fgColor-muted);background:var(--bgColor-neutral-muted)}
 .gh-ref{font-family:var(--fontStack-monospace,ui-monospace,monospace);font-size:12px;padding:1px 6px;border-radius:6px;background:var(--bgColor-muted);color:var(--fgColor-accent)}
 .gh-labels{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px}

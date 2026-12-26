@@ -2,6 +2,7 @@
 //! title and how it stands, then a card for its body and for each thing
 //! said on it, each drawn by Arto from what was written.
 
+use tsumugi_core::standing::Tone;
 use tsumugi_model::github::{Check, Did, FileChange, Outcome, Post, PullStage, Thread};
 use tsumugi_model::time::{ago, parse_utc};
 
@@ -44,10 +45,14 @@ pub fn thread_fragment(slug: &str, thread: &Thread, now_ms: u64) -> String {
             )
         })
         .collect();
-    let stage = thread
-        .pull_stage()
-        .unwrap_or_else(|| stage_of(&thread.state));
-    let state = tsumugi_core::tone::pull_stage(stage).class();
+    let pull_stage = thread.pull_stage();
+    let stage = pull_stage.unwrap_or_else(|| stage_of(&thread.state));
+    let state = match pull_stage {
+        // Closing an issue is how it ends well, unlike a pull request.
+        None if stage == PullStage::Closed => Tone::Idle,
+        _ => tsumugi_core::tone::pull_stage(stage),
+    }
+    .class();
     let mut out = format!(
         "<header class=\"gh-head\"><h1 class=\"gh-title\">{title} <span class=\"gh-number\">#{number}</span></h1>\
          <div class=\"gh-meta\"><span class=\"gh-state {state}\">{state_word}</span>{did} · {opened}\
@@ -538,6 +543,19 @@ mod tests {
             assert!(page.contains(&format!("data-card=\"{index}\"")), "{index}");
         }
         assert!(!page.contains("data-card=\"3\""));
+    }
+
+    #[test]
+    fn a_closed_pull_request_is_dropped_and_a_closed_issue_rests() {
+        let mut thread = Thread {
+            state: "closed".into(),
+            ..thread()
+        };
+        let page = thread_fragment("owner/repo", &thread, NOW);
+        assert!(page.contains("gh-state dropped"), "{page}");
+        thread.item.pull = None;
+        let page = thread_fragment("owner/repo", &thread, NOW);
+        assert!(page.contains("gh-state idle"), "{page}");
     }
 
     #[test]

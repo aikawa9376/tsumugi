@@ -1215,7 +1215,7 @@ mod tests {
         );
         assert_eq!(shown(Some(Approved), false), ("Approved".into(), Done));
         assert_eq!(shown(Some(Merged), false), ("Merged".into(), Done));
-        assert_eq!(shown(Some(Closed), false), ("Closed".into(), Idle));
+        assert_eq!(shown(Some(Closed), false), ("Closed".into(), Dropped));
         assert_eq!(
             shown(Some(Open), true),
             ("Open (last known)".into(), Working)
@@ -1239,8 +1239,8 @@ mod tests {
         assert_eq!(shown(S::Waiting), ("Waiting".into(), T::Attention));
         assert_eq!(shown(S::Done), ("Done".into(), T::Done));
         assert_eq!(shown(S::Failed), ("Failed".into(), T::Error));
-        assert_eq!(shown(S::Closed), ("Closed".into(), T::Idle));
-        assert_eq!(shown(S::Cancelled), ("Cancelled".into(), T::Idle));
+        assert_eq!(shown(S::Closed), ("Closed".into(), T::Dropped));
+        assert_eq!(shown(S::Cancelled), ("Cancelled".into(), T::Dropped));
 
         let mut unmerged = issue("u", "/tasks/u", Some("api"), S::Done, Priority::Normal);
         unmerged.members = vec![tsumugi_model::project::TaskMember {

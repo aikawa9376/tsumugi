@@ -26,6 +26,7 @@ pub fn glyph_class(tone: Tone) -> &'static str {
         Tone::Attention => "state-glyph wait",
         Tone::Done => "state-glyph done",
         Tone::Error => "state-glyph fail",
+        Tone::Dropped => "state-glyph dropped",
         Tone::Idle => "state-glyph idle",
     }
 }
@@ -41,6 +42,7 @@ mod tests {
             Tone::Attention,
             Tone::Done,
             Tone::Error,
+            Tone::Dropped,
             Tone::Idle,
         ] {
             assert_eq!(glyph_class(tone), format!("state-glyph {}", tone.class()));

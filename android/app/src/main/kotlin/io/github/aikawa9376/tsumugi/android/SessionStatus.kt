@@ -6,7 +6,7 @@ import io.github.aikawa9376.tsumugi.core.Prompt
 import io.github.aikawa9376.tsumugi.core.SessionEntry
 
 /** How a session stands, as far as the colour of its badge tells. */
-internal enum class StatusTone { Working, Attention, Done, Idle, Error }
+internal enum class StatusTone { Working, Attention, Done, Idle, Error, Dropped }
 
 /** The one place a tone the core sends becomes the app's colour; nothing else in the app derives a tone. */
 internal fun MobileStatusTone.toStatusTone(): StatusTone = when (this) {
@@ -15,6 +15,7 @@ internal fun MobileStatusTone.toStatusTone(): StatusTone = when (this) {
     MobileStatusTone.DONE -> StatusTone.Done
     MobileStatusTone.IDLE -> StatusTone.Idle
     MobileStatusTone.ERROR -> StatusTone.Error
+    MobileStatusTone.DROPPED -> StatusTone.Dropped
 }
 
 internal data class SessionStatusInfo(val label: String, val tone: StatusTone)

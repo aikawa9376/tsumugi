@@ -29,6 +29,7 @@
   --run: #719cd6;
   --done: #81b29a;
   --fail: #c94f6d;
+  --dropped: #b27788;
   --coord: #9d79d6;
   --shell: #b364a2;
   --wait-tint: rgba(219,192,116,0.16);
@@ -37,6 +38,7 @@
   --run-tint-soft: rgba(113,156,214,0.08);
   --done-tint: rgba(129,178,154,0.14);
   --fail-tint: rgba(201,79,109,0.14);
+  --dropped-tint: rgba(178,119,136,0.14);
   --coord-tint: rgba(157,121,214,0.14);
   --shell-tint: rgba(179,100,162,0.14);
   --veil: rgba(19,26,36,0.92);
