@@ -279,6 +279,23 @@ fn neovim_only_gets_keys_left_to_it_by_the_window() {
 }
 
 #[test]
+fn a_session_s_console_names_i_to_type_in_it_live_and_read() {
+    let km = Keymap::defaults();
+    let session = Tab::Session(EnvironmentId::new("here"), "s".into());
+    for reading in [false, true] {
+        let hints = Footer {
+            area: Area::Console,
+            shown: Some(&session),
+            reading,
+            ..Footer::new()
+        }
+        .hints(&km);
+        let hint = hints.iter().find(|h| h.label == "type here").unwrap();
+        assert_eq!(hint.keys.as_deref(), Some("i"), "{reading}");
+    }
+}
+
+#[test]
 fn questions_reading_and_passing_replace_the_normal_hints() {
     for (question, reading, direct, first) in [
         (true, false, false, "choose"),
