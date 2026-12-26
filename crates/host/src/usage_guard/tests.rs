@@ -692,3 +692,47 @@ fn each_start_and_fallback_uses_its_own_agent_reserve() {
     assert_eq!(ask.alternative.len(), 1);
     assert_eq!(ask.alternative[0].profile, id("codex"));
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_review_reads_history_off_the_runtime_once_per_account_even_across_profiles() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let _store =
+        crate::delegation::store::tests::prepared_at(&crate::delegation::app::database(root));
+    let watched = Watched::new(
+        std::sync::Arc::new(Mutex::new(crate::work::Host::default())),
+        std::sync::Arc::new(|_, _| {}),
+    );
+    let settings = settings("action = 'fallback'");
+    let readings = watched.usage_readings();
+    readings.begin();
+    for (home, percent) in [(None, 86.), (Some("/work".into()), 0.)] {
+        readings.settle(
+            &Account {
+                agent: Agent::Claude,
+                home,
+            },
+            Instant::now(),
+            Some(vec![limit(
+                Window::Session,
+                percent,
+                Some(tsumugi_model::time::now_ms() + 60_000),
+            )]),
+        );
+    }
+    let mut review = Review::new(&watched, root, &settings);
+    for name in ["main", "twin", "main"] {
+        let Verdict::Move(moved) = review.verdict(&id(name), None, |_| true).await else {
+            panic!("expected a fallback for {name}");
+        };
+        assert_eq!(moved.to.profile, id("work"));
+    }
+    assert_eq!(review.reports.reads.len(), 2);
+    assert!(
+        review
+            .reports
+            .reads
+            .iter()
+            .all(|thread| *thread != std::thread::current().id())
+    );
+}

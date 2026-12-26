@@ -164,6 +164,39 @@ mod tests {
     use tsumugi_model::Agent;
 
     #[test]
+    fn a_reader_takes_one_final_sample_and_refreshes_again_on_resume() {
+        struct Counter(u64);
+        impl ConversationReader for Counter {
+            fn read(&mut self) -> tsumugi_agents::links::Links {
+                unreachable!()
+            }
+            fn refresh_stats(&mut self) -> ConversationStats {
+                self.0 += 1;
+                ConversationStats {
+                    tokens: Some(tsumugi_model::Tokens {
+                        input: self.0,
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                }
+            }
+        }
+        let mut reader = Reader::new("one".into(), Box::new(Counter(0)));
+        for (ended, expected) in [
+            (false, 1),
+            (true, 2),
+            (true, 2),
+            (false, 3),
+            (false, 4),
+            (true, 5),
+            (true, 5),
+        ] {
+            reader.refresh(ended);
+            assert_eq!(reader.stats.tokens.unwrap().input, expected);
+        }
+    }
+
+    #[test]
     fn a_task_counts_its_leader_and_workers_in_its_folder_including_ended_ones() {
         let dir = tempfile::tempdir().unwrap();
         let mut store = Store::open(&dir.path().join("state.sqlite3")).unwrap();
@@ -203,7 +236,7 @@ mod tests {
             Some(3),
             true,
         );
-        record(
+        let resumed = record(
             "/tasks/one/tree/nested",
             Some("ended-worker"),
             Some(4),
@@ -212,9 +245,24 @@ mod tests {
         record("/tasks/one/tree", None, Some(5), true);
         record("/tasks/one", None, None, true);
         record("/tasks/one-other", Some("other"), Some(6), true);
-        let records = store.sessions().unwrap();
+        let records = store.session_records().unwrap();
+        assert!(std::sync::Arc::ptr_eq(
+            &records,
+            &store.session_records().unwrap()
+        ));
         let sessions = task_sessions(Path::new("/tasks/one"), Some(leader), &records);
-        let conversations: Vec<_> = sessions.iter().map(|s| s.session_id.as_str()).collect();
+        let conversations: Vec<_> = sessions
+            .iter()
+            .map(|s| s.conversation.as_deref().unwrap_or_default())
+            .collect();
         assert_eq!(conversations, ["leader", "folder", "ended-worker", ""]);
+        assert_eq!(sessions[2].id, resumed);
+        assert!(!sessions[2].ended);
+        store.end(resumed).unwrap();
+        let ended = store.session_records().unwrap();
+        assert!(!std::sync::Arc::ptr_eq(&records, &ended));
+        let sessions = task_sessions(Path::new("/tasks/one"), Some(leader), &ended);
+        assert_eq!(sessions[2].id, resumed);
+        assert!(sessions[2].ended);
     }
 }
