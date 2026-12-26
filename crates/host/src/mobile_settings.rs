@@ -924,6 +924,30 @@ mod tests {
     }
 
     #[test]
+    fn agent_reserves_replace_atomically_and_survive_older_phones() {
+        use tsumugi_model::Agent;
+        let mut settings = Settings::default();
+        let read = |s: &Settings| curate(s).usage_guard.unwrap();
+        let patch = |agents, enabled| MobileSettingsPatch {
+            usage_guard: Some(MobileUsageGuardPatch { agents, enabled: Some(enabled), ..Default::default() }),
+            ..Default::default()
+        };
+        let codex = MobileAgentUsageGuard { agent: Agent::Codex, session_min_left_pct: Some(0), week_min_left_pct: None };
+        let empty = MobileAgentUsageGuard { agent: Agent::Claude, session_min_left_pct: None, week_min_left_pct: None };
+        assert_eq!(read(&settings).agents, Some(vec![]));
+        apply_patch(&mut settings, &[], patch(Some(vec![codex.clone(), empty.clone()]), true)).unwrap();
+        apply_patch(&mut settings, &[], patch(None, false)).unwrap();
+        let saved = read(&settings);
+        assert_eq!(saved.agents, Some(vec![codex.clone()]));
+        for invalid in [codex.clone(), MobileAgentUsageGuard { week_min_left_pct: Some(101), ..empty }] {
+            assert!(apply_patch(&mut settings, &[], patch(Some(vec![codex.clone(), invalid]), true)).is_err());
+            assert_eq!(read(&settings), saved);
+        }
+        apply_patch(&mut settings, &[], patch(Some(vec![]), true)).unwrap();
+        assert_eq!(read(&settings).agents, Some(vec![]));
+    }
+
+    #[test]
     fn the_usage_guard_is_read_and_patched_by_what_changed() {
         let mut settings = Settings::default();
         let guard = |settings: &Settings| curate(settings).usage_guard.unwrap();
