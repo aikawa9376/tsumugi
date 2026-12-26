@@ -54,6 +54,29 @@ mod tests {
     use super::*;
 
     #[test]
+    #[cfg(unix)]
+    fn polling_keys_follows_creation_overwrite_replacement_and_removal() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("keys.toml");
+        let mut cache = crate::client_settings::Cache::default();
+        let mut poll = || cached_at(&mut cache, &path).text;
+        assert_eq!(poll(), FileText::Missing);
+        save_at(&path, "one").unwrap();
+        assert_eq!(poll(), FileText::Read { text: "one".into() });
+        save_at(&path, "second").unwrap();
+        assert_eq!(poll(), FileText::Read { text: "second".into() });
+        let temp = dir.path().join("temp");
+        save_at(&temp, "third!").unwrap();
+        let modified = path.metadata().unwrap().modified().unwrap();
+        std::fs::File::options().write(true).open(&temp).unwrap().set_modified(modified).unwrap();
+        std::fs::rename(temp, &path).unwrap();
+        assert_eq!(poll(), FileText::Read { text: "third!".into() });
+        std::fs::remove_file(path.as_path()).unwrap();
+        assert_eq!(poll(), FileText::Missing);
+    }
+
+
+    #[test]
     fn the_bindings_saved_are_read_back_and_a_file_missing_reads_as_missing() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("tsumugi").join("keys.toml");

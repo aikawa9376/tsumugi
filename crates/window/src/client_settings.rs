@@ -250,6 +250,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn polling_retries_errors_but_skips_reads_and_parses_until_an_input_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let window = dir.path().join("window.toml");
+        let legacy = dir.path().join("settings.toml");
+        let paths = [window.as_path(), legacy.as_path()];
+        let mut cache = Cache::default();
+        assert_eq!(cache.read(&paths, || Err("failed")), Err("failed"));
+        assert_eq!(cache.read(&paths, || Ok::<_, &str>(1)), Ok(1));
+        assert_eq!(cache.read(&paths, || -> Result<_, &str> { panic!("read again") }), Ok(1));
+        std::fs::write(&legacy, "zoom = 1.2").unwrap();
+        assert_eq!(cache.read(&paths, || Ok::<_, &str>(2)), Ok(2));
+        std::fs::write(&window, "zoom = 1.3").unwrap();
+        assert_eq!(cache.read(&paths, || Ok::<_, &str>(3)), Ok(3));
+    }
+
+
+    #[test]
     fn retired_external_terminal_preferences_leave_the_other_console_preferences_usable() {
         let mut file = toml::Table::try_from(Preferences::of(&Settings::default())).unwrap();
         let console = file.get_mut("console").unwrap().as_table_mut().unwrap();
