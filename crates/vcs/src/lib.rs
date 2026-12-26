@@ -298,6 +298,59 @@ mod tests {
         assert_eq!(Repo::open(dir.join("colo")), Repo::Git(dir.join("colo")));
     }
 
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn a_timed_out_read_is_reaped_before_returning() {
+        let dir = tempfile::tempdir().unwrap();
+        let error = run_with_limit("sh", &["-c", "echo $$ > pid; exec sleep 30"], Some(dir.path()), Duration::from_millis(500)).await.unwrap_err();
+        assert!(error.to_string().contains("timed out"), "{error}");
+        let pid = std::fs::read_to_string(dir.path().join("pid")).unwrap();
+        assert!(!Path::new("/proc").join(pid.trim()).exists());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn dropping_a_read_kills_the_child() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut read = Box::pin(run_read("sh", &["-c", "echo $$ > pid; exec sleep 30"], Some(dir.path())));
+        let pid = tokio::select! {
+            result = &mut read => panic!("read ended early: {result:?}"),
+            pid = tokio::time::timeout(Duration::from_secs(5), async {
+                loop {
+                    if let Ok(pid) = std::fs::read_to_string(dir.path().join("pid"))
+                        && let Ok(pid) = pid.trim().parse::<u32>() {
+                        break pid;
+                    }
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            }) => pid.unwrap(),
+        };
+        drop(read);
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while Path::new("/proc").join(pid.to_string()).exists() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        }).await.unwrap();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_write_keeps_its_output_pipe_after_cancellation() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut write = Box::pin(run_write("sh", &["-c", "touch ready; sleep 1; echo output && touch done"], Some(dir.path())));
+        tokio::select! {
+            result = &mut write => panic!("write ended early: {result:?}"),
+            _ = tokio::time::sleep(Duration::from_millis(500)) => {}
+        }
+        assert!(dir.path().join("ready").exists());
+        drop(write);
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while !dir.path().join("done").exists() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        }).await.unwrap();
+    }
+
     #[tokio::test]
     #[cfg_attr(windows, ignore = "runs Unix programs")]
     async fn a_command_that_outlives_its_limit_is_killed_and_reported_as_timed_out() {
