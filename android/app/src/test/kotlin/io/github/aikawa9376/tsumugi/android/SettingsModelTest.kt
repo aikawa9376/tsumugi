@@ -134,6 +134,19 @@ class SettingsModelTest {
     }
 
     @Test
+    fun agent_reserves_inherit_each_limit_independently() {
+        val old = requireNotNull(sampleSettings().usageGuard)
+        assertEquals(old, old.withAgentThreshold("codex", 0u, null))
+        val guard = old.copy(agents = emptyList())
+        val both = guard.withAgentThreshold("codex", 0u, 100u)
+        assertEquals(100u.toUByte(), both.agents?.single()?.weekMinLeftPct)
+        val session = both.withAgentThreshold("codex", 0u, null)
+        assertEquals(0u.toUByte(), session.agents?.single()?.sessionMinLeftPct)
+        assertNull(session.agents?.single()?.weekMinLeftPct)
+        assertEquals(guard, session.withAgentThreshold("codex", null, null))
+    }
+
+    @Test
     fun the_usage_guard_is_edited_where_the_host_has_one_and_left_alone_where_it_has_none() {
         val settings = sampleSettings()
         val changed = settings.guarded { copy(action = MachineGuardAction.FALLBACK, fallbackProfile = "codex") }
