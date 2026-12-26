@@ -195,7 +195,8 @@ internal fun BotEditor(
     var offerSwitch by remember(target) { mutableStateOf(false) }
     var signInFor by remember(target) { mutableStateOf<SignInTarget?>(null) }
     val signInRules = remember { SignInRules() }
-    val scope = key(source) { rememberCoroutineScope() }
+    // Not tied to the source: a change its connection cut off still tells how it ended.
+    val scope = rememberCoroutineScope()
 
     ForegroundPolling(source, reload) {
         if (source == null) return@ForegroundPolling
@@ -716,7 +717,7 @@ private fun SlackMessages(
     val enabled = editable && !changing
     ui.readError?.let {
         Text(it, color = MaterialTheme.colorScheme.error)
-        if (state == null) TextButton(onClick = { ui = ui.copy(readError = null); revision++ }, enabled = enabled) { Text("Retry") }
+        if (state == null) TextButton(onClick = { revision++ }, enabled = enabled) { Text("Retry") }
     }
     (ui.uncertain ?: error)?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     notice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }

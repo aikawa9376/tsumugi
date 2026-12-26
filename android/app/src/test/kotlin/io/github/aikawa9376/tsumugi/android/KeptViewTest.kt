@@ -117,7 +117,7 @@ class KeptViewTest {
         val tick = view(emptyList())
         val first = board(listOf("a", "b"), listOf("c"))
         kept.next(tick.copy(board = first))
-        assertNull(kept.next(tick).board)
+        assertSame(first, kept.next(tick).board)
         val next = kept.next(tick.copy(board = board(listOf("a", "B"), listOf("c")))).board!!
         assertSame(first.groups[0].issues[0], next.groups[0].issues[0])
         assertSame(first.groups[1], next.groups[1])

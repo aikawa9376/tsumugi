@@ -1238,7 +1238,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                 var autoRefreshMachine: String? = null
                 state.update { screen ->
                     val selected = screen.session
-                    val machine = screen.machine ?: return@update screen
+                    val machine = screen.machine
                     val currentDetail = when {
                         detail != null && selected == detail.session -> detail
                         screen.generation == generation && sessions.any { it.session == selected } -> screen.detail
@@ -1266,7 +1266,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                         board = told.board ?: screen.board,
                         reviewSupported = told.reviewSupported,
                         consoleSupported = told.consoleSupported,
-                        queueSends = if (screen.queueSends.isEmpty) screen.queueSends else screen.queueSends.prune(
+                        queueSends = if (machine == null || screen.queueSends.isEmpty) screen.queueSends else screen.queueSends.prune(
                             sessions.mapTo(mutableSetOf()) { SessionKey(machine, it.session) },
                             detail?.takeIf { it.session == selected && it.queued.isEmpty() }?.let { SessionKey(machine, it.session) },
                             screen.workGeneration != workGeneration,

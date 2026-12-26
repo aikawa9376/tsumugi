@@ -25,16 +25,16 @@ internal class KeptView {
             detail = null
             board = null
         }
-        val updated = view.board?.let { incoming -> board?.let { incoming.keeping(it) } ?: incoming }
-        if (updated != null) board = updated
+        // Told with every view, though the core sends it only when it changed: a view the app drops loses no board.
+        view.board?.let { incoming -> board = board?.let { incoming.keeping(it) } ?: incoming }
         val shown = view.detail?.keeping(detail)
         if (shown != null) detail = shown
-        val kept = if (before == null) view.copy(detail = shown) else view.copy(
+        val kept = if (before == null) view.copy(detail = shown, board = board) else view.copy(
             sessions = keptList(before.sessions, view.sessions) { it.session },
             projects = keptList(before.projects, view.projects) { it.id },
             detail = shown,
             systemResources = kept(before.systemResources, view.systemResources),
-            board = updated,
+            board = board,
             machinePorts = kept(before.machinePorts, view.machinePorts),
             usage = kept(before.usage, view.usage),
             heldStarts = keptList(before.heldStarts, view.heldStarts) { it.id },

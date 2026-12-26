@@ -81,7 +81,7 @@ internal fun BotSchedules(
     editable: Boolean,
     onBusyChange: (Boolean) -> Unit,
 ) {
-    val scope = key(source) { rememberCoroutineScope() }
+    val scope = rememberCoroutineScope()
     var changing by remember(source) { mutableStateOf(false) }
     ReportBotChange(source, changing, onBusyChange)
     var problem by remember { mutableStateOf<String?>(null) }
