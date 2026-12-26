@@ -2874,3 +2874,28 @@ fn active_sessions_restart_the_host_idle_clock() {
         assert_eq!(host.idle_since, Some(since));
     }
 }
+
+#[test]
+fn a_second_window_gets_task_usage_without_waiting_for_a_change() {
+    let mut host = Host::default();
+    let watch_task = || {
+        Request::Watch(Box::new(Sight {
+            task_usage: Some("task".into()),
+            ..Default::default()
+        }))
+    };
+    for window in [A, B] {
+        host.handle(window, hello(&[SPOKEN.last().unwrap().0]));
+    }
+    host.handle(A, watch_task());
+    let task = DetailsChange::TaskUsage {
+        task: "task".into(),
+        usage: Some(tsumugi_model::TaskUsage {
+            without_tokens: 3,
+            ..Default::default()
+        }),
+    };
+    host.record([task.clone()]);
+    assert_eq!(changes(to(B, host.handle(B, watch_task())).pop()), vec![task]);
+    assert!(host.handle(B, watch_task()).is_empty());
+}
