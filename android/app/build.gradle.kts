@@ -18,6 +18,7 @@ val triples = mapOf(
 )
 val profile: String = findProperty("tsumugi.profile") as String? ?: "release"
 val rustLibs = layout.buildDirectory.dir("rust/jniLibs")
+val tailcatLibs = layout.buildDirectory.dir("tailcat/jniLibs")
 val bindings = layout.buildDirectory.dir("generated/uniffi")
 
 // Distribution builds all use the install base's original key. Without
@@ -92,6 +93,7 @@ android {
     sourceSets {
         getByName("main") {
             jniLibs.directories.add(rustLibs.get().asFile.path)
+            jniLibs.directories.add(tailcatLibs.get().asFile.path)
             kotlin.directories.add(bindings.get().asFile.path)
         }
     }
@@ -132,19 +134,44 @@ androidComponents {
 
 val tailcatBuild = tasks.register<Exec>("tailcatBuild") {
     description = "Builds the private Tailcat bridge for each ABI."
-    workingDir = rootDir.resolve("tailcat")
+    val tailcat = rootDir.resolve("tailcat")
+    workingDir = tailcat
     val ndk = androidComponents.sdkComponents.ndkDirectory
-    doFirst {
-        commandLine(listOf("sh", "build.sh", ndk.get().asFile.path, rustLibs.get().asFile.path) + abis)
+    inputs.files(fileTree(tailcat) {
+        include("**/*.go", "go.mod", "go.sum", "build.sh")
+    })
+    inputs.property("abis", abis)
+    inputs.property("ndkVersion", requireNotNull(android.ndkVersion))
+    inputs.property("goEnvironment", providers.exec {
+        workingDir = tailcat
+        commandLine(
+            "go", "env", "GOVERSION", "GOFLAGS", "GOEXPERIMENT",
+            "CGO_CFLAGS", "CGO_CPPFLAGS", "CGO_CXXFLAGS", "CGO_LDFLAGS",
+        )
+    }.standardOutput.asText)
+    // Host go env can omit tuning flags for other architectures.
+    listOf("GOARM", "GOARM64", "GO386", "GOAMD64").forEach { flag ->
+        inputs.property(flag, providers.environmentVariable(flag).orElse(""))
     }
-    outputs.upToDateWhen { false }
+    outputs.dir(tailcatLibs)
+    doFirst {
+        val output = tailcatLibs.get().asFile
+        delete(output)
+        commandLine(listOf("sh", "build.sh", ndk.get().asFile.path, output.path) + abis)
+    }
 }
 
 val cargoBuild = tasks.register<Exec>("cargoBuild") {
     description = "Builds the Rust core for each ABI the app carries."
     workingDir = repository
     val ndk = androidComponents.sdkComponents.ndkDirectory
-    doFirst { environment("ANDROID_NDK_HOME", ndk.get().asFile.path) }
+    doFirst {
+        // Older builds put Tailcat here too. cargo-ndk leaves unrequested ABIs behind.
+        rustLibs.get().asFile.listFiles()?.filter { it.isDirectory }?.forEach { dir ->
+            if (dir.name in abis) delete(dir.resolve("libtailcat.so")) else delete(dir)
+        }
+        environment("ANDROID_NDK_HOME", ndk.get().asFile.path)
+    }
     val args = mutableListOf("cargo", "ndk")
     abis.forEach { args += listOf("-t", it) }
     args += listOf("-o", rustLibs.get().asFile.path, "build", "-p", "tsumugi-mobile")
@@ -160,6 +187,11 @@ val uniffiBindings = tasks.register<Exec>("uniffiBindings") {
     workingDir = repository
     val triple = triples.getValue(abis.first())
     val library = repository.resolve("target/$triple/${if (profile == "release") "release" else "debug"}/libtsumugi_mobile.so")
+    inputs.file(library)
+    inputs.file(repository.resolve("crates/mobile/uniffi.toml"))
+    inputs.file(repository.resolve("crates/mobile/src/bin/uniffi-bindgen.rs"))
+    inputs.file(repository.resolve("Cargo.lock"))
+    outputs.dir(bindings)
     commandLine(
         "cargo", "run", "--quiet", "-p", "tsumugi-mobile", "--features", "bindgen",
         "--bin", "uniffi-bindgen", "--", "generate",
@@ -168,7 +200,7 @@ val uniffiBindings = tasks.register<Exec>("uniffiBindings") {
         "--no-format",
         "--out-dir", bindings.get().asFile.path,
     )
-    outputs.upToDateWhen { false }
+    doFirst { delete(bindings) }
 }
 
 tasks.named("preBuild") {
