@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 use tsumugi_model::repository::{Listing, Rev, Spot};
-use tsumugi_model::review::{Anchor, Change, NewComment, Side};
+use tsumugi_model::review::{Anchor, Change, GuideDraft, NewComment, Side};
 
 use super::serve::answer;
 use crate::delegation::{Code, Error, Result, Session, protocol};
@@ -66,6 +66,44 @@ pub(super) async fn read(caller: &Session, asked: protocol::ReadReview) -> Resul
             .map_err(|e| Error::new(Code::Storage, e))?;
     let judged = crate::review_comments::judge(&worktree, comments).await;
     answer(judged)
+}
+
+pub(super) async fn write_guide(
+    caller: &Session,
+    asked: protocol::WriteReviewGuide,
+) -> Result<Value> {
+    let worktree = worktree_of(caller, asked.dir.as_ref()).await?;
+    write_at(crate::paths::instance_state(), worktree, asked).await
+}
+
+async fn write_at(
+    directory: PathBuf,
+    worktree: PathBuf,
+    asked: protocol::WriteReviewGuide,
+) -> Result<Value> {
+    let rev = change_of(&worktree, asked.change.as_deref()).await?;
+    if asked.delete {
+        if asked.summary.is_some() || asked.sections.is_some() {
+            return Err(invalid("omit summary and sections when deleting a guide"));
+        }
+        crate::asks::blocking(move || crate::review_guides::delete(&directory, &worktree, &rev))
+            .await
+            .map_err(|e| Error::new(Code::Storage, e))?;
+        return Ok(serde_json::json!({"deleted": true}));
+    }
+    let draft = GuideDraft {
+        summary: asked
+            .summary
+            .ok_or_else(|| invalid("give the guide's summary"))?,
+        sections: asked
+            .sections
+            .ok_or_else(|| invalid("give the guide's sections"))?,
+    };
+    answer(
+        crate::review_guides::save_draft(directory, worktree, rev, draft)
+            .await
+            .map_err(invalid)?,
+    )
 }
 
 /// Leave the note asked for, or change or delete one the caller left.
@@ -294,9 +332,7 @@ mod tests {
         assert!(side_of(Some("left")).is_err());
     }
 
-    #[tokio::test]
-    async fn the_branch_change_of_a_worktree_is_read_against_its_base_and_of_the_main_checkout_alone()
-     {
+    fn changes() -> (tempfile::TempDir, PathBuf, PathBuf, String) {
         let git = |dir: &Path, args: &[&str]| {
             let out = std::process::Command::new("git")
                 .args(["-c", "user.name=a", "-c", "user.email=a@b"])
@@ -334,11 +370,78 @@ mod tests {
         git(&main, &["commit", "-qm", "c"]);
 
         let base = git(&main, &["rev-parse", "main~1"]);
+        (dir, main, work, base)
+    }
+
+    #[tokio::test]
+    async fn the_branch_change_of_a_worktree_is_read_against_its_base_and_of_the_main_checkout_alone()
+     {
+        let (_dir, main, work, base) = changes();
         assert_eq!(change_of(&work, None).await.unwrap(), Rev::Base(base));
         assert_eq!(
             change_of(&main, Some("branch")).await.unwrap(),
             Rev::WorkingCopy
         );
+    }
+
+    #[tokio::test]
+    async fn writing_and_deleting_a_guide_affects_only_the_selected_change() {
+        use crate::review_guides::load;
+        use serde_json::json;
+        use tsumugi_model::review::{GuideFreshness, JudgedGuide};
+
+        let (dir, _, work, base) = changes();
+        let write = |args| {
+            write_at(
+                dir.path().to_owned(),
+                work.clone(),
+                serde_json::from_value(args).unwrap(),
+            )
+        };
+        let draft = json!({"summary":"Intent\nReading order","sections":[{
+            "title":"Start","kind":"core","explanation":"Check b","items":[{"path":"b","hunks":[1]}]
+        }]});
+        let mut args = draft.clone();
+        args["change"] = json!("uncommitted");
+        assert_eq!(write(args).await.unwrap_err().code, Code::Invalid);
+        std::fs::write(work.join("b"), "3").unwrap();
+        let commit = change_of(&work, Some("HEAD")).await.unwrap();
+        let branch = Rev::Base(base);
+        let read = |rev: &Rev| load(dir.path(), &work, rev).unwrap();
+        for (name, rev) in [
+            ("branch", &branch),
+            ("uncommitted", &Rev::WorkingCopy),
+            ("HEAD", &commit),
+        ] {
+            let mut args = draft.clone();
+            args["change"] = json!(name);
+            let judged: JudgedGuide = serde_json::from_value(write(args).await.unwrap()).unwrap();
+            assert_eq!(judged.freshness, GuideFreshness::Fresh);
+            assert!(!judged.guide.digests["b"].is_empty());
+            assert_eq!(read(rev), Some(judged.guide));
+        }
+        let prior = read(&branch);
+        for (field, value) in [
+            ("/summary", json!("short")),
+            ("/sections/0/items/0/path", json!("a")),
+            ("/sections/0/items/0/hunks", json!([2])),
+        ] {
+            let mut args = draft.clone();
+            *args.pointer_mut(field).unwrap() = value;
+            assert_eq!(write(args).await.unwrap_err().code, Code::Invalid);
+            assert_eq!(read(&branch), prior);
+        }
+        for args in [
+            json!({"delete":true,"summary":""}),
+            json!({"delete":true,"sections":[]}),
+        ] {
+            assert_eq!(write(args).await.unwrap_err().code, Code::Invalid);
+            assert_eq!(read(&branch), prior);
+        }
+        write(json!({"delete":true})).await.unwrap();
+        assert!(read(&branch).is_none());
+        assert!(read(&Rev::WorkingCopy).is_some());
+        assert!(read(&commit).is_some());
     }
 
     #[tokio::test]

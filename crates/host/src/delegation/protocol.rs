@@ -142,6 +142,7 @@ pub enum Command {
     /// Leave a note on lines of a change of the caller's worktree, or change
     /// or delete one the caller left.
     Annotate(Annotate),
+    WriteReviewGuide(WriteReviewGuide),
     /// A file the caller's agent is about to write, or has just written,
     /// with one of its own tools, told by the hooks around the tool.
     Writing(Writing),
@@ -285,6 +286,7 @@ impl Command {
                 | Self::MergeWorktree(_)
                 | Self::WorktreeCheckpoint(_)
                 | Self::Annotate(_)
+                | Self::WriteReviewGuide(_)
                 | Self::Wait(_)
                 | Self::Browser(
                     tsumugi_protocol::BrowserCommand::Goto { .. }
@@ -852,6 +854,22 @@ pub struct Send {
 pub struct ReadReview {
     /// The worktree's directory on this work machine; the one you work in when omitted.
     #[serde(default)]
+    pub dir: Option<PathBuf>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WriteReviewGuide {
+    /// Two or three nonempty lines summarizing the change.
+    pub summary: Option<String>,
+    /// One or more sections in reading order, each with a title, explanation and at least one item.
+    pub sections: Option<Vec<tsumugi_model::review::GuideSection>>,
+    /// The worktree against its branch base (`branch`, the default), `uncommitted`, or a commit.
+    pub change: Option<String>,
+    /// Remove this change's guide. Omit summary and sections when deleting.
+    #[serde(default)]
+    pub delete: bool,
+    /// A directory in the worktree. Defaults to your working directory.
     pub dir: Option<PathBuf>,
 }
 

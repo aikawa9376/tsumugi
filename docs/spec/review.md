@@ -214,8 +214,9 @@ Switching to another change reads its own guide.
 
 The host checks saved guides against the current diff and names the files
 whose diffs changed, were added or went away. A stale guide is still kept.
-Successful generation replaces the guide for that change. A failed attempt
-leaves it alone.
+A session can use `write_review_guide` to write or delete a guide wherever it
+can leave review notes. Writing a guide and generating one replace the same
+guide for that change. A failed attempt leaves it alone.
 
 A guide's content is JSON. `summary` is a string with two or three nonempty
 lines. `sections` is an array in reading order. Each section has a `title`, a

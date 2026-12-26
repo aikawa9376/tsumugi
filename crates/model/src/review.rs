@@ -357,14 +357,15 @@ pub struct Viewed {
 }
 
 /// What an agent or client can submit for the work host to check and keep.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GuideDraft {
     pub summary: String,
     pub sections: Vec<GuideSection>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// A group of related changes in reading order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GuideSection {
     pub title: String,
@@ -373,7 +374,8 @@ pub struct GuideSection {
     pub items: Vec<GuideItem>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// The role of a section in the change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum GuideKind {
     Core,
@@ -382,9 +384,11 @@ pub enum GuideKind {
     Test,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// A changed file or a selection of its hunks.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GuideItem {
+    /// Path from the worktree root.
     pub path: String,
     /// One-based indices into the file's line diff. None names the whole file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
