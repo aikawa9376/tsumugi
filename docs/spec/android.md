@@ -976,8 +976,8 @@ The widget never polls. It changes while the app is open and connected, when
 [background notifications](#notifications) see the bot's Home Chat change, and
 when you tap **↻**. Without either of the last two it shows what it last heard.
 A work machine older than [work protocol 92](work-protocol.md#talking-to-a-bot-from-a-widget)
-cannot answer the widget, which says so. A widget with no reply to show says why
-it could not read the bot.
+cannot answer the widget, which says so. If the widget cannot read the bot,
+it shows why and keeps the last reply readable.
 
 ### Talking to a bot
 
@@ -1523,6 +1523,7 @@ calls out requests for your reply without pulsing.
 - only the last piece completes a reading normally
 - an error or interruption ends only the current reading
 - a widget keeps why its bot could not be read until a read succeeds or another bot is chosen
+- an offline widget shows the failure separately only when it has a saved reply
 - the whole of a reply whose start a list told is read once it is written, and not again by the lists after it
 - a widget's reply keeps its lines and loses the marks of its Markdown
 - a widget with no reply asks for one when it first hears that its bot is not working, and not on each list after a failed read
