@@ -63,6 +63,10 @@ fn since(then: u64, now: u64) -> String {
     format!("{count} {unit}{plural} ago")
 }
 
+fn remaining_at(seconds: Option<u64>, elapsed: Duration) -> Option<u64> {
+    seconds.map(|secs| secs.saturating_sub(elapsed.as_secs()))
+}
+
 fn format_remaining(seconds: u64) -> String {
     if seconds < 60 {
         format!("{seconds}s")
@@ -177,17 +181,7 @@ pub(crate) fn ServingPane() -> Element {
     let mut serving = use_signal(|| None::<Option<Serving>>);
     let mut revoking = use_signal(|| None::<String>);
     let refresh = use_signal(|| std::rc::Rc::new(tokio::sync::Notify::new()));
-    let mut sampled = use_signal(Instant::now);
-    let mut elapsed = use_signal(|| 0_u64);
-    use_future(move || async move {
-        loop {
-            tokio::time::sleep(Duration::from_secs(1)).await;
-            if matches!(&*serving.peek(), Some(Some(status)) if status.open_remaining_secs.is_some())
-            {
-                elapsed.set(sampled.peek().elapsed().as_secs());
-            }
-        }
-    });
+    let mut remaining = use_signal(|| None::<u64>);
     let mut asking = use_signal(Vec::<Asking>::new);
     let mut clients = use_signal(Vec::<Client>::new);
     let mut codes = use_signal(HashMap::<u64, String>::new);
@@ -205,8 +199,8 @@ pub(crate) fn ServingPane() -> Element {
                 let wake = refresh();
                 loop {
                     let now = here.serving().await;
-                    sampled.set(Instant::now());
-                    elapsed.set(0);
+                    let sampled = Instant::now();
+                    let seconds = now.as_ref().and_then(|status| status.open_remaining_secs);
                     let waiting = match &now {
                         Some(now) if now.pairing => here.asking().await.unwrap_or_default(),
                         _ => Vec::new(),
@@ -224,21 +218,25 @@ pub(crate) fn ServingPane() -> Element {
                         Ok(_) => {}
                         Err(why) => error.set(Some(why)),
                     }
-                    tokio::select! {
-                        _ = tokio::time::sleep(LOOK_AGAIN) => {}
-                        _ = wake.notified() => {}
+                    let poll = tokio::time::sleep(LOOK_AGAIN);
+                    tokio::pin!(poll);
+                    loop {
+                        let left = remaining_at(seconds, sampled.elapsed());
+                        if *remaining.peek() != left {
+                            remaining.set(left);
+                        }
+                        tokio::select! {
+                            _ = &mut poll => break,
+                            _ = wake.notified() => break,
+                            _ = tokio::time::sleep(Duration::from_secs(1)), if left.is_some() => {}
+                        }
                     }
                 }
             }
         }
     });
     let on = matches!(&*serving.read(), Some(Some(_)));
-    let remaining = serving
-        .read()
-        .as_ref()
-        .and_then(Option::as_ref)
-        .and_then(|status| status.open_remaining_secs)
-        .map(|secs| secs.saturating_sub(elapsed()));
+    let remaining = remaining();
     let pairing =
         matches!(&*serving.read(), Some(Some(now)) if now.pairing) && remaining != Some(0);
     let enabled = matches!(&*tailcat.read(), Some(Ok(status)) if status.enabled);
@@ -264,7 +262,7 @@ pub(crate) fn ServingPane() -> Element {
                                         Err(why) => error.set(Some(why)),
                                     }
                                     refresh().notify_one();
-                                busy.set(false);
+                                    busy.set(false);
                                 });
                             }
                         }, if busy() { "Starting…" } else { "Turn on" } }
@@ -317,7 +315,7 @@ pub(crate) fn ServingPane() -> Element {
                                     }
                                     tailcat.restart();
                                     refresh().notify_one();
-                                busy.set(false);
+                                    busy.set(false);
                                 });
                             },
                         }
@@ -341,7 +339,7 @@ pub(crate) fn ServingPane() -> Element {
                     } else { "Allow pairing".to_owned() },
                     hint: if pairing { "On the other device, select this computer or enter its address." } else { "Accept pairing requests for the next ten minutes." },
                     if pairing {
-                        Button { onclick: {
+                        Button { title: "Extend pairing by ten minutes", onclick: {
                             let here = here.clone();
                             move |_| {
                                 let here = here.clone();
@@ -365,7 +363,7 @@ pub(crate) fn ServingPane() -> Element {
                 if pairing && asking.read().is_empty() {
                     SettingRow { label: "No request yet", hint: "A request shows here as soon as the other computer asks." }
                 }
-                for request in asking.read().clone() {
+                for request in asking.read().iter().filter(|_| pairing).cloned() {
                     SettingRow { key: "{request.id}", label: named(&request.name, request.this_computer), hint: asking_hint(&request),
                         // Kept on every key, so Pair is enabled as soon as a code is typed.
                         input { class: "settings-command", r#type: "text", aria_label: "Code shown on {request.name}", placeholder: "Code", autocomplete: "off", spellcheck: false,
@@ -414,18 +412,19 @@ pub(crate) fn ServingPane() -> Element {
                         confirm: "Revoke",
                         onkeep: move |()| revoking.set(None),
                         onconfirm: {
-                        let here = here.clone();
-                        let client = client.clone();
-                        move |_| {
-                            revoking.set(None);
-                            let (here, client) = (here.clone(), client.clone());
-                            spawn(async move {
-                                match here.revoke(&client.fingerprint).await {
-                                    Ok(()) => notice.set(Some(format!("{} can no longer connect.", client.name))),
-                                    Err(why) => error.set(Some(why)),
-                                }
-                            });
-                        }
+                            let here = here.clone();
+                            let client = client.clone();
+                            move |_| {
+                                revoking.set(None);
+                                let (here, client) = (here.clone(), client.clone());
+                                spawn(async move {
+                                    match here.revoke(&client.fingerprint).await {
+                                        Ok(()) => notice.set(Some(format!("{} can no longer connect.", client.name))),
+                                        Err(why) => error.set(Some(why)),
+                                    }
+                                    refresh().notify_one();
+                                });
+                            }
                         },
                         p { class: "settings-agent-note", "This disconnects the device. It will need to pair again." }
                     }
