@@ -8,5 +8,5 @@
 .daemon-banner-title { color: var(--wait); font-weight: 600; white-space: nowrap; flex: none; }
 .daemon-banner-note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .footer { border-top: 1px solid var(--divider); }
-.footer.operating { border-top-color: var(--run); box-shadow: inset 0 2px var(--run); }
-.footer.passing { border-top-color: var(--wait); box-shadow: inset 0 2px var(--wait); }
+.footer.operating { border-top-color: color-mix(in srgb, var(--run) 45%, transparent); }
+.footer.passing { border-top-color: var(--wait); }
