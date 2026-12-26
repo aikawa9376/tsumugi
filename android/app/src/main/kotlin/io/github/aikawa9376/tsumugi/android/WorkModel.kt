@@ -1231,6 +1231,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                 var autoRefreshMachine: String? = null
                 state.update { screen ->
                     val selected = screen.session
+                    val machine = screen.machine ?: return@update screen
                     val currentDetail = when {
                         detail != null && selected == detail.session -> detail
                         screen.generation == generation && sessions.any { it.session == selected } -> screen.detail
@@ -1258,6 +1259,11 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                         board = told.board ?: screen.board,
                         reviewSupported = told.reviewSupported,
                         consoleSupported = told.consoleSupported,
+                        queueSends = if (screen.queueSends.isEmpty) screen.queueSends else screen.queueSends.prune(
+                            sessions.mapTo(mutableSetOf()) { SessionKey(machine, it.session) },
+                            detail?.takeIf { it.session == selected && it.queued.isEmpty() }?.let { SessionKey(machine, it.session) },
+                            screen.workGeneration != workGeneration,
+                        ),
                         pauses = if (screen.pauses.isEmpty) screen.pauses else screen.pauses.keepOnly(
                             sessions.filter { canInterruptSession(it.agentKey, it.state) }.map { it.session }.toSet(),
                         ),
@@ -1690,7 +1696,12 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                     "Not sent. The connection closed before sending"
                 }
             }
-            state.update { it.copy(queueSends = it.queueSends.settled(session, note)) }
+            state.update { current ->
+                val wanted = current.machine == session.machine && current.workGeneration == screen.workGeneration &&
+                    current.sessions.any { it.session == session.session } &&
+                    current.detail?.takeIf { it.session == session.session }?.queued?.isEmpty() != true
+                current.copy(queueSends = current.queueSends.settled(session, note.takeIf { wanted }))
+            }
         }
     }
 

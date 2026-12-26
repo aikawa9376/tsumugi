@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
@@ -50,7 +51,17 @@ class QueueSends(private val bySession: Map<SessionKey, QueueSend> = emptyMap())
 
     fun sending(session: SessionKey) = QueueSends(bySession + (session to QueueSend(sending = true)))
 
-    fun settled(session: SessionKey, note: String?) = QueueSends(bySession + (session to QueueSend(note = note)))
+    val isEmpty get() = bySession.isEmpty()
+
+    fun settled(session: SessionKey, note: String?) =
+        QueueSends(if (note == null) bySession - session else bySession + (session to QueueSend(note = note)))
+
+    fun prune(sessions: Set<SessionKey>, emptySelected: SessionKey?, workChanged: Boolean): QueueSends {
+        val kept = bySession.filter { (key, send) ->
+            send.sending || (!workChanged && key in sessions && key != emptySelected)
+        }
+        return if (kept.size == bySession.size) this else QueueSends(kept)
+    }
 }
 
 internal val LocalStartSideChat = compositionLocalOf<(SessionKey, ULong?, (Result<String>) -> Unit) -> Unit> { { _, _, _ -> } }
@@ -76,7 +87,7 @@ internal fun QueuePanel(
     Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceVariant) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
             Row(
-                Modifier.fillMaxWidth().clickable { open = !open },
+                Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { open = !open },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
