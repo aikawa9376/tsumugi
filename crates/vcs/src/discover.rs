@@ -237,11 +237,17 @@ mod tests {
     }
 
     #[test]
-    fn the_repository_of_an_ordinary_checkout_holds_its_git_directory() {
-        assert_eq!(
-            repo_root(Path::new("/src/api/.git"), None),
-            PathBuf::from("/src/api")
-        );
+    fn the_root_without_an_explicit_work_tree_depends_on_the_git_directory() {
+        for (git_dir, root) in [
+            ("/src/api/.git", "/src/api"),
+            ("/src/api.git", "/src/api.git"),
+        ] {
+            assert_eq!(
+                repo_root(Path::new(git_dir), None),
+                PathBuf::from(root),
+                "{git_dir}"
+            );
+        }
     }
 
     #[cfg(unix)]
@@ -258,14 +264,6 @@ mod tests {
         assert!(!outside_git(&dir.join("link")));
         assert!(!outside_git(&dir.join("gone")), "left to git to tell");
         std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn a_bare_repository_is_its_own_root() {
-        assert_eq!(
-            repo_root(Path::new("/src/api.git"), None),
-            PathBuf::from("/src/api.git")
-        );
     }
 
     #[test]
