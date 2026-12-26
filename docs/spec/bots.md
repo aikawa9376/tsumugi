@@ -656,6 +656,10 @@ share what it writes in that answer with Slack and the authorized recipient.
 The rest of the transcript stays local. If no designated answer is found in
 time, the answer can still be reviewed locally.
 
+Side chats and Tidy do not delay delivery to an available Home Chat. If
+the Home Chat exits or goes to sleep, Slack can still receive its saved
+reply without waking the chat.
+
 The bridge checks the binding again when sending. Keep the same database to
 resume waiting for outstanding automatic replies after a restart. Restart
 the bridge to apply changes to its settings. A failed or unconfirmed
@@ -868,7 +872,8 @@ claiming a review or lost confirmation, check its Home Chat and the
 - external prompt text cannot become a terminal command or carry control keys
 - a message an external MCP client sends a bot arrives as an external message that names its origin, and the client cannot switch the Home Chat
 - long Slack replies preserve Unicode and normalize line endings
-- only an answered Slack turn can settle without a designated reply
+- only an answered live Slack turn can settle without a designated reply
+- Slack reads a rested Home Chat and ignores side chats and Tidy
 - a delivery pass dispatches only one DM
 - refused Slack credentials stop the worker
 - socket traffic defers idle pings but cannot replace a pong
