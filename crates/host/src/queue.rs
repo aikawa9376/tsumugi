@@ -368,7 +368,12 @@ fn steer(
     }) {
         return None;
     }
-    let mut foot = screen.iter().rev().take(10).map(|row| row.trim());
+    let mut foot = screen
+        .iter()
+        .rev()
+        .map(|row| row.trim())
+        .filter(|row| !row.is_empty())
+        .take(10);
     match agent {
         Agent::Codex if foot.any(|row| row.starts_with('›')) => Some(Key::new("Enter")),
         Agent::Pi
@@ -633,6 +638,44 @@ mod tests {
             step(&State::Starting, Some(&State::Working), false, key),
             Step::Steer(Key::new("m").alt())
         );
+    }
+
+    #[test]
+    fn blank_rows_below_the_input_do_not_interrupt_a_working_turn() {
+        let home = tempfile::tempdir().unwrap();
+        let prompts = VecDeque::from([prompt("hello")]);
+        for (agent, screen, expected) in [
+            (Agent::Codex, "• Working\n› ", Key::new("Enter")),
+            (
+                Agent::Pi,
+                include_str!("../../agents/tests/screens/pi-working.txt"),
+                Key::new("Enter"),
+            ),
+            (
+                Agent::OpenCode,
+                include_str!("../../agents/tests/screens/opencode-working.txt"),
+                Key::new("Enter"),
+            ),
+            (
+                Agent::Antigravity,
+                "────\n>\n────\nesc to cancel",
+                Key::new("m").alt(),
+            ),
+        ] {
+            let decide = |rows: &[String]| {
+                step(
+                    &State::Working,
+                    Some(&State::Working),
+                    false,
+                    steer(agent, Some(home.path()), rows, &prompts),
+                )
+            };
+            let mut rows: Vec<_> = screen.lines().map(String::from).collect();
+            let end = rows.len();
+            rows.resize(end + 25, String::new());
+            assert_eq!(decide(&rows), Step::Steer(expected));
+            assert_eq!(decide(&rows[end..]), Step::Interrupt);
+        }
     }
 
     #[test]
