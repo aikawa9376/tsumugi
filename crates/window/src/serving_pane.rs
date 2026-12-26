@@ -97,7 +97,7 @@ fn qr_code(address: &str) -> Element {
 
 #[component]
 fn TailcatAddress(
-    enabled: bool,
+    enabled: ReadSignal<bool>,
     error: Signal<Option<String>>,
     notice: Signal<Option<String>>,
 ) -> Element {
@@ -106,7 +106,7 @@ fn TailcatAddress(
     use_future(move || async move {
         let here = ThisComputer::current();
         loop {
-            let current = here.tailcat_address(enabled);
+            let current = here.tailcat_address(*enabled.peek());
             if *address.peek() != current {
                 revealed.set(false);
                 address.set(current);
@@ -132,7 +132,7 @@ fn TailcatAddress(
                     }
                 }
             }
-        } else if enabled {
+        } else if enabled() {
             SettingRow { label: "Tailcat address", hint: "Waiting for the tunnel to publish its address…" }
         }
     }
@@ -329,7 +329,7 @@ pub(crate) fn ServingPane() -> Element {
                 },
             }
             if !busy() {
-                TailcatAddress { key: "{enabled}", enabled, error, notice }
+                TailcatAddress { enabled, error, notice }
             }
         }
         if on {
