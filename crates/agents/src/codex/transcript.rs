@@ -43,6 +43,7 @@ fn inside(dir: &Path, suffix: &str, depth: usize) -> Option<PathBuf> {
     }
     None
 }
+
 fn modified(dir: &Path) -> Option<SystemTime> {
     dir.metadata().ok()?.modified().ok()
 }
@@ -103,18 +104,17 @@ impl Lookup {
                 search = true;
             }
             *at = current;
-            if let Some(path) = inside(dir, &suffix, 0) {
+            let depth = if *dir == sessions && search { 3 } else { 0 };
+            if let Some(path) = inside(dir, &suffix, depth) {
                 self.path = Some(path);
                 break;
             }
         }
-        if self.path.is_none() && search {
-            self.path = inside(&sessions, &suffix, 3);
-            self.retry = Some(now + RETRY);
-        }
         if self.path.is_some() {
             self.retry = None;
             self.watched.clear();
+        } else if search {
+            self.retry = Some(now + RETRY);
         }
         self.path.as_deref()
     }
