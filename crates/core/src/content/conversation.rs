@@ -73,3 +73,102 @@ pub(crate) fn show_conversation(state: &mut ViewState, tab: Tab, shown: bool) ->
     }
     Vec::new()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::actions::Action;
+    use crate::content::{Axis, Opening};
+    use crate::msg::Msg;
+    use crate::scenario::Scenario;
+    use crate::testing::{here, listed, listing, session, session_tab, show};
+
+    #[test]
+    fn earlier_skips_steps_already_covered_by_a_long_turn() {
+        assert_eq!(
+            [200, 201, 266, 267, 400, 800].map(further_back),
+            [400, 400, 400, 800, 800, 1600]
+        );
+        assert_eq!(conversation_earlier(&Default::default()), None);
+    }
+
+    fn reading(id: &str) -> Msg {
+        Msg::SessionConversation {
+            tab: session_tab(id),
+            shown: true,
+        }
+    }
+
+    fn back(id: &str, messages: usize) -> Msg {
+        Msg::ConversationEarlier {
+            tab: session_tab(id),
+            messages,
+        }
+    }
+
+    fn tails(run: &Scenario) -> std::collections::BTreeMap<String, usize> {
+        crate::settle::sight(run.state(), &here()).tails
+    }
+
+    fn start() -> Scenario {
+        Scenario::new()
+            .event(listing([
+                session("a").cwd("/r").session_id("old"),
+                session("b").cwd("/r"),
+            ]))
+            .send(show(session_tab("a")))
+            .send(reading("a"))
+    }
+
+    #[test]
+    fn reading_back_only_grows_the_shown_conversation_until_it_is_left_or_cleared() {
+        let run = start();
+        assert_eq!(tails(&run)["a"], 200);
+        let run = run.send(back("a", 800)).send(back("a", 400));
+        assert_eq!(tails(&run)["a"], 800);
+        let run = run
+            .send(show(session_tab("b")))
+            .send(back("a", 800))
+            .send(show(session_tab("a")));
+        assert_eq!(tails(&run)["a"], 200);
+        let run = run.send(back("a", 400)).send(Msg::SessionConversation {
+            tab: session_tab("a"),
+            shown: false,
+        });
+        assert!(tails(&run).is_empty());
+        let run = run.send(reading("a"));
+        assert_eq!(tails(&run)["a"], 200);
+        let run = run
+            .send(back("a", 400))
+            .tell(tsumugi_protocol::TreeChange::Listed {
+                listed: Box::new(
+                    listed()
+                        .session(session("a").cwd("/r").session_id("new"))
+                        .build(),
+                ),
+            });
+        assert_eq!(tails(&run)["a"], 200);
+    }
+
+    #[test]
+    fn split_conversations_read_back_independently_and_closing_one_forgets_its_depth() {
+        let run = start()
+            .send(Msg::Show {
+                thing: session_tab("b"),
+                place: None,
+                how: Some(Opening::Split(Axis::Row)),
+            })
+            .send(reading("b"))
+            .send(back("a", 400))
+            .send(back("b", 800));
+        assert_eq!(tails(&run), [("a".into(), 400), ("b".into(), 800)].into());
+        let run = run.send(Msg::Window(Action::WindowQuit));
+        assert_eq!(tails(&run), [("a".into(), 400)].into());
+        assert!(
+            !run.state()
+                .content
+                .conversation_tails
+                .contains_key(&session_tab("b"))
+        );
+    }
+}
