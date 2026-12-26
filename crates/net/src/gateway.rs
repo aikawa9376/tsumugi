@@ -81,6 +81,29 @@ pub struct Gateway {
     live: Mutex<HashMap<Fingerprint, watch::Sender<()>>>,
 }
 
+struct PeerWatch<'a> {
+    // Drop the receiver before checking whether the sender is still needed.
+    revoked: watch::Receiver<()>,
+    _cleanup: WatchCleanup<'a>,
+}
+
+struct WatchCleanup<'a> {
+    gateway: &'a Gateway,
+    peer: Fingerprint,
+}
+
+impl Drop for WatchCleanup<'_> {
+    fn drop(&mut self) {
+        let mut live = self.gateway.live.lock().unwrap();
+        if live
+            .get(&self.peer)
+            .is_some_and(|sender| sender.receiver_count() == 0)
+        {
+            live.remove(&self.peer);
+        }
+    }
+}
+
 impl Gateway {
     pub fn new(
         identity: &Identity,
@@ -158,15 +181,15 @@ impl Gateway {
         })
         .await
         .map_err(|_| Error::Protocol)??;
-        let mut revoked = self.watch(peer);
+        let mut connection = self.watch(peer);
         // A peer can be revoked after its TLS handshake, before it names
         // its channel and starts watching for the revocation.
-        if channel.is_android_update() && !self.peers.admits(&peer) {
+        if !self.peers.admits(&peer) {
             return Err(Error::NotPaired);
         }
         tokio::select! {
             biased;
-            _ = revoked.changed() => Ok(()),
+            _ = connection.revoked.changed() => Ok(()),
             served = self.relay(stream, channel) => served,
         }
     }
@@ -178,13 +201,21 @@ impl Gateway {
         }
     }
 
-    fn watch(&self, peer: Fingerprint) -> watch::Receiver<()> {
-        self.live
+    fn watch(&self, peer: Fingerprint) -> PeerWatch<'_> {
+        let revoked = self
+            .live
             .lock()
             .unwrap()
             .entry(peer)
             .or_insert_with(|| watch::channel(()).0)
-            .subscribe()
+            .subscribe();
+        PeerWatch {
+            revoked,
+            _cleanup: WatchCleanup {
+                gateway: self,
+                peer,
+            },
+        }
     }
 
     async fn relay<S>(&self, mut stream: S, channel: Channel) -> Result<(), Error>
@@ -275,8 +306,54 @@ where
 
 /// Whether `line` asks the work host to stop.
 fn asks_to_stop(line: &[u8]) -> bool {
-    serde_json::from_slice::<serde_json::Value>(line)
-        .is_ok_and(|value| value.get("op").and_then(|op| op.as_str()) == Some("stop"))
+    use serde::Deserializer;
+    use serde::de::{IgnoredAny, MapAccess, Visitor};
+
+    #[derive(serde::Deserialize)]
+    #[serde(field_identifier, rename_all = "lowercase")]
+    enum Field {
+        Op,
+        #[serde(other)]
+        Other,
+    }
+
+    #[derive(serde::Deserialize)]
+    #[serde(untagged)]
+    enum Operation<'a> {
+        Name(#[serde(borrow)] std::borrow::Cow<'a, str>),
+        Other(IgnoredAny),
+    }
+
+    struct Request;
+
+    impl<'de> Visitor<'de> for Request {
+        type Value = bool;
+
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("a work request")
+        }
+
+        fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> Result<bool, M::Error> {
+            // A derived struct rejects duplicate keys, which would let a stop through.
+            let mut stop = false;
+            while let Some(field) = map.next_key::<Field>()? {
+                match field {
+                    Field::Op => {
+                        if let Operation::Name(name) = map.next_value::<Operation<'_>>()? {
+                            stop |= name == "stop";
+                        }
+                    }
+                    Field::Other => {
+                        map.next_value::<IgnoredAny>()?;
+                    }
+                }
+            }
+            Ok(stop)
+        }
+    }
+
+    let mut json = serde_json::Deserializer::from_slice(line);
+    matches!(json.deserialize_map(Request), Ok(true)) && json.end().is_ok()
 }
 
 /// A paired work machine, reached at `address`.
@@ -601,6 +678,33 @@ mod tests {
         assert_eq!(remote.info().await.unwrap(), b"{\"instance\":\"default\"}");
     }
 
+    #[test]
+    fn any_top_level_stop_in_a_valid_request_is_blocked() {
+        for line in [
+            r#"{"op":"stop"}"#,
+            r#"{"op":"\u0073top"}"#,
+            r#"{"op":"stop","op":"list"}"#,
+            r#"{"op":"list","\u006fp":"stop"}"#,
+            r#"{"op":42,"op":"stop","op":null}"#,
+        ] {
+            assert!(asks_to_stop(line.as_bytes()), "{line}");
+        }
+        for line in [
+            r#"{"op":"list","payload":{"op":"stop"}}"#,
+            r#"{"op":["stop"]}"#,
+            r#"{"op":false}"#,
+            r#"{"op":"stop","bad":}"#,
+            r#"{"op":"stop"} trailing"#,
+        ] {
+            assert!(!asks_to_stop(line.as_bytes()), "{line}");
+        }
+        let payload = "x".repeat(MAX_LINE - 64);
+        for op in ["list", "stop"] {
+            let line = format!(r#"{{"payload":"{payload}","op":"{op}"}}"#);
+            assert_eq!(asks_to_stop(line.as_bytes()), op == "stop");
+        }
+    }
+
     #[tokio::test]
     async fn a_forwarded_work_socket_reaches_the_work_host_but_never_stops_it() {
         // Every operation but stopping is relayed, such as listing the
@@ -803,7 +907,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_update_channel_opened_after_revocation_is_refused() {
+    async fn every_channel_opened_after_revocation_is_refused() {
+        for channel in (0..=u8::MAX).filter_map(Channel::from_byte) {
+            check_revocation(channel).await;
+        }
+    }
+
+    async fn check_revocation(channel: Channel) {
         #[derive(Debug)]
         struct Admission {
             paired: std::sync::atomic::AtomicBool,
@@ -844,13 +954,31 @@ mod tests {
             .paired
             .store(false, std::sync::atomic::Ordering::SeqCst);
         gateway.disconnect(&client.fingerprint());
-        stream
-            .write_u8(Channel::AndroidUpdateInfo as u8)
-            .await
-            .unwrap();
+        stream.write_u8(channel as u8).await.unwrap();
         stream.flush().await.unwrap();
-        assert!(stream.read_u8().await.is_err());
-        assert!(matches!(serving.await.unwrap(), Err(Error::NotPaired)));
+        drop(stream);
+        assert!(
+            matches!(serving.await.unwrap(), Err(Error::NotPaired)),
+            "{channel:?}"
+        );
+        assert_eq!(
+            setup.hosts.reads.load(std::sync::atomic::Ordering::SeqCst),
+            0
+        );
+        assert!(gateway.live.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn only_the_last_connection_releases_the_peer_watch() {
+        let setup = setup().await;
+        let peer = setup.server.fingerprint();
+        let other = setup.gateway.watch(peer);
+        let first = setup.gateway.watch(peer);
+        drop(first);
+        assert!(setup.gateway.live.lock().unwrap().contains_key(&peer));
+        drop(other);
+        assert!(setup.gateway.live.lock().unwrap().is_empty());
+        setup.gateway.disconnect(&peer);
     }
 
     #[tokio::test]
