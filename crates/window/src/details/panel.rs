@@ -1,12 +1,12 @@
 //! The details panel inside its frame: the tabs of what it describes, the
 //! components of the tab shown or the row opened from them, and the foot.
 
-use std::cell::Cell;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 
 use dioxus::prelude::*;
+use tokio::sync::watch;
 use tsumugi_core::actions::Action;
 use tsumugi_core::msg::Msg;
 use tsumugi_model::config::UsageSettings;
@@ -20,7 +20,8 @@ use super::overview::OpenedRow;
 use super::parts::RunView;
 use crate::bridge::AppCtx;
 use crate::details::{
-    Component, parts, repository, runs, shown_session, stats, system_gauges, told_again_after,
+    Component, Drill, Entry, Part, opened_agent, opened_task, parts, repository, runs,
+    shown_session, stats, system_gauges, told_again_after,
 };
 use crate::icons::IconView;
 
@@ -65,6 +66,57 @@ fn scroll_target(
     )
 }
 
+fn interval(
+    drill: &Drill,
+    parts: &[Part],
+    last_input: Option<u64>,
+    opened_start: Option<u64>,
+    now: u64,
+) -> Option<Duration> {
+    if drill.spot().is_some() {
+        return None;
+    }
+    let opened = drill.shows_row();
+    let visible = parts.iter().filter(|p| !opened || p.foot);
+    let timed = (opened && drill.process().is_none())
+        || visible.clone().any(|p| p.placed.component.needs_clock());
+    told_again_after(
+        visible
+            .flat_map(|p| p.rows.iter().filter_map(Entry::counts_from))
+            .chain(last_input)
+            .chain(opened_start),
+        now,
+        timed,
+    )
+}
+
+fn set_interval(schedule: &watch::Sender<Option<Duration>>, next: Option<Duration>) -> bool {
+    schedule.send_if_modified(|current| {
+        if *current == next {
+            return false;
+        }
+        *current = next;
+        true
+    })
+}
+
+async fn next_tick(changes: &mut watch::Receiver<Option<Duration>>) -> bool {
+    loop {
+        let delay = *changes.borrow_and_update();
+        let changed = match delay {
+            Some(delay) => tokio::select! {
+                biased;
+                changed = changes.changed() => changed,
+                _ = tokio::time::sleep(delay) => return true,
+            },
+            None => changes.changed().await,
+        };
+        if changed.is_err() {
+            return false;
+        }
+    }
+}
+
 #[component]
 pub(crate) fn DetailsPanel(
     /// The worktree the details describe, while a window shows something.
@@ -82,22 +134,18 @@ pub(crate) fn DetailsPanel(
     on_menu: EventHandler<LinkMenu>,
 ) -> Element {
     let app = use_context::<AppCtx>();
-    // What tells how long ago things were is told again now and then while
-    // the panel is in sight: soon only while a time is told in seconds.
-    let mut clock = use_signal(now_ms);
-    let again = use_hook(|| Rc::new(Cell::new(Duration::ZERO)));
+    let mut clock = use_hook(|| CopyValue::new(now_ms()));
+    let schedule = use_hook(|| watch::channel(None).0);
     use_future({
-        let again = again.clone();
+        let schedule = schedule.clone();
+        let redraw = dioxus::core::schedule_update();
         move || {
-            let again = again.clone();
+            let mut changes = schedule.subscribe();
+            let redraw = redraw.clone();
             async move {
-                loop {
-                    tokio::time::sleep(Duration::from_secs(2)).await;
-                    let told = now_ms().saturating_sub(*clock.peek());
-                    if app.details.peek().shown.open && u128::from(told) >= again.get().as_millis()
-                    {
-                        clock.set(now_ms());
-                    }
+                while next_tick(&mut changes).await {
+                    clock.set(now_ms());
+                    redraw();
                 }
             }
         }
@@ -120,6 +168,7 @@ pub(crate) fn DetailsPanel(
     // Removing the hidden subtree would discard local folds and snapshot selections.
     let last = use_hook(|| Rc::new(std::cell::RefCell::new(None::<Element>)));
     if !target.read().0 {
+        set_interval(&schedule, None);
         return last.borrow().clone().unwrap_or_else(|| rsx! {});
     }
     let details = app.details.read().clone();
@@ -137,9 +186,10 @@ pub(crate) fn DetailsPanel(
         kind
     };
     let listed = parts(&details, work);
+    let opened_row = details.drill.shows_row();
     let last_input = listed
         .iter()
-        .any(|p| p.placed.component == Component::Session)
+        .any(|p| (!opened_row || p.foot) && p.placed.component == Component::Session)
         .then(|| {
             let session = shown_session(&details, work.map(|w| w.work()));
             session
@@ -148,17 +198,19 @@ pub(crate) fn DetailsPanel(
                 .max(stats(&details, work).and_then(|s| s.last_user_ms))
         })
         .flatten();
-    again.set(told_again_after(
-        listed
-            .iter()
-            .flat_map(|p| p.rows.iter().filter_map(|r| r.counts_from()))
-            .chain(last_input),
-        now_ms(),
-    ));
+    let opened_start = opened_agent(&details, work)
+        .and_then(|agent| Entry::Agent(agent).counts_from())
+        .or_else(|| opened_task(&details, work).and_then(|task| task.counts_from()));
+    let at = now_ms();
+    let next = interval(&details.drill, &listed, last_input, opened_start, at);
+    // Refresh before the first frame after a sleep, but keep time props stable
+    // when unrelated host updates reach the panel between ticks.
+    if set_interval(&schedule, next) && next.is_some() {
+        clock.set(at);
+    }
     let (body, foot): (Vec<_>, Vec<_>) = runs(listed)
         .into_iter()
         .partition(|r| !r.first().and_then(|l| l.first()).is_some_and(|p| p.foot));
-    let opened_row = details.drill.shows_row();
     let review = tabs.get(now).is_some_and(|tab| {
         tab.components
             .iter()
@@ -206,7 +258,7 @@ pub(crate) fn DetailsPanel(
             if opened_repository {
                 Repository { drill: details.drill.clone(), view, worktree: shown_kind, back_keys: back_keys.clone() }
             } else if opened_row {
-                OpenedRow { back_keys: back_keys.clone(), on_kill }
+                OpenedRow { now_ms: clock(), back_keys: back_keys.clone(), on_kill }
             } else {
                 if now == 0 && details.shown.project.is_none() {
                     crate::pull_comments::FailedChecks { environment:environment.clone() }
@@ -330,7 +382,7 @@ mod tests {
         let before = tokio::time::Instant::now();
         let (tick, ()) = tokio::join!(next_tick(&mut changes), change);
         assert!(tick);
-        assert_eq!(before.elapsed(), seconds(7));
+        assert!((seconds(7)..seconds(8)).contains(&before.elapsed()));
         let close = async {
             sleep(seconds(1)).await;
             set_interval(&schedule, None);

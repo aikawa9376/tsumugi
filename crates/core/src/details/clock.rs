@@ -3,8 +3,9 @@
 use std::time::Duration;
 
 use tsumugi_model::subagents::Standing;
+use tsumugi_model::timeline::Status;
 
-use super::{Below, Entry};
+use super::{Below, Component, Entry, TaskDetail};
 
 /// While a time is told in seconds.
 const SECONDS: Duration = Duration::from_secs(2);
@@ -25,17 +26,58 @@ impl Entry {
     }
 }
 
-/// How long the times counted from `since` may stand before they are told
-/// again, at `now_ms`: a time is told in seconds for its first minute.
-pub fn told_again_after(since: impl IntoIterator<Item = u64>, now_ms: u64) -> Duration {
-    if since
-        .into_iter()
-        .any(|at| now_ms.saturating_sub(at) < 60_000)
-    {
-        SECONDS
-    } else {
-        MINUTES
+impl TaskDetail {
+    pub fn counts_from(&self) -> Option<u64> {
+        if self.status != Status::InProgress {
+            return None;
+        }
+        self.history
+            .iter()
+            .find(|r| r.to == Status::InProgress && r.from != Some(Status::InProgress))
+            .map(|r| r.at_ms)
     }
+}
+
+impl Component {
+    /// Whether the component can show relative times beyond running rows.
+    pub fn needs_clock(self) -> bool {
+        matches!(
+            self,
+            Self::Session
+                | Self::Timeline
+                | Self::Subagents
+                | Self::Messages
+                | Self::Prompts
+                | Self::TurnSnapshots
+                | Self::History
+                | Self::ProjectReports
+                | Self::BotSchedules
+                | Self::SessionLimit
+                | Self::WeekLimit
+                | Self::ModelLimits
+                | Self::Github
+                | Self::GithubConversation
+                | Self::Environment
+                | Self::Profiles
+        )
+    }
+}
+
+/// Running times need seconds for their first minute. Other relative times
+/// need only minutes, and a panel with neither can sleep indefinitely.
+pub fn told_again_after(
+    since: impl IntoIterator<Item = u64>,
+    now_ms: u64,
+    needs_clock: bool,
+) -> Option<Duration> {
+    let mut timed = needs_clock;
+    for at in since {
+        if now_ms.saturating_sub(at) < 60_000 {
+            return Some(SECONDS);
+        }
+        timed = true;
+    }
+    timed.then_some(MINUTES)
 }
 
 #[cfg(test)]
