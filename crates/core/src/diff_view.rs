@@ -667,34 +667,30 @@ pub fn changed_words(old: &str, new: &str) -> (Spans, Spans) {
     if a.len() > MOST || b.len() > MOST {
         return (Vec::new(), Vec::new());
     }
-    let word = |text: &str, (s, e): (usize, usize)| text[s..e].to_string();
-    let (aw, bw): (Vec<String>, Vec<String>) = (
-        a.iter().map(|t| word(old, *t)).collect(),
-        b.iter().map(|t| word(new, *t)).collect(),
-    );
-    // The longest run they share, in order.
-    let mut table = vec![vec![0u16; bw.len() + 1]; aw.len() + 1];
-    for i in (0..aw.len()).rev() {
-        for j in (0..bw.len()).rev() {
-            table[i][j] = if aw[i] == bw[j] {
-                table[i + 1][j + 1] + 1
+    let stride = b.len() + 1;
+    let same = |i: usize, j: usize| old[a[i].0..a[i].1] == new[b[j].0..b[j].1];
+    let mut table = vec![0u16; stride * (a.len() + 1)];
+    for i in (0..a.len()).rev() {
+        for j in (0..b.len()).rev() {
+            table[i * stride + j] = if same(i, j) {
+                table[(i + 1) * stride + j + 1] + 1
             } else {
-                table[i + 1][j].max(table[i][j + 1])
+                table[(i + 1) * stride + j].max(table[i * stride + j + 1])
             };
         }
     }
-    if table[0][0] == 0 {
+    if table[0] == 0 {
         return (Vec::new(), Vec::new());
     }
-    let (mut kept_a, mut kept_b) = (vec![false; aw.len()], vec![false; bw.len()]);
+    let (mut kept_a, mut kept_b) = (vec![false; a.len()], vec![false; b.len()]);
     let (mut i, mut j) = (0, 0);
-    while i < aw.len() && j < bw.len() {
-        if aw[i] == bw[j] {
+    while i < a.len() && j < b.len() {
+        if same(i, j) {
             kept_a[i] = true;
             kept_b[j] = true;
             i += 1;
             j += 1;
-        } else if table[i + 1][j] >= table[i][j + 1] {
+        } else if table[(i + 1) * stride + j] >= table[i * stride + j + 1] {
             i += 1;
         } else {
             j += 1;
@@ -783,6 +779,81 @@ impl DiffViews {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn changed_words_preserves_ranges_and_ties() {
+        fn reference(old: &str, new: &str) -> (Spans, Spans) {
+            const MOST: usize = 400;
+            let (a, b) = (tokens(old), tokens(new));
+            if a.len() > MOST || b.len() > MOST {
+                return (Vec::new(), Vec::new());
+            }
+            let word = |text: &str, (s, e): (usize, usize)| text[s..e].to_string();
+            let (aw, bw): (Vec<String>, Vec<String>) = (
+                a.iter().map(|t| word(old, *t)).collect(),
+                b.iter().map(|t| word(new, *t)).collect(),
+            );
+            // The longest run they share, in order.
+            let mut table = vec![vec![0u16; bw.len() + 1]; aw.len() + 1];
+            for i in (0..aw.len()).rev() {
+                for j in (0..bw.len()).rev() {
+                    table[i][j] = if aw[i] == bw[j] {
+                        table[i + 1][j + 1] + 1
+                    } else {
+                        table[i + 1][j].max(table[i][j + 1])
+                    };
+                }
+            }
+            if table[0][0] == 0 {
+                return (Vec::new(), Vec::new());
+            }
+            let (mut kept_a, mut kept_b) = (vec![false; aw.len()], vec![false; bw.len()]);
+            let (mut i, mut j) = (0, 0);
+            while i < aw.len() && j < bw.len() {
+                if aw[i] == bw[j] {
+                    kept_a[i] = true;
+                    kept_b[j] = true;
+                    i += 1;
+                    j += 1;
+                } else if table[i + 1][j] >= table[i][j + 1] {
+                    i += 1;
+                } else {
+                    j += 1;
+                }
+            }
+            let ranges = |tokens: &[(usize, usize)], kept: &[bool]| {
+                let mut out: Vec<(usize, usize)> = Vec::new();
+                for (t, keep) in tokens.iter().zip(kept) {
+                    if *keep {
+                        continue;
+                    }
+                    match out.last_mut() {
+                        Some(last) if last.1 == t.0 => last.1 = t.1,
+                        _ => out.push(*t),
+                    }
+                }
+                out
+            };
+            (ranges(&a, &kept_a), ranges(&b, &kept_b))
+        }
+
+        for (a, b) in [
+            ("", ""),
+            ("", "x"),
+            ("a", "b"),
+            ("あ x🌻", "い x🌷"),
+            ("a b a", "b a b"),
+        ] {
+            assert_eq!(changed_words(a, b), reference(a, b));
+        }
+        for count in [399, 400, 401] {
+            let a = "!".repeat(count);
+            let b = format!("{}?", "!".repeat(399));
+            for (a, b) in [(&a, &b), (&b, &a)] {
+                assert_eq!(changed_words(a, b), reference(a, b));
+            }
+        }
+    }
+
     use super::*;
 
     #[test]
