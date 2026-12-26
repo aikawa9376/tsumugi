@@ -208,13 +208,15 @@ class BotVoiceActivity : ComponentActivity() {
         sending = true
         scope.launch {
             val store = BotWidgets.store(this@BotVoiceActivity)
-            val before = if (store.cache(widgetId)?.autoRead == true) {
+            val enabled = store.cache(widgetId)?.autoRead == true
+            val before = if (enabled) {
                 link.read(config.project, config.bot) as? BotReplyOutcome.Read
             } else null
             when (val outcome = link.prompt(config.project, config.bot, message)) {
                 ReplyOutcome.Sent -> {
                     if (before != null) awaitReply(config, link, before.reply)
-                    Toast.makeText(applicationContext, "Sent to ${config.botName}", Toast.LENGTH_SHORT).show()
+                    val note = if (enabled && before == null) " Auto-read skipped because the previous reply was unavailable." else ""
+                    Toast.makeText(applicationContext, "Sent to ${config.botName}.$note", Toast.LENGTH_SHORT).show()
                     finish()
                 }
                 is ReplyOutcome.NotSent -> say("Not sent: ${outcome.why}")

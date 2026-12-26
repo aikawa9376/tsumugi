@@ -78,9 +78,7 @@ internal class BotLink(context: Context, private val machine: String) {
         if (watch == null) return
         var initial = true
         views.filterNotNull().map { view ->
-            val chat = view.sessions.filter {
-                it.homeChat?.project == config.project && it.homeChat?.bot == config.bot
-            }.minByOrNull { if (it.state == "exited" || it.state == "sleeping") 1 else 0 }
+            val chat = view.sessions.widgetChat(config)
             Triple(view.generation, chat?.let { sessionStatus(it).tone }, chat?.lastAgent)
         }.distinctUntilChanged().collect { (_, tone, _) ->
             if (tone != StatusTone.Working) ready(initial)

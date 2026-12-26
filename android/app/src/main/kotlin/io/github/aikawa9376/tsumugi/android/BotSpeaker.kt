@@ -54,6 +54,9 @@ internal class BotSpeaker private constructor(
     private val timeout = Runnable { stop() }
     private val audio = app.getSystemService(AudioManager::class.java)
     private var reading = 0
+    private var replySession: SessionKey? = null
+    private val inCall get() = audio.mode == AudioManager.MODE_IN_CALL || audio.mode == AudioManager.MODE_IN_COMMUNICATION
+    private val visible get() = replySession != null && app.visibleSession == replySession
 
     private val sound = AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -99,7 +102,9 @@ internal class BotSpeaker private constructor(
             return
         }
         // The snapshot just after sending may still describe the previous idle turn.
-        if (initial && read is BotReplyOutcome.Read && read.reply == store.cache(id)?.pendingBaseline) return
+        if (initial && read is BotReplyOutcome.Read && read.reply == store.cache(id)?.pendingBaseline &&
+            read.chat?.let { sessionStatus(it).tone } != StatusTone.Error
+        ) return
         BotWidgets.show(app, listOf(id), config, started, read)
         if (!automatic) {
             val reply = (read as? BotReplyOutcome.Read)?.reply ?: store.cache(id)?.markdown
@@ -110,12 +115,11 @@ internal class BotSpeaker private constructor(
     private fun receive(started: Long, read: BotReplyOutcome) {
         val result = read as? BotReplyOutcome.Read
         val chat = result?.chat
-        val visible = chat != null && app.visibleSession == SessionKey(config.machine, chat.session)
-        val call = audio.mode == AudioManager.MODE_IN_CALL || audio.mode == AudioManager.MODE_IN_COMMUNICATION
+        replySession = chat?.let { SessionKey(config.machine, it.session) }
         val tone = chat?.let { sessionStatus(it).tone }
         val reply = result?.reply?.takeUnless { tone == StatusTone.Error }
         when (BotWidgets.store(app).consumeAutoRead(
-            id, config, started, System.currentTimeMillis(), reply, tone == StatusTone.Working, call, visible,
+            id, config, started, System.currentTimeMillis(), reply, tone == StatusTone.Working, inCall, visible,
         )) {
             AutoRead.Wait -> return
             AutoRead.Skip -> stop()
@@ -150,6 +154,7 @@ internal class BotSpeaker private constructor(
                 val engine = tts
                 if (turn != reading || engine == null) return@post
                 if (status != TextToSpeech.SUCCESS) return@post finished(turn)
+                if (automatic && (visible || inCall)) return@post finished(turn)
                 if (audio.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return@post finished(turn)
                 engine.setAudioAttributes(sound)
                 engine.language = Locale.getDefault()

@@ -78,6 +78,10 @@ private val history = listOf(
 )
 private val fields = listOf("machine", "project", "bot", "botName", "projectName") + history
 
+internal fun List<SessionEntry>.widgetChat(config: WidgetConfig) =
+    filter { it.homeChat?.project == config.project && it.homeChat?.bot == config.bot }
+        .minByOrNull { if (it.state == "exited" || it.state == "sleeping") 1 else 0 }
+
 /** Every widget by its id, each with its bot and what was last heard of it. */
 internal class WidgetStore(private val values: KeyValues) {
     private fun key(id: Int, field: String) = "$PREFIX$id.$field"
@@ -215,9 +219,7 @@ internal class WidgetStore(private val values: KeyValues) {
         val failed = values.get(key(id, "failedGeneration"))
         val retry = failed != null && generation != null && failed != generation
         if (retry) values.put(mapOf(key(id, "failedGeneration") to generation))
-        val chat = sessions
-            .filter { it.homeChat?.project == before.config.project && it.homeChat?.bot == before.config.bot }
-            .minByOrNull { if (it.state == "exited" || it.state == "sleeping") 1 else 0 }
+        val chat = sessions.widgetChat(before.config)
             ?: return@mapNotNull if (retry) WidgetChange(id, true) else null
         val state = widgetState(sessionStatus(chat).tone)
         val heard = chat.lastAgent?.takeIf { it != before.heard }
@@ -226,7 +228,8 @@ internal class WidgetStore(private val values: KeyValues) {
         keep(id, chat, heard, now, preview = true)
         val changed = state != before.state
         val ended = changed && before.state == WidgetState.Working
-        val wanted = before.error == null &&
+        val pending = before.pendingAutoReadAtMs?.let { now - it in 0L until AUTO_READ_MS } == true
+        val wanted = (before.error == null || pending) &&
             (changed && state == WidgetState.Waiting ||
                 (heard != null || before.reply == null) && state != WidgetState.Working)
         // The list tells the start of a reply on one line; the whole of it is read once it is written.
