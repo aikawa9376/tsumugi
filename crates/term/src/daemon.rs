@@ -215,6 +215,11 @@ impl Daemon {
     /// Stop the daemon, ending every session it holds, and wait until its
     /// process is gone; whether one was listening to stop.
     pub async fn stop(&self) -> Result<bool> {
+        self.stop_with_handshake_timeout(ASK_STOP).await
+    }
+
+    /// Like [`Self::stop`], with a limit on the initial handshake alone.
+    pub async fn stop_with_handshake_timeout(&self, handshake: Duration) -> Result<bool> {
         self.require_local()?;
         // A daemon from before felis could be asked to stop, or one too busy
         // to answer, is signalled instead. One that answers is given the time
@@ -222,7 +227,7 @@ impl Daemon {
         // without killing a program that ignores the hangup, and leave it
         // running with no daemon to stop it.
         stop_listening_within(&self.socket, TAKING_DOWN, || async {
-            let mut ops = tokio::time::timeout(ASK_STOP, self.ops())
+            let mut ops = tokio::time::timeout(handshake, self.ops())
                 .await
                 .map_err(|_| Error::Protocol("the daemon did not answer".into()))??;
             ops.daemon_stop(StopMode::Force).await?;
