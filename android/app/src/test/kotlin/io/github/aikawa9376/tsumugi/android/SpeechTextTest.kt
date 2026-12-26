@@ -25,6 +25,12 @@ class SpeechTextTest {
     }
 
     @Test
+    fun an_address_without_a_path_does_not_read_out_its_query_or_fragment() {
+        assertEquals("see example.com link.", spoken("see https://example.com?token=private."))
+        assertEquals("example.com link", spoken("https://example.com#section"))
+    }
+
+    @Test
     fun long_addresses_and_paths_are_shortened() {
         assertEquals("see github.com link.", spoken("see https://github.com/a/b/pull/1?x=2."))
         assertEquals("in WorkModel.kt:12", spoken("in android/app/src/main/WorkModel.kt:12"))

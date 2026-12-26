@@ -4,7 +4,7 @@ private val fence = Regex("^\\s*(```|~~~)")
 private val rule = Regex("^\\s*([-*_=|:]\\s*){3,}$")
 private val lead = Regex("^\\s*(#{1,6}\\s+|>\\s?|[-*+]\\s+(\\[[ xX]]\\s+)?)+")
 private val linked = Regex("!?\\[([^\\]]*)]\\([^)]*\\)")
-private val address = Regex("https?://([^/\\s<>)]*[^/\\s<>).,;:!?])[^\\s<>)]*?(?=[.,;:!?]?(?:[\\s<>)]|$))")
+private val address = Regex("https?://([^/?#\\s<>)]*[^/#\\s<>).,;:!?])[^\\s<>)]*?(?=[.,;:!?]?(?:[\\s<>)]|$))")
 private val path = Regex("(?<![\\w/.])[~.]?/?(?:[\\w.-]+/){2,}([\\w.-]+(?::\\d+)*)")
 private val emphasis = Regex("\\*+|~~|`+|(?<![\\p{L}\\p{N}])_+|_+(?![\\p{L}\\p{N}])")
 
