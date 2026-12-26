@@ -50,8 +50,17 @@ pub fn install_terminfo(dir: &Path) -> std::io::Result<()> {
     if cfg!(windows) {
         return Ok(());
     }
+    // The source is put in place only once it is compiled, so one that reads
+    // the same beside a compiled entry leaves nothing to do.
+    let kept = dir.join("felis.terminfo");
+    let compiled = ["x", "78"]
+        .iter()
+        .any(|leaf| dir.join(leaf).join("xterm-felis").is_file());
+    if compiled && std::fs::read(&kept).is_ok_and(|was| was == TERMINFO.as_bytes()) {
+        return Ok(());
+    }
     std::fs::create_dir_all(dir)?;
-    let source = dir.join("felis.terminfo");
+    let source = dir.join("felis.terminfo.new");
     std::fs::write(&source, TERMINFO)?;
     tsumugi_sys::spawned::count(tsumugi_sys::spawned::Kind::Other);
     let out = std::process::Command::new("tic")
@@ -65,7 +74,7 @@ pub fn install_terminfo(dir: &Path) -> std::io::Result<()> {
             String::from_utf8_lossy(&out.stderr).trim().to_string(),
         ));
     }
-    Ok(())
+    std::fs::rename(source, kept)
 }
 
 /// The `TERMINFO_DIRS` a session starts with: `dir` first, then what
@@ -226,10 +235,18 @@ mod tests {
     fn the_terminal_entry_is_compiled_where_sessions_look_for_it() {
         let dir = tempfile::tempdir().unwrap();
         install_terminfo(dir.path()).unwrap();
-        let found = ["78", "x"]
+        let entry = ["78", "x"]
             .iter()
-            .any(|leaf| dir.path().join(leaf).join("xterm-felis").is_file());
-        assert!(found);
+            .map(|leaf| dir.path().join(leaf).join("xterm-felis"))
+            .find(|path| path.is_file())
+            .expect("a compiled entry");
+        // The same source again compiles nothing; a changed one does.
+        std::fs::write(&entry, "kept").unwrap();
+        install_terminfo(dir.path()).unwrap();
+        assert_eq!(std::fs::read(&entry).unwrap(), b"kept");
+        std::fs::write(dir.path().join("felis.terminfo"), "older").unwrap();
+        install_terminfo(dir.path()).unwrap();
+        assert_ne!(std::fs::read(&entry).unwrap(), b"kept");
     }
 
     #[test]
