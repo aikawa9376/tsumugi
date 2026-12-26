@@ -197,6 +197,9 @@ session it stands for, as tapping a worker does, or
 task with no session is not tappable. A host that does not speak the rollup is not asked for
 it. The session's own tasks and subagents remain available.
 
+Reconnecting while a conversation stays open keeps the earlier messages you
+asked for. Leaving it and opening it again starts at the latest messages.
+
 The conversation reads as the window's
 ([reading a conversation](content.md#reading-a-conversation)) does. What the
 user and the agent said, and what the agent thought, is drawn as Markdown:
@@ -984,7 +987,8 @@ A work machine older than [work protocol 92](work-protocol.md#talking-to-a-bot-f
 cannot answer the widget, which says so. If the widget cannot read the bot,
 it keeps the last reply readable and shows why until a read succeeds or you
 choose another bot. After an automatic read fails, the widget tries again
-when the app reconnects.
+when the app reconnects. If the connection changes during a read, the widget
+asks again and ignores the old connection’s answer.
 
 ### Talking to a bot
 

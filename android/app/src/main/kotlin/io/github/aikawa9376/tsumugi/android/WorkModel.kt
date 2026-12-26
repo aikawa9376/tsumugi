@@ -319,6 +319,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     private val updateInstaller = UpdateInstaller(application, ::installStatus)
     private var readyUpdate: File? = null
 
+    private val widgetOwner = Any()
     @Volatile
     private var watching: WorkWatch? = null
     private val connectivity = application.getSystemService(ConnectivityManager::class.java)
@@ -388,6 +389,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
 
     fun stop() {
         if (!connection.foreground) return
+        widgetReads.release(widgetOwner)
         val healthy = watching?.pause(++displayRevision) == true
         val pause = connection.stop(SystemClock.elapsedRealtime(), healthy)
         if (pause == null) {
@@ -430,6 +432,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     )
 
     private fun clearWatch() {
+        widgetReads.release(widgetOwner)
         watching?.stop()
         watching?.close()
         watching = null
@@ -616,9 +619,12 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     /** Read what the bots of these widgets said, where the list did not carry it. */
     private fun readForWidgets(watch: WorkWatch, generation: String, reads: Map<WidgetConfig, List<Int>>) {
         for ((config, ids) in reads) {
+            val request = widgetReads.start(config.target, widgetOwner, generation)
             val started = System.currentTimeMillis()
             viewModelScope.launch {
                 val read = withContext(Dispatchers.IO) { work.readWidgetReply(watch, generation, config) }
+                if (watching !== watch || state.value.generation != generation) return@launch
+                if (!widgetReads.finish(config.target, request)) return@launch
                 BotWidgets.show(work, ids, config, started, read, generation)
             }
         }
@@ -1222,6 +1228,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                 val watch = current(revision) ?: return@post
                 val live = standing == Standing.Live
                 if (live && (state.value.generation == null || watch.liveGeneration() != state.value.generation)) return@post
+                if (!live) widgetReads.release(widgetOwner)
                 val currentMachines = if (live) runCatching { phone.machines() }.getOrNull() else null
                 state.update {
                     val connectionChanged = (it.standing == Standing.Live) != live
@@ -1252,7 +1259,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                 val now = System.currentTimeMillis()
                 state.value.machine?.let { heard = it to now }
                 state.value.machine?.let {
-                    readForWidgets(watch, generation, BotWidgets.take(work, it, sessions, generation))
+                    readForWidgets(watch, generation, widgetReads.take(work, it, sessions, widgetOwner, generation))
                 }
                 var autoRefreshMachine: String? = null
                 state.update { screen ->

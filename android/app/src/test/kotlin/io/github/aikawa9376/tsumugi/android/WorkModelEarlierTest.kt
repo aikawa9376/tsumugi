@@ -33,4 +33,22 @@ class WorkModelEarlierTest {
         assertFalse(shouldDeliverWidgetReply(Any(), token, destroyed = false))
         assertFalse(shouldDeliverWidgetReply(token, token, destroyed = true))
     }
+
+    @Test
+    fun a_replacement_connection_retries_even_if_the_preview_did_not_change() {
+        val reads = WidgetReads()
+        val target = BotTarget("machine", "project", "bot")
+        val owner = Any()
+        val old = reads.start(target, owner, "first")
+        assertTrue(reads.retry("machine", owner, "first").isEmpty())
+        assertEquals(setOf(target), reads.retry("machine", owner, "second"))
+        reads.release(owner)
+        assertFalse(reads.finish(target, old))
+        val replacement = Any()
+        assertEquals(setOf(target), reads.retry("machine", replacement, "second"))
+        val current = reads.start(target, replacement, "second")
+        assertFalse(reads.finish(target, old))
+        assertTrue(reads.finish(target, current))
+        assertTrue(reads.retry("machine", replacement, "third").isEmpty())
+    }
 }
