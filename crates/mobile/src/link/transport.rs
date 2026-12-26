@@ -180,6 +180,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> Work<R, W> {
         ask: Ask,
         timeout: Duration,
     ) -> Result<Answer, LinkError> {
+        let timeout = answer_wait(&ask, timeout);
         self.send(&Request::Ask {
             asked: 1,
             ask: Box::new(ask),
@@ -196,6 +197,29 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> Work<R, W> {
             }
         }
     }
+}
+
+fn answer_wait(ask: &Ask, requested: Duration) -> Duration {
+    let seconds = match ask {
+        // Mutation dispatch can queue for 5 seconds and wait 15 for a result.
+        Ask::Apply { .. } => 25,
+        // The host allows 90 seconds for a GitHub refresh.
+        Ask::ReadPullRequestComments { .. } => 95,
+        // The connector token exchange has a 30-second curl limit.
+        Ask::FinishBotConnectorLogin { .. } => 35,
+        // Slack verification has six consecutive 15-second network waits.
+        Ask::ChangeBotSlack {
+            change: tsumugi_protocol::SlackChange::Connect { .. },
+            ..
+        } => 95,
+        // These can chain several VCS reads, each limited to 30 seconds.
+        Ask::ReadMobileReadiness { .. }
+        | Ask::ReadMobileReview { .. }
+        | Ask::Review { .. }
+        | Ask::ReviewGuide { .. } => 95,
+        _ => return requested,
+    };
+    requested.max(Duration::from_secs(seconds))
 }
 
 /// The event `line` tells, or none for one of a kind this app does not know,
@@ -387,4 +411,26 @@ async fn passing_events_do_not_extend_an_asks_deadline() {
         LinkError::Lost("the work host did not answer".into())
     );
     assert_eq!(start.elapsed(), STEP);
+}
+
+#[test]
+fn slow_host_operations_have_room_to_report_their_own_timeouts() {
+    let pull = PullKey {
+        repository: "owner/repo".into(),
+        number: 1,
+    };
+    assert!(answer_wait(&Ask::ReadPullRequestComments { pull }, OUTCOME) > Duration::from_secs(90));
+    let stamp = MutationStamp {
+        instance: "local".into(),
+        work: "w".into(),
+        terminal: "t".into(),
+        epoch: 1,
+        id: "id".into(),
+    };
+    let apply = Ask::Apply {
+        stamp: stamp.clone(),
+        request: Box::new(Request::Release { id: 1 }),
+    };
+    assert!(answer_wait(&apply, STEP) > Duration::from_secs(20));
+    assert_eq!(answer_wait(&Ask::MutationStatus { stamp }, STEP), STEP);
 }
