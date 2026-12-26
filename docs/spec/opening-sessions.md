@@ -294,6 +294,15 @@ Three arrays carry the feedback:
 
 The result includes resolved and outdated threads, and the reviews and
 comments the `gh` login can read even on a closed or merged pull request.
+A review with neither words nor a verdict is left out, as its remarks are in
+the threads.
+
+An answer holds about 60 kB of feedback, open threads first, then the newest
+reviews and comments, then resolved threads. What does not fit is counted in
+`omitted` by kind. A thread keeps its first comment and its latest nine, with
+the number left out in `omitted_comments`, and a long body or quote is cut and
+says so.
+
 GitHub text comes as external data. The tool cannot send feedback to a
 session, change its pending status or write to GitHub.
 
@@ -666,8 +675,10 @@ run as the same user and set out to impersonate a session.
 - the tool reads from a bot's Home Chat by URL and uses the tree's GitHub
   remote for a directory and number
 - the tool returns the pull request identity, stage and exact head worktree
-  when it exists, with every readable thread, submitted review and top-level
-  comment, including later pages, resolved threads and outdated locations
+  when it exists, with the readable threads, submitted reviews and top-level
+  comments, including later pages, resolved threads and outdated locations
+- a long answer keeps open threads and the newest words and counts the rest
+- a long body is cut between characters
 - the tool reports missing `gh`, authorization errors and failed reads and
   never returns an incomplete list as a complete one
 - the tool leaves all feedback pending or delivered as it was. The tests
