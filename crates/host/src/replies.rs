@@ -330,11 +330,11 @@ fn turn_key(messages: &[Message], start: usize) -> String {
     let Some(first) = messages.get(start) else {
         return String::new();
     };
-    let said = Sha256::digest(first.text.as_bytes());
+    let said = crate::mcp_servers::hex(&Sha256::digest(first.text.as_bytes()));
     // An agent may rewrite a compacted transcript, which moves what it keeps.
     match first.at_ms {
-        Some(at) => format!("{at}:{said:x}"),
-        None => format!("{start}:{said:x}"),
+        Some(at) => format!("{at}:{said}"),
+        None => format!("{start}:{said}"),
     }
 }
 
