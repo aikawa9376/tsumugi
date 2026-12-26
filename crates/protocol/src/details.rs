@@ -30,6 +30,10 @@ pub struct Sight {
     pub details: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub host_processes: bool,
+    /// Whether the subagents of the session it names are shown without its
+    /// overview, whose links then carry nothing else.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub subagents: bool,
     /// Whether the panel is showing turn snapshots for the session it names.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub turn_snapshots: bool,

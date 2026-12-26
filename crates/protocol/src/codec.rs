@@ -1461,6 +1461,7 @@ mod tests {
             overview: true,
             turn_snapshots: true,
             host_processes: true,
+            subagents: true,
             suggestions: BTreeSet::from(["s".into()]),
             task_usage: Some("task-a".into()),
             linked_pulls: Default::default(),

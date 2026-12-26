@@ -428,9 +428,7 @@ impl Shown {
             Event::Patch(_) if self.syncing => return Next::Nothing,
             Event::Patch(patch) if patch.seq == self.work.seq.next() => {
                 let before = self.conversation_id().map(str::to_owned);
-                let offered = self
-                    .selected_session()
-                    .is_some_and(sessions::offers_side_chat);
+                let standing = self.selected_session().map(sessions::detail_standing);
                 let command_context = self.selected_session().map(sessions::command_sight);
                 for change in patch.changes {
                     self.board_changed |= matches!(
@@ -474,15 +472,25 @@ impl Shown {
                                                 != conversation.stats.token_pricing
                                     })
                         }
+                        Change::Details(DetailsChange::Links { session, links }) => {
+                            self.session.as_ref() == Some(session)
+                                && links.agents
+                                    != self
+                                        .work
+                                        .details
+                                        .sessions
+                                        .get(session)
+                                        .and_then(|read| read.links.as_ref())
+                                        .map(|links| links.agents.as_slice())
+                                        .unwrap_or_default()
+                        }
                         Change::Prompt(PromptChange::Commands { .. }) => self.session.is_some(),
                         _ => false,
                     };
                     self.work.apply(change);
                 }
-                self.detail_changed |= offered
-                    != self
-                        .selected_session()
-                        .is_some_and(sessions::offers_side_chat);
+                self.detail_changed |=
+                    standing != self.selected_session().map(sessions::detail_standing);
                 self.detail_changed |= before.as_deref() != self.conversation_id();
                 self.detail_changed |=
                     command_context != self.selected_session().map(sessions::command_sight);
@@ -710,6 +718,7 @@ fn sight(session: Option<String>, mut conversations: BTreeSet<String>, usage: bo
     Sight {
         details,
         ports: session.is_some(),
+        subagents: session.is_some(),
         session,
         tails: conversations.iter().map(|id| (id.clone(), TAIL)).collect(),
         conversations,
@@ -2841,6 +2850,49 @@ mod tests {
             prompt(&shown),
             crate::sessions::Prompt::Question { wait: 3, .. }
         ));
+    }
+
+    #[test]
+    fn the_open_session_is_told_again_when_its_subagents_or_its_standing_change() {
+        use tsumugi_model::links::Links;
+        use tsumugi_model::subagents::{Agent, Standing};
+        let at = |state| listed().sessions([session("a").session_id("c").state(state)]);
+        let mut shown = Shown {
+            work: snapshot().seq(5).listed(at(State::Working)).build(),
+            session: Some("a".into()),
+            ..Shown::default()
+        };
+        assert!(sight(Some("a".into()), BTreeSet::new(), false).subagents);
+        assert!(!sight(None, BTreeSet::new(), false).subagents);
+        let links = |standing| DetailsChange::Links {
+            session: "a".into(),
+            links: Links {
+                agents: vec![Agent {
+                    call: "1".into(),
+                    id: None,
+                    description: "Look".into(),
+                    title: None,
+                    kind: None,
+                    prompt: String::new(),
+                    standing,
+                    started_ms: None,
+                    ended_ms: None,
+                    steps: vec![],
+                }],
+                ..Links::default()
+            },
+        };
+        let told = [
+            (links(Standing::Running), true),
+            (links(Standing::Running), false),
+            (links(Standing::Done), true),
+        ];
+        for (seq, (change, expected)) in (6..).zip(told) {
+            shown.take(patch(seq).change(change).into());
+            assert_eq!(shown.take_detail().is_some(), expected);
+        }
+        shown.take(patch(9).listed(at(State::Idle)).into());
+        assert!(shown.take_detail().is_some());
     }
 
     #[test]

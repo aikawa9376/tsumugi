@@ -706,6 +706,7 @@ impl Host {
         let was = &shown.seen.sight;
         if was.session != sight.session
             || was.overview != sight.overview
+            || was.subagents != sight.subagents
             || was.conversations != sight.conversations
             || was.tails != sight.tails
             || was.questions != sight.questions

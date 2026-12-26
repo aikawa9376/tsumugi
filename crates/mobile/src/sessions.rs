@@ -936,6 +936,15 @@ pub(crate) fn offers_side_chat(session: &Session) -> bool {
     )
 }
 
+/// What [`detail`] takes from how the session itself stands.
+pub(crate) fn detail_standing(session: &Session) -> [bool; 3] {
+    [
+        offers_side_chat(session),
+        session.lists_queue(),
+        session.at_turn(),
+    ]
+}
+
 pub(crate) fn detail(
     work: &WorkSnapshot,
     id: &str,

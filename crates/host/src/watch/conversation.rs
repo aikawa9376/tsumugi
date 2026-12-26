@@ -151,6 +151,9 @@ pub(super) async fn watch(mut watched: Watched) {
                 }
             }
 
+            let subagents = seen
+                .iter()
+                .any(|w| w.sight.subagents && w.sight.session.as_ref() == Some(&s.id));
             let budget = s.delegation.filter(|id| guarded.contains_key(id));
             let sample = Sample {
                 stamp: held.reader.stamp(),
@@ -200,7 +203,8 @@ pub(super) async fn watch(mut watched: Watched) {
             let mut kept = std::mem::take(&mut thumbs);
             let read = crate::environment::spawn_blocking(move || {
                 let reader = &mut held.reader;
-                let (links, stats) = sample_conversation(&mut **reader, overview, asks);
+                let (links, stats) =
+                    sample_conversation(&mut **reader, overview || subagents, asks);
                 let mut queued = reader.queued();
                 let mut queued_ids = vec![None; queued.len()];
                 queued.extend(host_queued.0);
@@ -229,6 +233,12 @@ pub(super) async fn watch(mut watched: Watched) {
                     (messages, pictures)
                 });
                 let links = links.map(|mut links| {
+                    if !overview {
+                        return Links {
+                            agents: links.agents,
+                            ..Links::default()
+                        };
+                    }
                     held.images = links
                         .images
                         .iter()
@@ -308,8 +318,15 @@ pub(super) async fn watch(mut watched: Watched) {
                     });
                     changes.extend(ended_codes(&s, &quoted).await);
                 }
-                if let Some(links) = links {
-                    changes.extend(overview_changes(&s, links, &thumbs).await);
+                match links {
+                    Some(links) if overview => {
+                        changes.extend(overview_changes(&s, links, &thumbs).await);
+                    }
+                    Some(links) => changes.push(DetailsChange::Links {
+                        session: s.id.clone(),
+                        links,
+                    }),
+                    None => {}
                 }
                 watched.record(changes);
             }
@@ -515,16 +532,16 @@ fn has_transcript(session: &Session) -> bool {
     !session.session_id.is_empty()
 }
 
-/// What `reader` says of its conversation: its links only while the overview,
-/// which alone lists them, is shown.
+/// What `reader` says of its conversation: its links only while the overview
+/// or the subagents, which alone list them, are shown.
 fn sample_conversation(
     reader: &mut dyn ConversationReader,
-    overview: bool,
+    listed: bool,
     transcript: bool,
 ) -> (Option<Links>, ConversationStats) {
-    if overview || transcript {
+    if listed || transcript {
         let links = reader.read();
-        (overview.then_some(links), reader.stats())
+        (listed.then_some(links), reader.stats())
     } else {
         (None, reader.refresh_stats())
     }

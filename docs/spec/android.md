@@ -1584,6 +1584,7 @@ calls out requests for your reply without pulsing.
 - the count rows read waiting, working, failed, idle and asleep for sessions and leave out zero
 - the issue count rows are toned as the issue states are, and queued is working
 - board_updates_follow_snapshots_resumes_and_board_inputs
+- the_open_session_is_told_again_when_its_subagents_or_its_standing_change
 - omitted_boards_preserve_rows_only_within_one_connection
 - the rollup count rows say not started as the desktop does and tone as it does
 - a card of the rollup is toned as the desktop tones its node, and not started rests
