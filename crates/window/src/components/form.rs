@@ -152,6 +152,7 @@ pub fn NumberField(
     min: String,
     max: String,
     #[props(default)] step: Option<String>,
+    #[props(default)] placeholder: Option<String>,
     onchange: EventHandler<String>,
 ) -> Element {
     let typing = use_typing();
@@ -161,6 +162,7 @@ pub fn NumberField(
             min,
             max,
             step,
+            placeholder,
             value: typing.shown(value),
             oninput: move |e| typing.typed(e.value()),
             onchange: move |e| {
