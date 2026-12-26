@@ -23,15 +23,17 @@ const context = {
     addEventListener: on,
     documentElement: { scrollHeight: 2000 },
     querySelector: () => ({
-      getAttribute: (name) => name === 'data-conversation' ? 'initial' : null,
+      getAttribute: (name) => name === 'data-conversation' ? 'initial' : name === 'data-earlier' ? '400' : null,
       childNodes: [],
       querySelectorAll: (selector) => selector.startsWith('time') ? times : selector.startsWith('details') ? details : [],
     }),
   },
-  scrollTo: (x, y) => { context.scrollY = Math.min(y, 1500); scrolls.push(y); },
+  scrollTo: (x, y) => { context.scrollY = Math.max(0, Math.min(y, context.document.documentElement.scrollHeight - context.innerHeight)); scrolls.push(y); },
 };
 context.window = context;
-const node = html => ({ nodeType: 1, outerHTML: html, classList: new Set() });
+const node = html => ({ nodeType: 1, outerHTML: html, classList: Object.assign(new Set(), { contains(name) { return this.has(name); } }),
+  hasAttribute: name => html.includes(name),
+  getBoundingClientRect: () => ({ top: 0 }) });
 context.document.createElement = () => ({
   content: { childNodes: [] },
   set innerHTML(html) { this.content.childNodes = html.split('|').map(node); },
@@ -39,6 +41,7 @@ context.document.createElement = () => ({
 vm.runInNewContext(fs.readFileSync(`${__dirname}/../assets/js/conversation-page.js`, 'utf8'), context);
 fire('DOMContentLoaded');
 assert.equal(scrolls.at(-1), 2000, 'a conversation opens at the latest reply');
+assert.equal(sent.length, 0, 'loading a tail does not ask for history');
 assert.notEqual(said.textContent, '', 'a message says when it was said');
 assert.ok(said.attributes.title, 'and in full on hover');
 
@@ -56,6 +59,7 @@ context.document.documentElement.scrollHeight = 2000;
 
 context.scrollY = 300;
 fire('scroll');
+assert.equal(sent.pop().tsumugiConversationEarlier, 400, 'the initial document carries its next step');
 scrolls = [];
 fire('message', { source: parent, data: { tsumugiViewer: 1, markdown: 'updated', conversation: 'first' } });
 redraw();
@@ -241,6 +245,7 @@ fire('scroll');
 assert.deepEqual(requests(), [], 'opening at the latest reply does not read back');
 context.scrollY = 300;
 fire('scroll');
+assert.deepEqual(requests(), [400], 'scrolling up to 300px asks for more');
 fire('scroll');
 clickEarlier();
 assert.deepEqual(requests(), [400], 'the same step is asked only once');
