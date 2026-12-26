@@ -43,6 +43,11 @@ the last change it holds, so a window applies each patch on top of the one
 before it. A window that finds a number missing asks for the whole work
 again, and takes what follows the new snapshot.
 
+The desktop conversation view and board cards ask for recent messages first.
+Scrolling up in a conversation or asking for earlier messages brings more
+into view and keeps the reader’s place. A host that ignores this request
+for a shorter transcript sends the whole conversation.
+
 When the work host advertises version 51 and the agreed version is 51 or
 later, a client watching patches can send `{"type":"watch_barrier","asked":1}`.
 The host processes earlier watch requests and then queues
