@@ -380,6 +380,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_local_save_invalidates_even_identical_file_stamps_in_each_window() {
+        for mut poll in [Poll::default(), Poll::default()] {
+            let mut reads = 0;
+            let mut load = || {
+                reads += 1;
+                Ok::<_, ()>(Preferences::of(&Settings::default()))
+            };
+            poll.preferences.read(&[], &mut load).unwrap();
+            poll.after_saves(1);
+            poll.preferences.read(&[], &mut load).unwrap();
+            poll.after_saves(1);
+            poll.preferences.read(&[], &mut load).unwrap();
+            assert_eq!(reads, 2);
+        }
+    }
+
+    #[test]
     fn polling_retries_errors_but_skips_reads_and_parses_until_an_input_changes() {
         let dir = tempfile::tempdir().unwrap();
         let window = dir.path().join("window.toml");
