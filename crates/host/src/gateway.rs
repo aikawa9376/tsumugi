@@ -898,6 +898,19 @@ mod tests {
     }
 
     #[test]
+    fn tailcat_replaces_stale_addresses_and_removes_them_on_drop() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("tailcat.addr");
+        std::fs::write(&path, "obsolete").unwrap();
+        let guard = TailcatAddress::prepare(path.clone()).unwrap();
+        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(std::fs::metadata(&path).unwrap().len(), 0);
+        drop(guard);
+        assert!(!path.exists());
+    }
+
+    #[test]
     fn tailcat_only_targets_a_reported_listener() {
         assert_eq!(
             tailcat_target(&["0.0.0.0:2345".into()])
