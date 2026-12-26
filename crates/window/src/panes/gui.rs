@@ -121,6 +121,25 @@ mod tests {
     use super::*;
 
     #[test]
+    fn palette_sync_retries_incomplete_requests_and_follows_both_sources_of_colour() {
+        let mut sync = PaletteSync::default();
+        let mut palette = Palette::default();
+        assert!(sync.begin(&palette, false));
+        assert!(sync.begin(&palette, false));
+        sync.sent(&palette);
+        assert!(!sync.begin(&palette, false));
+        assert!(sync.begin(&palette, true));
+        assert!(sync.begin(&palette, false));
+        sync.sent(&palette);
+        assert!(!sync.begin(&palette, false));
+        palette.background = palette.foreground;
+        assert!(sync.begin(&palette, false));
+        sync.sent(&palette);
+        assert!(!sync.begin(&palette, false));
+        assert!(PaletteSync::default().begin(&palette, false));
+    }
+
+    #[test]
     fn local_file_editors_are_drawn_through_their_gui_unless_kitty_draws_consoles() {
         assert!(draws_gui(TerminalRenderer::Builtin, false));
         assert!(draws_gui(TerminalRenderer::Vte, false));

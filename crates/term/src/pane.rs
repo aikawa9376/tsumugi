@@ -1014,6 +1014,61 @@ mod tests {
     use super::*;
     use crate::held::gated;
 
+    #[tokio::test]
+    async fn pane_summary_matches_the_screen_with_hidden_cursor_osc_11_and_scrollback() {
+        let dims = GridDims {
+            cols: 43,
+            rows: 7,
+            pixel_w: 0,
+            pixel_h: 0,
+        };
+        let pane = Pane {
+            id: 1,
+            last_input_ms: AtomicU64::new(0),
+            input: Default::default(),
+            state: Arc::new(Mutex::new(State::new(
+                dims,
+                Palette::default(),
+                false,
+                (8.0, 16.0),
+            ))),
+            out: mpsc::unbounded_channel().0,
+            slots: None,
+            waker: Arc::new(|| {}),
+            reader: tokio::spawn(async {}),
+        };
+        let check = || {
+            let screen = pane.screen();
+            assert_eq!(pane.dims(), (screen.cols as u16, screen.rows as u16));
+            let summary = pane.summary();
+            assert_eq!((summary.cols, summary.rows), (screen.cols, screen.rows));
+            assert_eq!(summary.background, screen.background);
+            assert_eq!(summary.caret, screen.caret);
+            summary
+        };
+        assert_eq!(check().background, Palette::default().background);
+        let apply = |msg| assert!(pane.state.lock().unwrap().grid(&msg));
+        apply(GridMsg::CursorState {
+            row: 2,
+            col: 7,
+            visible: false,
+            style: Default::default(),
+            blink: false,
+        });
+        apply(GridMsg::ThemeColor {
+            channel: ThemeChannel::Background,
+            action: felis_protocol::messages::ThemeAction::Set { rgb: (1, 2, 3) },
+        });
+        assert_eq!(check().background, Rgb::new(1, 2, 3));
+        assert_eq!(check().caret, Some((2, 7)));
+        apply(GridMsg::ViewportState {
+            lines_from_bottom: 1,
+            max: 10,
+            anchor: None,
+        });
+        assert_eq!(check().caret, None);
+    }
+
     fn draw(id: u32, x: f32, y: f32) -> ImageDraw {
         ImageDraw {
             image_id: ImageId(id),

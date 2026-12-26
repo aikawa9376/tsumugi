@@ -604,6 +604,25 @@ pub fn Composer(
 mod tests {
     use super::*;
 
+    #[test]
+    fn native_frames_read_only_the_summary_until_a_click() {
+        let expected = ScreenSummary {
+            cols: 80,
+            rows: 25,
+            background: Palette::default().background,
+            caret: Some((3, 9)),
+        };
+        let (summary, view) = console_frame(
+            true,
+            None,
+            || expected,
+            || panic!("built the grid"),
+            || panic!("laid out images"),
+        );
+        assert_eq!(summary, expected);
+        assert!(view.is_none());
+    }
+
     fn picture(shows: u64, dst: [f32; 4]) -> tsumugi_term::Picture {
         tsumugi_term::Picture {
             url: "data:".into(),

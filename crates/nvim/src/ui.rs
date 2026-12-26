@@ -457,6 +457,20 @@ mod tests {
     use super::*;
 
     #[test]
+    #[cfg(unix)]
+    fn normal_is_queried_again_only_after_colour_events_even_during_a_request() {
+        let mut state = ui(r#"[["grid_cursor_goto",[1,2,3]],["flush",[]]]"#);
+        assert!(!state.take_colour_change());
+        state.apply(&[v(r#"["default_colors_set",[16777215,0,-1,0,0]]"#)]);
+        assert!(state.take_colour_change());
+        assert!(!state.take_colour_change());
+        state.apply(&[v(r#"["hl_attr_define",[7,{}, {},[]],[8,{}, {},[]]]"#)]);
+        state.normal_colours(None, None);
+        assert!(state.take_colour_change());
+        assert!(!state.take_colour_change());
+    }
+
+    #[test]
     fn a_transparent_editor_follows_the_window_palette_without_overriding_explicit_colours() {
         let mut u = ui(r#"[["default_colors_set",[-1,-1,-1,0,0]]]"#);
         let mut palette = Palette {
