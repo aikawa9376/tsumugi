@@ -76,6 +76,10 @@ class BotWidgetMarkdownTest {
 
     @Test
     fun every_widget_decoration_can_cross_the_launcher_boundary() {
+        val widgetSpanTypes = java.io.File("src/main/kotlin").walk().single { it.name == "BotWidgetSpans.kt" }
+            .readLines().filter { it.startsWith("import android.text.style.") }
+            .map { Class.forName(it.removePrefix("import ").replace("LeadingMarginSpan", "LeadingMarginSpan\$Standard")) }
+        assertTrue(widgetSpanTypes.isNotEmpty())
         for (type in widgetSpanTypes) assertTrue(type.name, ParcelableSpan::class.java.isAssignableFrom(type))
     }
 }
