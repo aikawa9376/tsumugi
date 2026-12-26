@@ -935,7 +935,7 @@ mod voice_input;
 pub use ai_actions::{AiActionsSettings, Recipe, RepositoryRecipe, Resolved};
 pub use finish::{Finish, FinishSettings, ProjectFinish, RepositoryFinish};
 pub use governor::{
-    BuildCache, GateSettings, GovernorSettings, RepositoryGate, UsageGuardSettings,
+    AgentUsageGuard, BuildCache, GateSettings, GovernorSettings, RepositoryGate, UsageGuardSettings,
 };
 pub use leader::{
     Act, Discretion, DiscretionSettings, LeaderSettings, Tier, WorkerTier, WorkerTierFallback,

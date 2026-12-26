@@ -1577,13 +1577,18 @@ fn ordered_fallbacks_round_trip_after_the_legacy_profile() {
 #[test]
 fn agent_reserves_round_trip_and_inherit_each_limit_independently() {
     let table = "[[governor.usage_guard.agents]]";
-    assert!(!toml::to_string_pretty(&Settings::default()).unwrap().contains(table));
+    assert!(
+        !toml::to_string_pretty(&Settings::default())
+            .unwrap()
+            .contains(table)
+    );
     let s = Settings::parse(&format!(
         "{table}\nagent='codex'\nweek_min_left_pct=45\n\
          {table}\nagent='codex'\nsession_min_left_pct=0\n\
          {table}\nagent='claude'\nweek_min_left_pct=201\nsession_min_left_pct=101\n\
          {table}\nagent='antigravity'"
-    )).unwrap();
+    ))
+    .unwrap();
     let guard = &s.governor.usage_guard;
     assert_eq!(guard.agents.len(), 2);
     assert_eq!(guard.session_min_left_pct_for(Agent::Codex), 0);

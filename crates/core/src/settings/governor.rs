@@ -4,6 +4,7 @@
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
+use tsumugi_model::Agent;
 use tsumugi_model::profile::ProfileId;
 use tsumugi_model::usage::GuardAction;
 
@@ -24,6 +25,20 @@ pub enum BuildCache {
     /// compiler wrapper (`RUSTC_WRAPPER`), so what one built is not built
     /// again.
     Sccache,
+}
+
+/// Reserves shared by the profiles of one agent.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AgentUsageGuard {
+    /// The agent whose profiles use these reserves.
+    pub agent: Agent,
+    /// Session percentage to keep. Omit to inherit the shared value or set to 0 to ignore this limit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub session_min_left_pct: Option<u8>,
+    /// Week percentage to keep. Omit to inherit the shared value or set to 0 to ignore this limit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub week_min_left_pct: Option<u8>,
 }
 
 /// The guard that holds what the queue starts, and what a session opens,
@@ -50,6 +65,9 @@ pub struct UsageGuardSettings {
     /// Profiles tried in order after fallback_profile, using their defaults.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub fallback_profiles: Vec<ProfileId>,
+    /// Per-agent reserves. The last entry for an agent wins.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub agents: Vec<AgentUsageGuard>,
 }
 
 impl Default for UsageGuardSettings {
@@ -61,6 +79,7 @@ impl Default for UsageGuardSettings {
             action: GuardAction::default(),
             fallback_profile: None,
             fallback_profiles: Vec::new(),
+            agents: Vec::new(),
         }
     }
 }
@@ -75,9 +94,43 @@ impl UsageGuardSettings {
         self.fallback_profiles = profiles.collect();
     }
 
+    pub fn agent_override(&self, agent: Agent) -> Option<&AgentUsageGuard> {
+        self.agents.iter().rfind(|entry| entry.agent == agent)
+    }
+
+    pub fn session_min_left_pct_for(&self, agent: Agent) -> u8 {
+        self.agent_override(agent)
+            .and_then(|entry| entry.session_min_left_pct)
+            .unwrap_or(self.session_min_left_pct)
+    }
+
+    pub fn week_min_left_pct_for(&self, agent: Agent) -> u8 {
+        self.agent_override(agent)
+            .and_then(|entry| entry.week_min_left_pct)
+            .unwrap_or(self.week_min_left_pct)
+    }
+
+    pub fn set_agent_override(&mut self, agent: Agent, session: Option<u8>, week: Option<u8>) {
+        self.agents.retain(|entry| entry.agent != agent);
+        if session.is_some() || week.is_some() {
+            self.agents.push(AgentUsageGuard {
+                agent,
+                session_min_left_pct: session.map(|n| n.min(100)),
+                week_min_left_pct: week.map(|n| n.min(100)),
+            });
+        }
+    }
+
     pub(crate) fn normalise(&mut self) {
         self.session_min_left_pct = self.session_min_left_pct.min(100);
         self.week_min_left_pct = self.week_min_left_pct.min(100);
+        for entry in std::mem::take(&mut self.agents) {
+            self.set_agent_override(
+                entry.agent,
+                entry.session_min_left_pct,
+                entry.week_min_left_pct,
+            );
+        }
     }
 }
 
