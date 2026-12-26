@@ -174,6 +174,7 @@ internal fun TsumugiApplication.readWidgetReply(
     watch: WorkWatch, generation: String, config: WidgetConfig,
 ): BotReplyOutcome = try {
     phone.readBotReply(watch, generation, BotAddress(config.project, config.bot))
-} catch (error: Exception) {
-    BotReplyOutcome.Failed(error.message ?: "The work machine is out of reach")
+} catch (_: Exception) {
+    // The watch was closed under it, which its own words do not tell a reader.
+    BotReplyOutcome.Failed("The work machine is out of reach")
 }

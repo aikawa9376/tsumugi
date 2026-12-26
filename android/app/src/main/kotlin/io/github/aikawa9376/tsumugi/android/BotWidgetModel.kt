@@ -117,9 +117,12 @@ internal class WidgetStore(private val values: KeyValues) {
         return targets.associateWith { widgets[it.target].orEmpty() }
     }
 
-    fun accepts(id: Int, config: WidgetConfig, started: Long): Boolean =
-        cache(id)?.config?.target == config.target &&
-            started >= (values.get(key(id, "success"))?.toLongOrNull() ?: 0)
+    fun accepts(id: Int, config: WidgetConfig, started: Long): Boolean {
+        if (cache(id)?.config?.target != config.target) return false
+        val success = values.get(key(id, "success"))?.toLongOrNull() ?: 0
+        // One ahead of the clock was kept before the clock was set back.
+        return started >= success || success > System.currentTimeMillis()
+    }
 
     fun offline(id: Int, config: WidgetConfig, why: String? = null, now: Long, generation: String? = null) {
         if (!accepts(id, config, now)) return
