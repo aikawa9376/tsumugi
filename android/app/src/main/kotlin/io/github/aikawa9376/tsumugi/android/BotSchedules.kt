@@ -79,9 +79,11 @@ internal fun BotSchedules(
     choices: BotChoices,
     actions: BotEditorActions,
     editable: Boolean,
+    onBusyChange: (Boolean) -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
-    var changing by remember { mutableStateOf(false) }
+    val scope = key(source) { rememberCoroutineScope() }
+    var changing by remember(source) { mutableStateOf(false) }
+    ReportBotChange(source, changing, onBusyChange)
     var problem by remember { mutableStateOf<String?>(null) }
     var draft by remember { mutableStateOf<BotScheduleDraft?>(null) }
     var deleting by remember { mutableStateOf<BotSchedule?>(null) }

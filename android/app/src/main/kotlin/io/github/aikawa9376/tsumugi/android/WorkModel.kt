@@ -1077,7 +1077,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun switchBotChat(source: BotEditorSource, force: Boolean) {
-        val before = botSwitches.value[source.key] ?: BotSwitch()
+        val before = botSwitches.value[source.key]?.takeUnless { it.sending && it.requested != source } ?: BotSwitch()
         if (!before.maySend(force)) return
         val chat = state.value.sessions.firstOrNull { it.homeChat == source.key.address }
         if (force && (before.requested != source || before.chat != chat?.session || before.wait != chat?.wait)) {
@@ -1086,11 +1086,18 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
             }
             return
         }
-        botSwitches.update { it + (source.key to before.copy(sending = true)) }
+        val pending = before.copy(sending = true, requested = source)
+        botSwitches.update { it + (source.key to pending) }
         viewModelScope.launch {
-            val outcome = changeBot(source, BotAction.NewChat(force))
+            val outcome = try {
+                changeBot(source, BotAction.NewChat(force))
+            } catch (failure: Throwable) {
+                botSwitches.update { if (it[source.key] === pending) it + (source.key to before) else it }
+                throw failure
+            }
             botSwitches.update {
-                it + (source.key to BotSwitch(outcome = outcome, requested = source, chat = chat?.session, wait = chat?.wait))
+                if (it[source.key] !== pending) it
+                else it + (source.key to BotSwitch(outcome = outcome, requested = source, chat = chat?.session, wait = chat?.wait))
             }
             if (outcome is BotEditOutcome.Unknown && botWatch(source) != null) checkBotSwitch(source)
         }
