@@ -115,22 +115,13 @@ impl Start {
 
     fn kind(&self, state: &ViewState, effects: &[Effect]) -> Option<Kind> {
         if let Some(kind) = self.direct {
-            return Some(kind);
+            return (kind != Kind::PanelDrag || self.sampled()).then_some(kind);
         }
         if effects
             .iter()
             .any(|e| matches!(e, Effect::PromptText { .. } | Effect::PromptKey(_)))
         {
-            thread_local! { static LAST: Cell<Option<Instant>> = const { Cell::new(None) }; }
-            return LAST.with(|last| {
-                if last.get().is_some_and(|at| {
-                    self.at.saturating_duration_since(at) < Duration::from_millis(250)
-                }) {
-                    return None;
-                }
-                last.set(Some(self.at));
-                Some(Kind::PromptInput)
-            });
+            return self.sampled().then_some(Kind::PromptInput);
         }
         if !self.picker && state.picker.open.is_some() {
             return Some(Kind::PickerOpen);
@@ -153,6 +144,21 @@ impl Start {
             return Some(Kind::DetailsToggle);
         }
         None
+    }
+
+    /// Whether to measure one of a run of typing or dragging: each one costs
+    /// a round trip to the page.
+    fn sampled(&self) -> bool {
+        thread_local! { static LAST: Cell<Option<Instant>> = const { Cell::new(None) }; }
+        LAST.with(|last| {
+            let due = last.get().is_none_or(|at| {
+                self.at.saturating_duration_since(at) >= Duration::from_millis(250)
+            });
+            if due {
+                last.set(Some(self.at));
+            }
+            due
+        })
     }
 
     pub(crate) fn measure(self, state: &ViewState, effects: &[Effect]) -> Option<Measurement> {
