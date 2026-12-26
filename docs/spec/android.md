@@ -73,7 +73,7 @@ exited red, in the light and the dark theme.
 
 Every state the app shows, a session's, an issue's or task's, a pull request's
 stage, a node of a rollup, an event of Catch Up and a count, is drawn in one of
-the five [state tones](sessions.md#state-tones) the desktop uses, and said in
+the six [state tones](sessions.md#state-tones) the desktop uses, and said in
 the word the desktop says it in, capitalized. The work core hands the app the
 tone and the word of each; the app only gives each tone its colour and never
 works out a tone or a word from a state itself. A session whose turn ended with
@@ -1630,7 +1630,7 @@ calls out requests for your reply without pulsing.
 - a report page shows only the answer to the report it last asked for
 - a report read stays shown through a reconnection, and one that failed is read again
 - the phone reads a report only of a host that advertised version 77, and shows the words it refuses with
-- the five tones and every state word are the desktop's
+- the six tones and every state word are the desktop's
 - every status tone has a colour of its own in the light and the dark theme
 - the drawer lists the screens, then the machines with the selected one marked, and Bots only opens while connected
 - the drawer marks the screen in front and says how many sessions wait on the user
