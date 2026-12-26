@@ -24,18 +24,19 @@ class BotWidgetProvider : AppWidgetProvider() {
 
     override fun onDeleted(context: Context, ids: IntArray) {
         val store = BotWidgets.store(context)
-        for (id in ids) store.remove(id)
+        for (id in ids) {
+            BotSpeaker.stop(id)
+            store.remove(id)
+        }
     }
 
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != REFRESH && intent.action != STOP_SPEECH) return super.onReceive(context, intent)
         val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
         if (intent.action == STOP_SPEECH) {
-            if (BotSpeechService.speaking == id) {
-                context.stopService(Intent(context, BotSpeechService::class.java))
-            } else {
-                BotWidgets.render(context, id)
-            }
+            BotSpeaker.stop(id)
+            BotWidgets.store(context).cancelAutoRead(id)
+            BotWidgets.render(context, id)
             return
         }
         val (config, ids) = BotWidgets.store(context).reads(listOf(id)).entries.singleOrNull() ?: return

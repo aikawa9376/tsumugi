@@ -70,10 +70,12 @@ internal object BotWidgets {
     ) {
         val store = store(context)
         for (id in ids) {
+            if (!store.accepts(id, config, started)) continue
             when (read) {
                 is BotReplyOutcome.Read -> store.read(id, config, read.chat, read.reply, started)
                 is BotReplyOutcome.Failed -> store.offline(id, config, read.why, started, generation)
             }
+            BotSpeaker.receive(id, config, started, read)
             render(context, id)
         }
     }
@@ -98,7 +100,7 @@ internal object BotWidgets {
         views.setViewVisibility(R.id.widget_error, if (banner == null) View.GONE else View.VISIBLE)
         showReply(context, views, id, cache)
         views.setTextViewText(R.id.widget_talk_label, context.getString(R.string.widget_talk))
-        val speaking = BotSpeechService.speaking == id
+        val speaking = BotSpeaker.speaking == id
         views.setTextViewText(R.id.widget_listen_label, if (speaking) "Stop" else context.getString(R.string.widget_listen))
         views.setImageViewResource(
             R.id.widget_listen_icon, if (speaking) R.drawable.ic_player_stop else R.drawable.ic_volume,
