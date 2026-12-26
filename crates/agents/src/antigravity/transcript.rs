@@ -172,32 +172,31 @@ impl Follow for Transcript {
                 let Some(content) = record["content"].as_str() else {
                     return;
                 };
-                let text = super::past::unwrap_request(content);
+                let super::past::Request { text, messages } = super::past::request(content);
                 if text.is_empty() {
-                    if content.contains("<SYSTEM_MESSAGE>") {
+                    if !messages.is_empty() {
                         self.found.note_turn_boundary();
-                        if let Some((_, rest)) = content.split_once("<SYSTEM_MESSAGE>")
-                            && let Some((body, _)) = rest.split_once("</SYSTEM_MESSAGE>")
-                            && tsumugi_model::conversation::incoming::recognizes(body.trim())
-                        {
-                            self.found
-                                .said("user", timestamp, json!(body.trim()), &|p| p.is_file());
+                    }
+                } else {
+                    if !tsumugi_model::conversation::incoming::recognizes(text) {
+                        self.stats.user_turns += 1;
+                        if at_ms.is_some() {
+                            self.stats.last_user_ms = at_ms;
                         }
                     }
-                    return;
+                    self.found.said(
+                        "user",
+                        timestamp,
+                        json!([{"type": "text", "text": text}]),
+                        &|p| p.is_file(),
+                    );
                 }
-                if !tsumugi_model::conversation::incoming::recognizes(text) {
-                    self.stats.user_turns += 1;
-                    if at_ms.is_some() {
-                        self.stats.last_user_ms = at_ms;
+                for body in messages {
+                    if tsumugi_model::conversation::incoming::recognizes(body) {
+                        self.found
+                            .said("user", timestamp, json!(body), &|p| p.is_file());
                     }
                 }
-                self.found.said(
-                    "user",
-                    timestamp,
-                    json!([{"type": "text", "text": text}]),
-                    &|p| p.is_file(),
-                );
             }
             Some("PLANNER_RESPONSE") => {
                 self.close_open();

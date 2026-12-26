@@ -32,17 +32,47 @@ pub(super) fn transcript(root: &Path, id: &str) -> Option<PathBuf> {
     path.is_file().then_some(path)
 }
 
-/// What the user typed, out of the `<USER_REQUEST>` tags Antigravity wraps it in.
-pub(super) fn unwrap_request(text: &str) -> &str {
-    match text.split_once("<USER_REQUEST>") {
-        Some((_, rest)) => rest
-            .split_once("</USER_REQUEST>")
-            .map_or(rest, |(body, _)| body)
-            .trim(),
-        None => text
-            .split_once("<ADDITIONAL_METADATA>")
-            .map_or(text, |(body, _)| body)
-            .trim(),
+pub(super) struct Request<'a> {
+    pub text: &'a str,
+    pub messages: Vec<&'a str>,
+}
+
+pub(super) fn request(content: &str) -> Request<'_> {
+    const USER: &str = "<USER_REQUEST>";
+    const SYSTEM: &str = "<SYSTEM_MESSAGE>";
+    const META: &str = "<ADDITIONAL_METADATA>";
+    let mut text = None;
+    let mut messages = Vec::new();
+    let mut rest = content;
+    let mut plain = content;
+    while let Some((i, tag)) = rest.match_indices('<').find_map(|(i, _)| {
+        [USER, SYSTEM, META]
+            .into_iter()
+            .find(|tag| rest[i..].starts_with(*tag))
+            .map(|tag| (i, tag))
+    }) {
+        let body = &rest[i + tag.len()..];
+        if rest.len() == content.len() {
+            plain = &rest[..i];
+        }
+        let closing = match tag {
+            USER => "</USER_REQUEST>",
+            SYSTEM => "</SYSTEM_MESSAGE>",
+            _ => "</ADDITIONAL_METADATA>",
+        };
+        let part = body.split_once(closing);
+        if tag == USER && text.is_none() {
+            text = Some(part.map_or(body, |(value, _)| value));
+        }
+        let Some((value, tail)) = part else { break };
+        if tag == SYSTEM {
+            messages.push(value.trim());
+        }
+        rest = tail;
+    }
+    Request {
+        text: text.unwrap_or(plain).trim(),
+        messages,
     }
 }
 
@@ -161,15 +191,11 @@ fn metadata(root: &Path) -> Vec<Entry> {
         entries.push(Entry {
             id,
             workspaces,
-            title: summary["Title"]
-                .as_str()
-                .unwrap_or_default()
-                .trim()
+            title: request(summary["Title"].as_str().unwrap_or_default())
+                .text
                 .to_string(),
-            preview: summary["Preview"]
-                .as_str()
-                .unwrap_or_default()
-                .trim()
+            preview: request(summary["Preview"].as_str().unwrap_or_default())
+                .text
                 .to_string(),
             updated_ms,
         });
@@ -304,7 +330,7 @@ pub(super) fn begun(root: &Path, cwd: &Path, since_ms: u64, taken: &[String]) ->
 pub(super) fn turn(record: &Value) -> Option<Turn> {
     let content = record["content"].as_str()?;
     let (speaker, text) = match record["type"].as_str()? {
-        "USER_INPUT" => (Speaker::User, unwrap_request(content).to_string()),
+        "USER_INPUT" => (Speaker::User, request(content).text.to_string()),
         "PLANNER_RESPONSE" => (Speaker::Agent, content.trim().to_string()),
         _ => return None,
     };
@@ -429,7 +455,7 @@ mod tests {
                     "summary": {
                         "ID": "c1",
                         "Title": "",
-                        "Preview": "from preview",
+                        "Preview": "<USER_REQUEST>from preview</USER_REQUEST>",
                         "UpdatedAt": "2026-12-08T02:51:00Z",
                         "WorkspaceURIs": ["file:///r"]
                     }
@@ -437,8 +463,8 @@ mod tests {
                 "c2": {
                     "summary": {
                         "ID": "c2",
-                        "Title": "",
-                        "Preview": "",
+                        "Title": "<SYSTEM_MESSAGE>notice</SYSTEM_MESSAGE>",
+                        "Preview": "<SYSTEM_MESSAGE>notice</SYSTEM_MESSAGE>",
                         "UpdatedAt": "2026-12-08T02:52:00Z",
                         "WorkspaceURIs": ["file:///r"]
                     }
