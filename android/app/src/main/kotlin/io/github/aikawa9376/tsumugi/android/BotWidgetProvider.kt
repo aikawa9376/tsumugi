@@ -38,14 +38,17 @@ class BotWidgetProvider : AppWidgetProvider() {
             }
             return
         }
-        val config = BotWidgets.store(context).cache(id)?.config ?: return
+        val (config, ids) = BotWidgets.store(context).reads(listOf(id)).entries.singleOrNull() ?: return
+        val started = System.currentTimeMillis()
         val pending = goAsync()
         val app = context.applicationContext
         val link = BotLink(app, config.machine)
         MainScope().launch {
             try {
                 val read = withTimeoutOrNull(REFRESH_MS) { link.read(config.project, config.bot) }
-                BotWidgets.show(app, id, read ?: BotReplyOutcome.Failed("The work machine is out of reach"))
+                BotWidgets.show(
+                    app, ids, config, started, read ?: BotReplyOutcome.Failed("The work machine is out of reach"),
+                )
             } finally {
                 link.close()
                 pending.finish()

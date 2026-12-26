@@ -17,7 +17,9 @@ internal data class WidgetConfig(
     val bot: String,
     val botName: String,
     val projectName: String,
-)
+) {
+    val target get() = BotTarget(machine, project, bot)
+}
 
 internal enum class WidgetState { Working, Waiting, Idle, Error, Offline }
 
@@ -31,6 +33,7 @@ internal data class WidgetCache(
     val error: String? = null,
     /** The start of the reply as a list of sessions last told it. */
     val heard: String? = null,
+    val markdown: String? = null,
 )
 
 /** A widget whose picture changed, and whether what its bot said last is to be read. */
@@ -62,7 +65,8 @@ internal fun widgetReply(reply: String): String = reply.lines()
 /** As much of a reply as is handed to the home screen. */
 private const val REPLY_MOST = 4000
 private const val PREFIX = "widget."
-private val fields = listOf("machine", "project", "bot", "botName", "projectName", "state", "reply", "at", "error", "heard")
+private val history = listOf("state", "reply", "markdown", "at", "error", "heard", "success", "failedGeneration")
+private val fields = listOf("machine", "project", "bot", "botName", "projectName") + history
 
 /** Every widget by its id, each with its bot and what was last heard of it. */
 internal class WidgetStore(private val values: KeyValues) {
@@ -83,12 +87,15 @@ internal class WidgetStore(private val values: KeyValues) {
             read("projectName").orEmpty(),
         )
         val state = WidgetState.entries.firstOrNull { it.name == read("state") } ?: WidgetState.Offline
-        return WidgetCache(config, state, read("reply"), read("at")?.toLongOrNull() ?: 0, read("error"), read("heard"))
+        return WidgetCache(
+            config, state, read("reply")?.ifBlank { null }, read("at")?.toLongOrNull() ?: 0,
+            read("error"), read("heard"), read("markdown"),
+        )
     }
 
     fun configure(id: Int, config: WidgetConfig) {
         val before = cache(id)?.config
-        val same = before?.machine == config.machine && before.project == config.project && before.bot == config.bot
+        val same = before?.target == config.target
         val changes = mutableMapOf<String, String?>(
             key(id, "machine") to config.machine,
             key(id, "project") to config.project,
@@ -96,29 +103,60 @@ internal class WidgetStore(private val values: KeyValues) {
             key(id, "botName") to config.botName,
             key(id, "projectName") to config.projectName,
         )
-        if (!same) for (field in listOf("state", "reply", "at", "error", "heard")) changes[key(id, field)] = null
+        if (!same) for (field in history) changes[key(id, field)] = null
         values.put(changes)
     }
 
     fun remove(id: Int) = values.put(fields.associate { key(id, it) to null })
 
-    fun offline(id: Int, why: String? = null) {
-        if (cache(id) != null) {
-            values.put(mapOf(key(id, "state") to WidgetState.Offline.name, key(id, "error") to why))
-        }
+    fun reads(requested: List<Int>, setup: Int? = null): Map<WidgetConfig, List<Int>> {
+        val targets = (requested + listOfNotNull(setup)).mapNotNull { cache(it)?.config }
+            .distinctBy { it.target }
+        if (targets.isEmpty()) return emptyMap()
+        val widgets = ids().groupBy { cache(it)?.config?.target }
+        return targets.associateWith { widgets[it.target].orEmpty() }
     }
 
-    /** Take what was read of one widget's bot; a reply that was not read keeps the one before. */
-    fun read(id: Int, chat: SessionEntry?, reply: String?, now: Long) {
-        if (cache(id) == null) return
-        values.put(mapOf(key(id, "error") to null))
+    fun accepts(id: Int, config: WidgetConfig, started: Long): Boolean {
+        if (cache(id)?.config?.target != config.target) return false
+        val success = values.get(key(id, "success"))?.toLongOrNull() ?: 0
+        // One ahead of the clock was kept before the clock was set back.
+        return started >= success || success > System.currentTimeMillis()
+    }
+
+    fun offline(id: Int, config: WidgetConfig, why: String? = null, now: Long, generation: String? = null) {
+        if (!accepts(id, config, now)) return
+        values.put(
+            mapOf(
+                key(id, "state") to WidgetState.Offline.name,
+                key(id, "error") to why,
+                key(id, "failedGeneration") to generation,
+            ),
+        )
+    }
+
+    fun read(id: Int, config: WidgetConfig, chat: SessionEntry?, reply: String?, now: Long) {
+        if (!accepts(id, config, now)) return
+        values.put(
+            mapOf(
+                key(id, "error") to null,
+                key(id, "failedGeneration") to null,
+                key(id, "success") to now.toString(),
+            ),
+        )
         keep(id, chat, reply, now)
     }
 
-    private fun keep(id: Int, chat: SessionEntry?, reply: String?, now: Long) {
+    private fun keep(id: Int, chat: SessionEntry?, reply: String?, now: Long, preview: Boolean = false) {
         val state = chat?.let { widgetState(sessionStatus(it).tone) } ?: WidgetState.Idle
         val changes = mutableMapOf<String, String?>(key(id, "state") to state.name, key(id, "at") to now.toString())
-        if (reply != null) changes[key(id, "reply")] = widgetReply(reply)
+        if (reply != null) {
+            val shown = widgetReply(reply).ifBlank { null }
+            changes[key(id, "reply")] = shown
+            // A flattened preview has lost the line breaks that identify fences for speech.
+            val markdown = if (preview) reply.substringBefore("```").substringBefore("~~~").trimEnd() else reply
+            changes[key(id, "markdown")] = if (shown == null) null else markdown.take(REPLY_MOST)
+        }
         values.put(changes)
     }
 
@@ -126,25 +164,28 @@ internal class WidgetStore(private val values: KeyValues) {
      * Take the sessions a machine lists, and say which widgets they changed. A bot none of them is
      * the Home Chat of is left as it was: a list that does not carry a chat says nothing of it.
      */
-    fun take(machine: String, sessions: List<SessionEntry>, now: Long): List<WidgetChange> = ids().mapNotNull { id ->
+    fun take(
+        machine: String, sessions: List<SessionEntry>, now: Long, generation: String? = null,
+    ): List<WidgetChange> = ids().mapNotNull { id ->
         val before = cache(id)?.takeIf { it.config.machine == machine } ?: return@mapNotNull null
+        val failed = values.get(key(id, "failedGeneration"))
+        val retry = failed != null && generation != null && failed != generation
+        if (retry) values.put(mapOf(key(id, "failedGeneration") to generation))
         val chat = sessions
             .filter { it.homeChat?.project == before.config.project && it.homeChat?.bot == before.config.bot }
             .minByOrNull { if (it.state == "exited" || it.state == "sleeping") 1 else 0 }
-            ?: return@mapNotNull null
+            ?: return@mapNotNull if (retry) WidgetChange(id, true) else null
         val state = widgetState(sessionStatus(chat).tone)
         val heard = chat.lastAgent?.takeIf { it != before.heard }
-        if (state == before.state && heard == null) return@mapNotNull null
+        if (!retry && state == before.state && heard == null) return@mapNotNull null
         if (heard != null) values.put(mapOf(key(id, "heard") to heard))
-        keep(id, chat, heard, now)
+        keep(id, chat, heard, now, preview = true)
         val changed = state != before.state
         val ended = changed && before.state == WidgetState.Working
-        // After a failed read only a turn that ends asks again: a list that reaches a widget left
-        // offline would otherwise read on every update.
         val wanted = before.error == null &&
             (changed && state == WidgetState.Waiting ||
                 (heard != null || before.reply == null) && state != WidgetState.Working)
         // The list tells the start of a reply on one line; the whole of it is read once it is written.
-        WidgetChange(id, needsReply = ended || wanted)
+        WidgetChange(id, needsReply = retry || ended || wanted)
     }
 }

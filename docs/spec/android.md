@@ -979,7 +979,9 @@ The widget never polls. It changes while the app is open and connected, when
 when you tap **↻**. Without either of the last two it shows what it last heard.
 A work machine older than [work protocol 92](work-protocol.md#talking-to-a-bot-from-a-widget)
 cannot answer the widget, which says so. If the widget cannot read the bot,
-it shows why and keeps the last reply readable.
+it keeps the last reply readable and shows why until a read succeeds or you
+choose another bot. After an automatic read fails, the widget tries again
+when the app reconnects.
 
 ### Talking to a bot
 
@@ -1008,7 +1010,7 @@ sends nothing. **Cancel** leaves the words in the field.
 and shows **Stop** while it plays. Code blocks, long addresses and Markdown marks
 are not read out. A reply is read only when you tap, never by itself. Music is
 turned down meanwhile, and a call ends the reading. Starting
-another reply stops the one playing.
+another reply or choosing another bot for the widget stops the one playing.
 If the speech engine interrupts a reply, the notification disappears and
 the widget returns to **Listen**. If Android closes the app during playback,
 tapping **Stop** restores **Listen** without starting playback.
@@ -1528,7 +1530,11 @@ calls out requests for your reply without pulsing.
 - only the last piece completes a reading normally
 - an error or interruption ends only the current reading
 - a widget keeps why its bot could not be read until a read succeeds or another bot is chosen
-- an offline widget shows the failure separately only when it has a saved reply
+- a widget shows a failure beside a saved reply even after the bot returns to idle
+- a late read cannot update another bot or undo a newer successful read
+- a new connection retries a failed automatic read once
+- widgets of one bot share one read even when setup already has a preview
+- a saved reply keeps code fences for speech and a reply of only marks counts as absent
 - the whole of a reply whose start a list told is read once it is written, and not again by the lists after it
 - a widget's reply keeps its lines and loses the marks of its Markdown
 - a widget with no reply asks for one when it first hears that its bot is not working, and not on each list after a failed read

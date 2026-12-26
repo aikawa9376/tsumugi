@@ -20,8 +20,6 @@ import android.os.Looper
 import android.util.Log
 import java.util.UUID
 import kotlin.concurrent.thread
-import io.github.aikawa9376.tsumugi.core.BotAddress
-import io.github.aikawa9376.tsumugi.core.BotReplyOutcome
 import io.github.aikawa9376.tsumugi.core.PullRequest
 import io.github.aikawa9376.tsumugi.core.MachineEntry
 import io.github.aikawa9376.tsumugi.core.MobileStatusTone
@@ -263,19 +261,13 @@ class SessionNotificationService : Service() {
         }
 
         /** Read what the bots of these widgets said, now that their turn ended or they ask. */
-        private fun readForWidgets(ids: List<Int>, generation: String) {
+        private fun readForWidgets(reads: Map<WidgetConfig, List<Int>>, generation: String) {
             val watch = watch ?: return
-            for (id in ids) {
-                val config = BotWidgets.store(this@SessionNotificationService).cache(id)?.config ?: continue
+            for ((config, ids) in reads) {
+                val started = System.currentTimeMillis()
                 thread(name = "widget-reply") {
-                    val read = try {
-                        work.phone.readBotReply(watch, generation, BotAddress(config.project, config.bot))
-                    } catch (_: IllegalStateException) {
-                        return@thread
-                    }
-                    if (read is BotReplyOutcome.Read) {
-                        handler.post { BotWidgets.show(this@SessionNotificationService, id, read) }
-                    }
+                    val read = work.readWidgetReply(watch, generation, config)
+                    handler.post { BotWidgets.show(work, ids, config, started, read, generation) }
                 }
             }
         }
@@ -305,7 +297,8 @@ class SessionNotificationService : Service() {
                             stopSelf()
                             return@post
                         }
-                        readForWidgets(BotWidgets.take(this@SessionNotificationService, key, view.sessions), view.generation)
+                        val reads = BotWidgets.take(work, key, view.sessions, view.generation)
+                        readForWidgets(reads, view.generation)
                         for (alert in transitions.take(
                             view.workGeneration, view.sessions, work.visibleSession,
                             BackgroundNotifications.kinds(this@SessionNotificationService),

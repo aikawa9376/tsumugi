@@ -23,12 +23,12 @@ private fun chat(bot: String, state: String = "working", lastAgent: String? = nu
 
 class BotWidgetModelTest {
     @Test
-    fun only_an_offline_widget_with_a_saved_reply_needs_a_separate_error() {
+    fun a_failure_stays_beside_a_saved_reply_in_any_state() {
         val cache = WidgetCache(config("a"), WidgetState.Offline, "saved", 0, "Update host")
         assertEquals("Update host", widgetErrorBanner(cache))
         assertEquals("Out of reach. Tap ↻ to try again.", widgetErrorBanner(cache.copy(error = null)))
         assertNull(widgetErrorBanner(cache.copy(reply = null)))
-        assertNull(widgetErrorBanner(cache.copy(state = WidgetState.Idle)))
+        assertEquals("Update host", widgetErrorBanner(cache.copy(state = WidgetState.Idle)))
     }
 
     private val values = MapValues()
@@ -72,7 +72,7 @@ class BotWidgetModelTest {
         assertEquals(false, store.take("m", listOf(chat("a", lastAgent = "one two")), now = 1).single().needsReply)
         val written = listOf(chat("a", "idle", lastAgent = "one two three…"))
         assertEquals(true, store.take("m", written, now = 2).single().needsReply)
-        store.read(1, chat("a", "idle"), "one two\n\nthree four", now = 3)
+        store.read(1, config("a"), chat("a", "idle"), "one two\n\nthree four", now = 3)
         assertTrue(store.take("m", written, now = 4).isEmpty())
         assertEquals("one two\n\nthree four", store.cache(1)?.reply)
     }
@@ -88,12 +88,12 @@ class BotWidgetModelTest {
     @Test
     fun a_bot_with_no_listed_chat_is_idle_and_keeps_its_reply() {
         store.configure(1, config("a"))
-        store.read(1, chat = null, reply = "hello", now = 1)
+        store.read(1, config("a"), chat = null, reply = "hello", now = 1)
         assertEquals(WidgetState.Idle, store.cache(1)?.state)
-        store.read(1, chat = null, reply = null, now = 2)
+        store.read(1, config("a"), chat = null, reply = null, now = 2)
         assertEquals("hello", store.cache(1)?.reply)
         assertEquals(2L, store.cache(1)?.updatedAtMs)
-        store.offline(1)
+        store.offline(1, config("a"), now = 2)
         assertEquals(WidgetState.Offline, store.cache(1)?.state)
         assertEquals("hello", store.cache(1)?.reply)
     }
@@ -102,14 +102,14 @@ class BotWidgetModelTest {
     fun why_a_read_failed_is_kept_until_a_read_succeeds_or_another_bot_is_chosen() {
         val why = "Update Tsumugi on the work machine to use the bot widget"
         store.configure(1, config("a"))
-        store.offline(1, why)
+        store.offline(1, config("a"), why, now = 0)
         assertEquals(why, store.cache(1)?.error)
         store.take("m", listOf(chat("a", "idle")), now = 1)
         assertEquals(why, store.cache(1)?.error)
-        store.read(1, chat = null, reply = null, now = 2)
+        store.read(1, config("a"), chat = null, reply = null, now = 2)
         assertNull(store.cache(1)?.error)
 
-        store.offline(1, why)
+        store.offline(1, config("a"), why, now = 3)
         store.configure(1, config("a"))
         assertEquals(why, store.cache(1)?.error)
         store.configure(1, config("b"))
@@ -120,14 +120,14 @@ class BotWidgetModelTest {
     fun a_widget_with_no_reply_asks_for_one_when_it_first_hears_of_an_idle_chat() {
         store.configure(1, config("a"))
         assertEquals(true, store.take("m", listOf(chat("a", "idle")), now = 1).single().needsReply)
-        store.read(1, chat("a", "idle"), reply = "hello", now = 2)
+        store.read(1, config("a"), chat("a", "idle"), reply = "hello", now = 2)
         assertTrue(store.take("m", listOf(chat("a", "idle")), now = 3).isEmpty())
     }
 
     @Test
     fun a_failed_read_is_not_asked_again_by_each_list_but_by_the_end_of_a_turn() {
         store.configure(1, config("a"))
-        store.offline(1, "too old")
+        store.offline(1, config("a"), "too old", now = 0)
         assertEquals(false, store.take("m", listOf(chat("a", "idle")), now = 1).single().needsReply)
         store.take("m", listOf(chat("a")), now = 2)
         assertEquals(true, store.take("m", listOf(chat("a", "idle")), now = 3).single().needsReply)
@@ -145,8 +145,8 @@ class BotWidgetModelTest {
     fun removing_a_widget_leaves_nothing_of_it() {
         store.configure(1, config("a"))
         store.configure(2, config("b"))
-        store.read(1, chat = null, reply = "hello", now = 1)
-        store.offline(1, "gone")
+        store.read(1, config("a"), chat = null, reply = "hello", now = 1)
+        store.offline(1, config("a"), "gone", now = 2)
         store.remove(1)
         assertNull(store.cache(1))
         assertEquals(listOf(2), store.ids())
@@ -156,7 +156,7 @@ class BotWidgetModelTest {
     @Test
     fun choosing_another_bot_drops_the_reply_of_the_one_before() {
         store.configure(1, config("a"))
-        store.read(1, chat = null, reply = "hello", now = 1)
+        store.read(1, config("a"), chat = null, reply = "hello", now = 1)
         store.configure(1, config("b"))
         assertNull(store.cache(1)?.reply)
     }
@@ -168,5 +168,67 @@ class BotWidgetModelTest {
         assertEquals(WidgetState.Idle, widgetState(StatusTone.Done))
         assertEquals(WidgetState.Idle, widgetState(StatusTone.Idle))
         assertEquals(WidgetState.Error, widgetState(StatusTone.Error))
+    }
+
+    @Test
+    fun late_reads_cannot_replace_a_newer_success_or_follow_a_widget_to_another_bot() {
+        val a = config("a")
+        store.configure(1, a)
+        store.read(1, a, null, "new", now = 5)
+        WidgetStore(values).offline(1, a, "late", now = 3)
+        store.read(1, a, null, "old", now = 4)
+        assertNull(store.cache(1)?.error)
+        assertEquals("new", store.cache(1)?.reply)
+        store.configure(1, config("b"))
+        store.read(1, a, null, "wrong", now = 6)
+        store.offline(1, a, "wrong", now = 7)
+        assertNull(store.cache(1)?.reply)
+        assertNull(store.cache(1)?.error)
+    }
+
+    @Test
+    fun a_new_connection_retries_once_even_before_the_retry_finishes() {
+        val a = config("a")
+        val list = listOf(chat("a", "idle", "preview"))
+        store.configure(1, a)
+        store.take("m", list, 1, "first")
+        store.offline(1, a, "gone", 2, "first")
+        assertEquals(false, store.take("m", list, 3, "first").single().needsReply)
+        assertEquals(true, WidgetStore(values).take("m", list, 4, "next").single().needsReply)
+        assertTrue(store.take("m", list, 5, "next").isEmpty())
+        assertEquals("gone", widgetErrorBanner(requireNotNull(store.cache(1))))
+        store.read(1, a, null, "whole", 6)
+        assertTrue(store.take("m", list, 7, "later").isEmpty())
+    }
+
+    @Test
+    fun setup_reads_even_with_a_preview_and_shares_the_read_with_all_widgets_of_that_bot() {
+        val a = config("a")
+        store.configure(1, a)
+        store.configure(2, a.copy(botName = "renamed"))
+        store.configure(3, a.copy(project = "other"))
+        store.take("m", listOf(chat("a", "idle", "preview")), 1)
+        assertEquals(mapOf(a to listOf(1, 2)), store.reads(listOf(1, 2)))
+        assertEquals(listOf(1, 2), store.reads(emptyList(), setup = 1).values.single())
+    }
+
+    @Test
+    fun saved_speech_skips_code_and_marks_alone_leave_no_reply() {
+        val a = config("a")
+        store.configure(1, a)
+        store.read(1, a, null, "done\n```kt\nsecret\n```", 1)
+        val cache = requireNotNull(WidgetStore(values).cache(1))
+        assertEquals("done\nsecret", cache.reply)
+        assertEquals("done\ncode", speechText(requireNotNull(cache.markdown), "code", "link"))
+        store.read(1, a, null, "**``**", 2)
+        assertNull(store.cache(1)?.reply)
+        assertNull(store.cache(1)?.markdown)
+    }
+
+    @Test
+    fun speech_stops_before_a_fence_in_a_flattened_preview() {
+        store.configure(1, config("a"))
+        store.take("m", listOf(chat("a", "idle", "done ```kt secret ```")), 1)
+        assertEquals("done", store.cache(1)?.markdown)
     }
 }
