@@ -98,12 +98,10 @@ impl Drafts {
             return true;
         }
         let text = self.kept.entry(tab.clone()).or_default();
-        for line in lines {
-            if !text.is_empty() {
-                text.push('\n');
-            }
-            text.push_str(line);
+        if !text.is_empty() && !lines.is_empty() {
+            text.push('\n');
         }
+        text.push_str(&lines.join("\n"));
         false
     }
 

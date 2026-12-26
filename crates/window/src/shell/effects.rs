@@ -15,7 +15,12 @@ use crate::{complete, keys};
 
 /// The words of a prompt that was not taken, as they were written.
 fn restore_text(tab: Option<Tab>, text: String) -> Op {
-    Op::Add(tab, text.split('\n').map(String::from).collect(), None)
+    let lines = if text.is_empty() {
+        Vec::new()
+    } else {
+        text.split('\n').map(String::from).collect()
+    };
+    Op::Add(tab, lines, None)
 }
 
 /// Hand the view state's effects that live here to `ui`, once.
