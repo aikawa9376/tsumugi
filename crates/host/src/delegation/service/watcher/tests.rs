@@ -405,7 +405,7 @@ fn a_session_of_an_agent_its_settings_gave_no_profile_is_handed_its_messages() {
             code: None,
         }
     };
-    let mut store = Store::open(&dir.path().join("state.sqlite3")).unwrap();
+    let mut store = crate::delegation::store::tests::prepared_at(&dir.path().join("state.sqlite3"));
     let (from, _) = store.register(new(Agent::Claude)).unwrap();
     let (to, _) = store.register(new(Agent::Codex)).unwrap();
     store.send(from, to, "review").unwrap();

@@ -133,9 +133,9 @@ fn a_message_from_the_session_that_opened_the_recipient_says_so() {
 
 #[test]
 fn a_recipient_is_found_by_its_code_or_its_id_and_nothing_else() {
-    use crate::delegation::store::{NewSession, Store};
+    use crate::delegation::store::NewSession;
     let dir = tempfile::tempdir().unwrap();
-    let mut store = Store::open(&dir.path().join("state.sqlite3")).unwrap();
+    let mut store = crate::delegation::store::tests::prepared_at(&dir.path().join("state.sqlite3"));
     let (id, _) = store
         .register(NewSession {
             parent: None,

@@ -1082,7 +1082,7 @@ mod tests {
     fn the_nightly_tidy_is_turned_off_and_on_without_a_second_schedule() {
         let dir = tempfile::tempdir().unwrap();
         let mut store =
-            crate::delegation::store::Store::open(&dir.path().join("state.sqlite3")).unwrap();
+            crate::delegation::store::tests::prepared_at(&dir.path().join("state.sqlite3"));
         let bot = bot(dir.path());
         schedule_nightly(&mut store, &bot, 1).unwrap();
         set_nightly(&mut store, &bot, false, 2).unwrap();
@@ -1100,7 +1100,7 @@ mod tests {
     fn the_tidy_of_a_bot_is_read_as_nightly_running_and_how_the_last_ended() {
         let dir = tempfile::tempdir().unwrap();
         let mut store =
-            crate::delegation::store::Store::open(&dir.path().join("state.sqlite3")).unwrap();
+            crate::delegation::store::tests::prepared_at(&dir.path().join("state.sqlite3"));
         let bot = bot(dir.path());
         let before = read(&store, &bot).unwrap();
         assert_eq!(
@@ -1133,7 +1133,7 @@ mod tests {
     fn an_existing_nightly_tidy_catches_up_after_ten_hours_asleep_and_keeps_later_edits() {
         let dir = tempfile::tempdir().unwrap();
         let mut store =
-            crate::delegation::store::Store::open(&dir.path().join("state.sqlite3")).unwrap();
+            crate::delegation::store::tests::prepared_at(&dir.path().join("state.sqlite3"));
         let bot = bot(dir.path());
         schedule_nightly(&mut store, &bot, 1).unwrap();
         store.create_project(&bot.project, "Project", "").unwrap();
@@ -1171,7 +1171,7 @@ mod tests {
     fn a_bot_gets_its_nightly_tidy_once_and_a_schedule_the_user_removed_stays_removed() {
         let dir = tempfile::tempdir().unwrap();
         let mut store =
-            crate::delegation::store::Store::open(&dir.path().join("state.sqlite3")).unwrap();
+            crate::delegation::store::tests::prepared_at(&dir.path().join("state.sqlite3"));
         let home = dir.path().join("home");
         std::fs::create_dir_all(&home).unwrap();
         let bot = bot(&home);

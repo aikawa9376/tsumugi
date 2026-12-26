@@ -129,7 +129,6 @@ pub(crate) fn save(
     reviewed: &[McpReviewed],
 ) -> Result<Answer, String> {
     let db = tempfile::tempdir().unwrap();
-    let mut store =
-        crate::delegation::store::Store::open(&db.path().join("state.sqlite3")).unwrap();
+    let mut store = crate::delegation::store::tests::prepared_at(&db.path().join("state.sqlite3"));
     save_in(&mut store, dir, expected, edits, reviewed)
 }

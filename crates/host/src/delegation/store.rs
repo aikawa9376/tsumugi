@@ -245,7 +245,7 @@ impl From<rusqlite::Error> for Error {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -301,6 +301,14 @@ mod tests {
     }
 
     pub(super) fn prepared(relative: &str) -> (tempfile::TempDir, Store) {
+        let dir = tempfile::tempdir().unwrap();
+        let store = prepared_at(&dir.path().join(relative));
+        (dir, store)
+    }
+
+    /// A new database at `path`, as [`Store::open`] makes it, without running
+    /// every migration again.
+    pub(crate) fn prepared_at(path: &Path) -> Store {
         // Share only the closed database image. Each test needs its own inode,
         // WAL, locks and connection, including when it reopens the database.
         static IMAGE: std::sync::LazyLock<Vec<u8>> = std::sync::LazyLock::new(|| {
@@ -312,11 +320,9 @@ mod tests {
             drop(store);
             std::fs::read(dir.path().join("delegation/state.sqlite3")).unwrap()
         });
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join(relative);
-        private_database(&path).unwrap();
-        std::fs::write(&path, IMAGE.as_slice()).unwrap();
-        (dir, Store::open(&path).unwrap())
+        private_database(path).unwrap();
+        std::fs::write(path, IMAGE.as_slice()).unwrap();
+        Store::open(path).unwrap()
     }
 
     pub(super) fn fresh_store() -> (tempfile::TempDir, Store) {

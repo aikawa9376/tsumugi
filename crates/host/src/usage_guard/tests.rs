@@ -282,7 +282,7 @@ fn with_nothing_left_waiting_comes_before_a_start_that_would_stop() {
 
 fn store() -> (tempfile::TempDir, Store) {
     let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(&dir.path().join("state.sqlite3")).unwrap();
+    let store = crate::delegation::store::tests::prepared_at(&dir.path().join("state.sqlite3"));
     (dir, store)
 }
 

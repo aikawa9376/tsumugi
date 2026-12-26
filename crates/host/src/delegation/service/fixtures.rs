@@ -60,7 +60,7 @@ pub(super) fn watching(
     tags: Vec<String>,
 ) -> (tempfile::TempDir, Context, Session, tsumugi_term::Session) {
     let dir = tempfile::tempdir().unwrap();
-    let mut store = Store::open(&dir.path().join("state.sqlite3")).unwrap();
+    let mut store = crate::delegation::store::tests::prepared_at(&dir.path().join("state.sqlite3"));
     let id = register(&mut store, agent, "review", dir.path());
     store
         .learn_conversation(id, "123e4567-e89b-12d3-a456-426614174000")
