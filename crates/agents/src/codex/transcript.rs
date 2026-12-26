@@ -1295,3 +1295,65 @@ mod tests {
         assert_eq!(reader.turn_start(), 0);
     }
 }
+
+#[cfg(test)]
+mod lookup_tests {
+    use super::*;
+    use std::time::Instant;
+
+    const ID: &str = "00000000-0000-7000-8000-000000000001";
+
+    fn write(root: &Path, dir: &str, id: &str) -> PathBuf {
+        let dir = root.join(dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(format!("rollout-test-{id}.jsonl"));
+        std::fs::write(&path, "").unwrap();
+        path
+    }
+
+    #[test]
+    fn the_utc_day_and_its_neighbours_precede_the_general_search() {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path();
+        let flat = write(root, "sessions", ID);
+        let yesterday = write(root, "sessions/1969/12/31", ID);
+        let tomorrow = write(root, "sessions/1970/01/02", ID);
+        let today = write(root, "sessions/1970/01/01", ID);
+        for expected in [today, yesterday, tomorrow, flat] {
+            assert_eq!(find(root, ID).as_ref(), Some(&expected));
+            std::fs::remove_file(expected).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_remembered_location_wins_until_it_disappears() {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path();
+        let mut lookup = Lookup::default();
+        let now = Instant::now();
+        let old = write(root, "sessions/2000/01/01", ID);
+        assert_eq!(lookup.resolve(root, ID, now), Some(old.as_path()));
+        let new = write(root, "sessions/1970/01/01", ID);
+        assert_eq!(lookup.resolve(root, ID, now), Some(old.as_path()));
+        std::fs::remove_file(old).unwrap();
+        assert_eq!(lookup.resolve(root, ID, now), Some(new.as_path()));
+        std::fs::remove_file(new).unwrap();
+        let archive = write(root, "archived_sessions", ID);
+        assert_eq!(lookup.resolve(root, ID, now), Some(archive.as_path()));
+    }
+
+    #[test]
+    fn a_miss_delays_only_the_general_search_and_retries_even_legacy_ids() {
+        for id in [ID, "01234567-89ab-cdef-0123-456789abcdef"] {
+            let root = tempfile::tempdir().unwrap();
+            let root = root.path();
+            std::fs::create_dir_all(root.join("sessions/2000/01/01")).unwrap();
+            let mut lookup = Lookup::default();
+            let now = Instant::now();
+            assert_eq!(lookup.resolve(root, id, now), None);
+            let path = write(root, "sessions/2000/01/01", id);
+            assert_eq!(lookup.resolve(root, id, now), None);
+            assert_eq!(lookup.resolve(root, id, now + RETRY), Some(path.as_path()));
+        }
+    }
+}

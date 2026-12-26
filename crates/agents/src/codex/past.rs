@@ -179,6 +179,24 @@ mod tests {
     }
 
     #[test]
+    fn listing_stops_after_metadata_for_a_named_thread_and_after_the_first_prompt_otherwise() {
+        let header = meta(ID, "/r", "cli") + "\n";
+        let prompt = said("first") + "\n";
+        let text = format!("{header}{prompt}{}", said("later"));
+        for indexed in [true, false] {
+            let mut names = HashMap::new();
+            if indexed {
+                names.insert(ID.to_string(), "indexed".to_string());
+            }
+            let mut input = std::io::Cursor::new(text.as_bytes());
+            let row = record(&mut input, None, &names).unwrap();
+            assert_eq!(row.title, if indexed { "indexed" } else { "first" });
+            let end = header.len() + if indexed { 0 } else { prompt.len() };
+            assert_eq!(input.position(), end as u64);
+        }
+    }
+
+    #[test]
     fn a_conversation_is_named_by_its_first_prompt_past_what_codex_adds() {
         let root = tempfile::tempdir().unwrap();
         write(

@@ -184,6 +184,36 @@ mod tests {
     }
 
     #[test]
+    fn listing_never_reads_a_byte_twice_even_when_head_and_tail_overlap() {
+        struct Once(std::io::Cursor<Vec<u8>>);
+        impl Read for Once {
+            fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+                self.0.read(buf)
+            }
+        }
+        impl Seek for Once {
+            fn seek(&mut self, pos: SeekFrom) -> std::io::Result<u64> {
+                let before = self.0.position();
+                let after = self.0.seek(pos)?;
+                assert!(after >= before, "reread at {after} after reaching {before}");
+                Ok(after)
+            }
+        }
+        for padding in [0, HEAD - TAIL / 2] {
+            let text = format!(
+                "{}{}{}",
+                "\n".repeat(padding as usize),
+                user("/r", json!("hello")),
+                line(json!({"type":"custom-title","customTitle":"latest"}))
+            );
+            let len = text.len() as u64;
+            let seen = scan(Once(std::io::Cursor::new(text.into_bytes())), len).unwrap();
+            assert_eq!(seen.prompt.as_deref(), Some("hello"));
+            assert_eq!(seen.title.as_deref(), Some("latest"));
+        }
+    }
+
+    #[test]
     fn a_conversation_is_named_by_its_first_prompt_in_the_directory_it_ran_in() {
         let projects = tempfile::tempdir().unwrap();
         write(
