@@ -193,6 +193,7 @@ impl IssueCounts {
 /// A session that needs the user.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct NeedsYou {
+    pub can_dismiss_reply: bool,
     pub session: String,
     pub name: String,
     pub workspace: String,
@@ -887,6 +888,12 @@ fn overview(work: &WorkSnapshot) -> Overview {
                 }
             };
             overview.needs_you.push(NeedsYou {
+                can_dismiss_reply: session.state == State::Done
+                    && work
+                        .tree
+                        .replies
+                        .as_ref()
+                        .is_some_and(|r| r.contains(&session.id)),
                 session: session.id.clone(),
                 name: session.name.clone(),
                 workspace: workspace.into(),
