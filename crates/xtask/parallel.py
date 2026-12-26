@@ -7,6 +7,7 @@ import re
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -98,19 +99,23 @@ def watch_parent():
     stopped.set()
 
 
-def capture(args, **options):
+def capture(args, name=None, **options):
     if stopped.is_set():
         raise InterruptedError
-    with subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                          start_new_session=os.name == "posix", **options) as child:
+    # A file, not a pipe: a process a test leaves behind would hold a pipe open.
+    with tempfile.TemporaryFile() as told:
+        def output():
+            told.seek(0)
+            return told.read().decode("utf-8", "replace")
+
+        child = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=told,
+                                 start_new_session=os.name == "posix", **options)
         try:
             while not stopped.is_set():
                 try:
-                    data, _ = child.communicate(timeout=0.25)
-                    return child.returncode, data.decode("utf-8", "replace")
+                    return child.wait(timeout=0.25), output()
                 except subprocess.TimeoutExpired:
                     continue
-            raise InterruptedError
         finally:
             if child.poll() is None:
                 try:
@@ -120,6 +125,10 @@ def capture(args, **options):
                         child.kill()
                 except ProcessLookupError:
                     pass
+                child.wait()
+        if name:
+            print(f"Stopped {name}\n{output()}", flush=True)
+        raise InterruptedError
 
 
 def run_test(program, env, threads):
@@ -128,7 +137,7 @@ def run_test(program, env, threads):
     start = time.monotonic()
     try:
         status, output = capture(
-            [program["executable"], f"--test-threads={threads}"],
+            [program["executable"], f"--test-threads={threads}"], name,
             cwd=env["CARGO_MANIFEST_DIR"], env=env, stderr=subprocess.STDOUT)
     except InterruptedError:
         raise
@@ -154,8 +163,9 @@ def main(cores, cargo, *args):
         return status
     packages = {p["id"]: p for p in json.loads(metadata)["packages"]}
 
+    # Each keeps a thread per core, as under cargo test: the slow tests wait
+    # rather than compute.
     workers = min(3, (cores + 1) // 2)
-    threads = max(1, cores // workers)
     results = []
     times = []
     start = time.monotonic()
@@ -164,7 +174,7 @@ def main(cores, cargo, *args):
         for index, test in enumerate(tests):
             pkg = packages[test["package_id"]]
             env = environment(pkg, test, index, linked, outputs)
-            jobs.append(pool.submit(run_test, test, env, threads))
+            jobs.append(pool.submit(run_test, test, env, cores))
         for job in as_completed(jobs):
             name, status, output, elapsed = job.result()
             print(f"Running {name}\n{output}", flush=True)
