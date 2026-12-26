@@ -180,6 +180,21 @@ mod tests {
     use super::*;
     use crate::components::rows;
     use tsumugi_model::Agent;
+    #[test]
+    fn clearing_both_limits_removes_only_the_edited_override() {
+        let mut s = Settings::default();
+        let guard = &mut s.governor.usage_guard;
+        guard.set_agent_override(Agent::Generic, Some(7), None);
+        edit_reserve(guard, Agent::Codex, Reserve::Session, "0");
+        edit_reserve(guard, Agent::Codex, Reserve::Week, "25");
+        assert_eq!(guard.session_min_left_pct_for(Agent::Codex), 0);
+        edit_reserve(guard, Agent::Codex, Reserve::Session, "");
+        assert_eq!(guard.session_min_left_pct_for(Agent::Codex), 20);
+        assert_eq!(guard.week_min_left_pct_for(Agent::Codex), 25);
+        edit_reserve(guard, Agent::Codex, Reserve::Week, "");
+        assert_eq!(guard.agents.len(), 1);
+        assert_eq!(guard.agents[0].agent, Agent::Generic);
+    }
 
     #[test]
     fn fallback_buttons_name_the_profile_and_disable_moves_at_the_ends() {
