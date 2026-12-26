@@ -43,6 +43,7 @@ internal class NotificationTransitions(private val machine: String) {
         val number: ULong?,
         val question: Prompt.Question?,
         val alerted: Boolean,
+        val reply: Boolean,
     )
 
     private var host: String? = null
@@ -58,6 +59,7 @@ internal class NotificationTransitions(private val machine: String) {
         sessions: List<SessionEntry>,
         viewing: SessionKey?,
         kinds: NotificationKinds = NotificationKinds(),
+        clearReply: (SessionKey) -> Unit = {},
     ): List<SessionAlert> {
         val sameHost = this.host == host
         val next = mutableMapOf<String, Wait>()
@@ -72,11 +74,14 @@ internal class NotificationTransitions(private val machine: String) {
             val newWait = number != null && oldNumber != null && number > oldNumber
             val target = SessionKey(machine, entry.session)
             val allowed = sameHost && target != viewing && kinds.allows(levelOf(entry))
-            val announce = allowed && (before == null || newWait)
+            val dismissed = sameHost && kind == "reported" && previous[entry.session]?.reply == true
+            if (dismissed) clearReply(target)
+            val announce = allowed && !dismissed && (before == null || newWait)
             val announced = !newWait && before?.alerted == true
             val update = allowed && announced && question != null && question != before?.question
             next[entry.session] = Wait(
                 kind, listOfNotNull(number, oldNumber).maxOrNull(), question, announce || announced,
+                entry.prompt is Prompt.Reply,
             )
             if (announce || update) {
                 alerts += SessionAlert(target, entry.name, statusOf(entry), entry.agentKey, question, update)

@@ -63,14 +63,16 @@ internal class SessionRows(
         val open = session.session in opened
         val caption = caption(tree, session)
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SessionCard(
-                session, selectedId == session.session, caption,
-                below = {
-                    if (folded.isNotEmpty()) {
-                        WorkerStrip(folded, open) { onToggle(session.session) }
-                    }
-                },
-            ) { onOpen(session.session) }
+            ReplySwipe(session.session) {
+                SessionCard(
+                    session, selectedId == session.session, caption,
+                    below = {
+                        if (folded.isNotEmpty()) {
+                            WorkerStrip(folded, open) { onToggle(session.session) }
+                        }
+                    },
+                ) { onOpen(session.session) }
+            }
             if (open && folded.isNotEmpty()) {
                 val rail = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
                 // Each level's rail sits a little nearer the cards, in the gutter beside them.

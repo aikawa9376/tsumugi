@@ -369,6 +369,7 @@ class SessionNotificationService : Service() {
                         for (alert in transitions.take(
                             view.workGeneration, view.sessions, work.visibleSession,
                             BackgroundNotifications.kinds(this@SessionNotificationService),
+                            clearReply = { manager.cancel(it.notificationUri().toString(), ALERT_ID) },
                         )) {
                             postAlert(alert, machine?.name.orEmpty(), view.generation)
                         }

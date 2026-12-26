@@ -351,6 +351,7 @@ internal fun SessionPane(
                         compactHeight = compactHeight,
                         canSend = { text -> !starting && target != null && connected && screen.drafts.canSend(target, text) },
                         sideChatStarting = starting,
+                        onDismissReply = LocalReplyDismissals.current.action(selection.session),
                         onSideChat = if (detail?.offersSideChat == true) ({ sideChat(null) }) else null,
                         canAttach = screen.drafts.canAttach(selection),
                         canChoose = screen.drafts.canChoose(selection),
@@ -620,6 +621,7 @@ private fun Composer(
     onReplaceImage: (DraftImage, DraftImage) -> Unit,
     onSend: () -> Unit,
     sideChatStarting: Boolean,
+    onDismissReply: (() -> Unit)?,
     onSideChat: (() -> Unit)?,
     onAllowAnotherSend: () -> Unit,
     consoleSupported: Boolean,
@@ -718,6 +720,7 @@ private fun Composer(
                 val menu: @Composable () -> Unit = {
                     ComposerMenuButton(
                         floating = typing,
+                        onDismissReply = onDismissReply,
                         onSideChat = if (offersComposerSideChat(onSideChat != null, input.sendEnabled)) onSideChat else null,
                         enabled = !busy,
                         canAttach = canAttach,
@@ -796,6 +799,7 @@ private fun Composer(
 @Composable
 private fun ComposerMenuButton(
     floating: Boolean,
+    onDismissReply: (() -> Unit)?,
     onSideChat: (() -> Unit)?,
     enabled: Boolean,
     canAttach: Boolean,
@@ -829,6 +833,12 @@ private fun ComposerMenuButton(
             }
         }
         DropdownMenu(expanded = enabled && expanded, onDismissRequest = { expanded = false }) {
+            if (onDismissReply != null) {
+                DropdownMenuItem(text = { Text("Dismiss reply wait") }, onClick = {
+                    expanded = false
+                    onDismissReply()
+                })
+            }
             if (onSideChat != null) {
                 DropdownMenuItem(text = { Text("Send as side chat") }, onClick = {
                     expanded = false
