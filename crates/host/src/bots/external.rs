@@ -558,7 +558,7 @@ mod tests {
             .session_id("saved")
             .state(State::Working)
             .build();
-        let busy = |chat| occupies(std::slice::from_ref(chat), home, "b");
+        let busy = |chat: &Session| occupies(std::slice::from_ref(chat), home, "b");
         assert!(busy(&chat));
         assert!(!readable(&chat, true));
         chat.started_as = Some("b".into());
