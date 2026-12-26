@@ -479,6 +479,19 @@ mod tests {
     }
 
     #[test]
+    fn a_turn_that_ran_between_listings_is_read_after_a_dismissal() {
+        let mut replies = Replies::default();
+        let mut sessions = listed(&[("a", State::Done)]);
+        let now = Instant::now();
+        replies.look(&sessions, &read(&[("a", false)]), now);
+        let later = now + SETTLE * 3;
+        sessions[0].last_input_ms = Some(101);
+        assert_eq!(replies.to_read(&sessions, later).len(), 1);
+        assert_eq!(ids(&replies.look(&sessions, &read(&[("a", true)]), later)), ["a"]);
+        assert_eq!(replies.to_read(&sessions, later + SETTLE / 2).len(), 1);
+    }
+
+    #[test]
     fn a_turn_that_ends_again_after_working_is_judged_anew() {
         let mut replies = Replies::default();
         let now = Instant::now();

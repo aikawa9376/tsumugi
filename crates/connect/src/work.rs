@@ -407,6 +407,11 @@ mod tests {
         .await;
     }
 
+    #[tokio::test]
+    async fn dismiss_reply_wait_checks_the_mutation_connection_before_journaling() {
+        refuses_before_journaling(Ask::DismissReplyWait { session: "a".into() }, "Update the work host to dismiss a reply wait").await;
+    }
+
     async fn refuses_before_journaling(ask: Ask, why: &str) {
         let dir = tempfile::Builder::new()
             .prefix("tsumugi-w-")
