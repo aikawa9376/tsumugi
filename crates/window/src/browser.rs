@@ -292,6 +292,24 @@ fn scripts() -> Vec<&'static str> {
     ]
 }
 
+#[derive(Default)]
+struct Notes {
+    items: RefCell<Vec<annotations::Note>>,
+    version: Cell<u64>,
+}
+
+impl Notes {
+    fn borrow(&self) -> std::cell::Ref<'_, Vec<annotations::Note>> {
+        self.items.borrow()
+    }
+
+    fn borrow_mut(&self) -> std::cell::RefMut<'_, Vec<annotations::Note>> {
+        let items = self.items.borrow_mut();
+        self.version.set(self.version.get().wrapping_add(1));
+        items
+    }
+}
+
 struct Page {
     environment: EnvironmentId,
     view: Box<dyn PageView>,
@@ -314,7 +332,7 @@ struct Page {
     loads: Rc<Cell<u64>>,
     pending: Arc<Mutex<Option<String>>>,
     selection: Rc<RefCell<annotations::Selection>>,
-    notes: Rc<RefCell<Vec<annotations::Note>>>,
+    notes: Notes,
     /// What the page was asked to download, which the shelf lists.
     downloads: Rc<RefCell<downloads::Shelf>>,
     next_note: Cell<u64>,
@@ -1273,6 +1291,16 @@ fn BrowserView(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn notes_change_version_on_writes_only() {
+        let notes = Notes::default();
+        let seen = notes.version.get();
+        assert!(notes.borrow().is_empty());
+        assert_eq!(notes.version.get(), seen);
+        notes.borrow_mut().clear();
+        assert_ne!(notes.version.get(), seen);
+    }
 
     #[test]
     fn only_the_page_that_took_the_keys_can_give_them_back() {

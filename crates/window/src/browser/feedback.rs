@@ -202,9 +202,11 @@ pub(super) fn Feedback(
         let worktree = worktree.clone();
         move || {
             spawn(async move {
+                let mut version = None;
                 loop {
                     tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-                    if *notes.peek() == *page.notes.borrow() {
+                    let current = page.notes.version.get();
+                    if version.replace(current) == Some(current) {
                         continue;
                     }
                     let seen: Vec<u64> = notes.peek().iter().map(|n| n.id).collect();
