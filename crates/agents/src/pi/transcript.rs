@@ -182,6 +182,10 @@ impl Follow for Transcript {
 }
 
 impl ConversationReader for Transcript {
+    fn stamp(&self) -> Option<u64> {
+        self.path.as_deref().and_then(crate::tail::file_stamp)
+    }
+
     fn messages(&self) -> Vec<tsumugi_model::conversation::Message> {
         self.found.messages()
     }
@@ -208,6 +212,27 @@ mod tests {
     use super::*;
     use crate::links::{Kind, Touch};
     use crate::testing::append;
+
+    #[test]
+    fn stamp_follows_the_transcript() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let mut t = Transcript::open(root.into(), "c1".into(), root, root);
+        t.read();
+        assert_eq!(t.stamp(), None);
+        let path = reader(root, root, "c1").1;
+        t.read();
+        let initial = t.stamp().unwrap();
+        assert_eq!(t.stamp(), Some(initial));
+        append(&path, "{}\n");
+        let appended = t.stamp().unwrap();
+        assert_ne!(initial, appended);
+        std::fs::write(&path, "").unwrap();
+        let rewritten = t.stamp().unwrap();
+        assert_ne!(appended, rewritten);
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(t.stamp(), None);
+    }
 
     #[test]
     fn latest_context_counts_cached_input_once() {
