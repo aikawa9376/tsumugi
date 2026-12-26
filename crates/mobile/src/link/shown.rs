@@ -141,9 +141,8 @@ impl Shown {
     }
 
     pub fn select(&mut self, session: Option<String>) -> Next {
-        if self.session == session {
-            return Next::Nothing;
-        }
+        // A watch can coalesce closing and reopening the same session. The
+        // phone has already cleared its detail even if the id is unchanged.
         self.session = session;
         self.detail_changed = true;
         if self.syncing {
