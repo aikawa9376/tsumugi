@@ -570,6 +570,44 @@ async fn follow_markdown(mut f: Followed) {
     }
 }
 
+pub(crate) struct FrameMessages(document::Eval);
+
+impl FrameMessages {
+    pub(crate) fn listen(frame: &str, handler: &str) -> Self {
+        Self(document::eval(&frame_listener(frame, handler)))
+    }
+
+    pub(crate) async fn recv<T: serde::de::DeserializeOwned>(
+        &mut self,
+    ) -> Result<T, document::EvalError> {
+        self.0.recv().await
+    }
+}
+
+impl Drop for FrameMessages {
+    fn drop(&mut self) {
+        let _ = self.0.send("stop");
+    }
+}
+
+fn frame_listener(frame: &str, body: &str) -> String {
+    format!(
+        "const handler = e => {{
+           const f = document.getElementById({frame:?});
+           if (!f || e.source !== f.contentWindow) return;
+           const m = e.data;
+           if (!m) return;
+           {body}
+         }};
+         window.addEventListener('message', handler);
+         try {{
+           while ((await dioxus.recv()) !== 'stop') {{}}
+         }} finally {{
+           window.removeEventListener('message', handler);
+         }}"
+    )
+}
+
 /// Hear what the frame `frame`, which shows the document at `path`, tells:
 /// the file each link pressed leads to, handed to `on_link` when there is
 /// one, and how far down it is scrolled, kept in `top`.
@@ -580,18 +618,12 @@ async fn follow_frame(
     app: Option<crate::bridge::AppCtx>,
     top: Rc<Cell<f64>>,
 ) {
-    let mut heard = document::eval(&format!(
-        "window.addEventListener('message', (e) => {{
-           const f = document.getElementById({frame:?});
-           if (!f || e.source !== f.contentWindow) return;
-           const m = e.data;
-           if (!m) return;
-           if (m.tsumugiViewerLink === 1 && typeof m.path === 'string') dioxus.send(['link', m.path]);
-           if (m.tsumugiViewerOpen === 1 && typeof m.url === 'string') dioxus.send(['open', [m.url, m.modifier === true]]);
-           if (m.tsumugiViewerTop === 1 && typeof m.top === 'number') dioxus.send(['top', m.top]);
-         }});
-         await new Promise(() => {{}});"
-    ));
+    let mut heard = FrameMessages::listen(
+        &frame,
+        "if (m.tsumugiViewerLink === 1 && typeof m.path === 'string') dioxus.send(['link', m.path]);
+         if (m.tsumugiViewerOpen === 1 && typeof m.url === 'string') dioxus.send(['open', [m.url, m.modifier === true]]);
+         if (m.tsumugiViewerTop === 1 && typeof m.top === 'number') dioxus.send(['top', m.top]);",
+    );
     while let Ok((what, value)) = heard.recv::<(String, serde_json::Value)>().await {
         match (what.as_str(), value) {
             ("link", serde_json::Value::String(written)) => {
@@ -614,6 +646,26 @@ async fn follow_frame(
     }
 }
 
+// The relay outlives each page. Keep its destination on the iframe so
+// removing the page also removes the route, even when its id is reused.
+const KEY_RELAY: &str = r#"
+    if (window.__tsumugiFrameKeyRelay) return;
+    window.__tsumugiFrameKeyRelay = true;
+    window.addEventListener('message', e => {
+        const m = e.data;
+        if (!m || m.tsumugiViewerKey !== 1) return;
+        for (const f of document.querySelectorAll('iframe[data-viewer-box]')) {
+            if (e.source !== f.contentWindow) continue;
+            const b = document.getElementById(f.dataset.viewerBox);
+            if (b) b.dispatchEvent(new KeyboardEvent('keydown', {
+                key: m.key, code: m.code, ctrlKey: m.ctrlKey, metaKey: m.metaKey,
+                altKey: m.altKey, shiftKey: m.shiftKey, bubbles: true, cancelable: true
+            }));
+            return;
+        }
+    });
+"#;
+
 /// The frame `media_id` that draws `document` apart from the window, at
 /// `zoom` and, given `top`, scrolled that far down, handing the keys pressed in it to the
 /// viewer's box `box_id`. A page of the window's own `scheme`, `light` or
@@ -627,7 +679,6 @@ pub fn page_frame(
     scheme: Option<&'static str>,
     document: String,
 ) -> Element {
-    let relay_id = media_id.clone();
     let (class, style) = match scheme {
         Some(scheme) => (
             "viewer-frame viewer-document",
@@ -640,6 +691,7 @@ pub fn page_frame(
             id: "{media_id}",
             class,
             style,
+            "data-viewer-box": "{box_id}",
             "srcdoc": "{document}",
             "sandbox": "allow-scripts allow-forms",
             onload: move |_| {
@@ -650,20 +702,7 @@ pub fn page_frame(
                 ));
             },
             onmounted: move |_| {
-                // Keys pressed in the page come back to the viewer,
-                // which hands them on as if pressed on itself.
-                document::eval(&format!(
-                    "window.addEventListener('message', (e) => {{
-                       const f = document.getElementById({relay_id:?});
-                       const b = document.getElementById({box_id:?});
-                       if (!f || !b || e.source !== f.contentWindow) return;
-                       const m = e.data;
-                       if (!m || m.tsumugiViewerKey !== 1) return;
-                       b.dispatchEvent(new KeyboardEvent('keydown', {{key: m.key, code: m.code,
-                         ctrlKey: m.ctrlKey, metaKey: m.metaKey, altKey: m.altKey,
-                         shiftKey: m.shiftKey, bubbles: true, cancelable: true}}));
-                     }});"
-                ));
+                document::eval(KEY_RELAY);
             },
         }
     }
@@ -749,7 +788,9 @@ mod tests {
 
     #[test]
     fn remounting_a_page_keeps_one_key_relay_for_live_frames() {
-        let guard = KEY_RELAY.find("if (window.__tsumugiFrameKeyRelay) return").unwrap();
+        let guard = KEY_RELAY
+            .find("if (window.__tsumugiFrameKeyRelay) return")
+            .unwrap();
         let install = KEY_RELAY.find("window.addEventListener('message'").unwrap();
         assert!(guard < install);
         assert!(KEY_RELAY.contains("window.__tsumugiFrameKeyRelay = true"));
@@ -768,10 +809,10 @@ mod tests {
         assert!(script.contains("window.removeEventListener('message', handler)"));
         assert!(!script.contains("new Promise(() => {})"));
 
-        use std::task::{Context, Poll};
         use dioxus::core::internal::generational_box::Owner;
         use document::{EvalError, Evaluator};
         use serde_json::Value;
+        use std::task::{Context, Poll};
 
         struct Probe(Rc<Cell<usize>>);
         impl Evaluator for Probe {
@@ -790,15 +831,16 @@ mod tests {
 
         let stops = Rc::new(Cell::new(0));
         let owner = Owner::default();
-        let eval = document::Eval::new(owner.insert(Box::new(Probe(stops.clone())) as Box<dyn Evaluator>));
+        let eval =
+            document::Eval::new(owner.insert(Box::new(Probe(stops.clone())) as Box<dyn Evaluator>));
         let mut dom = VirtualDom::new(|| {
-            let messages = FrameMessages(consume_context());
+            let mut messages = FrameMessages(consume_context());
             spawn(async move {
-                let _messages = messages;
-                std::future::pending::<()>().await;
+                let _ = messages.recv::<Value>().await;
             });
             rsx! {}
-        }).with_root_context(eval);
+        })
+        .with_root_context(eval);
         dom.rebuild_in_place();
         assert_eq!(stops.get(), 0);
         drop(dom);

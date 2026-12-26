@@ -171,14 +171,13 @@ pub(crate) fn ConversationScreen(
         let media_id = media_id.clone();
         move || {
             spawn(async move {
-                let mut heard = document::eval(&format!(
-                "window.addEventListener('message', e => {{
-                    const f=document.getElementById({media_id:?});
-                    if(!f || e.source!==f.contentWindow)return;
-                    const m=e.data;
-                    if(m && (typeof m.tsumugiConversationEarlier==='number' || m.tsumugiConversationCopy===1 || m.tsumugiViewerOpen===1 || m.tsumugiConversationFocus===1 || typeof m.tsumugiLocalIssue==='string' || typeof m.tsumugiConversationPicture==='string' || typeof m.tsumugiSessionCode==='string'))dioxus.send(m);
-                }}); await new Promise(() => {{}});"
-            ));
+                let mut heard = viewers::FrameMessages::listen(
+                    &media_id,
+                    "if (typeof m.tsumugiConversationEarlier === 'number' || m.tsumugiConversationCopy === 1 ||
+                         m.tsumugiViewerOpen === 1 || m.tsumugiConversationFocus === 1 ||
+                         typeof m.tsumugiLocalIssue === 'string' || typeof m.tsumugiConversationPicture === 'string' ||
+                         typeof m.tsumugiSessionCode === 'string') dioxus.send(m);",
+                );
                 while let Ok(m) = heard.recv::<serde_json::Value>().await {
                     let tab = current_tab.borrow().clone();
                     let environment = tab.environment().clone();
