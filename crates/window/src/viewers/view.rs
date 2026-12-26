@@ -748,6 +748,64 @@ mod tests {
     use super::*;
 
     #[test]
+    fn remounting_a_page_keeps_one_key_relay_for_live_frames() {
+        let guard = KEY_RELAY.find("if (window.__tsumugiFrameKeyRelay) return").unwrap();
+        let install = KEY_RELAY.find("window.addEventListener('message'").unwrap();
+        assert!(guard < install);
+        assert!(KEY_RELAY.contains("window.__tsumugiFrameKeyRelay = true"));
+        assert!(KEY_RELAY.contains("iframe[data-viewer-box]"));
+        assert!(KEY_RELAY.contains("e.source !== f.contentWindow"));
+        assert_eq!(KEY_RELAY.matches("dispatchEvent(").count(), 1);
+        assert!(!KEY_RELAY.contains("new Promise(() => {})"));
+    }
+
+    #[test]
+    fn frame_messages_stop_listening_when_the_owner_leaves() {
+        let script = frame_listener("tsumugi-report", "dioxus.send(m);");
+        assert!(script.contains("e.source !== f.contentWindow"));
+        assert!(script.contains("window.addEventListener('message', handler)"));
+        assert!(script.contains("await dioxus.recv()"));
+        assert!(script.contains("window.removeEventListener('message', handler)"));
+        assert!(!script.contains("new Promise(() => {})"));
+
+        use std::task::{Context, Poll};
+        use dioxus::core::internal::generational_box::Owner;
+        use document::{EvalError, Evaluator};
+        use serde_json::Value;
+
+        struct Probe(Rc<Cell<usize>>);
+        impl Evaluator for Probe {
+            fn send(&self, value: Value) -> Result<(), EvalError> {
+                assert_eq!(value, "stop");
+                self.0.set(self.0.get() + 1);
+                Ok(())
+            }
+            fn poll_recv(&mut self, _: &mut Context<'_>) -> Poll<Result<Value, EvalError>> {
+                Poll::Pending
+            }
+            fn poll_join(&mut self, _: &mut Context<'_>) -> Poll<Result<Value, EvalError>> {
+                Poll::Pending
+            }
+        }
+
+        let stops = Rc::new(Cell::new(0));
+        let owner = Owner::default();
+        let eval = document::Eval::new(owner.insert(Box::new(Probe(stops.clone())) as Box<dyn Evaluator>));
+        let mut dom = VirtualDom::new(|| {
+            let messages = FrameMessages(consume_context());
+            spawn(async move {
+                let _messages = messages;
+                std::future::pending::<()>().await;
+            });
+            rsx! {}
+        }).with_root_context(eval);
+        dom.rebuild_in_place();
+        assert_eq!(stops.get(), 0);
+        drop(dom);
+        assert_eq!(stops.get(), 1);
+    }
+
+    #[test]
     fn a_pdf_page_is_asked_for_by_index_and_width() {
         assert_eq!(page_request("page/3/1600.png"), Some((3, 1600)));
         assert_eq!(page_request("page/3/1600"), None);
