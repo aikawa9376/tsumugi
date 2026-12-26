@@ -4,6 +4,7 @@
 //! The watchers record what they read as changes of the work.
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -58,6 +59,7 @@ pub type Outbox = Arc<dyn Fn(WindowId, Event) + Send + Sync>;
 #[derive(Clone)]
 pub struct Watched {
     pub(crate) slack: Arc<crate::bots::slack::Workers>,
+    publications: Arc<AtomicU64>,
     host: Arc<Mutex<Host>>,
     events: Outbox,
     seen: watch::Receiver<Vec<Seen>>,
@@ -74,7 +76,16 @@ pub struct Watched {
 
 impl Watched {
     pub fn new(host: Arc<Mutex<Host>>, events: Outbox) -> Self {
-        let (seen, again, relist, commands, inputs, pull_request_comments, usage_readings) = {
+        let (
+            seen,
+            again,
+            relist,
+            commands,
+            inputs,
+            pull_request_comments,
+            usage_readings,
+            publications,
+        ) = {
             let host = lock(&host);
             (
                 host.seen(),
@@ -84,11 +95,13 @@ impl Watched {
                 host.inputs(),
                 host.pull_request_comments.clone(),
                 host.usage_readings.clone(),
+                host.publications.clone(),
             )
         };
         Self {
             host,
             slack: Arc::default(),
+            publications,
             events,
             seen,
             again,
@@ -306,6 +319,10 @@ impl Watched {
     /// A cached read is due again when this number changes.
     fn read_request(&self) -> u64 {
         *self.again.borrow()
+    }
+
+    pub(crate) fn publication_revision(&self) -> u64 {
+        self.publications.load(Ordering::Acquire)
     }
 
     /// Tell each window what changed of what it shows of what was read.

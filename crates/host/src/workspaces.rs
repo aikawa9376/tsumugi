@@ -25,12 +25,73 @@ pub async fn root_of(dir: &Path) -> PathBuf {
 
 /// The workspaces kept in `directory`, none before any is.
 pub fn load(directory: &Path) -> Result<BTreeSet<PathBuf>, String> {
+    parse(directory, &read(directory)?)
+}
+
+fn read(directory: &Path) -> Result<Vec<u8>, String> {
     let path = directory.join(FILE);
     match std::fs::read(&path) {
-        Ok(bytes) => serde_json::from_slice(&bytes)
-            .map_err(|error| format!("cannot read {}: {error}", path.display())),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(BTreeSet::new()),
+        Ok(bytes) => Ok(bytes),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(b"[]".to_vec()),
         Err(error) => Err(format!("cannot read {}: {error}", path.display())),
+    }
+}
+
+fn parse(directory: &Path, bytes: &[u8]) -> Result<BTreeSet<PathBuf>, String> {
+    serde_json::from_slice(bytes)
+        .map_err(|error| format!("cannot read {}: {error}", directory.join(FILE).display()))
+}
+
+#[derive(Default)]
+pub(crate) struct Cached {
+    bytes: Option<Vec<u8>>,
+    kept: BTreeSet<PathBuf>,
+    members: Vec<PathBuf>,
+}
+
+impl Cached {
+    // A replacement can have both the same size and the same timestamp.
+    fn refresh(&mut self, directory: &Path, members: &[PathBuf]) -> Result<bool, String> {
+        let _keeping = KEEPING.lock().unwrap_or_else(|e| e.into_inner());
+        let bytes = read(directory)?;
+        let changed = self.bytes.as_ref() != Some(&bytes);
+        if !changed && self.members == members {
+            return Ok(false);
+        }
+        let mut kept = if changed {
+            parse(directory, &bytes)?
+        } else {
+            self.kept.clone()
+        };
+        let before = kept.len();
+        kept.extend(members.iter().cloned());
+        self.bytes = Some(if kept.len() != before {
+            write(directory, &kept)?
+        } else {
+            bytes
+        });
+        self.kept = kept;
+        self.members = members.to_vec();
+        Ok(changed)
+    }
+
+    pub(crate) fn directories(
+        &mut self,
+        directory: &Path,
+        members: &[PathBuf],
+    ) -> Result<Vec<PathBuf>, String> {
+        if let Err(error) = self.refresh(directory, members) {
+            // A failed write must not hide the workspaces still readable.
+            let kept = load(directory)?;
+            tracing::warn!(%error, "cannot keep the projects' repositories in the tree");
+            return Ok(kept.into_iter().filter(|dir| dir.is_dir()).collect());
+        }
+        Ok(self
+            .kept
+            .iter()
+            .filter(|dir| dir.is_dir())
+            .cloned()
+            .collect())
     }
 }
 
@@ -65,10 +126,12 @@ fn change(
     Ok(true)
 }
 
-fn write(directory: &Path, kept: &BTreeSet<PathBuf>) -> Result<(), String> {
+fn write(directory: &Path, kept: &BTreeSet<PathBuf>) -> Result<Vec<u8>, String> {
     std::fs::create_dir_all(directory).map_err(|error| error.to_string())?;
     let bytes = serde_json::to_vec_pretty(kept).map_err(|error| error.to_string())?;
-    tsumugi_sys::fs::replace(directory.join(FILE), bytes, 0o644).map_err(|error| error.to_string())
+    tsumugi_sys::fs::replace(directory.join(FILE), &bytes, 0o644)
+        .map_err(|error| error.to_string())?;
+    Ok(bytes)
 }
 
 #[cfg(test)]
@@ -77,6 +140,27 @@ mod tests {
 
     fn kept(directory: &Path) -> Vec<PathBuf> {
         load(directory).unwrap().into_iter().collect()
+    }
+
+    #[test]
+    fn unchanged_workspaces_reuse_the_parse_and_same_size_edits_are_seen() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let mut cache = Cached::default();
+        let path = root.join(FILE);
+        std::fs::write(&path, r#"["a"]"#).unwrap();
+        assert!(cache.refresh(root, &[]).unwrap());
+        assert!(!cache.refresh(root, &[]).unwrap());
+        std::fs::write(&path, r#"["b"]"#).unwrap();
+        assert!(cache.refresh(root, &[]).unwrap());
+        assert_eq!(cache.kept, BTreeSet::from([PathBuf::from("b")]));
+        let members = [PathBuf::from("repo")];
+        cache.refresh(root, &members).unwrap();
+        assert!(load(root).unwrap().contains(&members[0]));
+        assert!(!cache.refresh(root, &members).unwrap());
+        std::fs::remove_file(path).unwrap();
+        cache.refresh(root, &members).unwrap();
+        assert_eq!(load(root).unwrap(), BTreeSet::from(members));
     }
 
     #[test]

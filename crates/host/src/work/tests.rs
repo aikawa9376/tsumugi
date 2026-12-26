@@ -56,6 +56,22 @@ fn detail_watchers_distinguish_reopened_and_new_windows_with_the_same_sight() {
 }
 
 #[test]
+fn independent_watchers_share_publication_invalidations() {
+    use crate::watch::Watched;
+    use std::sync::{Arc, Mutex};
+    let host = Arc::new(Mutex::new(two_windows("a", "b")));
+    let watcher = || Watched::new(host.clone(), Arc::new(|_, _| {}));
+    let reader = watcher();
+    let writer = watcher();
+    let revision = || reader.publication_revision();
+    let before = revision();
+    writer.record([TreeChange::Resources {
+        resources: Vec::new(),
+    }]);
+    assert_ne!(before, revision());
+}
+
+#[test]
 fn resources_reach_every_window_and_are_in_a_new_windows_snapshot() {
     let mut host = two_windows("a", "b");
     let resource = tsumugi_model::Resource {

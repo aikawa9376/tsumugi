@@ -23,7 +23,7 @@ mod client;
 mod commands;
 #[cfg(test)]
 mod fixtures;
-mod mirroring;
+pub(crate) mod mirroring;
 mod models;
 mod moves;
 mod projects;
