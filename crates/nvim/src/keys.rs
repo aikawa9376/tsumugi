@@ -72,13 +72,10 @@ mod tests {
     }
 
     #[test]
-    fn less_than_is_escaped_so_it_does_not_start_a_key_name() {
-        assert_eq!(n(Key::new("<")).as_deref(), Some("<lt>"));
-    }
-
-    #[test]
-    fn a_bare_space_is_named() {
-        assert_eq!(n(Key::new(" ")).as_deref(), Some("<Space>"));
+    fn special_characters_use_key_names() {
+        for (key, name) in [("<", "<lt>"), (" ", "<Space>")] {
+            assert_eq!(n(Key::new(key)).as_deref(), Some(name), "{key:?}");
+        }
     }
 
     #[test]
