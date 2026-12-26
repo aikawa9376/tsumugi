@@ -389,6 +389,28 @@ mod tests {
     }
 
     #[test]
+    fn the_first_prompt_skips_notifications_and_preserves_literal_tags() {
+        let root = tempfile::tempdir().unwrap();
+        let literal = "show <SYSTEM_MESSAGE>[schedule]\nmine</SYSTEM_MESSAGE>";
+        let path = write_transcript(
+            root.path(),
+            "c1",
+            &[
+                json!({"type":"USER_INPUT","content":"<SYSTEM_MESSAGE>notice</SYSTEM_MESSAGE>"}),
+                json!({"type":"USER_INPUT","content":format!("<USER_REQUEST>{literal}</USER_REQUEST><SYSTEM_MESSAGE>notice</SYSTEM_MESSAGE>")}),
+            ],
+        );
+        assert_eq!(first_prompt(&path).as_deref(), Some(literal));
+        for end in ["", "</USER_REQUEST>"] {
+            let content = format!("<USER_REQUEST>{literal}{end}");
+            let input = request(&content);
+            assert_eq!(input.text, literal);
+            assert!(input.messages.is_empty());
+        }
+        assert_eq!(request(" plain ").text, "plain");
+    }
+
+    #[test]
     fn an_untitled_conversation_uses_its_preview_or_first_prompt() {
         let root = tempfile::tempdir().unwrap();
         write_transcript(

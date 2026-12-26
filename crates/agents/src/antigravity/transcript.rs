@@ -701,6 +701,34 @@ mod tests {
     }
 
     #[test]
+    fn notifications_are_delivered_in_order_with_or_without_a_prompt() {
+        for prompt in ["", "<USER_REQUEST>hello</USER_REQUEST>"] {
+            let root = tempfile::tempdir().unwrap();
+            let content = format!(
+                "{prompt}<SYSTEM_MESSAGE>[schedule]\nfirst</SYSTEM_MESSAGE><SYSTEM_MESSAGE>ignored</SYSTEM_MESSAGE><SYSTEM_MESSAGE>[schedule]\nsecond</SYSTEM_MESSAGE><SYSTEM_MESSAGE>[schedule]\npartial"
+            );
+            kept(
+                root.path(),
+                "c1",
+                &[line(json!({"type":"USER_INPUT","content":content}))],
+            );
+            let mut r = Transcript::open(root.path().into(), "c1".into(), root.path(), root.path());
+            r.read();
+            let count = usize::from(!prompt.is_empty());
+            assert_eq!(r.stats().user_turns, count as u64);
+            let messages = r.messages();
+            assert_eq!(messages.len(), count + 2);
+            if count == 1 {
+                assert_eq!(messages[0].text, "hello");
+            }
+            for (message, body) in messages[count..].iter().zip(["first", "second"]) {
+                assert!(message.incoming.is_some());
+                assert_eq!(message.tool.as_ref().unwrap().output.as_deref(), Some(body));
+            }
+        }
+    }
+
+    #[test]
     fn incoming_envelopes() {
         for system in [true, false] {
             crate::links::check_incoming(|raw| {
