@@ -528,12 +528,8 @@ fn a_remote_server_that_refuses_or_fails_is_told_apart() {
 fn a_remote_server_that_does_not_answer_in_time_or_answers_too_much_is_told_so() {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}/mcp", listener.local_addr().unwrap());
-    let held = std::thread::spawn(move || {
-        // Accepts, and says nothing.
-        let connection = listener.accept();
-        std::thread::sleep(Duration::from_secs(3));
-        drop(connection);
-    });
+    // Leave the connection queued until the client gives up. The listener
+    // completes the TCP handshake without sending an HTTP response.
     let quick = Budget {
         within: Duration::from_secs(1),
         ..Budget::default()
@@ -549,7 +545,7 @@ fn a_remote_server_that_does_not_answer_in_time_or_answers_too_much_is_told_so()
         ),
         "{status:?}"
     );
-    held.join().unwrap();
+    drop(listener);
     let (url, _) = fake::server(vec![json_reply(&"x".repeat(5000))]);
     let small = Budget {
         reply_limit: 1000,

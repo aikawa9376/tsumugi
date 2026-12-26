@@ -2184,7 +2184,7 @@ mod tests {
         assert!(told.contains("busy: false"), "{told}");
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn an_antigravity_stop_the_work_host_does_not_answer_lets_the_agent_stop() {
         // Waits only as long as the limit a Stop gets, so the test starts it
         // on a clock that is not waited for.
@@ -2604,7 +2604,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_client_call_while_the_work_host_is_not_running_says_so() {
         let dir = tempfile::tempdir().unwrap();
         let socket = ClientSocket::new(dir.path().join("nowhere"), Grant::Read);

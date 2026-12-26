@@ -759,7 +759,7 @@ fn recording_agent(dir: &Path, runs: &Path) -> PathBuf {
     std::fs::write(
         &path,
         format!(
-            "printf '%s ' \"$@\" | tr '\\n' ' ' >> '{}'\necho >> '{}'\nexec sleep 600\n",
+            "case \" $* \" in *' --plugin-dir '*) ;; *) exit 0;; esac\nprintf '%s ' \"$@\" | tr '\\n' ' ' >> '{}'\necho >> '{}'\nexec sleep 600\n",
             runs.display(),
             runs.display()
         ),
@@ -798,7 +798,7 @@ fn an_existing_mcp_bridge_reaches_the_work_host_after_restart() {
     let credential = root.join("credential");
     let agent = root.join("agent.sh");
     std::fs::write(&agent, format!(
-        "if [ -n \"$TSUMUGI_DELEGATION_TOKEN\" ]; then printf '%s\\n' \"$@\" > '{}.args'; printf '%s\\n%s\\n' \"$TSUMUGI_DELEGATION_ROOT\" \"$TSUMUGI_DELEGATION_TOKEN\" > '{}.tmp'; mv '{}.tmp' '{}'; fi\nexec sleep 600\n",
+        "if [ -n \"$TSUMUGI_DELEGATION_TOKEN\" ]; then printf '%s\\n' \"$@\" > '{}.args'; printf '%s\\n%s\\n' \"$TSUMUGI_DELEGATION_ROOT\" \"$TSUMUGI_DELEGATION_TOKEN\" > '{}.tmp'; mv '{}.tmp' '{}'; exec sleep 600; fi\n",
         credential.display(), credential.display(), credential.display(), credential.display()
     )).unwrap();
     let config = root.join("config/tsumugi");
@@ -864,7 +864,17 @@ fn an_existing_mcp_bridge_reaches_the_work_host_after_restart() {
         assert_eq!(ask(sessions(2))["result"]["isError"], false);
         let stopped = isolated(root).args(["host", "stop"]).output().unwrap();
         assert!(stopped.status.success());
+        // A missing stream socket is retried throughout the replacement
+        // window. A datagram socket makes the same connect fail at once.
+        let socket = tsumugi_host::delegation::protocol::socket(Path::new(delegation_root));
+        assert!(std::os::unix::net::UnixStream::connect(&socket).is_err());
+        if socket.exists() {
+            std::fs::remove_file(&socket).unwrap();
+        }
+        let unavailable = std::os::unix::net::UnixDatagram::bind(&socket).unwrap();
         assert_eq!(ask(sessions(20))["result"]["isError"], true);
+        drop(unavailable);
+        std::fs::remove_file(socket).unwrap();
         let restarted = isolated(root).args(["host", "restart"]).output().unwrap();
         assert!(
             restarted.status.success(),

@@ -386,17 +386,26 @@ fn a_gateway_starts_the_instance_s_hosts_where_none_run_and_leaves_them_running_
 fn replying_agent(root: &std::path::Path) -> std::path::PathBuf {
     let agent = root.join("agent.sh");
     let typed = root.join("typed");
+    // The host waits for the image chip before sending the rest of the
+    // reply, so the agent must read the quoted path before Enter.
     std::fs::write(
         &agent,
         format!(
-            "case \" $* \" in *' --plugin-dir '*) ;; *) printf '[]\\n'; exit 0;; esac\n\
-             printf '\\033]7501;state=idle\\033\\\\'\n\
-             while IFS= read -r line; do\n\
-               printf '%s\\n' \"$line\" >> '{}'\n\
-               printf '\\033]7501;state=working\\033\\\\'\n\
-               sleep 1\n\
-               printf '\\033]7501;state=done\\033\\\\'\n\
-             done\n",
+            r#"case " $* " in *' --plugin-dir '*) ;; *) printf '[]\n'; exit 0;; esac
+printf '\033]7501;state=idle\033\\'
+while IFS= read -r line; do
+    printf '%s\n' "$line" >> '{0}'
+    printf '\033]7501;state=working\033\\'
+    sleep 1
+    printf '\033]7501;state=done\033\\'
+    if [[ "$line" == *'hello from the phone'* ]]; then
+        IFS= read -r -d '"' prefix || exit 1
+        IFS= read -r -d '"' image || exit 1
+        printf '%s"%s"' "$prefix" "$image" >> '{0}'
+        printf '\n[Image #1]\n'
+    fi
+done
+"#,
             typed.display(),
         ),
     )
@@ -408,7 +417,7 @@ fn replying_agent(root: &std::path::Path) -> std::path::PathBuf {
     std::fs::write(
         config.join("settings.toml"),
         format!(
-            "profile = \"fake\"\n[[profiles]]\nid = \"fake\"\nagent = \"claude\"\nhome = \"{}\"\n[profiles.launch]\ncommand = [\"/bin/sh\", \"{}\"]\nvia_shell = false\n",
+            "profile = \"fake\"\n[[profiles]]\nid = \"fake\"\nagent = \"claude\"\nhome = \"{}\"\n[profiles.launch]\ncommand = [\"bash\", \"{}\"]\nvia_shell = false\n",
             login.display(),
             agent.display(),
         ),
