@@ -292,7 +292,6 @@ mod tests {
         assert_eq!(format_remaining(0), "0s");
     }
 
-
     #[test]
     fn a_pairing_is_dated_by_how_long_ago_it_was() {
         let now = 10 * 24 * 60 * 60;

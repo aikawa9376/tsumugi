@@ -35,6 +35,8 @@ pub enum AdminAnswer {
         server: Fingerprint,
         listening: Vec<String>,
         open: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        open_remaining_secs: Option<u64>,
         /// Whether it announces itself on the local network now.
         #[serde(default)]
         announcing: bool,
@@ -113,7 +115,9 @@ mod tests {
                 json["status"]["open_remaining_secs"] = seconds.into();
             }
             let answer: AdminAnswer = serde_json::from_value(json.clone()).unwrap();
-            assert!(matches!(answer, AdminAnswer::Status { open_remaining_secs, .. } if open_remaining_secs == remaining));
+            assert!(
+                matches!(answer, AdminAnswer::Status { open_remaining_secs, .. } if open_remaining_secs == remaining)
+            );
             assert_eq!(serde_json::to_value(answer).unwrap(), json);
         }
     }

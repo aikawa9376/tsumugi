@@ -19,6 +19,7 @@ pub struct Serving {
     pub addresses: Vec<String>,
     /// Whether it accepts pairing requests now.
     pub pairing: bool,
+    pub open_remaining_secs: Option<u64>,
     /// Whether it announces itself on the local network.
     pub announcing: bool,
 }
@@ -96,6 +97,27 @@ impl ThisComputer {
         }
     }
 
+    /// Kept out of Serving so diagnostics cannot include the tunnel secret.
+    pub fn tailcat_address(&self, service_enabled: bool) -> Option<String> {
+        use std::io::{Read, Seek, SeekFrom};
+        match std::fs::read_to_string(self.log.with_file_name("tailcat.addr")) {
+            Ok(value) => return is_tailcat(value.trim()).then(|| value.trim().to_owned()),
+            Err(e) if service_enabled && e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => return None,
+        }
+        // Services started before address publication still print it at startup.
+        let mut log = std::fs::File::open(self.log.with_file_name("tailcat.log")).ok()?;
+        let start = log.metadata().ok()?.len().saturating_sub(65536);
+        log.seek(SeekFrom::Start(start)).ok()?;
+        let mut bytes = Vec::new();
+        log.take(65536).read_to_end(&mut bytes).ok()?;
+        String::from_utf8_lossy(&bytes)
+            .split_ascii_whitespace()
+            .rev()
+            .find(|word| is_tailcat(word))
+            .map(str::to_owned)
+    }
+
     fn is_own(&self, fingerprint: &str) -> bool {
         self.own.as_deref() == Some(fingerprint)
     }
@@ -115,12 +137,14 @@ impl ThisComputer {
                 server,
                 listening,
                 open,
+                open_remaining_secs,
                 announcing,
             }) => Some(Serving {
                 server: server.to_string(),
                 addresses: reachable_at(&listening, &tsumugi_net::host_name(), &local_addresses()),
                 listening,
                 pairing: open,
+                open_remaining_secs,
                 announcing,
             }),
             _ => None,
@@ -172,8 +196,12 @@ impl ThisComputer {
 
     /// Lets clients ask to pair for a while.
     pub async fn open_pairing(&self) -> Result<(), String> {
+        self.extend_pairing(0).await
+    }
+
+    pub async fn extend_pairing(&self, remaining: u64) -> Result<(), String> {
         self.ask(Admin::Open {
-            seconds: PAIRING_PERIOD.as_secs(),
+            seconds: PAIRING_PERIOD.as_secs().saturating_add(remaining),
         })
         .await
         .map(drop)
@@ -235,6 +263,14 @@ impl ThisComputer {
             .await
             .map_err(|e| e.to_string())
     }
+}
+
+fn is_tailcat(address: &str) -> bool {
+    address.starts_with("tc")
+        && address.len() > 64
+        && address
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
 }
 
 /// What another computer types to reach a gateway `listening` there, on
@@ -392,13 +428,17 @@ mod tests {
         let live = dir.path().join("tailcat.addr");
         let first = format!("tc{}", "a".repeat(80));
         let last = format!("tc{}", "B_-".repeat(30));
-        std::fs::write(dir.path().join("tailcat.log"), format!("{first}\naddress: {last}\ntcshort")).unwrap();
+        std::fs::write(
+            dir.path().join("tailcat.log"),
+            format!("{first}\naddress: {last}\ntcshort"),
+        )
+        .unwrap();
         assert_eq!(here.tailcat_address(false), None);
         assert_eq!(here.tailcat_address(true), Some(last));
         std::fs::write(&live, format!("{first}!")).unwrap();
         assert_eq!(here.tailcat_address(false), None);
         std::fs::write(&live, &first).unwrap();
-        for enabled in [true,false] {
+        for enabled in [true, false] {
             assert_eq!(here.tailcat_address(enabled).as_ref(), Some(&first));
         }
     }

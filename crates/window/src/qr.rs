@@ -4,7 +4,10 @@ mod tests {
 
     #[test]
     fn addresses_have_a_four_module_white_border_and_stable_pixels() {
-        for address in ["192.168.1.3:47130".to_owned(), format!("tc{}", "abc_-".repeat(100))] {
+        for address in [
+            "192.168.1.3:47130".to_owned(),
+            format!("tc{}", "abc_-".repeat(100)),
+        ] {
             let (size, svg) = svg_path(&address).unwrap();
             assert_eq!(svg_path(&address).unwrap(), (size, svg.clone()));
             assert!(svg.contains(&format!("viewBox=\"0 0 {size} {size}\"")));

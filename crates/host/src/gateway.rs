@@ -460,7 +460,33 @@ async fn tailcat_gateway_status(
     }
 }
 
+struct TailcatAddress(PathBuf);
+
+impl TailcatAddress {
+    fn prepare(path: PathBuf) -> io::Result<Self> {
+        match std::fs::remove_file(&path) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
+        let mut options = std::fs::OpenOptions::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        options.write(true).create_new(true).open(&path)?;
+        Ok(Self(path))
+    }
+}
+
+impl Drop for TailcatAddress {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
 async fn tailcat(files: &GatewayFiles, pair_requested: bool) -> std::io::Result<i32> {
+    use std::io::IsTerminal;
     use std::process::{Command, Stdio};
     let shutdown = tailcat_shutdown()?;
     tokio::pin!(shutdown);
@@ -497,6 +523,8 @@ async fn tailcat(files: &GatewayFiles, pair_requested: bool) -> std::io::Result<
     _tailcat_lock
         .try_lock()
         .map_err(|_| std::io::Error::other("Tailcat is already running for this instance"))?;
+    let address_path = files.key.with_file_name("tailcat.addr");
+    let mut address = TailcatAddress::prepare(address_path.clone())?;
     let key = files.key.with_file_name("tailcat.private.json");
     if !key.exists() {
         eprintln!("Creating a persistent Tailcat address; choosing a relay may take a moment.");
@@ -546,11 +574,17 @@ async fn tailcat(files: &GatewayFiles, pair_requested: bool) -> std::io::Result<
         };
         let target = tailcat_target(&listening)?;
         let mapping = format!("{DEFAULT_PORT}:{target}");
+        let mut command = Command::new("tailcat");
+        // Tailcat also prints the secret to stderr, which services append to a log.
+        if io::stderr().is_terminal() {
+            command.arg("serve").arg("--qr");
+        } else {
+            command.arg("serve").stderr(Stdio::null());
+        }
         let tunnel = Child(
-            Command::new("tailcat")
-                .arg("serve")
+            command
+                .env("TAILCAT_ADDR_FILE", &address.0)
                 .arg(format!("--key={}", key.display()))
-                .arg("--qr")
                 .arg(mapping)
                 .stdin(Stdio::null())
                 .spawn()?,
@@ -567,6 +601,7 @@ async fn tailcat(files: &GatewayFiles, pair_requested: bool) -> std::io::Result<
         let hosts = owned.as_ref().map(|_| tokio::spawn(keep_hosts_up()));
         let result =
             monitor_tailcat(files, tunnel, pairing, server, listening, &mut shutdown).await;
+        drop(address);
         if let Some(task) = hosts {
             task.abort();
         }
@@ -579,6 +614,7 @@ async fn tailcat(files: &GatewayFiles, pair_requested: bool) -> std::io::Result<
                 "the selected gateway stopped or changed; Tailcat has been stopped",
             ));
         }
+        address = TailcatAddress::prepare(address_path.clone())?;
     }
 }
 
@@ -842,12 +878,16 @@ impl Served {
                 }
                 Err(error) => AdminAnswer::Failed(error.to_string()),
             },
-            Admin::Status => AdminAnswer::Status {
-                server: self.server,
-                listening: self.listening.iter().map(ToString::to_string).collect(),
-                open: self.pairing.is_open(),
-                announcing: self.announcing.load(Ordering::Relaxed),
-            },
+            Admin::Status => {
+                let remaining = self.pairing.open_remaining();
+                AdminAnswer::Status {
+                    server: self.server,
+                    listening: self.listening.iter().map(ToString::to_string).collect(),
+                    open: remaining.is_some(),
+                    open_remaining_secs: remaining.map(|d| d.as_secs().max(1)),
+                    announcing: self.announcing.load(Ordering::Relaxed),
+                }
+            }
         }
     }
 }
@@ -897,6 +937,7 @@ mod tests {
         ));
     }
 
+    #[cfg(unix)]
     #[test]
     fn tailcat_replaces_stale_addresses_and_removes_them_on_drop() {
         use std::os::unix::fs::PermissionsExt;
@@ -904,7 +945,10 @@ mod tests {
         let path = dir.path().join("tailcat.addr");
         std::fs::write(&path, "obsolete").unwrap();
         let guard = TailcatAddress::prepare(path.clone()).unwrap();
-        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
         assert_eq!(std::fs::metadata(&path).unwrap().len(), 0);
         drop(guard);
         assert!(!path.exists());
