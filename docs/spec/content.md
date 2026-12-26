@@ -107,6 +107,10 @@ it, for Claude Code, Codex, Pi, OpenCode, Cursor and Antigravity, unless the use
 back to read earlier messages. What it already shows stays drawn as it is
 while new messages come in.
 
+Messages delivered through Antigravity notifications appear in the conversation
+even alongside a prompt. Notifications never count as user turns or supply
+the first prompt for a conversation title.
+
 The conversation shows the user's words, as bubbles, and the assistant's
 replies, without injected instructions or the tags an agent wraps pasted text
 in. All replies addressed to the user
@@ -704,6 +708,7 @@ by its key, its close button or a click outside it.
 - a question that came back with no answer, or was turned away or skipped, shows as not answered
 - the calls of Pi and Cursor are never drawn as a question
 - the edits and file writes of Claude Code, Codex, Antigravity, OpenCode, Pi and Cursor each open to a diff with its lines counted
+- Antigravity shows each incoming message in order and keeps notification tags typed inside a prompt as text
 - an Antigravity edit of several places opens as one diff, and a file it writes as lines added
 - the web searches and sub-agents of Antigravity and Codex are told as a web search and an agent, and Antigravity's MCP calls by the tool they called
 - the commands, searches and listings of OpenCode and Pi show among their calls
