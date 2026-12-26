@@ -468,6 +468,44 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn adjacent_wide_cells_and_fallback_symbols_split_multibyte_text() {
+        let s = screen(9, 1, "aé界👩‍💻※b".as_bytes());
+        let runs: Vec<_> = s.lines[0]
+            .runs
+            .iter()
+            .map(|r| (r.text.as_str(), r.width, r.wide, r.apart))
+            .collect();
+        assert_eq!(
+            runs,
+            [
+                ("aé", 2, false, false),
+                ("界", 2, true, true),
+                ("👩‍💻", 2, true, true),
+                ("※", 1, false, true),
+                ("b ", 2, false, false),
+            ]
+        );
+    }
+
+    #[test]
+    fn concealed_symbols_and_placeholders_join_the_surrounding_text() {
+        let input = format!("a\x1b[8m※e\u{301}\x1b[28m{PLACEHOLDER}\u{305}b");
+        let s = screen(5, 1, input.as_bytes());
+        let expected = screen(5, 1, b"a   b");
+        let mut line = expected.lines[0].clone();
+        line.runs[0].text = "a     b".into();
+        assert_eq!(s.lines[0], line);
+    }
+
+    #[test]
+    fn a_concealed_wide_cluster_keeps_two_columns_and_one_space_per_scalar() {
+        let s = screen(4, 1, "a\x1b[8m👩‍💻\x1b[28mb".as_bytes());
+        let mut expected = screen(4, 1, "a界b".as_bytes());
+        expected.lines[0].runs[1].text = "   ".into();
+        assert_eq!(s, expected);
+    }
+
+    #[test]
     fn plain_text_is_one_run_per_row() {
         let s = screen(10, 2, b"hello");
         assert_eq!(s.text(), vec!["hello", ""]);
