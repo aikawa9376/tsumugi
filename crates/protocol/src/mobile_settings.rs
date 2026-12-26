@@ -89,9 +89,18 @@ pub struct MobileVoiceInputSettings {
     pub refiner: Option<MobileModelTarget>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MobileAgentUsageGuard {
+    pub agent: Agent,
+    pub session_min_left_pct: Option<u8>,
+    pub week_min_left_pct: Option<u8>,
+}
+
 /// The guard that holds starts while their account has little usage left.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MobileUsageGuardSettings {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agents: Option<Vec<MobileAgentUsageGuard>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fallback_profiles: Option<Vec<ProfileId>>,
     pub enabled: bool,
@@ -300,6 +309,8 @@ pub struct MobileVoiceInputPatch {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MobileUsageGuardPatch {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agents: Option<Vec<MobileAgentUsageGuard>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fallback_profiles: Option<Vec<ProfileId>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -519,7 +530,11 @@ mod tests {
                     neovim_env_count: 0,
                 },
                 usage_guard: Some(MobileUsageGuardSettings {
-                    agents: Some(vec![MobileAgentUsageGuard { agent: Agent::Codex, session_min_left_pct: Some(0), week_min_left_pct: None }]),
+                    agents: Some(vec![MobileAgentUsageGuard {
+                        agent: Agent::Codex,
+                        session_min_left_pct: Some(0),
+                        week_min_left_pct: None,
+                    }]),
                     enabled: true,
                     session_min_left_pct: 20,
                     week_min_left_pct: 10,
@@ -621,7 +636,10 @@ mod tests {
         guard.agents = None;
         let wire = serde_json::to_value(&guard).unwrap();
         assert!(wire.get("agents").is_none());
-        assert_eq!(serde_json::from_value::<MobileUsageGuardSettings>(wire).unwrap(), guard);
+        assert_eq!(
+            serde_json::from_value::<MobileUsageGuardSettings>(wire).unwrap(),
+            guard
+        );
         let patch: MobileUsageGuardPatch = serde_json::from_str("{}").unwrap();
         assert_eq!(patch.agents, None);
         assert!(serde_json::to_value(patch).unwrap().get("agents").is_none());

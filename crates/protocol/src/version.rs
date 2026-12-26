@@ -251,6 +251,7 @@ pub const BOT_MCP_SERVERS: Version = Version(91);
 /// home screen widget, and whose session states name a Home Chat's bot.
 pub const BOT_WIDGET: Version = Version(92);
 pub const BOT_SIDE_CHAT: Version = Version(93);
+pub const AGENT_USAGE_GUARD: Version = Version(94);
 
 /// An older host ignores the request to end and may reopen the chat.
 pub const TIDY_AND_END: Version = Version(84);
@@ -321,6 +322,7 @@ pub const SPOKEN: &[Version] = &[
     BOT_MCP_SERVERS,
     BOT_WIDGET,
     BOT_SIDE_CHAT,
+    AGENT_USAGE_GUARD,
 ];
 
 /// The version two peers work in: the newest both speak, or none.
