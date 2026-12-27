@@ -39,7 +39,7 @@ fn session(percent: f64) -> Reading {
 fn judged(settings: &Settings, main: Reading, other: Reading) -> Verdict {
     judge(
         settings,
-        &id("main"),
+        (&id("main"), None),
         None,
         |_| true,
         |profile, _| {
@@ -116,7 +116,62 @@ fn a_limit_of_one_model_is_not_compared() {
         limit(Window::WeekOf("Opus".into()), 100.0, None),
         limit(Window::Other("extra".into()), 100.0, None),
     ]);
-    assert_eq!(judged(&settings(""), model, session(0.0)), Verdict::Go);
+    for profile in ["main", "codex"] {
+        assert_eq!(
+            judge(
+                &settings(""),
+                (&id(profile), None),
+                None,
+                |_| true,
+                |_, _| model.clone(),
+                NOW
+            ),
+            Verdict::Go
+        );
+    }
+}
+
+#[test]
+fn a_start_checks_only_its_models_pair_or_the_profile_default() {
+    let mut s = settings("");
+    let mut profile = AgentProfile::builtin(Agent::Antigravity);
+    profile.id = id("main");
+    *profile.options.model_mut() = "claude-test".into();
+    s.profiles[0] = profile;
+    let (session, week) = tsumugi_agents::adapter(Agent::Antigravity).usage_windows("claude-test");
+    let run = |model: Option<&str>, primary, other, five| {
+        judge(
+            &s,
+            (&id("main"), model),
+            None,
+            |_| false,
+            |_, _| {
+                Reading::Known(vec![
+                    limit(Window::Week, primary, Some(NOW + 30)),
+                    limit(week.clone(), other, Some(NOW + 20)),
+                    limit(session.clone(), five, Some(NOW + 10)),
+                ])
+            },
+            NOW,
+        )
+    };
+    assert_eq!(run(None, 97., 50., 0.), Verdict::Go);
+    assert_eq!(
+        held(run(Some("primary"), 97., 50., 0.)).short.window,
+        Window::Week
+    );
+    assert_eq!(run(Some("primary"), 50., 97., 100.), Verdict::Go);
+    let low = held(run(None, 50., 97., 0.)).short;
+    assert_eq!(
+        (low.window, low.left, low.resets_ms),
+        (week, 3, Some(NOW + 20))
+    );
+    let empty = held(run(None, 50., 50., 100.)).short;
+    assert!(empty.spent && empty.says().contains(&window_name(&session)));
+    assert_eq!(
+        (empty.window, empty.left, empty.resets_ms),
+        (session, 0, Some(NOW + 10))
+    );
 }
 
 #[test]
@@ -213,7 +268,7 @@ fn a_fallback_of_the_same_account_is_not_offered() {
     // Nor one that cannot do what is started.
     let refused = judge(
         &settings("action = 'fallback'"),
-        &id("main"),
+        (&id("main"), None),
         None,
         |_| false,
         |_, _| session(86.0),
@@ -544,7 +599,7 @@ async fn a_request_goes_on_when_its_account_is_not_read_in_time() {
             &watched,
             dir.path(),
             &settings,
-            &settings.profile,
+            (&settings.profile, None),
             None,
             |_| true,
             until,
@@ -577,7 +632,7 @@ fn tier_choices_precede_defaults_and_keep_their_own_launch() {
     );
     let mut ask = held(judge(
         &s,
-        &id("main"),
+        (&id("main"), None),
         Some(Tier::Light),
         |_| true,
         |p, _| {
@@ -605,7 +660,7 @@ fn skips_short_candidates_and_waits_for_the_first_usable_account() {
     let run = |last: Reading| {
         judge(
             &s,
-            &id("main"),
+            (&id("main"), None),
             None,
             |_| true,
             |p, _| match p.id.as_str() {
@@ -684,7 +739,14 @@ fn each_start_and_fallback_uses_its_own_agent_reserve() {
         "fallback_profiles=['codex']\n[[governor.usage_guard.agents]]\nagent='codex'\nsession_min_left_pct=0",
     );
     assert_eq!(
-        judge(&s, &id("codex"), None, |_| true, |_, _| session(95.), NOW),
+        judge(
+            &s,
+            (&id("codex"), None),
+            None,
+            |_| true,
+            |_, _| session(95.),
+            NOW
+        ),
         Verdict::Go
     );
     let ask = held(judged(&s, session(95.), session(95.)));
@@ -722,7 +784,7 @@ async fn a_review_reads_history_off_the_runtime_once_per_account_even_across_pro
     }
     let mut review = Review::new(&watched, root, &settings);
     for name in ["main", "twin", "main"] {
-        let Verdict::Move(moved) = review.verdict(&id(name), None, |_| true).await else {
+        let Verdict::Move(moved) = review.verdict((&id(name), None), None, |_| true).await else {
             panic!("expected a fallback for {name}");
         };
         assert_eq!(moved.to.profile, id("work"));

@@ -410,13 +410,13 @@ async fn look_now(watched: Watched, settings: Settings, trigger: Trigger) {
     if !settings.lessons.enabled {
         return;
     }
-    let (profile, _) = crate::generate::light(&settings);
+    let (profile, model) = crate::generate::light(&settings);
     let until = Instant::now() + crate::usage_guard::REQUEST_PATIENCE;
     let verdict = crate::usage_guard::settled(
         &watched,
         &root(),
         &settings,
-        &profile,
+        (&profile, Some(&model)),
         None,
         |_| true,
         until,

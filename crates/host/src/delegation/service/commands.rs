@@ -1909,7 +1909,7 @@ pub(super) async fn start_passing(
                 &context.watched,
                 &context.root,
                 &settings,
-                &profile,
+                (&profile, start.model.as_deref()),
                 tier,
                 |_| true,
                 until,
@@ -2118,8 +2118,10 @@ pub(super) async fn release_held(context: &Context) -> Result<()> {
         let moved = match row.held.cleared() {
             Some(moved) => moved,
             None => {
+                let short = &row.held.short;
+                let model = short.model.as_deref().or(start.model.as_deref());
                 let verdict = review
-                    .verdict(&row.held.short.profile, start.tier, |_| true)
+                    .verdict((&short.profile, model), start.tier, |_| true)
                     .await;
                 let now = crate::delegation::now_ms();
                 match crate::usage_guard::again(&row.held, &verdict, now) {
@@ -2238,7 +2240,7 @@ async fn start_attempts(
                     &context.watched,
                     &context.root,
                     settings,
-                    &chosen.profile,
+                    (&chosen.profile, tried.model.as_deref()),
                     None,
                     |_| true,
                     until,
@@ -2587,6 +2589,7 @@ pub(super) async fn usage_stats(context: &Context, filter: protocol::UsageStats)
     let guard = settings.governor.usage_guard;
     let since = crate::delegation::store::history::since(filter.days.unwrap_or(14));
     let profiles = settings.profiles.clone();
+    let readings = context.watched.usage_readings();
     context
         .call(move |db| {
             let mut results = Vec::new();
@@ -2603,12 +2606,30 @@ pub(super) async fn usage_stats(context: &Context, filter: protocol::UsageStats)
                 let keep = guard.session_min_left_pct_for(p.agent());
                 let mut report = db.usage_report(&a, since, keep)?;
                 report.groups.retain(|g| g.profile == p.id.as_str());
+                // Agents may count some models apart from the Session and Week limits.
+                let others: Vec<_> = readings
+                    .last(&a, std::time::Instant::now())
+                    .into_iter()
+                    .flatten()
+                    .filter(|l| {
+                        use tsumugi_model::usage::Window;
+                        !matches!(l.window, Window::Session | Window::Week)
+                    })
+                    .map(|l| {
+                        serde_json::json!({
+                            "limit": tsumugi_protocol::window_name(&l.window),
+                            "left": (100. - l.percent).clamp(0., 100.),
+                            "resets_ms": l.resets_ms,
+                        })
+                    })
+                    .collect();
                 results.push(serde_json::json!({
                     "profile":p.id,
                     "agent":p.agent().key(),
                     "account_home":a.home,
                     "session_min_left_pct":keep,
-                    "usage":report
+                    "usage":report,
+                    "other_limits":others
                 }));
             }
             Ok(Value::Array(results))

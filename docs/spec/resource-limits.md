@@ -24,7 +24,11 @@ nor spends what you meant to keep. `[governor.usage_guard]` holds its settings,
 which Settings on the desktop and on Android both edit. It is on unless you
 switch it off, and compares what is left of the account's Session and Week
 limits with a threshold for each; a threshold of 0 leaves that limit out.
-Limits of a single model are not compared.
+For Antigravity the guard checks the quota group of the requested model
+or, when none is specified, the profile's default model. Gemini has its own
+limits and Claude and GPT share another pair. Each fallback and each review
+of a held start uses the limits of the model it would start. Individual
+model limits such as Claude Code's Fable limit remain outside the guard.
 
 On the desktop you can override either threshold for each agent. Leave a
 field blank to use the shared threshold or enter 0 to keep no reserve for

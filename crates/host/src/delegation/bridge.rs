@@ -315,7 +315,7 @@ fn tools() -> Vec<Value> {
         ),
         tool(
             "usage_stats",
-            "Read remaining quota, reservations and typical usage by profile, model and effort.",
+            "Read remaining quota, reservations and typical usage by profile, model and effort. `usage` counts the login's Session and Week limits; `other_limits` lists those some models draw on instead, such as Claude and GPT models in Antigravity.",
             schemars::schema_for!(protocol::UsageStats),
         ),
         tool(
