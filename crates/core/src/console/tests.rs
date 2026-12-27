@@ -91,11 +91,17 @@ fn reading(normal: bool, line: usize, scrolls_itself: bool) -> Probe {
 }
 
 #[test]
-fn two_escapes_focus_and_show_the_file_tree_from_every_other_area() {
+fn two_escapes_show_the_sidebar_at_the_section_last_chosen_from_every_other_area() {
     use crate::chrome::panels::layout::Side;
-    for area in [Area::Prompt, Area::Console, Area::Details] {
+    use crate::sidebar::Panel;
+    for (area, panel) in [
+        (Area::Prompt, Panel::Agents),
+        (Area::Console, Panel::Agents),
+        (Area::Details, Panel::Agents),
+        (Area::Prompt, Panel::Tree),
+    ] {
         let run = window().send_all([
-            Msg::SidebarPanel(crate::sidebar::Panel::Agents),
+            Msg::SidebarPanel(panel),
             Msg::PanelToggle(Side::Sidebar),
             Msg::Focus(area),
         ]);
@@ -110,7 +116,7 @@ fn two_escapes_focus_and_show_the_file_tree_from_every_other_area() {
         );
         let run = run.send(key("Escape"));
         assert_eq!(run.state().content.focus, Area::Sidebar, "{area:?}");
-        assert_eq!(run.state().sidebar.panel, crate::sidebar::Panel::Tree);
+        assert_eq!(run.state().sidebar.panel, panel);
         assert!(run.state().chrome.panels.layout.show_sidebar);
     }
 }

@@ -77,8 +77,8 @@ panel, a viewer, a session's console and its reader, and in the prompt's
 normal mode. A prompt being written in types them, and a Neovim or a shell
 that takes every key keeps them for itself.
 
-Outside the left sidebar, two consecutive Escapes focus the file tree,
-showing the sidebar if it was hidden. The first Escape keeps its ordinary
+Outside the left sidebar, two consecutive Escapes focus the section last
+chosen there, Tree or Agents, showing the sidebar if it was hidden. The first Escape keeps its ordinary
 meaning. In a session's console with a prompt below it, each Escape goes
 back one step instead, from typing or selecting to reading to the prompt,
 and the pair counts from the one that reached the prompt. Other input or any

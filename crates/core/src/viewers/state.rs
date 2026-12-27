@@ -433,7 +433,7 @@ mod tests {
                 Action::KeysHelp
                     | Action::WindowEdit
                     | Action::CursorBrowse
-                    | Action::TreeFocus
+                    | Action::SidebarFocus
                     | Action::WindowNext
                     | Action::WindowPrev
                     | Action::ReviewGuide

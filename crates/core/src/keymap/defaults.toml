@@ -227,7 +227,7 @@
 "!" = "filer.hidden"
 
 [details]
-"Escape Escape" = "tree.focus"
+"Escape Escape" = "sidebar.focus"
 "Tab" = "tab.next"
 "Shift+Tab" = "tab.prev"
 "] ]" = "window.next"
@@ -284,7 +284,7 @@
 "Ctrl+u" = "scroll.half_up"
 
 [console]
-"Escape Escape" = "tree.focus"
+"Escape Escape" = "sidebar.focus"
 "] ]" = "window.next"
 "[ [" = "window.prev"
 "Enter" = "console.send"
@@ -322,13 +322,13 @@
 
 [prompt]
 "Mod+Alt+s" = "prompt.side_chat"
-"Escape Escape" = "tree.focus"
+"Escape Escape" = "sidebar.focus"
 "Mod+i" = "prompt.images"
 "Mod+u" = "attach.menu"
 "F1" = "keys.help"
 
 [viewer]
-"Escape Escape" = "tree.focus"
+"Escape Escape" = "sidebar.focus"
 "] ]" = "window.next"
 "[ [" = "window.prev"
 "j" = "scroll.down"
@@ -416,7 +416,7 @@
 "O" = "prompt.write"
 
 [board]
-"Escape Escape" = "tree.focus"
+"Escape Escape" = "sidebar.focus"
 "] ]" = "window.next"
 "[ [" = "window.prev"
 "h" = "board.left"

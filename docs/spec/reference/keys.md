@@ -188,7 +188,8 @@ changes them ([keys](../keys.md)).
 | `zoom.out` | Zoom Out | draw the window a step smaller | `global`: `Mod+-` |
 | `zoom.reset` | Actual Size | draw the window at the zoom the settings give | `global`: `Mod+0` |
 | `tree.toggle` | Toggle Tree | show or hide the tree | `global`: `Mod+b` |
-| `tree.focus` |  | show and focus the file tree; from outside the sidebar, two Escapes run it while the first Escape keeps its usual meaning ([keys](../keys.md#where-the-keys-go)) | `details`: `Escape Escape`<br>`console`: `Escape Escape`<br>`prompt`: `Escape Escape`<br>`viewer`: `Escape Escape`<br>`board`: `Escape Escape` |
+| `tree.focus` |  | show and focus the file tree |  |
+| `sidebar.focus` |  | show the sidebar and focus the section last chosen there, Tree or Agents; from outside the sidebar, two Escapes run it while the first Escape keeps its usual meaning ([keys](../keys.md#where-the-keys-go)) | `details`: `Escape Escape`<br>`console`: `Escape Escape`<br>`prompt`: `Escape Escape`<br>`viewer`: `Escape Escape`<br>`board`: `Escape Escape` |
 | `sidebar.next` |  | focus the other sidebar section, giving its list more room ([agents](../agents-panel.md)) | `tree`: `Tab`, `Shift+Tab`<br>`agents`: `Tab`, `Shift+Tab` |
 | `agents.expand` |  | expand the selected project or agent family, or move to its first child | `agents`: `l`, `ArrowRight` |
 | `agents.collapse` |  | fold the selected project or agent family, or move to its parent | `agents`: `h`, `ArrowLeft` |
@@ -552,7 +553,7 @@ changes them ([keys](../keys.md)).
 "!" = "filer.hidden"
 
 [details]
-"Escape Escape" = "tree.focus"
+"Escape Escape" = "sidebar.focus"
 "Tab" = "tab.next"
 "Shift+Tab" = "tab.prev"
 "] ]" = "window.next"
@@ -609,7 +610,7 @@ changes them ([keys](../keys.md)).
 "Ctrl+u" = "scroll.half_up"
 
 [console]
-"Escape Escape" = "tree.focus"
+"Escape Escape" = "sidebar.focus"
 "] ]" = "window.next"
 "[ [" = "window.prev"
 "Enter" = "console.send"
@@ -647,13 +648,13 @@ changes them ([keys](../keys.md)).
 
 [prompt]
 "Mod+Alt+s" = "prompt.side_chat"
-"Escape Escape" = "tree.focus"
+"Escape Escape" = "sidebar.focus"
 "Mod+i" = "prompt.images"
 "Mod+u" = "attach.menu"
 "F1" = "keys.help"
 
 [viewer]
-"Escape Escape" = "tree.focus"
+"Escape Escape" = "sidebar.focus"
 "] ]" = "window.next"
 "[ [" = "window.prev"
 "j" = "scroll.down"
@@ -741,7 +742,7 @@ changes them ([keys](../keys.md)).
 "O" = "prompt.write"
 
 [board]
-"Escape Escape" = "tree.focus"
+"Escape Escape" = "sidebar.focus"
 "] ]" = "window.next"
 "[ [" = "window.prev"
 "h" = "board.left"

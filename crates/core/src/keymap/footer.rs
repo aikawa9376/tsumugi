@@ -504,7 +504,7 @@ impl Footer<'_> {
                 h.one(PromptWrite, "write");
                 scroll(h);
                 h.group(&[ScrollTop, ScrollBottom], "ends");
-                h.one(TreeFocus, "tree");
+                h.one(SidebarFocus, "sidebar");
                 return;
             }
             Some(Tab::Board(_)) => {
