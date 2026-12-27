@@ -90,6 +90,61 @@ the conversation, ID when available and text at dispatch. Discard the
 association when the head leaves, keeping the send busy until answered.
 Filter `a_late_failure_belongs_only_to_the_message_sent`.
 
+## A replacement snapshot can leave the old session on screen
+
+**Stale tabs and rows, left.** Reconnect to a restarted host whose
+snapshot again has sequence 1, this time with B instead of A in the same
+worktree. Leave the live pane set, folds and filter unchanged.
+`host.rs:395` installs the snapshot, but `content/listing.rs:275-281`,
+`tree.rs:924-943` and `sidebar.rs:146-158` reuse results from sequence 1.
+The closed A can keep its tab, the tree and Agents rows can still name A,
+and no KeepPanes effect goes out until another change. Include a local
+snapshot generation in all three cache keys.
+
+## A remote draft can start with the window's profile
+
+**User-visible start failure, left.** Give the local window a default custom
+profile absent from a paired machine. Open a new session there. At
+`content.rs:224-256`, `update.rs:419-440` and `prompt/send.rs:255`,
+profile selection and validation use the local settings. The window
+also gets the agent locally at `crates/window/src/bridge.rs:806` and
+sends the explicit ID at `crates/window/src/panes/start.rs:417`.
+`crates/host/src/delegation/app.rs:77` and `programs.rs:29-45` reject
+the undefined ID. Use the destination's settings throughout the draft,
+including command completion, profile selection and start.
+
+## Workspace navigation forgets the last session on another machine
+
+**User-visible, left.** Visit the second session in A's /repo, then a
+session in B's /repo, then a different workspace on A. Workspace Next
+back to A's /repo falls back to the first session because the saved ID is
+B's. `content.rs:730-743` keys by path only, `content/windows.rs:284-295`
+passes the shared map and `tree/nav/cycle.rs:135-140` drops the unknown ID.
+Store last visits by environment and root.
+
+## Layout changes during a drag
+
+**Window panic, fixed in `04c0555c`.** Split the third of three columns
+horizontally, grab its inner border and let the first session end.
+`content.rs:528-531` passes the old path [2] to
+`content/layout/tabs.rs:456`, which indexed a two-part split through
+`content/layout/node.rs:121`. Stop when a part no longer exists. Filter
+`dragging_a_border_after_its_split_has_moved_is_ignored`.
+
+**Wrong tab moved, fixed in `47afaef1`.** Drag tab B of A, B, C onto
+the side of A and let B end before release. `content/moving.rs:96-108`
+used the old index and merged C into A. Find the tab by its captured
+window and ignore a missing source. Filter
+`a_tab_closing_during_a_drag_does_not_move_its_neighbour`.
+
+## Returning to the last tab skips the tool just left
+
+**User-visible, fixed in `3f600df5`.** From the second of two tools, open
+a conversation. Inserting it before both tools shifts the current index,
+so `content/layout/tabs.rs:215-220` recorded the first tool in the history.
+Adjust the old index before selecting the new tab. Filter
+`opening_a_session_before_the_current_tool_keeps_the_tool_as_last_tab`.
+
 ## Files read whole
 
 New in this pass, relative to `crates/core/src`. Braces expand to files.
@@ -97,3 +152,6 @@ New in this pass, relative to `crates/core/src`. Braces expand to files.
 - `{update,settle,scenario,testing,completion,chrome/status_line,prompt}.rs`
 - `prompt/{send,queue,queue/tests}.rs`
 - `prompt/{base,branch,chips,drafts,fix_request,github_write,images,pull_request,tab,tests}.rs`
+- `{content,tree/nav/cycle}.rs`
+- `content/{conversation,draft,editing,focus,homes,layout,listing,moving,naming,windows,worktrees}.rs`
+- `content/layout/{kept,node,tab,tabs,tests}.rs`
