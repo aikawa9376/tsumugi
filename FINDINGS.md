@@ -22,6 +22,38 @@ exited pane does not detect a live dialog. Check the target after waits
 and before typing Enter. Distinguish partial input from an untouched
 prompt when returning it.
 
+## Leaving a Git prompt can redirect its contents to an agent
+
+**Unintended disclosure, left.** Start a commit message under a local
+session, send it, and click the sidebar while the window awaits the
+editor at `crates/window/src/panes/typing.rs:240,267`.
+`crates/window/src/sidebar.rs:86` sends Focus, which clears the intended
+operation at `update.rs:260-269`. The pending send at `prompt/send.rs:85`
+has kept no record of it. When PromptTaken arrives at typing.rs:291,
+`prompt/send.rs:100-145` composes the commit text for the agent. A GitHub
+thread reply similarly becomes a general comment at `prompt/github_write.rs:336`.
+Pin the operation and tab when requesting the text and restore the
+draft if either changed before the editor answered.
+
+## An empty base cannot reset the comparison
+
+**User-visible, left for window.** Choose a base, press b again, erase the
+ref and send, as described in docs/spec/details.md:329-332. At
+`crates/window/src/panes/typing.rs:253-264` empty input goes to a session
+as Ctrl+Enter and then becomes PromptEmpty. On a draft it just becomes
+PromptEmpty. Neither reaches `prompt/base.rs:69`. The test at
+`details/panel/tests/history.rs:230` injects PromptTaken directly. Pass
+empty text through to PromptTaken for a base edit and skip the forwarded
+key.
+
+## Rejected branch input disappears
+
+**User-visible data loss, fixed in `8c0e6194`.** Paste a blank line followed
+by a name. The window takes and clears the nonempty buffer at
+`crates/window/src/prompts.rs:410`, then `prompt/branch.rs:72-74` refuses
+the blank first line and loses the rest. Restore the input with the
+notice. Filter `a_blank_first_line_does_not_lose_the_branch_name_below_it`.
+
 ## Switching machines loses unread marks
 
 **User-visible, left.** Mark an idle session on A unread and show a different
@@ -64,3 +96,4 @@ New in this pass, relative to `crates/core/src`. Braces expand to files.
 
 - `{update,settle,scenario,testing,completion,chrome/status_line,prompt}.rs`
 - `prompt/{send,queue,queue/tests}.rs`
+- `prompt/{base,branch,chips,drafts,fix_request,github_write,images,pull_request,tab,tests}.rs`
