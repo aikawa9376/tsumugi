@@ -1053,8 +1053,9 @@ With background notifications on, the connection they keep tells of the reply:
 waiting costs nothing more and lasts a day. With them off, **Talk** holds a
 connection of its own for up to 30 minutes, which its notification or **Stop**
 ends, and **All** reads only while the app is open. Where Android lets nothing
-play from the background, a notification offers the reply instead, and a tap
-on it reads it.
+play from the background, or the speech engine fails, a notification offers the
+reply instead, and a tap on it reads it. Opening the Talk sheet or changing
+Auto-read asks Android for that permission anew.
 
 ## Settings
 

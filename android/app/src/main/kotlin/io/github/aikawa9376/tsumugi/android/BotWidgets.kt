@@ -59,13 +59,23 @@ internal object BotWidgets {
         val mode = store(context).toggleAutoRead(id)
         BotSpeaker.stop(id, automaticOnly = true)
         val watched = BackgroundNotifications.enabled(context)
-        // Started again while the user acts, the service may play sound from the background.
-        if (mode != AutoReadMode.Off && watched) BackgroundNotifications.sync(context, hasMachines = true)
+        renewAutoRead(context, id)
         val note = if (mode == AutoReadMode.All && !watched) {
             ". Turn on background notifications to hear them while the app is closed."
         } else ""
         Toast.makeText(context.applicationContext, mode.told + note, Toast.LENGTH_LONG).show()
         render(context, id)
+    }
+
+    /**
+     * Start the background connection again while the user acts: Android lets a service it brought
+     * back by itself play nothing from the background.
+     */
+    fun renewAutoRead(context: Context, id: Int) {
+        val mode = store(context).cache(id)?.autoRead ?: AutoReadMode.Off
+        if (mode != AutoReadMode.Off && BackgroundNotifications.enabled(context)) {
+            BackgroundNotifications.sync(context, hasMachines = true)
+        }
     }
 
     fun observeAutoRead(context: Context, id: Int, changed: (AutoReadMode) -> Unit): () -> Unit {

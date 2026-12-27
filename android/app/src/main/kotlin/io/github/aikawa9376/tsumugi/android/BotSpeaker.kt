@@ -129,7 +129,7 @@ internal class BotSpeaker private constructor(
         speak(read.reply.orEmpty(), reading)
     }
 
-    /** Android let nothing play from the background: a tap plays it, as the user's own act. */
+    /** It could not be read by itself, as where Android lets nothing play from the background: a tap plays it. */
     private fun offer() {
         val notice = Notification.Builder(app, CHANNEL)
             .setSmallIcon(R.drawable.tsumugi_mark)
@@ -155,11 +155,10 @@ internal class BotSpeaker private constructor(
             main.post {
                 val engine = tts
                 if (turn != reading || engine == null) return@post
-                if (status != TextToSpeech.SUCCESS) return@post finished(turn)
+                if (status != TextToSpeech.SUCCESS) return@post failed(turn)
                 if (automatic && (visible || inCall)) return@post finished(turn)
                 if (audio.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
-                    if (automatic) offer()
-                    return@post finished(turn)
+                    return@post failed(turn)
                 }
                 engine.setAudioAttributes(sound)
                 engine.language = Locale.getDefault()
@@ -167,7 +166,8 @@ internal class BotSpeaker private constructor(
                 engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     private fun progress(event: SpeechEvent, id: String?) {
                         main.post {
-                            if (speech.ends(reading, event, id)) finished(turn)
+                            if (!speech.ends(reading, event, id)) return@post
+                            if (event == SpeechEvent.Error) failed(turn) else finished(turn)
                         }
                     }
 
@@ -184,10 +184,15 @@ internal class BotSpeaker private constructor(
                 })
                 pieces.forEachIndexed { index, piece ->
                     val spoken = engine.speak(piece, TextToSpeech.QUEUE_ADD, null, "$turn:$index")
-                    if (spoken != TextToSpeech.SUCCESS) return@post finished(turn)
+                    if (spoken != TextToSpeech.SUCCESS) return@post failed(turn)
                 }
             }
         }
+    }
+
+    private fun failed(turn: Int) {
+        if (automatic && turn == reading) offer()
+        finished(turn)
     }
 
     private fun finished(turn: Int) {

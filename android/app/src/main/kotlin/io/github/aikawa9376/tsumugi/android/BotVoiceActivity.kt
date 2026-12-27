@@ -262,6 +262,11 @@ class BotVoiceActivity : ComponentActivity() {
         link?.keep()
     }
 
+    override fun onResume() {
+        super.onResume()
+        BotWidgets.renewAutoRead(this, widgetId)
+    }
+
     override fun onStop() {
         super.onStop()
         BotSpeaker.talking = false
