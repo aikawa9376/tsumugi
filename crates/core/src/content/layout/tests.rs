@@ -1091,6 +1091,23 @@ fn a_new_tool_goes_after_the_shown_tab_but_not_before_the_last_conversation() {
 }
 
 #[test]
+fn opening_a_session_before_the_current_tool_keeps_the_tool_as_last_tab() {
+    for preview in [false, true] {
+        let mut c = one("t1");
+        c.open_tab("t2");
+        if preview {
+            c.open_preview("s1");
+            c.promote_preview();
+        } else {
+            c.open_tab("s1");
+        }
+        assert_eq!(recent(&c), ["s1", "t2", "t1"]);
+        c.go_to_last_tab();
+        assert_eq!(c.focused(), Some(&"t2"));
+    }
+}
+
+#[test]
 fn a_tab_opened_behind_keeps_to_its_group_and_leaves_the_shown_tab_shown() {
     let mut c = one("s1");
     c.open_tab("t1");

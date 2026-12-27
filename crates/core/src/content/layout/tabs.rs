@@ -216,6 +216,9 @@ impl<T: Clone + PartialEq> Content<T> {
         if self.tabs.len() == 1 {
             self.current = 0;
         } else {
+            if at <= self.current {
+                self.current += 1;
+            }
             self.set_current(at);
         }
     }
