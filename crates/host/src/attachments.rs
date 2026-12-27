@@ -49,6 +49,85 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+    use crate::delegation::store::tests::prepared_at;
+    use tsumugi_model::{NewLocalIssue, SessionId, references::with_references};
+
+    fn draft(dir: &Path) -> NewLocalIssue {
+        NewLocalIssue {
+            id: SessionId::new().to_string(),
+            dir: dir.to_owned(),
+            title: "Check report".into(),
+            body: "Original".into(),
+            project: None,
+            priority: Default::default(),
+            after: Vec::new(),
+            bot: None,
+        }
+    }
+
+    fn upload(into: &Path) -> [PathBuf; 2] {
+        let now = SystemTime::now();
+        [
+            keep_in(into, "image/png", "iVBORw0KGgo=", now).unwrap(),
+            keep_bytes_in(into, "notes.txt", "aGk=", now).unwrap(),
+        ]
+    }
+
+    #[test]
+    fn retrying_an_issue_after_a_lost_reply_keeps_one_issue_and_one_copy_of_each_upload() {
+        let root = tempfile::tempdir().unwrap();
+        let mut store = prepared_at(&root.path().join("state.sqlite3"));
+        let into = root.path().join("attachments");
+        let mut issue = draft(root.path());
+        let paths = upload(&into);
+        issue.body = with_references("Check", &paths);
+        store.add_local_issue(issue.clone()).unwrap();
+
+        issue.body = with_references("Check", &upload(&into));
+        store.add_local_issue(issue.clone()).unwrap();
+        let saved = store.local_issues().unwrap();
+        assert_eq!(saved.len(), 1);
+        assert_eq!(saved[0].body, with_references("Check", &paths));
+        assert_eq!(std::fs::read_dir(&into).unwrap().count(), 2);
+
+        let mut other = draft(root.path());
+        other.body = with_references("Also check", &upload(&into));
+        store.add_local_issue(other).unwrap();
+        store.delete_local_issue(&issue.id).unwrap();
+        assert!(paths.iter().all(|path| path.exists()));
+        assert_eq!(std::fs::read_dir(&into).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn retrying_an_issue_edit_keeps_the_same_body_and_files() {
+        let root = tempfile::tempdir().unwrap();
+        let mut store = prepared_at(&root.path().join("state.sqlite3"));
+        let into = root.path().join("attachments");
+        let issue = draft(root.path());
+        store.add_local_issue(issue.clone()).unwrap();
+        let mut edit = || {
+            let body = with_references("Edited", &upload(&into));
+            store
+                .edit_local_issue(&issue.id, None, Some(body))
+                .unwrap()
+                .1
+                .body
+        };
+        let saved = edit();
+        assert!(saved.ends_with("-notes.txt"));
+        assert_eq!(edit(), saved);
+        assert_eq!(std::fs::read_dir(&into).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn a_changed_upload_with_the_same_name_keeps_the_original_intact() {
+        let root = tempfile::tempdir().unwrap();
+        let keep = |data| keep_bytes_in(root.path(), "notes.txt", data, SystemTime::now()).unwrap();
+        let original = keep("aGk=");
+        let changed = keep("Ynll");
+        assert_eq!(std::fs::read(original).unwrap(), b"hi");
+        assert_eq!(std::fs::read(changed).unwrap(), b"bye");
+    }
 
     #[test]
     fn an_attachment_is_kept_past_the_week_a_pasted_image_is() {
