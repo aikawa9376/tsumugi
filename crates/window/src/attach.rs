@@ -19,6 +19,7 @@ use tsumugi_protocol::{Answer, Ask};
 
 use crate::bridge::AppCtx;
 use crate::components::{Button, Dialog, IconButton};
+use crate::content::Tab;
 use crate::icons::{Icon, IconView};
 
 /// Open the `+` menu of `input` under its button, or where the window's
