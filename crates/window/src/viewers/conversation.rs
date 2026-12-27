@@ -143,6 +143,10 @@ impl ConversationRenderer {
             let index = before + indices[0];
             let images = match part {
                 Part::Said(..) => buttons.remove(&index).unwrap_or_default(),
+                Part::Work(_) => indices
+                    .iter()
+                    .filter_map(|i| buttons.remove(&(before + i)))
+                    .collect(),
                 _ => String::new(),
             };
             if let Some(previous) = cached.remove(&index)
@@ -181,7 +185,17 @@ impl ConversationRenderer {
                 Part::Plan(_, tool, steps) => out.push_str(&plan(tool, steps, index)),
                 Part::Asked(_, tool, asked) => out.push_str(&question(tool, asked, index, live)),
                 Part::Progress(_, m) => out.push_str(&progress(m, index, known)),
-                Part::Work(work) => out.push_str(&run(work, before, live, known)),
+                Part::Work(work) => {
+                    let run = run(work, before, live, known);
+                    if images.is_empty() {
+                        out.push_str(&run);
+                    } else {
+                        out.push_str(&format!(
+                            "<div class=\"conversation-looked\">{run}\
+                            <div class=\"conversation-looked-pictures\">{images}</div></div>"
+                        ));
+                    }
+                }
             }
             let rendered = RenderedPart {
                 messages: indices

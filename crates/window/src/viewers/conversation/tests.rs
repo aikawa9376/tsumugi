@@ -574,6 +574,35 @@ fn conversation_thumbnails_replace_broken_local_images() {
 }
 
 #[test]
+fn the_pictures_work_looked_at_show_under_its_line_while_it_is_folded() {
+    let read = |path: &str| {
+        let input = serde_json::json!({"file_path": path}).to_string();
+        called("Read", &input, Some(""), false)
+    };
+    let messages = [
+        said(Role::User, "Look", false),
+        read("/a.png"),
+        read("/b.png"),
+        said(Role::Assistant, "Seen", false),
+    ];
+    let pictures =
+        [(1, "/a.png"), (2, "/b.png")].map(|(message, path)| tsumugi_protocol::MessagePictures {
+            message,
+            paths: vec![path.into()],
+        });
+    let thumbs = ["/a.png", "/b.png"]
+        .map(|path| (path.into(), Some("data:image/png;base64,AA".into())))
+        .into();
+    let html = conversation_fragment(&messages, false, &KnownCodes::default(), &pictures, &thumbs);
+    let (_, shown) = html
+        .split_once("</details><div class=\"conversation-looked-pictures\">")
+        .expect("the pictures follow the folded line");
+    let (row, after) = shown.split_once("</div></div>").unwrap();
+    assert_eq!(row.matches("<img").count(), 2, "{row}");
+    assert!(after.contains("Seen") && !after.contains("<img"));
+}
+
+#[test]
 fn incoming_cards_link_the_sender_and_limit_long_bodies() {
     use tsumugi_model::conversation::incoming::{message, parse, schedule};
     let raw = message("Alex", "9tyv", "", "/w", &"hello\n".repeat(13));

@@ -61,7 +61,8 @@ pub struct PlanCall {
     pub input: Value,
 }
 
-/// A picture a user's message carried, as the transcript holds it.
+/// A picture a user's message carried or a call returned, as the transcript
+/// holds it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Picture {
     /// What it is kept under.
@@ -70,7 +71,7 @@ pub struct Picture {
     pub data: String,
 }
 
-/// The pictures the user's messages carried.
+/// The pictures the user's messages carried and the calls returned.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Pictures {
     /// The names each message's pictures are kept under, by the message's
@@ -289,7 +290,8 @@ impl Collector {
         self.conversation.plans.clone()
     }
 
-    /// The pictures of the user's messages; each is handed over once.
+    /// The pictures of the user's messages and of what calls returned; each is
+    /// handed over once.
     pub fn pictures(&mut self) -> Pictures {
         Pictures {
             by_message: self.conversation.images.clone(),

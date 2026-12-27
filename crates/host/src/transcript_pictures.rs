@@ -1,5 +1,6 @@
-//! The pictures the user's messages carried, kept as files so the phone can
-//! ask for each by its path as it asks for any image.
+//! The pictures the user's messages carried and the agent's calls returned,
+//! kept as files so the phone can ask for each by its path as it asks for any
+//! image.
 
 use std::collections::HashSet;
 use std::io::Write;

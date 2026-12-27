@@ -232,7 +232,8 @@ a turn begins. Scrolling up towards the first of them reads further back, and
 the place being read stays where it is. A work machine too old for this sends
 the whole conversation.
 
-[Conversation pictures](content.md#reading-a-conversation) appear below an agent's reply.
+[Conversation pictures](content.md#reading-a-conversation) appear below an agent's reply
+and below the line of the work that looked at them.
 Recently viewed thumbnails appear immediately when you scroll back.
 In your bubble they replace the `[Image #7]` words the agent wrote for them.
 Tapping one opens it over the whole screen, where pinching zooms and a double
@@ -381,7 +382,8 @@ messages from the selected conversation. Choosing a command or message puts it
 in the draft and returns you to the input field to edit or send it.
 
 The **+** menu also opens the photo picker or camera, and **Choose file**,
-which opens the system's document picker for any file. A picked image goes
+which opens the system's document picker for any file. The photo picker takes
+several photos at once, up to the four a draft holds. A picked image goes
 the way a photo does; another file becomes a chip with an icon, its name and
 a ×. A file larger than the work machine's upload limit is refused right
 after it is picked, with its name and the limit; a work machine too old to
@@ -1414,6 +1416,7 @@ calls out requests for your reply without pulsing.
 - images alone can be sent as messages or replies and removed from the draft
 - attachments stay with their draft until delivery is confirmed
 - the draft allows up to four images and locks them during a send
+- pictures picked together are all taken in, and the reason one is left out is told
 - images fit within 2048 pixels on the longer edge without enlargement
 - a draft thumbnail is decoded near 256 pixels on its longer side and a smaller picture is not shrunk
 - the same picture is not attached twice to a draft, and a draft cannot be sent while an image is being prepared

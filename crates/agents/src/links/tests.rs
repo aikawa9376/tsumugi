@@ -142,6 +142,41 @@ fn the_images_of_a_user_s_message_are_kept_by_message_apart_from_its_words() {
 }
 
 #[test]
+fn the_images_a_call_returned_are_kept_by_its_message() {
+    let mut c = Collector::new("/w", "/home/me");
+    let claude =
+        json!({"type":"image","source":{"type":"base64","media_type":"image/png","data":"AAAA"}});
+    c.called("script", "exec", &json!("run"), None);
+    c.called("read", "Read", &json!({"file_path":"/w/a.png"}), None);
+    c.called("shot", "mcp__web__screenshot", &json!({}), None);
+    c.called("view", "view_image", &json!({"path":"/w/c.webp"}), None);
+    c.returned("read", &json!([claude]), false);
+    c.returned(
+        "shot",
+        &json!([{"type":"text","text":"Taken"}, {"type":"image","mimeType":"image/jpeg","data":"BBBB"}]),
+        false,
+    );
+    c.returned(
+        "view",
+        &json!([{"type":"input_image","image_url":"data:image/webp;base64,CCCC"},
+            {"type":"input_image","image_url":"https://example.org/d.png"}]),
+        false,
+    );
+    // A call left out takes its place with it.
+    c.forget("script");
+    let pictures = c.pictures();
+    let kept: Vec<_> = pictures
+        .by_message
+        .iter()
+        .map(|(at, names)| (*at, names.len(), names[0].rsplit('.').next().unwrap()))
+        .collect();
+    assert_eq!(kept, [(0, 1, "png"), (1, 1, "jpg"), (2, 1, "webp")]);
+    assert_eq!(pictures.fresh.len(), 3);
+    let output = c.messages()[1].tool.clone().unwrap().output;
+    assert_eq!(output.as_deref(), Some("Taken"));
+}
+
+#[test]
 fn what_waits_in_claude_code_s_queue_is_what_the_user_typed_and_has_not_been_taken_in() {
     let mut c = Collector::new("/w", "/home/me");
     let op = |operation: &str, content: Option<&str>| {

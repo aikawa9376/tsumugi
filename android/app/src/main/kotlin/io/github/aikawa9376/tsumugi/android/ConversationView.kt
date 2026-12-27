@@ -391,7 +391,10 @@ private fun CardHeader(@DrawableRes icon: Int, title: String, tint: Color) {
 private fun WorkRun(part: ConversationPart.Work) {
     val heading = part.heading
     if (heading == null) {
-        part.items.forEach { RunLine(it) }
+        Column {
+            part.items.forEach { RunLine(it) }
+            if (part.pictures.isNotEmpty()) MessagePictures(part.pictures)
+        }
         return
     }
     var open by rememberSaveable { mutableStateOf(false) }
@@ -408,6 +411,7 @@ private fun WorkRun(part: ConversationPart.Work) {
                 part.items.forEach { RunLine(it) }
             }
         }
+        if (part.pictures.isNotEmpty()) MessagePictures(part.pictures)
     }
 }
 

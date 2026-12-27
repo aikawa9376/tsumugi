@@ -13,8 +13,8 @@ pub(super) struct Conversation {
     turn_ended: bool,
     deliveries: std::collections::HashSet<String>,
     last_delivery: Option<(usize, bool, Option<String>)>,
-    /// The pictures each user message carried, by the message's place and
-    /// the names they are kept under.
+    /// The pictures each user message carried and each call returned, by the
+    /// message's place and the names they are kept under.
     pub images: Vec<(usize, Vec<String>)>,
     /// Pictures not yet handed over.
     pub fresh: Vec<super::Picture>,
@@ -329,17 +329,13 @@ impl Conversation {
         else {
             return;
         };
+        self.keep(at, parts);
+    }
+
+    /// The pictures among `parts` belong to the message at `at`.
+    fn keep(&mut self, at: usize, parts: &[Value]) {
         let mut names = Vec::new();
-        for part in parts.iter().filter(|p| p["type"] == "image") {
-            let source = &part["source"];
-            let (Some(mime), Some(data)) = (
-                source["media_type"].as_str(),
-                source["data"]
-                    .as_str()
-                    .filter(|_| source["type"] == "base64"),
-            ) else {
-                continue;
-            };
+        for (mime, data) in parts.iter().filter_map(picture) {
             let name = picture_name(mime, data);
             if self.kept.insert(name.clone()) {
                 self.fresh.push(super::Picture {
@@ -381,9 +377,11 @@ impl Conversation {
         self.plans.retain(|p| p.id != id);
         let (was_start, was_pending) = (self.turn_start, self.pending_turn_start);
         let mut at = 0;
+        let mut gone = Vec::new();
         self.messages.retain(|m| {
             let keep = m.tool.as_ref().is_none_or(|t| t.id != id);
             if !keep {
+                gone.push(at);
                 if at < was_start {
                     self.turn_start -= 1;
                 }
@@ -396,17 +394,22 @@ impl Conversation {
             at += 1;
             keep
         });
+        self.images.retain(|(at, _)| !gone.contains(at));
+        for (at, _) in &mut self.images {
+            *at -= gone.iter().filter(|gone| *gone < at).count();
+        }
     }
 
     /// The call `id` returned `content`; a result of a call not seen is not
     /// part of the conversation.
     pub fn returned(&mut self, id: &str, content: &Value, failed: bool) {
-        let Some(tool) = self
+        let Some((at, tool)) = self
             .messages
             .iter_mut()
+            .enumerate()
             .rev()
-            .filter_map(|m| m.tool.as_mut())
-            .find(|t| t.id == id && !id.is_empty())
+            .filter_map(|(at, m)| Some((at, m.tool.as_mut()?)))
+            .find(|(_, t)| t.id == id && !id.is_empty())
         else {
             return;
         };
@@ -415,6 +418,9 @@ impl Conversation {
         // long one is not cut.
         tool.output = Some(if asks(&tool.name) { text } else { kept(&text) });
         tool.failed = failed;
+        if let Value::Array(parts) = content {
+            self.keep(at, parts);
+        }
     }
 }
 
@@ -570,6 +576,24 @@ fn unwrapped(text: &str) -> String {
 /// The words of a tool's result, whatever shape it was recorded in.
 /// The name a picture is kept under: what it is made of, so the same picture
 /// is kept once, and the kind of file it is.
+/// The type and the base64 bytes of the picture `part` holds, as Claude Code,
+/// an MCP server or Codex writes one.
+fn picture(part: &Value) -> Option<(&str, &str)> {
+    let found = match part["type"].as_str()? {
+        "image" if part["source"]["type"] == "base64" => (
+            part["source"]["media_type"].as_str()?,
+            part["source"]["data"].as_str()?,
+        ),
+        "image" => (part["mimeType"].as_str()?, part["data"].as_str()?),
+        "input_image" => part["image_url"]
+            .as_str()?
+            .strip_prefix("data:")?
+            .split_once(";base64,")?,
+        _ => return None,
+    };
+    Some(found)
+}
+
 fn picture_name(mime: &str, data: &str) -> String {
     let hash = data.bytes().fold(0xcbf29ce484222325u64, |hash, byte| {
         (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3)

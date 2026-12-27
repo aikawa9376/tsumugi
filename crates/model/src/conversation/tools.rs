@@ -247,6 +247,13 @@ pub fn edited_file(tool: &Tool) -> Option<String> {
     parsed(tool).as_ref().and_then(file_path)
 }
 
+/// The file `tool` read, when it is a reading of one.
+pub fn read_file(tool: &Tool) -> Option<String> {
+    (Kind::of(&tool.name) == Kind::Read)
+        .then(|| parsed(tool).as_ref().and_then(file_path))
+        .flatten()
+}
+
 /// The language highlight.js colours the file at `path` in, by its name or
 /// extension; `None` for one it is not known to colour.
 pub fn language(path: &str) -> Option<&'static str> {

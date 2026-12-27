@@ -68,6 +68,8 @@ pub enum ConversationPart {
         index: u32,
         heading: Option<RunHeading>,
         items: Vec<RunItem>,
+        /// The pictures its calls looked at, as a message's are told.
+        pictures: Vec<String>,
     },
 }
 
@@ -272,24 +274,41 @@ pub fn read(messages: &[Message], live: bool) -> Vec<ConversationPart> {
         .collect()
 }
 
-/// Say which pictures each message of `parts` carried.
+/// Say which pictures each message of `parts` carried and each run of work
+/// looked at.
 pub fn with_pictures(
     parts: &mut [ConversationPart],
     pictures: &[tsumugi_protocol::MessagePictures],
 ) {
+    let of = |index: u32| {
+        pictures
+            .iter()
+            .filter(move |p| p.message == index as usize)
+            .flat_map(|p| &p.paths)
+            .map(|path| path.to_string_lossy().into_owned())
+    };
     for part in parts {
-        if let ConversationPart::Said {
-            index,
-            pictures: own,
-            ..
-        } = part
-            && let Some(carried) = pictures.iter().find(|p| p.message == *index as usize)
-        {
-            *own = carried
-                .paths
-                .iter()
-                .map(|path| path.to_string_lossy().into_owned())
-                .collect();
+        match part {
+            ConversationPart::Said {
+                index,
+                pictures: own,
+                ..
+            } => *own = of(*index).collect(),
+            ConversationPart::Work {
+                items,
+                pictures: own,
+                ..
+            } if !pictures.is_empty() => {
+                *own = items
+                    .iter()
+                    .filter_map(|item| match item {
+                        RunItem::Call { call } => Some(call.index),
+                        RunItem::Thought { .. } => None,
+                    })
+                    .flat_map(of)
+                    .collect();
+            }
+            _ => {}
         }
     }
 }
@@ -351,6 +370,7 @@ fn run(work: &[(usize, &Message)], live: bool) -> ConversationPart {
         index: work[0].0 as u32,
         heading,
         items,
+        pictures: Vec::new(),
     }
 }
 

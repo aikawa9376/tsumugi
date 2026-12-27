@@ -32,6 +32,11 @@
 .conversation-run>summary>.conversation-icon:last-child,.conversation-tool>summary>.conversation-icon:last-child,.conversation-thought>summary>.conversation-icon:last-child{margin-left:auto;opacity:0;transition:transform .12s,opacity .12s}
 summary:hover>.conversation-icon:last-child,details[open]>summary>.conversation-icon:last-child{opacity:1}
 details[open]>summary>.conversation-icon:last-child{transform:rotate(90deg)}
+/* The pictures the work looked at stay in view under its line, in one row. */
+.conversation-looked{margin-bottom:16px}
+.markdown-viewer .conversation-looked>details{margin-bottom:0}
+.conversation-looked-pictures{display:flex;overflow-x:auto;padding:0 0 4px 24px}
+.conversation-looked-pictures>.conversation-picture{flex:none}
 .conversation-run-heading{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .conversation-run-failed{flex:none;color:var(--fgColor-danger,#d1242f)}
 .conversation-run.done>summary>.conversation-icon:first-child{color:var(--fgColor-success,#1a7f37)}

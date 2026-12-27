@@ -77,7 +77,7 @@ class ComposerPickerTest {
             conversation = Conversation("conversation", listOf(
                 ConversationPart.Said(0u, true, original, null, emptyList()),
                 ConversationPart.Said(1u, false, "assistant reply", null, emptyList()),
-                ConversationPart.Work(2u, null, emptyList()),
+                ConversationPart.Work(2u, null, emptyList(), emptyList()),
                 ConversationPart.Said(3u, true, "next", null, emptyList()),
                 ConversationPart.Said(4u, true, original, null, emptyList()),
             )),

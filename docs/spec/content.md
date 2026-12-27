@@ -175,7 +175,10 @@ session, and a [local issue's number](local-issues.md) to that issue.
 On desktop and phone, open a thumbnail to enlarge a picture. Your messages
 show managed attachments. Agent replies show each available local image
 linked or embedded in Markdown once per message. Relative paths start in the
-session directory. Missing images leave the words in place.
+session directory. Missing images leave the words in place. The pictures the
+agent looked at while it worked, such as an image file it read or a screenshot
+a tool returned, show in a row under the line that tells the work, folded or
+not.
 
 The host can discard old cached conversation images. Images embedded in the
 transcript are restored when the conversation is reopened.
@@ -185,6 +188,9 @@ transcript are restored when the conversation is reopened.
 - `only_managed_user_images_become_previews`
 - `assistant_markdown_previews_local_images_once`
 - `conversation_thumbnails_replace_broken_local_images`
+- `the_images_a_call_returned_are_kept_by_its_message`
+- `an_image_a_call_looked_at_is_shown_once`
+- `the_pictures_work_looked_at_show_under_its_line_while_it_is_folded`
 - Open conversations keep their pictures during cache cleanup.
 - Cleanup removes expired images and then the oldest excess images.
 - `a_long_input_is_cut_in_each_of_its_strings_and_stays_json`

@@ -423,6 +423,37 @@ fn assistant_pictures_follow_the_said_message() {
 }
 
 #[test]
+fn a_run_of_work_tells_the_pictures_its_calls_looked_at() {
+    let look = |path: &str| {
+        let input = serde_json::json!({"file_path": path}).to_string();
+        called("Read", &input, Some(""), false)
+    };
+    let mut parts = read(
+        &[
+            said(Role::User, "look"),
+            thought("hm"),
+            look("/a.png"),
+            look("/b.png"),
+        ],
+        false,
+    );
+    let told = [(0, "/mine.png"), (2, "/a.png"), (3, "/b.png")].map(|(message, path)| {
+        tsumugi_protocol::MessagePictures {
+            message,
+            paths: vec![path.into()],
+        }
+    });
+    with_pictures(&mut parts, &told);
+    assert!(
+        matches!(&parts[0], ConversationPart::Said { pictures, .. } if pictures == &["/mine.png"])
+    );
+    assert!(matches!(
+        &parts[1],
+        ConversationPart::Work { pictures, .. } if pictures == &["/a.png", "/b.png"]
+    ));
+}
+
+#[test]
 fn incoming_cards_split_work_and_share_expansion() {
     use tsumugi_model::conversation::incoming::{parse, schedule, slack};
     let parts = read(

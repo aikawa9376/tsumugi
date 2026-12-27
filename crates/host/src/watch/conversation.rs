@@ -756,6 +756,59 @@ fn assistant_markdown_previews_local_images_once() {
 }
 
 #[test]
+fn an_image_a_call_looked_at_is_shown_once() {
+    use tsumugi_model::conversation::{Message, Role, Tool};
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    image::RgbImage::new(1, 1).save(root.join("a.png")).unwrap();
+    std::fs::write(root.join("a.rs"), b"fn a() {}").unwrap();
+    let call = |name: &str, path: &str, failed| Message {
+        role: Role::Assistant,
+        text: String::new(),
+        at_ms: None,
+        thinking: false,
+        narration: false,
+        incoming: None,
+        turn_error: false,
+        tool: Some(Tool {
+            id: path.into(),
+            name: name.into(),
+            summary: path.into(),
+            input: serde_json::json!({"path": path}).to_string(),
+            output: None,
+            failed,
+            lines: None,
+        }),
+    };
+    let mut messages = [
+        call("view_image", "a.png", false),
+        call("Read", "a.rs", false),
+        call("Read", "missing.png", false),
+        call("Read", "a.png", true),
+        call("Write", "a.png", false),
+        call("Read", "a.png", false),
+    ];
+    // The transcript holds the last one itself.
+    let kept = root.join("kept.png");
+    let mut pictures = vec![tsumugi_protocol::MessagePictures {
+        message: 5,
+        paths: vec![kept.clone()],
+    }];
+    references(
+        &mut messages,
+        &mut pictures,
+        &[],
+        &root,
+        &mut Headers::new(),
+    );
+    let shown: Vec<_> = pictures
+        .iter()
+        .map(|p| (p.message, p.paths.clone()))
+        .collect();
+    assert_eq!(shown, [(0, vec![root.join("a.png")]), (5, vec![kept])]);
+}
+
+#[test]
 fn only_managed_user_images_become_previews() {
     use tsumugi_model::conversation::{Message, Role};
     let temp = tempfile::tempdir().unwrap();
@@ -808,6 +861,17 @@ fn references(
     use tsumugi_protocol::MessagePictures;
     for (message, m) in messages.iter_mut().enumerate() {
         let paths = match m.role {
+            // An agent whose record leaves the picture out names the file it
+            // looked at.
+            _ if let Some(tool) = &m.tool => {
+                if tool.failed || pictures.iter().any(|p| p.message == message) {
+                    continue;
+                }
+                tsumugi_model::conversation::tools::read_file(tool)
+                    .and_then(|path| local_image(cwd, &path, headers))
+                    .into_iter()
+                    .collect()
+            }
             Role::Assistant
                 if !m.thinking && m.tool.is_none() && !m.turn_error && m.text.contains("](") =>
             {
