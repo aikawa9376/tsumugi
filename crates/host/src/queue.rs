@@ -65,6 +65,8 @@ struct Queues {
     waiting: BTreeMap<String, Waiting>,
     /// The sessions a prompt is being typed into.
     claimed: HashSet<String>,
+    /// Prompts removed for typing that may still have to go back.
+    in_flight: HashMap<String, usize>,
     /// The sessions a queued prompt was typed into whose turn has not been
     /// seen yet, with when.
     typed: HashMap<String, Instant>,
@@ -142,6 +144,12 @@ impl Queues {
     }
 
     fn push(&mut self, session: &str, agent: Agent, prompt: Prompt) -> Result<(), String> {
+        let reserved = self.in_flight.get(session).copied().unwrap_or_default()
+            + usize::from(self.leaving.contains_key(session));
+        let queued = self.waiting.get(session).map_or(0, |w| w.prompts.len());
+        if queued + reserved >= LIMIT {
+            return Err(format!("{LIMIT} messages already wait for this session"));
+        }
         let waiting = self
             .waiting
             .entry(session.into())
@@ -149,9 +157,6 @@ impl Queues {
                 agent,
                 prompts: VecDeque::new(),
             });
-        if waiting.prompts.len() >= LIMIT {
-            return Err(format!("{LIMIT} messages already wait for this session"));
-        }
         waiting.prompts.push_back(prompt);
         // Words that cannot be stored are refused, so that the sender keeps
         // them.
@@ -285,6 +290,7 @@ impl Queues {
             return Vec::new();
         };
         let count = count(&waiting.prompts).min(waiting.prompts.len());
+        self.in_flight.insert(session.into(), count);
         let taken = waiting.prompts.drain(..count).collect();
         self.waiting.retain(|_, w| !w.prompts.is_empty());
         self.keep_or_warn();
@@ -293,6 +299,7 @@ impl Queues {
 
     /// Put back at the head what was taken and then refused.
     fn restore(&mut self, session: &str, agent: Agent, taken: Vec<Prompt>) {
+        self.in_flight.remove(session);
         let waiting = self
             .waiting
             .entry(session.into())
@@ -307,6 +314,7 @@ impl Queues {
     }
 
     fn typed(&mut self, session: &str, now: Instant) {
+        self.in_flight.remove(session);
         self.typed.insert(session.into(), now);
     }
 }
@@ -889,6 +897,37 @@ mod tests {
 
         assert!(queues.push("a", Agent::Codex, prompt("more")).is_err());
         assert_eq!(queues.listed("a").len(), LIMIT);
+    }
+
+    #[test]
+    fn a_batch_in_flight_counts_toward_the_queue_limit_until_typed() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut q = queues(dir.path(), &["x"; LIMIT - 1]);
+        assert!(q.claim("a"));
+        let taken = q.take_batch("a");
+        q.push("a", Agent::Codex, prompt("last")).unwrap();
+        assert!(q.push("a", Agent::Codex, prompt("extra")).is_err());
+        q.restore("a", Agent::Codex, taken);
+        q.release("a");
+        assert_eq!(q.listed("a").len(), LIMIT);
+
+        assert!(q.claim("a"));
+        q.take_head("a");
+        assert!(q.push("a", Agent::Codex, prompt("extra")).is_err());
+        q.typed("a", Instant::now());
+        q.release("a");
+        q.push("a", Agent::Codex, prompt("next")).unwrap();
+    }
+
+    #[test]
+    fn a_side_chat_keeps_its_place_within_the_queue_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut q = queues(dir.path(), &["x"; LIMIT]);
+        let id = q.ids("a")[0];
+        q.cut("a", id).unwrap();
+        assert!(q.push("a", Agent::Codex, prompt("extra")).is_err());
+        q.finish("a", false);
+        assert_eq!(q.listed("a").len(), LIMIT);
     }
 
     #[test]
