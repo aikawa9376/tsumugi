@@ -12,7 +12,7 @@ use dioxus::prelude::*;
 use tokio::sync::mpsc::error::SendError;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use tokio::sync::oneshot;
-use tsumugi_nvim::Embedded;
+use tsumugi_nvim::{Embedded, View};
 
 use tsumugi_core::msg::Msg;
 use tsumugi_model::EnvironmentId;
@@ -40,8 +40,12 @@ pub enum Op {
         oneshot::Sender<bool>,
     ),
     /// The shown tab's text, with the tab it was written for, leaving the
-    /// prompt empty.
-    Take(oneshot::Sender<Taken>),
+    /// prompt empty. Nothing is taken nor answered when `only` names another
+    /// tab than the one shown.
+    Take {
+        only: Option<Option<Tab>>,
+        reply: oneshot::Sender<Taken>,
+    },
     Inspect(oneshot::Sender<Taken>),
     /// The prompt written for a tab of the environment, sent: its draft
     /// is cleared, unless a newer one was written.
@@ -56,7 +60,8 @@ pub enum Op {
         Box<tsumugi_connect::journal::PromptContext>,
         oneshot::Sender<bool>,
     ),
-    Attach(PathBuf),
+    /// Attach the file to what is written for the tab.
+    Attach(Option<Tab>, PathBuf),
     RemoveImage(PathBuf),
     ReplaceImage(
         Option<Tab>,
@@ -203,7 +208,13 @@ impl Prompts {
 /// at a time, so that taking a tab's text and putting another's never cross.
 /// The view state is told the images attached to the prompt shown and the
 /// tabs that have text kept aside, for the window to mark.
-pub(crate) fn keeper(nvim: Signal<Option<Arc<Embedded>>>, app: AppCtx) -> Prompts {
+/// What a Neovim that quit held is `departed`, kept for the tab it was
+/// written for and put in the next while that tab is shown.
+pub(crate) fn keeper(
+    nvim: Signal<Option<Arc<Embedded>>>,
+    mut departed: Signal<Option<(String, View)>>,
+    app: AppCtx,
+) -> Prompts {
     let show_images = move |images: &[PathBuf]| {
         if app.prompt.peek().images != images {
             app.dispatch(Msg::PromptImages(images.to_vec()));
@@ -241,9 +252,21 @@ pub(crate) fn keeper(nvim: Signal<Option<Arc<Embedded>>>, app: AppCtx) -> Prompt
         let mut history = History::default();
         let mut taken_images = Vec::new();
         let mut deferred = VecDeque::new();
+        // Where a prompt that quit was scrolled to, with its tab.
+        let mut view: Option<(Option<Tab>, View)> = None;
         while let Some(incoming) = ops.recv().await {
             deferred.push_back(incoming);
             while let Some(op) = deferred.pop_front() {
+                let gone = if departed.peek().is_some() {
+                    departed.write().take()
+                } else {
+                    None
+                };
+                if let Some((text, seen)) = gone {
+                    drafts.left(text);
+                    opened = false;
+                    view = Some((drafts.shown().clone(), seen));
+                }
                 let nv = nvim.peek().clone();
                 let put = |text: String| {
                     let nv = nv.clone();
@@ -256,7 +279,14 @@ pub(crate) fn keeper(nvim: Signal<Option<Arc<Embedded>>>, app: AppCtx) -> Prompt
                 };
                 let op = if nv.is_some() {
                     match restore_before_op(&mut drafts, &mut opened, op, put).await {
-                        Ok(op) => op,
+                        Ok(op) => {
+                            if let (Some((tab, seen)), Some(nv)) = (view.take(), &nv)
+                                && tab == *drafts.shown()
+                            {
+                                let _ = nv.set_view(&seen).await;
+                            }
+                            op
+                        }
                         Err(op) => {
                             tracing::warn!(
                                 "cannot restore the saved prompt; its draft remains saved"
@@ -325,7 +355,7 @@ pub(crate) fn keeper(nvim: Signal<Option<Arc<Embedded>>>, app: AppCtx) -> Prompt
                             add_context(&mut drafts, &mut images, tab, lines, paths, put).await;
                         let _ = reply.send(took);
                     }
-                    Op::Attach(path) => images.add(vec![path]),
+                    Op::Attach(tab, path) => images.add_kept(tab, vec![path]),
                     Op::RemoveImage(path) => {
                         images.remove(&path);
                         crate::annotation::forget(app, &[path]);
@@ -364,7 +394,10 @@ pub(crate) fn keeper(nvim: Signal<Option<Arc<Embedded>>>, app: AppCtx) -> Prompt
                         let _ =
                             reply.send((drafts.shown().clone(), text, images.current().to_vec()));
                     }
-                    Op::Take(reply) => {
+                    Op::Take {
+                        only: Some(tab), ..
+                    } if tab != *drafts.shown() => {}
+                    Op::Take { only, reply } => {
                         // Taken only once seen through, when the tab is of
                         // an environment on a work machine.
                         let remote = app
@@ -378,7 +411,7 @@ pub(crate) fn keeper(nvim: Signal<Option<Arc<Embedded>>>, app: AppCtx) -> Prompt
                             None => None,
                         };
                         let Some(text) = text else {
-                            deferred.push_front(Op::Take(reply));
+                            deferred.push_front(Op::Take { only, reply });
                             break;
                         };
                         let attachments = if remote {
@@ -631,14 +664,15 @@ mod tests {
         drafts.turn_to(old);
         opened = false;
         let (reply, received) = oneshot::channel();
-        let Err(op) = restore_before_op(&mut drafts, &mut opened, Op::Take(reply), |_| {
+        let take = Op::Take { only: None, reply };
+        let Err(op) = restore_before_op(&mut drafts, &mut opened, take, |_| {
             std::future::ready(false)
         })
         .await
         else {
             panic!("the failed take must remain queued")
         };
-        let Ok(Op::Take(reply)) =
+        let Ok(Op::Take { reply, .. }) =
             restore_before_op(&mut drafts, &mut opened, op, |_| std::future::ready(true)).await
         else {
             panic!("the take reply must survive retry")

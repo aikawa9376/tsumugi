@@ -164,16 +164,11 @@ pub(crate) fn GitHubWindow(
         let mut select = select.clone();
         move || {
             spawn(async move {
-                let mut heard = document::eval(&format!(
-                    "window.addEventListener('message', (e) => {{
-                       const f = document.getElementById({media_id:?});
-                       if (!f || e.source !== f.contentWindow) return;
-                       const m = e.data;
-                       if (m && m.tsumugiViewerOpen === 1 && typeof m.url === 'string') dioxus.send(JSON.stringify({{ open: m.url, modifier: m.modifier === true }}));
-                       else if (m && typeof m.tsumugiGithub === 'string') dioxus.send(JSON.stringify(m));
-                     }});
-                     await new Promise(() => {{}});"
-                ));
+                let mut heard = viewers::FrameMessages::listen(
+                    &media_id,
+                    "if (m.tsumugiViewerOpen === 1 && typeof m.url === 'string') dioxus.send(JSON.stringify({ open: m.url, modifier: m.modifier === true }));
+                     else if (typeof m.tsumugiGithub === 'string') dioxus.send(JSON.stringify(m));",
+                );
                 while let Ok(told) = heard.recv::<String>().await {
                     let Ok(told) = serde_json::from_str::<serde_json::Value>(&told) else {
                         continue;

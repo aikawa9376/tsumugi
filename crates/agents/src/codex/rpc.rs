@@ -16,7 +16,7 @@ pub(super) async fn request(
             "params":{"clientInfo":{"name":"tsumugi","version":env!("CARGO_PKG_VERSION")}}
         });
         talk.write(&format!("{initialize}\n")).await?;
-        talk.until(|line| result(line, "tsumugi-init")).await?;
+        talk.until(|line| result(line, "tsumugi-init")).await??;
         let query = json!({"id":"tsumugi-query", "method":method,"params":params});
         talk.write(&format!("{{\"method\":\"initialized\"}}\n{query}\n"))
             .await?;

@@ -32,6 +32,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.aikawa9376.tsumugi.core.MachineEntry
 import io.github.aikawa9376.tsumugi.core.Standing
@@ -55,6 +57,7 @@ internal fun App(
 ) {
     val screen by model.screen.collectAsStateWithLifecycle()
     val pickImage = rememberImagePicker(model)
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { model.keepDrafts() }
     var adding by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<MachineEntry?>(null) }
     val pairing = screen.pairing
@@ -164,65 +167,67 @@ internal fun App(
                 ComposerPickerActions(model::recentPromptCommands, model::promptHistory, model::pickPrompt)
             },
         ) {
-            WorkScreen(
-                screen = screen,
-                onSelect = model::select,
-                onAdd = { adding = true },
-                onEdit = { editing = it },
-                onOpen = model::openSession,
-                onOpenBot = model::openBotFor,
-                botEditorActions = model.botEditorActions,
-                secretActions = model.secretActions,
-                projectChanges = model.projectChanges,
-                feedbackActions = remember(model) {
-                    PullFeedbackActions(
-                        model::openPullFeedback, model::closePullFeedback, model::readPullFeedback,
-                        model::sendPullFeedback, model::askPullFeedbackBot,
-                    )
-                },
-                usageActions = remember(model) { UsageActions(model::showUsage, model::refreshUsageProfiles) },
-                catchUpActions = model.catchUpActions,
-                endedActions = model.endedActions,
-                readiness = model.readiness,
-                settingsActions = model.machineSettingsActions,
-                manageActions = model.manageActions,
-                issueActions = remember(model, screen.machine, pickImage) {
-                    val machine = screen.machine
-                    IssueActions(
-                        open = model::openIssueDraft,
-                        edit = { slot, title, body ->
-                            machine?.let { model.editIssue(it, slot, title, body) }
-                        },
-                        save = model::saveIssue,
-                        saveAsNew = model::saveIssueAsNew,
-                        discard = model::discardIssue,
-                        hide = model::hideIssue,
-                        move = model::moveIssue,
-                        setPredecessors = model::setPredecessors,
-                        pickImage = { slot, source ->
-                            machine?.let { pickImage(ImageTarget.Issue(slot.key(it)), source) }
-                        },
-                        removeImage = model::removeIssueAttachment,
-                        replaceImage = { slot, old, new ->
-                            machine?.let { model.replaceImage(ImageTarget.Issue(slot.key(it)), old, new) }
-                        },
-                        showTaskUsage = model::showTaskUsage,
-                        showIssuePulls = model::showIssuePulls,
-                        bulk = model::bulkIssues,
-                    )
-                },
-                draftFields = model.draftFields,
-                onPickImage = { session, source -> pickImage(ImageTarget.Prompt(session), source) },
-                onRemoveImage = model::removeAttachment,
-                onReplaceImage = { session, old, new -> model.replaceImage(ImageTarget.Prompt(session), old, new) },
-                onSend = model::send,
-                onAllowAnotherSend = model::allowAnotherSend,
-                onChoose = model::choose,
-                onDownloadUpdate = model::downloadUpdate,
-                onInstallUpdate = onInstallUpdate,
-                onAgentLogin = { signingIn = true },
-                notifications = notifications,
-            )
+            ReplyDismissHost(screen, model) {
+                WorkScreen(
+                    screen = screen,
+                    onSelect = model::select,
+                    onAdd = { adding = true },
+                    onEdit = { editing = it },
+                    onOpen = model::openSession,
+                    onOpenBot = model::openBotFor,
+                    botEditorActions = model.botEditorActions,
+                    secretActions = model.secretActions,
+                    projectChanges = model.projectChanges,
+                    feedbackActions = remember(model) {
+                        PullFeedbackActions(
+                            model::openPullFeedback, model::closePullFeedback, model::readPullFeedback,
+                            model::sendPullFeedback, model::askPullFeedbackBot,
+                        )
+                    },
+                    usageActions = remember(model) { UsageActions(model::showUsage, model::refreshUsageProfiles) },
+                    catchUpActions = model.catchUpActions,
+                    endedActions = model.endedActions,
+                    readiness = model.readiness,
+                    settingsActions = model.machineSettingsActions,
+                    manageActions = model.manageActions,
+                    issueActions = remember(model, screen.machine, pickImage) {
+                        val machine = screen.machine
+                        IssueActions(
+                            open = model::openIssueDraft,
+                            edit = { slot, title, body ->
+                                machine?.let { model.editIssue(it, slot, title, body) }
+                            },
+                            save = model::saveIssue,
+                            saveAsNew = model::saveIssueAsNew,
+                            discard = model::discardIssue,
+                            hide = model::hideIssue,
+                            move = model::moveIssue,
+                            setPredecessors = model::setPredecessors,
+                            pickImage = { slot, source ->
+                                machine?.let { pickImage(ImageTarget.Issue(slot.key(it)), source) }
+                            },
+                            removeImage = model::removeIssueAttachment,
+                            replaceImage = { slot, old, new ->
+                                machine?.let { model.replaceImage(ImageTarget.Issue(slot.key(it)), old, new) }
+                            },
+                            showTaskUsage = model::showTaskUsage,
+                            showIssuePulls = model::showIssuePulls,
+                            bulk = model::bulkIssues,
+                        )
+                    },
+                    draftFields = model.draftFields,
+                    onPickImage = { session, source -> pickImage(ImageTarget.Prompt(session), source) },
+                    onRemoveImage = model::removeAttachment,
+                    onReplaceImage = { session, old, new -> model.replaceImage(ImageTarget.Prompt(session), old, new) },
+                    onSend = model::send,
+                    onAllowAnotherSend = model::allowAnotherSend,
+                    onChoose = model::choose,
+                    onDownloadUpdate = model::downloadUpdate,
+                    onInstallUpdate = onInstallUpdate,
+                    onAgentLogin = { signingIn = true },
+                    notifications = notifications,
+                )
+            }
         }
     }
     editing?.let { machine ->
@@ -232,13 +237,11 @@ internal fun App(
             onSave = { name, address, tailcat ->
                 model.rename(machine.key, name)
                 model.readdress(machine.key, address)
-                model.setTailcat(machine.key, tailcat)
-                onMachineEdited(machine.key)
+                model.setTailcat(machine.key, tailcat) { onMachineEdited(machine.key) }
                 editing = null
             },
             onForget = {
-                model.forget(machine.key)
-                onMachineEdited(machine.key)
+                model.forget(machine.key) { onMachineEdited(machine.key) }
                 editing = null
             },
             onDismiss = { editing = null },

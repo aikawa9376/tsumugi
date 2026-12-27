@@ -12,6 +12,19 @@ class AgentLoginTest {
     private val attempt = LoginAttempt("office", "host-generation", "profile", "Work", "attempt-key")
 
     @Test
+    fun losingTheGatewayReleasesAnInFlightStartOrSubmissionForPolling() {
+        for (step in listOf(AgentLoginProgress.Preparing, AgentLoginProgress.PasteCode("https://example.org"))) {
+            val sending = attempt.copy(progress = step, inFlight = true)
+            val live = Screen(machine = attempt.machine, standing = Standing.Live, generation = "first",
+                loginAttempts = mapOf(attempt.machine to sending))
+            val offline = live.withStanding(Standing.Connecting, null)
+            assertEquals(null, offline.generation)
+            val back = offline.copy(generation = "second").withStanding(Standing.Live, null)
+            assertEquals(attempt, back.loginAttempt)
+        }
+    }
+
+    @Test
     fun aNewSignInUsesTheWorkHostGenerationAcrossDisplayRevisions() {
         val profile = AgentLoginProfile("profile", "Work", "claude", true)
         val live = Screen(

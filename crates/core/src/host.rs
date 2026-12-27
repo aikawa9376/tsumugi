@@ -268,6 +268,13 @@ impl Hosts {
             .map(|(p, s)| (Place::at(environment, p), s))
     }
 
+    pub fn can_dismiss_reply(&self, environment: &EnvironmentId, id: &str) -> bool {
+        matches!(self.get(environment).map(|h| &h.link), Some(Link::Ready { version }) if *version >= tsumugi_protocol::REPLY_WAIT_DISMISS)
+            && self.session(environment, id).is_some_and(|(_, session)| {
+                crate::standing::dismissible(session, tree::replies(self.work(environment)))
+            })
+    }
+
     /// The environment of what `tab` shows, the window's own with nothing
     /// open.
     pub fn environment_of<'a>(&'a self, tab: Option<&'a Tab>) -> &'a EnvironmentId {

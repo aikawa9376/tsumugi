@@ -12,6 +12,7 @@ pub struct UiState {
     bg: Rgb,
     fallback_fg: Rgb,
     fallback_bg: Rgb,
+    colours_changed: bool,
     window_fg: bool,
     window_bg: bool,
     cursor: (usize, usize),
@@ -75,6 +76,7 @@ impl Default for UiState {
             bg: palette.background,
             fallback_fg: palette.foreground,
             fallback_bg: palette.background,
+            colours_changed: false,
             window_fg: true,
             window_bg: true,
             cursor: (0, 0),
@@ -129,6 +131,11 @@ fn content_text(v: &Value) -> String {
 }
 
 impl UiState {
+    #[cfg(unix)]
+    pub(crate) fn take_colour_change(&mut self) -> bool {
+        std::mem::take(&mut self.colours_changed)
+    }
+
     #[cfg(unix)]
     pub(crate) fn normal_colours(&mut self, foreground: Option<Rgb>, background: Option<Rgb>) {
         self.window_fg = foreground.is_none();
@@ -188,6 +195,7 @@ impl UiState {
                 int(&a[5]).unwrap_or(0),
             ),
             "default_colors_set" if a.len() >= 2 => {
+                self.colours_changed = true;
                 let fg = rgb(&a[0]);
                 let bg = rgb(&a[1]);
                 self.window_fg = fg.is_none();
@@ -196,6 +204,7 @@ impl UiState {
                 self.bg = bg.unwrap_or(self.fallback_bg);
             }
             "hl_attr_define" if a.len() >= 2 => {
+                self.colours_changed = true;
                 let attrs = &a[1];
                 self.hl.insert(
                     a[0].as_u64().unwrap_or(0),
@@ -455,6 +464,20 @@ impl UiState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg(unix)]
+    fn normal_is_queried_again_only_after_colour_events_even_during_a_request() {
+        let mut state = ui(r#"[["grid_cursor_goto",[1,2,3]],["flush",[]]]"#);
+        assert!(!state.take_colour_change());
+        state.apply(&[v(r#"["default_colors_set",[16777215,0,-1,0,0]]"#)]);
+        assert!(state.take_colour_change());
+        assert!(!state.take_colour_change());
+        state.apply(&[v(r#"["hl_attr_define",[7,{}, {},[]],[8,{}, {},[]]]"#)]);
+        state.normal_colours(None, None);
+        assert!(state.take_colour_change());
+        assert!(!state.take_colour_change());
+    }
 
     #[test]
     fn a_transparent_editor_follows_the_window_palette_without_overriding_explicit_colours() {

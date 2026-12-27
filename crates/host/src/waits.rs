@@ -284,6 +284,15 @@ pub fn answered(session: &str) {
     }
 }
 
+pub(crate) fn numbers() -> BTreeMap<String, u64> {
+    WAITS
+        .lock()
+        .unwrap()
+        .as_ref()
+        .map(Waits::numbers)
+        .unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

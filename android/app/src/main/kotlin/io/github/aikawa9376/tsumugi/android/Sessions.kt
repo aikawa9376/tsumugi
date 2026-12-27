@@ -287,7 +287,7 @@ internal fun WorkScreen(
                 asking = null
                 focus.clearFocus()
                 if (view == WorkView.Overview) leaveOverviewFor(WorkView.Sessions)
-                else if (about != null) view = WorkView.Sessions
+                else view = WorkView.Sessions
                 onOpenBot(project, bot, about)
             },
         )

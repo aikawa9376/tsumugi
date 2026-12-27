@@ -60,6 +60,13 @@ internal data class ReviewSource(
     val uncommittedOnly: Boolean = false,
 )
 
+/**
+ * What the Review tab reads: `live` as the machine tells it now, and the source `kept` from before while the
+ * connection is lost, so that a short break neither takes the tab away nor turns to another.
+ */
+internal fun shownReviewSource(live: ReviewSource?, kept: ReviewSource?, answered: Boolean): ReviewSource? =
+    live ?: kept.takeIf { !answered }
+
 internal class ReviewActions(
     val count: suspend (ReviewSource) -> Result<UInt?>,
     val overview: suspend (ReviewSource) -> Result<ReviewSnapshot>,

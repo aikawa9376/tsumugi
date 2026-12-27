@@ -13,7 +13,7 @@ use tsumugi_model::timeline::rollup::Standing;
 use crate::issues::{IssueCounts, SessionCounts};
 use crate::rollup::RollupSummary;
 
-/// What the colour of a mark says: the five tones of the desktop.
+/// What the colour of a mark says: the six tones of the desktop.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum MobileStatusTone {
     /// Starts, works, is queued or in the background; a pull request open.
@@ -23,10 +23,12 @@ pub enum MobileStatusTone {
     /// An issue or a task done, a check passed, a pull request approved or
     /// merged. A session whose turn ended with a report is never done.
     Done,
-    /// Nothing to say, asleep, closed or not started.
+    /// Nothing to say, asleep or not started.
     Idle,
     /// Failed, exited, blocked or changes requested.
     Error,
+    /// Given up: an issue closed or cancelled, a pull request closed.
+    Dropped,
 }
 
 impl From<Tone> for MobileStatusTone {
@@ -37,6 +39,7 @@ impl From<Tone> for MobileStatusTone {
             Tone::Done => Self::Done,
             Tone::Idle => Self::Idle,
             Tone::Error => Self::Error,
+            Tone::Dropped => Self::Dropped,
         }
     }
 }
@@ -204,13 +207,14 @@ mod tests {
     }
 
     #[test]
-    fn the_five_tones_are_the_desktops() {
+    fn the_six_tones_are_the_desktops() {
         let tones = [
             (Tone::Working, MobileStatusTone::Working),
             (Tone::Attention, MobileStatusTone::Attention),
             (Tone::Done, MobileStatusTone::Done),
             (Tone::Idle, MobileStatusTone::Idle),
             (Tone::Error, MobileStatusTone::Error),
+            (Tone::Dropped, MobileStatusTone::Dropped),
         ];
         for (core, mobile) in tones {
             assert_eq!(MobileStatusTone::from(core), mobile);
@@ -323,7 +327,7 @@ mod tests {
                 row("Failed", 6, MobileStatusTone::Error),
                 row("Open", 1, MobileStatusTone::Idle),
                 row("Done", 5, MobileStatusTone::Done),
-                row("Closed", 7, MobileStatusTone::Idle),
+                row("Closed", 7, MobileStatusTone::Dropped),
             ]
         );
         let only_open = IssueCounts {

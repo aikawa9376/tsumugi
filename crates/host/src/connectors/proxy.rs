@@ -23,8 +23,8 @@ use serde_json::{Value, json};
 
 use super::approval::{self, Answer, Approver, Cancel, Needed};
 
-/// How long a request may take, a tool's work included, in seconds.
-const MAX_SECONDS: u32 = 300;
+/// How long a request may take, a tool's work included.
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(300);
 
 /// How many times a service may ask for approval in one call before the call
 /// is given up.
@@ -49,8 +49,8 @@ pub(crate) struct Proxy<'a> {
     pub patience: Duration,
     /// What the agent is told when the service refuses the headers.
     pub refused: &'a str,
-    /// How long one request may take, in seconds.
-    pub seconds: u32,
+    /// How long one request may take.
+    pub timeout: Duration,
     /// The most a reply may hold; none is no limit.
     pub reply_limit: Option<usize>,
     /// Antigravity shares one directory of tool schemas across all sessions.
@@ -74,7 +74,7 @@ impl<'a> Proxy<'a> {
             approver,
             patience,
             refused,
-            seconds: MAX_SECONDS,
+            timeout: REQUEST_TIMEOUT,
             reply_limit: None,
             antigravity: false,
         }
@@ -520,9 +520,10 @@ fn post(
         return Err("A message is one line".into());
     }
     let mut config = format!(
-        "silent\nshow-error\ninclude\nmax-time = {}\nrequest = \"POST\"\nurl = {}\n\
+        "silent\nshow-error\ninclude\nmax-time = {:.3}\nrequest = \"POST\"\nurl = {}\n\
          header = \"Content-Type: application/json\"\nheader = \"Accept: application/json, text/event-stream\"\n",
-        proxy.seconds,
+        // Zero disables the timeout in curl.
+        proxy.timeout.max(Duration::from_millis(1)).as_secs_f64(),
         quoted(url),
     );
     for (name, value) in headers {
@@ -702,7 +703,8 @@ pub(crate) mod fake {
         let seen = Arc::new(Mutex::new(Vec::new()));
         let kept = seen.clone();
         std::thread::spawn(move || {
-            for reply in replies {
+            let mut replies = replies.into_iter().peekable();
+            while replies.peek().is_some() {
                 let Ok((stream, _)) = listener.accept() else {
                     return;
                 };
@@ -719,6 +721,14 @@ pub(crate) mod fake {
                     }
                     head.push_str(&line);
                 }
+                // A Tsumugi running on this machine asks each new port of its
+                // sessions whether it is a web server: no request of the test.
+                if head.starts_with("HEAD / ") {
+                    continue;
+                }
+                let Some(reply) = replies.next() else {
+                    return;
+                };
                 let mut body = vec![0; length];
                 reader.read_exact(&mut body).unwrap();
                 let body = String::from_utf8(body).unwrap();

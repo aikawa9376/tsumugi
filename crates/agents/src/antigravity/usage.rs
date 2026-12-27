@@ -5,6 +5,24 @@ use std::time::Duration;
 
 use crate::usage::{Limit, Severity, Window};
 
+const THIRD_PARTY: &str = "Claude and GPT models";
+
+fn named_windows(group: &str) -> (Window, Window) {
+    (
+        Window::Other(format!("5 h · {group}")),
+        Window::WeekOf(group.into()),
+    )
+}
+
+pub(super) fn windows(model: &str) -> (Window, Window) {
+    let model = model.to_ascii_lowercase();
+    if model.starts_with("claude-") || model.starts_with("gpt-") {
+        named_windows(THIRD_PARTY)
+    } else {
+        (Window::Session, Window::Week)
+    }
+}
+
 /// Parse `agy usage --json` output into quota limits.
 pub(super) fn parse(out: &str) -> Option<Vec<Limit>> {
     let value = crate::login::first_json(out)?;
@@ -13,7 +31,7 @@ pub(super) fn parse(out: &str) -> Option<Vec<Limit>> {
     }
     let groups = value["command"]["data"]["groups"].as_array()?;
     let mut found = Vec::new();
-    for (index, group) in groups.iter().enumerate() {
+    for group in groups {
         let group_name = group["name"].as_str().unwrap_or_default().trim();
         let Some(buckets) = group["buckets"].as_array() else {
             continue;
@@ -29,26 +47,16 @@ pub(super) fn parse(out: &str) -> Option<Vec<Limit>> {
             let percent = ((1.0 - remaining) * 100.0).clamp(0.0, 100.0);
             let id = bucket["id"].as_str().unwrap_or_default();
             let window_kind = bucket["window"].as_str().unwrap_or_default();
-            let primary_group = id.starts_with("gemini-") || (groups.len() == 1 && index == 0);
+            let primary_group = id.starts_with("gemini-")
+                || group_name == "Gemini Models"
+                || (groups.len() == 1 && group_name != THIRD_PARTY && !id.starts_with("3p-"));
             let (rank, window) = match window_kind {
                 "5h" if primary_group => (0, Window::Session),
                 "weekly" if primary_group => (1, Window::Week),
-                "5h" => (
-                    0,
-                    Window::Other(if group_name.is_empty() {
-                        "5 h".into()
-                    } else {
-                        format!("5 h · {group_name}")
-                    }),
-                ),
-                "weekly" => (
-                    1,
-                    if group_name.is_empty() {
-                        Window::Week
-                    } else {
-                        Window::WeekOf(group_name.into())
-                    },
-                ),
+                "5h" if group_name.is_empty() => (0, Window::Other("5 h".into())),
+                "weekly" if group_name.is_empty() => (1, Window::Week),
+                "5h" => (0, named_windows(group_name).0),
+                "weekly" => (1, named_windows(group_name).1),
                 other => (
                     2,
                     Window::Other(if group_name.is_empty() {
@@ -155,6 +163,28 @@ mod tests {
         assert!((got[3].percent - 95.0).abs() < 0.01);
         assert_eq!(got[3].severity, Severity::Critical);
         assert_eq!(got[3].resets_ms, None);
+    }
+
+    #[test]
+    fn the_model_selects_the_same_pair_even_when_only_one_group_is_read() {
+        use crate::AgentAdapter;
+        let agent = super::super::Antigravity;
+        let payload = json!({"status":"SUCCESS","command":{"data":{"groups":[{
+            "name":"Claude and GPT models","buckets":[
+                {"id":"3p-5h","window":"5h","remaining_fraction":0.0},
+                {"id":"3p-weekly","window":"weekly","remaining_fraction":0.5}
+            ]
+        }]}}});
+        let limits = parse(&payload.to_string()).unwrap();
+        for model in ["claude-opus-5-5", "gpt-oss-120b-medium"] {
+            let pair = agent.usage_windows(model);
+            assert_eq!(pair.0, limits[0].window);
+            assert_eq!(pair.1, limits[1].window);
+            assert_ne!(pair.0, Window::Session);
+        }
+        for model in ["", "gemini-4-neon-high"] {
+            assert_eq!(agent.usage_windows(model), (Window::Session, Window::Week));
+        }
     }
 
     #[test]

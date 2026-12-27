@@ -205,7 +205,13 @@ fn what_is_attached_to_the_prompt_goes_to_the_window_s_prompt() {
         into: Input::Prompt,
         paths: vec!["/plan.md".into()],
     });
-    assert_eq!(asks(&run), [Effect::PromptAttach(vec!["/plan.md".into()])]);
+    assert_eq!(
+        asks(&run),
+        [Effect::PromptAttach {
+            tab: Some(session_tab("a")),
+            paths: vec!["/plan.md".into()],
+        }]
+    );
 }
 
 #[test]
@@ -283,7 +289,10 @@ fn a_file_other_than_an_image_dropped_on_the_prompt_is_attached_as_it_is() {
         asks(&run),
         [
             Effect::KeepImageFiles(vec!["/shot.png".into()]),
-            Effect::PromptAttach(vec!["/plan.md".into()]),
+            Effect::PromptAttach {
+                tab: Some(session_tab("a")),
+                paths: vec!["/plan.md".into()],
+            },
         ]
     );
 }
@@ -428,7 +437,10 @@ fn files_chosen_for_the_prompt_are_attached_as_files_dropped_are() {
         asks(&run),
         [
             Effect::KeepImageFiles(vec!["/shot.png".into()]),
-            Effect::PromptAttach(vec!["/plan.md".into()]),
+            Effect::PromptAttach {
+                tab: Some(session_tab("a")),
+                paths: vec!["/plan.md".into()],
+            },
         ]
     );
 }
@@ -457,7 +469,13 @@ fn a_file_chosen_for_a_work_machine_on_this_computer_is_attached_by_its_path() {
         Input::Prompt,
         vec![chosen("/plan.md", u64::from(MAX_KEPT_FILE_BYTES) + 1)],
     );
-    assert_eq!(asks(&run), [Effect::PromptAttach(vec!["/plan.md".into()])]);
+    assert_eq!(
+        asks(&run),
+        [Effect::PromptAttach {
+            tab: Some(session_tab("a")),
+            paths: vec!["/plan.md".into()],
+        }]
+    );
 }
 
 #[test]

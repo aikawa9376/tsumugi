@@ -128,6 +128,9 @@ where
     F: Future + Send + 'static,
     F::Output: Send + 'static,
 {
+    // Boxed, so that Tokio's task is compiled once for each output and not
+    // once for each caller, which took a quarter of this crate's build.
+    let future: std::pin::Pin<Box<dyn Future<Output = F::Output> + Send>> = Box::pin(future);
     tokio::spawn(asked_remotely(remote(), run(current(), future)))
 }
 
@@ -136,8 +139,13 @@ where
     F: FnOnce() -> T + Send + 'static,
     T: Send + 'static,
 {
-    let (context, remote) = (current(), remote());
-    tokio::task::spawn_blocking(move || blocking(context, remote, f))
+    // Boxed as in `spawn`, and handed to a function that does not know `F`: a
+    // closure written here would be another type for each caller.
+    fn boxed<T: Send + 'static>(f: Box<dyn FnOnce() -> T + Send>) -> tokio::task::JoinHandle<T> {
+        let (context, remote) = (current(), remote());
+        tokio::task::spawn_blocking(move || blocking(context, remote, f))
+    }
+    boxed(Box::new(f))
 }
 
 pub fn owns(tags: &[String]) -> bool {

@@ -18,7 +18,7 @@ fn saw(turns: u64, tokens: Option<u64>, model: &str) -> ConversationStats {
 
 #[test]
 fn a_database_predating_budgets_leaves_existing_sessions_unrestricted() {
-    let (dir, mut store) = store();
+    let (dir, mut store) = super::tests::fresh_store();
     let (id, _) = store.register(new(None, "existing")).unwrap();
     store
         .connection

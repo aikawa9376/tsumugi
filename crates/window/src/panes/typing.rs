@@ -54,14 +54,23 @@ async fn type_into(pane: &Pane, typing: &[Typing]) {
 /// prompt goes on without it, as the work host waits for a phone's.
 const CHIP_WAIT: Duration = Duration::from_secs(10);
 
+fn prompt_steps(taken: &Taken) -> (Vec<&[Typing]>, &[Typing]) {
+    let pictures = taken
+        .images
+        .iter()
+        .filter(|path| tsumugi_core::attach::is_picture(path))
+        .count();
+    tsumugi_core::prompt::chips::image_steps(taken.agent, taken.shell, pictures, &taken.typing)
+}
+
 /// Type a prompt into `pane`, waiting after each image Claude Code is given
 /// until it shows the image's chip: an Enter pressed before that sends the
 /// prompt without it, and the image joins the next prompt.
 async fn type_prompt_into(pane: &Pane, taken: &Taken) {
-    use tsumugi_core::prompt::chips::{image_steps, newest_image_number};
+    use tsumugi_core::prompt::chips::newest_image_number;
     let shown = || newest_image_number(&pane.screen().text());
-    let (pastes, rest) = image_steps(taken.agent, taken.shell, taken.images.len(), &taken.typing);
-    let mut taken_in = shown();
+    let (pastes, rest) = prompt_steps(taken);
+    let mut taken_in = if pastes.is_empty() { None } else { shown() };
     for paste in pastes {
         type_into(pane, paste).await;
         let until = tokio::time::Instant::now() + CHIP_WAIT;
@@ -107,6 +116,11 @@ fn remote_send(shown: Option<&Tab>) -> RemoteSend {
         None => RemoteSend::Scratch,
         Some(_) => RemoteSend::Kept,
     }
+}
+
+fn enter_target((tab, text, images): &crate::prompts::Taken) -> Option<&Tab> {
+    let tab = tab.as_ref()?;
+    (images.is_empty() && passes_enter(Some(tab), text).is_some()).then_some(tab)
 }
 
 fn side_chat_ask(session: &str, taken: &Taken) -> Option<Ask> {
@@ -180,18 +194,28 @@ impl Ui {
     /// it was written for, though another be shown by now.
     pub(crate) fn take_prompt(&self) {
         let (app, ui) = (self.app, self.clone());
+        // What is shown as the user sends: another tab may be by the time the
+        // prompt is taken, and its text was not asked to be sent.
+        let mut sent_in = app.active();
         spawn(async move {
-            if let Some(status) = app.remote_status_of(&app.active_environment()) {
+            let environment = app.hosts.peek().environment_of(sent_in.as_ref()).clone();
+            let remote = app.remote_status_of(&environment);
+            let only_it = remote.is_some();
+            if let Some(status) = remote {
                 let refused = if !status.writable || !*app.drafts_ready.peek() {
                     Some("Wait until the work machine is connected to send the prompt")
                 } else {
-                    match remote_send(app.active().as_ref()) {
+                    match remote_send(sent_in.as_ref()) {
                         RemoteSend::Here => None,
-                        RemoteSend::Scratch => ui
-                            .move_to_scratch()
-                            .await
-                            .err()
-                            .map(|_| "The prompt could not be moved into a scratch session; it stays here"),
+                        RemoteSend::Scratch => match ui.move_to_scratch().await {
+                            Ok(draft) => {
+                                sent_in = draft;
+                                None
+                            }
+                            Err(()) => Some(
+                                "The prompt could not be moved into a scratch session; it stays here",
+                            ),
+                        },
                         RemoteSend::Kept => {
                             Some("Open a session or draft before sending a remote prompt")
                         }
@@ -208,20 +232,27 @@ impl Ui {
                 }
             }
             let (give, given) = oneshot::channel();
-            let taken = match ui.consoles.prompts.send(Op::Take(give)) {
+            let take = Op::Take {
+                only: only_it.then_some(sent_in),
+                reply: give,
+            };
+            let taken = match ui.consoles.prompts.send(take) {
                 Ok(()) => given.await.ok(),
                 Err(_) => None,
             };
+            if only_it && taken.is_none() {
+                app.status(Some(
+                    "Another prompt was shown before this one was sent; it stays with its session"
+                        .into(),
+                ));
+                app.dispatch(Msg::PromptRetained);
+                return;
+            }
             // Sent empty, the key itself goes to the session, as it would
             // in Claude Code's own input.
-            if let Some(id) = taken
-                .as_ref()
-                .filter(|(_, _, images)| images.is_empty())
-                .and_then(|(tab, text, _)| passes_enter(tab.as_ref(), text))
-            {
-                let tab = Tab::Session(app.environment(), id);
-                let size = ui.local.console_size_for(&tab);
-                if let Some(p) = pane_for(app, &ui.hub, &tab, size).await {
+            if let Some(tab) = taken.as_ref().and_then(enter_target) {
+                let size = ui.local.console_size_for(tab);
+                if let Some(p) = pane_for(app, &ui.hub, tab, size).await {
                     p.key(&Key::new("Enter").ctrl());
                 }
             }
@@ -264,18 +295,21 @@ impl Ui {
     /// Move what is written with nothing open into a scratch draft opened
     /// for it, so a remote prompt is journalled against the draft its
     /// session starts from, as one written in a draft is.
-    async fn move_to_scratch(&self) -> Result<(), ()> {
+    ///
+    /// The draft it is written in then, or none when nothing is written.
+    async fn move_to_scratch(&self) -> Result<Option<Tab>, ()> {
         let (app, prompts) = (self.app, &self.consoles.prompts);
         let (give, given) = oneshot::channel();
-        prompts.send(Op::Take(give)).map_err(drop)?;
-        let (shown, text, images) = given.await.map_err(drop)?;
         // A tab opened since the send began holds its own draft, not the
         // prompt written with nothing open.
-        if shown.is_some() {
-            return Err(());
-        }
+        let take = Op::Take {
+            only: Some(None),
+            reply: give,
+        };
+        prompts.send(take).map_err(drop)?;
+        let (_, text, images) = given.await.map_err(drop)?;
         if text.trim().is_empty() && images.is_empty() {
-            return Ok(());
+            return Ok(None);
         }
         let scratch = app.config.peek().scratch.clone();
         app.dispatch(Msg::Draft {
@@ -298,7 +332,7 @@ impl Ui {
             _ => return Err(()),
         };
         let environment = draft.environment().clone();
-        prompts.send(Op::Show(Some(draft))).map_err(drop)?;
+        prompts.send(Op::Show(Some(draft.clone()))).map_err(drop)?;
         let (give, given) = oneshot::channel();
         prompts
             .send(Op::Recover(
@@ -319,7 +353,7 @@ impl Ui {
             ))
             .map_err(drop)?;
         let _ = given.await;
-        Ok(())
+        Ok(Some(draft))
     }
 
     /// Send a prompt to the session it was written for, as the host composed
@@ -515,6 +549,51 @@ impl Ui {
 mod tests {
     use super::*;
     use tsumugi_model::EnvironmentId;
+
+    #[test]
+    fn only_pictures_require_a_chip_before_the_message() {
+        let mut taken = Taken {
+            agent: Agent::Claude,
+            images: vec!["notes.md".into(), "https://example.org/photo.png".into()],
+            typing: vec![
+                Typing::Paste {
+                    text: "notes".into(),
+                },
+                Typing::Pause { ms: 40 },
+                Typing::Key {
+                    name: "Enter".into(),
+                },
+            ],
+            ..Default::default()
+        };
+        assert_eq!(prompt_steps(&taken), (vec![], taken.typing.as_slice()));
+        taken.images.push("photo.png".into());
+        taken.typing.splice(
+            ..0,
+            [
+                Typing::Paste {
+                    text: "photo.png".into(),
+                },
+                Typing::Pause { ms: 80 },
+            ],
+        );
+        assert_eq!(
+            prompt_steps(&taken),
+            (vec![&taken.typing[..2]], &taken.typing[2..])
+        );
+    }
+
+    #[test]
+    fn empty_enter_stays_in_the_environment_of_the_taken_prompt() {
+        let tab = Tab::Session(EnvironmentId::new("other"), "s".into());
+        let mut taken = (Some(tab.clone()), " \n".into(), Vec::new());
+        assert_eq!(enter_target(&taken), Some(&tab));
+        taken.2.push("photo.png".into());
+        assert_eq!(enter_target(&taken), None);
+        taken.2.clear();
+        taken.1 = "send".into();
+        assert_eq!(enter_target(&taken), None);
+    }
 
     #[test]
     fn only_a_done_answer_counts_as_taken() {

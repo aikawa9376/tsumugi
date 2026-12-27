@@ -241,6 +241,34 @@ pub async fn send_permission(
     }
 }
 
+pub(crate) async fn dismiss_reply_wait(
+    remote: &Remote,
+    identity: &RemoteInfo,
+    session: String,
+    still_current: impl FnOnce() -> bool,
+) -> Result<(), String> {
+    let applied = async {
+        let (mut work, epoch, hello) = open_mutation_hello(remote, identity).await?;
+        if !hello.supports_reply_wait_dismiss(work.version) {
+            return Err(not_sent("Update the work host to dismiss a reply wait"));
+        }
+        check_current(still_current)?;
+        let request = Request::Ask {
+            asked: 1,
+            ask: Box::new(Ask::DismissReplyWait { session }),
+        };
+        apply(&mut work, stamp(identity, epoch), request)
+            .await
+            .map_err(unknown)
+    }
+    .await;
+    match applied.map(settled).unwrap_or_else(|outcome| outcome) {
+        Outcome::Sent => Ok(()),
+        Outcome::Refused { why } | Outcome::NotSent { why } => Err(why),
+        Outcome::Unknown { .. } => Err("The work host did not confirm dismissal".into()),
+    }
+}
+
 /// Send the messages waiting in a session's queue now, once, to the host
 /// whose work the user saw. A host older than [`QUEUE_NOW`] has no ask for it.
 pub async fn send_queued_now(

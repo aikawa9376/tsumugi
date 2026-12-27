@@ -18,6 +18,7 @@ pub(super) struct Transcript {
     root: PathBuf,
     id: String,
     encoded_args: bool,
+    counting: bool,
     tail: Tail,
     found: Collector,
     stats: ConversationStats,
@@ -36,6 +37,7 @@ impl Transcript {
             root,
             id,
             encoded_args: false,
+            counting: false,
             tail: Tail::default(),
             found: Collector::new(cwd, home),
             stats: ConversationStats::default(),
@@ -179,6 +181,9 @@ impl Follow for Transcript {
                     return;
                 };
                 let super::past::Request { text, messages } = super::past::request(content);
+                if text.is_empty() && self.counting {
+                    return;
+                }
                 if text.is_empty() {
                     if !messages.is_empty() {
                         self.found.note_turn_boundary();
@@ -189,6 +194,9 @@ impl Follow for Transcript {
                         if at_ms.is_some() {
                             self.stats.last_user_ms = at_ms;
                         }
+                    }
+                    if self.counting {
+                        return;
                     }
                     self.found.said(
                         "user",
@@ -220,6 +228,13 @@ impl Follow for Transcript {
                     None,
                 );
 
+                if self.counting {
+                    if let Some(calls) = record["tool_calls"].as_array() {
+                        self.stats.tool_calls +=
+                            calls.iter().filter(|call| call["name"].is_string()).count() as u64;
+                    }
+                    return;
+                }
                 let diagnostic = match record["status"].as_str() {
                     Some("CANCELLED" | "CANCELED" | "ABORTED") => None,
                     status => record["error"]
@@ -318,11 +333,22 @@ impl ConversationReader for Transcript {
     }
 
     fn refresh_stats(&mut self) -> tsumugi_model::ConversationStats {
+        if !self.counting {
+            self.counting = true;
+            self.found.clear();
+            self.children.restart();
+            self.open.clear();
+        }
         self.refresh();
         self.stats()
     }
 
     fn read(&mut self) -> Links {
+        if self.counting {
+            self.counting = false;
+            self.tail = Tail::default();
+            self.restart();
+        }
         self.refresh();
         Links {
             agents: self.children.agents(),
@@ -483,7 +509,10 @@ mod tests {
         );
         let mut reader =
             Transcript::open(root.path().into(), "c1".into(), root.path(), root.path());
+        let counted = reader.refresh_stats();
+        assert!(reader.messages().is_empty());
         let links = reader.read();
+        assert_eq!(reader.stats(), counted);
         let messages = reader.messages();
         assert_eq!(messages.len(), 5);
         assert_eq!(

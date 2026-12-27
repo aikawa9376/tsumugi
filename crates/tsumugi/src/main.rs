@@ -305,6 +305,13 @@ fn main() {
         }
         Some(Command::Session(rest)) => std::process::exit(tsumugi_host::session_cli(&rest)),
         Some(Command::Skills(rest)) => std::process::exit(tsumugi_host::skills::cli(&rest)),
+        #[cfg(feature = "desktop")]
+        Some(Command::Metrics(rest)) => std::process::exit(tsumugi_window::metrics::cli(&rest)),
+        #[cfg(not(feature = "desktop"))]
+        Some(Command::Metrics(_)) => {
+            eprintln!("tsumugi: metrics requires a desktop build");
+            std::process::exit(2);
+        }
         Some(Command::Issue(rest)) => std::process::exit(tsumugi_host::issue_cli(&rest)),
         Some(Command::Project(rest)) => std::process::exit(tsumugi_host::project_cli(&rest)),
         Some(Command::Bot(rest)) => std::process::exit(tsumugi_host::bot_cli(&rest)),

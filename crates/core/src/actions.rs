@@ -92,6 +92,7 @@ pub enum Action {
     SessionStop,
     SessionRename,
     SessionMarkUnread,
+    SessionDismissReplyWait,
     NotificationsMute,
     SessionProfileNext,
     SessionProfilePrev,
@@ -546,6 +547,9 @@ pub static ACTIONS: &[ActionSpec] = &[
     S::new(A::SessionMarkUnread, "session.mark_unread", "mark a session unread, as if it had finished out of view: its row is drawn bold and counted in the window's title until a window in front shows it anew ([details](sessions.md#unread-sessions))")
         .row("Mark as unread", Go)
         .icon(Icon::Circle),
+    S::new(A::SessionDismissReplyWait, "session.dismiss_reply_wait", "dismiss the request for a reply to the current turn without sending a message")
+        .row("Dismiss reply wait", Go)
+        .icon(Icon::Check),
     S::new(A::NotificationsMute, "notifications.mute", "silence the notifications outside the window of the workspace, worktree or project of the selected row, or tell them again; its rows keep showing how its sessions stand ([details](notices.md#outside-the-window))")
         .row("Mute or unmute notifications", Go)
         .icon(Icon::BellOff),
@@ -1138,6 +1142,7 @@ mod tests {
             SessionStop,
             SessionRename,
             SessionMarkUnread,
+            SessionDismissReplyWait,
             NotificationsMute,
             SessionProfileNext,
             SessionProfilePrev,

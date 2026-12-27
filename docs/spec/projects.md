@@ -105,6 +105,8 @@ that worked in the task's folder or its worktrees, including sessions that
 have ended. The figures add recorded tokens and estimated costs. They show
 how many sessions have no token records and how many have usage that cannot be
 priced, so a partial total can be told apart from a complete one.
+While the details are open, the total follows ongoing work, including work
+resumed in a conversation already counted.
 
 `task.stop` on a task's row ends, after asking, what runs for it: its leader
 and the sessions and terminals of its folder and its worktrees, which stay.

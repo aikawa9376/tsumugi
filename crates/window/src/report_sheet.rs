@@ -77,15 +77,10 @@ fn Sheet(shown: tsumugi_core::report::ReportSheet) -> Element {
         let environment = environment.clone();
         move || {
             spawn(async move {
-                let mut heard = document::eval(&format!(
-                    "window.addEventListener('message', (e) => {{
-                       const f = document.getElementById({FRAME:?});
-                       if (!f || e.source !== f.contentWindow) return;
-                       const m = e.data;
-                       if (m && m.tsumugiViewerOpen === 1 && typeof m.url === 'string') dioxus.send([m.url, m.modifier === true]);
-                     }});
-                     await new Promise(() => {{}});"
-                ));
+                let mut heard = viewers::FrameMessages::listen(
+                    FRAME,
+                    "if (m.tsumugiViewerOpen === 1 && typeof m.url === 'string') dioxus.send([m.url, m.modifier === true]);",
+                );
                 while let Ok((url, modifier)) = heard.recv::<(String, bool)>().await {
                     app.dispatch(Msg::OpenLink {
                         environment: environment.clone(),

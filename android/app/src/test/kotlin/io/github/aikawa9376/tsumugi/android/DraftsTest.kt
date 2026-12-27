@@ -12,6 +12,21 @@ class DraftsTest {
     private val wait = PromptTarget(session, "first", 1uL)
 
     @Test
+    fun anOpenHistoryKeepsTheComposerOfAnEmptyDraftWhenTheConnectionGoes() {
+        assertFalse(showsComposer(waited = false, hasWords = false, dictating = false, history = false, draft = Draft()))
+        assertTrue(showsComposer(waited = false, hasWords = false, dictating = false, history = true, draft = Draft()))
+        assertTrue(showsComposer(waited = true, hasWords = false, dictating = false, history = false, draft = Draft()))
+    }
+
+    @Test
+    fun aSecondSendReplacesTheCheckEvenBeforeItsTimerExpires() {
+        assertTrue(showSentMark(Delivery.Sent, expired = false))
+        assertFalse(showSentMark(null, expired = false))
+        assertFalse(showSentMark(Delivery.NotSent("offline"), expired = false))
+        assertFalse(showSentMark(Delivery.Sent, expired = true))
+    }
+
+    @Test
     fun words_given_by_the_app_fill_only_a_draft_with_nothing_in_it() {
         val drafts = Drafts().prefilled(session, "issue #12 を進めて")
         assertEquals("issue #12 を進めて", drafts[session].text)

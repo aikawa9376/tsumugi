@@ -6,6 +6,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::delegation::app::{root, with_store};
+use sha2::{Digest, Sha256};
 use tsumugi_agents::ConversationReader;
 use tsumugi_model::conversation::reply::awaits_reply;
 use tsumugi_model::conversation::{Message, Role};
@@ -19,10 +21,13 @@ const SETTLE: Duration = Duration::from_secs(30);
 #[derive(Debug, Default)]
 pub struct Replies {
     ended: BTreeMap<String, Ended>,
+    turns: BTreeMap<String, (String, String)>,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug)]
 struct Ended {
+    conversation: String,
+    last_input_ms: Option<u64>,
     since: Instant,
     awaits: bool,
 }
@@ -40,6 +45,12 @@ impl Replies {
         self.ended.get(id).is_some_and(|e| e.awaits)
     }
 
+    fn previous(&self, session: &Session) -> Option<&Ended> {
+        self.ended.get(&session.id).filter(|e| {
+            e.conversation == session.session_id && e.last_input_ms == session.last_input_ms
+        })
+    }
+
     /// The sessions among `sessions` whose conversation is to be read, as
     /// their turn ended lately or was not judged yet.
     pub fn to_read<'a>(
@@ -51,8 +62,7 @@ impl Replies {
             .into_iter()
             .filter(|s| ended(s))
             .filter(|s| {
-                self.ended
-                    .get(&s.id)
+                self.previous(s)
                     .is_none_or(|e| now.duration_since(e.since) < SETTLE)
             })
             .collect()
@@ -69,7 +79,7 @@ impl Replies {
     ) -> BTreeSet<String> {
         let mut after = BTreeMap::new();
         for session in sessions.into_iter().filter(|s| ended(s)) {
-            let before = self.ended.get(&session.id).copied();
+            let before = self.previous(session);
             let awaits = read
                 .get(&session.id)
                 .copied()
@@ -78,6 +88,8 @@ impl Replies {
             after.insert(
                 session.id.clone(),
                 Ended {
+                    conversation: session.session_id.clone(),
+                    last_input_ms: session.last_input_ms,
                     since: before.map_or(now, |e| e.since),
                     awaits,
                 },
@@ -99,6 +111,9 @@ type Held = (String, Box<dyn ConversationReader>);
 /// The reader of each conversation read, by its session's id.
 static READERS: LazyLock<Mutex<HashMap<String, Held>>> = LazyLock::new(Default::default);
 
+// Keep a listing read before dismissal from publishing its old waits afterwards.
+pub(crate) static PUBLISH: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 static REPLIES: Mutex<Option<Replies>> = Mutex::new(None);
 
 /// The sessions among `sessions` whose turn ended waiting for the user's
@@ -113,8 +128,12 @@ pub async fn look(sessions: &[Session]) -> BTreeSet<String> {
         .cloned()
         .collect();
     let mut read = BTreeMap::new();
+    let mut turns = BTreeMap::new();
     for session in &to_read {
-        if let Some(awaits) = judge(session).await {
+        if let Some((awaits, key)) = judge(session).await {
+            if awaits {
+                turns.insert(session.id.clone(), (session.session_id.clone(), key));
+            }
             read.insert(session.id.clone(), awaits);
         }
     }
@@ -123,11 +142,52 @@ pub async fn look(sessions: &[Session]) -> BTreeSet<String> {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .retain(|id, _| kept.contains(&id.as_str()));
-    REPLIES
+    let mut state = REPLIES.lock().unwrap_or_else(|e| e.into_inner());
+    let replies = state.get_or_insert_with(Replies::default);
+    let waiting = replies.look(sessions, &read, Instant::now());
+    replies.turns.retain(|id, _| waiting.contains(id));
+    replies.turns.extend(turns);
+    waiting
+}
+
+pub(crate) async fn dismiss(watched: &crate::watch::Watched, id: &str) -> Result<(), String> {
+    let _publish = PUBLISH.lock().await;
+    let refused = "The session is not waiting for your reply.";
+    let expected = REPLIES
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .get_or_insert_with(Replies::default)
-        .look(sessions, &read, Instant::now())
+        .as_ref()
+        .and_then(|r| r.turns.get(id))
+        .cloned()
+        .ok_or(refused)?;
+    let (sessions, _) =
+        crate::watch::read_sessions(&crate::daemon::daemon(), &Default::default()).await?;
+    let session = sessions
+        .iter()
+        .find(|s| s.id == id && ended(s))
+        .ok_or(refused)?;
+    if session.session_id != expected.0
+        || read(session, verdict).await != Some((true, expected.1.clone()))
+    {
+        return Err(refused.into());
+    }
+    let saved = id.to_owned();
+    with_store(&root(), move |store| {
+        store.dismiss_reply_wait(&saved, &expected.0, &expected.1)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    if let Some(replies) = REPLIES.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        replies.turns.remove(id);
+        if let Some(turn) = replies.ended.get_mut(id) {
+            turn.awaits = false;
+        }
+    }
+    watched.record([tsumugi_protocol::TreeChange::Waits {
+        waits: crate::waits::numbers(),
+        replies: Some(awaiting()),
+    }]);
+    Ok(())
 }
 
 /// The sessions whose turn ended waiting for the user's reply, as the last
@@ -161,7 +221,7 @@ pub fn awaits(id: &str) -> bool {
 /// Feedback must not answer a question the agent left at the end of its turn,
 /// even if the session listing has not read that turn yet.
 pub(crate) async fn holds_for_feedback(session: &Session) -> bool {
-    ended(session) && (awaits(&session.id) || judge(session).await == Some(true))
+    ended(session) && (awaits(&session.id) || judge(session).await.is_some_and(|(waits, _)| waits))
 }
 
 /// The most of a reply a widget is sent.
@@ -195,8 +255,25 @@ fn last_said(messages: &[Message]) -> Option<String> {
 
 /// Whether the conversation of `session` ends waiting for a reply; none
 /// where it cannot be read, which its agent may write down nowhere.
-async fn judge(session: &Session) -> Option<bool> {
-    read(session, turn_awaits_reply).await
+async fn judge(session: &Session) -> Option<(bool, String)> {
+    let (waits, key) = read(session, verdict).await?;
+    Some((waits && still_waits(&root(), session, &key).await, key))
+}
+
+async fn still_waits(path: &std::path::Path, session: &Session, key: &str) -> bool {
+    let id = session.id.clone();
+    let conversation = session.session_id.clone();
+    match with_store(path, move |store| {
+        store.dismissed_reply_wait(&id, &conversation)
+    })
+    .await
+    {
+        Ok(saved) => saved.as_deref() != Some(key),
+        Err(error) => {
+            tracing::warn!(%error, "cannot read dismissed reply wait");
+            true
+        }
+    }
 }
 
 /// What `of` takes from the conversation of `session`, brought up to date.
@@ -242,10 +319,23 @@ async fn read<T: Send + 'static>(
 
 /// Whether the latest turn `reader` read waits for the user's reply. One
 /// begun without words of the user's does not keep the wait of the one before.
-fn turn_awaits_reply(reader: &dyn ConversationReader) -> bool {
+fn verdict(reader: &dyn ConversationReader) -> (bool, String) {
     let messages = reader.messages();
     let start = reader.turn_start().min(messages.len());
-    awaits_reply(&messages[start..])
+    (awaits_reply(&messages[start..]), turn_key(&messages, start))
+}
+
+// The final words can still change while the agent flushes its transcript.
+fn turn_key(messages: &[Message], start: usize) -> String {
+    let Some(first) = messages.get(start) else {
+        return String::new();
+    };
+    let said = crate::mcp_servers::hex(&Sha256::digest(first.text.as_bytes()));
+    // An agent may rewrite a compacted transcript, which moves what it keeps.
+    match first.at_ms {
+        Some(at) => format!("{at}:{said}"),
+        None => format!("{start}:{said}"),
+    }
 }
 
 #[cfg(test)]
@@ -253,6 +343,33 @@ mod tests {
     use super::*;
     use tsumugi_model::Wait;
     use tsumugi_model::testing::session;
+
+    #[tokio::test]
+    async fn a_dismissed_reply_releases_feedback_during_settle_and_after_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let sessions = listed(&[("a", State::Done)]);
+        let session = &sessions[0];
+        let conversation = session.session_id.clone();
+        with_store(root, move |store| {
+            store.dismiss_reply_wait("a", &conversation, "first")
+        })
+        .await
+        .unwrap();
+        let now = Instant::now();
+        for mut replies in [Replies::default(), Replies::default()] {
+            for at in [now, now + SETTLE / 2] {
+                let holds = still_waits(root, session, "first").await;
+                assert!(!holds);
+                assert!(
+                    replies
+                        .look(&sessions, &read(&[("a", holds)]), at)
+                        .is_empty()
+                );
+            }
+            assert!(still_waits(root, session, "next").await);
+        }
+    }
 
     fn listed(states: &[(&str, State)]) -> Vec<Session> {
         states
@@ -372,6 +489,22 @@ mod tests {
     }
 
     #[test]
+    fn a_turn_that_ran_between_listings_is_read_after_a_dismissal() {
+        let mut replies = Replies::default();
+        let mut sessions = listed(&[("a", State::Done)]);
+        let now = Instant::now();
+        replies.look(&sessions, &read(&[("a", false)]), now);
+        let later = now + SETTLE * 3;
+        sessions[0].last_input_ms = Some(101);
+        assert_eq!(replies.to_read(&sessions, later).len(), 1);
+        assert_eq!(
+            ids(&replies.look(&sessions, &read(&[("a", true)]), later)),
+            ["a"]
+        );
+        assert_eq!(replies.to_read(&sessions, later + SETTLE / 2).len(), 1);
+    }
+
+    #[test]
     fn a_turn_that_ends_again_after_working_is_judged_anew() {
         let mut replies = Replies::default();
         let now = Instant::now();
@@ -439,18 +572,36 @@ mod tests {
             said(Role::Assistant, "Choose one."),
             said(Role::Assistant, "Notification handled."),
         ];
-        assert!(turn_awaits_reply(&SliceReader {
-            messages: messages.clone(),
-            start: 0,
-        }));
-        assert!(!turn_awaits_reply(&SliceReader {
-            messages: messages.clone(),
-            start: 3,
-        }));
-        assert!(!turn_awaits_reply(&SliceReader {
-            messages,
-            start: 99,
-        }));
+        let key = turn_key(&messages, 0);
+        let mut longer = messages.clone();
+        longer.push(said(Role::Assistant, "Anything else?"));
+        assert_eq!(turn_key(&longer, 0), key);
+        longer[0].at_ms = Some(42);
+        assert_ne!(turn_key(&longer, 0), key);
+        longer[0] = said(Role::User, "Different");
+        assert_ne!(turn_key(&longer, 0), key);
+        assert_ne!(turn_key(&messages, 3), key);
+        assert!(
+            verdict(&SliceReader {
+                messages: messages.clone(),
+                start: 0,
+            })
+            .0
+        );
+        assert!(
+            !verdict(&SliceReader {
+                messages: messages.clone(),
+                start: 3,
+            })
+            .0
+        );
+        assert!(
+            !verdict(&SliceReader {
+                messages,
+                start: 99,
+            })
+            .0
+        );
     }
 
     #[test]

@@ -8,9 +8,20 @@ use tsumugi_nvim::notation;
 use tsumugi_protocol::{Answer, Ask};
 
 use super::Ui;
+use crate::content::Tab;
 use crate::prompts::Op;
 use crate::viewers;
 use crate::{complete, keys};
+
+/// The words of a prompt that was not taken, as they were written.
+fn restore_text(tab: Option<Tab>, text: String) -> Op {
+    let lines = if text.is_empty() {
+        Vec::new()
+    } else {
+        text.split('\n').map(String::from).collect()
+    };
+    Op::Add(tab, lines, None)
+}
 
 /// Hand the view state's effects that live here to `ui`, once.
 pub(crate) fn use_effects(ui: &Ui) {
@@ -233,11 +244,12 @@ impl Ui {
             // to can read the copy.
             Effect::KeepImage { mime, data } => {
                 let app = self.app;
+                let tab = app.active();
                 let kept = app.ask_in(&app.active_environment(), Ask::KeepImage { mime, data });
                 spawn(async move {
                     match kept.await {
                         Answer::Kept { path } => {
-                            let _ = prompts.send(Op::Attach(path));
+                            let _ = prompts.send(Op::Attach(tab, path));
                         }
                         Answer::Failed { text } => app.notice(text),
                         answer => app.notice(format!("the work host answered {answer:?}")),
@@ -246,7 +258,7 @@ impl Ui {
             }
             Effect::KeepImageFiles(paths) => {
                 let app = self.app;
-                let environment = app.active_environment();
+                let (tab, environment) = (app.active(), app.active_environment());
                 let asked: Vec<_> = paths
                     .into_iter()
                     .map(|path| app.ask_in(&environment, Ask::KeepImageFile { path }))
@@ -256,7 +268,7 @@ impl Ui {
                     for kept in asked {
                         match kept.await {
                             Answer::Kept { path } => {
-                                let _ = prompts.send(Op::Attach(path));
+                                let _ = prompts.send(Op::Attach(tab.clone(), path));
                             }
                             Answer::Failed { text } => app.notice(text),
                             answer => app.notice(format!("the work host answered {answer:?}")),
@@ -264,9 +276,9 @@ impl Ui {
                     }
                 });
             }
-            Effect::PromptAttach(paths) => {
+            Effect::PromptAttach { tab, paths } => {
                 for path in paths {
-                    let _ = prompts.send(Op::Attach(path));
+                    let _ = prompts.send(Op::Attach(tab.clone(), path));
                 }
             }
             Effect::PromptClose(to) => {
@@ -283,9 +295,8 @@ impl Ui {
                 if self.app.remote_status_of(&environment).is_some() {
                     return;
                 }
-                let lines: Vec<String> = text.lines().map(String::from).collect();
                 let _ = prompts.send(Op::RestoreImages(tab.clone(), images));
-                let _ = prompts.send(Op::Add(tab, lines, None));
+                let _ = prompts.send(restore_text(tab, text));
             }
             Effect::RemoveImage(path) => {
                 let _ = prompts.send(Op::RemoveImage(path));
@@ -295,5 +306,26 @@ impl Ui {
             }
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_refused_prompt_keeps_its_leading_and_trailing_blank_lines() {
+        let text = "\ntry again\n\n";
+        let mut drafts = crate::prompts::Drafts::default();
+        let tab = Some(Tab::Session(
+            tsumugi_model::EnvironmentId::unbound(),
+            "s".into(),
+        ));
+        let Op::Add(target, lines, _) = restore_text(tab.clone(), text.into()) else {
+            panic!("expected the refused text to be put back");
+        };
+        assert_eq!(lines.join("\n"), text);
+        assert!(!drafts.add(&target, &lines));
+        assert_eq!(drafts.show(tab, String::new()).as_deref(), Some(text));
     }
 }

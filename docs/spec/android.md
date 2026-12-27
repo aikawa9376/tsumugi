@@ -64,16 +64,17 @@ A sleeping or exited session can still be read while the work host lists it.
 
 Each session shows how it stands in a compact coloured badge beside its name,
 in the list and above its conversation: what it waits for, such as permission,
-a choice or a reply; working; idle; failed or exited. A status is worded
+a choice or a reply; working; in background, while work it started goes on
+behind a turn that ended; idle; failed or exited. A status is worded
 rather than drawn as an icon because what a session waits for takes words to
-tell apart. Working is blue, waiting on you amber, idle muted, and failed or
+tell apart. Working and in background are blue, waiting on you amber, idle muted, and failed or
 exited red, in the light and the dark theme.
 
 ### Status colours and words
 
 Every state the app shows, a session's, an issue's or task's, a pull request's
 stage, a node of a rollup, an event of Catch Up and a count, is drawn in one of
-the five [state tones](sessions.md#state-tones) the desktop uses, and said in
+the six [state tones](sessions.md#state-tones) the desktop uses, and said in
 the word the desktop says it in, capitalized. The work core hands the app the
 tone and the word of each; the app only gives each tone its colour and never
 works out a tone or a word from a state itself. A session whose turn ended with
@@ -418,6 +419,16 @@ reply cannot be sent again to the same wait. After an unconfirmed ordinary
 message, you can review the conversation and explicitly allow another send.
 If preparing an image or uploading it fails, the app shows the error. An
 upload failure leaves the prompt unsent and its draft available to retry.
+
+Message and issue drafts outlive the app. When Android closes it, for
+example while the camera is open, the words, the attachments and a photo
+just taken are there again when you return. A draft that was being sent
+when the app closed comes back as unconfirmed and is not sent again by
+itself. An annotated image comes back flattened, without its editable
+marks. The app keeps attachments in its own storage only while a draft
+holds them, drops the drafts of a machine you forget, and never keeps what is
+typed into secret, key or login fields. An issue you opened to edit and left
+unchanged starts again from the issue's own words.
 
 ### Pausing a session and its console
 
@@ -975,8 +986,9 @@ machine, a project and one of its bots; each widget keeps its own choice, and
 Chat stands (Working, Waiting, Idle, Error or Offline, in the app's status
 colours), the latest reply, and the buttons **Talk** and
 **Listen**. A reply longer than the widget scrolls inside it; before Android 12
-only its first three lines show. It is plain text, without its Markdown marks.
-Tapping the reply opens the bot's Home Chat in the app. The reply is
+only its first three lines show. Replies keep their Markdown formatting.
+Tapping anywhere in the reply, including a link, opens the bot’s Home Chat
+in the app. The reply is
 on your home screen for anyone who can see it. A widget you have just placed
 shows how the Home Chat stands and reads its latest reply once. While you
 choose, a work machine that cannot be reached or refuses the phone is reported
@@ -1017,12 +1029,32 @@ sends nothing. **Cancel** leaves the words in the field.
 
 **Listen** reads the bot's latest reply aloud with the device's text-to-speech,
 and shows **Stop** while it plays. Code blocks, long addresses and Markdown marks
-are not read out. A reply is read only when you tap, never by itself. Music is
+are not read out. Music is
 turned down meanwhile, and a call ends the reading. Starting
 another reply or choosing another bot for the widget stops the one playing.
 If the speech engine interrupts a reply, the notification disappears and
 the widget returns to **Listen**. If Android closes the app during playback,
 tapping **Stop** restores **Listen** without starting playback.
+
+**Auto-read** starts off for each widget. Its button on the widget, and the
+one in the Talk sheet, go through three choices, each with its own icon:
+
+- **Off** reads nothing by itself.
+- **Talk** reads the next new reply after you send from the Talk sheet.
+- **All** reads every new reply once it is written, wherever it was asked for,
+  a report that comes long after included. What the bot says while it still
+  works is not read. A device that is silenced or set to Do Not Disturb stays
+  quiet, unless the reply answers what you sent from the Talk sheet.
+
+Neither reads during a call or while you view that chat. A reply that comes
+while another is read, or while the Talk sheet is open, follows once that ends.
+
+With background notifications on, the connection they keep tells of the reply:
+waiting costs nothing more and lasts a day. With them off, **Talk** holds a
+connection of its own for up to 30 minutes, which its notification or **Stop**
+ends, and **All** reads only while the app is open. Where Android lets nothing
+play from the background, a notification offers the reply instead, and a tap
+on it reads it.
 
 ## Settings
 
@@ -1235,7 +1267,9 @@ identical build again is safe. A different build must have a higher version
 code. A failed publication leaves the current update available.
 
 While the app is open, it checks the selected machine's paired gateway for
-a newer version, even when the gateway cannot relay the work protocol.
+a newer version once the gateway answers, even when the work host is
+unavailable or its protocol is incompatible. Retrying the work connection
+over the same working route keeps the current offer.
 It checks when it connects, when you return to it, and every ten minutes while
 it stays open. Update checks pause in the background. When the same connection
 is retained, the app restores its last offer.
@@ -1565,6 +1599,7 @@ calls out requests for your reply without pulsing.
 - an update must be newer and match the advertised version, app and signer
 - an update hands over the compile profile packed in it, and one without a profile still installs
 
+- a session whose turn ended with work still running says In background, not Working, in the working tone
 - a session's status is worded by what it waits for, and toned by whether it works, waits on you, is done, is idle or has failed
 - a worker's turn ending or reply is badged by whom it reports to in the idle tone, and its question is still waiting on you
 - a session waiting on its workers is idle, badged as waiting on its opener for a worker and as waiting for workers for any other
@@ -1621,7 +1656,7 @@ calls out requests for your reply without pulsing.
 - a report page shows only the answer to the report it last asked for
 - a report read stays shown through a reconnection, and one that failed is read again
 - the phone reads a report only of a host that advertised version 77, and shows the words it refuses with
-- the five tones and every state word are the desktop's
+- the six tones and every state word are the desktop's
 - every status tone has a colour of its own in the light and the dark theme
 - the drawer lists the screens, then the machines with the selected one marked, and Bots only opens while connected
 - the drawer marks the screen in front and says how many sessions wait on the user
