@@ -401,13 +401,13 @@ fn workspace_rows(
     let (github, issues, pages) = (source.github, source.issues, source.pages);
     let hidden = source.hidden;
     let mut out = Vec::new();
-    let local = issues_in(tree, &ws.root, issues);
     let wi = Item::Workspace(environment.clone(), ws.root.clone());
     let ws_open = open(&wi);
     out.push(wi);
     if !ws_open {
         return out;
     }
+    let local = issues_in(tree, &ws.root, issues);
     if ws.flat() {
         for w in &ws.worktrees {
             out.extend(headed(environment, w, open, read, pages));
@@ -640,19 +640,33 @@ pub fn with_making(
     out
 }
 
+/// The workspace of each checkout, by the checkout's directory.
+struct Checkouts<'a>(HashMap<&'a Path, &'a Path>);
+
+impl<'a> Checkouts<'a> {
+    fn of(tree: &'a Tree) -> Self {
+        let worktrees = tree
+            .workspaces
+            .iter()
+            .flat_map(|workspace| workspace.worktrees.iter().map(move |w| (workspace, w)));
+        Self(
+            worktrees
+                .map(|(workspace, w)| (w.worktree.path.as_path(), workspace.root.as_path()))
+                .collect(),
+        )
+    }
+
+    /// The workspace with the nearest checkout containing `dir`. Looked up
+    /// from `dir` upwards: comparing hundreds of issues with every checkout
+    /// took most of the time a rebuild of the rows took.
+    fn nearest(&self, dir: &Path) -> Option<&'a Path> {
+        dir.ancestors().find_map(|at| self.0.get(at).copied())
+    }
+}
+
 /// The workspace with the nearest checkout containing a local issue.
 pub fn issue_workspace<'a>(tree: &'a Tree, dir: &Path) -> Option<&'a Path> {
-    tree.workspaces
-        .iter()
-        .flat_map(|workspace| {
-            workspace
-                .worktrees
-                .iter()
-                .map(move |w| (&workspace.root, &w.worktree.path))
-        })
-        .filter(|(_, path)| dir.starts_with(path))
-        .max_by_key(|(_, path)| path.components().count())
-        .map(|(root, _)| root.as_path())
+    Checkouts::of(tree).nearest(dir)
 }
 
 /// Local issues belong to the workspace with the nearest containing checkout.
@@ -661,10 +675,11 @@ pub fn issues_in<'a>(
     root: &Path,
     issues: &'a [tsumugi_model::LocalIssue],
 ) -> Vec<&'a tsumugi_model::LocalIssue> {
+    let checkouts = Checkouts::of(tree);
     let mut here: Vec<_> = issues
         .iter()
         .filter(|issue| !issue.hidden)
-        .filter(|issue| issue_workspace(tree, &issue.dir) == Some(root))
+        .filter(|issue| checkouts.nearest(&issue.dir) == Some(root))
         .collect();
     // Higher priorities first; the sort keeps the order of saving within one.
     here.sort_by_key(|issue| issue.priority);
