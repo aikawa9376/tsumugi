@@ -107,6 +107,24 @@ fn a_send_that_fails_says_why_until_it_is_tried_again_or_what_waited_has_gone() 
 }
 
 #[test]
+fn a_failure_is_still_told_after_another_tab_was_shown() {
+    let run = shown(Agent::Codex, State::Working, &["next"])
+        .send(Msg::SendQueuedNow(session_tab("a")))
+        .tell(DetailsChange::SessionLeft {
+            session: "a".into(),
+        })
+        .send(Msg::QueuedNowAnswered {
+            tab: session_tab("a"),
+            failed: Some("the agent did not stop".into()),
+        })
+        .tell(read(&["next"]));
+    assert_eq!(
+        card_of(&run).unwrap().failed.as_deref(),
+        Some("the agent did not stop")
+    );
+}
+
+#[test]
 fn a_late_failure_belongs_only_to_the_message_sent() {
     let tab = session_tab("a");
     let sending =

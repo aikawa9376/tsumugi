@@ -32,8 +32,15 @@ struct First {
 }
 
 impl First {
+    /// A session no window shows is not read, which says nothing of its queue.
     fn still_waits(&self, hosts: &Hosts, tab: &Tab) -> bool {
-        waiting(hosts, hosts.whole(tab.environment()), tab).is_some_and(|(_, read)| {
+        let Tab::Session(environment, id) = tab else {
+            return false;
+        };
+        if hosts.session(environment, id).is_none() {
+            return false;
+        }
+        waiting(hosts, hosts.whole(environment), tab).is_none_or(|(_, read)| {
             self.conversation == read.id
                 && self.id == read.queued_ids.first().copied().flatten()
                 && Some(&self.text) == read.queued.first()
