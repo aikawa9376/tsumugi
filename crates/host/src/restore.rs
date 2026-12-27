@@ -197,8 +197,54 @@ pub enum Step {
     },
 }
 
-/// What bringing back `chosen`, by the daemon ids they ran as, does: in the
-/// order they were recorded, so a session that opened another is brought
+fn latest(mut id: SessionId, successor: impl Fn(SessionId) -> Option<SessionId>) -> SessionId {
+    let mut seen = HashSet::new();
+    while let Some(by) = successor(id) {
+        if !seen.insert(id) {
+            break;
+        }
+        id = by;
+    }
+    id
+}
+
+// A replacement opener may have been registered after its children.
+fn in_opening_order<'a>(
+    records: &'a [Session],
+    chosen: &[String],
+) -> Vec<(&'a Session, Option<SessionId>)> {
+    let by_id: HashMap<_, _> = records.iter().map(|r| (r.id, r)).collect();
+    let mut pending: HashMap<_, _> = records
+        .iter()
+        .filter(|r| (r.interrupted || r.rest.is_some()) && restorable(r))
+        .filter(|r| {
+            r.terminal
+                .is_some_and(|t| chosen.contains(&crate::sessions::hex(t)))
+        })
+        .map(|r| (r.id, r))
+        .collect();
+    let mut ordered = Vec::new();
+    for record in records {
+        let start = ordered.len();
+        let mut next = Some(record.id);
+        while let Some(r) = next.and_then(|id| pending.remove(&id)) {
+            next = r.parent.map(|parent| {
+                latest(parent, |id| {
+                    by_id
+                        .get(&id)?
+                        .brought_back_by
+                        .filter(|by| by_id.contains_key(by))
+                })
+            });
+            ordered.push((r, next));
+        }
+        ordered[start..].reverse();
+    }
+    ordered
+}
+
+/// What bringing back `chosen`, by the daemon ids they ran as, does: in an
+/// order where a session that opened another is brought
 /// back first and opens it again. `records` are every session Tsumugi keeps,
 /// `running` the sessions the terminal host holds now, and `exists` says
 /// whether a directory is there still.
@@ -222,19 +268,13 @@ pub fn plan(
         .collect();
     let mut resumed: HashSet<SessionId> = records
         .iter()
-        .filter(|r| r.brought_back_by.is_some())
-        .map(|r| r.id)
+        .filter_map(|r| r.brought_back_by.map(|by| [r.id, by]))
+        .flatten()
         .collect();
-    for record in records
-        .iter()
-        .filter(|r| (r.interrupted || r.rest.is_some()) && restorable(r))
-    {
+    for (record, opener) in in_opening_order(records, chosen) {
         let Some(id) = record.terminal.map(crate::sessions::hex) else {
             continue;
         };
-        if !is_chosen(&id) {
-            continue;
-        }
         let refuse = |why: String, held_by| Step::Refuse {
             id: id.clone(),
             name: record.name.clone(),
@@ -281,9 +321,7 @@ pub fn plan(
         // A session that rested is opened still by the session that opened it,
         // which runs on or was itself brought back; one the terminal host took
         // is opened by what stands for its opener, if that is brought back.
-        let parent = record
-            .parent
-            .filter(|parent| record.rest.is_some() || resumed.contains(parent));
+        let parent = opener.filter(|parent| record.rest.is_some() || resumed.contains(parent));
         steps.push(Step::Resume {
             record: Box::new(record.clone()),
             parent,
@@ -515,10 +553,12 @@ async fn resume(
     };
     let opener = match parent {
         Some(parent) => with_store(root, move |store| {
-            let opener = store.known(parent)?;
-            Ok(opener
-                .brought_back_by
-                .or_else(|| (!opener.ended).then_some(opener.id)))
+            let records = store.session_records()?;
+            let id = latest(parent, |id| {
+                records.iter().find(|r| r.id == id)?.brought_back_by
+            });
+            let opener = store.known(id)?;
+            Ok((!opener.ended).then_some(opener.id))
         })
         .await
         .ok()
@@ -1094,6 +1134,32 @@ mod tests {
 
         assert_eq!(parents(&together), [None, Some(opener.id)]);
         assert_eq!(parents(&after), [Some(opener.id)]);
+    }
+
+    #[test]
+    fn a_child_follows_its_twice_reopened_parent_even_in_a_batch() {
+        let mut first = interrupted("first", 1, Some("p"));
+        let mut child = interrupted("child", 2, Some("c"));
+        let mut second = interrupted("second", 3, Some("p"));
+        let mut latest = record("latest").build();
+        child.parent = Some(first.id);
+        first.interrupted = false;
+        first.brought_back_by = Some(second.id);
+        second.interrupted = false;
+        second.brought_back_by = Some(latest.id);
+        latest.terminal = Some(4);
+        let id = latest.id;
+        let mut records = [first, child, second, latest];
+
+        let alone = plan(&chosen(&[2]), &records, &[], &[], |_| true);
+        assert_eq!(parents(&alone), [Some(id)]);
+
+        records[3].ended = true;
+        records[3].interrupted = true;
+        records[3].conversation = Some("p".into());
+        let batch = plan(&chosen(&[2, 4]), &records, &[], &[], |_| true);
+        assert_eq!(outcomes(&batch), ["resume latest", "resume child"]);
+        assert_eq!(parents(&batch), [None, Some(id)]);
     }
 
     #[test]
