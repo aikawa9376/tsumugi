@@ -192,6 +192,8 @@ schemas that retain field guidance and the same argument constraints.
   Chat, with a message for it if given, **`bot_tidy`** tidies a bot's
   memory, and **`reset_home_chat_after_turn`** switches a bot's own Home Chat
   to a new one when its turn ends ([bots](bots.md#from-an-agent)).
+- **`wake_me`** sets the caller a wake-up, lists its own or cancels one
+  ([wake-ups](schedules.md#an-agents-wake-up)).
 - **`projects_summary`** tells how every project stands, only to a bot the user
   lets read it ([other projects](bots.md#other-projects)).
 - **`sessions`** lists the sessions Tsumugi runs, each with its id, code, name,
