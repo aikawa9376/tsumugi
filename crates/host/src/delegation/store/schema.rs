@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) const SCHEMA_VERSION: i64 = 54;
+pub(super) const SCHEMA_VERSION: i64 = 55;
 
 /// The tables as the first schema made them; a new database is made by it
 /// and then by every step in `MIGRATIONS`, so it ends as one carried forward.
@@ -423,6 +423,8 @@ pub(super) fn migrate(connection: &mut Connection) -> Result<()> {
             transaction.execute_batch(triggers::SCHEMA)?;
         } else if version == 47 {
             transaction.execute_batch(lessons::SCHEMA)?;
+        } else if version == 54 {
+            reports::migrate_awaited(&transaction)?;
         } else if version == 53 {
             transaction.execute_batch("CREATE TABLE IF NOT EXISTS dismissed_reply_waits (session TEXT PRIMARY KEY, conversation TEXT NOT NULL, turn_key TEXT NOT NULL);")?;
         } else if version == 52 {

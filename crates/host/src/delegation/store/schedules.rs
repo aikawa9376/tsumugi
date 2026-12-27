@@ -7,6 +7,8 @@
 //! session queues nothing: it holds at most one tick for the session, and hands
 //! it over once the session waits for input.
 
+use std::collections::BTreeSet;
+
 use rusqlite::{OptionalExtension, Row, TransactionBehavior, params};
 use tsumugi_model::{
     BotScheduleMode, NewLocalIssue, NewSchedule, RunOutcome, Schedule, ScheduleEdit, ScheduleRun,
@@ -22,6 +24,9 @@ const KEPT_RUNS: i64 = 50;
 /// The states of an issue that is still work in the queue: a schedule adds no
 /// request while one of its own is in any of them.
 const UNFINISHED: &str = "('queued', 'starting', 'running', 'waiting')";
+
+const QUEUES_ISSUE: &str = "(json_extract(s.target,'$.kind') = 'queue' OR
+    (json_extract(s.target,'$.kind') = 'bot' AND coalesce(json_extract(s.target,'$.mode'),'chat') = 'task'))";
 
 const COLUMNS: &str = "s.id, s.seq, s.name, s.prompt, s.dir, s.profile, s.timezone, s.cadence,
      s.target, s.enabled, s.grace_minutes, s.cursor_ms,
@@ -97,32 +102,28 @@ impl Store {
     /// Every schedule with its short number, as it was last settled. `next_ms`
     /// is the host's to fill in, since it holds the clock and the zones.
     pub fn numbered_schedules(&self) -> Result<Vec<(u64, Schedule)>> {
-        Ok(self
-            .read_schedules()?
+        let mut all = self.read_schedules("1")?;
+        for (schedule, _) in &mut all {
+            schedule.last = self.schedule_runs(&schedule.id, 1)?.into_iter().next();
+        }
+        Ok(all
             .into_iter()
             .map(|(schedule, _)| (schedule.number, schedule))
             .collect())
     }
 
-    /// The enabled schedules, each with the latest time it was settled for.
+    /// Enabled schedules that queue issues, with their last settled time.
     pub fn due_schedules(&self) -> Result<Vec<(Schedule, u64)>> {
-        Ok(self
-            .read_schedules()?
-            .into_iter()
-            .filter(|(schedule, _)| schedule.enabled)
-            .collect())
+        self.read_schedules(&format!("s.enabled=1 AND {QUEUES_ISSUE}"))
     }
 
-    fn read_schedules(&self) -> Result<Vec<(Schedule, u64)>> {
-        let mut query = self
-            .connection
-            .prepare(&format!("SELECT {COLUMNS} FROM schedules s ORDER BY s.seq"))?;
-        let rows = query.query_map([], schedule_row)?;
-        let mut all = rows.collect::<std::result::Result<Vec<_>, _>>()?;
-        for (schedule, _) in &mut all {
-            schedule.last = self.schedule_runs(&schedule.id, 1)?.into_iter().next();
-        }
-        Ok(all)
+    fn read_schedules(&self, filter: &str) -> Result<Vec<(Schedule, u64)>> {
+        let mut query = self.connection.prepare_cached(&format!(
+            "SELECT {COLUMNS} FROM schedules s WHERE {filter} ORDER BY s.seq"
+        ))?;
+        Ok(query
+            .query_map([], schedule_row)?
+            .collect::<rusqlite::Result<_>>()?)
     }
 
     /// The schedule `selector` names: its number, or the start of its id when
@@ -192,9 +193,12 @@ impl Store {
     /// and none before it, so a time that passed while it was paused or
     /// before it was kept never runs.
     pub fn set_schedule_enabled(&mut self, id: &str, enabled: bool, now_ms: u64) -> Result<()> {
-        let changed = self.connection.execute(
-            "UPDATE schedules SET enabled = ?2,
-                 cursor_ms = CASE WHEN ?2 = 1 THEN ?3 ELSE cursor_ms END
+        // A pause also invalidates a tidy between delivery and starting.
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let changed = tx.execute(
+            "UPDATE schedules SET enabled = ?2, cursor_ms = ?3
              WHERE id = ?1 AND enabled != ?2",
             params![id, enabled, now_ms as i64],
         )?;
@@ -210,8 +214,8 @@ impl Store {
         }
         // Enabling or pausing allows the times from now on; a tick held for
         // an earlier time is not one of them.
-        self.connection
-            .execute("DELETE FROM schedule_ticks WHERE schedule = ?1", [id])?;
+        tx.execute("DELETE FROM schedule_ticks WHERE schedule = ?1", [id])?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -451,13 +455,9 @@ impl Store {
     /// enabled ones, and a paused one holding a tick the user asked for. Each
     /// comes with the latest time it was settled for.
     pub fn tick_schedules(&self) -> Result<Vec<(Schedule, u64)>> {
-        Ok(self
-            .read_schedules()?
-            .into_iter()
-            .filter(|(schedule, _)| {
-                !schedule.target.queues_issue() && (schedule.enabled || schedule.held_ms.is_some())
-            })
-            .collect())
+        self.read_schedules(&format!(
+            "(s.enabled=1 OR s.id IN (SELECT schedule FROM schedule_ticks)) AND NOT {QUEUES_ISSUE}"
+        ))
     }
 
     /// Hold a tick for the session of the schedule `id` now, enabled or not:
@@ -608,6 +608,7 @@ impl Store {
             }
             _ => None,
         };
+        let mut chat = None;
         let settled = settle_held(
             &transaction,
             &schedule,
@@ -618,31 +619,35 @@ impl Store {
                 let recipient = recipient
                     .as_ref()
                     .expect("only a ready Home Chat receives a tick");
-                insert_tick(
+                let tick = insert_tick(
                     t,
                     recipient.id,
-                    &bot_tick_body(&schedule),
+                    &bot_tick_body(&schedule, now_ms),
                     crate::bots::scheduled_prompt_uses_terminal(recipient),
-                )
-                .map(|_| ())
+                )?;
+                chat = Some((recipient.id, tick.to_string()));
+                Ok(())
             },
         )?;
-        if let (Some(run), Some(recipient)) = (&settled.0, &recipient)
+        if let Some(run) = &settled.0
             && run.outcome == RunOutcome::Delivered
         {
-            await_report(&transaction, &schedule, run, Some(recipient.id))?;
+            await_report(&transaction, &schedule, run, chat)?;
         }
         transaction.commit()?;
         Ok(settled)
     }
 
-    /// A scheduled prompt that the inbox cannot deliver to this agent.
-    pub fn pending_bot_prompt(&self, id: SessionId) -> Result<bool> {
-        Ok(self.connection.query_row(
-            "SELECT EXISTS (SELECT 1 FROM messages WHERE recipient = ?1 AND delivered = 0 AND kind = 'bot_prompt')",
-            [id.to_string()],
-            |row| row.get(0),
-        )?)
+    /// Live recipients of scheduled prompts that need terminal input.
+    pub fn pending_bot_prompts(&self) -> Result<BTreeSet<String>> {
+        let mut query = self.connection.prepare_cached(
+            "SELECT s.id FROM sessions s WHERE s.ended=0 AND EXISTS (
+                SELECT 1 FROM messages m WHERE m.recipient=s.id AND m.delivered=0 AND m.kind='bot_prompt'
+             )"
+        )?;
+        Ok(query
+            .query_map([], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?)
     }
 
     /// Claim before typing. If the terminal host cannot confirm what it
@@ -731,7 +736,8 @@ impl Store {
         if removed != 0 {
             tx.execute(
                 "INSERT OR IGNORE INTO schedule_ticks (schedule, held_ms)
-                SELECT id, ?2 FROM schedules WHERE id=?1 AND enabled=1 AND cursor_ms=?2",
+                SELECT id, ?2 FROM schedules WHERE id=?1 AND cursor_ms<=?2
+                  AND NOT EXISTS (SELECT 1 FROM schedule_runs WHERE schedule=?1 AND due_ms>?2)",
                 params![id, run.due_ms as i64],
             )?;
         }
@@ -977,10 +983,10 @@ fn bot_gone(schedule: &Schedule) -> String {
     )
 }
 
-fn bot_tick_body(schedule: &Schedule) -> String {
+fn bot_tick_body(schedule: &Schedule, now_ms: u64) -> String {
     format!(
-        "schedule_tick\nschedule: #{} {}\n\nThis is a scheduled run. Keep only durable lessons under your normal memory rules. If the run finds something worth keeping, put a note in memory/journal/schedule-{}.md in your bot home. Then end your turn with the report itself, whole and in Markdown: the user reads those last words on their own, apart from this conversation.\n\n{}",
-        schedule.number, schedule.name, schedule.number, schedule.prompt
+        "schedule_tick\nschedule: #{} {}\nschedule_run: #{} {now_ms}\n\nThis is a scheduled run. Keep only durable lessons under your normal memory rules. If the run finds something worth keeping, put a note in memory/journal/schedule-{}.md in your bot home. Then end your turn with the report itself, whole and in Markdown: the user reads those last words on their own, apart from this conversation.\n\n{}",
+        schedule.number, schedule.name, schedule.number, schedule.number, schedule.prompt
     )
 }
 
@@ -1172,6 +1178,39 @@ pub(super) mod tests {
 
     pub(in super::super) fn ready() -> std::result::Result<(), String> {
         Ok(())
+    }
+
+    #[test]
+    fn polling_does_not_read_the_body_of_a_paused_schedule() {
+        let (_directory, mut store) = store();
+        store.add_schedule(new("Paused")).unwrap();
+        let (id, _) = ticking(&mut store, 0);
+        store.set_schedule_enabled(&id, false, 1).unwrap();
+        // A blob cannot be read as a prompt.
+        store
+            .connection
+            .execute("UPDATE schedules SET prompt=x'ff'", [])
+            .unwrap();
+        assert!(store.numbered_schedules().is_err());
+        assert!(store.due_schedules().unwrap().is_empty());
+        assert!(store.tick_schedules().unwrap().is_empty());
+    }
+
+    #[test]
+    fn polling_reads_only_its_targets_without_their_last_run() {
+        let (_directory, mut store) = store();
+        make_bot(&mut store);
+        let task = bot_schedule(&mut store, tsumugi_model::BotScheduleMode::Task);
+        let chat = bot_schedule(&mut store, tsumugi_model::BotScheduleMode::Chat);
+        store.settle_schedule(&task, 1, 1, ready()).unwrap();
+        let due = store.due_schedules().unwrap();
+        assert_eq!(due.len(), 1);
+        assert_eq!(due[0].0.id, task);
+        assert!(due[0].0.last.is_none());
+        assert!(store.schedule_named(&task).unwrap().1.last.is_some());
+        let ticks = store.tick_schedules().unwrap();
+        assert_eq!(ticks.len(), 1);
+        assert_eq!(ticks[0].0.id, chat);
     }
 
     #[test]
@@ -1577,6 +1616,39 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn a_manual_tidy_returns_to_hold_even_while_paused() {
+        let (_directory, mut store) = store();
+        make_bot(&mut store);
+        let id = tidying(&mut store, "b1", 0);
+        store.set_schedule_enabled(&id, false, 1).unwrap();
+        store.hold_tick(&id, 2).unwrap();
+        let run = store.settle_tidy(&id, None, 3, &free).unwrap().unwrap();
+        store.hold_tidy(&id, &run).unwrap();
+        assert_eq!(store.schedule_named(&id).unwrap().1.held_ms, Some(2));
+        let retry = store.settle_tidy(&id, None, 4, &free).unwrap().unwrap();
+        assert_eq!(retry.due_ms, 2);
+        store.set_schedule_enabled(&id, true, 5).unwrap();
+        store.hold_tidy(&id, &retry).unwrap();
+        assert_eq!(store.schedule_named(&id).unwrap().1.held_ms, None);
+    }
+
+    #[test]
+    fn a_busy_tidy_cannot_displace_a_newer_run_or_undo_a_pause() {
+        let (_directory, mut store) = store();
+        make_bot(&mut store);
+        let id = tidying(&mut store, "b1", 0);
+        store.hold_tick(&id, 1).unwrap();
+        let first = store.settle_tidy(&id, None, 2, &free).unwrap().unwrap();
+        store.hold_tick(&id, 3).unwrap();
+        let second = store.settle_tidy(&id, None, 4, &free).unwrap().unwrap();
+        store.hold_tidy(&id, &first).unwrap();
+        assert_eq!(store.schedule_named(&id).unwrap().1.held_ms, None);
+        store.set_schedule_enabled(&id, false, 5).unwrap();
+        store.hold_tidy(&id, &second).unwrap();
+        assert_eq!(store.schedule_named(&id).unwrap().1.held_ms, None);
+    }
+
+    #[test]
     fn a_tidy_that_finds_a_busy_chat_at_start_returns_to_hold_until_free() {
         let (_directory, mut store) = store();
         make_bot(&mut store);
@@ -1762,7 +1834,12 @@ pub(super) mod tests {
             .unwrap();
         assert!(store.next_undelivered(chat).unwrap().is_none());
         assert!(store.take_next(chat).unwrap().is_none());
-        assert!(store.pending_bot_prompt(chat).unwrap());
+        assert!(
+            store
+                .pending_bot_prompts()
+                .unwrap()
+                .contains(&chat.to_string())
+        );
         let prompt = store.take_bot_prompt(chat).unwrap().unwrap();
         assert!(prompt.body.contains("This is a scheduled run"));
         assert!(store.take_bot_prompt(chat).unwrap().is_none());

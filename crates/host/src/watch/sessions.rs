@@ -61,6 +61,8 @@ pub(super) async fn watch(mut watched: Watched) {
     let mut lists: HashMap<PathBuf, (Instant, Vec<Worktree>)> = HashMap::new();
     let mut ran = Ran::default();
     let mut turns = crate::turn_snapshots::Observed::default();
+    let mut reports = crate::reports::Reports::default();
+    let mut leaders = crate::triggers::Quiet::default();
     let mut quiet = crate::hibernation::Quiet::default();
     let mut failures = crate::catch_up::Failures::default();
     let mut notices = crate::notices::Kept::open(&crate::paths::instance_state());
@@ -106,13 +108,15 @@ pub(super) async fn watch(mut watched: Watched) {
                 }
                 previews = current;
                 turns.look(&sessions).await;
-                let issue_dirs = match crate::local_issues::advance(&watched, &mut sessions).await {
-                    Ok(dirs) => dirs,
-                    Err(error) => {
-                        tracing::warn!(%error, "cannot process local issues");
-                        Vec::new()
-                    }
-                };
+                let issue_dirs =
+                    match crate::local_issues::advance(&watched, &mut sessions, &mut leaders).await
+                    {
+                        Ok(dirs) => dirs,
+                        Err(error) => {
+                            tracing::warn!(%error, "cannot process local issues");
+                            Vec::new()
+                        }
+                    };
                 crate::hibernation::tick(&watched, &mut quiet, &sessions).await;
                 let budgets = match crate::delegation::app::follow_workers(&sessions).await {
                     Ok(budgets) => {
@@ -133,7 +137,7 @@ pub(super) async fn watch(mut watched: Watched) {
                 if let Err(error) = crate::syncs::tick(&watched).await {
                     tracing::warn!(%error, "cannot follow the synced worktrees");
                 }
-                if let Err(error) = crate::reports::follow(&sessions).await {
+                if let Err(error) = reports.follow(&sessions).await {
                     tracing::warn!(%error, "cannot keep what scheduled runs reported");
                 }
                 published = publish(&watched, published, &mut members).await;

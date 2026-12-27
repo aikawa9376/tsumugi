@@ -257,3 +257,79 @@ fn a_database_from_before_reports_gains_them_without_turning_finished_issues_int
     assert!(store.awaited_reports().unwrap().is_empty());
     run_on(&mut store, &id, 1);
 }
+
+#[test]
+fn a_held_chat_tick_does_not_replace_the_previous_turn_awaiting_its_report() {
+    let (_directory, mut store) = empty_store();
+    make_bot(&mut store);
+    let (_, chat) = ticking(&mut store, 0);
+    let id = bot_schedule(&mut store, BotScheduleMode::Chat);
+    store
+        .settle_bot_chat(&id, Some(10), 10, Some(chat))
+        .unwrap();
+    store.take_next(chat).unwrap().unwrap();
+    store.settle_bot_chat(&id, Some(20), 20, None).unwrap();
+    store.settle_bot_chat(&id, None, 30, Some(chat)).unwrap();
+    let mut runs = store.awaited_reports().unwrap();
+    runs.sort_by_key(|r| r.due_ms);
+    assert_eq!(runs.len(), 2);
+    assert_eq!(
+        runs[0].of,
+        Source::Chat {
+            session: chat,
+            undelivered: false
+        }
+    );
+    assert_eq!(
+        runs[1].of,
+        Source::Chat {
+            session: chat,
+            undelivered: true
+        }
+    );
+    assert_eq!(runs[0].before_ms, Some(30));
+    store.take_next(chat).unwrap().unwrap();
+    assert!(
+        store
+            .save_report(&runs[0], chat, &answer("first", 25), true, 40)
+            .unwrap()
+    );
+    assert!(
+        store
+            .save_report(&only(&store), chat, &answer("second", 35), true, 40)
+            .unwrap()
+    );
+    assert_eq!(store.reports().unwrap().len(), 2);
+}
+
+#[test]
+fn version_55_keeps_the_report_awaited_at_version_54() {
+    let (directory, mut store) = empty_store();
+    let id = enabled(&mut store, "Triage", 0);
+    run_on(&mut store, &id, 0);
+    make_bot(&mut store);
+    let (_, chat) = ticking(&mut store, 0);
+    let bot = bot_schedule(&mut store, BotScheduleMode::Chat);
+    store
+        .settle_bot_chat(&bot, Some(10), 10, Some(chat))
+        .unwrap();
+    let mut first = store.awaited_reports().unwrap();
+    first.sort_by_key(|r| r.number);
+    store.connection.execute_batch(
+        "ALTER TABLE schedule_awaited RENAME TO current_awaited;
+         CREATE TABLE schedule_awaited (schedule TEXT PRIMARY KEY, number INTEGER NOT NULL,
+         title TEXT NOT NULL, dir TEXT NOT NULL, due_ms INTEGER NOT NULL, since_ms INTEGER NOT NULL,
+         bot TEXT, issue TEXT, session TEXT);
+         INSERT INTO schedule_awaited SELECT schedule,number,title,dir,due_ms,since_ms,bot,issue,session
+         FROM current_awaited;
+         DROP TABLE current_awaited;
+         PRAGMA user_version = 54;"
+    ).unwrap();
+    drop(store);
+    let mut store = Store::open(&directory.path().join("delegation/state.sqlite3")).unwrap();
+    let mut migrated = store.awaited_reports().unwrap();
+    migrated.sort_by_key(|r| r.number);
+    assert_eq!(migrated, first);
+    store.run_schedule_now(&id, DAY, ready()).unwrap();
+    assert_eq!(store.awaited_reports().unwrap().len(), 3);
+}
