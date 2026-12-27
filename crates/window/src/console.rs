@@ -12,7 +12,7 @@ use dioxus::prelude::*;
 use tokio::sync::mpsc;
 use tsumugi_core::msg::Msg;
 use tsumugi_nvim::{Embedded, UiState};
-use tsumugi_term::{Daemon, Palette, Pane};
+use tsumugi_term::{Daemon, Palette, Pane, Picture, Screen, ScreenSummary};
 
 use crate::components::{EmptyState, Hint, KeyHint, Spacer};
 use crate::content::Tab;
@@ -183,6 +183,27 @@ pub fn mode_of(state: &UiState) -> (&'static str, &'static str) {
     }
 }
 
+fn console_frame(
+    native: bool,
+    gui: Option<Screen>,
+    summary: impl FnOnce() -> ScreenSummary,
+    screen: impl FnOnce() -> Screen,
+    pictures: impl FnOnce() -> Vec<Picture>,
+) -> (ScreenSummary, Option<(Screen, Vec<Picture>)>) {
+    let (screen, pictures) = match gui {
+        Some(screen) => (screen, Vec::new()),
+        None if native => return (summary(), None),
+        None => (screen(), pictures()),
+    };
+    let summary = ScreenSummary {
+        cols: screen.cols,
+        rows: screen.rows,
+        background: screen.background,
+        caret: screen.caret,
+    };
+    (summary, (!native).then_some((screen, pictures)))
+}
+
 /// What the pane of `tab` shows, redrawn whenever `frame` moves.
 #[component]
 pub fn ConsoleScreen(
@@ -203,20 +224,24 @@ pub fn ConsoleScreen(
             EmptyState { "Attaching…" }
         };
     };
-    #[cfg(unix)]
-    let gui = hub.gui(&tab);
-    #[cfg(unix)]
-    let (screen, pictures) = match &gui {
-        Some(gui) => (gui.screen(), Vec::new()),
-        None => (pane.screen(), pane.pictures()),
-    };
-    #[cfg(not(unix))]
-    let (screen, pictures) = (pane.screen(), pane.pictures());
-    let background = screen.background.hex();
-    let rows = screen.rows as f64;
     let native = active_view
         .then(|| crate::native_terminal::size_for(&tab))
         .flatten();
+    #[cfg(unix)]
+    let gui = hub.gui(&tab);
+    #[cfg(unix)]
+    let editor = gui.as_ref().map(|gui| gui.screen());
+    #[cfg(not(unix))]
+    let editor = None;
+    let (summary, view) = console_frame(
+        native.is_some(),
+        editor,
+        || pane.summary(),
+        || pane.screen(),
+        || pane.pictures(),
+    );
+    let background = summary.background.hex();
+    let rows = summary.rows as f64;
     let hit_width = native.map_or(cell_width, |s| s.cell_width);
     let hit_height = native.map_or(ch, |s| s.cell_height);
     let mut frame = frame;
@@ -224,7 +249,7 @@ pub fn ConsoleScreen(
     // An image the session drew is looked at whole rather than clicked
     // through to the program, which a picture gives nothing to point at.
     let onclick = {
-        let (pane, pictures) = (pane.clone(), pictures.clone());
+        let pane = pane.clone();
         #[cfg(unix)]
         let gui = gui.clone();
         move |at: (usize, usize)| {
@@ -235,7 +260,7 @@ pub fn ConsoleScreen(
                 });
                 return;
             }
-            match drawn_at(&tab, &pictures, at) {
+            match drawn_at(&tab, &pane.pictures(), at) {
                 Some(thing) => app.dispatch(Msg::LightboxOpen(thing)),
                 None => pane.click(at.0, at.1),
             }
@@ -270,9 +295,9 @@ pub fn ConsoleScreen(
         div { class: "console-screen", "data-native-pane": "{pane.id()}", style: "background:{background}", onwheel,
             // Under a native display the page's copy is never seen, and
             // drawing it at each key keeps the page from the keys.
-            if native.is_none() {
+            if let Some((screen, pictures)) = view {
                 ScreenView { screen, cell_width, show_cursor: focused, pictures }
-            } else if let Some(at) = screen.caret.filter(|_| focused) {
+            } else if let Some(at) = summary.caret.filter(|_| focused) {
                 ScreenCaret { at, cell_width: hit_width, cell_height: hit_height }
             }
             Clicks { cell_width: hit_width, cell_height: Some(hit_height), onclick }
@@ -603,6 +628,25 @@ pub fn Composer(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_frames_read_only_the_summary_until_a_click() {
+        let expected = ScreenSummary {
+            cols: 80,
+            rows: 25,
+            background: Palette::default().background,
+            caret: Some((3, 9)),
+        };
+        let (summary, view) = console_frame(
+            true,
+            None,
+            || expected,
+            || panic!("built the grid"),
+            || panic!("laid out images"),
+        );
+        assert_eq!(summary, expected);
+        assert!(view.is_none());
+    }
 
     fn picture(shows: u64, dst: [f32; 4]) -> tsumugi_term::Picture {
         tsumugi_term::Picture {

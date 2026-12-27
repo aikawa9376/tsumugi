@@ -160,7 +160,7 @@ fn catch_up_reports_lost_history_with_its_boundary_and_keeps_the_next_sequence()
 
 #[test]
 fn catch_up_upgrade_begins_coverage_without_inventing_old_events() {
-    let (dir, mut store) = store();
+    let (dir, mut store) = super::tests::fresh_store();
     let path = dir.path().join("delegation/state.sqlite3");
     project(&store, "old");
     let task = add(&mut store, "Old task", Some("old"), true);
@@ -467,7 +467,7 @@ fn catch_up_dates_the_review_period_without_rewriting_it_for_an_older_acknowledg
 
 #[test]
 fn catch_up_migrates_an_existing_checkpoint_without_inventing_its_confirmation_time() {
-    let (dir, mut store) = store();
+    let (dir, mut store) = super::tests::fresh_store();
     add(&mut store, "First", None, false);
     store.ack_catch_up(1).unwrap();
     store

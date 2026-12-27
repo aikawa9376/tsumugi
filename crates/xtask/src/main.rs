@@ -575,6 +575,37 @@ fn test_args(args: &[String], use_nextest: bool) -> Vec<&str> {
     }
 }
 
+fn python() -> &'static str {
+    if cfg!(windows) { "python" } else { "python3" }
+}
+
+fn parallel_tests(cargo: &Command) -> Result<(), String> {
+    let cores = std::thread::available_parallelism().map_or(1, usize::from);
+    let mut runner = Command::new(python());
+    runner
+        .args(["-X", "utf8", "crates/xtask/parallel.py"])
+        .arg(cores.to_string())
+        .arg(cargo.get_program())
+        .args(cargo.get_args())
+        .stdin(std::process::Stdio::piped());
+    for (key, value) in cargo.get_envs() {
+        match value {
+            Some(value) => runner.env(key, value),
+            None => runner.env_remove(key),
+        };
+    }
+    eprintln!("+ {runner:?}");
+    let mut child = runner.spawn().map_err(|e| format!("{}: {e}", python()))?;
+    // Child::wait closes stdin unless we keep the pipe ourselves.
+    let _lifetime = child.stdin.take();
+    let status = child.wait().map_err(|e| e.to_string())?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("workspace tests failed: {status}"))
+    }
+}
+
 /// The tests, with `nvim` as the Neovim they run in when it is given.
 fn test(args: &[String], nvim: Option<&Path>) -> Result<(), String> {
     let root = Scratch::new("tests")?;
@@ -597,7 +628,11 @@ fn test(args: &[String], nvim: Option<&Path>) -> Result<(), String> {
     if let Some(nvim) = nvim {
         command.env("TSUMUGI_NVIM", nvim);
     }
-    run(&mut command)
+    if args.is_empty() && !use_nextest {
+        parallel_tests(&command)
+    } else {
+        run(&mut command)
+    }
 }
 
 /// The Neovim the app carries, fetched and checked against its pin.

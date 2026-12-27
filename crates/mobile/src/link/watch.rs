@@ -207,6 +207,8 @@ pub(super) async fn watch_patches(
             .map(|wanted| wanted.borrow_and_update().clone())
             .unwrap_or_default(),
         notifications_only,
+        reply_dismiss_supported: work.version >= tsumugi_protocol::REPLY_WAIT_DISMISS
+            && speaks.contains(&tsumugi_protocol::REPLY_WAIT_DISMISS),
         side_chat_supported: work.version >= tsumugi_protocol::BOT_SIDE_CHAT
             && speaks.contains(&tsumugi_protocol::BOT_SIDE_CHAT),
         reads_questions: work.version >= tsumugi_protocol::QUESTION_DETAILS,

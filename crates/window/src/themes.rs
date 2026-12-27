@@ -15,7 +15,8 @@ pub struct Window {
 /// The window's colours drawn from a palette: its background for the panels,
 /// raised parts and lines a little toward its foreground, the ground a little
 /// away from it, quieter text toward the background, the states in its own
-/// yellow, blue, green, red and magenta, the accent in its blue, and each kind
+/// yellow, blue, green, red and magenta, what was given up in a red halfway
+/// to the quiet text, the accent in its blue, and each kind
 /// of thing in one of its colours toned toward the quiet text.
 pub fn window(p: &Palette) -> Window {
     let (bg, fg) = (p.background, p.foreground);
@@ -30,6 +31,7 @@ pub fn window(p: &Palette) -> Window {
     let (wait, run, done, fail, coord) = (p.ansi[3], p.ansi[4], p.ansi[2], p.ansi[1], p.ansi[5]);
     let shell = mix(p.ansi[5], p.ansi[1], 0.5);
     let quiet = mix(bg, fg, 0.72);
+    let dropped = legible(mix(fail, quiet, 0.5), bg, fg);
     // The accent is the theme's own blue: the one colour that marks
     // where you are. The kinds are many and side by side, so each is drawn a
     // little toward the quiet text to stay among the theme's tones.
@@ -76,6 +78,7 @@ pub fn window(p: &Palette) -> Window {
         ("--run", run.hex()),
         ("--done", done.hex()),
         ("--fail", fail.hex()),
+        ("--dropped", dropped.hex()),
         ("--coord", coord.hex()),
         ("--shell", shell.hex()),
         ("--wait-tint", faint(wait, 0.16)),
@@ -85,6 +88,7 @@ pub fn window(p: &Palette) -> Window {
         ("--done-tint", faint(done, 0.14)),
         // Red reads darker than the other states at the same opacity.
         ("--fail-tint", faint(fail, 0.14)),
+        ("--dropped-tint", faint(dropped, 0.14)),
         ("--coord-tint", faint(coord, 0.14)),
         ("--shell-tint", faint(shell, 0.14)),
         ("--veil", faint(ground, 0.92)),

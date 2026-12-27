@@ -30,12 +30,14 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -88,6 +90,7 @@ internal data class SheetDraft(
  */
 class BotVoiceActivity : ComponentActivity() {
     private val scope = MainScope()
+    private var widgetId = AppWidgetManager.INVALID_APPWIDGET_ID
     private var config: WidgetConfig? = null
     private var link: BotLink? = null
     private var engine: DeviceSpeech? = null
@@ -107,6 +110,7 @@ class BotVoiceActivity : ComponentActivity() {
         enableEdgeToEdge()
         val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
         val config = BotWidgets.store(this).cache(id)?.config ?: return finish()
+        widgetId = id
         this.config = config
         link = BotLink(this, config.machine)
         setContent { TsumugiTheme { Sheet(config) } }
@@ -203,9 +207,16 @@ class BotVoiceActivity : ComponentActivity() {
         claim(draft.sending())
         sending = true
         scope.launch {
+            val store = BotWidgets.store(this@BotVoiceActivity)
+            val enabled = (store.cache(widgetId)?.autoRead ?: AutoReadMode.Off) != AutoReadMode.Off
+            val before = if (enabled) {
+                link.read(config.project, config.bot) as? BotReplyOutcome.Read
+            } else null
             when (val outcome = link.prompt(config.project, config.bot, message)) {
                 ReplyOutcome.Sent -> {
-                    Toast.makeText(applicationContext, "Sent to ${config.botName}", Toast.LENGTH_SHORT).show()
+                    if (before != null) awaitReply(config, link, before.reply)
+                    val note = if (enabled && before == null) " Auto-read skipped because the previous reply was unavailable." else ""
+                    Toast.makeText(applicationContext, "Sent to ${config.botName}.$note", Toast.LENGTH_SHORT).show()
                     finish()
                 }
                 is ReplyOutcome.NotSent -> say("Not sent: ${outcome.why}")
@@ -217,8 +228,44 @@ class BotVoiceActivity : ComponentActivity() {
         }
     }
 
+    private fun awaitReply(config: WidgetConfig, connected: BotLink, baseline: String?) {
+        val app = application as TsumugiApplication
+        val store = BotWidgets.store(app)
+        BotSpeaker.stop(widgetId, automaticOnly = true)
+        val sent = System.currentTimeMillis()
+        val id = widgetId
+        if (!store.armAutoRead(widgetId, config, sent, baseline)) return
+        if (config.machine in app.notificationWatches) {
+            link = null
+            connected.keep()
+            // The background connection tells of the reply; one written before the wait began is read here.
+            MainScope().launch {
+                val started = System.currentTimeMillis()
+                val read = connected.read(config.project, config.bot)
+                connected.close()
+                if (read is BotReplyOutcome.Read) BotWidgets.show(app, listOf(id), config, started, read)
+            }
+        } else {
+            try {
+                BotSpeechService.waitForReply(this, widgetId, sent)
+            } catch (_: IllegalStateException) {
+                // Android may have backgrounded the sheet while the host was acknowledging the send.
+                store.cancelAutoRead(widgetId)
+                Toast.makeText(app, "Could not wait for a reply", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        BotSpeaker.talking = true
+        link?.keep()
+    }
+
     override fun onStop() {
         super.onStop()
+        BotSpeaker.talking = false
+        link?.release()
         dictation?.background()
         if (counting) {
             stopCountdown()
@@ -252,7 +299,23 @@ class BotVoiceActivity : ComponentActivity() {
                     Modifier.navigationBarsPadding().imePadding().padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text("${config.botName} · ${config.projectName}", style = MaterialTheme.typography.titleMedium)
+                    var autoRead by remember { mutableStateOf(BotWidgets.store(this@BotVoiceActivity).cache(widgetId)?.autoRead ?: AutoReadMode.Off) }
+                    DisposableEffect(widgetId) {
+                        val unregister = BotWidgets.observeAutoRead(this@BotVoiceActivity, widgetId) { autoRead = it }
+                        onDispose { unregister() }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "${config.botName} · ${config.projectName}", Modifier.weight(1f),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        FilterChip(
+                            selected = autoRead != AutoReadMode.Off,
+                            onClick = { BotWidgets.toggleAutoRead(this@BotVoiceActivity, widgetId) },
+                            enabled = !sending,
+                            label = { Text(autoRead.label) },
+                        )
+                    }
                     val listening = dictation
                     if (listening != null) DictationPanel(listening, compactHeight = false) else Editor()
                     draft.note?.let { Caption(it) }

@@ -739,6 +739,7 @@ run as the same user and set out to impersonate a session.
 - a hook that told the turn ended, with the program still reporting working, is logged once
 - a hook that reaches no work host leaves the agent alone
 - a worker whose turn ends is reported once, as a hook or a report says so
+- a worker first seen idle still reports its first completed turn
 - `tsumugi session explain` says what a hook told
 - the hooks written for Claude Code name the stop-failure event only for a release that knows it
 - Codex is given the stop and permission hooks beside its patch hooks

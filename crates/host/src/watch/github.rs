@@ -66,7 +66,7 @@ pub(super) async fn watch(mut watched: Watched) {
                 .is_none_or(|(_, at)| now.duration_since(*at) >= STANDS);
             if stale {
                 let remote = github::remote(root).await;
-                kept.remotes.insert(root.clone(), (remote, now));
+                kept.set_remote(root, remote, now);
             }
         }
         kept.remotes.retain(|root, _| roots.contains(root));
@@ -303,6 +303,16 @@ struct Kept {
 }
 
 impl Kept {
+    fn set_remote(&mut self, root: &std::path::Path, remote: Option<github::Remote>, now: Instant) {
+        if let Some((Some(old), _)) = self.remotes.get(root)
+            && remote.as_ref().is_none_or(|new| new.slug != old.slug)
+        {
+            self.read.retain(|(path, _), _| path != root);
+            self.counted.remove(root);
+        }
+        self.remotes.insert(root.to_owned(), (remote, now));
+    }
+
     /// What every window is told of `roots`: each on GitHub with what was
     /// read of it, while `gh` can be run; and each no longer listed, or no
     /// longer on GitHub, as none.
@@ -516,6 +526,30 @@ mod tests {
         );
         assert_eq!(counts_due(&on, &counted, &none, start + COUNTED), [r]);
         assert!(counts_due(&none, &counted, &none, start + COUNTED).is_empty());
+    }
+
+    #[test]
+    fn changing_the_remote_drops_old_listings_and_counts() {
+        let mut kept = Kept::default();
+        let now = Instant::now();
+        let root = PathBuf::from("/r");
+        let remote = |slug: &str| {
+            Some(github::Remote {
+                name: "origin".into(),
+                slug: slug.into(),
+            })
+        };
+        kept.set_remote(&root, remote("old/repo"), now);
+        kept.read
+            .insert(listing("/r", Listing::Pulls), (Ok(vec![]), now));
+        kept.counted
+            .insert(root.clone(), (Ok(Counts::default()), now));
+        kept.set_remote(&root, remote("old/repo"), now);
+        assert_eq!(kept.read.len(), 1);
+        assert_eq!(kept.counted.len(), 1);
+        kept.set_remote(&root, remote("new/repo"), now);
+        assert!(kept.read.is_empty());
+        assert!(kept.counted.is_empty());
     }
 
     #[test]

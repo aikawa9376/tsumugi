@@ -252,6 +252,7 @@ pub const BOT_MCP_SERVERS: Version = Version(91);
 pub const BOT_WIDGET: Version = Version(92);
 pub const BOT_SIDE_CHAT: Version = Version(93);
 pub const AGENT_USAGE_GUARD: Version = Version(94);
+pub const REPLY_WAIT_DISMISS: Version = Version(95);
 
 /// An older host ignores the request to end and may reopen the chat.
 pub const TIDY_AND_END: Version = Version(84);
@@ -323,6 +324,7 @@ pub const SPOKEN: &[Version] = &[
     BOT_WIDGET,
     BOT_SIDE_CHAT,
     AGENT_USAGE_GUARD,
+    REPLY_WAIT_DISMISS,
 ];
 
 /// The version two peers work in: the newest both speak, or none.
@@ -352,6 +354,10 @@ impl Hello {
 
     pub fn supports_bot_side_chat(&self, negotiated: Version) -> bool {
         negotiated >= BOT_SIDE_CHAT && self.speaks.contains(&BOT_SIDE_CHAT)
+    }
+
+    pub fn supports_reply_wait_dismiss(&self, negotiated: Version) -> bool {
+        negotiated >= REPLY_WAIT_DISMISS && self.speaks.contains(&REPLY_WAIT_DISMISS)
     }
 
     pub fn supports_bot_widget(&self, negotiated: Version) -> bool {
@@ -1283,4 +1289,20 @@ fn talking_to_a_bot_needs_an_explicit_advertisement() {
 fn per_agent_reserves_are_spoken_at_version_94() {
     assert_eq!(AGENT_USAGE_GUARD, Version(94));
     assert!(SPOKEN.contains(&AGENT_USAGE_GUARD));
+}
+
+#[test]
+fn dismissing_a_reply_wait_needs_version_95_and_an_advertisement() {
+    let mut host = Hello {
+        speaks: SPOKEN.to_vec(),
+        build: "x".into(),
+        endpoint: None,
+        terminal: None,
+        mutation_epoch: None,
+    };
+    assert_eq!(REPLY_WAIT_DISMISS, Version(95));
+    assert!(host.supports_reply_wait_dismiss(REPLY_WAIT_DISMISS));
+    assert!(!host.supports_reply_wait_dismiss(AGENT_USAGE_GUARD));
+    host.speaks.retain(|v| *v != REPLY_WAIT_DISMISS);
+    assert!(!host.supports_reply_wait_dismiss(REPLY_WAIT_DISMISS));
 }

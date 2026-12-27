@@ -104,9 +104,12 @@ import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
@@ -264,6 +267,37 @@ internal fun Screen.pickedPrompt(
     return live.insertPicked(source.session, text)
 }
 
+internal class WidgetBotOpen {
+    var target: BotTarget? = null
+
+    fun take(screen: Screen): BotTarget? {
+        val pending = target ?: return null
+        if (screen.machine != pending.machine) {
+            target = null
+            return null
+        }
+        if (screen.standing != Standing.Live || screen.openingBot ||
+            screen.botProjects.none { it.id == pending.project && it.bots.any { bot -> bot.id == pending.bot } }
+        ) return null
+        target = null
+        return pending
+    }
+}
+
+internal fun Screen.withStanding(next: Standing, heardAt: Long?): Screen {
+    val live = next == Standing.Live
+    val connectionChanged = (standing == Standing.Live) != live
+    return copy(
+        standing = next,
+        asOfMs = if (live) asOfMs else heardAt,
+        catchUp = if (live) catchUp else catchUp.mapValues { (_, review) -> review.connection(null) },
+        machineSettings = if (live) machineSettings else machineSettings.mapValues { (_, settings) -> settings.connection(null) },
+        generation = generation.takeIf { live },
+        loginAttempts = if (live) loginAttempts else loginAttempts.mapValues { (_, attempt) -> attempt.pause() },
+        promptPickerRevision = if (connectionChanged) promptPickerRevision + 1 else promptPickerRevision,
+    )
+}
+
 internal fun Screen.newAgentLoginAttempt(profile: AgentLoginProfile): LoginAttempt? {
     val machine = machine ?: return null
     val workGeneration = workGeneration ?: return null
@@ -293,8 +327,31 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     private val phone = work.phone
     private val multicast = work.multicast
     private val installedVersion = installedVersion(application)
-    private val state = MutableStateFlow(Screen(phoneKey = phone.key()))
-    internal val draftFields = DraftFields(viewModelScope, state)
+    private val draftStore = DraftStore(application.noBackupFilesDir.resolve("drafts"))
+    // Read at once rather than on IO: a photo the camera returns after Android ended the app must find its draft.
+    private val restoredDrafts = draftStore.read().restored()
+    private val state = MutableStateFlow(
+        Screen(phoneKey = phone.key(), drafts = restoredDrafts.drafts(), issueDrafts = restoredDrafts.issueDrafts()),
+    )
+    internal val draftFields = DraftFields(viewModelScope, state).also { it.restore(restoredDrafts.words()) }
+    private val draftWrites = Channel<KeptDrafts>(Channel.CONFLATED)
+
+    init {
+        viewModelScope.launch(Dispatchers.IO) {
+            for (kept in draftWrites) {
+                try {
+                    draftStore.write(kept)
+                } catch (_: IOException) {
+                }
+            }
+        }
+        // The first write also removes the files of drafts that were sent or discarded before the last exit.
+        viewModelScope.launch {
+            state.map { it.drafts to it.issueDrafts }
+                .distinctUntilChanged { old, new -> old.first === new.first && old.second === new.second }
+                .collect { keepDrafts() }
+        }
+    }
     internal val voiceDrafts = VoiceDrafts(
         viewModelScope, draftFields, { state.value.drafts[it].sending }, ::correctDictation,
     )
@@ -334,9 +391,13 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     private var pairingTask: Task? = null
 
     init {
+        // Read at once: the first frame chooses between pairing and a machine, and the first watch needs it.
         val machines = machines()
         state.update { it.copy(machines = machines, machine = machines.firstOrNull()?.key) }
     }
+
+    /** machines.json is read and written off the main thread, one call at a time in the order asked. */
+    private val machinesIo = Dispatchers.IO.limitedParallelism(1)
 
     private fun machines(): List<MachineEntry> = try {
         phone.machines()
@@ -344,6 +405,13 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         state.update { it.copy(problem = error.message) }
         emptyList()
     }
+
+    private suspend fun loadMachines(): List<MachineEntry> =
+        withContext(machinesIo) { runCatching { phone.machines() } }.getOrElse { error ->
+            if (error !is PhoneException) throw error
+            state.update { it.copy(problem = error.message) }
+            emptyList()
+        }
 
     private fun observeNetwork() {
         if (networkCallback != null) return
@@ -591,26 +659,17 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** A widget's bot, to be opened once its machine lists it. */
-    private var widgetBot: BotTarget? = null
+    private val widgetBot = WidgetBotOpen()
 
     internal fun openBotFromWidget(target: BotTarget) {
         if (state.value.machines.none { it.key == target.machine }) return
-        widgetBot = target
+        widgetBot.target = target
         select(target.machine)
         openWidgetBot()
     }
 
     private fun openWidgetBot() {
-        val target = widgetBot ?: return
-        val screen = state.value
-        if (screen.machine != target.machine) {
-            widgetBot = null
-            return
-        }
-        if (screen.standing != Standing.Live || screen.openingBot ||
-            screen.botProjects.none { it.id == target.project && it.bots.any { bot -> bot.id == target.bot } }
-        ) return
-        widgetBot = null
+        val target = widgetBot.take(state.value) ?: return
         openBot(target.project, target.bot, null, null) {
             state.value.session?.let { openNotification(SessionKey(target.machine, it)) }
         }
@@ -1229,19 +1288,12 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                 val live = standing == Standing.Live
                 if (live && (state.value.generation == null || watch.liveGeneration() != state.value.generation)) return@post
                 if (!live) widgetReads.release(widgetOwner)
-                val currentMachines = if (live) runCatching { phone.machines() }.getOrNull() else null
-                state.update {
-                    val connectionChanged = (it.standing == Standing.Live) != live
-                    it.copy(
-                        standing = standing,
-                        asOfMs = if (live) it.asOfMs else it.heardAt(),
-                        catchUp = if (live) it.catchUp else it.catchUp.mapValues { (_, review) -> review.connection(null) },
-                        machineSettings = if (live) it.machineSettings else it.machineSettings.mapValues { (_, settings) -> settings.connection(null) },
-                        generation = it.generation.takeIf { live },
-                        machines = currentMachines ?: it.machines,
-                        promptPickerRevision = if (connectionChanged) it.promptPickerRevision + 1 else it.promptPickerRevision,
-                    )
+                if (live) viewModelScope.launch {
+                    val current = withContext(machinesIo) { runCatching { phone.machines() }.getOrNull() }
+                    if (current != null) state.update { it.copy(machines = current) }
                 }
+                state.update { it.withStanding(standing, it.heardAt()) }
+                if (live) openWidgetBot()
             }
         }
 
@@ -1615,6 +1667,11 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
+    /** Keep the drafts as they are now; the words typed change no [Screen], so leaving the app asks for this. */
+    internal fun keepDrafts() {
+        draftWrites.trySend(keptDrafts(state.value, draftFields.words()))
+    }
+
     internal fun importImage(target: ImageTarget, source: ImageDecoder.Source, temporary: File? = null) {
         if (!state.value.canAttach(target)) {
             temporary?.delete()
@@ -1825,6 +1882,21 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         images = images.map { PromptImage(it.mime, it.bytes) },
         files = files.map { PromptFile(it.name, it.bytes) },
     )
+
+    fun dismissReplyWait(session: String, onFailure: (String) -> Unit) {
+        val watch = watching
+        val generation = state.value.generation
+        if (watch == null || generation == null) {
+            onFailure("The work machine is disconnected")
+            return
+        }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { phone.dismissReplyWait(watch, generation, session) }
+            }
+            result.onFailure { onFailure(it.message ?: "Could not dismiss the reply wait") }
+        }
+    }
 
     fun startSideChat(key: SessionKey, item: ULong?, completed: (Result<String>) -> Unit) {
         val watch = watching ?: return
@@ -2149,7 +2221,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
 
             override fun paired(machine: MachineEntry) {
                 viewModelScope.launch {
-                    val current = machines()
+                    val current = loadMachines()
                     val changed = state.value.machine != machine.key
                     state.update { it.showMachine(machine.key).copy(pairing = null, machines = current) }
                     restartWatch(machineChanged = changed)
@@ -2178,33 +2250,51 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     fun readdress(key: String, address: String) {
         val previous = state.value.machines.firstOrNull { it.key == key }?.address
         if (address.isBlank()) return
-        change { phone.readdress(key, address) }
-        val current = state.value.machines.firstOrNull { it.key == key }?.address
-        if (state.value.machine == key && previous != current) restartWatch()
-    }
-
-    fun setTailcat(key: String, address: String) {
-        if (address.isBlank()) return
-        change { phone.setTailcat(key, address) }
-        if (state.value.machine == key) restartWatch()
-    }
-
-    fun rename(key: String, name: String) = change { phone.rename(key, name) }
-
-    fun forget(key: String) {
-        change { phone.forget(key) }
-        if (state.value.machine == key && state.value.machines.none { it.key == key }) {
-            state.update { it.showMachine(it.machines.firstOrNull()?.key) }
-            restartWatch(machineChanged = true)
+        change({ phone.readdress(key, address) }) {
+            val current = state.value.machines.firstOrNull { it.key == key }?.address
+            if (state.value.machine == key && previous != current) restartWatch()
         }
     }
 
-    private fun change(change: () -> Unit) {
-        try {
-            change()
-            state.update { it.copy(machines = machines(), problem = null) }
-        } catch (error: PhoneException) {
-            state.update { it.copy(problem = error.message) }
+    /** `edited` follows the change of machines.json, and so every change asked before it. */
+    fun setTailcat(key: String, address: String, edited: () -> Unit = {}) {
+        change({ if (address.isNotBlank()) phone.setTailcat(key, address) }, edited) {
+            if (address.isNotBlank() && state.value.machine == key) restartWatch()
+        }
+    }
+
+    fun rename(key: String, name: String) = change({ phone.rename(key, name) })
+
+    fun forget(key: String, edited: () -> Unit = {}) {
+        change({ phone.forget(key) }, edited) {
+            if (state.value.machine == key && state.value.machines.none { it.key == key }) {
+                state.update { it.showMachine(it.machines.firstOrNull()?.key) }
+                restartWatch(machineChanged = true)
+            }
+            if (state.value.machines.none { it.key == key }) {
+                draftFields.forget(key)
+                state.update { it.copy(drafts = it.drafts.without(key), issueDrafts = it.issueDrafts.without(key)) }
+            }
+        }
+    }
+
+    /**
+     * Change machines.json and show the machines it then holds; `then` follows only a change that was made,
+     * `edited` any.
+     */
+    private fun change(change: () -> Unit, edited: () -> Unit = {}, then: () -> Unit = {}) {
+        viewModelScope.launch {
+            withContext(machinesIo) { runCatching { change(); phone.machines() } }.fold(
+                onSuccess = { machines ->
+                    state.update { it.copy(machines = machines, problem = null) }
+                    then()
+                },
+                onFailure = { error ->
+                    if (error !is PhoneException) throw error
+                    state.update { it.copy(problem = error.message) }
+                },
+            )
+            edited()
         }
     }
 

@@ -19,7 +19,8 @@ class TsumugiApplication : Application() {
     internal val notificationWatches = mutableMapOf<String, WorkWatch>()
 
     internal val phone by lazy {
-        val nativeTailcat = Native.load("tailcat", TailcatLibrary::class.java)
+        // Large, and needed only for a route through Tailcat: not at launch.
+        val nativeTailcat by lazy { Native.load("tailcat", TailcatLibrary::class.java) }
         val tailcat = object : Tailcat {
             override fun start(address: String): UShort = nativeTailcat.TailcatStart(address).toUShort()
             override fun stop(port: UShort) = nativeTailcat.TailcatStop(port.toInt())

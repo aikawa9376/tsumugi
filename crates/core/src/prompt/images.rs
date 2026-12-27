@@ -31,6 +31,14 @@ impl Attachments {
         self.kept.entry(tab).or_default().extend(images);
     }
 
+    /// Images that were copied while the prompt was written for `tab`. What
+    /// was written with nothing open went on to the draft opened since.
+    pub fn add_kept(&mut self, tab: Option<Tab>, images: Vec<PathBuf>) {
+        let went_on = tab.is_none() && matches!(self.shown, Some(Tab::Draft { .. }));
+        let tab = if went_on { self.shown.clone() } else { tab };
+        self.add_to(tab, images);
+    }
+
     pub fn remove(&mut self, path: &Path) {
         if let Some(images) = self.kept.get_mut(&self.shown) {
             images.retain(|image| image != path);
@@ -182,6 +190,28 @@ mod tests {
         assert_eq!(images.current(), &[std::path::PathBuf::from("/new.png")]);
     }
     use super::*;
+
+    #[test]
+    fn an_image_copied_meanwhile_goes_to_the_prompt_it_was_pasted_in() {
+        let (a, b) = ["a", "b"]
+            .map(|id| Some(Tab::Session(here(), id.into())))
+            .into();
+        let image = || vec![PathBuf::from("/one.png")];
+        let mut images = Attachments::default();
+        images.show(b.clone());
+        images.add_kept(a.clone(), image());
+        assert!(images.current().is_empty());
+        images.show(a);
+        assert_eq!(images.current(), image());
+        // Written with nothing open, it went on to the draft opened since.
+        let mut images = Attachments::default();
+        images.show(Some(Tab::draft(here(), "/src")));
+        images.add_kept(None, image());
+        assert_eq!(images.current(), image());
+        images.show(b);
+        images.add_kept(None, image());
+        assert!(images.current().is_empty());
+    }
 
     #[test]
     fn keyboard_selection_moves_removes_and_returns_to_the_prompt() {

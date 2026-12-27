@@ -205,16 +205,18 @@ pub fn menu_entries(menu: &Menu, hosts: &Hosts) -> Vec<MenuEntry> {
         _ => None,
     };
     let for_session = chat.map_or_else(|| target.clone(), Target::Row);
+    let mut dismiss = false;
     let session = match &for_session {
         Target::Row(Item::Session(environment, id) | Item::Waiting(environment, id))
         | Target::Agent(environment, id)
         | Target::Tab(Tab::Session(environment, id)) => {
+            dismiss = hosts.can_dismiss_reply(environment, id);
             let tree = crate::tree::listed(hosts.work(environment));
             nav::find(tree, id).map(|(_, s)| s.clone())
         }
         _ => None,
     };
-    context_menu::groups(&target, session.as_ref(), menu.reach)
+    context_menu::groups(&target, session.as_ref(), menu.reach, dismiss)
         .into_iter()
         .enumerate()
         .flat_map(|(g, group)| {

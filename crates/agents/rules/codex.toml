@@ -17,6 +17,8 @@ interrupt = '^\s*• .*esc to interrupt'
 # last row, after its other hints.
 interrupt_below = '^\s*(\S.* · )?esc to interrupt(\s|$)'
 worked = '^\s*• Worked for '
+# Right above the composer while commands run on behind a turn that ended.
+running_behind = '^\s*\d+ background terminals? running · /ps to view'
 
 [regions]
 # Looked for from the bottom, so a reply quoting a menu takes no keys.
@@ -25,6 +27,7 @@ below = { after = "composer" }
 above = { before = "composer" }
 # A previous composer belongs to the transcript, not the live footer.
 footer = { within = "above", since = "chevron" }
+above_foot = { within = "above", tail_non_empty = 3 }
 foot = { tail_non_empty = 4 }
 last_row = { tail_non_empty = 1 }
 
@@ -69,6 +72,11 @@ when = { in = "footer", has = "interrupt" }
 id = "interrupt_hint_below"
 state = "working"
 when = { in = "last_row", has = "interrupt_below" }
+
+[[rules]]
+id = "work_running_behind"
+state = "background"
+when = { in = "above_foot", has = "running_behind" }
 
 [[rules]]
 id = "worked_for"

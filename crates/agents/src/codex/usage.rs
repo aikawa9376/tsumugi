@@ -213,6 +213,11 @@ exec sleep 30
     async fn an_error_or_closed_output_leaves_limits_unknown() {
         for body in [
             "exit 0",
+            r#"read line
+echo '{"id":"tsumugi-init","error":{"code":-1}}'
+read line
+read line
+echo '{"id":"tsumugi-query","result":{"rateLimits":{}}}'"#,
             "read line\necho '{\"id\":\"tsumugi-init\",\"error\":{\"code\":-1}}'\nexec sleep 30",
             "read line\necho '{\"id\":\"tsumugi-init\",\"result\":{}}'\nread line\nread line\necho '{\"id\":\"tsumugi-query\",\"error\":{\"code\":-1}}'\nexec sleep 30",
         ] {

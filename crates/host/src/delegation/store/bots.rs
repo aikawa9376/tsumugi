@@ -450,9 +450,7 @@ mod tests {
     use super::*;
 
     fn store() -> (tempfile::TempDir, Store) {
-        let dir = tempfile::tempdir().unwrap();
-        let store = Store::open(&dir.path().join("delegation.db")).unwrap();
-        (dir, store)
+        crate::delegation::store::tests::prepared("delegation.db")
     }
 
     fn project(store: &mut Store, id: &str) {

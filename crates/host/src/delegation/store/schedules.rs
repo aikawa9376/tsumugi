@@ -1142,9 +1142,7 @@ pub(super) mod tests {
     };
 
     pub(in super::super) fn store() -> (tempfile::TempDir, Store) {
-        let dir = tempfile::tempdir().unwrap();
-        let store = Store::open(&dir.path().join("delegation/state.sqlite3")).unwrap();
-        (dir, store)
+        crate::delegation::store::tests::prepared("delegation/state.sqlite3")
     }
 
     const MINUTE: u64 = 60_000;

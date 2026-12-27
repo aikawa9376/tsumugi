@@ -411,7 +411,7 @@ fn a_command_that_ends_early_or_cannot_start_or_stays_silent_is_told_apart() {
 
     let started = Instant::now();
     let silent = Budget {
-        within: Duration::from_millis(400),
+        within: Duration::from_millis(100),
         ..Budget::default()
     };
     assert_eq!(
@@ -528,28 +528,18 @@ fn a_remote_server_that_refuses_or_fails_is_told_apart() {
 fn a_remote_server_that_does_not_answer_in_time_or_answers_too_much_is_told_so() {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}/mcp", listener.local_addr().unwrap());
-    let held = std::thread::spawn(move || {
-        // Accepts, and says nothing.
-        let connection = listener.accept();
-        std::thread::sleep(Duration::from_secs(3));
-        drop(connection);
-    });
+    // Leave the connection queued until the client gives up. The listener
+    // completes the TCP handshake without sending an HTTP response.
     let quick = Budget {
-        within: Duration::from_secs(1),
+        within: Duration::from_millis(150),
         ..Budget::default()
     };
     let status = probed_with(local(&url), Some(SECRET), &begin, quick);
-    assert!(
-        matches!(
-            status,
-            McpProbeStatus::Failed {
-                reason: McpProbeFailure::Timeout,
-                ..
-            }
-        ),
-        "{status:?}"
+    assert_eq!(
+        status,
+        failed(McpProbeFailure::Timeout, "No answer in 0.15 seconds")
     );
-    held.join().unwrap();
+    drop(listener);
     let (url, _) = fake::server(vec![json_reply(&"x".repeat(5000))]);
     let small = Budget {
         reply_limit: 1000,

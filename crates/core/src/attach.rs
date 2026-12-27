@@ -174,7 +174,10 @@ pub(crate) fn add(state: &mut ViewState, input: Input, paths: Vec<PathBuf>) -> V
             }
             Vec::new()
         }
-        None if input == Input::Prompt => vec![Effect::PromptAttach(paths)],
+        None if input == Input::Prompt => vec![Effect::PromptAttach {
+            tab: state.content.active().cloned(),
+            paths,
+        }],
         None => Vec::new(),
     }
 }

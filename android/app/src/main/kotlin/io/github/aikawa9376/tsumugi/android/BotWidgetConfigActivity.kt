@@ -28,6 +28,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -87,8 +90,8 @@ class BotWidgetConfigActivity : ComponentActivity() {
 
     private fun finishWith(id: Int, config: WidgetConfig, sessions: List<SessionEntry>) {
         val store = BotWidgets.store(this)
-        if (BotSpeechService.speaking == id && store.cache(id)?.config?.target != config.target) {
-            stopService(Intent(this, BotSpeechService::class.java))
+        if (store.cache(id)?.config?.target != config.target) {
+            BotSpeaker.stop(id)
         }
         store.configure(id, config)
         // A change taken here is not told again, so other widgets of the machine read now too.
@@ -133,7 +136,11 @@ class BotWidgetConfigActivity : ComponentActivity() {
         var projects by remember(machine) { mutableStateOf<List<BotProject>?>(null) }
         var problem by remember(machine) { mutableStateOf<String?>(null) }
         var sessions by remember(machine) { mutableStateOf(emptyList<SessionEntry>()) }
-        DisposableEffect(machine) {
+        // Connected only while in sight: what it last listed stays shown until the screen returns.
+        val visible = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value
+            .isAtLeast(Lifecycle.State.STARTED)
+        DisposableEffect(machine, visible) {
+            if (!visible) return@DisposableEffect onDispose {}
             val main = Handler(Looper.getMainLooper())
             var watch: WorkWatch? = null
             var shown = true

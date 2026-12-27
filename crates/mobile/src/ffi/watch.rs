@@ -252,6 +252,7 @@ impl Phone {
         let update_listener = listener.clone();
         let work = async move {
             let mut backoff = Duration::from_secs(1);
+            let mut last_tailcat = None;
             'reconnect: loop {
                 let Ok(revision) = phase.wait_for(|p| p.foreground).await.map(|p| p.revision)
                 else {
@@ -261,6 +262,7 @@ impl Phone {
                 let machine = match machine {
                     Ok(machine) => machine,
                     Err(error) => {
+                        publish_update_route(&candidate, None);
                         listener.standing(
                             revision,
                             Standing::Refused {
@@ -275,11 +277,18 @@ impl Phone {
                     .as_ref()
                     .is_some_and(|hint| *hint.tailcat.lock().unwrap() == Some(key));
                 let mut failure = None;
-                let mut work_unavailable_route = None;
+                let mut fallback = None;
+                let same_tailcat = last_tailcat == machine.tailcat;
+                last_tailcat = machine.tailcat.clone();
                 for attempt in route_attempts(prefer_tailcat) {
-                    let Some(route) = while_foreground(
-                        &mut phase,
-                        revision,
+                    let Some(route) = while_foreground(&mut phase, revision, async {
+                        if attempt == RouteAttempt::Tailcat
+                            && same_tailcat
+                            && let Some(route) = candidate.borrow().as_ref()
+                            && route.bridge.is_some()
+                        {
+                            return Ok(Some((route.remote.clone(), route.bridge.clone())));
+                        }
                         candidate_route(
                             attempt,
                             &machine,
@@ -287,10 +296,12 @@ impl Phone {
                             &kept,
                             multicast.as_ref(),
                             &tailcat,
-                        ),
-                    )
+                        )
+                        .await
+                    })
                     .await
                     else {
+                        publish_update_route(&candidate, None);
                         continue 'reconnect;
                     };
                     let (remote, bridge) = match route {
@@ -312,11 +323,9 @@ impl Phone {
                         remote: remote.clone(),
                         bridge: bridge.clone(),
                     });
-                    if !notifications_only {
-                        candidate.send_replace(Some(update_route.clone()));
-                    }
                     let Some(info) =
-                        while_foreground(&mut phase, revision, link::info(&remote)).await
+                        probe_gateway(&candidate, &update_route, &mut phase, revision, link::info)
+                            .await
                     else {
                         continue 'reconnect;
                     };
@@ -326,6 +335,10 @@ impl Phone {
                     let mut published_revision = revision;
                     let error = match info {
                         Ok(info) => {
+                            fallback = None;
+                            if !notifications_only {
+                                publish_update_route(&candidate, Some(update_route.clone()));
+                            }
                             let target = Arc::new(SelectedRoute {
                                 remote: remote.clone(),
                                 generation: format!(
@@ -561,11 +574,11 @@ impl Phone {
                     }
                     let next_phase = *phase.borrow();
                     if !next_phase.foreground || next_phase.revision != revision {
-                        candidate.send_replace(None);
+                        publish_update_route(&candidate, None);
                         continue 'reconnect;
                     }
-                    if matches!(error, LinkError::WorkUnavailable) {
-                        work_unavailable_route.get_or_insert(update_route);
+                    if !notifications_only {
+                        fallback = update_fallback(fallback, update_route, &error);
                     }
                     if verified || live {
                         listener.standing(revision, Standing::Connecting);
@@ -591,9 +604,7 @@ impl Phone {
                         false,
                     )
                 });
-                if let Some(update_route) = work_unavailable_route {
-                    candidate.send_replace(Some(update_route));
-                }
+                publish_update_route(&candidate, fallback);
                 if !error.passing() {
                     listener.standing(
                         revision,
@@ -617,6 +628,7 @@ impl Phone {
                 {
                     backoff = (backoff * 2).min(max_backoff);
                 } else {
+                    publish_update_route(&candidate, None);
                     backoff = Duration::from_secs(1);
                 }
             }
@@ -653,6 +665,52 @@ impl Phone {
             state,
             management: Mutex::default(),
         }))
+    }
+}
+
+pub(super) async fn probe_gateway(
+    candidate: &watch::Sender<Option<Arc<UpdateRoute>>>,
+    route: &UpdateRoute,
+    phase: &mut watch::Receiver<DisplayPhase>,
+    revision: u64,
+    info: impl AsyncFnOnce(&Remote) -> Result<RemoteInfo, LinkError>,
+) -> Option<Result<RemoteInfo, LinkError>> {
+    let result = while_foreground(phase, revision, info(&route.remote)).await;
+    if result.is_none() {
+        publish_update_route(candidate, None);
+    }
+    result
+}
+
+pub(super) fn update_fallback(
+    previous: Option<Arc<UpdateRoute>>,
+    route: Arc<UpdateRoute>,
+    error: &LinkError,
+) -> Option<Arc<UpdateRoute>> {
+    match error {
+        LinkError::AppTooOld | LinkError::HostTooOld => Some(route),
+        LinkError::WorkUnavailable => previous.or(Some(route)),
+        LinkError::NotPaired => None,
+        LinkError::Lost(_) | LinkError::OtherMachine => previous,
+    }
+}
+
+pub(super) fn publish_update_route(
+    candidate: &watch::Sender<Option<Arc<UpdateRoute>>>,
+    next: Option<Arc<UpdateRoute>>,
+) {
+    // Poll deadlines and the last offer follow the identity of the published Arc.
+    let unchanged = match (candidate.borrow().as_ref(), next.as_ref()) {
+        (Some(old), Some(new)) => match (&old.bridge, &new.bridge) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            (None, None) => old.remote.address() == new.remote.address(),
+            _ => false,
+        },
+        (None, None) => true,
+        _ => false,
+    };
+    if !unchanged {
+        candidate.send_replace(next);
     }
 }
 
@@ -699,19 +757,20 @@ pub(super) async fn watch_updates(
             tell(revision, offered);
             published_revision = Some(revision);
         }
+        let remote = route.map(|route| route.remote.clone());
         let next = tokio::select! {
             biased;
             changed = phase.changed() => changed,
             changed = routes.changed() => changed,
             () = async {
-                let Some(route) = route else {
+                let Some(remote) = remote else {
                     return std::future::pending().await;
                 };
                 tokio::time::sleep_until(next_poll).await;
                 // Suspension can cancel a poll after it has dialed.
                 next_poll = Instant::now() + UPDATE_INTERVAL;
                 returned_poll = Instant::now() + UPDATE_RETURN;
-                let offer = check(&route.remote).await
+                let offer = check(&remote).await
                     .filter(|offer| u64::from(offer.version_code) > installed_version);
                 next_poll = Instant::now() + UPDATE_INTERVAL;
                 returned_poll = Instant::now() + UPDATE_RETURN;

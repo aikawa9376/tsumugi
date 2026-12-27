@@ -640,3 +640,54 @@ pub(super) fn draw_code(
     }
     Err(Error::storage("no session code is left to give"))
 }
+
+impl Store {
+    pub(crate) fn dismiss_reply_wait(
+        &mut self,
+        session: &str,
+        conversation: &str,
+        key: &str,
+    ) -> Result<()> {
+        self.connection.execute(
+            "INSERT OR REPLACE INTO dismissed_reply_waits (session, conversation, turn_key) VALUES (?1, ?2, ?3)",
+            params![session, conversation, key],
+        )?;
+        Ok(())
+    }
+
+    pub(crate) fn dismissed_reply_wait(
+        &self,
+        session: &str,
+        conversation: &str,
+    ) -> Result<Option<String>> {
+        Ok(self.connection.query_row(
+            "SELECT turn_key FROM dismissed_reply_waits WHERE session = ?1 AND conversation = ?2",
+            params![session, conversation], |row| row.get(0),
+        ).optional()?)
+    }
+
+    pub(crate) fn forget_reply_wait(&mut self, session: &str) -> Result<()> {
+        self.connection.execute(
+            "DELETE FROM dismissed_reply_waits WHERE session = ?1",
+            [session],
+        )?;
+        Ok(())
+    }
+
+    pub(crate) fn retain_reply_waits(
+        &mut self,
+        live: &std::collections::BTreeSet<String>,
+    ) -> Result<()> {
+        let stale = self
+            .connection
+            .prepare("SELECT session FROM dismissed_reply_waits")?
+            .query_map([], |row| row.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        for id in stale {
+            if !live.contains(&id) {
+                self.forget_reply_wait(&id)?;
+            }
+        }
+        Ok(())
+    }
+}

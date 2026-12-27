@@ -55,7 +55,7 @@ class SessionStatusTest {
     fun the_other_states_are_toned_by_whether_they_run_rest_or_have_failed() {
         val cases = mapOf(
             "working" to (StatusTone.Working to "Working"),
-            "background" to (StatusTone.Working to "Working"),
+            "background" to (StatusTone.Working to "In background"),
             "starting" to (StatusTone.Working to "Starting"),
             "done" to (StatusTone.Idle to "Idle"),
             "idle" to (StatusTone.Idle to "Idle"),
@@ -97,6 +97,7 @@ class SessionStatusTest {
             MobileStatusTone.DONE to StatusTone.Done,
             MobileStatusTone.IDLE to StatusTone.Idle,
             MobileStatusTone.ERROR to StatusTone.Error,
+            MobileStatusTone.DROPPED to StatusTone.Dropped,
         )
         assertEquals(MobileStatusTone.entries, tones.map { it.first })
         for ((core, colour) in tones) assertEquals(colour, core.toStatusTone())

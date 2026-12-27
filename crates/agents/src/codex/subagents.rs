@@ -2,11 +2,11 @@
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::time::Instant;
 
 use serde_json::Value;
 
-use super::transcript::{find, inside, thread_id};
+use super::transcript::{Lookup, thread_id};
 use crate::subagents::*;
 use crate::tail::{Tail, Tailed, file_stamp};
 use crate::time::timestamp_ms;
@@ -14,67 +14,15 @@ use crate::{Followed, WorkBehind};
 
 #[derive(Default)]
 struct Rollout {
-    path: Option<PathBuf>,
-    missing: Vec<(PathBuf, Option<SystemTime>)>,
+    lookup: Lookup,
     tail: Tail,
 }
 
 impl Rollout {
     fn read(&mut self, root: &Path, id: &str) -> Tailed {
-        if self.path.is_none() {
-            if self.missing.is_empty() {
-                self.missing = directories(root, id)
-                    .into_iter()
-                    .map(|dir| {
-                        let at = modified(&dir);
-                        (dir, at)
-                    })
-                    .collect();
-                self.path = self
-                    .missing
-                    .iter()
-                    .find_map(|(dir, _)| inside(dir, &format!("-{id}.jsonl"), 0))
-                    .or_else(|| find(root, id));
-            } else {
-                for (dir, at) in &mut self.missing {
-                    let now = modified(dir);
-                    if *at != now {
-                        *at = now;
-                        self.path = inside(dir, &format!("-{id}.jsonl"), 0);
-                        if self.path.is_some() {
-                            break;
-                        }
-                    }
-                }
-            }
-        }
-        let lines = self.tail.read_at(self.path.as_deref());
-        if matches!(lines, Tailed::Missing) && self.path.take().is_some() {
-            self.missing.clear();
-        }
-        lines
+        self.tail
+            .read_at(self.lookup.resolve(root, id, Instant::now()))
     }
-}
-
-fn modified(dir: &Path) -> Option<SystemTime> {
-    dir.metadata().ok()?.modified().ok()
-}
-
-// After the first search, watch only the likely creation directories. A
-// UUIDv7 dates the launch in UTC, but Codex files it by local calendar day.
-fn directories(root: &Path, id: &str) -> Vec<PathBuf> {
-    let sessions = root.join("sessions");
-    let mut dirs = vec![sessions.clone(), root.join("archived_sessions")];
-    if let Ok(uuid) = uuid::Uuid::parse_str(id)
-        && uuid.get_version_num() == 7
-    {
-        let day = (uuid.as_u128() >> 80) as i64 / 86_400_000;
-        for d in [day, day - 1, day + 1] {
-            let (y, m, d) = crate::time::civil_from_days(d);
-            dirs.push(sessions.join(format!("{y:04}/{m:02}/{d:02}")));
-        }
-    }
-    dirs
 }
 
 pub(super) struct Behind {
@@ -209,7 +157,7 @@ impl Child {
                 }
             }
         }
-        let modified = self.file.path.as_deref().and_then(written);
+        let modified = self.file.lookup.path.as_deref().and_then(written);
         // Parent and child files can be flushed in either order.
         if let (Some((_, Some(at))), Some(start)) = (self.notice, self.turn)
             && start > at
@@ -426,13 +374,11 @@ impl Children {
         let mut hash = DefaultHasher::new();
         file_stamp(path)?.hash(&mut hash);
         for child in &self.children {
-            let path = child.file.path.as_deref();
+            let path = child.file.lookup.path.as_deref();
             path.and_then(file_stamp).hash(&mut hash);
             recent(path.and_then(written)).hash(&mut hash);
-            if path.is_none() {
-                for (dir, _) in &child.file.missing {
-                    modified(dir).hash(&mut hash);
-                }
+            if child.file.lookup.changed() {
+                return None;
             }
         }
         Some(hash.finish())

@@ -214,6 +214,23 @@ impl WorkWatch {
             .then(|| live.route.clone())
     }
 
+    pub(super) fn route_for_reply_dismiss(
+        &self,
+        generation: &str,
+        session: &str,
+    ) -> Option<Arc<SelectedRoute>> {
+        let state = self.state.lock().unwrap();
+        let live = state.live.as_ref()?;
+        (live.route.generation == generation
+            && live
+                .board
+                .overview
+                .needs_you
+                .iter()
+                .any(|need| need.session == session && need.can_dismiss_reply))
+        .then(|| live.route.clone())
+    }
+
     pub(super) fn route_for_hide(&self, generation: &str, id: &str) -> Option<Arc<SelectedRoute>> {
         let state = self.state.lock().unwrap();
         let live = state.live.as_ref()?;

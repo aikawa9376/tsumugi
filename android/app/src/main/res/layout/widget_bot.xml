@@ -149,5 +149,44 @@
                 android:textColor="@color/widget_button_text"
                 android:textSize="14sp" />
         </LinearLayout>
+
+        <FrameLayout
+            android:id="@+id/widget_auto_read"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_marginStart="8dp">
+
+            <ImageView
+                android:id="@+id/widget_auto_off"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@drawable/widget_auto_off"
+                android:importantForAccessibility="no"
+                android:padding="8dp"
+                android:src="@drawable/ic_volume_off"
+                android:tint="@color/widget_muted" />
+
+            <ImageView
+                android:id="@+id/widget_auto_talk"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@drawable/widget_button"
+                android:importantForAccessibility="no"
+                android:padding="8dp"
+                android:src="@drawable/ic_volume"
+                android:tint="@color/widget_button_text"
+                android:visibility="gone" />
+
+            <ImageView
+                android:id="@+id/widget_auto_all"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@drawable/widget_button"
+                android:importantForAccessibility="no"
+                android:padding="8dp"
+                android:src="@drawable/ic_message_volume"
+                android:tint="@color/widget_button_text"
+                android:visibility="gone" />
+        </FrameLayout>
     </LinearLayout>
 </LinearLayout>

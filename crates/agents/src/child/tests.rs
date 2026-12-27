@@ -48,6 +48,8 @@ async fn a_child_that_does_not_answer_in_time_is_given_up_on_and_killed() {
         Duration::from_secs(5),
         async |talk: &mut Conversation| {
             talk.until(|line| (line == "ready").then_some(())).await?;
+            // Start advancing time only once the real process has started.
+            tokio::time::pause();
             talk.until(|_| None::<()>).await
         },
     )

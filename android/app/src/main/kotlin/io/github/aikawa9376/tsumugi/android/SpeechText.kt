@@ -1,10 +1,10 @@
 package io.github.aikawa9376.tsumugi.android
 
-private val fence = Regex("^\\s*(```|~~~)")
+private val fence = Regex("^\\s*(`{3,}|~{3,})")
 private val rule = Regex("^\\s*([-*_=|:]\\s*){3,}$")
 private val lead = Regex("^\\s*(#{1,6}\\s+|>\\s?|[-*+]\\s+(\\[[ xX]]\\s+)?)+")
 private val linked = Regex("!?\\[([^\\]]*)]\\([^)]*\\)")
-private val address = Regex("https?://([^/\\s<>)]*[^/\\s<>).,;:!?])[^\\s<>)]*?(?=[.,;:!?]?(?:[\\s<>)]|$))")
+private val address = Regex("https?://([^/?#\\s<>)]*[^/#\\s<>).,;:!?])[^\\s<>)]*?(?=[.,;:!?]?(?:[\\s<>)]|$))")
 private val path = Regex("(?<![\\w/.])[~.]?/?(?:[\\w.-]+/){2,}([\\w.-]+(?::\\d+)*)")
 private val emphasis = Regex("\\*+|~~|`+|(?<![\\p{L}\\p{N}])_+|_+(?![\\p{L}\\p{N}])")
 
@@ -15,7 +15,7 @@ internal fun speechText(markdown: String, code: String, link: String): String {
     for (line in markdown.lines()) {
         val mark = fence.find(line)?.groupValues?.get(1)
         if (fenced != null) {
-            if (mark == fenced) fenced = null
+            if (mark != null && mark.startsWith(fenced) && line.trim() == mark) fenced = null
             continue
         }
         if (mark != null) {

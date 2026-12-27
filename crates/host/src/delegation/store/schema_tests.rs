@@ -1,7 +1,20 @@
 use super::super::app::with_store;
 use super::schema::{MIGRATIONS, SCHEMA};
-use super::tests::{bodies, new, register, store};
+use super::tests::{bodies, fresh_store as store, new, register};
 use super::*;
+
+#[test]
+fn a_failed_creation_leaves_no_partial_schema_for_the_next_opener() {
+    let mut db = Connection::open_in_memory().unwrap();
+    // A view passes the initial check for tables but conflicts with a later step.
+    db.execute_batch("CREATE VIEW timeline AS SELECT 1")
+        .unwrap();
+    assert!(migrate(&mut db).is_err());
+    assert_eq!(schema(&db).unwrap(), 0);
+    db.execute_batch("DROP VIEW timeline").unwrap();
+    migrate(&mut db).unwrap();
+    assert_eq!(schema(&db).unwrap(), SCHEMA_VERSION);
+}
 
 #[test]
 fn a_new_database_is_opened_by_several_at_once() {
@@ -791,4 +804,28 @@ fn schema_52_gains_the_table_of_the_mcp_servers_of_bots() {
     assert_eq!(schema(&db).unwrap(), SCHEMA_VERSION);
     db.execute_batch("SELECT bot, server FROM bot_mcp_servers")
         .unwrap();
+}
+
+#[test]
+fn dismissed_reply_waits_survive_reopening_and_leave_with_the_session() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state.sqlite3");
+    let store = Store::open(&path).unwrap();
+    store
+        .connection
+        .execute_batch("DROP TABLE dismissed_reply_waits; PRAGMA user_version=53")
+        .unwrap();
+    drop(store);
+    let mut store = Store::open(&path).unwrap();
+    store.dismiss_reply_wait("a", "chat", "first").unwrap();
+    store.dismiss_reply_wait("a", "chat", "next").unwrap();
+    drop(store);
+    let mut store = Store::open(&path).unwrap();
+    assert_eq!(
+        store.dismissed_reply_wait("a", "chat").unwrap().as_deref(),
+        Some("next")
+    );
+    assert_eq!(store.dismissed_reply_wait("a", "other").unwrap(), None);
+    store.forget_reply_wait("a").unwrap();
+    assert_eq!(store.dismissed_reply_wait("a", "chat").unwrap(), None);
 }

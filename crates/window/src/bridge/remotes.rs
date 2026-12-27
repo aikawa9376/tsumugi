@@ -48,7 +48,12 @@ impl AppCtx {
     /// is called by its new name. A catalog that cannot be read changes
     /// nothing.
     pub(super) fn follow_catalog(&self) {
-        let Ok(catalog) = Catalog::load(&Catalog::path()) else {
+        self.poll_catalog(&mut Default::default());
+    }
+
+    pub(super) fn poll_catalog(&self, cache: &mut crate::client_settings::Cache<Catalog>) {
+        let path = Catalog::path();
+        let Ok(catalog) = cache.read(&[&path], || Catalog::load(&path)) else {
             return;
         };
         let following = {

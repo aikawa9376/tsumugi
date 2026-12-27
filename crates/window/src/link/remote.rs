@@ -511,6 +511,7 @@ impl Keep {
         let mut pending = HashMap::new();
         let mut received = false;
         let mut catch_up = false;
+        let mut dismiss_reply = false;
         let mut tick = tokio::time::interval(Duration::from_millis(250));
         let mut greeting = Some(Instant::now() + Duration::from_secs(5));
         let closed = loop {
@@ -523,6 +524,7 @@ impl Keep {
                     Ok(Some(event)) => {
                         if let Event::Welcome { version } = event {
                             catch_up = hello.supports_catch_up(version);
+                            dismiss_reply = hello.supports_reply_wait_dismiss(version);
                         }
                         if matches!(event, Event::Snapshot(_)) {
                             received = true;
@@ -553,6 +555,14 @@ impl Keep {
                             continue;
                         }
                         let (request, prompt) = (*request, prompt.map(|p| *p));
+                        if !dismiss_reply && let Request::Ask { asked, ask } = &request
+                            && matches!(ask.as_ref(), Ask::DismissReplyWait { .. })
+                        {
+                            if let Some(waiting) = lock(&self.waiting).remove(asked) {
+                                let _ = waiting.reply.send(Answer::Failed { text: "Update the work host to dismiss a reply wait".into() });
+                            }
+                            continue;
+                        }
                         if !review_guides && let Request::Ask { asked, ask } = &request
                             && matches!(ask.as_ref(), Ask::ReviewGuide { .. } | Ask::GenerateReviewGuide { .. }
                                 | Ask::KeepReviewGuide { .. } | Ask::DeleteReviewGuide { .. })

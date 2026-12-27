@@ -332,10 +332,12 @@ pub(crate) fn use_app() -> AppCtx {
         app.look_at_remotes();
         app.run(effects);
         spawn(async move {
+            let mut poll = crate::client_settings::Poll::default();
+            let mut catalog = crate::client_settings::Cache::default();
             loop {
                 tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-                app.refresh_client_settings();
-                app.follow_catalog();
+                app.refresh_client_settings(&mut poll);
+                app.poll_catalog(&mut catalog);
                 app.look_at_remotes();
             }
         });
@@ -423,10 +425,19 @@ impl AppCtx {
     /// what it asks carried out. Called from handlers and tasks, never while
     /// rendering.
     pub(crate) fn dispatch(&self, msg: Msg) {
+        let start = crate::metrics::Start::new(&msg, &self.view.read());
         let mut view = self.view;
         let from_host = matches!(msg, Msg::Host { .. });
         use tsumugi_core::attach::{Input, attached};
         match &msg {
+            Msg::Host {
+                environment,
+                event: tsumugi_protocol::Event::Snapshot(_),
+            }
+            | Msg::EnvironmentRemoved(environment) => {
+                let mut written = self.appearance_written;
+                written.write().forget_check(environment);
+            }
             Msg::Detach { path, .. } => {
                 crate::annotation::forget(*self, std::slice::from_ref(path))
             }
@@ -439,6 +450,7 @@ impl AppCtx {
             _ => {}
         }
         let mut effects = step(&mut view.write(), msg);
+        let measurement = start.and_then(|start| start.measure(&view.read(), &effects));
         if from_host {
             crate::client_settings::apply(&mut view.write().config.settings);
             let zoom = view.read().config.settings.zoom;
@@ -450,18 +462,24 @@ impl AppCtx {
             }
         }
         self.publish();
-        as_from(self.scope, || self.run(effects));
+        as_from(self.scope, || {
+            self.run(effects);
+            if let Some(m) = measurement {
+                m.after_dispatch();
+            }
+        });
     }
 
     /// This computer's preferences and key bindings taken in again as their
     /// files changed, and the appearance written into the work settings of
     /// each environment that names another.
-    fn refresh_client_settings(&self) {
-        let keys = crate::client_keys::read();
+    fn refresh_client_settings(&self, poll: &mut crate::client_settings::Poll) {
+        poll.begin();
+        let keys = crate::client_keys::cached_at(&mut poll.keys, &crate::client_keys::path());
         if self.view.read().config.keys.as_ref() != Some(&keys) {
             self.dispatch(Msg::KeysRead(keys));
         }
-        let chosen = crate::client_settings::chosen();
+        let chosen = poll.chosen();
         if let Some(preferences) = &chosen {
             if self.view.read().config.settings.panel != preferences.panel {
                 self.dispatch(Msg::PanelChosen(preferences.panel.clone()));
@@ -487,26 +505,31 @@ impl AppCtx {
     /// environment whose host names another and can be written to, asked
     /// once for each text the host last read.
     fn write_appearance(&self, preferences: &crate::client_settings::Preferences) {
+        let mut asked = self.appearance_written;
         let asks: Vec<_> = {
             let view = self.view.read();
             view.hosts
                 .each()
                 .filter_map(|(environment, host)| {
                     let work = host.work.as_ref()?;
+                    let link = self.link_of(environment);
+                    if link.remote_status().is_some_and(|status| !status.writable)
+                        || !asked
+                            .write()
+                            .needs_check(environment, &work.config, preferences)
+                    {
+                        return None;
+                    }
                     let written =
                         crate::client_settings::appearance_written(&work.config, preferences)
                             .ok()
                             .flatten()?;
-                    Some((environment.clone(), written))
+                    Some((environment.clone(), link, written))
                 })
                 .collect()
         };
-        let mut asked = self.appearance_written;
-        for (environment, (text, expected)) in asks {
-            let link = self.link_of(&environment);
-            if link.remote_status().is_some_and(|status| !status.writable)
-                || !asked.write().due(&environment, preferences)
-            {
+        for (environment, link, (text, expected)) in asks {
+            if !asked.write().due(&environment, preferences) {
                 continue;
             }
             let saved = link.ask(Ask::SaveSettingsChecked { text, expected });

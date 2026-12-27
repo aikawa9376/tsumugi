@@ -468,6 +468,10 @@ pub enum Msg {
     MutesRestored(crate::notices::Mutes),
     /// What the window arranged of the tree when it last closed.
     OrganizeRestored(crate::tree::Organize),
+    SessionDismissReplyWait {
+        environment: EnvironmentId,
+        id: String,
+    },
     /// Mark a session unread, as if it had finished out of view.
     SessionMarkUnread {
         environment: EnvironmentId,
@@ -744,6 +748,12 @@ pub enum Msg {
     /// chosen, links typed.
     Attach {
         into: crate::attach::Input,
+        paths: Vec<PathBuf>,
+    },
+    /// `paths` attached to the prompt written for `tab`, shown or not: what
+    /// was asked to be kept while it was shown.
+    PromptAttach {
+        tab: Option<Tab>,
         paths: Vec<PathBuf>,
     },
     /// Files chosen in the operating system's file chooser opened for

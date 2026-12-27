@@ -291,12 +291,17 @@ impl Store {
                 row.get::<_, Option<String>>(2)?,
             );
             let outcome: String = row.get(3)?;
-            let pct: Option<f64> = row.get(7)?;
+            // The readings are of the Session and Week limits, so the shares of
+            // a model that draws on others say nothing of what it costs.
+            let counted = tsumugi_agents::adapter(a.agent)
+                .usage_windows(key.1.as_deref().unwrap_or_default())
+                == (Window::Session, Window::Week);
+            let pct: Option<f64> = row.get::<_, Option<f64>>(7)?.filter(|_| counted);
             if outcome == "running" {
                 report.running += 1;
                 // Only a fresh start in this same window has a known zero
                 // before its first interval. A gap or reset is unknown.
-                let fresh = row.get::<_, Option<bool>>(9)?.unwrap_or(false);
+                let fresh = counted && row.get::<_, Option<bool>>(9)?.unwrap_or(false);
                 if let Some(spent) = pct.or_else(|| fresh.then_some(0.)) {
                     active.push((key, spent));
                 }
@@ -308,7 +313,7 @@ impl Store {
                 output: row.get(5)?,
                 duration: row.get(6)?,
                 pct,
-                week: row.get(8)?,
+                week: row.get::<_, Option<f64>>(8)?.filter(|_| counted),
             });
         }
         for (key, runs) in groups {
@@ -545,6 +550,48 @@ mod tests {
         }
         started(db)
     }
+    #[test]
+    fn a_model_that_draws_on_other_limits_reserves_nothing_of_the_session_limit() {
+        let (_dir, mut db) = store();
+        let agy = Account {
+            agent: Agent::Antigravity,
+            home: None,
+        };
+        let read = |db: &mut Store, percent| {
+            db.read_usage(
+                &agy,
+                &[Limit {
+                    window: Window::Session,
+                    percent,
+                    resets_ms: Some(RESET),
+                    severity: tsumugi_model::usage::Severity::Normal,
+                }],
+            )
+            .unwrap();
+        };
+        let mut reserved = |model: &str| {
+            let start = |db: &mut Store| {
+                let mut session = new(None, "run");
+                session.agent = Agent::Antigravity;
+                session.model = Some(model.into());
+                session.started_ms = now_ms();
+                db.register(session).unwrap().0
+            };
+            read(&mut db, 0.);
+            for n in 1..=3 {
+                let id = start(&mut db);
+                read(&mut db, 10. * f64::from(n));
+                db.end(id).unwrap();
+            }
+            let running = start(&mut db);
+            let reserved = db.usage_report(&agy, 0, 10).unwrap().reserved;
+            db.end(running).unwrap();
+            reserved
+        };
+        assert_eq!(reserved("claude-opus-5-5-medium"), 0.);
+        assert_eq!(reserved("gemini-4-neon-high"), 10.);
+    }
+
     #[test]
     fn a_failure_counts_only_if_the_session_ends_without_another_turn() {
         let (_dir, mut db) = store();

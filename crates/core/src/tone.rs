@@ -23,7 +23,8 @@ pub fn local_issue_state(state: LocalIssueState) -> Tone {
         LocalIssueState::Waiting => Tone::Attention,
         LocalIssueState::Done => Tone::Done,
         LocalIssueState::Failed => Tone::Error,
-        LocalIssueState::Open | LocalIssueState::Closed | LocalIssueState::Cancelled => Tone::Idle,
+        LocalIssueState::Closed | LocalIssueState::Cancelled => Tone::Dropped,
+        LocalIssueState::Open => Tone::Idle,
     }
 }
 
@@ -126,7 +127,8 @@ pub fn pull_stage(stage: PullStage) -> Tone {
         PullStage::ReviewRequested => Tone::Attention,
         PullStage::ChangesRequested => Tone::Error,
         PullStage::Approved | PullStage::Merged => Tone::Done,
-        PullStage::Draft | PullStage::Closed => Tone::Idle,
+        PullStage::Closed => Tone::Dropped,
+        PullStage::Draft => Tone::Idle,
     }
 }
 
@@ -275,6 +277,7 @@ mod tests {
                 (Tone::Attention, "wait"),
                 (Tone::Done, "done"),
                 (Tone::Error, "fail"),
+                (Tone::Dropped, "dropped"),
                 (Tone::Idle, "idle"),
             ],
             |tone| tone,
@@ -313,9 +316,9 @@ mod tests {
                 (Running, "run"),
                 (Waiting, "wait"),
                 (Done, "done"),
-                (Closed, "idle"),
+                (Closed, "dropped"),
                 (Failed, "fail"),
-                (Cancelled, "idle"),
+                (Cancelled, "dropped"),
             ],
             local_issue_state,
         );
@@ -364,7 +367,7 @@ mod tests {
         }
         assert_eq!(tone(Failed, unmerged), "fail");
         assert_eq!(tone(Done, None), "done");
-        assert_eq!(tone(Closed, None), "idle");
+        assert_eq!(tone(Closed, None), "dropped");
         assert_eq!(tone(Running, Some("2 changed files")), "run");
         assert_eq!(tone(Waiting, Some("2 changed files")), "wait");
     }
@@ -399,7 +402,7 @@ mod tests {
                 (ChangesRequested, "fail"),
                 (Approved, "done"),
                 (Merged, "done"),
-                (Closed, "idle"),
+                (Closed, "dropped"),
             ],
             pull_stage,
         );

@@ -96,6 +96,7 @@ internal class StatusColors(
     val done: StatusPalette,
     val idle: StatusPalette,
     val error: StatusPalette,
+    val dropped: StatusPalette,
 ) {
     fun of(tone: StatusTone): StatusPalette = when (tone) {
         StatusTone.Working -> working
@@ -103,6 +104,7 @@ internal class StatusColors(
         StatusTone.Done -> done
         StatusTone.Idle -> idle
         StatusTone.Error -> error
+        StatusTone.Dropped -> dropped
     }
 }
 
@@ -112,6 +114,7 @@ internal val lightStatusColors = StatusColors(
     done = StatusPalette(Color(0xFFD6ECE4), Color(0xFF113F38)),
     idle = StatusPalette(Color(0xFFEEF0E9), Color(0xFF4D6059)),
     error = lightErrorStatus,
+    dropped = StatusPalette(Color(0xFFF1E3E6), Color(0xFF75485A)),
 )
 
 internal val darkStatusColors = StatusColors(
@@ -120,6 +123,7 @@ internal val darkStatusColors = StatusColors(
     done = StatusPalette(Color(0xFF244D43), Color(0xFFC3F0E2)),
     idle = StatusPalette(Color(0xFF202C26), Color(0xFFB7C9C0)),
     error = darkErrorStatus,
+    dropped = StatusPalette(Color(0xFF402E34), Color(0xFFDDB9C3)),
 )
 
 internal val LocalStatusColors = staticCompositionLocalOf { lightStatusColors }

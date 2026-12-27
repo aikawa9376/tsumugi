@@ -24,6 +24,9 @@ dialog_hint = '(?i)esc to (dismiss|close|go back)|enter (to )?(select|confirm|su
 # The same footer reads `? for shortcuts` when idle, so "esc to cancel" there
 # marks a running turn. A dialog is matched first, so a picker is not read as work.
 interrupt = '(?i)esc to (interrupt|cancel)|ctrl\+c to (stop|cancel)'
+# Right in the footer while commands run behind a turn that ended, below a list
+# of them: `auto · <model> · low · 1 task(s) · /tasks`. It goes when they end.
+running_behind = '· \d+ task\(s\)'
 prompt = '(?i)^\s*[❯›>!]\s|^\s*[❯›>]\s*$|type a message|/ for commands'
 
 [regions]
@@ -64,6 +67,11 @@ when = { any = [
   { present = "input", in = "below_foot", has = "interrupt" },
   { absent = "input", in = "foot", has = "interrupt" },
 ] }
+
+[[rules]]
+id = "work_running_behind"
+state = "background"
+when = { in = "below_input", has = "running_behind" }
 
 [[rules]]
 id = "prompt_idle"
