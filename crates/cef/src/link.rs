@@ -70,12 +70,27 @@ impl Link {
     /// What the window answers to the message `question` makes, or none when
     /// it does not. The UI thread waits here, so the answer comes past it.
     pub fn ask(&self, question: impl FnOnce(u64) -> Tell) -> Option<Answer> {
+        self.ask_within(question, ANSWER_WITHIN)
+    }
+
+    fn ask_within(&self, question: impl FnOnce(u64) -> Tell, within: Duration) -> Option<Answer> {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let (give, take) = sync_channel(1);
         lock(&self.questions).insert(id, give);
-        self.tell(&question(id));
-        let answer = take.recv_timeout(ANSWER_WITHIN).ok();
+        let question = question(id);
+        self.tell(&question);
+        let answer = take.recv_timeout(within).ok();
         lock(&self.questions).remove(&id);
+        // The window lists the download before answering. Chromium never
+        // starts it after a timeout, so no completion will follow.
+        if answer.is_none()
+            && let Tell::Downloading { download, .. } = question
+        {
+            self.tell(&Tell::Downloaded {
+                download,
+                ok: false,
+            });
+        }
         answer
     }
 
@@ -123,5 +138,40 @@ wrap_task! {
                 None => {}
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_timed_out_download_ends_even_when_the_window_answers_late() {
+        let (out, window) = UnixStream::pair().unwrap();
+        let link = Link {
+            id: 1,
+            out: Mutex::new(out),
+            questions: Mutex::default(),
+            next: AtomicU64::new(1),
+        };
+        let ask = |question| Tell::Downloading {
+            page: 2,
+            question,
+            download: 7,
+            url: "https://a.test/file".into(),
+            name: "file".into(),
+        };
+        assert!(link.ask_within(ask, Duration::ZERO).is_none());
+        drop(link);
+
+        let mut from = BufReader::new(window);
+        assert_eq!(tsumugi_cef::read(&mut from).unwrap(), Some(ask(1)));
+        assert_eq!(
+            tsumugi_cef::read(&mut from).unwrap(),
+            Some(Tell::Downloaded {
+                download: 7,
+                ok: false,
+            })
+        );
     }
 }
