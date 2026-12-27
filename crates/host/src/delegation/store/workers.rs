@@ -20,6 +20,10 @@ pub(super) const ENDED: &str = "ended";
 /// worked on since an answer reached it.
 pub(super) const ASKING: &str = "asking";
 
+/// What it holds once the worker stood idle without having been seen to work:
+/// a first turn done since is still told.
+const UNWORKED: &str = "unworked";
+
 /// How a worker stands, as far as it is told of.
 #[derive(Debug, PartialEq, Eq)]
 enum Standing {
@@ -65,6 +69,14 @@ impl Standing {
         }
     }
 
+    /// What `workers.event` holds once this follows `was`.
+    fn event(&self, was: &str) -> &'static str {
+        match self {
+            Self::TurnEnded { done: false } if matches!(was, "" | UNWORKED) => UNWORKED,
+            _ => self.key(),
+        }
+    }
+
     /// What its opener is told on moving to this from `was`, if anything: a
     /// turn that ends is told only after the worker worked, or when its
     /// agent says it is done, and a worker that still works behind its turn
@@ -73,7 +85,8 @@ impl Standing {
         let body = match self {
             Self::Working => return None,
             Self::TurnEnded { done }
-                if matches!(was, "working" | "waiting") || *done && was.is_empty() =>
+                if matches!(was, "working" | "waiting")
+                    || *done && matches!(was, "" | UNWORKED) =>
             {
                 "worker_stopped\nevent: turn_ended\nThe worker's turn ended and it made no report. \
                  It may be waiting for a next prompt: read its console, or ask it."
@@ -297,7 +310,7 @@ impl Store {
             }
             transaction.execute(
                 "UPDATE workers SET event = ?2 WHERE session = ?1",
-                params![worker.to_string(), standing.key()],
+                params![worker.to_string(), standing.event(&was)],
             )?;
         }
         transaction.commit()?;
@@ -443,7 +456,7 @@ fn worker_changes(
                     )
                 })
         };
-        let Some(standing) = standing.filter(|standing| standing.key() != was) else {
+        let Some(standing) = standing.filter(|standing| standing.event(&was) != was) else {
             continue;
         };
         // A worker that asked its opener stands by for the answer: its
