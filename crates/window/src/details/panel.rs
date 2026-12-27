@@ -73,11 +73,9 @@ fn interval(
     opened_start: Option<u64>,
     now: u64,
 ) -> Option<Duration> {
-    if drill.spot().is_some() {
-        return None;
-    }
     let opened = drill.shows_row();
-    let visible = parts.iter().filter(|p| !opened || p.foot);
+    let listing = !opened && drill.spot().is_none();
+    let visible = parts.iter().filter(|p| listing || p.foot);
     let timed = (opened && drill.process().is_none())
         || visible.clone().any(|p| p.placed.component.needs_clock());
     told_again_after(
@@ -189,7 +187,10 @@ pub(crate) fn DetailsPanel(
     let opened_row = details.drill.shows_row();
     let last_input = listed
         .iter()
-        .any(|p| (!opened_row || p.foot) && p.placed.component == Component::Session)
+        .any(|p| {
+            (p.foot || (!opened_row && !opened_repository))
+                && p.placed.component == Component::Session
+        })
         .then(|| {
             let session = shown_session(&details, work.map(|w| w.work()));
             session
@@ -317,7 +318,7 @@ mod tests {
     }
 
     #[test]
-    fn static_tabs_and_an_open_repository_leave_the_clock_asleep() {
+    fn an_open_repository_keeps_only_the_visible_footer_clock_running() {
         let mut drill = Drill::new(0);
         let parts = [part(Component::Changes), part(Component::Log)];
         assert_eq!(interval(&drill, &parts, None, None, 0), None);
@@ -334,6 +335,12 @@ mod tests {
             }]))
         );
         assert_eq!(interval(&drill, &timed, None, None, 0), None);
+        let mut limit = part(Component::SessionLimit);
+        limit.foot = true;
+        assert_eq!(
+            interval(&drill, &[part(Component::Changes), limit], None, None, 0),
+            Some(Duration::from_secs(30))
+        );
     }
 
     #[test]
