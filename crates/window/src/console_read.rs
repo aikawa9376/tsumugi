@@ -117,7 +117,7 @@ mod tests {
             .await
             .unwrap();
         reader
-            .show(&lines, &marks, cursor, true, &all.background.hex())
+            .show(lines, marks, all.cols, cursor, true, &all.background.hex())
             .await
             .unwrap();
         reader.input("<C-u><C-u>").await.unwrap();

@@ -1,7 +1,7 @@
 
--- `lines` and `marks` are those from the line `from` on; what is above it is
--- as it was shown before.
-local lines, marks, cur, follow, background, from = ...
+-- `lines` and `marks` are those from the line `from` on; the line numbers
+-- are those after removing the first `removed` lines.
+local lines, marks, cur, follow, background, from, removed = ...
 local b = vim.g.tsumugi_buf
 if not (b and vim.api.nvim_buf_is_valid(b)) then
   return
@@ -19,23 +19,59 @@ end
 local ns = vim.api.nvim_create_namespace("tsumugi_console")
 local was = vim.api.nvim_win_get_cursor(w)
 local view = vim.api.nvim_win_call(w, vim.fn.winsaveview)
+local anchor
+if removed > 0 then
+  view.lnum = math.max(1, view.lnum - removed)
+  view.topline = math.max(1, view.topline - removed)
+  local mode = vim.fn.mode()
+  if w == vim.api.nvim_get_current_win() and (mode == "v" or mode == "V" or mode == "\22") then
+    anchor = vim.fn.getpos("v")
+    anchor[2] = math.max(1, anchor[2] - removed)
+  end
+end
 vim.bo[b].modifiable = true
+if removed > 0 then
+  vim.api.nvim_buf_clear_namespace(b, ns, 0, removed)
+  vim.api.nvim_buf_set_lines(b, 0, removed, true, {})
+end
 vim.api.nvim_buf_clear_namespace(b, ns, from, -1)
 vim.api.nvim_buf_set_lines(b, from, -1, false, lines)
 vim.bo[b].modifiable = false
--- A look survives the cut exactly when its first mark is above it.
-package.loaded["tsumugi.looks"] = package.loaded["tsumugi.looks"] or {}
-local looks = package.loaded["tsumugi.looks"]
-for group, entry in pairs(looks) do
-  if entry.first >= from then
-    looks[group] = nil
+-- Index by absolute row so a head cut touches only the discarded marks.
+-- A colour may still be in use after its first mark has scrolled away.
+local state = package.loaded["tsumugi.looks"]
+if not state or from == 0 then
+  state = { first = 0, limit = 0, rows = {}, looks = {} }
+  package.loaded["tsumugi.looks"] = state
+end
+local looks = state.looks
+local function forget(first, limit)
+  for row = first, limit - 1 do
+    local groups = state.rows[row]
+    if groups then
+      for _, group in ipairs(groups) do
+        local entry = looks[group]
+        entry.count = entry.count - 1
+        if entry.count == 0 then
+          looks[group] = nil
+        end
+      end
+      state.rows[row] = nil
+    end
   end
 end
+forget(state.first, state.first + removed)
+state.first = state.first + removed
+forget(state.first + from, state.limit)
+state.limit = state.first + from + #lines
 for _, m in ipairs(marks) do
-  local entry = looks[m[4]]
-  if not entry or m[1] < entry.first then
-    looks[m[4]] = {
-      first = m[1],
+  local row, group = state.first + m[1], m[4]
+  local groups = state.rows[row] or {}
+  state.rows[row] = groups
+  groups[#groups + 1] = group
+  if not looks[group] then
+    looks[group] = {
+      count = 0,
       look = {
         fg = m[5],
         bg = m[6] ~= "" and m[6] or nil,
@@ -45,6 +81,7 @@ for _, m in ipairs(marks) do
       },
     }
   end
+  looks[group].count = looks[group].count + 1
 end
 -- The console's background is the reader window's alone; the colour scheme's
 -- `Normal` stays as the configuration set it. Its text colour is taken again
@@ -84,8 +121,14 @@ vim.api.nvim_win_call(w, function()
     vim.api.nvim_win_set_cursor(w, { cur[1] + 1, cur[2] })
   else
     local n = vim.api.nvim_buf_line_count(b)
+    -- Neovim adjusts buffer marks, but the active Visual anchor is separate.
+    if anchor and vim.fn.line("v") ~= anchor[2] then
+      vim.cmd("normal! o")
+      vim.fn.setpos(".", anchor)
+      vim.cmd("normal! o")
+    end
     vim.fn.winrestview(view)
-    vim.api.nvim_win_set_cursor(w, { math.min(was[1], n), was[2] })
+    vim.api.nvim_win_set_cursor(w, { math.min(view.lnum, n), was[2] })
   end
   if vim.g.tsumugi_view then
     vim.g.tsumugi_view()

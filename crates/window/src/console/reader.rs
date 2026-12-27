@@ -265,11 +265,11 @@ impl Reader {
         let Some(p) = self.pane() else {
             return;
         };
-        let Some((lines, marks, cur, background)) = self.everything(&p).await else {
+        let Some((lines, marks, cols, cur, background)) = self.everything(&p).await else {
             return;
         };
         if reader
-            .show(&lines, &marks, cur, false, &background)
+            .show(lines, marks, cols, cur, false, &background)
             .await
             .is_ok()
         {
@@ -296,10 +296,10 @@ impl Reader {
             let (Some(p), Some(r)) = (self.pane(), self.reader.peek().clone()) else {
                 continue;
             };
-            let Some((lines, marks, cur, background)) = self.everything(&p).await else {
+            let Some((lines, marks, cols, cur, background)) = self.everything(&p).await else {
                 continue;
             };
-            let _ = r.show(&lines, &marks, cur, false, &background).await;
+            let _ = r.show(lines, marks, cols, cur, false, &background).await;
             // Neovim moves the cursor between two showings only.
             tokio::time::sleep(READER_GAP.max(began.elapsed() * 3)).await;
         }
@@ -310,7 +310,7 @@ impl Reader {
     async fn everything(
         &self,
         p: &Pane,
-    ) -> Option<(Vec<String>, Vec<Mark>, (usize, usize), String)> {
+    ) -> Option<(Vec<String>, Vec<Mark>, usize, (usize, usize), String)> {
         let palette = self.hub.palette.peek().clone();
         let cols = self.console_size.peek().cols;
         let daemon = self.hub.daemon(&self.app.active_environment());
@@ -325,7 +325,7 @@ impl Reader {
         read_rows.set((all.rows, screen.rows));
         tokio::task::spawn_blocking(move || {
             let (lines, marks, cur) = console_read::reading(&all, palette.foreground);
-            (lines, marks, cur, all.background.hex())
+            (lines, marks, all.cols, cur, all.background.hex())
         })
         .await
         .ok()
@@ -339,11 +339,14 @@ impl Reader {
         };
         let reader = self.clone();
         spawn(async move {
-            let Some((lines, marks, cur, background)) = reader.everything(&p).await else {
+            let Some((lines, marks, cols, cur, background)) = reader.everything(&p).await else {
                 return;
             };
             let _ = r.press("<C-\\><C-N>").await;
-            if r.show(&lines, &marks, cur, true, &background).await.is_ok() {
+            if r.show(lines, marks, cols, cur, true, &background)
+                .await
+                .is_ok()
+            {
                 reader.app.dispatch(Msg::ReadingStarted);
                 let _ = r.input(&keys.concat()).await;
             }
