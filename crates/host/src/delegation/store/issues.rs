@@ -1176,6 +1176,7 @@ pub(super) fn followed(
 
 #[cfg(test)]
 mod tests {
+    use super::super::tests::prepared;
     use super::super::*;
     use tsumugi_model::{LocalIssueAction, LocalIssueState as State, NewLocalIssue, Set, TryAs};
 
@@ -1194,8 +1195,7 @@ mod tests {
 
     #[test]
     fn only_an_unstarted_project_task_requires_its_own_id_for_a_start() {
-        let directory = tempfile::tempdir().unwrap();
-        let mut store = Store::open(&directory.path().join("state.sqlite3")).unwrap();
+        let (_directory, mut store) = prepared("state.sqlite3");
         store.create_project("p1", "Shop", "").unwrap();
         let plain = issue("/repo", "Shared");
         store.add_local_issue(plain.clone()).unwrap();
@@ -1221,8 +1221,7 @@ mod tests {
 
     #[test]
     fn following_an_unchanged_issue_keeps_the_cached_listing() {
-        let directory = tempfile::tempdir().unwrap();
-        let mut store = Store::open(&directory.path().join("state.sqlite3")).unwrap();
+        let (_directory, mut store) = prepared("state.sqlite3");
         let issue = issue("/active", "Active");
         store.add_local_issue(issue.clone()).unwrap();
         store.start_local_issue(&issue.id).unwrap();
@@ -1407,8 +1406,7 @@ mod tests {
 
     #[test]
     fn editing_an_open_issue_preserves_other_fields_and_rejects_started_work() {
-        let directory = tempfile::tempdir().unwrap();
-        let mut store = Store::open(&directory.path().join("state.sqlite3")).unwrap();
+        let (_directory, mut store) = prepared("state.sqlite3");
         let new = issue("/tasks/a", "Before");
         store.add_local_issue(new.clone()).unwrap();
         let before = store.local_issue_named(&new.id).unwrap().1;
@@ -1431,8 +1429,7 @@ mod tests {
 
     #[test]
     fn selecting_launches_when_starting_and_retrying_a_saved_issue_is_atomic() {
-        let directory = tempfile::tempdir().unwrap();
-        let mut store = Store::open(&directory.path().join("state.sqlite3")).unwrap();
+        let (_directory, mut store) = prepared("state.sqlite3");
         let saved = issue("/work", "Review");
         store.add_local_issue(saved.clone()).unwrap();
         let launch = TryAs::parse("review:opus").unwrap();
@@ -1501,9 +1498,8 @@ mod tests {
 
     #[test]
     fn a_task_keeps_the_efforts_its_leader_and_worker_start_at() {
-        let directory = tempfile::tempdir().unwrap();
+        let (directory, mut store) = prepared("state.sqlite3");
         let path = directory.path().join("state.sqlite3");
-        let mut store = Store::open(&path).unwrap();
         store.create_project("p1", "EC", "").unwrap();
         let task = NewLocalIssue {
             project: Some("p1".into()),
@@ -1534,8 +1530,7 @@ mod tests {
 
     #[test]
     fn editing_a_project_issue_keeps_its_scope_and_launch_settings() {
-        let directory = tempfile::tempdir().unwrap();
-        let mut store = Store::open(&directory.path().join("state.sqlite3")).unwrap();
+        let (_directory, mut store) = prepared("state.sqlite3");
         store.create_project("p1", "EC", "").unwrap();
         let task = NewLocalIssue {
             project: Some("p1".into()),
@@ -1629,8 +1624,7 @@ mod tests {
 
     #[test]
     fn a_task_keeps_its_project_and_an_archived_or_missing_project_takes_none() {
-        let directory = tempfile::tempdir().unwrap();
-        let mut store = Store::open(&directory.path().join("state.sqlite3")).unwrap();
+        let (_directory, mut store) = prepared("state.sqlite3");
         store.create_project("p1", "EC", "").unwrap();
         let task = NewLocalIssue {
             project: Some("p1".into()),
@@ -1678,8 +1672,7 @@ mod tests {
 
     #[test]
     fn taking_an_issue_off_changes_nothing_of_it_but_the_flag_and_refuses_work_at_hand() {
-        let directory = tempfile::tempdir().unwrap();
-        let mut store = Store::open(&directory.path().join("state.sqlite3")).unwrap();
+        let (_directory, mut store) = prepared("state.sqlite3");
         for state in State::ALL {
             let new = issue("/project", "kept request");
             store.add_local_issue(new.clone()).unwrap();
@@ -1710,8 +1703,7 @@ mod tests {
 
     #[test]
     fn an_issue_taken_off_is_listed_again_when_it_is_reopened_or_worked_again_and_not_otherwise() {
-        let directory = tempfile::tempdir().unwrap();
-        let mut store = Store::open(&directory.path().join("state.sqlite3")).unwrap();
+        let (_directory, mut store) = prepared("state.sqlite3");
         let hidden = |store: &Store, id: &str| store.local_issue_named(id).unwrap().1.hidden;
         let make_in = |store: &mut Store, dir: &str, state: &str| {
             let new = issue(dir, "hidden request");
@@ -1765,8 +1757,7 @@ mod tests {
 
     #[test]
     fn an_issue_taken_off_still_holds_back_the_issues_that_follow_it() {
-        let directory = tempfile::tempdir().unwrap();
-        let mut store = Store::open(&directory.path().join("state.sqlite3")).unwrap();
+        let (_directory, mut store) = prepared("state.sqlite3");
         let first = issue("/project", "first");
         let mut second = issue("/project", "second");
         store.add_local_issue(first.clone()).unwrap();
@@ -1801,8 +1792,7 @@ mod tests {
 
     #[test]
     fn close_reopen_and_delete_respect_issue_states_and_never_start_work() {
-        let directory = tempfile::tempdir().unwrap();
-        let mut store = Store::open(&directory.path().join("state.sqlite3")).unwrap();
+        let (_directory, mut store) = prepared("state.sqlite3");
         for state in [
             "open",
             "queued",
@@ -1884,9 +1874,8 @@ mod tests {
 
     #[test]
     fn saved_issues_wait_for_start_even_after_reopening_and_do_not_block_selected_work() {
-        let directory = tempfile::tempdir().unwrap();
+        let (directory, mut store) = prepared("state.sqlite3");
         let path = directory.path().join("state.sqlite3");
-        let mut store = Store::open(&path).unwrap();
         let first = issue("/project", "research notes");
         let second = issue("/project", "selected work");
         store.add_local_issue(first.clone()).unwrap();
@@ -1928,9 +1917,8 @@ mod tests {
 
     #[test]
     fn an_issue_survives_reopening_and_duplicate_submission_is_idempotent() {
-        let directory = tempfile::tempdir().unwrap();
+        let (directory, mut store) = prepared("state.sqlite3");
         let path = directory.path().join("state.sqlite3");
-        let mut store = Store::open(&path).unwrap();
         let new = issue("/project", "日本語の依頼");
         store.add_local_issue(new.clone()).unwrap();
         store.add_local_issue(new.clone()).unwrap();
@@ -1946,8 +1934,7 @@ mod tests {
 
     #[test]
     fn claiming_is_fifo_per_directory_and_other_directories_can_start() {
-        let directory = tempfile::tempdir().unwrap();
-        let mut store = Store::open(&directory.path().join("state.sqlite3")).unwrap();
+        let (_directory, mut store) = prepared("state.sqlite3");
         let first = issue("/project", "first");
         let second = issue("/project", "second");
         let other = issue("/other", "other");
@@ -1968,8 +1955,7 @@ mod tests {
 
     #[test]
     fn empty_requests_are_refused_and_only_queued_issues_can_be_cancelled() {
-        let directory = tempfile::tempdir().unwrap();
-        let mut store = Store::open(&directory.path().join("state.sqlite3")).unwrap();
+        let (_directory, mut store) = prepared("state.sqlite3");
         assert!(store.add_local_issue(issue("/project", " \n ")).is_err());
         let queued = issue("/project", "queued");
         queue(&mut store, queued.clone());
@@ -1983,9 +1969,8 @@ mod tests {
 
     #[test]
     fn a_start_interrupted_by_host_replacement_is_not_replayed() {
-        let directory = tempfile::tempdir().unwrap();
+        let (directory, mut store) = prepared("state.sqlite3");
         let path = directory.path().join("state.sqlite3");
-        let mut store = Store::open(&path).unwrap();
         let new = issue("/project", "interrupted");
         queue(&mut store, new.clone());
         store.claim_local_issues().unwrap();
@@ -2000,8 +1985,7 @@ mod tests {
 
     #[test]
     fn a_work_whose_program_exited_says_what_its_screen_last_showed() {
-        let directory = tempfile::tempdir().unwrap();
-        let mut store = Store::open(&directory.path().join("state.sqlite3")).unwrap();
+        let (_directory, mut store) = prepared("state.sqlite3");
         let new = issue("/project", "exits");
         queue(&mut store, new.clone());
         store.claim_local_issues().unwrap();
@@ -2076,8 +2060,7 @@ mod tests {
 
     #[test]
     fn a_listed_exit_fails_a_worked_task_until_its_leader_restarts() {
-        let directory = tempfile::tempdir().unwrap();
-        let mut store = Store::open(&directory.path().join("state.sqlite3")).unwrap();
+        let (_directory, mut store) = prepared("state.sqlite3");
         let (task, id) = worked_task(&mut store);
         store
             .exit(
@@ -2118,8 +2101,7 @@ mod tests {
     #[test]
     fn a_sleeping_or_interrupted_leader_keeps_its_task_until_restored() {
         for sleep in [true, false] {
-            let directory = tempfile::tempdir().unwrap();
-            let mut store = Store::open(&directory.path().join("state.sqlite3")).unwrap();
+            let (_directory, mut store) = prepared("state.sqlite3");
             let (task, id) = worked_task(&mut store);
             if sleep {
                 store.hibernate(id).unwrap();
@@ -2147,8 +2129,7 @@ mod tests {
 
     #[test]
     fn an_interrupted_leader_let_go_fails_its_task() {
-        let directory = tempfile::tempdir().unwrap();
-        let mut store = Store::open(&directory.path().join("state.sqlite3")).unwrap();
+        let (_directory, mut store) = prepared("state.sqlite3");
         let (task, id) = worked_task(&mut store);
         store.interrupt(id).unwrap();
         store.follow_local_issues(&[]).unwrap();
@@ -2161,8 +2142,7 @@ mod tests {
 
     #[test]
     fn a_failed_task_follows_a_leader_started_again_in_its_folder() {
-        let directory = tempfile::tempdir().unwrap();
-        let mut store = Store::open(&directory.path().join("state.sqlite3")).unwrap();
+        let (_directory, mut store) = prepared("state.sqlite3");
         store.create_project("p1", "EC", "").unwrap();
         let task = NewLocalIssue {
             project: Some("p1".into()),
@@ -2246,8 +2226,7 @@ mod tests {
 
     #[test]
     fn a_waiting_session_holds_its_directory_until_its_turn_finishes() {
-        let directory = tempfile::tempdir().unwrap();
-        let mut store = Store::open(&directory.path().join("state.sqlite3")).unwrap();
+        let (_directory, mut store) = prepared("state.sqlite3");
         let first = issue("/project", "first");
         let second = issue("/project", "second");
         queue(&mut store, first.clone());
@@ -2353,9 +2332,8 @@ mod tests {
 
     #[test]
     fn an_idle_screen_finishes_only_after_work_was_seen_and_remembers_that_across_restarts() {
-        let directory = tempfile::tempdir().unwrap();
+        let (directory, mut store) = prepared("state.sqlite3");
         let path = directory.path().join("state.sqlite3");
-        let mut store = Store::open(&path).unwrap();
         let new = issue("/project", "screen agent");
         queue(&mut store, new.clone());
         store.claim_local_issues().unwrap();
@@ -2506,8 +2484,7 @@ mod tests {
         use crate::local_issues::pulls::Completion;
         use tsumugi_model::github::{LinkedPull, PullKey, PullStage};
 
-        let directory = tempfile::tempdir().unwrap();
-        let mut store = Store::open(&directory.path().join("state.sqlite3")).unwrap();
+        let (_directory, mut store) = prepared("state.sqlite3");
         store.create_project("p1", "EC", "").unwrap();
         let make_task = |title| NewLocalIssue {
             project: Some("p1".into()),
@@ -2578,8 +2555,7 @@ mod tests {
 
     #[test]
     fn issues_have_short_numbers_that_a_deletion_does_not_hand_on() {
-        let directory = tempfile::tempdir().unwrap();
-        let mut store = Store::open(&directory.path().join("state.sqlite3")).unwrap();
+        let (_directory, mut store) = prepared("state.sqlite3");
         let [one, two] = ["one", "two"].map(|title| issue("/project", title));
         store.add_local_issue(one.clone()).unwrap();
         store.add_local_issue(two.clone()).unwrap();
@@ -2611,8 +2587,7 @@ mod tests {
 
     #[test]
     fn an_issue_is_named_by_its_number_or_by_a_unique_prefix_of_its_id() {
-        let directory = tempfile::tempdir().unwrap();
-        let mut store = Store::open(&directory.path().join("state.sqlite3")).unwrap();
+        let (_directory, mut store) = prepared("state.sqlite3");
         let mut one = issue("/project", "one");
         let mut two = issue("/project", "two");
         one.id = "ab12".to_owned() + &"0".repeat(28);
@@ -2640,8 +2615,7 @@ mod tests {
 
     #[test]
     fn a_number_wins_over_an_id_that_starts_with_the_same_digits() {
-        let directory = tempfile::tempdir().unwrap();
-        let mut store = Store::open(&directory.path().join("state.sqlite3")).unwrap();
+        let (_directory, mut store) = prepared("state.sqlite3");
         let mut one = issue("/project", "one");
         let mut two = issue("/project", "two");
         one.id = "2".to_owned() + &"0".repeat(31);
@@ -2654,8 +2628,7 @@ mod tests {
 
     #[test]
     fn an_action_changes_the_issue_named_and_hands_it_back() {
-        let directory = tempfile::tempdir().unwrap();
-        let mut store = Store::open(&directory.path().join("state.sqlite3")).unwrap();
+        let (_directory, mut store) = prepared("state.sqlite3");
         store.add_local_issue(issue("/project", "kept")).unwrap();
         let mut act = |action| {
             store
@@ -2681,8 +2654,7 @@ mod tests {
 
     #[test]
     fn a_session_takes_up_an_issue_that_is_open_queued_failed_or_cancelled_and_no_other() {
-        let directory = tempfile::tempdir().unwrap();
-        let mut store = Store::open(&directory.path().join("state.sqlite3")).unwrap();
+        let (_directory, mut store) = prepared("state.sqlite3");
         let mut new = issue("/project", "taken up");
         // `9` below names no number; an id starting with it would be named
         // by its prefix instead.
@@ -2717,9 +2689,8 @@ mod tests {
     #[test]
     fn an_issue_taken_up_holds_its_directory_against_the_queue_and_keeps_its_session_across_restarts()
      {
-        let directory = tempfile::tempdir().unwrap();
+        let (directory, mut store) = prepared("state.sqlite3");
         let path = directory.path().join("state.sqlite3");
-        let mut store = Store::open(&path).unwrap();
         let (taken, waiting) = (issue("/project", "taken"), issue("/project", "waiting"));
         store.add_local_issue(taken.clone()).unwrap();
         queue(&mut store, waiting.clone());
@@ -2783,8 +2754,7 @@ mod tests {
 
     #[test]
     fn the_issue_a_session_in_a_worktree_works_on_is_found_by_the_worktree() {
-        let directory = tempfile::tempdir().unwrap();
-        let mut store = Store::open(&directory.path().join("state.sqlite3")).unwrap();
+        let (_directory, mut store) = prepared("state.sqlite3");
         worked_in(&mut store, "elsewhere", "/project-wt/other");
         worked_in(&mut store, "here", "/project-wt/here");
 
@@ -2804,8 +2774,7 @@ mod tests {
 
     #[test]
     fn an_issue_closed_already_is_not_the_one_a_worktree_works_on() {
-        let directory = tempfile::tempdir().unwrap();
-        let mut store = Store::open(&directory.path().join("state.sqlite3")).unwrap();
+        let (_directory, mut store) = prepared("state.sqlite3");
         let (id, _) = worked_in(&mut store, "closed", "/project-wt/here");
         store
             .connection
@@ -2830,8 +2799,7 @@ mod tests {
 
     #[test]
     fn a_merged_issue_is_marked_done_whatever_state_its_session_left_it_in() {
-        let directory = tempfile::tempdir().unwrap();
-        let mut store = Store::open(&directory.path().join("state.sqlite3")).unwrap();
+        let (_directory, mut store) = prepared("state.sqlite3");
         for state in [
             "open",
             "queued",
@@ -2860,8 +2828,7 @@ mod tests {
 
     #[test]
     fn an_issue_at_work_is_neither_closed_marked_done_nor_deleted_by_name() {
-        let directory = tempfile::tempdir().unwrap();
-        let mut store = Store::open(&directory.path().join("state.sqlite3")).unwrap();
+        let (_directory, mut store) = prepared("state.sqlite3");
         queue(&mut store, issue("/project", "busy"));
         store.claim_local_issues().unwrap();
         for action in [
@@ -2910,8 +2877,7 @@ mod tests {
 
     #[test]
     fn a_session_ended_after_its_work_leaves_its_issue_done() {
-        let directory = tempfile::tempdir().unwrap();
-        let mut store = Store::open(&directory.path().join("state.sqlite3")).unwrap();
+        let (_directory, mut store) = prepared("state.sqlite3");
         let record = worked_then_waiting(&mut store);
         store.end(record).unwrap();
         store.follow_local_issues(&[]).unwrap();
@@ -2922,8 +2888,7 @@ mod tests {
 
     #[test]
     fn a_session_gone_before_its_end_is_recorded_leaves_its_issue_as_it_stood() {
-        let directory = tempfile::tempdir().unwrap();
-        let mut store = Store::open(&directory.path().join("state.sqlite3")).unwrap();
+        let (_directory, mut store) = prepared("state.sqlite3");
         worked_then_waiting(&mut store);
         store.follow_local_issues(&[]).unwrap();
         assert_eq!(store.local_issues().unwrap()[0].state, State::Waiting);
@@ -2931,8 +2896,7 @@ mod tests {
 
     #[test]
     fn a_session_interrupted_after_its_work_fails_its_issue() {
-        let directory = tempfile::tempdir().unwrap();
-        let mut store = Store::open(&directory.path().join("state.sqlite3")).unwrap();
+        let (_directory, mut store) = prepared("state.sqlite3");
         let record = worked_then_waiting(&mut store);
         store.interrupt(record).unwrap();
         store.follow_local_issues(&[]).unwrap();
