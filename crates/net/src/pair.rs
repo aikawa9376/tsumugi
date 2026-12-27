@@ -291,7 +291,10 @@ impl Pairing {
             Err(PairError::Timeout) => Err(PairError::Timeout),
             Err(_) => Err(PairError::Refused),
         });
-        result
+        let paired = result?;
+        write_frame(&mut stream, DONE, &[]).await?;
+        let _ = stream.shutdown().await;
+        Ok(paired)
     }
 
     fn enqueue(
@@ -373,8 +376,6 @@ impl Pairing {
             return Err(PairError::Mismatch);
         }
         self.enroll.enroll(client, name)?;
-        write_frame(stream, DONE, &[]).await?;
-        let _ = stream.shutdown().await;
         Ok(client)
     }
 }
@@ -636,11 +637,12 @@ mod tests {
     use tokio::io::DuplexStream;
 
     #[derive(Default)]
-    struct Enrolled(Mutex<Vec<(Fingerprint, String)>>);
+    struct Enrolled(Mutex<Vec<(Fingerprint, String)>>, tokio::sync::Notify);
 
     impl Enroll for Enrolled {
         fn enroll(&self, client: Fingerprint, name: &str) -> std::io::Result<()> {
             self.0.lock().unwrap().push((client, name.into()));
+            self.1.notify_one();
             Ok(())
         }
     }
@@ -741,6 +743,34 @@ mod tests {
         );
         assert!(!server.pairing.is_open(), "a success closes pairing");
         assert!(server.pairing.requests().is_empty());
+    }
+
+    #[tokio::test]
+    async fn losing_the_final_reply_does_not_undo_operator_approval() {
+        let server = server();
+        server.pairing.open(Duration::from_secs(60));
+        let client = Identity::generate().unwrap();
+        let code = PairingCode::generate();
+        // Even one TLS record cannot fit once the client stops reading.
+        let (near, far) = tokio::io::duplex(8);
+        let served = serving(&server, far);
+        let asking = {
+            let enrolled = server.enrolled.clone();
+            let (client, code) = (client.clone(), code.clone());
+            tokio::spawn(async move {
+                tokio::select! {
+                    biased;
+                    _ = enrolled.1.notified() => {}
+                    _ = pair(&client, near, "laptop", &code, || {}) => panic!("expected a disconnect"),
+                }
+            })
+        };
+        let request = waiting(&server.pairing).await;
+        let approved = server.pairing.approve(request.id, code).await;
+        asking.await.unwrap();
+        assert!(served.await.unwrap().is_err());
+        assert_eq!(approved.unwrap(), client.fingerprint());
+        assert!(!server.pairing.is_open());
     }
 
     #[tokio::test]

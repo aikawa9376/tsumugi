@@ -5,6 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use tsumugi_model::github::{Counts, LinkedPull, Listing, PullKey, Read, Repository};
@@ -154,13 +155,11 @@ pub(super) async fn watch(mut watched: Watched) {
 #[derive(Default)]
 pub(super) struct LinkedReads {
     read: HashMap<PullKey, Instant>,
-    pending: Vec<LinkedObservation>,
+    pending: BTreeMap<PullKey, Arc<LinkedObservation>>,
     dirty: BTreeSet<PullKey>,
 }
 
-#[derive(Clone)]
 struct LinkedObservation {
-    key: PullKey,
     read: Option<LinkedPull>,
     started: Instant,
     finished_ms: u64,
@@ -176,13 +175,23 @@ impl LinkedReads {
         {
             let finished_ms = tsumugi_model::time::now_ms();
             self.read.insert(key.clone(), started);
-            self.pending.push(LinkedObservation {
+            self.pending.insert(
                 key,
-                read,
-                started,
-                finished_ms,
-            });
+                Arc::new(LinkedObservation {
+                    read,
+                    started,
+                    finished_ms,
+                }),
+            );
         }
+    }
+
+    fn saved(&mut self, snapshot: &BTreeMap<PullKey, Arc<LinkedObservation>>) {
+        self.pending.retain(|key, current| {
+            snapshot
+                .get(key)
+                .is_none_or(|saved| !Arc::ptr_eq(current, saved))
+        });
     }
 
     pub(super) fn invalidate(&mut self, key: PullKey) {
@@ -253,28 +262,25 @@ async fn refresh_linked(
             .map(|link| normalized(link.key.clone()))
             .collect();
         kept.read.retain(|key, _| linked.contains(key));
-        kept.pending.retain(|read| linked.contains(&read.key));
+        kept.pending.retain(|key, _| linked.contains(key));
         kept.pending.clone()
     };
     if changes.is_empty() {
         return;
     }
     let root = crate::delegation::app::root();
-    let count = changes.len();
     let saved = crate::delegation::app::with_store(&root, move |store| {
-        store.observe_linked_pulls(changes.iter().map(|read| {
-            (
-                &read.key,
-                read.read.as_ref(),
-                read.started,
-                read.finished_ms,
-            )
-        }))
+        let changed = store.observe_linked_pulls(
+            changes
+                .iter()
+                .map(|(key, read)| (key, read.read.as_ref(), read.started, read.finished_ms)),
+        )?;
+        Ok((changed, changes))
     })
     .await;
     match saved {
-        Ok(changed) => {
-            super::lock(&watched.linked_pulls).pending.drain(..count);
+        Ok((changed, snapshot)) => {
+            super::lock(&watched.linked_pulls).saved(&snapshot);
             if changed && let Err(error) = crate::local_issues::publish_at(watched, &root).await {
                 tracing::warn!(%error, "cannot publish linked pull request stages");
             }
@@ -472,9 +478,35 @@ mod tests {
         assert!(!reads.due(&link.key, now + LOOKS));
         reads.keep(link.key.clone(), None, now + STANDS);
         assert!(!reads.due(&link.key, now + STANDS));
+        assert_eq!(reads.pending.len(), 1);
+        assert!(reads.pending[&link.key].read.is_none());
+    }
+
+    #[test]
+    fn saving_a_snapshot_keeps_the_latest_read_of_each_pull_that_changed() {
+        let mut reads = LinkedReads::default();
+        let key = PullKey {
+            repository: "org/repo".into(),
+            number: 1,
+        };
+        let other = PullKey {
+            number: 2,
+            ..key.clone()
+        };
+        let now = Instant::now();
+        reads.keep(key.clone(), None, now);
+        reads.keep(other, None, now);
+        let saving = reads.pending.clone();
+        let mut alias = key.clone();
+        alias.repository.make_ascii_uppercase();
+        for n in 1..=10 {
+            reads.keep(alias.clone(), None, now + LOOKS * n);
+        }
+        reads.keep(key.clone(), None, now);
         assert_eq!(reads.pending.len(), 2);
-        assert_eq!(reads.pending[0].read.as_ref(), Some(&link));
-        assert!(reads.pending[1].read.is_none());
+        reads.saved(&saving);
+        assert_eq!(reads.pending.len(), 1);
+        assert_eq!(reads.pending[&key].started, now + LOOKS * 10);
     }
 
     #[test]
