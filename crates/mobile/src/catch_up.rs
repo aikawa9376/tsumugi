@@ -71,12 +71,34 @@ pub enum CatchUpPullFreshness {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct PreviousReply {
+    pub bot: String,
+    pub at_ms: u64,
+    pub text: String,
+    pub heading: String,
+    pub code: String,
+}
+
+impl From<catch_up::PreviousReply> for PreviousReply {
+    fn from(reply: catch_up::PreviousReply) -> Self {
+        Self {
+            heading: reply.heading().into(),
+            bot: reply.bot,
+            at_ms: reply.at_ms,
+            text: reply.text,
+            code: reply.code.to_string(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct CatchUpGroup {
     pub project: Option<String>,
     pub name: String,
     pub questions: Vec<CatchUpQuestion>,
     /// The unread reports of scheduled runs, the newest first.
     pub reports: Vec<crate::reports::ReportEntry>,
+    pub previous_replies: Vec<PreviousReply>,
     pub events: Vec<CatchUpEvent>,
     /// The pending lesson candidates, the oldest first, offered until they
     /// are settled.
@@ -134,6 +156,7 @@ impl From<catch_up::Snapshot> for CatchUpSnapshot {
                         .collect(),
                     lessons: group.lessons.into_iter().map(Into::into).collect(),
                     reports: group.reports.into_iter().map(Into::into).collect(),
+                    previous_replies: group.previous_replies.into_iter().map(Into::into).collect(),
                     events: group.events.into_iter().map(CatchUpEvent::from).collect(),
                 })
                 .collect(),

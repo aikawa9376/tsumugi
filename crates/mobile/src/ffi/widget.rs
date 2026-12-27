@@ -13,10 +13,23 @@ pub enum BotReplyOutcome {
         /// None while no Home Chat is listed.
         chat: Option<SessionEntry>,
         reply: Option<String>,
+        previous: Option<crate::catch_up::PreviousReply>,
     },
     Failed {
         why: String,
     },
+}
+
+impl From<tsumugi_protocol::BotLatestReply> for BotReplyOutcome {
+    fn from(read: tsumugi_protocol::BotLatestReply) -> Self {
+        Self::Read {
+            chat: read
+                .chat
+                .and_then(|chat| sessions::notification_sessions(&[chat]).pop()),
+            reply: read.reply,
+            previous: read.previous.map(Into::into),
+        }
+    }
 }
 
 #[uniffi::export]
@@ -40,12 +53,7 @@ impl Phone {
             || watch.is_route(&generation, &route),
         ));
         match read {
-            Ok(read) => BotReplyOutcome::Read {
-                chat: read
-                    .chat
-                    .and_then(|chat| sessions::notification_sessions(&[chat]).pop()),
-                reply: read.reply,
-            },
+            Ok(read) => read.into(),
             Err(why) => failed(why),
         }
     }
