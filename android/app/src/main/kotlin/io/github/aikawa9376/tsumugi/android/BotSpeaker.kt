@@ -21,6 +21,10 @@ import kotlinx.coroutines.launch
 private const val CHANNEL = "bot_speech"
 internal const val SPEECH_NOTIFICATION = 3
 private const val DIRECT = "bot_speech"
+private const val OFFER = "bot_speech_offer"
+
+/** How long a connection is held for the reply alone, where no background connection watches the machine. */
+private const val HOLD_MS = 30 * 60_000L
 
 internal fun Context.speechNotification(id: Int, title: String, waiting: Boolean): Notification {
     getSystemService(NotificationManager::class.java).createNotificationChannel(
@@ -49,7 +53,7 @@ internal class BotSpeaker private constructor(
     private val scope = MainScope()
     private var tts: TextToSpeech? = null
     private var link: BotLink? = null
-    private var waiting = automatic
+    private var waiting = automatic && service != null
     private val timeout = Runnable { stop() }
     private val audio = app.getSystemService(AudioManager::class.java)
     private var reading = 0
@@ -71,20 +75,19 @@ internal class BotSpeaker private constructor(
         }
         .build()
 
-    private fun start(sent: Long?, existing: BotLink?) {
+    private fun start(reply: BotReplyOutcome.Read?) {
         current = this
+        if (reply != null) return announce(reply)
         BotWidgets.render(app, id)
-        if (sent != null) {
-            main.postDelayed(timeout, (AUTO_READ_MS - (System.currentTimeMillis() - sent)).coerceIn(0L, AUTO_READ_MS))
-        }
-        val connected = existing ?: BotLink(app, config.machine)
+        if (waiting) main.postDelayed(timeout, HOLD_MS)
+        val connected = BotLink(app, config.machine)
         link = connected
         scope.launch {
-            if (automatic && service != null) {
+            if (waiting) {
                 connected.follow(config) { initial -> fetch(connected, initial) }
                 stop()
             } else {
-                fetch(connected, automatic)
+                fetch(connected, false)
                 connected.close()
                 link = null
             }
@@ -111,29 +114,32 @@ internal class BotSpeaker private constructor(
         }
     }
 
-    private fun receive(started: Long, read: BotReplyOutcome) {
-        val result = read as? BotReplyOutcome.Read
-        val chat = result?.chat
-        replySession = chat?.let { SessionKey(config.machine, it.session) }
-        val tone = chat?.let { sessionStatus(it).tone }
-        val reply = result?.reply?.takeUnless { tone == StatusTone.Error }
-        when (BotWidgets.store(app).consumeAutoRead(
-            id, config, started, System.currentTimeMillis(), reply, tone == StatusTone.Working, inCall, visible,
-        )) {
-            AutoRead.Wait -> return
-            AutoRead.Skip -> stop()
-            AutoRead.Play -> {
-                waiting = false
-                main.removeCallbacks(timeout)
-                scope.cancel()
-                link?.close()
-                link = null
-                val notice = app.speechNotification(id, "Reading ${config.botName}'s reply", false)
-                val tag = if (service == null) DIRECT else null
-                app.getSystemService(NotificationManager::class.java).notify(tag, SPEECH_NOTIFICATION, notice)
-                speak(reply.orEmpty(), reading)
-            }
-        }
+    /** Speak the reply that came by itself. */
+    private fun announce(read: BotReplyOutcome.Read) {
+        waiting = false
+        replySession = read.chat?.let { SessionKey(config.machine, it.session) }
+        main.removeCallbacks(timeout)
+        scope.cancel()
+        link?.close()
+        link = null
+        val notice = app.speechNotification(id, "Reading ${config.botName}'s reply", false)
+        val tag = if (service == null) DIRECT else null
+        app.getSystemService(NotificationManager::class.java).notify(tag, SPEECH_NOTIFICATION, notice)
+        BotWidgets.render(app, id)
+        speak(read.reply.orEmpty(), reading)
+    }
+
+    /** Android let nothing play from the background: a tap plays it, as the user's own act. */
+    private fun offer() {
+        val notice = Notification.Builder(app, CHANNEL)
+            .setSmallIcon(R.drawable.tsumugi_mark)
+            .setContentTitle("New reply from ${config.botName}")
+            .setContentText("Tap to listen")
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
+            .setContentIntent(BotSpeechService.playing(app, id))
+            .setAutoCancel(true)
+            .build()
+        app.getSystemService(NotificationManager::class.java).notify(OFFER, id, notice)
     }
 
     private fun speak(reply: String, turn: Int) {
@@ -151,7 +157,10 @@ internal class BotSpeaker private constructor(
                 if (turn != reading || engine == null) return@post
                 if (status != TextToSpeech.SUCCESS) return@post finished(turn)
                 if (automatic && (visible || inCall)) return@post finished(turn)
-                if (audio.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return@post finished(turn)
+                if (audio.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+                    if (automatic) offer()
+                    return@post finished(turn)
+                }
                 engine.setAudioAttributes(sound)
                 engine.language = Locale.getDefault()
                 val speech = BotSpeechTurn(turn, pieces.lastIndex)
@@ -200,32 +209,91 @@ internal class BotSpeaker private constructor(
         if (service == null) app.getSystemService(NotificationManager::class.java).cancel(DIRECT, SPEECH_NOTIFICATION)
         else service.stopSelf(startId)
         BotWidgets.render(app, id)
+        // After whatever ended this one began its own.
+        main.post { playQueued() }
     }
 
     companion object {
         private var current: BotSpeaker? = null
         val speaking get() = current?.id
 
-        fun stop(id: Int, automaticOnly: Boolean = false) {
-            current?.takeIf { it.id == id && (!automaticOnly || it.automatic) }?.stop()
+        /** The newest reply of each widget that came while it could not be read, in the order they came. */
+        private val queued = linkedMapOf<Int, () -> Unit>()
+
+        /** The Talk sheet is open: its microphone would hear a reply that begins by itself. */
+        var talking = false
+            set(value) {
+                field = value
+                playQueued()
+            }
+
+        private fun playQueued() {
+            if (current == null && !talking) queued.keys.firstOrNull()?.let { queued.remove(it) }?.invoke()
+        }
+
+        /** Whether there was a wait or a reading of the widget to stop. */
+        fun stop(id: Int, automaticOnly: Boolean = false): Boolean {
+            queued.remove(id)
+            val speaker = current?.takeIf { it.id == id && (!automaticOnly || it.automatic) } ?: return false
+            speaker.stop()
+            return true
         }
 
         fun destroyed(service: Service) {
             current?.takeIf { it.service === service }?.stop()
         }
 
-        fun receive(id: Int, config: WidgetConfig, started: Long, read: BotReplyOutcome) {
-            current?.takeIf { it.waiting && it.id == id && it.config.target == config.target }?.receive(started, read)
+        /** Whether what was just read of the bot is to be spoken on this device now. */
+        fun judge(
+            context: Context, store: WidgetStore, id: Int, config: WidgetConfig, started: Long, read: BotReplyOutcome.Read,
+        ): AutoRead {
+            val app = context.applicationContext as TsumugiApplication
+            val audio = app.getSystemService(AudioManager::class.java)
+            val notices = app.getSystemService(NotificationManager::class.java)
+            val tone = read.chat?.let { sessionStatus(it).tone }
+            val session = read.chat?.let { SessionKey(config.machine, it.session) }
+            return store.consumeAutoRead(
+                id, config, started, System.currentTimeMillis(), read.reply,
+                working = tone == StatusTone.Working,
+                call = audio.mode == AudioManager.MODE_IN_CALL || audio.mode == AudioManager.MODE_IN_COMMUNICATION,
+                visible = session != null && app.visibleSession == session,
+                quiet = audio.ringerMode != AudioManager.RINGER_MODE_NORMAL ||
+                    notices.currentInterruptionFilter > NotificationManager.INTERRUPTION_FILTER_ALL,
+                failed = tone == StatusTone.Error,
+            )
         }
 
-        fun begin(
-            context: Context, id: Int, config: WidgetConfig, sent: Long?,
-            service: Service? = null, startId: Int = 0, existing: BotLink? = null,
-        ) {
-            current?.stop()
-            val app = context.applicationContext as TsumugiApplication
-            BotSpeaker(app, id, config, sent != null, service, startId).start(sent, existing)
+        fun play(context: Context, id: Int, config: WidgetConfig, read: BotReplyOutcome.Read) {
+            val now = current
+            when {
+                talking -> queued[id] = { play(context, id, config, read) }
+                now == null -> speaker(context, id, config, automatic = true).start(read)
+                now.waiting && now.id == id -> now.announce(read)
+                now.waiting -> {
+                    now.stop()
+                    speaker(context, id, config, automatic = true).start(read)
+                }
+                // Listen was tapped, and is about to speak this very reply.
+                now.id == id && now.link != null -> Unit
+                else -> queued[id] = { play(context, id, config, read) }
+            }
         }
+
+        /** The reply this widget waited for is not to be spoken. */
+        fun skip(id: Int) {
+            current?.takeIf { it.waiting && it.id == id }?.stop()
+        }
+
+        /** Read the latest reply, or hold a connection until the next one when it [waits]. */
+        fun begin(context: Context, id: Int, config: WidgetConfig, waits: Boolean, service: Service, startId: Int) {
+            queued.remove(id)
+            current?.stop()
+            speaker(context, id, config, waits, service, startId).start(null)
+        }
+
+        private fun speaker(
+            context: Context, id: Int, config: WidgetConfig, automatic: Boolean, service: Service? = null, startId: Int = 0,
+        ) = BotSpeaker(context.applicationContext as TsumugiApplication, id, config, automatic, service, startId)
     }
 }
 

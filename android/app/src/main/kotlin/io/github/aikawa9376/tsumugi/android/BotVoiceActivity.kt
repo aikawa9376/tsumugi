@@ -208,7 +208,7 @@ class BotVoiceActivity : ComponentActivity() {
         sending = true
         scope.launch {
             val store = BotWidgets.store(this@BotVoiceActivity)
-            val enabled = store.cache(widgetId)?.autoRead == true
+            val enabled = (store.cache(widgetId)?.autoRead ?: AutoReadMode.Off) != AutoReadMode.Off
             val before = if (enabled) {
                 link.read(config.project, config.bot) as? BotReplyOutcome.Read
             } else null
@@ -233,11 +233,18 @@ class BotVoiceActivity : ComponentActivity() {
         val store = BotWidgets.store(app)
         BotSpeaker.stop(widgetId, automaticOnly = true)
         val sent = System.currentTimeMillis()
+        val id = widgetId
         if (!store.armAutoRead(widgetId, config, sent, baseline)) return
         if (config.machine in app.notificationWatches) {
             link = null
             connected.keep()
-            BotSpeaker.begin(app, widgetId, config, sent, existing = connected)
+            // The background connection tells of the reply; one written before the wait began is read here.
+            MainScope().launch {
+                val started = System.currentTimeMillis()
+                val read = connected.read(config.project, config.bot)
+                connected.close()
+                if (read is BotReplyOutcome.Read) BotWidgets.show(app, listOf(id), config, started, read)
+            }
         } else {
             try {
                 BotSpeechService.waitForReply(this, widgetId, sent)
@@ -251,11 +258,13 @@ class BotVoiceActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        BotSpeaker.talking = true
         link?.keep()
     }
 
     override fun onStop() {
         super.onStop()
+        BotSpeaker.talking = false
         link?.release()
         dictation?.background()
         if (counting) {
@@ -290,7 +299,7 @@ class BotVoiceActivity : ComponentActivity() {
                     Modifier.navigationBarsPadding().imePadding().padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    var autoRead by remember { mutableStateOf(BotWidgets.store(this@BotVoiceActivity).cache(widgetId)?.autoRead == true) }
+                    var autoRead by remember { mutableStateOf(BotWidgets.store(this@BotVoiceActivity).cache(widgetId)?.autoRead ?: AutoReadMode.Off) }
                     DisposableEffect(widgetId) {
                         val unregister = BotWidgets.observeAutoRead(this@BotVoiceActivity, widgetId) { autoRead = it }
                         onDispose { unregister() }
@@ -301,10 +310,10 @@ class BotVoiceActivity : ComponentActivity() {
                             style = MaterialTheme.typography.titleMedium,
                         )
                         FilterChip(
-                            selected = autoRead,
+                            selected = autoRead != AutoReadMode.Off,
                             onClick = { BotWidgets.toggleAutoRead(this@BotVoiceActivity, widgetId) },
                             enabled = !sending,
-                            label = { Text(if (autoRead) "Auto-read: ON" else "Auto-read: OFF") },
+                            label = { Text(autoRead.label) },
                         )
                     }
                     val listening = dictation

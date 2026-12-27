@@ -34,10 +34,26 @@ internal data class WidgetCache(
     /** The start of the reply as a list of sessions last told it. */
     val heard: String? = null,
     val markdown: String? = null,
-    val autoRead: Boolean = false,
+    val autoRead: AutoReadMode = AutoReadMode.Off,
     val pendingAutoReadAtMs: Long? = null,
     val pendingBaseline: String? = null,
+    /** The reply last read whole, spoken or not: another is a new one. */
+    val known: String? = null,
 )
+
+/** Which replies a widget reads aloud by itself, in the order its button goes through them. */
+internal enum class AutoReadMode(val kept: String, val label: String, val told: String) {
+    Off("false", "Auto-read: Off", "Auto-read is off"),
+
+    /** The next reply to what was sent from its Talk sheet. */
+    Talk("true", "Auto-read: Talk", "Auto-read: replies to Talk"),
+
+    /** Every new reply, wherever it was asked for. */
+    All("all", "Auto-read: All", "Auto-read: every reply"),
+    ;
+
+    val next get() = entries[(ordinal + 1) % entries.size]
+}
 
 /** A widget whose picture changed, and whether what its bot said last is to be read. */
 internal data class WidgetChange(val id: Int, val needsReply: Boolean)
@@ -68,13 +84,15 @@ internal fun widgetReply(reply: String): String = reply.lines()
 /** As much of a reply as is handed to the home screen. */
 internal const val REPLY_MOST = 4000
 private const val PREFIX = "widget."
-internal const val AUTO_READ_MS = 300_000L
+
+/** A reply this long after the send is no longer waited for; one kept that long is a leftover. */
+internal const val AUTO_READ_MS = 24 * 60 * 60_000L
 internal enum class AutoRead { Wait, Skip, Play }
 
 // Every receiver and watch can open a separate store over the same preferences.
 private val autoReadLock = Any()
 private val history = listOf(
-    "autoRead", "pending", "baseline", "state", "reply", "markdown", "at", "error", "heard", "success", "failedGeneration",
+    "autoRead", "pending", "baseline", "state", "reply", "markdown", "at", "error", "heard", "success", "failedGeneration", "known",
 )
 private val fields = listOf("machine", "project", "bot", "botName", "projectName") + history
 
@@ -104,20 +122,27 @@ internal class WidgetStore(private val values: KeyValues) {
         return WidgetCache(
             config, state, read("reply")?.ifBlank { null }, read("at")?.toLongOrNull() ?: 0,
             read("error"), read("heard"), read("markdown"),
-            read("autoRead").toBoolean(), read("pending")?.toLongOrNull(), read("baseline"),
+            AutoReadMode.entries.firstOrNull { it.kept == read("autoRead") } ?: AutoReadMode.Off,
+            read("pending")?.toLongOrNull(), read("baseline"), read("known"),
         )
     }
 
-    fun toggleAutoRead(id: Int) = synchronized(autoReadLock) {
-        val before = cache(id) ?: return@synchronized false
-        val enabled = !before.autoRead
-        values.put(mapOf(key(id, "autoRead") to enabled.toString(), key(id, "pending") to null, key(id, "baseline") to null))
-        enabled
+    fun toggleAutoRead(id: Int): AutoReadMode = synchronized(autoReadLock) {
+        val before = cache(id) ?: return@synchronized AutoReadMode.Off
+        val mode = before.autoRead.next
+        values.put(
+            mapOf(
+                key(id, "autoRead") to mode.kept, key(id, "pending") to null, key(id, "baseline") to null,
+                // What it shows already is not news to a widget that starts to read every reply.
+                key(id, "known") to (before.known ?: before.markdown.orEmpty()),
+            ),
+        )
+        mode
     }
 
     fun armAutoRead(id: Int, config: WidgetConfig, now: Long, baseline: String?): Boolean = synchronized(autoReadLock) {
         val before = cache(id) ?: return@synchronized false
-        if (before.config.target != config.target || !before.autoRead) return@synchronized false
+        if (before.config.target != config.target || before.autoRead == AutoReadMode.Off) return@synchronized false
         values.put(mapOf(key(id, "pending") to now.toString(), key(id, "baseline") to baseline))
         true
     }
@@ -126,19 +151,33 @@ internal class WidgetStore(private val values: KeyValues) {
         values.put(mapOf(key(id, "pending") to null, key(id, "baseline") to null))
     }
 
+    /**
+     * Whether the [reply] just read is to be spoken, which claims it: it is told once. [quiet] keeps
+     * one nobody asked for from this device silent, and [failed] is a turn that ended in an error.
+     */
     fun consumeAutoRead(
         id: Int, config: WidgetConfig, started: Long, now: Long, reply: String?,
-        working: Boolean, call: Boolean, visible: Boolean,
+        working: Boolean, call: Boolean, visible: Boolean, quiet: Boolean = false, failed: Boolean = false,
     ): AutoRead = synchronized(autoReadLock) {
         val before = cache(id) ?: return@synchronized AutoRead.Wait
-        val sent = before.pendingAutoReadAtMs ?: return@synchronized AutoRead.Wait
-        if (before.config.target != config.target || started < sent) return@synchronized AutoRead.Wait
-        val expired = now - sent !in 0L until AUTO_READ_MS
-        if (working && !expired) return@synchronized AutoRead.Wait
-        cancelAutoRead(id)
-        if (!before.autoRead || expired || reply.isNullOrBlank() || reply == before.pendingBaseline || call || visible) {
-            AutoRead.Skip
-        } else AutoRead.Play
+        if (before.config.target != config.target) return@synchronized AutoRead.Wait
+        val sent = before.pendingAutoReadAtMs
+        val expired = sent != null && now - sent !in 0L until AUTO_READ_MS
+        if (expired) cancelAutoRead(id)
+        // What is said while it works may not be its answer yet.
+        if (working) return@synchronized if (expired) AutoRead.Skip else AutoRead.Wait
+        val said = reply?.ifBlank { null }
+        val asked = sent != null && !expired && started >= sent
+        val answers = asked && said != null && said != before.pendingBaseline
+        val news = said != null && before.known != null && said.take(REPLY_MOST) != before.known
+        if (said != null) values.put(mapOf(key(id, "known") to said.take(REPLY_MOST)))
+        if (answers || asked && failed) cancelAutoRead(id)
+        when {
+            failed && asked || expired -> AutoRead.Skip
+            failed || !answers && !(before.autoRead == AutoReadMode.All && news && !quiet) -> AutoRead.Wait
+            call || visible -> AutoRead.Skip
+            else -> AutoRead.Play
+        }
     }
 
     fun configure(id: Int, config: WidgetConfig) = synchronized(autoReadLock) {

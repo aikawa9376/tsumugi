@@ -20,20 +20,21 @@ class BotWidgetAutoReadTest {
     }
 
     private fun arm() {
-        if (!store.cache(1)!!.autoRead) store.toggleAutoRead(1)
+        if (store.cache(1)!!.autoRead == AutoReadMode.Off) store.toggleAutoRead(1)
         assertTrue(store.armAutoRead(1, config, 100, "before"))
     }
 
     private fun consume(
         text: String? = "after", now: Long = 101, call: Boolean = false, visible: Boolean = false,
         started: Long = 100, working: Boolean = false, source: WidgetStore = store,
-    ) = source.consumeAutoRead(1, config, started, now, text, working, call, visible)
+        quiet: Boolean = false, failed: Boolean = false,
+    ) = source.consumeAutoRead(1, config, started, now, text, working, call, visible, quiet, failed)
 
     @Test
     fun only_a_voice_send_on_an_enabled_widget_arms_its_own_turn() {
         assertFalse(store.armAutoRead(1, config, 100, "before"))
         store.toggleAutoRead(1)
-        assertFalse(store.cache(2)!!.autoRead)
+        assertEquals(AutoReadMode.Off, store.cache(2)!!.autoRead)
         assertEquals(AutoRead.Wait, consume())
         arm()
         assertEquals(AutoRead.Wait, consume(started = 99))
@@ -53,24 +54,48 @@ class BotWidgetAutoReadTest {
     }
 
     @Test
-    fun rejected_replies_spend_the_turn_and_five_minutes_is_too_late() {
+    fun a_reply_not_to_be_heard_spends_the_turn_and_one_not_written_yet_does_not() {
         for (read in listOf(
-            { consume("before") }, { consume(null) }, { consume(" ") }, { consume(call = true) },
-            { consume(visible = true) }, { consume(now = 300100) }, { consume(now = 99) },
+            { consume(call = true) }, { consume(visible = true) }, { consume(failed = true) },
+            { consume(now = 100 + AUTO_READ_MS) }, { consume(now = 99) },
         )) {
             arm()
             assertEquals(AutoRead.Skip, read())
             assertNull(store.cache(1)!!.pendingAutoReadAtMs)
         }
         arm()
-        assertEquals(AutoRead.Play, consume(now = 300099))
+        for (text in listOf("before", null, " ")) assertEquals(AutoRead.Wait, consume(text))
+        // The reply to what was said into this device is read though it is silenced, however long it took.
+        assertEquals(AutoRead.Play, consume(now = 99 + AUTO_READ_MS, quiet = true))
+    }
+
+    @Test
+    fun every_new_reply_is_read_once_when_all_are_wanted() {
+        store.read(1, config, null, "shown", 90)
+        store.toggleAutoRead(1)
+        assertEquals(AutoReadMode.All, store.toggleAutoRead(1))
+        assertEquals(AutoRead.Wait, consume("shown"))
+        assertEquals(AutoRead.Wait, consume("on it", working = true))
+        assertEquals(AutoRead.Play, consume("on it"))
+        assertEquals(AutoRead.Wait, consume("on it"))
+        assertEquals(AutoRead.Play, consume("done"))
+        // One that came while it was to be quiet is not made up for later.
+        assertEquals(AutoRead.Skip, consume("in a call", call = true))
+        assertEquals(AutoRead.Wait, consume("in a call"))
+        assertEquals(AutoRead.Wait, consume("at night", quiet = true))
+        assertEquals(AutoRead.Wait, consume("at night"))
+        assertEquals(AutoRead.Wait, consume("broke", failed = true))
+        arm()
+        assertEquals(AutoRead.Play, consume("answer", quiet = true))
+        assertEquals(AutoRead.Wait, consume("answer"))
     }
 
     @Test
     fun turning_off_cancelling_and_replacing_a_bot_clear_pending_speech() {
         arm()
         store.toggleAutoRead(1)
-        assertFalse(store.cache(1)!!.autoRead)
+        assertNull(store.cache(1)!!.pendingAutoReadAtMs)
+        assertEquals(AutoReadMode.Off, store.toggleAutoRead(1))
         assertNull(store.cache(1)!!.pendingBaseline)
         arm()
         store.cancelAutoRead(1)
@@ -78,7 +103,7 @@ class BotWidgetAutoReadTest {
         arm()
         store.configure(1, config.copy(bot = "other"))
         assertNull(store.cache(1)!!.pendingAutoReadAtMs)
-        assertFalse(store.cache(1)!!.autoRead)
+        assertEquals(AutoReadMode.Off, store.cache(1)!!.autoRead)
     }
 
     @Test

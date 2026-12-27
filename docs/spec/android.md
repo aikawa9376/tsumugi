@@ -1036,11 +1036,25 @@ If the speech engine interrupts a reply, the notification disappears and
 the widget returns to **Listen**. If Android closes the app during playback,
 tapping **Stop** restores **Listen** without starting playback.
 
-**Auto-read** starts off for each widget. Switch it on or off on the widget
-or in the Talk sheet. After you send from that sheet, it reads the next
-new reply aloud unless you are in a call or viewing that chat. It waits up
-to five minutes even with background notifications off. You can cancel
-the wait or stop playback at any time.
+**Auto-read** starts off for each widget. Its button on the widget, and the
+one in the Talk sheet, go through three choices, each with its own icon:
+
+- **Off** reads nothing by itself.
+- **Talk** reads the next new reply after you send from the Talk sheet.
+- **All** reads every new reply once it is written, wherever it was asked for,
+  a report that comes long after included. What the bot says while it still
+  works is not read. A device that is silenced or set to Do Not Disturb stays
+  quiet, unless the reply answers what you sent from the Talk sheet.
+
+Neither reads during a call or while you view that chat. A reply that comes
+while another is read, or while the Talk sheet is open, follows once that ends.
+
+With background notifications on, the connection they keep tells of the reply:
+waiting costs nothing more and lasts a day. With them off, **Talk** holds a
+connection of its own for up to 30 minutes, which its notification or **Stop**
+ends, and **All** reads only while the app is open. Where Android lets nothing
+play from the background, a notification offers the reply instead, and a tap
+on it reads it.
 
 ## Settings
 

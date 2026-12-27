@@ -30,7 +30,7 @@ class BotSpeechService : Service() {
         if (cache == null || sent != null && cache.pendingAutoReadAtMs != sent) {
             stopSelf(startId)
         } else {
-            BotSpeaker.begin(this, id, cache.config, sent, this, startId)
+            BotSpeaker.begin(this, id, cache.config, waits = sent != null, service = this, startId = startId)
         }
         return START_NOT_STICKY
     }

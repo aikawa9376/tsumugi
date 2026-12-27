@@ -41,8 +41,8 @@ class BotWidgetProvider : AppWidgetProvider() {
         val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
         if (intent.action == TOGGLE_AUTO_READ) return BotWidgets.toggleAutoRead(context, id)
         if (intent.action == STOP_SPEECH) {
-            BotSpeaker.stop(id)
-            BotWidgets.store(context).cancelAutoRead(id)
+            // Without one, the app was closed while it waited or read.
+            if (!BotSpeaker.stop(id)) BotWidgets.store(context).cancelAutoRead(id)
             BotWidgets.render(context, id)
             return
         }

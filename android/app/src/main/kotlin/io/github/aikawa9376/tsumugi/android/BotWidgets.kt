@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import android.view.View
 import android.widget.RemoteViews
+import android.widget.Toast
 import io.github.aikawa9376.tsumugi.core.BotAddress
 import io.github.aikawa9376.tsumugi.core.BotReplyOutcome
 import io.github.aikawa9376.tsumugi.core.SessionEntry
@@ -55,17 +56,25 @@ internal object BotWidgets {
     }
 
     fun toggleAutoRead(context: Context, id: Int) {
-        if (!store(context).toggleAutoRead(id)) BotSpeaker.stop(id, automaticOnly = true)
+        val mode = store(context).toggleAutoRead(id)
+        BotSpeaker.stop(id, automaticOnly = true)
+        val watched = BackgroundNotifications.enabled(context)
+        // Started again while the user acts, the service may play sound from the background.
+        if (mode != AutoReadMode.Off && watched) BackgroundNotifications.sync(context, hasMachines = true)
+        val note = if (mode == AutoReadMode.All && !watched) {
+            ". Turn on background notifications to hear them while the app is closed."
+        } else ""
+        Toast.makeText(context.applicationContext, mode.told + note, Toast.LENGTH_LONG).show()
         render(context, id)
     }
 
-    fun observeAutoRead(context: Context, id: Int, changed: (Boolean) -> Unit): () -> Unit {
+    fun observeAutoRead(context: Context, id: Int, changed: (AutoReadMode) -> Unit): () -> Unit {
         val prefs = preferences(context)
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
-            changed(store(context).cache(id)?.autoRead == true)
+            changed(store(context).cache(id)?.autoRead ?: AutoReadMode.Off)
         }
         prefs.registerOnSharedPreferenceChangeListener(listener)
-        changed(store(context).cache(id)?.autoRead == true)
+        changed(store(context).cache(id)?.autoRead ?: AutoReadMode.Off)
         return { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
 
@@ -86,12 +95,14 @@ internal object BotWidgets {
         val store = store(context)
         for (id in ids) {
             if (!store.accepts(id, config, started)) continue
+            val spoken = (read as? BotReplyOutcome.Read)?.let { BotSpeaker.judge(context, store, id, config, started, it) }
             when (read) {
                 is BotReplyOutcome.Read -> store.read(id, config, read.chat, read.reply, started)
                 is BotReplyOutcome.Failed -> store.offline(id, config, read.why, started, generation)
             }
-            BotSpeaker.receive(id, config, started, read)
             render(context, id)
+            if (spoken == AutoRead.Play) BotSpeaker.play(context, id, config, read as BotReplyOutcome.Read)
+            else if (spoken == AutoRead.Skip) BotSpeaker.skip(id)
         }
     }
 
@@ -127,9 +138,12 @@ internal object BotWidgets {
             if (speaking) BotWidgetProvider.stopping(context, id) else BotSpeechService.playing(context, id),
         )
         val auto = R.id.widget_auto_read
-        views.setViewVisibility(R.id.widget_auto_on, if (cache.autoRead) View.VISIBLE else View.GONE)
-        views.setViewVisibility(R.id.widget_auto_off, if (cache.autoRead) View.GONE else View.VISIBLE)
-        views.setContentDescription(auto, if (cache.autoRead) "Auto-read replies: On" else "Auto-read replies: Off")
+        for ((view, mode) in listOf(
+            R.id.widget_auto_off to AutoReadMode.Off,
+            R.id.widget_auto_talk to AutoReadMode.Talk,
+            R.id.widget_auto_all to AutoReadMode.All,
+        )) views.setViewVisibility(view, if (cache.autoRead == mode) View.VISIBLE else View.GONE)
+        views.setContentDescription(auto, cache.autoRead.told)
         views.setOnClickPendingIntent(auto, BotWidgetProvider.toggling(context, id))
         views.setOnClickPendingIntent(R.id.widget_refresh, BotWidgetProvider.refreshing(context, id))
         views.setViewVisibility(R.id.widget_refresh, View.VISIBLE)
