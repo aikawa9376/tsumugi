@@ -93,37 +93,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn pictures_open_in_the_image_viewer() {
-        for name in [
-            "a.png", "a.jpg", "a.jpeg", "a.gif", "a.webp", "a.svg", "a.heic",
+    fn viewer_selection_by_file_extension() {
+        for (kind, names) in [
+            (
+                FileKind::Image,
+                &[
+                    "a.png", "a.jpg", "a.jpeg", "a.gif", "a.webp", "a.svg", "a.heic", "SHOT.PNG",
+                ][..],
+            ),
+            (
+                FileKind::Movie,
+                &["a.mp4", "a.m4v", "a.mov", "a.webm", "Clip.MoV"],
+            ),
+            (FileKind::Html, &["report/index.html", "old.htm"]),
+            (FileKind::Pdf, &["paper.pdf", "Paper.Pdf"]),
         ] {
-            assert_eq!(FileKind::of(name), FileKind::Image, "{name}");
+            for &name in names {
+                assert_eq!(FileKind::of(name), kind, "{name}");
+            }
         }
-    }
-
-    #[test]
-    fn movies_open_in_the_movie_viewer() {
-        for name in ["a.mp4", "a.m4v", "a.mov", "a.webm"] {
-            assert_eq!(FileKind::of(name), FileKind::Movie, "{name}");
-        }
-    }
-
-    #[test]
-    fn html_pages_open_in_the_html_viewer() {
-        assert_eq!(FileKind::of("report/index.html"), FileKind::Html);
-        assert_eq!(FileKind::of("old.htm"), FileKind::Html);
-    }
-
-    #[test]
-    fn pdfs_open_in_the_pdf_viewer() {
-        assert_eq!(FileKind::of("paper.pdf"), FileKind::Pdf);
-    }
-
-    #[test]
-    fn the_extension_is_matched_whatever_its_case() {
-        assert_eq!(FileKind::of("SHOT.PNG"), FileKind::Image);
-        assert_eq!(FileKind::of("Clip.MoV"), FileKind::Movie);
-        assert_eq!(FileKind::of("Paper.Pdf"), FileKind::Pdf);
     }
 
     #[test]

@@ -21,24 +21,11 @@ const TASK: &str = "/data/p1/tasks/t1";
 
 fn task() -> LocalIssue {
     LocalIssue {
-        id: "t1".into(),
         number: 1,
-        dir: TASK.into(),
         title: "Add login".into(),
-        body: String::new(),
         state: LocalIssueState::Running,
-        record: None,
-        session: None,
-        error: None,
-        schedule: None,
-        attempts: Vec::new(),
         project: Some("p1".into()),
-        members: Vec::new(),
-        priority: Default::default(),
-        after: Vec::new(),
-        bot: None,
-        hidden: false,
-        requester: None,
+        ..crate::testing::open_issue("t1", TASK)
     }
 }
 

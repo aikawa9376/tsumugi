@@ -824,18 +824,15 @@ mod tests {
     }
 
     #[test]
-    fn a_prompt_with_words_in_other_scripts_keeps_its_ascii_words_among_them() {
-        assert_eq!(
-            label_from("認証の テスト: add PKCE!"),
-            "認証のテスト-add-pkce"
-        );
-        assert_eq!(label_from("felis の GUI を見て"), "felisのguiを見て");
-    }
-
-    #[test]
-    fn a_prompt_without_ascii_words_is_labelled_by_its_own_letters() {
-        assert_eq!(label_from("日本語だけ"), "日本語だけ");
-        assert_eq!(label_from("Тест входа"), "тест-входа");
+    fn prompt_labels_keep_words_across_scripts() {
+        for (prompt, expected) in [
+            ("認証の テスト: add PKCE!", "認証のテスト-add-pkce"),
+            ("felis の GUI を見て", "felisのguiを見て"),
+            ("日本語だけ", "日本語だけ"),
+            ("Тест входа", "тест-входа"),
+        ] {
+            assert_eq!(label_from(prompt), expected, "{prompt:?}");
+        }
     }
 
     #[test]

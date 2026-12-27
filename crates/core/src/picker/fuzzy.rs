@@ -189,36 +189,28 @@ mod tests {
     }
 
     #[test]
-    fn the_characters_of_a_term_appear_in_order_anywhere_in_the_path() {
-        assert!(finds("tsu", "/home/me/src/tsumugi"));
-        assert!(finds("srctsu", "/home/me/src/tsumugi"));
-        assert!(!finds("ust", "/home/me/src/tsumugi"));
-    }
-
-    #[test]
-    fn every_term_has_to_appear_in_any_order() {
-        assert!(finds("tsumugi src", "/home/me/src/tsumugi"));
-        assert!(finds("src tsumugi", "/home/me/src/tsumugi"));
-        assert!(!finds("src arto", "/home/me/src/tsumugi"));
-    }
-
-    #[test]
-    fn the_fzf_operators_are_understood() {
-        assert!(finds("'tsumugi", "/w/tsumugi"));
-        assert!(!finds("'tsumugi", "/w/t-s-u-m-u-g-i"));
-        assert!(finds("^/w", "/w/tsumugi"));
-        assert!(!finds("^w", "/w/tsumugi"));
-        assert!(finds("mugi$", "/w/tsumugi"));
-        assert!(!finds("mugi$", "/w/tsumugi-old"));
-        assert!(finds("tsumugi !old", "/w/tsumugi"));
-        assert!(!finds("tsumugi !old", "/w/tsumugi-old"));
-    }
-
-    #[test]
-    fn a_lowercase_term_ignores_case_and_a_capital_means_it() {
-        assert!(finds("tsumugi", "/w/Tsumugi"));
-        assert!(finds("Tsumugi", "/w/Tsumugi"));
-        assert!(!finds("Tsumugi", "/w/tsumugi"));
+    fn path_matching_respects_term_order_operators_and_smart_case() {
+        for (query, path, matches) in [
+            ("tsu", "/home/me/src/tsumugi", true),
+            ("srctsu", "/home/me/src/tsumugi", true),
+            ("ust", "/home/me/src/tsumugi", false),
+            ("tsumugi src", "/home/me/src/tsumugi", true),
+            ("src tsumugi", "/home/me/src/tsumugi", true),
+            ("src arto", "/home/me/src/tsumugi", false),
+            ("'tsumugi", "/w/tsumugi", true),
+            ("'tsumugi", "/w/t-s-u-m-u-g-i", false),
+            ("^/w", "/w/tsumugi", true),
+            ("^w", "/w/tsumugi", false),
+            ("mugi$", "/w/tsumugi", true),
+            ("mugi$", "/w/tsumugi-old", false),
+            ("tsumugi !old", "/w/tsumugi", true),
+            ("tsumugi !old", "/w/tsumugi-old", false),
+            ("tsumugi", "/w/Tsumugi", true),
+            ("Tsumugi", "/w/Tsumugi", true),
+            ("Tsumugi", "/w/tsumugi", false),
+        ] {
+            assert_eq!(finds(query, path), matches, "{query:?} against {path}");
+        }
     }
 
     #[test]

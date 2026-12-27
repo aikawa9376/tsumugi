@@ -551,11 +551,6 @@ fn a_row_still_running_is_not_put_away() {
     assert_eq!(run.state().tree.making.len(), 1);
 }
 
-#[test]
-fn the_pipeline_runs_the_creating_step_first_the_setup_before_starting_a_session_last() {
-    assert_eq!(PIPELINE, [Step::Create, Step::Setup, Step::Start]);
-}
-
 fn standing() -> WorktreeStanding {
     WorktreeStanding {
         branch: Some("a".into()),

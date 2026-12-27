@@ -211,21 +211,7 @@ fn leaving_the_prompt_gives_up_the_commit() {
 #[test]
 fn an_amend_is_asked_first_and_then_starts_from_the_last_message() {
     use tsumugi_protocol::GitOp;
-    let files = RepositoryRead {
-        spot: Spot::Files(Rev::WorkingCopy),
-        listing: Ok(Read::Files(Vec::new())),
-        revision: Some(tsumugi_model::repository::Revision {
-            id: "x-full".into(),
-            short: "x".into(),
-            description: "core: keep it\n\nWhy.".into(),
-        }),
-    };
-    let asked = changing(&[])
-        .event(patch(3).change(DetailsChange::Repository {
-            worktree: "/w".into(),
-            read: files,
-        }))
-        .send(Msg::DetailsKey(Key::Amend));
+    let asked = committed("core: keep it\n\nWhy.").send(Msg::DetailsKey(Key::Amend));
     assert!(asked.state().prompt.committing.is_none());
     assert!(matches!(
         asked.state().overlays.confirm,
@@ -338,30 +324,7 @@ fn leaving_the_prompt_gives_up_the_pull_request_without_sending_anything() {
 
 #[test]
 fn a_branch_with_a_pull_request_open_says_so_instead_of_writing_another() {
-    let mut repository = tsumugi_model::github::Repository::new("o/r");
-    repository.pulls = Some(Ok(vec![tsumugi_model::github::Item {
-        number: 7,
-        pull: Some(tsumugi_model::github::Pull {
-            head: "main".into(),
-            base: "trunk".into(),
-            head_sha: String::new(),
-            additions: 0,
-            deletions: 0,
-            changed_files: 0,
-            review: None,
-            requested: Vec::new(),
-            checks: Default::default(),
-        }),
-        ..Default::default()
-    }]));
-    let run = scenario()
-        .event(snapshot().listed(listed().session(session("a").cwd("/r"))))
-        .event(patch(2).change(tsumugi_protocol::TreeChange::GitHub {
-            repository: "/r".into(),
-            github: Some(Box::new(repository)),
-        }))
-        .send(shown(Some("a"), Some("/r")))
-        .send(Msg::DetailsKey(Key::CreatePull));
+    let run = with_pulls(&[(7, "main")]).send(Msg::DetailsKey(Key::CreatePull));
     assert!(run.state().prompt.pulling.is_none());
     assert!(run.last_effects().iter().any(|e| matches!(
         e,

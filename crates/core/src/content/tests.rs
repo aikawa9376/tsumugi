@@ -1275,10 +1275,16 @@ fn a_terminal_missing_after_reconnect_gives_its_windows_to_its_worktree() {
     assert_eq!(shown(&run), [session_tab("a")]);
 }
 
+fn running_command(id: u128) -> tsumugi_model::TerminalSession {
+    tsumugi_model::TerminalSession {
+        program: TerminalProgram::Command,
+        ..shell(id, "/r")
+    }
+}
+
 #[test]
 fn a_successful_command_closes_its_windows_and_keeps_its_output_available() {
-    let mut command = shell(7, "/r");
-    command.program = TerminalProgram::Command;
+    let mut command = running_command(7);
     let run = Scenario::new()
         .send(opened(None))
         .event(snapshot().listed(listed().terminal(command.clone())))
@@ -1316,8 +1322,7 @@ fn a_successful_command_closes_its_windows_and_keeps_its_output_available() {
 
 #[test]
 fn successful_commands_keep_their_background_tabs_and_splits_when_auto_close_is_off() {
-    let mut command = shell(7, "/r");
-    command.program = TerminalProgram::Command;
+    let mut command = running_command(7);
     let run = Scenario::new()
         .send(opened(None))
         .event(
@@ -1354,8 +1359,7 @@ fn successful_commands_keep_their_background_tabs_and_splits_when_auto_close_is_
 #[test]
 fn each_environments_commands_follow_its_own_auto_close_setting() {
     for keep_in in [here(), there()] {
-        let mut command = shell(7, "/r");
-        command.program = TerminalProgram::Command;
+        let mut command = running_command(7);
         let mut run = Scenario::new().send(opened(None));
         for environment in [here(), there()] {
             let on = environment != keep_in;
@@ -1390,8 +1394,7 @@ fn each_environments_commands_follow_its_own_auto_close_setting() {
 #[test]
 fn a_failed_command_keeps_its_tab_until_the_terminal_is_stopped() {
     for code in [1, 3, 143] {
-        let mut command = shell(7, "/r");
-        command.program = TerminalProgram::Command;
+        let mut command = running_command(7);
         let run = Scenario::new()
             .send(opened(None))
             .event(snapshot().listed(listed().terminal(command.clone())))
@@ -1406,8 +1409,7 @@ fn a_failed_command_keeps_its_tab_until_the_terminal_is_stopped() {
 
 #[test]
 fn successful_commands_close_background_tabs_and_splits_only_in_their_environment() {
-    let mut command = shell(7, "/r");
-    command.program = TerminalProgram::Command;
+    let mut command = running_command(7);
     let run = Scenario::new()
         .send(opened(None))
         .event(snapshot().listed(listed().terminal(command.clone())))
@@ -1432,10 +1434,8 @@ fn successful_commands_close_background_tabs_and_splits_only_in_their_environmen
 #[test]
 fn commands_finishing_together_do_not_reopen_each_other_as_fallbacks() {
     for show_second in [false, true] {
-        let mut first = shell(7, "/r");
-        first.program = TerminalProgram::Command;
-        let mut second = shell(8, "/r");
-        second.program = TerminalProgram::Command;
+        let mut first = running_command(7);
+        let mut second = running_command(8);
         let run = Scenario::new()
             .send(opened(None))
             .event(snapshot().listed(listed().terminals([first.clone(), second.clone()])))
@@ -1462,8 +1462,7 @@ fn commands_finishing_together_do_not_reopen_each_other_as_fallbacks() {
 
 #[test]
 fn a_successful_command_returns_to_the_session_in_its_worktree() {
-    let mut command = shell(7, "/r");
-    command.program = TerminalProgram::Command;
+    let mut command = running_command(7);
     let run = Scenario::new()
         .send(opened(None))
         .event(
