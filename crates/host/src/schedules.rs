@@ -53,9 +53,6 @@ pub(crate) fn fire_due(
 ) -> crate::delegation::Result<Vec<(Schedule, ScheduleRun)>> {
     let mut settled = Vec::new();
     for (schedule, cursor) in store.due_schedules()? {
-        if !schedule.target.queues_issue() {
-            continue;
-        }
         let Some(due) =
             crate::schedule_time::latest_in(&schedule.timezone, &schedule.cadence, cursor, now_ms)
         else {
@@ -144,11 +141,12 @@ fn wake_due(
             settled.runs.push((schedule, run));
         }
     }
+    let pending = store.pending_bot_prompts()?;
     for session in shown.iter().filter(|session| {
         crate::bots::accepts_external_prompt(&session.state) && !crate::replies::awaits(&session.id)
     }) {
         if let Some(id) = session.delegation
-            && store.pending_bot_prompt(id)?
+            && pending.contains(&id.to_string())
         {
             settled
                 .prompts
