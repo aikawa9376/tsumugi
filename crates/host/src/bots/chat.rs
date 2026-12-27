@@ -594,6 +594,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn previous_reply_after_tidy_manual_switch_and_tidy_and_end_only_reads_the_home_chat() {
+        for (how, tidy) in [(Switch::Reopen,true), (Switch::Reserved(SessionId::new()),false), (Switch::End {started_ms: 3},true)] {
+            let dir = tempfile::tempdir().unwrap();
+            let bot = bot(dir.path());
+            let home = chat_record(dir.path(), 1).conversation("home").ended().build();
+            let report = chat_record(&dir.path().join("tidy"), 2).conversation("report").ended().build();
+            let mut records = vec![home, report];
+            put_aside_for(&bot, &records, how.tidy()).unwrap();
+            let read = |s: &Session| std::future::ready(Some((s.conversation.clone().unwrap(), 42)));
+            let reply = previous_with(&bot, &records, read).await.unwrap();
+            assert_eq!((reply.text.as_str(),reply.at_ms,reply.tidy),("home",42,tidy));
+            assert!(previous_with(&bot,&records, |_| std::future::ready(None)).await.is_none());
+            records.push(chat_record(dir.path(), 3).conversation("new").build());
+            assert!(previous_with(&bot,&records, |s| std::future::ready(
+                (s.conversation.as_deref() == Some("home")).then(|| ("before".into(),42))
+            )).await.is_some());
+            assert!(previous_with(&bot,&records, read).await.is_none());
+        }
+    }
+
+    #[tokio::test]
     async fn tidy_and_end_leaves_work_and_questions_then_retires_a_settled_chat_without_restore() {
         use crate::delegation::store::{LaunchAttributes, NewSession};
         use std::sync::Arc;

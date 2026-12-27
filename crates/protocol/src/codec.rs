@@ -882,6 +882,7 @@ mod tests {
             reports: vec![report.clone()],
         });
         round_trips(catch_up::Group {
+            previous_replies: Vec::new(),
             project: None,
             questions: Vec::new(),
             reports: vec![report],
@@ -900,6 +901,7 @@ mod tests {
         let group: catch_up::Group =
             serde_json::from_str(r#"{"project":null,"questions":[],"events":[]}"#).unwrap();
         assert!(group.reports.is_empty());
+        assert!(group.previous_replies.is_empty());
     }
 
     #[test]
@@ -935,6 +937,7 @@ mod tests {
             path: "/data/memos/x.memo.md".into(),
         });
         round_trips(catch_up::Group {
+            previous_replies: Vec::new(),
             project: None,
             questions: Vec::new(),
             reports: Vec::new(),
@@ -1303,6 +1306,7 @@ mod tests {
         });
         round_trips(crate::Answer::BotLatestReply(Box::new(
             crate::BotLatestReply {
+                previous: None,
                 chat: None,
                 reply: Some("done".into()),
             },
