@@ -44,6 +44,10 @@ impl Work {
         &self.0.details
     }
 
+    pub(crate) fn session_read(&self, id: &str) -> Option<&SessionRead> {
+        self.details().sessions.get(id)
+    }
+
     fn active(&self) -> bool {
         self.tree().listed.as_ref().is_some_and(|listed| {
             listed.tree.sessions().any(|(_, session)| {
@@ -770,15 +774,39 @@ impl Host {
         let sessions = &self.work.details().sessions;
         if previous.session != sight.session
             && let Some(id) = &sight.session
-            && let Some(context) = sessions.get(id).and_then(|read| read.context.as_ref())
+            && let Some(read) = sessions.get(id)
         {
-            left.push(
-                DetailsChange::Context {
-                    session: id.clone(),
-                    context: context.clone(),
-                }
-                .into(),
-            );
+            if let Some(context) = &read.context {
+                left.push(
+                    DetailsChange::Context {
+                        session: id.clone(),
+                        context: context.clone(),
+                    }
+                    .into(),
+                );
+            }
+            let held = self.windows[&window].work.session_read(id);
+            if let Some(entries) = &read.timeline
+                && held.and_then(|r| r.timeline.as_ref()) != Some(entries)
+            {
+                left.push(
+                    DetailsChange::Timeline {
+                        session: id.clone(),
+                        entries: entries.clone(),
+                    }
+                    .into(),
+                );
+            }
+            // A window may still hold a previous rollup for a conversation.
+            if held.and_then(|r| r.rollup.as_ref()) != read.rollup.as_ref() {
+                left.push(
+                    DetailsChange::TimelineRollup {
+                        session: id.clone(),
+                        rollup: read.rollup.clone(),
+                    }
+                    .into(),
+                );
+            }
         }
         for id in sight.suggestions.difference(&previous.suggestions) {
             if let Some(suggestions) = sessions.get(id).and_then(|read| read.suggestions.as_ref()) {
@@ -1771,4 +1799,53 @@ fn a_second_window_gets_unchanged_context_and_suggestions() {
     );
     let held = &host.work.details().sessions["a"];
     assert!(held.context.is_none() && held.suggestions.is_none());
+}
+
+#[test]
+fn a_second_window_gets_the_unchanged_timeline_and_rollup_immediately() {
+    let mut host = Host::default();
+    let sight = Sight {
+        session: Some("a".into()),
+        details: true,
+        ..Default::default()
+    };
+    let readings = [
+        DetailsChange::Timeline {
+            session: "a".into(),
+            entries: vec![tsumugi_model::timeline::Entry {
+                at_ms: 1,
+                ops: vec![],
+            }],
+        },
+        DetailsChange::TimelineRollup {
+            session: "a".into(),
+            rollup: Some(Default::default()),
+        },
+    ];
+    host.watch(WindowId(1), sight.clone());
+    host.record(readings.clone());
+    let sent = host.watch(WindowId(2), sight.clone());
+    let [(WindowId(2), Event::Patch(patch))] = sent.as_slice() else {
+        panic!("{sent:?}")
+    };
+    assert_eq!(patch.changes, readings.map(Change::Details));
+    assert!(host.watch(WindowId(2), sight.clone()).is_empty());
+
+    host.watch(
+        WindowId(2),
+        Sight {
+            conversations: ["a".into()].into(),
+            ..Default::default()
+        },
+    );
+    let clear = DetailsChange::TimelineRollup {
+        session: "a".into(),
+        rollup: None,
+    };
+    host.record([clear.clone()]);
+    let sent = host.watch(WindowId(2), sight);
+    let [(WindowId(2), Event::Patch(patch))] = sent.as_slice() else {
+        panic!("{sent:?}")
+    };
+    assert_eq!(patch.changes, [Change::Details(clear)]);
 }
