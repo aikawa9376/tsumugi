@@ -394,6 +394,20 @@ fn every_border_between_parts_is_found_where_it_is_drawn() {
 }
 
 #[test]
+fn dragging_a_border_after_its_split_has_moved_is_ignored() {
+    let mut c = one("a");
+    c.split(Axis::Row, "b");
+    c.split(Axis::Row, "c");
+    c.split(Axis::Column, "d");
+    let border = c.current().unwrap().borders().pop().unwrap();
+    assert_eq!(border.split, [2]);
+    c.close_showing(|tab| *tab == "a");
+    let before = c.clone();
+    c.drag(&border.split, border.after, 0.7);
+    assert_eq!(c, before);
+}
+
+#[test]
 fn dragging_a_border_moves_it_between_the_parts_beside_it() {
     let mut c = one("a");
     c.split(Axis::Row, "b");
