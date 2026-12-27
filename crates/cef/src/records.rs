@@ -310,7 +310,12 @@ impl Records {
 
     /// What `call` gives, when it is not answered yet.
     pub fn answer(&mut self, call: u64) -> Option<String> {
-        let gives = match self.calls.remove(&call)? {
+        let log = self.calls.remove(&call)?;
+        // A timeout can settle the call before Chromium answers either probe.
+        self.wanted.retain(|_, wanted| {
+            !matches!(wanted, Wanted::Caught { call: pending, .. } if *pending == call)
+        });
+        let gives = match log {
             Log::Console { limit } => self.console.told(
                 limit,
                 |line| json!({ "level": line.level, "text": line.text }),
@@ -1012,6 +1017,17 @@ mod tests {
         assert_eq!(methods(&asked), ["Runtime.releaseObject"]);
         page.hear("", "Target.detachedFromTarget", json!({ "sessionId": "w" }));
         assert!(page.0.wanted.is_empty());
+    }
+
+    #[test]
+    fn expired_log_reads_do_not_crowd_out_console_objects() {
+        let mut page = Page::default();
+        for call in 0..KEEP as u64 {
+            page.0.ask(call, Log::Console { limit: None });
+            assert!(page.0.answer(call).is_some());
+        }
+        let asked = page.log("", LATER, json!([object("1")]));
+        assert_eq!(methods(&asked), ["Runtime.callFunctionOn"]);
     }
 
     #[test]
