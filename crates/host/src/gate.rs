@@ -184,8 +184,14 @@ pub fn gate() -> &'static Gate {
 /// The tests a command's output says failed, as it says them: cargo's
 /// `test name ... FAILED`, Go's `--- FAIL: name`, TAP's `not ok`.
 pub fn failed_tests(log: &str) -> Vec<String> {
+    read_failures(log.as_bytes()).expect("reading an in-memory gate log")
+}
+
+fn read_failures(mut log: impl std::io::BufRead) -> std::io::Result<Vec<String>> {
     let mut found: Vec<String> = Vec::new();
-    for line in log.lines() {
+    let mut bytes = Vec::new();
+    while log.read_until(b'\n', &mut bytes)? != 0 {
+        let line = String::from_utf8_lossy(&bytes);
         let line = line.trim();
         let name = if let Some(rest) = line.strip_prefix("test ") {
             rest.strip_suffix(" ... FAILED").map(str::to_string)
@@ -199,8 +205,9 @@ pub fn failed_tests(log: &str) -> Vec<String> {
         {
             found.push(name);
         }
+        bytes.clear();
     }
-    found
+    Ok(found)
 }
 
 /// The verdict of a command that ended with `exit`, given `log` and the
@@ -210,12 +217,15 @@ pub fn judge(exit: i32, log: &str, known: &[String]) -> (bool, Vec<String>, Vec<
     if exit == 0 {
         return (true, Vec::new(), Vec::new());
     }
-    let (left, counted): (Vec<String>, Vec<String>) =
-        failed_tests(log).into_iter().partition(|test| {
-            known
-                .iter()
-                .any(|word| !word.is_empty() && test.contains(word))
-        });
+    judge_failures(failed_tests(log), known)
+}
+
+fn judge_failures(failures: Vec<String>, known: &[String]) -> (bool, Vec<String>, Vec<String>) {
+    let (left, counted): (Vec<String>, Vec<String>) = failures.into_iter().partition(|test| {
+        known
+            .iter()
+            .any(|word| !word.is_empty() && test.contains(word))
+    });
     // A failure with no test named is not known: nothing says what failed.
     let passed = counted.is_empty() && !left.is_empty();
     (passed, counted, left)
@@ -399,7 +409,14 @@ pub fn conclude(
         return Err("the Gate terminal went before the command ended".into());
     };
     let output = read_end(&plan.log);
-    let (passed, failed, known) = judge(exit, &output, &gate.known_failures);
+    let (passed, failed, known) = if exit == 0 {
+        (true, Vec::new(), Vec::new())
+    } else {
+        let failures = std::fs::File::open(&plan.log)
+            .and_then(|file| read_failures(std::io::BufReader::new(file)))
+            .map_err(|error| format!("cannot read the gate log: {error}"))?;
+        judge_failures(failures, &gate.known_failures)
+    };
     Ok(Report {
         commit: plan.commit.clone(),
         passed,
@@ -437,7 +454,11 @@ pub async fn run(
         .await
         .map_err(|error| format!("cannot start the gate: {error}"))?;
     let ended = crate::worktree_setup::ended(daemon, terminal.resource_id).await;
-    conclude(&plan, gate, ended, Some(terminal.resource_id.to_string()))
+    let gate = gate.clone();
+    let id = terminal.resource_id.to_string();
+    crate::environment::spawn_blocking(move || conclude(&plan, &gate, ended, Some(id)))
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 /// The end of the file `path`, which a long run may have made large.

@@ -542,6 +542,26 @@ async fn an_approval_takes_the_edited_title_lesson_and_place() {
 }
 
 #[tokio::test]
+async fn a_dismissal_cannot_overtake_an_approval_already_in_progress() {
+    let (kept, store, ..) = kept();
+    drop(store);
+    let lesson = candidate(&kept, false).await;
+    let (approved, dismissed) = tokio::join!(
+        biased;
+        approve(places(&kept), &lesson, LessonDestination::ProjectResource),
+        dismiss_in(&kept.root, lesson.id),
+    );
+
+    let (memo, _) = approved.unwrap();
+    assert!(dismissed.is_err());
+    assert!(
+        std::fs::read_to_string(memo)
+            .unwrap()
+            .contains(&lesson.title)
+    );
+}
+
+#[tokio::test]
 async fn dismissing_writes_nothing_and_settles_the_candidate() {
     let (kept, store, ..) = kept();
     drop(store);

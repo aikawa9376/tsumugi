@@ -607,6 +607,9 @@ pub(crate) struct Places {
     pub owner: Option<PathBuf>,
 }
 
+// The append cannot be undone if a dismissal wins the database update.
+static SETTLING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// Write the pending candidate `id` as `title` and `lesson` to `destination`
 /// in `places`, and settle it: the file written to, and whether a memo was
 /// made for it.
@@ -617,9 +620,8 @@ pub(crate) async fn apply_in(
     lesson: String,
     destination: LessonDestination,
 ) -> Result<(PathBuf, bool), String> {
-    static APPLYING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let (title, lesson) = checked_edit(&title, &lesson)?;
-    let _one = APPLYING.lock().await;
+    let _one = SETTLING.lock().await;
     let root = places.root.clone();
     let kept = with_store(&root, move |store| store.pending_lesson(id))
         .await
@@ -739,6 +741,7 @@ pub(crate) async fn apply(
 
 /// Dismiss the candidate `id`, writing nothing.
 pub(crate) async fn dismiss_in(root: &Path, id: u64) -> Result<Answer, String> {
+    let _one = SETTLING.lock().await;
     with_store(root, move |store| {
         store.settle_lesson(id, Settled::Dismissed, None, tsumugi_model::time::now_ms())
     })
