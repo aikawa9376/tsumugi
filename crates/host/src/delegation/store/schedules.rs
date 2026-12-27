@@ -772,6 +772,17 @@ impl Store {
         Ok(())
     }
 
+    /// Say on the time the schedule `id` just handed over why nothing came of
+    /// it, when that is no failure.
+    pub fn note_schedule_run(&mut self, id: &str, run: &ScheduleRun, note: &str) -> Result<()> {
+        self.connection.execute(
+            "UPDATE schedule_runs SET note=?4
+             WHERE schedule=?1 AND due_ms=?2 AND at_ms=?3 AND outcome='delivered'",
+            params![id, run.due_ms as i64, run.at_ms as i64, note],
+        )?;
+        Ok(())
+    }
+
     pub fn hold_tidy(&mut self, id: &str, run: &ScheduleRun) -> Result<()> {
         let tx = self
             .connection

@@ -1,10 +1,13 @@
 //! The schedules the work host runs by itself, even while no window is open.
+use std::collections::BTreeSet;
+
 use tsumugi_model::{
     BotScheduleMode, Cadence, NewSchedule, RunOutcome, Schedule, ScheduleEdit, ScheduleRun,
     ScheduleTarget, SessionId, State,
 };
 use tsumugi_protocol::{Answer, TreeChange};
 
+use crate::bots::tidy::Tried;
 use crate::delegation::app::{root, with_store};
 use crate::delegation::store::Store;
 use crate::delegation::{Code, Error};
@@ -196,12 +199,50 @@ struct Wake {
     prompts: Vec<(SessionId, String, tsumugi_model::Agent)>,
 }
 
+/// The bot of `id` with its home, none once it is gone.
+fn bot_of(store: &Store, id: &str) -> crate::delegation::Result<Option<tsumugi_model::bot::Bot>> {
+    let mut found = match store.bot(id) {
+        Ok(bot) => bot,
+        Err(error) if error.code == crate::delegation::Code::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    let projects = crate::projects::projects_root();
+    found.home = tsumugi_model::bot::home(&projects, &found.project, &found.id);
+    Ok(Some(found))
+}
+
+/// The tidy schedules whose time has come by `now_ms` without being asked for
+/// by hand, each with the bot it tidies.
+fn waiting_tidies(
+    store: &Store,
+    now_ms: u64,
+) -> crate::delegation::Result<Vec<(String, tsumugi_model::bot::Bot)>> {
+    let mut waiting = Vec::new();
+    for (schedule, cursor) in store.tick_schedules()? {
+        let ScheduleTarget::Tidy { bot } = &schedule.target else {
+            continue;
+        };
+        let due =
+            crate::schedule_time::latest_in(&schedule.timezone, &schedule.cadence, cursor, now_ms);
+        if due
+            .filter(|_| schedule.enabled)
+            .or(schedule.held_ms)
+            .is_some_and(|at| !crate::bots::tidy::by_hand(at))
+            && let Some(bot) = bot_of(store, bot.as_str())?
+        {
+            waiting.push((schedule.id, bot));
+        }
+    }
+    Ok(waiting)
+}
+
 /// Settle held ticks that can reach their target and find the ones that need
 /// a Home Chat opened before they can be delivered.
 fn wake_due(
     store: &mut Store,
     now_ms: u64,
     shown: &[tsumugi_model::Session],
+    short: &BTreeSet<String>,
 ) -> crate::delegation::Result<Wake> {
     let visible = |id: SessionId| shown.iter().find(|shown| shown.delegation == Some(id));
     let waits = |id| visible(id).is_some_and(|s| matches!(s.state, State::Idle | State::Done));
@@ -217,16 +258,6 @@ fn wake_due(
         None
     };
     let running_chat = |bot: &tsumugi_model::bot::Bot| dirs.as_ref()?.first_at(&bot.home);
-    let projects = crate::projects::projects_root();
-    let bot_of = |store: &Store, id: &str| {
-        let mut found = match store.bot(id) {
-            Ok(bot) => bot,
-            Err(error) if error.code == crate::delegation::Code::NotFound => return Ok(None),
-            Err(error) => return Err(error),
-        };
-        found.home = tsumugi_model::bot::home(&projects, &found.project, &found.id);
-        Ok(Some(found))
-    };
     let mut settled = Wake::default();
     for (schedule, cursor) in ticks {
         let due =
@@ -244,8 +275,10 @@ fn wake_due(
                 run
             }
             ScheduleTarget::Tidy { bot } => {
-                let free = bot_of(store, bot.as_str())?
-                    .map(|bot| crate::bots::tidy::free(&bot, running_chat(&bot), shown));
+                let free = bot_of(store, bot.as_str())?.map(|bot| {
+                    !short.contains(&schedule.id)
+                        && crate::bots::tidy::free(&bot, running_chat(&bot), shown)
+                });
                 store.settle_tidy(&schedule.id, due, now_ms, &|_| free)?
             }
             ScheduleTarget::Bot {
@@ -312,9 +345,22 @@ pub(crate) async fn wake(
 ) -> Result<(), String> {
     let shown = shown.to_vec();
     let now_ms = tsumugi_model::time::now_ms();
-    let settled = with_store(&root(), move |store| wake_due(store, now_ms, &shown))
+    let tidies = with_store(&root(), move |store| waiting_tidies(store, now_ms))
         .await
         .map_err(|e| e.to_string())?;
+    // A tidy whose account has too little left waits as one for a busy bot.
+    let mut short = BTreeSet::new();
+    for (schedule, bot) in tidies {
+        let verdict = crate::bots::tidy::usage_verdict(watched, &bot).await;
+        if verdict != crate::usage_guard::Verdict::Go {
+            short.insert(schedule);
+        }
+    }
+    let settled = with_store(&root(), move |store| {
+        wake_due(store, now_ms, &shown, &short)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
     for (id, terminal, agent) in settled.prompts {
         hand_prompt(id, &terminal, agent).await?;
     }
@@ -356,20 +402,19 @@ pub(crate) async fn wake(
                 false,
             )
             .await;
+            if let Err(error) = &started {
+                tracing::warn!(schedule = %schedule.name, error = %error.message, "cannot start a scheduled tidy");
+            }
             let id = schedule.id.clone();
             let run = run.clone();
-            let failure = match started {
-                Ok(Ok(_)) => continue,
-                Ok(Err(_)) => None,
-                Err(error) => {
-                    tracing::warn!(schedule = %schedule.name, error = %error.message, "cannot start a scheduled tidy");
-                    Some(error.message)
+            with_store(&root(), move |store| match started {
+                Ok(Tried::Started(_)) => Ok(()),
+                Ok(Tried::Busy(_)) => store.hold_tidy(&id, &run),
+                Ok(Tried::NothingNew) => {
+                    store.note_schedule_run(&id, &run, "Nothing new since the last tidy")
                 }
-            };
-            with_store(&root(), move |store| match failure {
-                None => store.hold_tidy(&id, &run),
-                Some(note) => {
-                    store.fail_schedule_run(&id, &run, tsumugi_model::time::now_ms(), note)
+                Err(error) => {
+                    store.fail_schedule_run(&id, &run, tsumugi_model::time::now_ms(), error.message)
                 }
             })
             .await
@@ -617,6 +662,15 @@ mod tests {
 
     fn ok(_: &Schedule) -> Result<(), String> {
         Ok(())
+    }
+
+    /// [`super::wake_due`] with every account able to take a tidy.
+    fn wake_due(
+        store: &mut Store,
+        now_ms: u64,
+        shown: &[tsumugi_model::Session],
+    ) -> crate::delegation::Result<Wake> {
+        super::wake_due(store, now_ms, shown, &BTreeSet::new())
     }
 
     #[test]
@@ -1119,5 +1173,53 @@ mod tests {
         assert!(listed.contains("1970-01-02 09:00 (UTC): Go on"), "{listed}");
         let past = set(&mut store, other, "1970-01-01 09:00").unwrap_err();
         assert!(past.message.contains("has passed"), "{}", past.message);
+    }
+
+    #[test]
+    fn a_tidy_waits_while_its_account_is_short_starts_once_when_it_is_not_and_is_skipped_past_its_grace()
+     {
+        let (_dir, mut store) = bot_store();
+        let id = SessionId::new().to_string();
+        store
+            .add_schedule(NewSchedule {
+                id: id.clone(),
+                name: "Tidy".into(),
+                prompt: "Tidy".into(),
+                dir: std::env::temp_dir(),
+                profile: None,
+                timezone: "UTC".into(),
+                cadence: Cadence::Daily { hour: 9, minute: 0 },
+                target: ScheduleTarget::Tidy { bot: "b1".into() },
+                grace_minutes: DEFAULT_GRACE_MINUTES,
+            })
+            .unwrap();
+        store.set_schedule_enabled(&id, true, 24 * HOUR).unwrap();
+        let short = BTreeSet::from([id.clone()]);
+        assert!(waiting_tidies(&store, DUE - HOUR).unwrap().is_empty());
+        assert_eq!(waiting_tidies(&store, DUE).unwrap()[0].0, id);
+        let held = super::wake_due(&mut store, DUE, &[], &short).unwrap();
+        assert!(held.runs.is_empty());
+        assert_eq!(waiting_tidies(&store, DUE + HOUR).unwrap().len(), 1);
+        let started = wake_due(&mut store, DUE + HOUR, &[]).unwrap();
+        assert_eq!(started.runs[0].1.outcome, RunOutcome::Delivered);
+        assert!(
+            wake_due(&mut store, DUE + 2 * HOUR, &[])
+                .unwrap()
+                .runs
+                .is_empty()
+        );
+        // The next night the usage does not return in time.
+        let next = DUE + 24 * HOUR;
+        super::wake_due(&mut store, next, &[], &short).unwrap();
+        let grace = u64::from(DEFAULT_GRACE_MINUTES) * 60_000;
+        let missed = super::wake_due(&mut store, next + grace + 60_000, &[], &short).unwrap();
+        assert_eq!(missed.runs[0].1.outcome, RunOutcome::SkippedMissed);
+        // One asked for by hand is not asked about its usage.
+        store.hold_tick(&id, next + grace + 61_001).unwrap();
+        assert!(
+            waiting_tidies(&store, next + grace + 62_000)
+                .unwrap()
+                .is_empty()
+        );
     }
 }

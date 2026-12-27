@@ -13,6 +13,7 @@ use tsumugi_model::{Past, ScheduleRun, SessionId, State};
 
 use crate::delegation::app::{root, with_store};
 use crate::delegation::{Code, Error};
+use crate::usage_guard::{Review, Verdict};
 use crate::watch::Watched;
 
 /// How many of the memories a tidy replaced a bot keeps.
@@ -503,6 +504,49 @@ async fn schedule_all() {
     }
 }
 
+/// What an attempt to start a tidy came to.
+pub(crate) enum Tried {
+    Started(super::ChatSession),
+    /// A busy bot can be retried.
+    Busy(&'static str),
+    /// A tidy that came due has no conversation to take in.
+    NothingNew,
+}
+
+/// Whether the tick due at `due_ms` was asked for by hand: a time of a cadence
+/// is a whole minute, and `run` holds the moment it was asked.
+pub(crate) fn by_hand(due_ms: u64) -> bool {
+    !due_ms.is_multiple_of(60_000)
+}
+
+fn nothing_to_take_in(scheduled: Option<&ScheduleRun>, conversations: &[Past]) -> bool {
+    scheduled.is_some_and(|run| !by_hand(run.due_ms)) && conversations.is_empty()
+}
+
+fn profile_of(bot: &Bot) -> crate::delegation::Result<Option<tsumugi_model::profile::ProfileId>> {
+    bot.profile
+        .as_deref()
+        .map(str::parse::<tsumugi_model::profile::ProfileId>)
+        .transpose()
+        .map_err(|e| Error::new(Code::Invalid, e.to_string()))
+}
+
+/// What the usage guard makes of a tidy of `bot` that nobody asked for now.
+/// One whose profile cannot start goes on, to fail where that is said.
+pub(crate) async fn usage_verdict(watched: &Watched, bot: &Bot) -> Verdict {
+    let settings = crate::settings::current();
+    let Ok(profile) = profile_of(bot) else {
+        return Verdict::Go;
+    };
+    let Ok(context) = crate::programs::starting(&settings, None, profile.as_ref()) else {
+        return Verdict::Go;
+    };
+    let settings = crate::usage_guard::unattended(&settings);
+    Review::new(watched, &root(), &settings)
+        .verdict((&context.profile, bot.model.as_deref()), None, |_| false)
+        .await
+}
+
 /// Start a tidy of the bot of `id`, opened by `opener`: refused while the
 /// bot's Home Chat is in a turn or another tidy of it runs.
 pub(crate) async fn start(
@@ -511,19 +555,21 @@ pub(crate) async fn start(
     opener: Option<SessionId>,
     end_chat: bool,
 ) -> crate::delegation::Result<super::ChatSession> {
-    try_start(watched, id, opener, None, end_chat)
-        .await?
-        .map_err(|why| Error::new(Code::Refused, why))
+    match try_start(watched, id, opener, None, end_chat).await? {
+        Tried::Started(chat) => Ok(chat),
+        Tried::Busy(why) => Err(Error::new(Code::Refused, why)),
+        Tried::NothingNew => Err(Error::new(Code::Refused, "There is nothing new to tidy")),
+    }
 }
 
-/// A busy bot can be retried. Other errors end the scheduled run.
+/// Errors end the scheduled run.
 pub(crate) async fn try_start(
     watched: &Watched,
     id: String,
     opener: Option<SessionId>,
     scheduled: Option<(String, ScheduleRun)>,
     end_chat: bool,
-) -> crate::delegation::Result<Result<super::ChatSession, &'static str>> {
+) -> crate::delegation::Result<Tried> {
     static STARTING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _starting = STARTING.lock().await;
     let bot = super::known(id).await?;
@@ -540,16 +586,17 @@ pub(crate) async fn try_start(
     .await?;
     let shown = watched.host().work().tree().sessions().to_vec();
     if let Some(why) = why_not(&bot, chat, &shown) {
-        return Ok(Err(why));
+        return Ok(Tried::Busy(why));
     }
-    let conversations = conversations_of(&bot, last(&bot).map_or(0, |l| l.ended_ms)).await;
+    // A switch of the Home Chat closes the old one, which may write to its
+    // conversation once more.
+    let since = last(&bot).map_or(0, |l| l.ended_ms.max(l.chat_switched_ms.unwrap_or(0)));
+    let conversations = conversations_of(&bot, since).await;
+    if nothing_to_take_in(scheduled.as_ref().map(|(_, run)| run), &conversations) {
+        return Ok(Tried::NothingNew);
+    }
     let settings = crate::settings::current();
-    let profile = bot
-        .profile
-        .as_deref()
-        .map(str::parse::<tsumugi_model::profile::ProfileId>)
-        .transpose()
-        .map_err(|e| Error::new(Code::Invalid, e.to_string()))?;
+    let profile = profile_of(&bot)?;
     let context = crate::programs::starting(&settings, None, profile.as_ref())
         .map_err(|e| Error::new(Code::Refused, e))?;
     let dir = folder(&bot);
@@ -605,7 +652,7 @@ pub(crate) async fn try_start(
     }
     follow(&bot.id);
     watched.relist();
-    Ok(Ok(super::ChatSession {
+    Ok(Tried::Started(super::ChatSession {
         id: started.recorded.id,
         code: started.recorded.code,
         name: started.name,
@@ -662,6 +709,13 @@ fn retry_interrupted(
         store.hold_tidy(id, run)?;
     }
     Ok(())
+}
+
+/// Whether a scheduled tidy that was settled as `completed` or not is to be
+/// tried again: one whose session is gone was interrupted, and one that came
+/// due and stopped while its account is `short` waits for the usage to return.
+fn tries_again(completed: bool, state: Option<&State>, run: &ScheduleRun, short: bool) -> bool {
+    !completed && (state.is_none() || short && !by_hand(run.due_ms))
 }
 
 async fn stop_if_over<F: std::future::Future<Output = bool>>(
@@ -743,6 +797,9 @@ pub(crate) async fn settle(watched: &Watched, shown: &[tsumugi_model::Session]) 
             continue;
         };
         let switch = noted.switch(&bot, completed);
+        let short = !completed
+            && noted.scheduled.is_some()
+            && matches!(usage_verdict(watched, &bot).await, Verdict::Hold { .. });
         if let Ok(session) = noted.session.parse::<SessionId>() {
             let bot_id = bot.id.clone();
             if let Err(error) = with_store(&root(), move |store| {
@@ -750,8 +807,8 @@ pub(crate) async fn settle(watched: &Watched, shown: &[tsumugi_model::Session]) 
                     store.end(session)?;
                     store.let_go(session)?;
                 }
-                if state.is_none()
-                    && let Some((schedule, run)) = noted.scheduled
+                if let Some((schedule, run)) = noted.scheduled
+                    && tries_again(completed, state.as_ref(), &run, short)
                 {
                     retry_interrupted(store, &bot_id, &schedule, &run, now_ms)?;
                 }
@@ -796,7 +853,9 @@ async fn switch_chat(
     match super::chat::switch(watched, bot, shown, how).await {
         Ok(outcome) => {
             tracing::info!(bot = %bot.name, ?outcome, "settled a Home Chat after a tidy");
-            if let Err(error) = note_chat(bot, outcome, now_ms) {
+            // Timed after the switch, which closed the old Home Chat.
+            let switched_ms = now_ms.max(tsumugi_model::time::now_ms());
+            if let Err(error) = note_chat(bot, outcome, switched_ms) {
                 tracing::warn!(%error, bot = %bot.name, "cannot note what became of the Home Chat");
             }
         }
@@ -888,6 +947,45 @@ mod tests {
         }
         assert!(!told.contains("more"), "a title is its first line: {told}");
         assert!(prompt(&bot(Path::new("/h")), &[]).contains("No conversation has ended"));
+    }
+
+    fn due(due_ms: u64) -> ScheduleRun {
+        ScheduleRun {
+            due_ms,
+            at_ms: due_ms,
+            outcome: tsumugi_model::RunOutcome::Delivered,
+            issue: None,
+            note: None,
+        }
+    }
+
+    #[test]
+    fn a_scheduled_tidy_with_nothing_new_opens_no_session_and_says_so_on_its_run() {
+        let new = [past("Chat", None)];
+        assert!(nothing_to_take_in(Some(&due(60_000)), &[]));
+        assert!(!nothing_to_take_in(Some(&due(60_000)), &new));
+        // One started by hand starts whatever is new.
+        assert!(!nothing_to_take_in(Some(&due(60_001)), &[]));
+        assert!(!nothing_to_take_in(None, &[]));
+    }
+
+    #[test]
+    fn a_tidy_asked_for_by_hand_is_told_from_one_that_came_due() {
+        let cadence = nightly("b1");
+        let came_due = crate::schedule_time::next_after("UTC", &cadence, 1_234_567).unwrap();
+        assert!(!by_hand(came_due));
+        assert!(by_hand(came_due + 4_321));
+    }
+
+    #[test]
+    fn a_tidy_that_stopped_while_its_account_was_short_is_tried_again_and_no_other_failure_is() {
+        let (run, failed) = (due(60_000), Some(&State::Failed));
+        assert!(tries_again(false, failed, &run, true));
+        assert!(!tries_again(false, failed, &run, false));
+        assert!(!tries_again(true, Some(&State::Idle), &run, true));
+        assert!(tries_again(false, None, &run, false), "interrupted");
+        // By hand it would start at once again, short or not.
+        assert!(!tries_again(false, failed, &due(60_001), true));
     }
 
     #[test]

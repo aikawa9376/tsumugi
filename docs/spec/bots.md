@@ -124,7 +124,7 @@ short, judged as the [usage guard](resource-limits.md#usage-left) judges a
 start. What the guard keeps is kept from a tidy too, since nobody waits for one,
 and an account with nothing left holds it even with the guard off, since it
 would stop at once. It starts once when there is enough again, within the same
-twelve hours; after that the night is recorded as skipped. A tidy that stops
+catch-up window; after that the night is recorded as skipped. A tidy that stops
 without ending well while the account is short is tried again in the same way.
 One that fails for another reason is reported and not tried again.
 

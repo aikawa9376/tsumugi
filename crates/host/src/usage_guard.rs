@@ -404,6 +404,28 @@ impl Held {
     }
 }
 
+/// `settings` as work nobody waits for is judged by: by what the guard keeps,
+/// and, whether or not it is on, never on an account with nothing left, where
+/// the work would stop at once.
+pub(crate) fn unattended(settings: &Settings) -> Settings {
+    let mut settings = settings.clone();
+    let guard = &mut settings.governor.usage_guard;
+    if !guard.enabled {
+        guard.enabled = true;
+        guard.session_min_left_pct = 0;
+        guard.week_min_left_pct = 0;
+        guard.agents.clear();
+    }
+    // Keeping the last percent holds a spent account and no other.
+    guard.session_min_left_pct = guard.session_min_left_pct.max(1);
+    guard.week_min_left_pct = guard.week_min_left_pct.max(1);
+    for entry in &mut guard.agents {
+        entry.session_min_left_pct = entry.session_min_left_pct.map(|keep| keep.max(1));
+        entry.week_min_left_pct = entry.week_min_left_pct.map(|keep| keep.max(1));
+    }
+    settings
+}
+
 /// What becomes of a start.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Verdict {

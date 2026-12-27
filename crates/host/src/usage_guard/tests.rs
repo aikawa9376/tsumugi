@@ -798,3 +798,19 @@ async fn a_review_reads_history_off_the_runtime_once_per_account_even_across_pro
             .all(|thread| *thread != std::thread::current().id())
     );
 }
+
+#[test]
+fn a_tidy_is_kept_off_a_spent_account_whether_or_not_the_usage_guard_is_on() {
+    for (guard, holds_what_is_kept) in [("enabled = false", false), ("enabled = true", true)] {
+        let settings = unattended(&settings(&format!("{guard}\naction = 'pause'")));
+        let verdict = |percent| judged(&settings, session(percent), session(100.));
+        assert!(matches!(verdict(100.), Verdict::Hold { .. }), "{guard}");
+        assert!(matches!(verdict(50.), Verdict::Go), "{guard}");
+        // 10% left, under the 20% the guard keeps.
+        assert_eq!(
+            matches!(verdict(90.), Verdict::Hold { .. }),
+            holds_what_is_kept,
+            "{guard}"
+        );
+    }
+}
