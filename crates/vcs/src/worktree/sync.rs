@@ -363,6 +363,25 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn only_matching_files_and_heads_count_as_an_unchanged_sync() {
+        let dir = tempfile::tempdir().unwrap();
+        let (main, task) = repository(dir.path());
+        let Step::Shown { tree } = show(&main, &task, None).await.unwrap() else {
+            panic!("shown");
+        };
+        assert_eq!(
+            show(&main, &task, Some(&tree)).await.unwrap(),
+            Step::Unchanged
+        );
+
+        run(&task, &["commit", "--allow-empty", "-qm", "new head"]);
+        assert_eq!(
+            show(&main, &task, Some(&tree)).await.unwrap(),
+            Step::Shown { tree }
+        );
+    }
+
+    #[tokio::test]
     async fn ending_a_sync_never_rewinds_a_branch_advanced_elsewhere() {
         let dir = tempfile::tempdir().unwrap();
         let (main, task) = repository(dir.path());

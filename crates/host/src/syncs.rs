@@ -166,3 +166,38 @@ pub(crate) async fn tick(watched: &Watched) -> Result<(), String> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    async fn checks(change_at: Option<u64>) -> Vec<u64> {
+        let mut poll = Poll::default();
+        let start = Instant::now();
+        let mut calls = Vec::new();
+        for second in (2..=22).step_by(2) {
+            let now = start + Duration::from_secs(second);
+            let _ = poll
+                .check(now, async {
+                    calls.push(second);
+                    if Some(second) == change_at {
+                        Ok(Step::Shown { tree: "new".into() })
+                    } else {
+                        Ok(Step::Unchanged)
+                    }
+                })
+                .await;
+        }
+        calls
+    }
+
+    #[tokio::test]
+    async fn quiet_syncs_run_git_less_often_up_to_eight_seconds_apart() {
+        assert_eq!(checks(None).await, [2, 6, 14, 22]);
+    }
+
+    #[tokio::test]
+    async fn a_change_returns_the_next_git_check_to_two_seconds() {
+        assert_eq!(checks(Some(14)).await, [2, 6, 14, 16, 20]);
+    }
+}
