@@ -73,6 +73,7 @@ impl Ledger {
     fn waited(&mut self, epoch: u64, id: &str) {
         if epoch == self.epoch
             && let Some(entry) = self.entries.get_mut(id)
+            && entry.running
         {
             entry.state = MutationState::Unknown;
         }
@@ -350,6 +351,20 @@ mod tests {
             Admission::Known(MutationState::Retired)
         );
         assert_eq!(ledger.admit(2, "three", b"effect"), Admission::New);
+    }
+
+    #[test]
+    fn a_timeout_observed_after_completion_keeps_the_recorded_result() {
+        let mut ledger = Ledger::new(2);
+        assert_eq!(ledger.admit(1, "one", b"effect"), Admission::New);
+        ledger.finish(1, "one", Answer::Done);
+        ledger.waited(1, "one");
+        assert_eq!(
+            ledger.query(1, "one"),
+            MutationState::Result {
+                answer: Box::new(Answer::Done)
+            }
+        );
     }
 
     #[test]
