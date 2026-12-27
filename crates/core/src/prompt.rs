@@ -347,6 +347,7 @@ pub(crate) fn keep_selection(view: &mut PromptView) {
 
 /// The prompt shows what is written for what the focused window shows.
 pub(crate) fn follow_shown(state: &mut ViewState) -> Vec<Effect> {
+    queue::keep_waiting(&mut state.prompt.queues, &state.hosts);
     let now = state.content.active().cloned();
     let view = &mut state.prompt;
     if view.shown_for == now {

@@ -107,6 +107,32 @@ fn a_send_that_fails_says_why_until_it_is_tried_again_or_what_waited_has_gone() 
 }
 
 #[test]
+fn a_late_failure_belongs_only_to_the_message_sent() {
+    let tab = session_tab("a");
+    let sending =
+        || shown(Agent::Codex, State::Working, &["one"]).send(Msg::SendQueuedNow(tab.clone()));
+    let failure = || Msg::QueuedNowAnswered {
+        tab: tab.clone(),
+        failed: Some("the agent did not stop".into()),
+    };
+    for run in [
+        sending().tell(read(&["two"])).send(failure()),
+        sending()
+            .send(failure())
+            .tell(read(&[]))
+            .tell(read(&["one"])),
+        sending()
+            .tell(read(&[]))
+            .tell(read(&["one"]))
+            .send(failure()),
+    ] {
+        let card = card_of(&run).unwrap();
+        assert!(!card.sending);
+        assert_eq!(card.failed, None);
+    }
+}
+
+#[test]
 fn a_prompt_to_a_working_session_the_host_queues_for_is_asked_of_the_host() {
     let goes = |agent, state, queued: &[&str]| {
         let run = shown(agent, state, queued);
