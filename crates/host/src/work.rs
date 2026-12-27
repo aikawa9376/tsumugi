@@ -60,6 +60,10 @@ impl Work {
         &self.0.tree
     }
 
+    pub(crate) fn pick(&self) -> &tsumugi_protocol::PickWork {
+        &self.0.pick
+    }
+
     pub(crate) fn profile_models(&self) -> &[tsumugi_model::ProfileModels] {
         &self.0.profile_models
     }
@@ -232,6 +236,7 @@ pub struct Seen {
     /// Distinguishes new or reopened views of data a watcher already read.
     pub conversation_sight: u64,
     pub repository_sight: u64,
+    pub picker_sight: u64,
 }
 
 /// What the host holds for one window: the work as that window was sent
@@ -737,6 +742,9 @@ impl Host {
         if was.repositories != sight.repositories {
             shown.seen.repository_sight = revision;
         }
+        if was.pick != sight.pick {
+            shown.seen.picker_sight = revision;
+        }
         let opened_task = sight
             .task_usage
             .as_ref()
@@ -747,9 +755,15 @@ impl Host {
             // Reopening a meter needs a reading even if the value has not moved.
             shown.work.0.details.system = None;
         }
-        shown.seen.sight = sight;
+        let previous = std::mem::replace(&mut shown.seen.sight, sight);
         shown.seen.session = session;
         let mut left = left(&shown.work, &[&shown.seen.sight]);
+        let sight = &self.windows[&window].seen.sight;
+        if previous.pick != sight.pick
+            && let Some(pick) = &sight.pick
+        {
+            replay_picker(&mut left, self.work.pick(), previous.pick.as_ref(), pick);
+        }
         if let Some(task) = opened_task
             && let Some(usage) = self.work.details().task_usage.get(&task)
         {
@@ -850,6 +864,14 @@ impl Host {
     /// Drop from the host's work what was read for what no window shows.
     fn prune(&mut self) {
         let sights: Vec<&Sight> = self.windows.values().map(|s| &s.seen.sight).collect();
+        let pick = &mut self.work.0.pick;
+        let picks = || sights.iter().filter_map(|s| s.pick.as_ref());
+        pick.files
+            .retain(|path, _| picks().any(|p| p.files.contains(path)));
+        pick.branches
+            .retain(|path, _| picks().any(|p| p.branches.contains(path)));
+        pick.conversations
+            .retain(|words, _| picks().any(|p| p.conversations.as_ref() == Some(words)));
         let left = left(&self.work, &sights);
         self.patch_shared(left);
     }
@@ -1261,6 +1283,77 @@ fn appended(
     })
 }
 
+fn replay_picker(
+    changes: &mut Vec<Change>,
+    held: &tsumugi_protocol::PickWork,
+    was: Option<&tsumugi_protocol::PickSight>,
+    now: &tsumugi_protocol::PickSight,
+) {
+    if was.is_none() {
+        if let Some(offers) = &held.offers {
+            changes.push(
+                PickChange::Offers {
+                    offers: offers.clone(),
+                }
+                .into(),
+            );
+        }
+        if let Some(owners) = &held.accounts {
+            changes.push(
+                PickChange::Accounts {
+                    owners: owners.clone(),
+                }
+                .into(),
+            );
+        }
+        for (owner, repositories) in &held.owned {
+            changes.push(
+                PickChange::Owned {
+                    owner: owner.clone(),
+                    repositories: repositories.clone(),
+                }
+                .into(),
+            );
+        }
+    }
+    let empty = Default::default();
+    let was = was.unwrap_or(&empty);
+    for worktree in now.files.difference(&was.files) {
+        if let Some(files) = held.files.get(worktree) {
+            changes.push(
+                PickChange::Files {
+                    worktree: worktree.clone(),
+                    files: files.clone(),
+                }
+                .into(),
+            );
+        }
+    }
+    for worktree in now.branches.difference(&was.branches) {
+        if let Some(branches) = held.branches.get(worktree) {
+            changes.push(
+                PickChange::Branches {
+                    worktree: worktree.clone(),
+                    branches: branches.clone(),
+                }
+                .into(),
+            );
+        }
+    }
+    if now.conversations != was.conversations
+        && let Some(words) = &now.conversations
+        && let Some(found) = held.conversations.get(words)
+    {
+        changes.push(
+            PickChange::Conversations {
+                words: words.clone(),
+                found: found.clone(),
+            }
+            .into(),
+        );
+    }
+}
+
 /// What `work` holds of sessions and worktrees none of `sights` shows, to
 /// drop.
 fn left(work: &Work, sights: &[&Sight]) -> Vec<Change> {
@@ -1527,4 +1620,64 @@ fn all_ports_only_reaches_windows_that_ask_for_it() {
             assert_eq!(details_in_sight(&change, &sight), details && all_ports);
         }
     }
+}
+
+#[test]
+fn a_second_picker_gets_retained_lists_and_search_without_another_read() {
+    let mut host = Host::default();
+    let sight = Sight {
+        pick: Some(tsumugi_protocol::PickSight {
+            files: ["/repo".into()].into(),
+            branches: ["/repo".into()].into(),
+            accounts: true,
+            owners: ["org".into()].into(),
+            conversations: Some("hello".into()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let changes = [
+        PickChange::Files {
+            worktree: "/repo".into(),
+            files: vec!["README".into()],
+        },
+        PickChange::Branches {
+            worktree: "/repo".into(),
+            branches: vec![],
+        },
+        PickChange::Accounts {
+            owners: vec!["org".into()],
+        },
+        PickChange::Owned {
+            owner: "org".into(),
+            repositories: vec!["repo".into()],
+        },
+        PickChange::Conversations {
+            words: "hello".into(),
+            found: vec![],
+        },
+    ];
+    host.watch(WindowId(1), sight.clone());
+    host.record(changes.clone());
+    let sent = host.watch(WindowId(2), sight.clone());
+    let [(WindowId(2), Event::Patch(patch))] = sent.as_slice() else {
+        panic!("{sent:?}")
+    };
+    assert_eq!(patch.changes.len(), changes.len());
+    for change in changes {
+        assert!(patch.changes.contains(&Change::Pick(change)));
+    }
+    assert!(host.watch(WindowId(2), sight).is_empty());
+    host.leave(WindowId(1));
+    host.watch(
+        WindowId(2),
+        Sight {
+            pick: Some(Default::default()),
+            ..Default::default()
+        },
+    );
+    let pick = &host.work.0.pick;
+    assert!(pick.files.is_empty() && pick.branches.is_empty() && pick.conversations.is_empty());
+    host.leave(WindowId(2));
+    assert_eq!(host.work.0.pick, Default::default());
 }

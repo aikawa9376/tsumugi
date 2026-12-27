@@ -3,7 +3,6 @@
 //! once while the picker stays open.
 
 use std::collections::BTreeSet;
-use std::time::Duration;
 
 use tsumugi_protocol::{PickChange, Sight};
 use tsumugi_vcs::github;
@@ -11,42 +10,50 @@ use tsumugi_vcs::github;
 use super::Watched;
 
 pub(super) async fn watch(mut watched: Watched) {
-    let mut read = Asked::default();
+    let mut failed = Asked::default();
     loop {
-        let now = asked(watched.seen().iter().map(|s| &s.sight));
+        let seen = watched.seen();
+        let now = asked(seen.iter().map(|s| &s.sight));
         if !now.picking {
-            read = Asked::default();
+            failed = Asked::default();
         }
-        if now.accounts && !read.accounts {
+        let now = pending(now, watched.host().work().pick());
+        if now.accounts && !failed.accounts {
             // What failed is not asked again until the picker opens anew, so
             // a `gh` not logged in is not run on every key typed.
-            read.accounts = true;
             match github::accounts().await {
                 Ok(owners) => watched.record([PickChange::Accounts { owners }]),
-                Err(error) => tracing::debug!(%error, "gh listed no accounts"),
+                Err(error) => {
+                    failed.accounts = true;
+                    tracing::debug!(%error, "gh listed no accounts");
+                }
             }
         }
         for owner in now
             .owners
-            .difference(&read.owners)
+            .difference(&failed.owners)
             .cloned()
             .collect::<Vec<_>>()
         {
-            read.owners.insert(owner.clone());
             match github::repositories(&owner).await {
                 Ok(repositories) => watched.record([PickChange::Owned {
                     owner,
                     repositories,
                 }]),
-                Err(error) => tracing::debug!(%owner, %error, "gh listed no repositories"),
+                Err(error) => {
+                    tracing::debug!(%owner, %error, "gh listed no repositories");
+                    failed.owners.insert(owner);
+                }
             }
         }
-        watched
-            .wait(Duration::from_secs(300), |seen| {
-                asked(seen.iter().map(|s| &s.sight))
-            })
-            .await;
+        watched.wait_picker(&seen).await;
     }
+}
+
+fn pending(mut now: Asked, held: &tsumugi_protocol::PickWork) -> Asked {
+    now.accounts &= held.accounts.is_none();
+    now.owners.retain(|owner| !held.owned.contains_key(owner));
+    now
 }
 
 /// What every window's picker asks of GitHub.
@@ -83,6 +90,15 @@ mod tests {
             }),
             ..Sight::default()
         };
+        let first = picking(&["a"], true);
+        let mut held = tsumugi_protocol::PickWork::default();
+        let initial = pending(asked(std::iter::once(&first)), &held);
+        assert!(initial.accounts && initial.owners.len() == 1);
+        held.accounts = Some(vec!["a".into()]);
+        held.owned.insert("a".into(), vec![]);
+        let both = [first.clone(), first];
+        let more = pending(asked(both.iter()), &held);
+        assert!(!more.accounts && more.owners.is_empty());
         let sights = [
             picking(&["a"], false),
             picking(&["a", "b"], true),

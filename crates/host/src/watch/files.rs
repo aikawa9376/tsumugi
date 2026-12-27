@@ -3,7 +3,6 @@
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
-use std::time::Duration;
 
 use tsumugi_protocol::{PickChange, Sight};
 use tsumugi_vcs::git;
@@ -11,26 +10,29 @@ use tsumugi_vcs::git;
 use super::Watched;
 
 pub(super) async fn watch(mut watched: Watched) {
-    let mut read: BTreeSet<PathBuf> = BTreeSet::new();
+    let mut failed: BTreeSet<PathBuf> = BTreeSet::new();
     loop {
-        let now = asked(watched.seen().iter().map(|s| &s.sight));
-        // The picker opened anew reads what changed since, so the files of a
-        // worktree are not read again while it stays open.
-        read.retain(|worktree| now.contains(worktree));
-        for worktree in now.difference(&read).cloned().collect::<Vec<_>>() {
-            read.insert(worktree.clone());
+        let seen = watched.seen();
+        let now = asked(seen.iter().map(|s| &s.sight));
+        failed.retain(|path| now.contains(path));
+        let paths = pending(now, watched.host().work().pick());
+        for worktree in paths.difference(&failed).cloned().collect::<Vec<_>>() {
             match git::files(&worktree).await {
                 Ok(files) => watched.record([PickChange::Files { worktree, files }]),
                 // A directory outside git has no files to search.
-                Err(error) => tracing::debug!(%error, "git listed no files"),
+                Err(error) => {
+                    failed.insert(worktree);
+                    tracing::debug!(%error, "git listed no files");
+                }
             }
         }
-        watched
-            .wait(Duration::from_secs(300), |seen| {
-                asked(seen.iter().map(|s| &s.sight))
-            })
-            .await;
+        watched.wait_picker(&seen).await;
     }
+}
+
+fn pending(mut now: BTreeSet<PathBuf>, held: &tsumugi_protocol::PickWork) -> BTreeSet<PathBuf> {
+    now.retain(|path| !held.files.contains_key(path));
+    now
 }
 
 /// The worktrees whose files any window's picker searches.
@@ -56,6 +58,13 @@ mod tests {
             }),
             ..Sight::default()
         };
+        let first = searching(&["/a"]);
+        let mut held = tsumugi_protocol::PickWork::default();
+        let initial = pending(asked(std::iter::once(&first)), &held);
+        assert_eq!(initial.len(), 1);
+        held.files.insert("/a".into(), vec![]);
+        let both = [first.clone(), first];
+        assert!(pending(asked(both.iter()), &held).is_empty());
         let sights = [
             searching(&["/a"]),
             searching(&["/a", "/b"]),

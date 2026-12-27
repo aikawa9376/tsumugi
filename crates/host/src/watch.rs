@@ -380,6 +380,13 @@ impl Watched {
         }
     }
 
+    async fn wait_picker(&mut self, seen: &[Seen]) {
+        self.wait_since(Duration::from_secs(300), seen, |windows| {
+            windows.iter().map(|w| w.picker_sight).collect::<Vec<_>>()
+        })
+        .await;
+    }
+
     /// Wait `every`, or less once what `part` takes of what the windows
     /// show changes or a window asks for everything read again.
     async fn wait<T: PartialEq>(&mut self, every: Duration, part: impl Fn(&[Seen]) -> T) {
