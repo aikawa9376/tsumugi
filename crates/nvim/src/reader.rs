@@ -550,6 +550,37 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_reader_restores_only_colours_still_in_use_after_a_repaint_and_a_trim() {
+        let (e, _rx) = start().await;
+        let mark = |line, fg: &str| Mark {
+            line,
+            start: 0,
+            end: 1,
+            fg: fg.into(),
+            bg: None,
+            bold: false,
+            italic: false,
+            underline: false,
+        };
+        let red = mark(0, "#ff0000");
+        let blue = mark(1, "#0000ff");
+        let green = mark(2, "#00ff00");
+        let text = lines(&["a", "b", "c"]);
+        let first = [red.clone(), blue.clone(), green.clone()];
+        e.show(&text, &first, (0, 0), true, "#101010").await.unwrap();
+        let next = [red.clone(), mark(1, "#ff0000"), green.clone()];
+        e.show(&text, &next, (0, 0), false, "#101010").await.unwrap();
+        e.exec("vim.cmd('highlight clear')", vec![]).await.unwrap();
+        e.show(&text[..1], &next[..1], (0, 0), false, "#101010")
+            .await
+            .unwrap();
+        let fg = |m: &Mark| format!("synIDattr(hlID('{}'), 'fg#')", m.group());
+        assert_eq!(e.eval(&fg(&red)).await, Value::from("#ff0000"));
+        assert_eq!(e.eval(&fg(&blue)).await, Value::from(""));
+        assert_eq!(e.eval(&fg(&green)).await, Value::from(""));
+    }
+
+    #[tokio::test]
     async fn marks_keep_their_colours_after_the_colour_scheme_is_loaded_again() {
         let (e, _rx) = start().await;
         let mark = Mark {

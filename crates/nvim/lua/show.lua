@@ -40,22 +40,33 @@ vim.api.nvim_create_autocmd({ "ColorScheme", "OptionSet" }, {
   end,
 })
 vim.wo.winhighlight = "Normal:TsumugiConsole"
--- Every look shown so far, those of the lines left as they were included.
+-- A look survives the cut exactly when its first mark is above it.
 package.loaded["tsumugi.looks"] = package.loaded["tsumugi.looks"] or {}
 local looks = package.loaded["tsumugi.looks"]
-for _, m in ipairs(marks) do
-  looks[m[4]] = {
-    fg = m[5],
-    bg = m[6] ~= "" and m[6] or nil,
-    bold = m[7],
-    italic = m[8],
-    underline = m[9],
-  }
+for group, entry in pairs(looks) do
+  if entry.first >= from then
+    looks[group] = nil
+  end
 end
-for group, look in pairs(looks) do
+for _, m in ipairs(marks) do
+  local entry = looks[m[4]]
+  if not entry or m[1] < entry.first then
+    looks[m[4]] = {
+      first = m[1],
+      look = {
+        fg = m[5],
+        bg = m[6] ~= "" and m[6] or nil,
+        bold = m[7],
+        italic = m[8],
+        underline = m[9],
+      },
+    }
+  end
+end
+for group, entry in pairs(looks) do
   -- A cleared group still exists, as `:colorscheme` leaves each it clears.
   if vim.tbl_isempty(vim.api.nvim_get_hl(0, { name = group })) then
-    vim.api.nvim_set_hl(0, group, look)
+    vim.api.nvim_set_hl(0, group, entry.look)
   end
 end
 for _, m in ipairs(marks) do
