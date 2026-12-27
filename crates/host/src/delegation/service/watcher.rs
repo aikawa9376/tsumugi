@@ -110,12 +110,15 @@ impl Watcher {
         // A terminal attached after the daemon took its snapshot would
         // look like a missing terminal if we read the records second.
         let antigravity = context.antigravity.clone();
+        let holds = context.holds.clone();
         let (terminals, records, waiting, budgets) = context
             .call(move |store| {
                 let terminals = store.terminals()?;
                 let records = store.watched_records()?;
                 store.expire_reservations();
                 antigravity.discard_ended(&records);
+                holds.discard_ended(&records);
+                crate::delegation::reach::discard_ended(&records);
                 Ok((
                     terminals,
                     records,

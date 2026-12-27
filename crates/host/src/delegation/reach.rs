@@ -52,6 +52,14 @@ pub struct Reach {
 }
 
 impl Reach {
+    fn discard_ended(&mut self, ended: impl IntoIterator<Item = SessionId>) {
+        for id in ended {
+            self.started.remove(&id);
+            self.reached.remove(&id);
+            self.other_version.remove(&id);
+        }
+    }
+
     /// `id` started during this run.
     pub fn started(&mut self, id: SessionId) {
         self.started.insert(id);
@@ -89,6 +97,12 @@ fn with<T>(f: impl FnOnce(&mut Reach) -> T) -> T {
     f(&mut REACH.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
+// REACH spans environments. Absence from one listing says nothing about
+// a session in another environment.
+pub(super) fn discard_ended(records: &[super::Session]) {
+    with(|reach| reach.discard_ended(records.iter().filter(|s| s.ended).map(|s| s.id)));
+}
+
 pub fn started(id: SessionId) {
     with(|reach| reach.started(id));
 }
@@ -108,6 +122,22 @@ pub fn lacking(id: SessionId, agent: Agent) -> Option<NoMcp> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sweeping_one_environment_keeps_the_reach_of_another() {
+        let mut reach = Reach::default();
+        let ended = SessionId::new();
+        let elsewhere = SessionId::new();
+        for id in [ended, elsewhere] {
+            reach.started(id);
+            reach.other_version(id);
+            reach.reached(id);
+        }
+        reach.discard_ended([ended]);
+        for ids in [reach.started, reach.other_version, reach.reached] {
+            assert_eq!(ids, HashSet::from([elsewhere]));
+        }
+    }
 
     #[test]
     fn a_command_agent_never_has_mcp() {

@@ -47,6 +47,16 @@ pub(super) struct Holds {
 }
 
 impl Holds {
+    pub(super) fn discard_ended(&self, records: &[Session]) {
+        let mut held = self.by_session.lock().unwrap_or_else(|e| e.into_inner());
+        if held.is_empty() {
+            return;
+        }
+        for session in records.iter().filter(|s| s.ended) {
+            held.remove(&session.id);
+        }
+    }
+
     fn with<T>(&self, id: SessionId, f: impl FnOnce(&mut Held) -> T) -> T {
         let mut held = self.by_session.lock().unwrap_or_else(|e| e.into_inner());
         f(held.entry(id).or_default())
@@ -343,6 +353,20 @@ mod tests {
     use super::*;
     use crate::delegation::service::fixtures::{register, register_under, watching};
     use tsumugi_model::Agent;
+
+    #[test]
+    fn a_sweep_discards_only_the_holds_of_ended_sessions() {
+        let (dir, context, caller, _) = watching(Agent::Claude, None, Vec::new());
+        let mut store = context.store.lock().unwrap();
+        let ended = register(&mut store, Agent::Codex, "ended", dir.path());
+        store.end(ended).unwrap();
+        context.holds.holds(caller.id);
+        context.holds.holds(ended);
+        context.holds.discard_ended(&store.sessions().unwrap());
+        let held = context.holds.by_session.lock().unwrap();
+        assert_eq!(held.len(), 1);
+        assert_eq!(held[&caller.id].in_a_row, 1);
+    }
 
     const FIRST: Stop = Stop {
         continued: false,
