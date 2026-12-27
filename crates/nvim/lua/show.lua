@@ -19,30 +19,6 @@ vim.bo[b].modifiable = true
 vim.api.nvim_buf_clear_namespace(b, ns, from, -1)
 vim.api.nvim_buf_set_lines(b, from, -1, false, lines)
 vim.bo[b].modifiable = false
--- The console's background is the reader window's alone; the colour scheme's
--- `Normal` stays as the configuration set it. Its text colour is taken again
--- whenever the colour scheme or the theme's background changes it, or text
--- shown before the window told the theme would keep the other theme's colour.
--- `Normal` is read by its own id: in this window `nvim_get_hl` and
--- `synIDtrans` answer with `TsumugiConsole` itself, which would keep the
--- colour first taken for good.
-local function console()
-  local fg = vim.fn.synIDattr(vim.fn.hlID("Normal"), "fg#")
-  vim.api.nvim_set_hl(0, "TsumugiConsole", {
-    bg = background,
-    fg = fg ~= "" and fg or nil,
-  })
-end
-console()
-vim.api.nvim_create_autocmd({ "ColorScheme", "OptionSet" }, {
-  group = vim.api.nvim_create_augroup("tsumugi_console_colours", { clear = true }),
-  callback = function(ev)
-    if ev.event == "ColorScheme" or ev.match == "background" then
-      console()
-    end
-  end,
-})
-vim.wo[w].winhighlight = "Normal:TsumugiConsole"
 -- A look survives the cut exactly when its first mark is above it.
 package.loaded["tsumugi.looks"] = package.loaded["tsumugi.looks"] or {}
 local looks = package.loaded["tsumugi.looks"]
@@ -66,12 +42,36 @@ for _, m in ipairs(marks) do
     }
   end
 end
-for group, entry in pairs(looks) do
-  -- A cleared group still exists, as `:colorscheme` leaves each it clears.
-  if vim.tbl_isempty(vim.api.nvim_get_hl(0, { name = group })) then
-    vim.api.nvim_set_hl(0, group, entry.look)
+-- The console's background is the reader window's alone; the colour scheme's
+-- `Normal` stays as the configuration set it. Its text colour is taken again
+-- whenever the colour scheme or the theme's background changes it, or text
+-- shown before the window told the theme would keep the other theme's colour.
+-- `Normal` is read by its own id: in this window `nvim_get_hl` and
+-- `synIDtrans` answer with `TsumugiConsole` itself, which would keep the
+-- colour first taken for good.
+local function console()
+  local fg = vim.fn.synIDattr(vim.fn.hlID("Normal"), "fg#")
+  vim.api.nvim_set_hl(0, "TsumugiConsole", {
+    bg = background,
+    fg = fg ~= "" and fg or nil,
+  })
+  for group, entry in pairs(looks) do
+    -- A cleared group still exists, as `:colorscheme` leaves each it clears.
+    if vim.tbl_isempty(vim.api.nvim_get_hl(0, { name = group })) then
+      vim.api.nvim_set_hl(0, group, entry.look)
+    end
   end
 end
+console()
+vim.api.nvim_create_autocmd({ "ColorScheme", "OptionSet" }, {
+  group = vim.api.nvim_create_augroup("tsumugi_console_colours", { clear = true }),
+  callback = function(ev)
+    if ev.event == "ColorScheme" or ev.match == "background" then
+      console()
+    end
+  end,
+})
+vim.wo[w].winhighlight = "Normal:TsumugiConsole"
 for _, m in ipairs(marks) do
   pcall(vim.api.nvim_buf_set_extmark, b, ns, m[1], m[2], { end_col = m[3], hl_group = m[4] })
 end

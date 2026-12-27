@@ -610,6 +610,29 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn changing_the_colour_scheme_restores_marks_even_on_a_quiet_console() {
+        let (e, _rx) = start().await;
+        let mark = Mark {
+            line: 0,
+            start: 0,
+            end: 1,
+            fg: "#123456".into(),
+            bg: None,
+            bold: false,
+            italic: false,
+            underline: false,
+        };
+        let fg = format!("synIDattr(hlID('{}'), 'fg#')", mark.group());
+        e.show(&lines(&["x"]), &[mark], (0, 0), true, "#101010")
+            .await
+            .unwrap();
+        e.exec("vim.cmd('colorscheme default')", vec![])
+            .await
+            .unwrap();
+        assert_eq!(e.eval(&fg).await, Value::from("#123456"));
+    }
+
+    #[tokio::test]
     async fn marks_keep_their_colours_after_the_colour_scheme_is_loaded_again() {
         let (e, _rx) = start().await;
         let mark = Mark {
