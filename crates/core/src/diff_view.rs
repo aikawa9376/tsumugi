@@ -434,18 +434,24 @@ pub fn parts(lines: &[DiffLine]) -> Vec<(String, std::ops::Range<usize>)> {
         .collect()
 }
 
-/// The files of the stream `lines` of `rev` that stand viewed: those whose
-/// lines still come to the digest they were marked with.
-pub fn viewed(lines: &[DiffLine], rev: &Rev, marks: &[review::Viewed]) -> BTreeSet<String> {
+/// The digest to record when each file is marked viewed.
+pub fn file_digests(lines: &[DiffLine]) -> HashMap<String, String> {
     parts(lines)
         .into_iter()
-        .filter(|(path, range)| {
-            let digest = review::digest(&lines[range.clone()]);
-            marks
-                .iter()
-                .any(|m| &m.rev == rev && &m.path == path && m.digest == digest)
-        })
-        .map(|(path, _)| path)
+        .map(|(path, range)| (path, review::digest(&lines[range])))
+        .collect()
+}
+
+/// Files whose lines still match the digest they were marked with.
+pub fn viewed(
+    digests: &HashMap<String, String>,
+    rev: &Rev,
+    marks: &[review::Viewed],
+) -> BTreeSet<String> {
+    marks
+        .iter()
+        .filter(|m| &m.rev == rev && digests.get(&m.path) == Some(&m.digest))
+        .map(|m| m.path.clone())
         .collect()
 }
 
@@ -1024,13 +1030,13 @@ mod tests {
             digest: review::digest(&lines[of]),
         };
         let marks = [mark("a", 0..2), mark("b", 0..2)];
-        let seen = viewed(&lines, &Rev::WorkingCopy, &marks);
+        let seen = viewed(&file_digests(&lines), &Rev::WorkingCopy, &marks);
         assert_eq!(
             seen.into_iter().collect::<Vec<_>>(),
             ["a"],
             "b's lines changed"
         );
-        assert!(viewed(&lines, &Rev::Commit("c".into()), &marks).is_empty());
+        assert!(viewed(&file_digests(&lines), &Rev::Commit("c".into()), &marks).is_empty());
         let only_a = BTreeSet::from(["a".to_string()]);
         let folded = fold_viewed(&lines, &only_a);
         let texts: Vec<_> = folded.iter().map(|l| l.text.as_str()).collect();

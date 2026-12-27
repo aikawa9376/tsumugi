@@ -3,10 +3,10 @@
 use crate::bridge::AppCtx;
 use crate::components::InlineField;
 use crate::details::changes::DiffRows;
-use crate::review::{GuideRows, ResumePanel, ReviewRows, guide_group};
+use crate::review::{GuideRows, Lines, ResumePanel, ReviewRows, Shared, guide_group};
 use crate::shell::overlays::menu_opener;
 use dioxus::prelude::*;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 use tsumugi_core::content::{Area, Opening, Tab, WindowId};
@@ -20,19 +20,20 @@ use tsumugi_core::viewers::{Diff, FileKind, ViewerAction, is_text};
 use tsumugi_model::{
     EnvironmentId,
     repository::{Change, DiffLine, Listing, Rev, Spot},
+    review::GuideDraft,
 };
 
 type ListingResult = Result<Listing, String>;
-type Listings = HashMap<Spot, Rc<ListingResult>>;
+type Listings = HashMap<Spot, Shared<ListingResult>>;
 
 fn snapshot(
-    previous: Option<&Rc<ListingResult>>,
+    previous: Option<&Shared<ListingResult>>,
     current: Option<&ListingResult>,
-) -> Option<Rc<ListingResult>> {
+) -> Option<Shared<ListingResult>> {
     let current = current?;
     match previous {
-        Some(old) if old.as_ref() == current => Some(old.clone()),
-        _ => Some(Rc::new(current.clone())),
+        Some(old) if &**old == current => Some(old.clone()),
+        _ => Some(Shared::new(current.clone())),
     }
 }
 
@@ -52,7 +53,7 @@ fn spliced(
         };
         let Some(Ok(Listing::Diff(whole))) = listings
             .get(&Spot::Whole(rev.clone(), change.clone()))
-            .map(Rc::as_ref)
+            .map(std::ops::Deref::deref)
         else {
             continue;
         };
@@ -67,6 +68,70 @@ fn spliced(
         lines.splice(start..end, whole.iter().cloned());
     }
     lines
+}
+
+fn use_lines(source: Option<Shared<ListingResult>>) -> Option<Lines> {
+    use_memo(use_reactive((&source,), |(source,)| {
+        match source.as_deref() {
+            Some(Ok(Listing::Diff(lines))) => Some(Shared::new(lines.clone())),
+            _ => None,
+        }
+    }))()
+}
+
+fn use_stream(
+    source: Option<Shared<ListingResult>>,
+    guided: bool,
+    digest: impl Fn(&[DiffLine]) -> String + 'static,
+) -> (Lines, Option<String>) {
+    let lines = use_lines(source);
+    let stamp = use_memo(use_reactive((&lines, &guided), move |(lines, guided)| {
+        lines.filter(|_| guided).map(|lines| digest(&lines))
+    }));
+    let empty = use_hook(Lines::default);
+    (lines.unwrap_or(empty), stamp())
+}
+
+fn use_file_digests(lines: &Lines) -> Shared<HashMap<String, String>> {
+    use_memo(use_reactive((lines,), |(lines,)| {
+        Shared::new(diff_view::file_digests(&lines))
+    }))()
+}
+
+#[derive(Clone, PartialEq)]
+struct Layout {
+    lines: Lines,
+    sections: Vec<GuideHeading>,
+    indices: Shared<Vec<usize>>,
+}
+
+fn use_layout(
+    full: &Lines,
+    draft: &Option<GuideDraft>,
+    seen: &BTreeSet<String>,
+    rev: &Rev,
+    toggled: Signal<HashSet<(Rev, usize)>>,
+) -> Option<Layout> {
+    use_memo(use_reactive(
+        (full, draft, seen, rev),
+        move |(full, draft, seen, rev)| {
+            let draft = draft?;
+            let toggled = toggled.read();
+            let layout = GuideLayout::new(&full, &draft, &seen, |id| {
+                toggled.contains(&(rev.clone(), id))
+            });
+            Some(Layout {
+                lines: Shared::new(layout.lines),
+                sections: layout.sections,
+                indices: Shared::new(layout.indices),
+            })
+        },
+    ))()
+}
+
+#[component]
+fn StructuralRows(lines: Lines) -> Element {
+    rsx! { DiffRows { lines: lines.to_vec() } }
 }
 
 /// Whether a diff of the file is drawn as two pictures rather than lines.
@@ -145,43 +210,38 @@ pub(crate) fn DiffWindow(
         },
     ));
     let (listings, merge_base) = selected();
-    let files = match listings.get(&Spot::Files(rev.clone())).map(Rc::as_ref) {
+    let files = match listings
+        .get(&Spot::Files(rev.clone()))
+        .map(std::ops::Deref::deref)
+    {
         Some(Ok(Listing::Files(files))) => files.clone(),
         _ => Vec::new(),
     };
-    let structural = match structural_spot
-        .as_ref()
-        .and_then(|spot| listings.get(spot))
-        .map(Rc::as_ref)
-    {
-        Some(Ok(Listing::Diff(lines))) => Some(lines.clone()),
-        _ => None,
-    };
-    let mut stream = listings
-        .get(&Spot::Stream(rev.clone()))
-        .map(|r| r.as_ref().clone());
-    if !guided
-        && !unfolded.is_empty()
-        && let Some(Ok(Listing::Diff(lines))) = &mut stream
-    {
-        *lines = spliced(&listings, &rev, &files, &unfolded, std::mem::take(lines));
-    }
-    let full = match &stream {
-        Some(Ok(Listing::Diff(lines))) => lines.clone(),
-        _ => Vec::new(),
-    };
+    let structural = use_lines(
+        structural_spot
+            .as_ref()
+            .and_then(|spot| listings.get(spot))
+            .cloned(),
+    );
+    let stream = listings.get(&Spot::Stream(rev.clone()));
+    let (full, stamp) = use_stream(stream.cloned(), guided, tsumugi_model::review::digest);
+    let stream = stream.map(std::ops::Deref::deref);
     // Guide ordinals refer to the original stream, but viewed marks include unfolded files.
-    let marks_full = if guided && !unfolded.is_empty() {
-        spliced(&listings, &rev, &files, &unfolded, full.clone())
-    } else {
-        full.clone()
-    };
-    // The stream's original hunk ordinals are stable across drawing choices.
-    // A live edit in Guide mode needs a new freshness judgment from the host.
-    let stamp = match &stream {
-        Some(Ok(Listing::Diff(lines))) if guided => Some(tsumugi_model::review::digest(lines)),
-        _ => None,
-    };
+    let marks_full = use_memo(use_reactive(
+        (&full, &listings, &rev, &unfolded),
+        move |(full, listings, rev, unfolded)| {
+            let Some(Ok(Listing::Files(files))) = listings
+                .get(&Spot::Files(rev.clone()))
+                .map(std::ops::Deref::deref)
+            else {
+                return full;
+            };
+            if unfolded.is_empty() {
+                return full;
+            }
+            Shared::new(spliced(&listings, &rev, files, &unfolded, full.to_vec()))
+        },
+    ))();
     use_effect(use_reactive(
         (&environment, &worktree, &rev, &guided, &stamp),
         move |(environment, worktree, rev, _, _)| {
@@ -220,7 +280,10 @@ pub(crate) fn DiffWindow(
             });
         },
     ));
-    let seen = diff_view::viewed(&marks_full, &rev, &marks.read());
+    let digests = use_file_digests(&marks_full);
+    let seen = use_memo(use_reactive((&digests, &rev), move |(digests, rev)| {
+        diff_view::viewed(&digests, &rev, &marks.read())
+    }))();
     let toggled = use_signal(HashSet::<(Rev, usize)>::new);
     let mut guide_jump = use_signal(|| None::<usize>);
     let mut guide_jump_path = use_signal(|| None::<String>);
@@ -237,12 +300,7 @@ pub(crate) fn DiffWindow(
     } else {
         None
     };
-    let layout = guide.as_ref().map(|g| {
-        let toggled = toggled.read();
-        GuideLayout::new(&full, &g.guide.draft, &seen, |id| {
-            toggled.contains(&(rev.clone(), id))
-        })
-    });
+    let layout = use_layout(&full, &draft, &seen, &rev, toggled);
     let fold_section = {
         let rev = rev.clone();
         move |id| {
@@ -358,31 +416,31 @@ pub(crate) fn DiffWindow(
             })
         }
     };
-    let stream = stream.map(|read| {
-        read.map(|listing| match listing {
-            Listing::Diff(lines) if !guided => Listing::Diff(diff_view::fold_viewed(&lines, &seen)),
-            other => other,
-        })
-    });
+    let displayed = use_memo(use_reactive(
+        (&marks_full, &seen, &guided),
+        |(lines, seen, guided)| {
+            if guided || seen.is_empty() {
+                lines
+            } else {
+                Shared::new(diff_view::fold_viewed(&lines, &seen))
+            }
+        },
+    ))();
     let mark_viewed = {
-        let (environment, worktree, rev, full, seen) = (
+        let (environment, worktree, rev, seen) = (
             environment.clone(),
             worktree.clone(),
             rev.clone(),
-            marks_full,
             seen.clone(),
         );
         move |path: String| {
-            let Some((_, range)) = diff_view::parts(&full)
-                .into_iter()
-                .find(|(p, _)| *p == path)
-            else {
+            let Some(digest) = digests.get(&path) else {
                 return;
             };
             let mark = tsumugi_model::review::Viewed {
                 rev: rev.clone(),
                 path: path.clone(),
-                digest: tsumugi_model::review::digest(&full[range]),
+                digest: digest.clone(),
             };
             let ask = tsumugi_protocol::Ask::MarkViewed {
                 worktree: worktree.clone(),
@@ -504,8 +562,7 @@ pub(crate) fn DiffWindow(
     let cursorless = if guided {
         layout.is_none()
     } else {
-        structural.is_some()
-            || !matches!(&stream, Some(Ok(Listing::Diff(lines))) if !lines.is_empty())
+        structural.is_some() || displayed.is_empty()
     };
     let tab = Tab::Diff {
         environment: environment.clone(),
@@ -696,7 +753,7 @@ pub(crate) fn DiffWindow(
                                 guide: GuideRows {
                                     summary: guide.guide.draft.summary,
                                     sections: layout.sections,
-                                    original: Rc::new(full),
+                                    original: full,
                                     indices: layout.indices,
                                     jump: guide_jump,
                                     jump_path: guide_jump_path,
@@ -724,13 +781,13 @@ pub(crate) fn DiffWindow(
                         }
                     } else if let Some(lines) = structural {
                         Scrolling { window, id: id.clone(), command: ReadSignal::from(command), lines: lines.clone() }
-                        DiffRows { lines }
+                        StructuralRows { lines }
                     } else {
                     match stream {
                         None => rsx! { p { "Reading…" } },
                         Some(Err(error)) => rsx! { Scrolling { window, id: id.clone(), command: ReadSignal::from(command) } div { class: "git-error", "{error}" } },
-                        Some(Ok(Listing::Diff(lines))) if lines.is_empty() => rsx! { Scrolling { window, id: id.clone(), command: ReadSignal::from(command) } p { "No changes" } },
-                        Some(Ok(Listing::Diff(lines))) => rsx! {
+                        Some(Ok(Listing::Diff(_))) if displayed.is_empty() => rsx! { Scrolling { window, id: id.clone(), command: ReadSignal::from(command) } p { "No changes" } },
+                        Some(Ok(Listing::Diff(_))) => rsx! {
                             ReviewRows {
                                 key: "files-{window}",
                                 window,
@@ -738,7 +795,7 @@ pub(crate) fn DiffWindow(
                                 worktree: worktree.clone(),
                                 path: opened.clone().unwrap_or_default(),
                                 rev: rev.clone(),
-                                lines,
+                                lines: displayed,
                                 command: ReadSignal::from(command),
                                 start: jump().0.or(opened.clone()),
                                 jumps: jump().1,
@@ -902,7 +959,7 @@ fn Scrolling(
     window: WindowId,
     id: String,
     command: ReadSignal<Option<crate::viewers::Command>>,
-    #[props(default)] lines: Vec<DiffLine>,
+    #[props(default)] lines: Lines,
 ) -> Element {
     let app = use_context::<AppCtx>();
     let last =
@@ -1047,12 +1104,83 @@ pub(crate) fn PictureDiff(
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    async fn moving_the_cursor_reuses_ten_thousand_lines_and_their_digests() {
+        use std::cell::{Cell, RefCell};
+        use tsumugi_model::repository::DiffKind;
+
+        #[derive(Default)]
+        struct Probe {
+            pane: Cell<Option<Signal<tsumugi_core::review::Pane>>>,
+            calls: Cell<usize>,
+            digests: RefCell<Vec<Shared<HashMap<String, String>>>>,
+            draws: RefCell<Vec<(usize, Lines, Lines)>>,
+        }
+        let probe = Rc::new(Probe::default());
+        let mut dom = VirtualDom::new(|| {
+            let probe = use_context::<Rc<Probe>>();
+            let pane = use_signal(tsumugi_core::review::Pane::default);
+            probe.pane.set(Some(pane));
+            let source = use_hook(|| {
+                let mut lines = vec![
+                    DiffLine {
+                        kind: DiffKind::Context,
+                        text: "line".into()
+                    };
+                    10_000
+                ];
+                lines[0].kind = DiffKind::File;
+                Shared::new(Ok(Listing::Diff(lines)))
+            });
+            let counter = probe.clone();
+            let (full, stamp) = use_stream(Some(source), true, move |lines| {
+                counter.calls.set(counter.calls.get() + 1);
+                tsumugi_model::review::digest(lines)
+            });
+            assert!(stamp.is_some());
+            let digests = use_file_digests(&full);
+            assert_eq!(digests.len(), 1);
+            probe.digests.borrow_mut().push(digests);
+            let draft = tsumugi_model::review::GuideDraft {
+                summary: String::new(),
+                sections: vec![],
+            };
+            let toggled = use_signal(HashSet::new);
+            let layout = use_layout(
+                &full,
+                &Some(draft),
+                &Default::default(),
+                &Rev::WorkingCopy,
+                toggled,
+            )
+            .unwrap();
+            let reading = tsumugi_core::review::Reading::new(&full, "", &Rev::WorkingCopy, &[]);
+            let cursor = pane.read().cursor(&reading);
+            probe.draws.borrow_mut().push((cursor, full, layout.lines));
+            rsx! {}
+        })
+        .with_root_context(probe.clone());
+        dom.rebuild_in_place();
+        let mut pane = probe.pane.get().unwrap();
+        dom.in_runtime(|| pane.write().place(42));
+        dom.render_immediate(&mut dioxus::core::NoOpMutations);
+        let draws = probe.draws.borrow();
+        assert_eq!(draws.len(), 2);
+        assert_eq!((draws[0].0, draws[1].0), (0, 42));
+        assert_eq!(draws[1].1.len(), 10_000);
+        assert!(draws[0].1 == draws[1].1);
+        assert!(draws[0].2 == draws[1].2);
+        assert_eq!(probe.calls.get(), 1);
+        let digests = probe.digests.borrow();
+        assert!(digests[0] == digests[1]);
+    }
+
     #[test]
     fn unchanged_listings_share_storage_but_replacements_do_not() {
-        let first = Rc::new(Ok(Listing::Diff(Vec::new())));
-        let equal = first.as_ref().clone();
+        let first = Shared::new(Ok(Listing::Diff(Vec::new())));
+        let equal = (*first).clone();
         let same = snapshot(Some(&first), Some(&equal)).unwrap();
-        assert!(Rc::ptr_eq(&same, &first));
+        assert!(same == first);
         let updated = Ok(Listing::Diff(vec![DiffLine {
             kind: tsumugi_model::repository::DiffKind::Context,
             text: "new".into(),

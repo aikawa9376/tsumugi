@@ -28,6 +28,33 @@ use crate::bridge::AppCtx;
 use crate::components::InlineField;
 use crate::viewers::Command;
 
+/// A new allocation denotes a new snapshot. Dioxus compares props and
+/// hook dependencies on every draw, including moves within the same diff.
+#[derive(Clone, Default)]
+pub(crate) struct Shared<T>(Rc<T>);
+
+impl<T> Shared<T> {
+    pub(crate) fn new(value: T) -> Self {
+        Self(Rc::new(value))
+    }
+}
+
+impl<T> std::ops::Deref for Shared<T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        &self.0
+    }
+}
+
+impl<T> PartialEq for Shared<T> {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+pub(crate) type Lines = Shared<Vec<DiffLine>>;
+type WordMarks = Shared<Vec<Vec<(usize, usize)>>>;
+
 /// A session a review can be sent to.
 #[derive(Debug, Clone, PartialEq)]
 struct Destination {
@@ -66,7 +93,9 @@ struct Review_ {
     worktree: PathBuf,
     path: String,
     rev: Rev,
-    lines: Vec<DiffLine>,
+    lines: Lines,
+    numbers: Shared<Vec<notes::Numbers>>,
+    github: Memo<Vec<Judged>>,
     guide: Option<GuideRows>,
     pane: Signal<Pane>,
     comments: Signal<Vec<Judged>>,
@@ -135,7 +164,7 @@ impl Review_ {
             let (source, offset) = self
                 .guide
                 .as_ref()
-                .map_or((&self.lines, at), |g| (g.original.as_ref(), g.indices[at]));
+                .map_or((&self.lines, at), |g| (&g.original, g.indices[at]));
             let line = tsumugi_core::diff_view::new_line_at(source, offset);
             onneovim.call((Some(reading.path_at(at).to_string()), line));
         } else {
@@ -227,7 +256,7 @@ impl Review_ {
     /// The comments kept and the threads of GitHub's, as the diff draws them.
     fn all(&self) -> Vec<Judged> {
         let mut all = self.comments.peek().clone();
-        all.extend(self.github_threads(&self.threads.peek()));
+        all.extend(self.github.peek().iter().cloned());
         all
     }
 
@@ -255,16 +284,14 @@ impl Review_ {
         });
     }
 
-    fn github_threads(&self, threads: &[LineThread]) -> Vec<Judged> {
-        let original = self
-            .guide
-            .as_ref()
-            .map_or(&self.lines, |g| g.original.as_ref());
-        tsumugi_core::review::github_threads(original, &self.path, &self.rev, threads)
-    }
-
     fn reading<'a>(&'a self, comments: &'a [Judged]) -> Reading<'a> {
-        Reading::new(&self.lines, &self.path, &self.rev, comments)
+        Reading::numbered(
+            &self.lines,
+            &self.path,
+            &self.rev,
+            comments,
+            self.numbers.as_slice().into(),
+        )
     }
 
     /// Read what the work host keeps again, and say why when it cannot.
@@ -520,10 +547,10 @@ fn row_lines(row: Row) -> Vec<usize> {
 
 /// A line's text with the words it changed marked.
 #[component]
-fn Words(text: String, marks: Vec<(usize, usize)>) -> Element {
+fn Words(i: usize, lines: Lines, marks: WordMarks) -> Element {
     rsx! {
         span { class: "rv-text-line",
-            for (k , (piece , marked)) in pieces(&text, &marks).into_iter().enumerate() {
+            for (k , (piece , marked)) in pieces(&lines[i].text, &marks[i]).into_iter().enumerate() {
                 if marked { span { key: "{k}", class: "rv-word", "{piece}" } } else { "{piece}" }
             }
         }
@@ -534,12 +561,12 @@ fn Words(text: String, marks: Vec<(usize, usize)>) -> Element {
 #[component]
 fn LineCell(
     i: usize,
-    line: DiffLine,
+    lines: Lines,
     number: Option<u32>,
     /// The session that wrote the line, on the new side.
     #[props(default)]
     by: Option<String>,
-    marks: Vec<(usize, usize)>,
+    marks: WordMarks,
     class: String,
     pane: Signal<Pane>,
 ) -> Element {
@@ -557,7 +584,7 @@ fn LineCell(
                 pane.write().place(i);
             },
             NewNumber { number, by: by.clone() }
-            Words { text: line.text.clone(), marks }
+            Words { i, lines, marks }
             if class.contains("rv-cursor") && let Some(by) = by { span { class: "rv-by", "written by {by}" } }
         }
     }
@@ -608,40 +635,40 @@ fn Thread(judged: Judged, at: bool, outdated: bool) -> Element {
 }
 
 struct PreparedDiff {
-    lines: Vec<DiffLine>,
+    lines: Lines,
     two: bool,
     guided: bool,
-    numbers: Vec<notes::Numbers>,
+    numbers: Shared<Vec<notes::Numbers>>,
     drawn: Vec<Row>,
-    marks: Vec<Vec<(usize, usize)>>,
+    marks: WordMarks,
     folded: Vec<(usize, u32)>,
 }
 
 impl PreparedDiff {
     fn get<'a>(
         cache: &'a mut Option<Self>,
-        lines: &[DiffLine],
+        lines: &Lines,
         two: bool,
         guided: bool,
         mark: impl FnOnce(&[DiffLine]) -> Vec<Vec<(usize, usize)>>,
     ) -> &'a Self {
         if cache
             .as_ref()
-            .is_some_and(|p| p.two != two || p.guided != guided || p.lines != lines)
+            .is_some_and(|p| p.two != two || p.guided != guided || &p.lines != lines)
         {
             *cache = None;
         }
         cache.get_or_insert_with(|| Self {
-            lines: lines.to_vec(),
+            lines: lines.clone(),
             two,
             guided,
-            numbers: notes::numbered(lines),
+            numbers: Shared::new(notes::numbered(lines)),
             drawn: if two {
                 rows(lines)
             } else {
                 (0..lines.len()).map(Row::Whole).collect()
             },
-            marks: mark(lines),
+            marks: Shared::new(mark(lines)),
             folded: if guided { Vec::new() } else { folds(lines) },
         })
     }
@@ -658,7 +685,7 @@ pub(crate) fn ReviewRows(
     worktree: PathBuf,
     path: String,
     rev: Rev,
-    lines: Vec<DiffLine>,
+    lines: Lines,
     #[props(default)] guide: Option<GuideRows>,
     command: ReadSignal<Option<Command>>,
     #[props(default)] start: Option<String>,
@@ -690,6 +717,23 @@ pub(crate) fn ReviewRows(
     let mut searching = use_signal(|| None::<String>);
     let mut hide_notes = use_signal(|| false);
     let mut sought = use_signal(String::new);
+    let guided = guide.is_some();
+    let cache = use_hook(|| Rc::new(std::cell::RefCell::new(None)));
+    let mut cache = cache.borrow_mut();
+    let PreparedDiff {
+        numbers,
+        drawn,
+        marks,
+        folded,
+        ..
+    } = PreparedDiff::get(&mut cache, &lines, two, guided, word_marks);
+    let original = guide.as_ref().map_or(&lines, |g| &g.original);
+    let github = use_memo(use_reactive(
+        (original, &path, &rev),
+        move |(original, path, rev)| {
+            tsumugi_core::review::github_threads(&original, &path, &rev, &threads.read())
+        },
+    ));
     let this = Review_ {
         app,
         environment: environment.clone(),
@@ -697,6 +741,8 @@ pub(crate) fn ReviewRows(
         path: path.clone(),
         rev: rev.clone(),
         lines: lines.clone(),
+        numbers: numbers.clone(),
+        github,
         guide: guide.clone(),
         pane,
         comments,
@@ -726,7 +772,6 @@ pub(crate) fn ReviewRows(
             .read_threads()
         }
     }));
-    let guided = guide.is_some();
     use_effect(use_reactive((&lines, &guided), move |(_, guided)| {
         if guided {
             // A fold, viewed mark or fresh guide can put other lines at the
@@ -827,25 +872,9 @@ pub(crate) fn ReviewRows(
             ));
         },
     ));
-    let cache = use_hook(|| Rc::new(std::cell::RefCell::new(None)));
-    let mut cache = cache.borrow_mut();
-    let PreparedDiff {
-        numbers,
-        drawn,
-        marks,
-        folded,
-        ..
-    } = PreparedDiff::get(&mut cache, &lines, two, guided, word_marks);
-    let original = guide.as_ref().map_or(&lines, |g| g.original.as_ref());
-    let github = use_memo(use_reactive(
-        (original, &path, &rev),
-        move |(original, path, rev)| {
-            tsumugi_core::review::github_threads(&original, &path, &rev, &threads.read())
-        },
-    ));
     let mut all = comments.read().clone();
     all.extend(github());
-    let reading = Reading::numbered(&lines, &path, &rev, &all, numbers.as_slice().into());
+    let reading = this.reading(&all);
     let index = reading.index();
     let state = pane.read().clone();
     let cursor = state.cursor(&reading);
@@ -889,13 +918,20 @@ pub(crate) fn ReviewRows(
         .count();
     let from_github = all.len() - kept_count;
     let choices = destinations(app, &environment, &worktree);
-    let written_now = written.read().clone();
-    let by: Vec<Option<String>> = reading
-        .written_by(&written_now)
-        .into_iter()
-        .map(|by| by.map(str::to_string))
-        .collect();
-    let kept = reading.written(&written_now);
+    let by = use_memo(use_reactive(
+        (&lines, &path, &rev, numbers),
+        move |(lines, path, rev, numbers)| {
+            let reading = Reading::numbered(&lines, &path, &rev, &[], numbers.as_slice().into());
+            Shared::new(
+                reading
+                    .written_by(&written.read())
+                    .into_iter()
+                    .map(|by| by.map(str::to_string))
+                    .collect::<Vec<_>>(),
+            )
+        },
+    ))();
+    let kept = reading.written(&written.read());
     rsx! {
         div { id: "{id}", class: "review",
             div { class: if two { "rv-lines two" } else { "rv-lines" },
@@ -923,7 +959,7 @@ pub(crate) fn ReviewRows(
                                 this.app.dispatch(Msg::DiffUnfold {
                                     environment: this.environment.clone(),
                                     worktree: this.worktree.clone(),
-                                    path: Reading::new(&this.lines, &this.path, &this.rev, &[]).path_at(i).to_string(),
+                                    path: this.reading(&[]).path_at(i).to_string(),
                                 });
                             } },
                             "⋯ {hidden} unchanged lines"
@@ -932,8 +968,8 @@ pub(crate) fn ReviewRows(
                     match *row {
                         Row::Whole(i) if two && lines[i].kind == DiffKind::Context && numbers[i].old.is_some() => rsx! {
                             div { key: "{k}", class: "rv-row2",
-                                LineCell { i, line: lines[i].clone(), number: numbers[i].old, marks: Vec::new(), class: line_class(lines[i].kind, i == cursor, marking && (first..=last_marked).contains(&i), index.standing[i]), pane }
-                                LineCell { i, line: lines[i].clone(), number: numbers[i].new, by: by[i].clone(), marks: Vec::new(), class: line_class(lines[i].kind, i == cursor, marking && (first..=last_marked).contains(&i), index.standing[i]), pane }
+                                LineCell { i, lines: lines.clone(), number: numbers[i].old, marks: marks.clone(), class: line_class(lines[i].kind, i == cursor, marking && (first..=last_marked).contains(&i), index.standing[i]), pane }
+                                LineCell { i, lines: lines.clone(), number: numbers[i].new, by: by[i].clone(), marks: marks.clone(), class: line_class(lines[i].kind, i == cursor, marking && (first..=last_marked).contains(&i), index.standing[i]), pane }
                             }
                         },
                         Row::Whole(i) => rsx! {
@@ -951,7 +987,7 @@ pub(crate) fn ReviewRows(
                                 },
                                 span { class: "rv-no", "{numbers[i].old.map(|n| n.to_string()).unwrap_or_default()}" }
                                 NewNumber { number: numbers[i].new, by: by[i].clone() }
-                                if lines[i].kind == DiffKind::Difft { "{lines[i].text}" } else { Words { text: lines[i].text.clone(), marks: marks[i].clone() } }
+                                if lines[i].kind == DiffKind::Difft { "{lines[i].text}" } else { Words { i, lines: lines.clone(), marks: marks.clone() } }
                                 if i == cursor && let Some(by) = &by[i] { span { class: "rv-by", "written by {by}" } }
                                 if lines[i].kind == DiffKind::File && viewed.contains(&lines[i].text) {
                                     span { class: "rv-viewed", title: "Viewed: folded until its diff changes (V)", "✓ viewed" }
@@ -961,10 +997,10 @@ pub(crate) fn ReviewRows(
                         Row::Pair(old, new) if two => rsx! {
                             div { key: "{k}", class: "rv-row2",
                                 if let Some(i) = old {
-                                    LineCell { i, line: lines[i].clone(), number: numbers[i].old, marks: marks[i].clone(), class: line_class(lines[i].kind, i == cursor, marking && (first..=last_marked).contains(&i), index.standing[i]), pane }
+                                    LineCell { i, lines: lines.clone(), number: numbers[i].old, marks: marks.clone(), class: line_class(lines[i].kind, i == cursor, marking && (first..=last_marked).contains(&i), index.standing[i]), pane }
                                 } else { div { class: "rv-line rv-empty" } }
                                 if let Some(i) = new {
-                                    LineCell { i, line: lines[i].clone(), number: numbers[i].new, by: by[i].clone(), marks: marks[i].clone(), class: line_class(lines[i].kind, i == cursor, marking && (first..=last_marked).contains(&i), index.standing[i]), pane }
+                                    LineCell { i, lines: lines.clone(), number: numbers[i].new, by: by[i].clone(), marks: marks.clone(), class: line_class(lines[i].kind, i == cursor, marking && (first..=last_marked).contains(&i), index.standing[i]), pane }
                                 } else { div { class: "rv-line rv-empty" } }
                             }
                         },
@@ -984,7 +1020,7 @@ pub(crate) fn ReviewRows(
                                     },
                                     span { class: "rv-no", "{numbers[i].old.map(|n| n.to_string()).unwrap_or_default()}" }
                                     NewNumber { number: numbers[i].new, by: by[i].clone() }
-                                    Words { text: lines[i].text.clone(), marks: marks[i].clone() }
+                                    Words { i, lines: lines.clone(), marks: marks.clone() }
                                     if i == cursor && let Some(by) = &by[i] { span { class: "rv-by", "written by {by}" } }
                                 }
                             }
@@ -1123,10 +1159,13 @@ mod tests {
     fn prepared_diff_reuses_marks_across_pane_updates() {
         let mut cache = None;
         let calls = Cell::new(0);
-        let mut lines = vec![DiffLine {
-            kind: DiffKind::Context,
-            text: "a".into(),
-        }];
+        let mut lines = Shared::new(vec![
+            DiffLine {
+                kind: DiffKind::Context,
+                text: "a".into(),
+            };
+            10_000
+        ]);
         for (text, two, guided, count) in [
             ("a", false, false, 1),
             ("a", false, false, 1),
@@ -1134,11 +1173,17 @@ mod tests {
             ("b", true, false, 3),
             ("b", true, true, 4),
         ] {
-            lines[0].text = text.into();
+            if lines[0].text != text {
+                let mut replacement = lines.to_vec();
+                replacement[0].text = text.into();
+                lines = Shared::new(replacement);
+            }
+            let lines = lines.clone();
             PreparedDiff::get(&mut cache, &lines, two, guided, |lines| {
                 calls.set(calls.get() + 1);
                 word_marks(lines)
             });
+            assert!(cache.as_ref().unwrap().lines == lines);
             assert_eq!(calls.get(), count);
         }
     }
