@@ -203,6 +203,14 @@ impl Collector {
         }
     }
 
+    /// Forget the messages and what they link to, but not what waits in the
+    /// queue, as a transcript read on only for its usage needs.
+    pub(crate) fn clear_except_queue(&mut self) {
+        let queue = std::mem::take(&mut self.queue);
+        self.clear();
+        self.queue = queue;
+    }
+
     /// Forget every line taken in, as a transcript read again from its start
     /// needs.
     pub(crate) fn clear(&mut self) {

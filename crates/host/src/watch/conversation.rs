@@ -36,6 +36,7 @@ struct Held {
 struct Sample {
     stamp: Option<u64>,
     sights: Vec<u64>,
+    full: bool,
     again: u64,
     question: Option<(String, serde_json::Value)>,
     notes: Option<(SessionId, [Option<pictures::Stamp>; 2])>,
@@ -155,7 +156,10 @@ pub(super) async fn watch(mut watched: Watched) {
                 .iter()
                 .any(|w| w.sight.subagents && w.sight.session.as_ref() == Some(&s.id));
             let budget = s.delegation.filter(|id| guarded.contains_key(id));
+            let copy_for_question = reads_question && !transcript && waiting_for_input(&s);
+            let full = transcript || copy_for_question || overview || subagents;
             let sample = Sample {
+                full,
                 stamp: held.reader.stamp(),
                 sights: seen
                     .iter()
@@ -201,11 +205,15 @@ pub(super) async fn watch(mut watched: Watched) {
             let host_queued = sample.queued.clone();
             held.last = Some(sample);
             let mut kept = std::mem::take(&mut thumbs);
-            let copy_for_question = reads_question && !transcript && waiting_for_input(&s);
+            if !transcript {
+                held.headers.clear();
+                held.cached.clear();
+                held.quoted.clear();
+            }
             let read = crate::environment::spawn_blocking(move || {
                 let reader = &mut held.reader;
                 let (links, stats) =
-                    sample_conversation(&mut **reader, overview || subagents, asks);
+                    sample_conversation(&mut **reader, overview || subagents, full);
                 let mut queued = reader.queued();
                 let mut queued_ids = vec![None; queued.len()];
                 queued.extend(host_queued.0);
