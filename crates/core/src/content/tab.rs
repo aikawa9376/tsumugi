@@ -289,7 +289,10 @@ fn words_of(word: &str) -> Vec<String> {
     if let Some((_, rest)) = word.split_once("://") {
         let rest = rest.split(['?', '#']).next().unwrap_or_default();
         let mut parts = rest.split('/');
-        let host = parts.next().unwrap_or_default();
+        let authority = parts.next().unwrap_or_default();
+        let host = authority
+            .rsplit_once('@')
+            .map_or(authority, |(_, host)| host);
         let named = parts
             .rfind(|p| {
                 !p.is_empty() && !URL_KINDS.contains(p) && !p.chars().all(|c| c.is_ascii_digit())
@@ -348,7 +351,14 @@ pub fn label_from(prompt: &str) -> String {
         }
     }
     match words.len() {
-        0 => fitted(clauses_of(prompt)),
+        // A URL with no usable words still must not expose credentials or a query.
+        0 => fitted(clauses_of(
+            &prompt
+                .split_whitespace()
+                .filter(|word| !word.contains("://"))
+                .collect::<Vec<_>>()
+                .join(" "),
+        )),
         _ => words[..words.len().min(3)].join("-"),
     }
 }
@@ -821,6 +831,16 @@ mod tests {
             label_from("https://github.com/owner/felis-gui/issues/3 を直して"),
             "felis-guiを直して"
         );
+    }
+
+    #[test]
+    fn url_credentials_and_queries_do_not_become_session_names() {
+        assert_eq!(label_from("https://user:secret@example.org/"), "example");
+        assert_eq!(
+            label_from("https://user:secret@127.0.0.1/?key=value"),
+            "session"
+        );
+        assert_eq!(label_from("https://127.0.0.1/?key=value"), "session");
     }
 
     #[test]
