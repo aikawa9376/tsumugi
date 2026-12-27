@@ -8,12 +8,15 @@ import io.github.aikawa9376.tsumugi.core.ConnectorLoginOutcome
 import io.github.aikawa9376.tsumugi.core.ConnectorLoginStart
 import io.github.aikawa9376.tsumugi.core.RedirectCheck
 import java.net.Socket
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -48,6 +51,7 @@ private class Calls {
     var keepOutcome: ConnectorLoginOutcome = ConnectorLoginOutcome.Done
     var startResult: Result<ConnectorLoginStart> = Result.success(started)
     var finishOutcome: ConnectorLoginOutcome = ConnectorLoginOutcome.Done
+    var finishGate: CompletableDeferred<Unit>? = null
     var browserWorks = true
     var listener: RedirectListener? = null
     var heard: String? = null
@@ -58,7 +62,7 @@ private class Calls {
         steps = SignInSteps(
             keepClient = { id, secret -> this.kept += id to secret; keepOutcome },
             start = { starts += 1; startResult },
-            finish = { finished += it; finishOutcome },
+            finish = { finished += it; finishGate?.await(); finishOutcome },
         ),
         rules = SignInRules(
             guide = { id, label -> ConnectorGuide(label, null, "http://localhost:47293/callback", id) },
@@ -274,6 +278,27 @@ class ConnectorSignInTest {
     }
 
     @Test
+    fun cancellingAPasteKeepsItsLateFailureOutOfTheNextLogin() = runBlocking {
+        val gate = CompletableDeferred<Unit>()
+        val calls = Calls().apply {
+            finishGate = gate
+            finishOutcome = ConnectorLoginOutcome.Failed("old failure")
+        }
+        val flow = calls.flow(this, kept = true)
+        flow.start()!!.join()
+        flow.edit { it.copy(pasted = "http://localhost:47293/callback?code=c") }
+        val paste = flow.paste()!!
+        yield()
+        assertEquals(SignInStage.Finishing, flow.state.value.stage)
+        flow.cancel()
+        flow.start()!!.join()
+        gate.complete(Unit)
+        paste.join()
+        assertNull(flow.state.value.error)
+        assertTrue(paste.isCancelled)
+    }
+
+    @Test
     fun aPastedAddressTheServiceRefusedOnEndsTheAttemptWithItsWords() = runBlocking {
         val calls = Calls().apply { check = { RedirectCheck.Refused("The service refused it: access_denied") } }
         val flow = calls.flow(this, kept = true)
@@ -333,6 +358,31 @@ class ConnectorSignInTest {
         assertEquals("http://localhost:47293/callback", waiting.await())
         // The port is free again once the wait ended.
         assertNotNull(LoopbackListener.bind(port = port) { CallbackReply("", null) })
+    }
+
+    @Test
+    fun cancellingReleasesTheLoopbackPortBeforeTheListenerReturns() = runBlocking {
+        val serving = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val listener = LoopbackListener.bind(port = 0) {
+            serving.countDown()
+            release.await(10, TimeUnit.SECONDS)
+            CallbackReply("", null)
+        }!!
+        val port = listener.port
+        val waiting = async(Dispatchers.Default) { listener.redirected(5_000) }
+        try {
+            Socket("127.0.0.1", port).use { client ->
+                client.getOutputStream().write("GET / HTTP/1.1\r\n\r\n".toByteArray())
+                assertTrue(serving.await(5, TimeUnit.SECONDS))
+                waiting.cancel()
+                LoopbackListener.bind(port) { CallbackReply("", null) }.use { assertNotNull(it) }
+            }
+        } finally {
+            release.countDown()
+            waiting.cancel()
+            listener.close()
+        }
     }
 
     @Test

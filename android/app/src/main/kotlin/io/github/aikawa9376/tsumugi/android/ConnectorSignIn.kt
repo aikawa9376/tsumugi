@@ -16,14 +16,15 @@ import java.net.SocketTimeoutException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
 
 /** What a bot's connector row offers, as the work host's protocol allows. */
 internal enum class ConnectorAction { SignIn, SignInAgain, SignOut }
@@ -187,7 +188,7 @@ internal class ConnectorSignInFlow(
             }
             is RedirectCheck.Ready -> {
                 running?.cancel()
-                scope.launch { finish(checked.url, fromPaste = true) }
+                scope.launch { finish(checked.url, fromPaste = true) }.also { running = it }
             }
         }
     }
@@ -231,26 +232,34 @@ internal class LoopbackListener private constructor(
         runCatching { socket.close() }
     }
 
-    override suspend fun redirected(timeoutMillis: Long): String? = withContext(Dispatchers.IO) {
+    override suspend fun redirected(timeoutMillis: Long): String? = coroutineScope {
+        suspendCancellableCoroutine { waiting ->
+            // Cancelling the IO job alone cannot wake a blocking accept.
+            waiting.invokeOnCancellation { close() }
+            launch(Dispatchers.IO) {
+                waiting.resume(socket.use { awaitRedirect(timeoutMillis) })
+            }
+        }
+    }
+
+    private fun awaitRedirect(timeoutMillis: Long): String? {
         val deadline = System.nanoTime() + timeoutMillis * 1_000_000
         try {
-            while (coroutineContext.isActive) {
+            while (!socket.isClosed) {
                 val left = (deadline - System.nanoTime()) / 1_000_000
-                if (left <= 0) return@withContext null
-                socket.soTimeout = minOf(left, SLICE_MILLIS).toInt()
+                if (left <= 0) return null
+                socket.soTimeout = left.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
                 val found = try {
                     socket.accept().use(::serve)
                 } catch (_: SocketTimeoutException) {
                     null
-                } catch (_: IOException) {
-                    return@withContext null
                 }
-                if (found != null) return@withContext found
+                if (found != null) return found
             }
-            null
-        } finally {
-            close()
+        } catch (_: IOException) {
+            return null
         }
+        return null
     }
 
     private fun serve(client: java.net.Socket): String? {
@@ -277,7 +286,6 @@ internal class LoopbackListener private constructor(
 
     companion object {
         const val PORT = 47293
-        private const val SLICE_MILLIS = 250L
         private const val READ_MILLIS = 2_000
         private const val MAX_HEAD = 16 * 1024
 

@@ -224,7 +224,7 @@ internal class McpController(
     /** Search the registry for what is typed; one that is too short says so and asks nothing. */
     fun search(current: SettingsSource?) {
         if (current == null) return
-        if (shown.value.search.query.trim().length < MCP_SEARCH_MIN) {
+        if (mcpQueryTooShort(shown.value.search.query)) {
             shown.update { it.tooShort() }
             return
         }

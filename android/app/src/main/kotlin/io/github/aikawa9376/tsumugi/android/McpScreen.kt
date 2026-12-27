@@ -718,7 +718,7 @@ private fun McpSearchScreen(
                         controller.search(source)
                     },
                 )
-                val short by remember(queryField) { derivedStateOf { queryField.text.trim().length < MCP_SEARCH_MIN } }
+                val short by remember(queryField) { derivedStateOf { mcpQueryTooShort(queryField.text) } }
                 if (short) Muted(search.hint ?: MCP_SEARCH_HINT)
                 if (search.running) LinearProgressIndicator(Modifier.fillMaxWidth())
                 search.error?.let { InfoCard(it, isError = true) }
