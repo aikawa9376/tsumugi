@@ -1,5 +1,6 @@
 //! The work host owns issue processing independently of its connected windows.
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use tsumugi_model::profile::ProfileId;
 use tsumugi_model::{
@@ -599,15 +600,59 @@ pub(crate) async fn publish(watched: &Watched) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+#[derive(Clone, Debug)]
+pub(crate) struct Published {
+    generation: Arc<()>,
+    projects: PathBuf,
+}
+
+fn issue_changes(
+    store: &Store,
+    previous: Option<&Published>,
+    read: impl FnOnce(&Store) -> DelegationResult<[TreeChange; 2]>,
+) -> DelegationResult<Option<(Published, [TreeChange; 2])>> {
+    // Sample before either read so a concurrent commit forces another look.
+    let generation = store.publication_generation()?;
+    let projects = crate::projects::projects_root();
+    if previous
+        .is_some_and(|last| Arc::ptr_eq(&generation, &last.generation) && projects == last.projects)
+    {
+        return Ok(None);
+    }
+    Ok(Some((
+        Published {
+            generation,
+            projects,
+        },
+        read(store)?,
+    )))
+}
+
+fn read_issues(store: &Store) -> DelegationResult<[TreeChange; 2]> {
+    Ok([
+        TreeChange::LocalIssues {
+            issues: store.local_issues()?,
+        },
+        TreeChange::LinkedPulls {
+            issues: store.linked_pulls()?,
+        },
+    ])
+}
+
 pub(crate) async fn publish_at(watched: &Watched, root: &Path) -> DelegationResult<()> {
-    let (issues, linked) = with_store(root, |store| {
-        Ok((store.local_issues()?, store.linked_pulls()?))
+    // Serialize the read through delivery so a slower reader cannot overwrite
+    // a newer publication. The host itself stays unlocked during the read.
+    let publications = watched.host().issue_publications.clone();
+    let mut published = publications.lock().await;
+    let previous = published.clone();
+    if let Some((current, changes)) = with_store(root, move |store| {
+        issue_changes(store, previous.as_ref(), read_issues)
     })
-    .await?;
-    watched.record([
-        TreeChange::LocalIssues { issues },
-        TreeChange::LinkedPulls { issues: linked },
-    ]);
+    .await?
+    {
+        watched.record(changes);
+        *published = Some(current);
+    }
     Ok(())
 }
 
@@ -876,6 +921,59 @@ pub(crate) async fn try_as(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unchanged_issue_publication_skips_copying_issues_and_reading_pulls() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("test.sqlite3");
+        let mut store = Store::open(&path).unwrap();
+        let id = SessionId::new().to_string();
+        store
+            .add_local_issue(NewLocalIssue {
+                id: id.clone(),
+                dir: dir.path().to_owned(),
+                title: "One".into(),
+                body: "Body".into(),
+                project: None,
+                priority: tsumugi_model::Priority::Normal,
+                after: vec![],
+                bot: None,
+            })
+            .unwrap();
+        let (first, _) = issue_changes(&store, None, read_issues).unwrap().unwrap();
+        assert!(
+            issue_changes(&store, Some(&first), |_| panic!("read an unchanged list"))
+                .unwrap()
+                .is_none()
+        );
+
+        let other = rusqlite::Connection::open(&path).unwrap();
+        other.execute(
+            "INSERT INTO linked_pulls VALUES (?1, 'org/repo', 1, '/repo', 'topic', 'abc', 'PR', 'url', 'null', 0)",
+            [&id],
+        ).unwrap();
+        let (second, [_, pulls]) = issue_changes(&store, Some(&first), |store| {
+            let changes = read_issues(store)?;
+            other.execute("UPDATE linked_pulls SET title = 'Updated'", [])?;
+            Ok(changes)
+        })
+        .unwrap()
+        .unwrap();
+        assert!(matches!(pulls, TreeChange::LinkedPulls { issues } if issues[&id].len() == 1));
+        let (third, [_, pulls]) = issue_changes(&store, Some(&second), read_issues)
+            .unwrap()
+            .unwrap();
+        assert!(
+            matches!(pulls, TreeChange::LinkedPulls { issues } if issues[&id][0].title == "Updated")
+        );
+        store.close_local_issue(&id).unwrap();
+        let (_, [issues, _]) = issue_changes(&store, Some(&third), read_issues)
+            .unwrap()
+            .unwrap();
+        assert!(
+            matches!(issues, TreeChange::LocalIssues { issues } if issues[0].state == tsumugi_model::LocalIssueState::Closed)
+        );
+    }
 
     #[tokio::test]
     async fn bulk_issues_changes_are_confirmed_even_when_the_list_cannot_be_published() {
