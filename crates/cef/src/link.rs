@@ -81,6 +81,9 @@ impl Link {
         self.tell(&question);
         let answer = take.recv_timeout(within).ok();
         lock(&self.questions).remove(&id);
+        // A delivery that won the lock just after the timeout has already
+        // sent its answer. Take it so a popup always has an owner.
+        let answer = answer.or_else(|| take.try_recv().ok());
         // The window lists the download before answering. Chromium never
         // starts it after a timeout, so no completion will follow.
         if answer.is_none()
@@ -92,6 +95,17 @@ impl Link {
             });
         }
         answer
+    }
+
+    /// A window that already made room for a refused popup needs it closed.
+    fn deliver(&self, question: u64, answer: Answer) -> Option<Place> {
+        let mut questions = lock(&self.questions);
+        if let Some(give) = questions.remove(&question) {
+            let _ = give.send(answer);
+        } else if let Answer::Popup(place) = answer {
+            return place;
+        }
+        None
     }
 
     fn listen(self: Arc<Self>, stream: UnixStream) {
@@ -107,8 +121,12 @@ impl Link {
                 }
                 Ok(None) | Err(_) => break,
             };
-            if let Some(give) = lock(&self.questions).remove(&question) {
-                let _ = give.send(answer);
+            if let Some(place) = self.deliver(question, answer) {
+                let late = Ask::Popup {
+                    question,
+                    place: Some(place),
+                };
+                on_ui(self.clone(), Some(late));
             }
         }
         // Whoever waits is let go: no answer will come.
@@ -133,6 +151,9 @@ wrap_task! {
     impl Task {
         fn execute(&self) {
             match self.ask.take() {
+                Some(Some(Ask::Popup { place: Some(place), .. })) => {
+                    self.link.tell(&Tell::Closed { page: place.page });
+                }
                 Some(Some(ask)) => pages::asked(&self.link, ask),
                 Some(None) => pages::disconnected(&self.link),
                 None => {}
@@ -145,8 +166,7 @@ wrap_task! {
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_timed_out_download_ends_even_when_the_window_answers_late() {
+    fn connected() -> (Link, UnixStream) {
         let (out, window) = UnixStream::pair().unwrap();
         let link = Link {
             id: 1,
@@ -154,6 +174,35 @@ mod tests {
             questions: Mutex::default(),
             next: AtomicU64::new(1),
         };
+        (link, window)
+    }
+
+    #[test]
+    fn a_popup_offered_after_timeout_must_be_closed() {
+        let (link, _window) = connected();
+        let ask = |question| Tell::Popup {
+            page: 2,
+            question,
+            url: "about:blank".into(),
+            size: None,
+        };
+        assert!(link.ask_within(ask, Duration::ZERO).is_none());
+        let place = Place {
+            page: 7,
+            parent: 3,
+            size: [800, 600],
+        };
+        assert_eq!(link.deliver(1, Answer::Popup(Some(place))), Some(place));
+
+        let (give, take) = sync_channel(1);
+        lock(&link.questions).insert(2, give);
+        assert_eq!(link.deliver(2, Answer::Popup(Some(place))), None);
+        assert!(matches!(take.try_recv(), Ok(Answer::Popup(Some(p))) if p == place));
+    }
+
+    #[test]
+    fn a_timed_out_download_ends_even_when_the_window_answers_late() {
+        let (link, window) = connected();
         let ask = |question| Tell::Downloading {
             page: 2,
             question,
