@@ -64,6 +64,40 @@ revision and are relative to crates.
   now takes either separator on drive paths. Filter
   `a_path_is_called_by_its_last_part_and_an_address_by_what_follows_its_scheme`.
 
+- **Misleading comment history. Fixed in 538493b3.** A two-line quote
+  disappeared, but its first line ended a hunk at line 10 and its second
+  began another at line 30. model/src/review_resume.rs:344–350 dropped
+  the gap and host/src/review_resume.rs:155 returned Moved. Require
+  consecutive numbers on the quoted side. Filter
+  `a_quote_cannot_move_across_a_gap_between_hunks`.
+
+## Timeline
+
+- **Wrong checkpoint. Left for the host.** Add a task with note A and
+  update a nonexistent task with note B in one call. The second op is
+  refused, yet host/src/delegation/service/commands.rs:916–935 reads
+  model/src/timeline.rs:118 from the unfiltered entry. The worktree
+  without its own comment shows B (model/src/checkpoint.rs:101–105).
+  Take the last nonempty note from accepted operations only.
+- **Stale plan order. Left.** Replace a TodoWrite list [A, B] with
+  [B, A]. model/src/timeline/mirror.rs:221–260 matches by title and
+  emits nothing. host/src/delegation/service/mirroring.rs:135–137
+  keeps the old order. Inserting a new first step appends it instead.
+  Represent ordering separately from task identity to preserve history
+  on replay. The current operations have no move.
+- **Wrong elapsed time. Left.** Complete a tree at minute 2 and add a
+  note at minute 10. model/src/timeline.rs:520–522 uses the latest
+  revision as completion, so core/src/details/timeline.rs:105–113 shows
+  ten minutes. Removing the last pending step instead loses the removal
+  time altogether (timeline.rs:337). Track transitions to and from
+  complete during replay, including removal.
+- **Empty progress bar. Left.** Give the sole step weight zero and
+  complete it. model/src/timeline.rs:659 accepts zero but :467–471
+  allocates no share. The completed card shows 1/1 and 0%
+  (model/src/timeline/display.rs:67–76). Decide how all-zero sibling
+  groups should share their parent, for example equally, keeping zero
+  beside positive weights unchanged.
+
 ## Chromium popups
 
 - **Blank window and leak. Fixed in b6b38c43.** If GTK handles a popup
@@ -88,5 +122,6 @@ revision and are relative to crates.
 - `model/src/{lib,ai_action,bot,bot/roles,catalog,checkpoint,clone,code,code_mentions,command,config,connector}.rs`
 - `model/src/{conversation,conversation/incoming,conversation/reply,conversation/runs,conversation/tools,cost,daemon,ended,environment,files,github,inbox,interrupted,key,launch,lesson,links,local_issue}.rs`
 - `model/src/{mcp,metrics,models,note,notice,past,paths,port,process,profile,profile/earlier,project,references,report,repository,repository/marks,resource}.rs`
+- `model/src/{review,review_resume,saved_command,schedule,session,skills,subagents,terminal,testing,timeline,timeline/display,timeline/mirror,timeline/rollup,tree,trigger,usage,worktree}.rs`
 - `{host,window}/src/{editor,resources}.rs`, `host/src/delegation/store/resources.rs`
 - `../docs/spec/resources.md`
