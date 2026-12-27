@@ -303,7 +303,9 @@ across runs, until it is removed from the tree, from its row's menu or the
 close button its row shows under the pointer. Where nothing runs, removing it
 asks nothing; where something does, it asks first and then ends every session
 and terminal running there. Starting anything in a removed workspace lists it
-again. A workspace whose directory is gone is listed no more. These hold
+again. A workspace whose directory is gone is listed no more, and one in a
+folder for temporary files, such as `/tmp`, only while something runs in it,
+unless you added it to the tree. These hold
 for the projects of one repository no project names. A repository of a named
 project is removed from its row the same ways, which takes it out of that
 project alone, as its sheet does ([projects](projects.md#projects)): nothing

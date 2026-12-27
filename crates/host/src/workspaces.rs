@@ -1,6 +1,7 @@
 //! The workspaces the tree keeps, kept in the instance's state folder from
-//! one run to the next: each one something ran in, or one the user added,
-//! until the user takes it out of the tree.
+//! one run to the next: each one something ran in outside the folders for
+//! temporary files, or one the user added, until the user takes it out of the
+//! tree.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -21,6 +22,13 @@ pub async fn root_of(dir: &Path) -> PathBuf {
     tsumugi_vcs::inspect(dir)
         .await
         .map_or_else(|| dir.to_owned(), |worktree| worktree.repo)
+}
+
+/// Whether `root` is, or is in, a folder for temporary files: a trial run
+/// there leaves no row once it has ended.
+pub(crate) fn is_temporary(root: &Path) -> bool {
+    root.starts_with(std::env::temp_dir())
+        || ["/tmp", "/var/tmp"].iter().any(|dir| root.starts_with(dir))
 }
 
 /// The workspaces kept in `directory`, none before any is.
@@ -161,6 +169,15 @@ mod tests {
         std::fs::remove_file(path).unwrap();
         cache.refresh(root, &members).unwrap();
         assert_eq!(load(root).unwrap(), BTreeSet::from(members));
+    }
+
+    #[test]
+    fn only_folders_for_temporary_files_are_temporary() {
+        assert!(is_temporary(Path::new("/tmp")));
+        assert!(is_temporary(Path::new("/var/tmp/probe")));
+        assert!(is_temporary(&std::env::temp_dir().join("probe")));
+        assert!(!is_temporary(Path::new("/home/me/tmp")));
+        assert!(!is_temporary(Path::new("/tmpfiles")));
     }
 
     #[test]

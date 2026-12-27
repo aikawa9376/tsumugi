@@ -188,7 +188,8 @@ pub(super) async fn watch(mut watched: Watched) {
                     },
                 ]);
                 drop(_publish);
-                let started = ran.started(&current, &sessions, &terminals);
+                let mut started = ran.started(&current, &sessions, &terminals);
+                started.retain(|root| !crate::workspaces::is_temporary(root));
                 if !started.is_empty()
                     && let Err(error) =
                         crate::workspaces::keep(&crate::paths::instance_state(), started)
