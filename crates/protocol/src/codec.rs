@@ -869,7 +869,6 @@ mod tests {
             text: "Done".into(),
             tidy: true,
             code: "k7f3".parse().unwrap(),
-            past: Default::default(),
         });
         let older: Older = serde_json::from_value(serde_json::to_value(&read).unwrap()).unwrap();
         assert_eq!(older.reply, None);

@@ -525,16 +525,12 @@ fn an_approved_lesson_leaves_catch_up() {
 }
 
 #[test]
-fn catch_up_expands_a_previous_reply_then_opens_its_history_and_drops_it_on_ack() {
+fn catch_up_expands_a_previous_reply_then_opens_its_summary_and_drops_it_on_ack() {
     let mut view = displayed();
     let group = &mut view.snapshot.as_mut().unwrap().projects[0];
     group.questions.clear();
     group.events.clear();
     let code = tsumugi_model::SessionCode::random();
-    let past = tsumugi_model::Past {
-        id: "old".into(),
-        ..Default::default()
-    };
     group
         .previous_replies
         .push(tsumugi_model::catch_up::PreviousReply {
@@ -543,10 +539,11 @@ fn catch_up_expands_a_previous_reply_then_opens_its_history_and_drops_it_on_ack(
             at_ms: 3,
             tidy: false,
             code: code.clone(),
-            past: past.clone(),
         });
     assert_eq!(view.groups(None).len(), 1);
     let mut state = Scenario::new().state().clone();
+    state.hosts.own_mut().link = crate::host::Link::Ready { version: tsumugi_protocol::ENDED_SESSIONS };
+    view.environment = here();
     state.picker.open = Some(Picking::CatchUp(view.clone()));
     let enter = || Msg::PickerKey(tsumugi_model::Key::new("Enter"));
     assert!(update::step(&mut state, enter()).is_empty());
@@ -555,7 +552,7 @@ fn catch_up_expands_a_previous_reply_then_opens_its_history_and_drops_it_on_ack(
         Some(&code)
     );
     assert!(
-        matches!(update::step(&mut state, enter()).as_slice(), [Effect::Resume {past: opened, ..}] if opened == &past)
+        matches!(update::step(&mut state, enter()).as_slice(), [Effect::AskEnded {code: opened, ..}] if opened == &code)
     );
     let ack = view.acknowledge(SHOWN).unwrap();
     view.complete(

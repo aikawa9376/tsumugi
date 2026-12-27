@@ -169,16 +169,6 @@ async fn previous_with<F: Future<Output = Option<(String, Option<u64>)>>>(
         text,
         tidy,
         code: old.code.clone(),
-        past: tsumugi_model::Past {
-            agent: old.agent,
-            home: old.home.clone(),
-            profile: old.profile.clone(),
-            id: old.conversation.clone()?,
-            cwd: old.started_dir().to_owned(),
-            title: old.name.clone(),
-            at_ms,
-            ..Default::default()
-        },
     })
 }
 
@@ -728,7 +718,7 @@ mod tests {
             Some(found.at_ms),
             tsumugi_model::time::parse_utc("2026-10-20T00:00:00Z")
         );
-        assert_eq!(found.past.id, "saved");
+        assert_eq!(found.code, records[0].code);
         std::fs::remove_file(path).unwrap();
         assert!(previous_with(&bot, &records, read).await.is_none());
     }

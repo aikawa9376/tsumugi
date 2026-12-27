@@ -172,10 +172,6 @@ fn catch_up_wire_carries_the_read_boundary_and_acknowledgment_result() {
                     text: "Done".into(),
                     tidy: true,
                     code: "k7f3".parse().unwrap(),
-                    past: tsumugi_model::Past {
-                        id: "thread".into(),
-                        ..Default::default()
-                    },
                 }],
                 lessons: vec![],
                 events: vec![],

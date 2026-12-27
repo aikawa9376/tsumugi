@@ -251,7 +251,7 @@ pub enum Destination {
     /// A lesson candidate, opened to be reworded and settled.
     Lesson(Box<tsumugi_model::Lesson>),
     Report(Box<tsumugi_model::Report>),
-    Previous(tsumugi_model::SessionCode, Box<tsumugi_model::Past>),
+    Previous(tsumugi_model::SessionCode),
     Issue(String),
     Session(String),
     /// An ended session, by the code it keeps.
@@ -331,7 +331,7 @@ fn destinations(view: &Listing, work: Option<&WorkSnapshot>) -> impl Iterator<It
                 group
                     .previous_replies
                     .into_iter()
-                    .map(|reply| Destination::Previous(reply.code, Box::new(reply.past))),
+                    .map(|reply| Destination::Previous(reply.code)),
             )
             .chain(
                 group
@@ -472,7 +472,7 @@ pub(crate) fn open_destination(state: &mut ViewState, destination: Destination) 
     let Some(at) = destinations(view, work).position(|row| row == destination) else {
         return Vec::new();
     };
-    if let Destination::Previous(code, _) = &destination
+    if let Destination::Previous(code) = &destination
         && view.expanded.as_ref() != Some(code)
     {
         if let Some(view) = listing(state) {
@@ -515,10 +515,6 @@ pub(crate) fn open_destination(state: &mut ViewState, destination: Destination) 
             ));
             effects
         }
-        Destination::Previous(_, past) => vec![Effect::Resume {
-            environment,
-            past: *past,
-        }],
         Destination::Report(report) => {
             crate::report::open(state, environment, *report);
             Vec::new()
@@ -528,7 +524,7 @@ pub(crate) fn open_destination(state: &mut ViewState, destination: Destination) 
             Vec::new()
         }
         Destination::Session(id) => content::show_session(state, environment, id),
-        Destination::Ended(code) => crate::ended::show(state, environment, code),
+        Destination::Previous(code) | Destination::Ended(code) => crate::ended::show(state, environment, code),
         Destination::Issue(id) => update::step(state, Msg::LocalIssueShow(environment, id)),
         Destination::Pull(pull) => match pull_tab {
             Some(thing) => {

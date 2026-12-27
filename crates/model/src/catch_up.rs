@@ -65,7 +65,6 @@ pub struct PreviousReply {
     pub text: String,
     pub tidy: bool,
     pub code: crate::SessionCode,
-    pub past: crate::Past,
 }
 
 impl PreviousReply {

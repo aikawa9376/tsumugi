@@ -205,7 +205,7 @@ pub(super) fn CatchUp(list: Listing) -> Element {
                                         {
                                             let row = at;
                                             at += 1;
-                                            let target = Destination::Previous(reply.code.clone(), Box::new(reply.past.clone()));
+                                            let target = Destination::Previous(reply.code.clone());
                                             let expanded = list.expanded.as_ref() == Some(&reply.code);
                                             rsx! {
                                                 crate::details::PreviousRow {

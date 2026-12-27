@@ -532,7 +532,6 @@ fn catch_up_counts_a_previous_reply_once_and_another_tidy_cannot_restore_it_afte
         text: "Done".into(),
         tidy: true,
         code: SessionCode::random(),
-        past: tsumugi_model::Past::default(),
     };
     let read = |store: &mut Store, reply: &PreviousReply| {
         store

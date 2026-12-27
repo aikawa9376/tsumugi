@@ -41,7 +41,6 @@ pub(super) fn Previous(
 ) -> Element {
     use tsumugi_core::host::Link;
     let app = use_context::<AppCtx>();
-    let ui = use_context::<crate::shell::Ui>();
     let mut expanded = use_signal(|| false);
     let ready = matches!(
         app.hosts.read().get(&environment).map(|h| &h.link),
@@ -71,7 +70,7 @@ pub(super) fn Previous(
                 reply: reply.clone(), expanded: expanded(), selected: false, named: false,
                 onclick: move |_| {
                     if expanded() {
-                        ui.resume(environment.clone(),reply.past.clone(),false);
+                        app.dispatch(tsumugi_core::msg::Msg::EndedShow(environment.clone(), reply.code.clone()));
                     } else {
                         expanded.set(true);
                     }
@@ -101,12 +100,12 @@ pub(crate) fn PreviousRow(
     rsx! {
         crate::components::ListRow {
             kind: "previous-reply", selected, onclick,
-            title: if expanded {"Open conversation from history"} else {"Read full reply"},
+            title: if expanded {"Open the conversation's summary"} else {"Read full reply"},
             span {class: "list-row-name",
                 if named { "{reply.bot} · " }
                 "{heading} · " time { "data-ms": "{at}", "{relative}" }
                 span {class: if expanded { "resume-turn full" } else { "resume-turn" }, "{reply.text}" }
-                if expanded {span {class: "catch-up-detail", "Open conversation from history"}}
+                if expanded {span {class: "catch-up-detail", "Open the conversation's summary"}}
             }
         }
     }
