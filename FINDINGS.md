@@ -20,6 +20,14 @@ revision and are relative to crates.
   This fails before waiting for the clone, so even a successful clone
   cannot open. Validate normalized paths separately in the host's
   completion handler, preserving the stricter picker check.
+- **Lost answers. Fixed in 472f7fce.** model/src/conversation.rs:289,305
+  applied Antigravity's numbered answers and OpenCode's dismissal to
+  Claude too. A quoted answer containing a line like `A1: apples` lost
+  its other lines. Answering `Unanswered` lost the whole answer. This
+  affected window/src/viewers/conversation.rs:528 and
+  mobile/src/conversation.rs:449. Match each marker only for its tool.
+  Filters `quoted_answers_keep_lines_that_look_like_numbered_answers`
+  and `unanswered_is_a_real_claude_answer`.
 - **Wrong bot skill instructions. Fixed in c53787fd.** A user-created
   SKILL.md with CRLF reached model/src/bot.rs:47 unchanged through
   host/src/bots.rs:309. Only the folder name reached the session
@@ -48,3 +56,4 @@ revision and are relative to crates.
 - `host/src/asks/clone.rs`, `vcs/src/ghq.rs`
 - `model/{Cargo.toml,tests/product.rs,templates/bots/*.md}`
 - `model/src/{lib,ai_action,bot,bot/roles,catalog,checkpoint,clone,code,code_mentions,command,config,connector}.rs`
+- `model/src/{conversation,conversation/incoming,conversation/reply,conversation/runs,conversation/tools,cost,daemon,ended,environment,files,github,inbox,interrupted,key,launch,lesson,links,local_issue}.rs`
