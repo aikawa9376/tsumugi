@@ -111,7 +111,9 @@ pub(crate) async fn previous(
             .cloned()
             .unwrap_or_else(|| crate::watch::task_usage::recorded(record));
         async move {
-            if checked.is_some() && session.delegation == checked { return None; }
+            if checked.is_some() && session.delegation == checked {
+                return None;
+            }
             let mut reader = crate::watch::conversation::reader_of(&session).await?;
             crate::environment::spawn_blocking(move || {
                 reader.read();
@@ -726,7 +728,8 @@ mod tests {
             records.push(chat_record(dir.path(), 3).conversation("new").build());
             assert!(
                 previous_with(&bot, &records, |s| std::future::ready(
-                    (s.conversation.as_deref() == Some("home")).then(|| ("before".into(), Some(42)))
+                    (s.conversation.as_deref() == Some("home"))
+                        .then(|| ("before".into(), Some(42)))
                 ))
                 .await
                 .is_some()

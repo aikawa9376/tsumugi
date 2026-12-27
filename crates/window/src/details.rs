@@ -17,6 +17,7 @@ mod timeline;
 mod turn_snapshots;
 mod usage;
 
+pub(crate) use history::PreviousRow;
 pub(crate) use panel::*;
 pub(crate) use tsumugi_core::details::*;
 pub(crate) use usage::{Gauges, process_rows};

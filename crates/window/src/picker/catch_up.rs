@@ -59,6 +59,10 @@ pub(super) fn CatchUp(list: Listing) -> Element {
         .filter(|_| remote.is_none_or(|remote| remote.writable));
     let groups = list.groups(work);
     let mut counts = [0; 7];
+    let previous: usize = groups
+        .iter()
+        .map(|group| group.previous_replies.len())
+        .sum();
     let reports: usize = groups.iter().map(|group| group.reports.len()).sum();
     let lessons: usize = groups.iter().map(|group| group.lessons.len()).sum();
     for group in &groups {
@@ -145,7 +149,7 @@ pub(super) fn CatchUp(list: Listing) -> Element {
                         if let Some(lost) = snapshot.lost_through {
                             div { "Missing activity #{snapshot.checkpoint + 1}–#{lost.sequence} through " When { at: lost.at_ms } }
                         }
-                        div { "{questions} questions · {lessons} lessons · {reports} reports · {issues} new issues · {tasks} new tasks · {completed} completed tasks · {failed} failed tasks · {sessions} failed sessions · {pulls} pulls ready" }
+                        div { "{questions} questions · {lessons} lessons · {reports} reports · {previous} previous replies · {issues} new issues · {tasks} new tasks · {completed} completed tasks · {failed} failed tasks · {sessions} failed sessions · {pulls} pulls ready" }
                     }
                 }
                 div { class: "list-rows",
@@ -195,6 +199,22 @@ pub(super) fn CatchUp(list: Listing) -> Element {
                                                     span { class: "catch-up-detail", "{said} · " When { at: report.at_ms } }
                                                 }
                                             } }
+                                        }
+                                    }
+                                    for reply in group.previous_replies {
+                                        {
+                                            let row = at;
+                                            at += 1;
+                                            let target = Destination::Previous(reply.code.clone(), Box::new(reply.past.clone()));
+                                            let expanded = list.expanded.as_ref() == Some(&reply.code);
+                                            rsx! {
+                                                crate::details::PreviousRow {
+                                                    key: "previous-{reply.code}",
+                                                    reply: reply.clone(),
+                                                    expanded, selected: row == list.list.cursor, named: true,
+                                                    onclick: move |_| app.dispatch(Msg::CatchUpOpenDestination(target.clone())),
+                                                }
+                                            }
                                         }
                                     }
                                     for event in group.events {

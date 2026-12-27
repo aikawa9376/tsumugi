@@ -550,7 +550,10 @@ fn catch_up_expands_a_previous_reply_then_opens_its_history_and_drops_it_on_ack(
     state.picker.open = Some(Picking::CatchUp(view.clone()));
     let enter = || Msg::PickerKey(tsumugi_model::Key::new("Enter"));
     assert!(update::step(&mut state, enter()).is_empty());
-    assert_eq!(listing(&mut state).unwrap().expanded.as_ref(), Some(&code));
+    assert_eq!(
+        super::listing(&mut state).unwrap().expanded.as_ref(),
+        Some(&code)
+    );
     assert!(
         matches!(update::step(&mut state, enter()).as_slice(), [Effect::Resume {past: opened, ..}] if opened == &past)
     );

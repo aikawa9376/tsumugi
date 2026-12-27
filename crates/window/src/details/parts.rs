@@ -719,7 +719,11 @@ fn BotHead() -> Element {
                     span { class: "details-facts-value", span { class: "state-badge idle", "Not started" } }
                 }
             }
-            BotActions { environment, bot: bot.clone(), running: false }
+            BotActions { environment: environment.clone(), bot: bot.clone(), running: false }
+        }
+        super::history::Previous {
+            key: "{bot.id}",
+            environment, project: bot.project.clone(), bot: bot.id.clone(),
         }
     }
 }
