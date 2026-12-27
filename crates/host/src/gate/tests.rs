@@ -129,6 +129,32 @@ fn one_failure_that_is_not_known_fails_the_gate() {
 }
 
 #[test]
+fn an_unexpected_failure_before_the_output_tail_fails_the_gate() {
+    let root = tempfile::tempdir().unwrap();
+    let plan = Plan {
+        commit: "abc".into(),
+        work: root.path().into(),
+        log: root.path().join("log"),
+        status: root.path().join("status"),
+        env: Vec::new(),
+        command: Vec::new(),
+    };
+    let gate = RepositoryGate {
+        known_failures: words(&["dns_lookup"]),
+        ..Default::default()
+    };
+    let padding = "running\n".repeat(40_000);
+    let log = format!("test real_bug ... FAILED\n{padding}test dns_lookup ... FAILED\n");
+    std::fs::write(&plan.log, log).unwrap();
+
+    let report = conclude(&plan, &gate, Some(101), None).unwrap();
+    assert!(!report.passed);
+    assert_eq!(report.failed, ["real_bug"]);
+    assert_eq!(report.known, ["dns_lookup"]);
+    assert!(!report.tail.contains("real_bug"));
+}
+
+#[test]
 fn a_failure_that_names_no_test_is_never_known() {
     let (passed, failed, known) = judge(2, "error: could not compile\n", &words(&["error"]));
     assert!(!passed);
