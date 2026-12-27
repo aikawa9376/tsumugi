@@ -138,6 +138,10 @@ pub(crate) struct Checks {
     repositories: HashMap<PathBuf, (Sync, Poll)>,
 }
 
+/// How early a check may come. The listing that drives the checks comes about
+/// every two seconds, and one a little early must not wait for the next.
+const EARLY: Duration = Duration::from_millis(500);
+
 #[derive(Default)]
 struct Poll {
     next: Option<(Instant, Duration)>,
@@ -150,7 +154,7 @@ impl Poll {
         show: impl Future<Output = Result<Step, String>>,
     ) -> Result<Step, String> {
         let interval = match self.next {
-            Some((due, _)) if now < due => return Ok(Step::Unchanged),
+            Some((due, _)) if now + EARLY < due => return Ok(Step::Unchanged),
             Some((_, interval)) => interval,
             None => Duration::from_secs(2),
         };
@@ -250,6 +254,23 @@ mod tests {
     #[tokio::test]
     async fn quiet_syncs_run_git_less_often_up_to_eight_seconds_apart() {
         assert_eq!(checks(None).await, [2, 6, 14, 22]);
+    }
+
+    #[tokio::test]
+    async fn a_listing_that_comes_a_little_early_does_not_skip_a_check() {
+        let mut poll = Poll::default();
+        let start = Instant::now();
+        let mut calls = 0;
+        for millis in [0, 1_900, 3_800] {
+            let now = start + Duration::from_millis(millis);
+            let _ = poll
+                .check(now, async {
+                    calls += 1;
+                    Ok(Step::Shown { tree: "new".into() })
+                })
+                .await;
+        }
+        assert_eq!(calls, 3);
     }
 
     #[tokio::test]
