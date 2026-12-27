@@ -288,6 +288,7 @@ fn reachable_at(listening: &[String], host: &str, locals: &[std::net::IpAddr]) -
                 .chain(
                     locals
                         .iter()
+                        .filter(|ip| address.is_ipv6() || ip.is_ipv4())
                         .map(|ip| std::net::SocketAddr::new(*ip, port).to_string()),
                 )
                 .collect(),
@@ -448,6 +449,10 @@ mod tests {
     #[test]
     fn a_gateway_on_every_interface_is_reached_by_its_host_name_and_addresses() {
         let locals = ["192.168.0.5".parse().unwrap(), "fd00::5".parse().unwrap()];
+        assert_eq!(
+            reachable_at(&["0.0.0.0:47130".into()], "work-box", &locals),
+            ["work-box.local:47130", "192.168.0.5:47130"]
+        );
         assert_eq!(
             reachable_at(&["[::]:47130".into()], "work-box", &locals),
             [
