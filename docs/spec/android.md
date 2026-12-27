@@ -803,7 +803,8 @@ shows none.
 
 Beside reports, [Catch Up](catch-up.md) previews replies from before a
 Home Chat switch with the bot's name and the time. Tap to read the whole
-reply, then open the ended session's summary.
+reply, then open the ended session's summary. An expanded reply stays
+open when you rotate the phone.
 
 Catch Up lists the pending [lesson candidates](lessons.md) of a project above
 its reports. **Save** approves one as it stands, **Edit** opens it to reword it
@@ -997,6 +998,11 @@ on your home screen for anyone who can see it. A widget you have just placed
 shows how the Home Chat stands and reads its latest reply once. While you
 choose, a work machine that cannot be reached or refuses the phone is reported
 in place of its bots.
+
+Until the next Home Chat replies, the widget labels and shows the last
+reply from before the switch, even while the chat is closed. It stays
+silent under **Listen** and **Auto-read**, leaves **Talk** waiting for a
+new reply and triggers no new reply notification.
 
 The widget never polls. It changes while the app is open and connected, when
 [background notifications](#notifications) see the bot's Home Chat change, and
