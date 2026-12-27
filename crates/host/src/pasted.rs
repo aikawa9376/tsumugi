@@ -67,11 +67,16 @@ fn extension(mime: &str) -> Option<&'static str> {
 /// Write the image of `mime`, given in base64, as a new file in `dir`,
 /// named after `now`, and return its path.
 pub fn save(dir: &Path, mime: &str, base64: &str, now: SystemTime) -> Result<PathBuf, Error> {
+    let (ext, bytes) = decode_image(mime, base64)?;
+    write(dir, ext, &bytes, now)
+}
+
+pub(crate) fn decode_image(mime: &str, base64: &str) -> Result<(&'static str, Vec<u8>), Error> {
     let ext = extension(mime).ok_or_else(|| Error::Unsupported(mime.to_string()))?;
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(base64.trim())
         .map_err(|_| Error::Undecodable)?;
-    write(dir, ext, &bytes, now)
+    Ok((ext, bytes))
 }
 
 /// Write the PDF given in base64 as a new file in `dir`, as [`save`] writes
@@ -110,6 +115,15 @@ fn write(dir: &Path, ext: &str, bytes: &[u8], now: SystemTime) -> Result<PathBuf
     })
 }
 
+pub(crate) fn create_dir(dir: &Path) -> Result<(), Error> {
+    use tsumugi_sys::fs::DirBuilderExt;
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(dir)
+        .map_err(Error::Io)
+}
+
 /// Write `bytes` as a new file in `dir`, named by `name` from the moment in
 /// milliseconds and the number of names taken already, so that no file is
 /// overwritten.
@@ -119,12 +133,8 @@ fn write_named(
     now: SystemTime,
     name: impl Fn(u128, u32) -> String,
 ) -> Result<PathBuf, Error> {
-    use tsumugi_sys::fs::{DirBuilderExt, OpenOptionsExt};
-    std::fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(dir)
-        .map_err(Error::Io)?;
+    use tsumugi_sys::fs::OpenOptionsExt;
+    create_dir(dir)?;
     let millis = now
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -191,6 +201,15 @@ pub fn safe_name(name: &str) -> String {
 /// named after `now` and a safe form of `name`, and return its path. A file
 /// of more than [`MAX_KEPT_FILE_BYTES`] is refused and nothing is written.
 pub fn save_file(dir: &Path, name: &str, base64: &str, now: SystemTime) -> Result<PathBuf, Error> {
+    let bytes = decode_file(base64)?;
+    let name = safe_name(name);
+    write_named(dir, &bytes, now, |millis, n| match n {
+        0 => format!("{millis}-{name}"),
+        n => format!("{millis}-{n}-{name}"),
+    })
+}
+
+pub(crate) fn decode_file(base64: &str) -> Result<Vec<u8>, Error> {
     let base64 = base64.trim();
     if base64.len() > (MAX_KEPT_FILE_BYTES as usize).div_ceil(3) * 4 {
         return Err(Error::TooLarge);
@@ -201,11 +220,7 @@ pub fn save_file(dir: &Path, name: &str, base64: &str, now: SystemTime) -> Resul
     if bytes.len() > MAX_KEPT_FILE_BYTES as usize {
         return Err(Error::TooLarge);
     }
-    let name = safe_name(name);
-    write_named(dir, &bytes, now, |millis, n| match n {
-        0 => format!("{millis}-{name}"),
-        n => format!("{millis}-{n}-{name}"),
-    })
+    Ok(bytes)
 }
 
 /// Remove the images in `dir` pasted longer than [`KEPT_FOR`] before `now`.

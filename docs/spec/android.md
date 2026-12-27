@@ -640,6 +640,8 @@ uploaded to the work machine first, and the issue is saved only once every
 upload is confirmed; its request then names each image's and file's path on a
 line of its own below the words, as the window does, so whoever works the issue can open
 them. An upload that fails saves nothing and keeps the draft.
+Asking again to save a new issue or an edit reuses the same attachment paths
+and leaves only one copy of each upload on the work machine.
 
 Choosing an issue shows its request, state, priority, what it waits for and
 what went wrong when it failed, and the tree of the issues it follows and the
