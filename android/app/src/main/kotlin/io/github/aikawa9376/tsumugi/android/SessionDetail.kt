@@ -683,12 +683,11 @@ private fun Composer(
                     derivedStateOf { offeredSuggestions(suggestions, draft.copy(text = field.text.toString())) }
                 }
                 // Before the dictation panel, whose closing would otherwise show the mark again.
-                var justSent by remember { mutableStateOf(false) }
+                var markExpired by remember(note) { mutableStateOf(false) }
                 LaunchedEffect(note) {
                     if (note == Delivery.Sent) {
-                        justSent = true
                         delay(SentMarkMs)
-                        justSent = false
+                        markExpired = true
                     }
                 }
                 val voice = rememberVoiceInput(pickerSource.session, enabled = !busy)
@@ -772,7 +771,7 @@ private fun Composer(
                             onSend = onSend,
                             enabled = input.sendEnabled,
                             sending = busy,
-                            justSent = justSent,
+                            justSent = showSentMark(note, markExpired),
                             ready = typing,
                         )
                     }
@@ -968,6 +967,8 @@ private fun SendButton(
 }
 
 /** How long the send button shows a check once a message went through. */
+internal fun showSentMark(note: Delivery?, expired: Boolean) = note == Delivery.Sent && !expired
+
 private const val SentMarkMs = 1500L
 
 private fun percent(value: Double): String = "${value.roundToInt()}%"
