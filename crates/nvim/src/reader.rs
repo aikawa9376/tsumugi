@@ -29,36 +29,116 @@ pub struct Mark {
 
 /// The text and colours the reader was given last.
 pub(crate) struct Held {
+    cols: usize,
     lines: Vec<String>,
     marks: Vec<Mark>,
 }
 
 impl Held {
-    /// The first line that differs from `lines` and `marks`, its colours
-    /// included, so that only what follows is handed over: a console changes
-    /// at its end, and thousands of lines above it stay.
-    fn differs_from(&self, lines: &[String], marks: &[Mark]) -> usize {
-        let line = self
+    fn marks_from(&self, line: usize) -> &[Mark] {
+        &self.marks[self.marks.partition_point(|m| m.line < line)..]
+    }
+
+    /// Lines to remove at the head and the first line to replace after that.
+    fn change(&self, next: &Self) -> (usize, usize) {
+        let n = self.lines.len();
+        if self.cols != next.cols || n > next.lines.len() {
+            return (0, 0);
+        }
+        let mut from = self
             .lines
             .iter()
-            .zip(lines)
+            .zip(&next.lines)
             .take_while(|(a, b)| a == b)
             .count();
-        let mark = self
-            .marks
-            .iter()
-            .zip(marks)
-            .take_while(|(a, b)| a == b)
-            .count();
-        [self.marks.get(mark), marks.get(mark)]
-            .into_iter()
-            .flatten()
-            .map(|m| m.line)
-            .fold(line, usize::min)
+        let mut removed = 0;
+        if n == next.lines.len() && from + 1 < n && self.lines[1..n - from].contains(&next.lines[0])
+        {
+            let kept = overlap(&self.lines, &next.lines);
+            if kept > from {
+                removed = n - kept;
+                from = kept;
+            }
+        }
+        let mut old = self.marks_from(removed).iter().peekable();
+        let mut new = next.marks.iter().peekable();
+        while let (Some(a), Some(b)) = (old.peek(), new.peek()) {
+            if a.line - removed != b.line || !a.same_look_and_range(b) {
+                break;
+            }
+            old.next();
+            new.next();
+        }
+        if let Some(m) = old.next() {
+            from = from.min(m.line - removed);
+        }
+        if let Some(m) = new.next() {
+            from = from.min(m.line);
+        }
+        (removed, from)
+    }
+
+    fn payload(&self, from: usize) -> (Value, Value) {
+        let lines = Value::Array(
+            self.lines[from..]
+                .iter()
+                .map(|l| Value::from(l.as_str()))
+                .collect(),
+        );
+        let marks = Value::Array(
+            self.marks_from(from)
+                .iter()
+                .map(|m| {
+                    Value::Array(vec![
+                        Value::from(m.line as u64),
+                        Value::from(m.start as u64),
+                        Value::from(m.end as u64),
+                        Value::from(m.group()),
+                        Value::from(m.fg.as_str()),
+                        Value::from(m.bg.as_deref().unwrap_or("")),
+                        Value::from(m.bold),
+                        Value::from(m.italic),
+                        Value::from(m.underline),
+                    ])
+                })
+                .collect(),
+        );
+        (lines, marks)
     }
 }
 
+// Longest suffix of the old history that starts the new one. KMP keeps
+// repeated lines (including runs of blanks) from making this quadratic.
+fn overlap(old: &[String], new: &[String]) -> usize {
+    if old[1..] == new[..new.len() - 1] {
+        return old.len() - 1;
+    }
+    let mut prefix = vec![0; new.len()];
+    let advance = |mut matched: usize, line: &str, prefix: &[usize]| {
+        while matched > 0 && new[matched] != line {
+            matched = prefix[matched - 1];
+        }
+        matched + usize::from(new[matched] == line)
+    };
+    for i in 1..new.len() {
+        prefix[i] = advance(prefix[i - 1], &new[i], &prefix);
+    }
+    old[1..]
+        .iter()
+        .fold(0, |matched, line| advance(matched, line, &prefix))
+}
+
 impl Mark {
+    fn same_look_and_range(&self, other: &Self) -> bool {
+        self.start == other.start
+            && self.end == other.end
+            && self.fg == other.fg
+            && self.bg == other.bg
+            && self.bold == other.bold
+            && self.italic == other.italic
+            && self.underline == other.underline
+    }
+
     /// The highlight group the mark is drawn with, one for each look.
     fn group(&self) -> String {
         format!(
@@ -89,49 +169,24 @@ impl Embedded {
         Self::spawn_with(program, args, cols, rows, launch, events).await
     }
 
-    /// Show `lines` with their `marks` on `background`. With `follow`, the
+    /// Show `lines` at their source width `cols` with `marks` in line order
+    /// on `background`. With `follow`, the
     /// cursor goes to `cursor`, a line and a byte counted from 0; otherwise
     /// it stays where the user left it.
     pub async fn show(
         &self,
         lines: Vec<String>,
         marks: Vec<Mark>,
+        cols: usize,
         cursor: (usize, usize),
         follow: bool,
         background: &str,
     ) -> Result<(), Error> {
         let mut held = self.held.lock().await;
-        let from = held
-            .as_ref()
-            .map_or(0, |held| held.differs_from(&lines, &marks));
+        let now = Held { lines, marks, cols };
         // Until Neovim has taken it, what it shows is not known.
-        *held = None;
-        let now = Held { lines, marks };
-        let lines = Value::Array(
-            now.lines[from..]
-                .iter()
-                .map(|l| Value::from(l.as_str()))
-                .collect(),
-        );
-        let marks = Value::Array(
-            now.marks
-                .iter()
-                .filter(|m| m.line >= from)
-                .map(|m| {
-                    Value::Array(vec![
-                        Value::from(m.line as u64),
-                        Value::from(m.start as u64),
-                        Value::from(m.end as u64),
-                        Value::from(m.group()),
-                        Value::from(m.fg.as_str()),
-                        Value::from(m.bg.as_deref().unwrap_or("")),
-                        Value::from(m.bold),
-                        Value::from(m.italic),
-                        Value::from(m.underline),
-                    ])
-                })
-                .collect(),
-        );
+        let (removed, from) = held.take().map_or((0, 0), |old| old.change(&now));
+        let (lines, marks) = now.payload(from);
         let cursor = Value::Array(vec![
             Value::from(cursor.0 as u64),
             Value::from(cursor.1 as u64),
@@ -145,6 +200,7 @@ impl Embedded {
                 Value::from(follow),
                 Value::from(background),
                 Value::from(from as u64),
+                Value::from(removed as u64),
             ],
         )
         .await?;
@@ -171,13 +227,85 @@ mod tests {
         (e, rx)
     }
 
+    #[test]
+    fn a_full_history_hands_over_only_the_new_line_and_its_colour() {
+        let history = |start: usize| Held {
+            cols: 30,
+            lines: (start..start + 10_000).map(|n| n.to_string()).collect(),
+            marks: (0..10_000).map(|n| mark(n, "#123456")).collect(),
+        };
+        let old = history(0);
+        let mut new = history(1);
+        let (drop, from) = old.change(&new);
+        assert_eq!((drop, from), (1, 9999));
+        let (lines, marks) = new.payload(from);
+        assert_eq!(lines, Value::Array(vec!["10000".into()]));
+        let marks = marks.as_array().unwrap();
+        assert_eq!(marks.len(), 1);
+        assert_eq!(marks[0].as_array().unwrap()[0], Value::from(9999));
+        new.marks[500].bold = true;
+        assert_eq!(old.change(&new), (1, 500));
+        new.cols += 1;
+        assert_eq!(old.change(&new), (0, 0));
+        let mut shorter = history(0);
+        shorter.lines.pop();
+        shorter.marks.pop();
+        assert_eq!(old.change(&shorter), (0, 0));
+    }
+
+    #[test]
+    fn repeated_lines_keep_the_longest_overlap() {
+        let old = lines(&["a", "b", "a", "b", "a", "c"]);
+        let new = lines(&["a", "b", "a", "c", "d", "e"]);
+        assert_eq!(overlap(&old, &new), 4);
+    }
+
+    #[tokio::test]
+    async fn losing_the_head_keeps_the_view_selection_and_surviving_colours() {
+        let (e, _rx) = start().await;
+        let red = "#ff0000";
+        let blue = "#0000ff";
+        let text = |start: usize| (start..start + 12).map(|n| format!("line {n}")).collect();
+        e.show(
+            text(0),
+            vec![mark(0, red), mark(1, blue), mark(6, red)],
+            30,
+            (6, 1),
+            true,
+            "#101010",
+        )
+        .await
+        .unwrap();
+        e.input("Vj").await.unwrap();
+        assert!(e.settles("line('.')", 8.into()).await);
+        let top = e.eval("getline(line('w0'))").await;
+        e.exec("vim.cmd('highlight clear')", vec![]).await.unwrap();
+        e.show(text(2), vec![mark(4, red)], 30, (11, 0), false, "#101010")
+            .await
+            .unwrap();
+        assert_eq!(e.eval("getline('.')").await, "line 7".into());
+        assert_eq!(e.eval("getline(line('w0'))").await, top);
+        assert_eq!(
+            e.selection(false).await.unwrap().as_deref(),
+            Some("line 6\nline 7\n")
+        );
+        let fg = |colour| format!("synIDattr(hlID('{}'), 'fg#')", mark(0, colour).group());
+        assert_eq!(e.eval(&fg(red)).await, red.into());
+        assert_eq!(e.eval(&fg(blue)).await, "".into());
+        let marked = "map(nvim_buf_get_extmarks(0, \
+                      nvim_create_namespace('tsumugi_console'), 0, -1, {}), 'v:val[1]')";
+        assert_eq!(e.eval(marked).await, Value::Array(vec![Value::from(4)]));
+    }
+
     #[tokio::test]
     async fn the_reader_keeps_the_supplied_text_and_colour_allocations() {
         let (e, _rx) = start().await;
         let text = lines(&["one"]);
         let marks = vec![mark(0, "#ff0000")];
         let addresses = (text.as_ptr(), marks.as_ptr());
-        e.show(text, marks, (0, 0), true, "#101010").await.unwrap();
+        e.show(text, marks, 30, (0, 0), true, "#101010")
+            .await
+            .unwrap();
         let held = e.held.lock().await;
         let held = held.as_ref().unwrap();
         assert_eq!((held.lines.as_ptr(), held.marks.as_ptr()), addresses);
@@ -203,6 +331,7 @@ mod tests {
         e.show(
             lines(&["a", "b", "c", "d"]),
             first.to_vec(),
+            30,
             (3, 0),
             true,
             "#101010",
@@ -210,20 +339,19 @@ mod tests {
         .await
         .unwrap();
         let held = |lines: &[&str], marks: &[Mark]| Held {
+            cols: 30,
             lines: lines.iter().map(|l| l.to_string()).collect(),
             marks: marks.to_vec(),
         };
         let was = held(&["a", "b", "c", "d"], &first);
-        assert_eq!(was.differs_from(&lines(&["a", "b", "c", "x"]), &first), 3);
-        assert_eq!(was.differs_from(&lines(&["a", "b", "c", "d"]), &first), 4);
+        assert_eq!(was.change(&held(&["a", "b", "c", "x"], &first)).1, 3);
+        assert_eq!(was.change(&held(&["a", "b", "c", "d"], &first)).1, 4);
         let recoloured = [mark(0, "#ff0000"), mark(1, "#0000ff")];
-        assert_eq!(
-            was.differs_from(&lines(&["a", "b", "c", "d"]), &recoloured),
-            1
-        );
+        assert_eq!(was.change(&held(&["a", "b", "c", "d"], &recoloured)).1, 1);
         e.show(
             lines(&["a", "B", "c"]),
             recoloured.to_vec(),
+            30,
             (2, 0),
             false,
             "#101010",
@@ -275,7 +403,7 @@ mod tests {
     async fn double_brackets_ask_the_window_for_the_next_and_the_previous_window() {
         for (keys, action) in [("]]", "window.next"), ("[[", "window.prev")] {
             let (e, mut rx) = start().await;
-            e.show(lines(&["a", "b"]), vec![], (0, 0), true, "#101010")
+            e.show(lines(&["a", "b"]), vec![], 30, (0, 0), true, "#101010")
                 .await
                 .unwrap();
             e.input(keys).await.unwrap();
@@ -311,7 +439,7 @@ mod tests {
     async fn where_one_reader_was_can_be_put_in_the_next_shown_the_same() {
         let ten: Vec<String> = (1..=10).map(|n| n.to_string()).collect();
         let (old, _rx) = start().await;
-        old.show(ten.clone(), vec![], (9, 0), true, "#101010")
+        old.show(ten.clone(), vec![], 30, (9, 0), true, "#101010")
             .await
             .unwrap();
         old.input("5kl").await.unwrap();
@@ -320,7 +448,7 @@ mod tests {
         let was = old.eval("[line('w0'), line('.'), col('.')]").await;
         old.quit().await.unwrap();
         let (next, mut rx) = start().await;
-        next.show(ten, vec![], (9, 0), false, "#101010")
+        next.show(ten, vec![], 30, (9, 0), false, "#101010")
             .await
             .unwrap();
         next.set_view(&view).await.unwrap();
@@ -404,7 +532,9 @@ mod tests {
         )
         .await;
         let text: Vec<String> = (1..=10).map(|n| n.to_string()).collect();
-        e.show(text, vec![], (0, 0), true, "#101010").await.unwrap();
+        e.show(text, vec![], 30, (0, 0), true, "#101010")
+            .await
+            .unwrap();
         e.press("3<C-e>").await.unwrap();
         assert!(e.settles("line('w0')", Value::from(4)).await);
         e.press("2<C-y>").await.unwrap();
@@ -421,7 +551,7 @@ mod tests {
     #[tokio::test]
     async fn a_window_or_a_tab_opened_in_it_closes_at_once() {
         let (e, _rx) = start().await;
-        e.show(lines(&["one", "two"]), vec![], (0, 0), true, "#101010")
+        e.show(lines(&["one", "two"]), vec![], 30, (0, 0), true, "#101010")
             .await
             .unwrap();
         // As a plugin or a mapping of the user's would open them.
@@ -443,7 +573,7 @@ mod tests {
     #[tokio::test]
     async fn a_floating_window_opened_in_it_stays_open_and_focused() {
         let (e, _rx) = start().await;
-        e.show(lines(&["one", "two"]), vec![], (0, 0), true, "#101010")
+        e.show(lines(&["one", "two"]), vec![], 30, (0, 0), true, "#101010")
             .await
             .unwrap();
         e.exec(FLOAT, vec![]).await.unwrap();
@@ -459,7 +589,7 @@ mod tests {
     #[tokio::test]
     async fn a_console_refresh_leaves_the_focused_picker_its_own_buffer() {
         let (e, _rx) = start().await;
-        e.show(lines(&["one", "two"]), vec![], (0, 0), true, "#101010")
+        e.show(lines(&["one", "two"]), vec![], 30, (0, 0), true, "#101010")
             .await
             .unwrap();
         e.exec(FLOAT, vec![]).await.unwrap();
@@ -467,6 +597,7 @@ mod tests {
         e.show(
             lines(&["one", "two", "three"]),
             vec![],
+            30,
             (2, 0),
             false,
             "#101010",
@@ -484,7 +615,7 @@ mod tests {
     #[tokio::test]
     async fn a_split_opened_beside_a_floating_window_closes_and_the_float_stays() {
         let (e, _rx) = start().await;
-        e.show(lines(&["one", "two"]), vec![], (0, 0), true, "#101010")
+        e.show(lines(&["one", "two"]), vec![], 30, (0, 0), true, "#101010")
             .await
             .unwrap();
         e.exec(FLOAT, vec![]).await.unwrap();
@@ -508,7 +639,7 @@ mod tests {
     #[tokio::test]
     async fn the_keys_it_denies_are_denied_in_its_buffer_alone() {
         let (e, _rx) = start().await;
-        e.show(lines(&["one"]), vec![], (0, 0), true, "#101010")
+        e.show(lines(&["one"]), vec![], 30, (0, 0), true, "#101010")
             .await
             .unwrap();
         let global = "luaeval('#vim.tbl_filter(function(m) return vim.tbl_contains(\
@@ -521,7 +652,7 @@ mod tests {
     #[tokio::test]
     async fn its_keys_neither_arrange_windows_nor_run_commands_nor_quit() {
         let (e, _rx) = start().await;
-        e.show(lines(&["one", "two"]), vec![], (0, 0), true, "#101010")
+        e.show(lines(&["one", "two"]), vec![], 30, (0, 0), true, "#101010")
             .await
             .unwrap();
         let keys = [
@@ -558,6 +689,7 @@ mod tests {
         e.show(
             lines(&["one", "two", "three"]),
             vec![],
+            30,
             (2, 0),
             true,
             "#101010",
@@ -578,7 +710,7 @@ mod tests {
     async fn plain_text_takes_the_colour_scheme_s_colour_again_as_the_theme_changes() {
         let (e, _rx) = start().await;
         e.set_light(false).await.unwrap();
-        e.show(lines(&["one"]), vec![], (0, 0), true, "#ffffff")
+        e.show(lines(&["one"]), vec![], 30, (0, 0), true, "#ffffff")
             .await
             .unwrap();
         e.set_light(true).await.unwrap();
@@ -596,17 +728,18 @@ mod tests {
         let green = mark(2, "#00ff00");
         let text = lines(&["a", "b", "c"]);
         let first = [red.clone(), blue.clone(), green.clone()];
-        e.show(text.clone(), first.to_vec(), (0, 0), true, "#101010")
+        e.show(text.clone(), first.to_vec(), 30, (0, 0), true, "#101010")
             .await
             .unwrap();
         let next = [red.clone(), mark(1, "#ff0000"), green.clone()];
-        e.show(text.clone(), next.to_vec(), (0, 0), false, "#101010")
+        e.show(text.clone(), next.to_vec(), 30, (0, 0), false, "#101010")
             .await
             .unwrap();
         e.exec("vim.cmd('highlight clear')", vec![]).await.unwrap();
         e.show(
             text[..1].to_vec(),
             next[..1].to_vec(),
+            30,
             (0, 0),
             false,
             "#101010",
@@ -633,7 +766,7 @@ mod tests {
             underline: false,
         };
         let fg = format!("synIDattr(hlID('{}'), 'fg#')", mark.group());
-        e.show(lines(&["x"]), vec![mark], (0, 0), true, "#101010")
+        e.show(lines(&["x"]), vec![mark], 30, (0, 0), true, "#101010")
             .await
             .unwrap();
         e.exec("vim.cmd('colorscheme default')", vec![])
@@ -655,13 +788,27 @@ mod tests {
             italic: false,
             underline: false,
         };
-        e.show(lines(&["one"]), vec![mark.clone()], (0, 0), true, "#101010")
-            .await
-            .unwrap();
+        e.show(
+            lines(&["one"]),
+            vec![mark.clone()],
+            30,
+            (0, 0),
+            true,
+            "#101010",
+        )
+        .await
+        .unwrap();
         e.exec("vim.cmd('highlight clear')", vec![]).await.unwrap();
-        e.show(lines(&["one"]), vec![mark.clone()], (0, 0), true, "#101010")
-            .await
-            .unwrap();
+        e.show(
+            lines(&["one"]),
+            vec![mark.clone()],
+            30,
+            (0, 0),
+            true,
+            "#101010",
+        )
+        .await
+        .unwrap();
         let fg = format!("synIDattr(hlID('{}'), 'fg#')", mark.group());
         assert!(e.settles(&fg, Value::from("#ff0000")).await);
     }
@@ -670,7 +817,7 @@ mod tests {
     async fn the_console_s_background_is_the_reader_window_s_and_leaves_the_colour_scheme_s() {
         let (e, _config) =
             start_configured("vim.api.nvim_set_hl(0, 'Normal', { bg = '#123456' })").await;
-        e.show(lines(&["one"]), vec![], (0, 0), true, "#101010")
+        e.show(lines(&["one"]), vec![], 30, (0, 0), true, "#101010")
             .await
             .unwrap();
         let bg = |group: &str| format!("synIDattr(hlID('{group}'), 'bg#')");
@@ -684,13 +831,14 @@ mod tests {
     #[tokio::test]
     async fn new_text_keeps_the_cursor_where_the_user_left_it() {
         let (e, mut rx) = start().await;
-        e.show(lines(&["a", "b", "c"]), vec![], (2, 0), true, "#101010")
+        e.show(lines(&["a", "b", "c"]), vec![], 30, (2, 0), true, "#101010")
             .await
             .unwrap();
         e.input("gg").await.unwrap();
         e.show(
             lines(&["a", "b", "c", "d"]),
             vec![],
+            30,
             (3, 0),
             false,
             "#101010",
@@ -707,6 +855,7 @@ mod tests {
         e.show(
             lines(&["hello world", "next"]),
             vec![],
+            30,
             (0, 0),
             true,
             "#101010",
@@ -735,7 +884,9 @@ mod tests {
     async fn where_the_text_is_scrolled_to_is_told() {
         let (e, mut rx) = start().await;
         let ten: Vec<String> = (1..=10).map(|n| n.to_string()).collect();
-        e.show(ten, vec![], (9, 0), true, "#101010").await.unwrap();
+        e.show(ten, vec![], 30, (9, 0), true, "#101010")
+            .await
+            .unwrap();
         // Four rows end at the tenth line.
         wait(&mut rx, |ev| *ev == Event::Scrolled { top: 6, left: 0 }).await;
         e.input("gg").await.unwrap();
