@@ -418,9 +418,33 @@ fn check_selection<'a>(
     Ok(())
 }
 
+/// Refuse what the user chose while a loss among it is not recorded yet. What
+/// the host settles by itself is not checked: it chooses from the records, and
+/// one settled meanwhile must not keep the others waiting.
+async fn ready(chosen: &[String]) -> Result<(), String> {
+    let chosen = chosen.to_vec();
+    with_store(&crate::delegation::app::root(), move |store| {
+        let records = store.sessions()?;
+        // A concurrent restart may already have woken the session.
+        let settled = records
+            .iter()
+            .filter(|r| r.interrupted || r.rest.is_some() || r.brought_back_by.is_some());
+        check_selection(&chosen, settled, &store.interrupted_terminals()?)
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// Bring back what the user chose, as [`bring_back_listed`] does, once every
+/// loss among it is recorded.
+pub async fn bring_back(chosen: Vec<String>) -> Result<Vec<BroughtBack>, String> {
+    ready(&chosen).await?;
+    bring_back_listed(chosen).await
+}
+
 /// Bring back `chosen`, by the daemon ids they ran as, as [`plan`] says,
 /// recording what stands for each; what is refused waits no more.
-pub async fn bring_back(chosen: Vec<String>) -> Result<Vec<BroughtBack>, String> {
+pub(crate) async fn bring_back_listed(chosen: Vec<String>) -> Result<Vec<BroughtBack>, String> {
     // One at a time: a session being brought back is still recorded as
     // interrupted, and its new session not yet listed, until it has started,
     // so a second run beside it would start it again.
@@ -433,15 +457,6 @@ pub async fn bring_back(chosen: Vec<String>) -> Result<Vec<BroughtBack>, String>
         Ok((store.sessions()?, store.interrupted_terminals()?))
     })
     .await
-    .map_err(|e| e.to_string())?;
-    // A concurrent restart may already have woken the session.
-    check_selection(
-        &chosen,
-        records
-            .iter()
-            .filter(|r| r.interrupted || r.rest.is_some() || r.brought_back_by.is_some()),
-        &terminals,
-    )
     .map_err(|e| e.to_string())?;
     let listed = daemon.sessions().await.map_err(|e| e.to_string())?;
     let running: Vec<_> = crate::sessions::agents(&listed).collect();
@@ -476,14 +491,17 @@ pub async fn bring_back(chosen: Vec<String>) -> Result<Vec<BroughtBack>, String>
     Ok(out)
 }
 
-/// Let go of `chosen`, by the daemon ids they ran as.
+/// Let go of what the user chose, once every loss among it is recorded.
 pub async fn let_go(chosen: Vec<String>) -> Result<(), String> {
+    ready(&chosen).await?;
+    let_go_listed(chosen).await
+}
+
+/// Let go of `chosen`, by the daemon ids they ran as.
+pub(crate) async fn let_go_listed(chosen: Vec<String>) -> Result<(), String> {
     let root = crate::delegation::app::root();
     with_store(&root, move |store| {
-        let records = store.interrupted()?;
-        let terminals = store.interrupted_terminals()?;
-        check_selection(&chosen, records.iter(), &terminals)?;
-        for record in records {
+        for record in store.interrupted()? {
             if record
                 .terminal
                 .is_some_and(|t| chosen.contains(&crate::sessions::hex(t)))
@@ -491,7 +509,7 @@ pub async fn let_go(chosen: Vec<String>) -> Result<(), String> {
                 store.let_go(record.id)?;
             }
         }
-        for kept in terminals {
+        for kept in store.interrupted_terminals()? {
             if chosen.contains(&crate::sessions::hex(kept.terminal.id)) {
                 store.reopened_terminal(kept.terminal.id)?;
             }
@@ -1063,7 +1081,9 @@ mod tests {
             })
             .await
             .unwrap();
-            let_go(chosen(&[1, 2])).await.unwrap();
+            // One settled meanwhile does not keep the host's own choice waiting.
+            let_go_listed(chosen(&[1])).await.unwrap();
+            let_go_listed(chosen(&[1, 2])).await.unwrap();
             assert!(
                 with_store(&root, |store| store.interrupted_terminals())
                     .await
