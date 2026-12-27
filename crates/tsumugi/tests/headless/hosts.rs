@@ -7,6 +7,74 @@ use std::time::Duration;
 
 use crate::isolated::{Hosts, Service, answering_terminal, isolated, listening};
 
+#[tokio::test]
+async fn codex_turns_follow_osc7501_without_a_recognizable_screen() {
+    use tsumugi_host::sessions;
+    use tsumugi_model::{Agent, AgentPermissions, State, Wait};
+
+    let hosts = Hosts::new();
+    let _terminal = Service::terminal(&hosts);
+    let daemon = answering_terminal(&hosts).await;
+    let root = hosts.0.path();
+    let steps = [
+        ("working", State::Working),
+        ("blocked:kind=question", State::Waiting(Wait::Input)),
+        ("working", State::Working),
+        ("blocked:kind=permission", State::Waiting(Wait::Permission)),
+        ("working", State::Working),
+        ("done", State::Done),
+        ("working", State::Working),
+        ("idle", State::Idle),
+        ("working", State::Working),
+        ("error", State::Failed),
+    ];
+    let script = r#"printf 'xyz\n'
+for report do
+    printf '\033]7501;state=%s\033\\' "$report"
+    read -r next || exit
+done"#;
+    let mut args = vec!["-c".into(), script.into(), "sh".into()];
+    args.extend(steps.iter().map(|(report, _)| report.to_string()));
+    let id = daemon
+        .spawn(tsumugi_term::Spawn {
+            program: "/bin/sh".into(),
+            args,
+            cwd: root.into(),
+            tags: sessions::agent_tags(
+                Agent::Codex,
+                "probe",
+                root,
+                "",
+                &AgentPermissions::Default,
+                0,
+            ),
+            cols: 80,
+            rows: 24,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+
+    for (report, expected) in steps {
+        tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                let listed = daemon.sessions().await.unwrap();
+                if sessions::agents(&listed).any(|s| s.state == expected) {
+                    break;
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("Codex did not reach {expected:?} after {report}"));
+        let shown = hosts.run(&["session", "explain", "probe", "--json"]);
+        assert_eq!(shown["state"], expected.word(), "{report}: {shown}");
+        assert_eq!(shown["source"], "osc7501", "{report}: {shown}");
+        daemon.press(id, b"\r").await.unwrap();
+    }
+    daemon.end(id).await.unwrap();
+}
+
 #[test]
 fn an_instance_named_inside_a_session_of_another_reaches_its_own_hosts_not_the_session_s() {
     let hosts = Hosts::new();
