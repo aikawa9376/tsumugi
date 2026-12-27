@@ -88,8 +88,10 @@ class BotWidgetModelTest {
         assertTrue(store.take("m", next, 2).single().needsReply)
         assertNull(store.cache(1)?.markdown)
         assertTrue(store.take("m", next, 3).isEmpty())
-        assertTrue(store.take("m", emptyList(), 4).single().needsReply)
-        assertTrue(store.take("m", emptyList(), 5).isEmpty())
+        store.read(1, a, next.single(), "Said", 4)
+        assertTrue(store.take("m", emptyList(), 5).single().needsReply)
+        assertEquals("Said", store.cache(1)?.reply)
+        assertTrue(store.take("m", emptyList(), 6).isEmpty())
     }
 
     @Test

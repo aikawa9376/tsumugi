@@ -286,10 +286,8 @@ internal class WidgetStore(private val values: KeyValues) {
         if (listed != chat?.session) {
             values.put(mapOf(key(id, "listed") to chat?.session, key(id, "heard") to null))
         }
-        if (chat == null) {
-            if (switched) keep(id, null, null, now, preview = true, switched = true)
-            return@mapNotNull if (retry || switched) WidgetChange(id, true) else null
-        }
+        // A host that has just started lists nothing yet: what is read next says whether the chat closed.
+        if (chat == null) return@mapNotNull if (retry || switched) WidgetChange(id, true) else null
         val state = widgetState(chat)
         val heard = chat.lastAgent?.takeIf { switched || it != before.heard }
         if (!retry && !switched && state == before.state && heard == null) return@mapNotNull null
