@@ -3,7 +3,8 @@
 
 /// Whether `program` is one that can run when started in `cwd` with `env`:
 /// one written with a `/` taken from `cwd`, any other looked up on the last
-/// `PATH` `env` sets, else on this process's own.
+/// `PATH` `env` sets, else on this process's own, whose relative entries
+/// start in `cwd` as they do for the program.
 pub fn runnable(program: &str, cwd: &std::path::Path, env: &[(String, String)]) -> bool {
     resolved(program, cwd, env).is_some()
 }
@@ -25,7 +26,7 @@ pub fn resolved(
         .map(|(_, v)| v.clone())
         .or_else(|| std::env::var("PATH").ok())
         .unwrap_or_default();
-    std::env::split_paths(&path).find_map(|dir| runs(&dir.join(program)))
+    std::env::split_paths(&path).find_map(|dir| runs(&cwd.join(dir).join(program)))
 }
 
 /// `path`, when it is a file that can run.
@@ -63,4 +64,24 @@ fn runs(path: &std::path::Path) -> Option<std::path::PathBuf> {
             std::path::PathBuf::from(with)
         })
         .find(|with| named(with))
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn relative_path_entries_start_in_the_programs_working_directory() {
+        let cwd = tempfile::tempdir().unwrap();
+        for entry in ["bin", ""] {
+            let dir = cwd.path().join(entry);
+            std::fs::create_dir_all(&dir).unwrap();
+            let file = dir.join("project-agent");
+            std::fs::write(&file, "#!/bin/sh\n").unwrap();
+            crate::fs::set_mode(&file, 0o700).unwrap();
+            let env = [("PATH".to_string(), entry.to_string())];
+
+            assert_eq!(resolved("project-agent", cwd.path(), &env), Some(file));
+        }
+    }
 }
