@@ -1409,29 +1409,32 @@ mod tests {
         ]);
         assert_eq!(detail(&work, "a", false).unwrap().ports.len(), 1);
     }
+    fn said(role: Role, text: impl Into<String>) -> Message {
+        Message {
+            role,
+            text: text.into(),
+            at_ms: None,
+            thinking: false,
+            incoming: None,
+            turn_error: false,
+            narration: false,
+            tool: None,
+        }
+    }
+
     #[test]
     fn a_conversation_read_from_its_end_names_its_parts_by_their_place_in_the_whole() {
         let mut work = snapshot()
             .listed(listed().sessions([session("a").session_id("now")]))
             .build();
         let mut read = |before| {
-            let say = |text: &str, role| Message {
-                role,
-                text: text.into(),
-                at_ms: None,
-                thinking: false,
-                incoming: None,
-                turn_error: false,
-                narration: false,
-                tool: None,
-            };
             work.details.sessions.insert(
                 "a".into(),
                 SessionRead {
                     transcript: Some(TranscriptRead {
                         id: "now".into(),
                         before,
-                        messages: vec![say("look", Role::User), say("done", Role::Assistant)],
+                        messages: vec![said(Role::User, "look"), said(Role::Assistant, "done")],
                         pictures: vec![tsumugi_protocol::MessagePictures {
                             message: 1,
                             paths: vec!["/p.png".into()],
@@ -1795,16 +1798,6 @@ mod tests {
 
     #[test]
     fn suggested_prompts_come_with_the_detail_of_the_turn_that_ended_the_agents_own_first() {
-        let say = |text: &str| Message {
-            role: Role::Assistant,
-            text: text.into(),
-            thinking: false,
-            incoming: None,
-            turn_error: false,
-            narration: false,
-            tool: None,
-            at_ms: None,
-        };
         let read = |state: State, turn: usize, conversation: &str| {
             let mut work = snapshot()
                 .listed(listed().sessions([session("a").session_id("now").state(state)]))
@@ -1814,7 +1807,7 @@ mod tests {
                 SessionRead {
                     transcript: Some(TranscriptRead {
                         id: "now".into(),
-                        messages: vec![say("one"), say("two")],
+                        messages: vec![said(Role::Assistant, "one"), said(Role::Assistant, "two")],
                         ..Default::default()
                     }),
                     suggestions: Some(tsumugi_protocol::SuggestionsRead {
@@ -1857,16 +1850,7 @@ mod tests {
                     transcript: Some(TranscriptRead {
                         before: 0,
                         id: "now".into(),
-                        messages: vec![Message {
-                            role: Role::User,
-                            text: "[Image #1] look".into(),
-                            thinking: false,
-                            incoming: None,
-                            turn_error: false,
-                            narration: false,
-                            tool: None,
-                            at_ms: None,
-                        }],
+                        messages: vec![said(Role::User, "[Image #1] look")],
                         pictures: vec![tsumugi_protocol::MessagePictures {
                             message: 0,
                             paths: vec!["/p/a.png".into()],
@@ -1921,35 +1905,11 @@ mod tests {
                     before: 0,
                     id: "now".into(),
                     messages: vec![
+                        said(Role::User, "fix   the\nbuild"),
+                        said(Role::Assistant, "hello"),
                         Message {
-                            role: Role::User,
-                            text: "fix   the\nbuild".into(),
-                            thinking: false,
-                            incoming: None,
-                            turn_error: false,
-                            narration: false,
-                            tool: None,
-                            at_ms: None,
-                        },
-                        Message {
-                            role: Role::Assistant,
-                            text: "hello".into(),
-                            thinking: false,
-                            incoming: None,
-                            turn_error: false,
-                            narration: false,
-                            tool: None,
-                            at_ms: None,
-                        },
-                        Message {
-                            role: Role::Assistant,
-                            text: "pondering".into(),
                             thinking: true,
-                            incoming: None,
-                            turn_error: false,
-                            narration: false,
-                            tool: None,
-                            at_ms: None,
+                            ..said(Role::Assistant, "pondering")
                         },
                     ],
                     ..Default::default()
@@ -2128,14 +2088,8 @@ mod tests {
             .listed(listed().sessions([session("a").session_id("current")]))
             .build();
         let message = |role, text: String| Message {
-            role,
-            text,
             at_ms: Some(1),
-            thinking: false,
-            incoming: None,
-            turn_error: false,
-            narration: false,
-            tool: None,
+            ..said(role, text)
         };
         let full = "Hello\n".repeat(1000);
         let mut tool = message(Role::Assistant, String::new());
@@ -2226,13 +2180,6 @@ mod tests {
 
     fn asking(input: &str, output: Option<&str>) -> Message {
         Message {
-            role: Role::Assistant,
-            text: String::new(),
-            thinking: false,
-            incoming: None,
-            turn_error: false,
-            narration: false,
-            at_ms: None,
             tool: Some(Tool {
                 id: "q".into(),
                 name: "AskUserQuestion".into(),
@@ -2242,6 +2189,7 @@ mod tests {
                 failed: false,
                 lines: None,
             }),
+            ..said(Role::Assistant, "")
         }
     }
 
