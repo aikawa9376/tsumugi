@@ -380,7 +380,9 @@ impl Remote {
     pub async fn info(&self) -> Result<Vec<u8>, Error> {
         let stream = self.open(Channel::Info).await?;
         let mut info = Vec::new();
-        stream.take(MAX_INFO + 1).read_to_end(&mut info).await?;
+        tokio::time::timeout(HANDSHAKE, stream.take(MAX_INFO + 1).read_to_end(&mut info))
+            .await
+            .map_err(|_| Error::Unreachable(self.address.clone()))??;
         if info.len() as u64 > MAX_INFO {
             return Err(Error::Protocol);
         }
@@ -670,6 +672,30 @@ mod tests {
             Ok(Ok(0)) | Ok(Err(_)) => None,
             Ok(Ok(_)) => Some(line),
             Err(_) => panic!("no answer"),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_gateway_that_never_finishes_its_info_reply_times_out() {
+        let setup = setup().await;
+        let (client, _) = paired(&setup);
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap().to_string();
+        let remote = Remote::new(client, setup.server.fingerprint(), address);
+        let config = server_config(&setup.server, setup.peers.clone()).unwrap();
+        let stalled = async {
+            let (stream, _) = listener.accept().await.unwrap();
+            let (mut stream, _) = crate::accept(config, stream).await.unwrap();
+            assert_eq!(stream.read_u8().await.unwrap(), Channel::Info as u8);
+            stream.write_all(b"{").await.unwrap();
+            stream.flush().await.unwrap();
+            tokio::time::pause();
+            tokio::time::sleep(HANDSHAKE * 2).await;
+            panic!("still waiting for discovery");
+        };
+        tokio::select! {
+            _ = stalled => unreachable!(),
+            reply = remote.info() => assert!(matches!(reply, Err(Error::Unreachable(_)))),
         }
     }
 
