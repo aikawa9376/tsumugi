@@ -398,6 +398,26 @@ pub async fn restart(id: SessionId) -> Result<Session, String> {
 /// agents do not all start at once.
 const STAGGER: std::time::Duration = std::time::Duration::from_millis(200);
 
+// The window can see a lost terminal host before the watcher records its losses.
+fn check_selection<'a>(
+    chosen: &[String],
+    records: impl Iterator<Item = &'a Session>,
+    terminals: &[KeptTerminal],
+) -> crate::delegation::Result<()> {
+    let available: HashSet<_> = records
+        .filter_map(|r| r.terminal)
+        .chain(terminals.iter().map(|k| k.terminal.id))
+        .map(crate::sessions::hex)
+        .collect();
+    if chosen.iter().any(|id| !available.contains(id)) {
+        return Err(crate::delegation::Error::new(
+            crate::delegation::Code::Refused,
+            "The selection is not ready. Please try again.",
+        ));
+    }
+    Ok(())
+}
+
 /// Bring back `chosen`, by the daemon ids they ran as, as [`plan`] says,
 /// recording what stands for each; what is refused waits no more.
 pub async fn bring_back(chosen: Vec<String>) -> Result<Vec<BroughtBack>, String> {
@@ -413,6 +433,15 @@ pub async fn bring_back(chosen: Vec<String>) -> Result<Vec<BroughtBack>, String>
         Ok((store.sessions()?, store.interrupted_terminals()?))
     })
     .await
+    .map_err(|e| e.to_string())?;
+    // A concurrent restart may already have woken the session.
+    check_selection(
+        &chosen,
+        records
+            .iter()
+            .filter(|r| r.interrupted || r.rest.is_some() || r.brought_back_by.is_some()),
+        &terminals,
+    )
     .map_err(|e| e.to_string())?;
     let listed = daemon.sessions().await.map_err(|e| e.to_string())?;
     let running: Vec<_> = crate::sessions::agents(&listed).collect();
@@ -451,7 +480,10 @@ pub async fn bring_back(chosen: Vec<String>) -> Result<Vec<BroughtBack>, String>
 pub async fn let_go(chosen: Vec<String>) -> Result<(), String> {
     let root = crate::delegation::app::root();
     with_store(&root, move |store| {
-        for record in store.interrupted()? {
+        let records = store.interrupted()?;
+        let terminals = store.interrupted_terminals()?;
+        check_selection(&chosen, records.iter(), &terminals)?;
+        for record in records {
             if record
                 .terminal
                 .is_some_and(|t| chosen.contains(&crate::sessions::hex(t)))
@@ -459,7 +491,7 @@ pub async fn let_go(chosen: Vec<String>) -> Result<(), String> {
                 store.let_go(record.id)?;
             }
         }
-        for kept in store.interrupted_terminals()? {
+        for kept in terminals {
             if chosen.contains(&crate::sessions::hex(kept.terminal.id)) {
                 store.reopened_terminal(kept.terminal.id)?;
             }
@@ -996,6 +1028,50 @@ mod tests {
         let records = [tidy];
         assert!(listed(&records, &[]).is_empty());
         assert!(plan(&chosen(&[1]), &records, &[], &[], |_| true).is_empty());
+    }
+
+    #[tokio::test]
+    async fn bring_back_and_let_go_ask_for_a_retry_until_interruptions_are_recorded() {
+        let dir = tempfile::tempdir().unwrap();
+        let env = crate::environment::Environment::at("test", dir.path()).unwrap();
+        crate::environment::run(Some(env), async {
+            let root = crate::delegation::app::root();
+            with_store(&root, |store| {
+                for id in [1, 2] {
+                    let kept = shell(id, "/repo");
+                    store.open_terminal(&kept.terminal, kept.generation, kept.started_ms)?;
+                }
+                store.interrupt_terminal(1)
+            })
+            .await
+            .unwrap();
+            assert!(
+                let_go(chosen(&[1, 2]))
+                    .await
+                    .unwrap_err()
+                    .contains("try again")
+            );
+            assert!(
+                bring_back(chosen(&[2]))
+                    .await
+                    .unwrap_err()
+                    .contains("try again")
+            );
+            with_store(&root, |store| {
+                assert_eq!(store.interrupted_terminals()?.len(), 1);
+                store.interrupt_terminal(2)
+            })
+            .await
+            .unwrap();
+            let_go(chosen(&[1, 2])).await.unwrap();
+            assert!(
+                with_store(&root, |store| store.interrupted_terminals())
+                    .await
+                    .unwrap()
+                    .is_empty()
+            );
+        })
+        .await;
     }
 
     #[test]
