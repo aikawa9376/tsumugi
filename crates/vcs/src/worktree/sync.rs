@@ -13,6 +13,8 @@ pub use tsumugi_model::project::SyncBefore as Before;
 /// What one step of a sync did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Step {
+    /// The files and HEAD already matched.
+    Unchanged,
     /// The main checkout shows the worktree as `tree` says.
     Shown { tree: String },
     /// The main checkout was changed since it was last synced, so it was
@@ -115,7 +117,7 @@ pub async fn show(main: &Path, worktree: &Path, last: Option<&str>) -> Result<St
         .to_owned();
     let tree = snapshot(worktree).await?;
     if last == Some(tree.as_str()) && head(main).await? == commit {
-        return Ok(Step::Shown { tree });
+        return Ok(Step::Unchanged);
     }
     let from = match last {
         Some(last) => last.to_owned(),

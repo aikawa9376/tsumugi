@@ -61,6 +61,7 @@ pub(super) async fn watch(mut watched: Watched) {
     let mut lists: HashMap<PathBuf, (Instant, Vec<Worktree>)> = HashMap::new();
     let mut ran = Ran::default();
     let mut turns = crate::turn_snapshots::Observed::default();
+    let mut syncs = crate::syncs::Checks::default();
     let mut reports = crate::reports::Reports::default();
     let mut leaders = crate::triggers::Quiet::default();
     let mut quiet = crate::hibernation::Quiet::default();
@@ -134,7 +135,7 @@ pub(super) async fn watch(mut watched: Watched) {
                 if let Err(error) = crate::schedules::wake(&watched, &sessions).await {
                     tracing::warn!(%error, "cannot wake the sessions schedules tick");
                 }
-                if let Err(error) = crate::syncs::tick(&watched).await {
+                if let Err(error) = crate::syncs::tick(&watched, &mut syncs).await {
                     tracing::warn!(%error, "cannot follow the synced worktrees");
                 }
                 if let Err(error) = reports.follow(&sessions).await {
