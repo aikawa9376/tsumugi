@@ -235,6 +235,35 @@ impl Shared {
         }
     }
 
+    fn recovered(
+        &self,
+        journal: &tsumugi_connect::journal::Journal,
+        outcome: tsumugi_connect::work::Outcome,
+    ) {
+        if outcome.intent.prompt.is_some() {
+            return;
+        }
+        let failure = match outcome.state {
+            MutationState::Rejected { text } => Some(text),
+            MutationState::Result { answer } => match *answer {
+                Answer::Failed { text } | Answer::Unconfirmed { text } => Some(text),
+                _ => None,
+            },
+            _ => return,
+        };
+        if let Some(text) = failure
+            && self
+                .told
+                .try_send(Event::Told(Told::Failure { text }))
+                .is_err()
+        {
+            return;
+        }
+        if let Err(text) = journal.acknowledge(&outcome.intent.stamp) {
+            let _ = self.told.try_send(Event::Told(Told::Failure { text }));
+        }
+    }
+
     pub(super) fn recover_pending(self: &Arc<Self>) {
         let Some(work) = lock(&self.work).clone() else {
             return;
@@ -253,14 +282,7 @@ impl Shared {
             for record in records.iter() {
                 match work.recover(&record.intent.stamp).await {
                     Ok(outcome) => {
-                        if record.intent.prompt.is_none()
-                            && matches!(
-                                outcome.state,
-                                MutationState::Result { .. } | MutationState::Rejected { .. }
-                            )
-                        {
-                            let _ = work.journal().acknowledge(&record.intent.stamp);
-                        }
+                        shared.recovered(work.journal(), outcome);
                     }
                     Err(text) => {
                         let _ = shared.told.try_send(Event::Told(Told::Failure { text }));
@@ -318,13 +340,8 @@ mod tests {
     use super::*;
     use tsumugi_connect::journal::Journal;
 
-    #[tokio::test]
-    async fn uncertain_records_require_an_explicit_check_and_resolving_offline_never_enables_changes()
-     {
-        let dir = tempfile::tempdir().unwrap();
-        let journal =
-            Arc::new(Journal::open(&dir.path().join("journal"), &"a".repeat(32)).unwrap());
-        let intent = tsumugi_connect::journal::Intent {
+    fn intent() -> tsumugi_connect::journal::Intent {
+        tsumugi_connect::journal::Intent {
             stamp: MutationStamp {
                 instance: "a".repeat(32),
                 work: "b".repeat(32),
@@ -334,7 +351,52 @@ mod tests {
             },
             request: Request::Release { id: 7 },
             prompt: None,
-        };
+        }
+    }
+
+    #[tokio::test]
+    async fn recovered_failures_are_kept_until_the_window_can_receive_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let journal = Journal::open(&dir.path().join("journal"), &"a".repeat(32)).unwrap();
+        let (told, mut events) = mpsc::channel(1);
+        let shared = Shared::new("work".into(), told, true);
+        for state in [
+            MutationState::Rejected {
+                text: "denied".into(),
+            },
+            MutationState::Result {
+                answer: Box::new(Answer::Failed {
+                    text: "denied".into(),
+                }),
+            },
+        ] {
+            let intent = intent();
+            journal.prepare(&intent).unwrap();
+            journal.finish(&intent.stamp, &state).unwrap();
+            let outcome = || tsumugi_connect::work::Outcome {
+                intent: intent.clone(),
+                state: state.clone(),
+                problem: None,
+            };
+            shared.told.try_send(Event::Pong).unwrap();
+            shared.recovered(&journal, outcome());
+            assert_eq!(journal.pending().unwrap(), vec![intent.clone()]);
+            assert_eq!(events.try_recv().unwrap(), Event::Pong);
+            shared.recovered(&journal, outcome());
+            assert!(
+                matches!(events.try_recv(), Ok(Event::Told(Told::Failure { text })) if text == "denied")
+            );
+            assert!(journal.pending().unwrap().is_empty());
+        }
+    }
+
+    #[tokio::test]
+    async fn uncertain_records_require_an_explicit_check_and_resolving_offline_never_enables_changes()
+     {
+        let dir = tempfile::tempdir().unwrap();
+        let journal =
+            Arc::new(Journal::open(&dir.path().join("journal"), &"a".repeat(32)).unwrap());
+        let intent = intent();
         journal.prepare(&intent).unwrap();
         let (told, _events) = mpsc::channel(8);
         let shared = Shared::new("work".into(), told, true);
