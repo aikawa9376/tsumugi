@@ -61,7 +61,32 @@ impl Store {
 
     /// The oldest message waiting for `recipient` while it runs.
     pub fn next_undelivered(&self, recipient: SessionId) -> Result<Option<Message>> {
-        waiting_message(&self.connection, recipient)
+        waiting_message(&self.connection, recipient, &self.reservations)
+    }
+
+    // A bridge can disappear between Next and Delivered. After an uncertain
+    // handoff (including a queue timeout), prefer a repeat to losing the message.
+    pub(in crate::delegation) fn reserve(&mut self, id: MessageId) {
+        self.reservations
+            .insert(id, std::time::Instant::now() + Duration::from_secs(30));
+    }
+
+    pub(in crate::delegation) fn expire_reservations(&mut self) {
+        let now = std::time::Instant::now();
+        self.reservations.retain(|_, until| *until > now);
+    }
+
+    pub(in crate::delegation) fn finish_delivery(
+        &mut self,
+        id: MessageId,
+        accepted: bool,
+    ) -> Result<()> {
+        if accepted {
+            self.delivered(id)?;
+        } else {
+            self.reservations.remove(&id);
+        }
+        Ok(())
     }
 
     /// Make a message taken but not handed over wait again.
@@ -86,6 +111,7 @@ impl Store {
             budget::note_delivery(&transaction, recipient.parse().map_err(Error::storage)?)?;
         }
         transaction.commit()?;
+        self.reservations.remove(&id);
         Ok(())
     }
 
@@ -182,6 +208,7 @@ pub(super) fn read_message(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<M
 pub(super) fn waiting_message(
     connection: &Connection,
     recipient: SessionId,
+    reservations: &std::collections::HashMap<MessageId, std::time::Instant>,
 ) -> Result<Option<Message>> {
     if session(connection, recipient)?.is_none_or(|session| session.ended) {
         return Ok(None);
@@ -196,7 +223,7 @@ pub(super) fn waiting_message(
     let first = budget
         .and_then(|budget| budget.continuation)
         .map(|id| id.to_string());
-    connection
+    let next = connection
         .query_row(
             &format!(
                 "SELECT {MESSAGE_COLUMNS} FROM messages WHERE recipient = ?1 AND delivered = 0
@@ -207,7 +234,8 @@ pub(super) fn waiting_message(
             read_message,
         )
         .optional()?
-        .transpose()
+        .transpose()?;
+    Ok(next.filter(|message| !reservations.contains_key(&message.id)))
 }
 
 /// A tick of a schedule, sent by no session.

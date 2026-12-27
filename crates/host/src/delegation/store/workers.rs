@@ -398,7 +398,7 @@ impl Store {
         let transaction = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let Some(message) = waiting_message(&transaction, recipient)? else {
+        let Some(message) = waiting_message(&transaction, recipient, &self.reservations)? else {
             return Ok(None);
         };
         transaction.execute(

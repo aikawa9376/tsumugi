@@ -130,7 +130,11 @@ async fn dispatch(context: &Context, request: Request) -> Result<Value> {
                     return Ok(Value::Null);
                 }
                 match next_message(store, id)? {
-                    Some((message, sender)) => answer(delivery(store, &message, sender.as_ref())?),
+                    Some((message, sender)) => {
+                        let reply = answer(delivery(store, &message, sender.as_ref())?)?;
+                        store.reserve(message.id);
+                        Ok(reply)
+                    }
                     None => Ok(Value::Null),
                 }
             })
@@ -492,7 +496,24 @@ async fn empty_next_authenticates_without_loading_the_session_or_run() {
     let message = context.store.lock().unwrap().notice(id, "hello").unwrap();
     let first = dispatch(&context, poll(&token)).await.unwrap();
     assert_ne!(first, Value::Null);
-    assert_eq!(dispatch(&context, poll(&token)).await.unwrap(), first);
+    assert_eq!(dispatch(&context, poll(&token)).await.unwrap(), Value::Null);
+    let caller = context.store.lock().unwrap().known(id).unwrap();
+    assert!(
+        super::stopping::waiting(&context, &caller)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let waited = wait(
+        &context,
+        &caller,
+        protocol::Wait {
+            timeout_seconds: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(waited["timed_out"], true);
     context.store.lock().unwrap().delivered(message).unwrap();
     assert_eq!(dispatch(&context, poll(&token)).await.unwrap(), Value::Null);
 }
