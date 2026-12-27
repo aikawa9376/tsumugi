@@ -540,6 +540,12 @@ class McpModelTest {
     }
 
     @Test
+    fun registry_search_counts_an_emoji_as_one_code_point() {
+        assertFalse(mcpReady().typeQuery(" 😀a ").searchDue(mcpHere))
+        assertTrue(mcpReady().typeQuery(" 😀ab ").searchDue(mcpHere))
+    }
+
+    @Test
     fun a_query_already_asked_is_not_due_again() {
         val running = mcpReady().typeQuery("files").beginSearch()
         assertFalse(running.searchDue(mcpHere))

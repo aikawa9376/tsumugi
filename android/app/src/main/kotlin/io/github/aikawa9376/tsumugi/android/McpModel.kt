@@ -32,7 +32,12 @@ import java.util.UUID
  */
 
 /** The shortest query the registry is asked; the core refuses less, and the screen does not ask. */
-internal const val MCP_SEARCH_MIN: Int = 3
+private const val MCP_SEARCH_MIN: Int = 3
+
+internal fun mcpQueryTooShort(query: String): Boolean {
+    val text = query.trim()
+    return Character.codePointCount(text, 0, text.length) < MCP_SEARCH_MIN
+}
 
 internal const val MCP_SEARCH_HINT: String = "Type at least 3 characters to search the official registry"
 
@@ -278,7 +283,7 @@ internal data class McpState(
 
     /** Whether typing has stopped on a query that has not been asked yet and is long enough to ask. */
     fun searchDue(current: SettingsSource?): Boolean =
-        maySearch(current) && search.query.trim().length >= MCP_SEARCH_MIN && search.asked != search.query.trim()
+        maySearch(current) && !mcpQueryTooShort(search.query) && search.asked != search.query.trim()
 
     fun row(id: String): McpServerRow? = page?.servers?.firstOrNull { it.id == id }
 

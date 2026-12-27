@@ -426,6 +426,16 @@ class McpControllerTest {
     }
 
     @Test
+    fun submitting_two_code_points_does_not_ask_the_registry() {
+        val calls = McpCalls()
+        val controller = calls.openedController()
+        controller.query("😀a")
+        controller.search(mcpHere)
+        assertTrue(calls.searches.isEmpty())
+        assertEquals(MCP_SEARCH_HINT, controller.state.value.search.hint)
+    }
+
+    @Test
     fun the_registry_is_asked_with_the_trimmed_query_once_and_the_answer_is_shown() {
         val calls = McpCalls()
         val controller = calls.openedController()
