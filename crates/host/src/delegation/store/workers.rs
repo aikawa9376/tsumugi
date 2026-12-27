@@ -753,6 +753,23 @@ mod tests {
     }
 
     #[test]
+    fn a_worker_first_seen_idle_still_reports_its_first_completed_turn() {
+        let (_dir, mut store) = store();
+        let (supervisor, worker) = supervised(&mut store);
+        follow(&mut store, worker, State::Idle);
+        follow(&mut store, worker, State::Idle);
+        assert!(!store.has_working_workers(supervisor).unwrap());
+        assert!(told(&mut store, supervisor).is_empty());
+
+        follow(&mut store, worker, State::Done);
+        follow(&mut store, worker, State::Idle);
+        follow(&mut store, worker, State::Done);
+        let notices = told(&mut store, supervisor);
+        assert_eq!(notices.len(), 1);
+        assert!(notices[0].contains("event: turn_ended"));
+    }
+
+    #[test]
     fn a_worker_first_seen_with_its_turn_done_is_reported_though_its_work_was_missed() {
         let (_dir, mut store) = store();
         let (supervisor, worker) = supervised(&mut store);
