@@ -91,11 +91,12 @@ pub(crate) fn use_reader(
         asked,
     };
     // Told when the console changes while it is read.
+    let active_frame = crate::panes::use_active_frame();
     let console_changed = use_hook(|| Rc::new(Notify::new()));
     use_effect({
         let console_changed = console_changed.clone();
         move || {
-            let _ = frame();
+            let _ = active_frame();
             if app.console.read().reading {
                 console_changed.notify_one();
             }
@@ -106,7 +107,7 @@ pub(crate) fn use_reader(
         move || {
             let mut started = reader.clone();
             spawn(async move { started.run().await });
-            spawn(async move { reader.follow(console_changed).await });
+            spawn(async move { reader.follow(console_changed, active_frame).await });
         }
     });
     use_effect({
@@ -278,7 +279,7 @@ impl Reader {
 
     /// Show the reader what the console holds again as it changes while it
     /// is read.
-    async fn follow(&self, console_changed: Rc<Notify>) {
+    async fn follow(&self, console_changed: Rc<Notify>, active_frame: Memo<u64>) {
         let mut shown = None::<u64>;
         loop {
             console_changed.notified().await;
@@ -286,7 +287,7 @@ impl Reader {
                 shown = None;
                 continue;
             }
-            let f = *self.frame.peek();
+            let f = *active_frame.peek();
             if shown == Some(f) {
                 continue;
             }
