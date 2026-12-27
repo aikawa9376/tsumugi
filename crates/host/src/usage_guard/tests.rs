@@ -164,7 +164,7 @@ fn a_start_checks_only_its_models_pair_or_the_profile_default() {
     let low = held(run(None, 50., 97., 0.)).short;
     assert_eq!(
         (low.window, low.left, low.resets_ms),
-        (week, 3, Some(NOW + 20))
+        (week.clone(), 3, Some(NOW + 20))
     );
     let empty = held(run(None, 50., 50., 100.)).short;
     assert!(empty.spent && empty.says().contains(&window_name(&session)));
