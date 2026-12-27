@@ -27,6 +27,37 @@ pub struct Mark {
     pub underline: bool,
 }
 
+/// The text and colours the reader was given last.
+pub(crate) struct Held {
+    lines: Vec<String>,
+    marks: Vec<Mark>,
+}
+
+impl Held {
+    /// The first line that differs from `lines` and `marks`, its colours
+    /// included, so that only what follows is handed over: a console changes
+    /// at its end, and thousands of lines above it stay.
+    fn differs_from(&self, lines: &[String], marks: &[Mark]) -> usize {
+        let line = self
+            .lines
+            .iter()
+            .zip(lines)
+            .take_while(|(a, b)| a == b)
+            .count();
+        let mark = self
+            .marks
+            .iter()
+            .zip(marks)
+            .take_while(|(a, b)| a == b)
+            .count();
+        [self.marks.get(mark), marks.get(mark)]
+            .into_iter()
+            .flatten()
+            .map(|m| m.line)
+            .fold(line, usize::min)
+    }
+}
+
 impl Mark {
     /// The highlight group the mark is drawn with, one for each look.
     fn group(&self) -> String {
@@ -69,10 +100,26 @@ impl Embedded {
         follow: bool,
         background: &str,
     ) -> Result<(), Error> {
-        let lines = Value::Array(lines.iter().map(|l| Value::from(l.as_str())).collect());
+        let mut held = self.held.lock().await;
+        let from = held
+            .as_ref()
+            .map_or(0, |held| held.differs_from(lines, marks));
+        // Until Neovim has taken it, what it shows is not known.
+        *held = None;
+        let now = Held {
+            lines: lines.to_vec(),
+            marks: marks.to_vec(),
+        };
+        let lines = Value::Array(
+            lines[from..]
+                .iter()
+                .map(|l| Value::from(l.as_str()))
+                .collect(),
+        );
         let marks = Value::Array(
             marks
                 .iter()
+                .filter(|m| m.line >= from)
                 .map(|m| {
                     Value::Array(vec![
                         Value::from(m.line as u64),
@@ -100,9 +147,12 @@ impl Embedded {
                 cursor,
                 Value::from(follow),
                 Value::from(background),
+                Value::from(from as u64),
             ],
         )
-        .await
+        .await?;
+        *held = Some(now);
+        Ok(())
     }
 }
 
@@ -122,6 +172,56 @@ mod tests {
         .await
         .expect("nvim on PATH");
         (e, rx)
+    }
+
+    #[tokio::test]
+    async fn only_what_changed_is_handed_over_and_the_text_and_colours_above_stay() {
+        let (e, _rx) = start().await;
+        let mark = |line, fg: &str| Mark {
+            line,
+            start: 0,
+            end: 1,
+            fg: fg.into(),
+            bg: None,
+            bold: false,
+            italic: false,
+            underline: false,
+        };
+        let first = [mark(0, "#ff0000"), mark(2, "#00ff00")];
+        e.show(
+            &lines(&["a", "b", "c", "d"]),
+            &first,
+            (3, 0),
+            true,
+            "#101010",
+        )
+        .await
+        .unwrap();
+        let held = |lines: &[&str], marks: &[Mark]| Held {
+            lines: lines.iter().map(|l| l.to_string()).collect(),
+            marks: marks.to_vec(),
+        };
+        let was = held(&["a", "b", "c", "d"], &first);
+        assert_eq!(was.differs_from(&lines(&["a", "b", "c", "x"]), &first), 3);
+        assert_eq!(was.differs_from(&lines(&["a", "b", "c", "d"]), &first), 4);
+        let recoloured = [mark(0, "#ff0000"), mark(1, "#0000ff")];
+        assert_eq!(
+            was.differs_from(&lines(&["a", "b", "c", "d"]), &recoloured),
+            1
+        );
+        e.show(
+            &lines(&["a", "B", "c"]),
+            &recoloured,
+            (2, 0),
+            false,
+            "#101010",
+        )
+        .await
+        .unwrap();
+        assert_eq!(e.eval("join(getline(1, '$'), ',')").await, "a,B,c".into());
+        let marked = "join(map(nvim_buf_get_extmarks(0, \
+                      nvim_create_namespace('tsumugi_console'), 0, -1, {}), 'v:val[1]'), ',')";
+        assert_eq!(e.eval(marked).await, "0,1".into());
     }
 
     async fn wait(rx: &mut mpsc::UnboundedReceiver<Event>, done: impl Fn(&Event) -> bool) {

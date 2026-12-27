@@ -1,5 +1,7 @@
 
-local lines, marks, cur, follow, background = ...
+-- `lines` and `marks` are those from the line `from` on; what is above it is
+-- as it was shown before.
+local lines, marks, cur, follow, background, from = ...
 local b = vim.g.tsumugi_buf
 if not (b and vim.api.nvim_buf_is_valid(b)) then
   return
@@ -11,9 +13,9 @@ local ns = vim.api.nvim_create_namespace("tsumugi_console")
 local was = vim.api.nvim_win_get_cursor(0)
 local view = vim.fn.winsaveview()
 vim.bo[b].modifiable = true
-vim.api.nvim_buf_set_lines(b, 0, -1, false, lines)
+vim.api.nvim_buf_clear_namespace(b, ns, from, -1)
+vim.api.nvim_buf_set_lines(b, from, -1, false, lines)
 vim.bo[b].modifiable = false
-vim.api.nvim_buf_clear_namespace(b, ns, 0, -1)
 -- The console's background is the reader window's alone; the colour scheme's
 -- `Normal` stays as the configuration set it. Its text colour is taken again
 -- whenever the colour scheme or the theme's background changes it, or text
@@ -38,19 +40,26 @@ vim.api.nvim_create_autocmd({ "ColorScheme", "OptionSet" }, {
   end,
 })
 vim.wo.winhighlight = "Normal:TsumugiConsole"
+-- Every look shown so far, those of the lines left as they were included.
+package.loaded["tsumugi.looks"] = package.loaded["tsumugi.looks"] or {}
+local looks = package.loaded["tsumugi.looks"]
 for _, m in ipairs(marks) do
-  local group = m[4]
+  looks[m[4]] = {
+    fg = m[5],
+    bg = m[6] ~= "" and m[6] or nil,
+    bold = m[7],
+    italic = m[8],
+    underline = m[9],
+  }
+end
+for group, look in pairs(looks) do
   -- A cleared group still exists, as `:colorscheme` leaves each it clears.
   if vim.tbl_isempty(vim.api.nvim_get_hl(0, { name = group })) then
-    vim.api.nvim_set_hl(0, group, {
-      fg = m[5],
-      bg = m[6] ~= "" and m[6] or nil,
-      bold = m[7],
-      italic = m[8],
-      underline = m[9],
-    })
+    vim.api.nvim_set_hl(0, group, look)
   end
-  pcall(vim.api.nvim_buf_set_extmark, b, ns, m[1], m[2], { end_col = m[3], hl_group = group })
+end
+for _, m in ipairs(marks) do
+  pcall(vim.api.nvim_buf_set_extmark, b, ns, m[1], m[2], { end_col = m[3], hl_group = m[4] })
 end
 if follow then
   vim.api.nvim_win_set_cursor(0, { cur[1] + 1, cur[2] })

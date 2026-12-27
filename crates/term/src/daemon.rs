@@ -329,12 +329,14 @@ impl Daemon {
         overrides: &Overrides,
     ) -> Result<Screen> {
         let rows = self.rows(id, RegionSource::Scrollback, true).await?;
-        Ok(screen_of_lines(
-            rows.join("\n").as_bytes(),
-            cols,
-            palette,
-            overrides,
-        ))
+        // Thousands of lines take tens of milliseconds, which the caller's
+        // thread, the window's, has not to spare.
+        let (palette, overrides) = (palette.clone(), overrides.clone());
+        tokio::task::spawn_blocking(move || {
+            screen_of_lines(rows.join("\n").as_bytes(), cols, &palette, &overrides)
+        })
+        .await
+        .map_err(|e| Error::Io(std::io::Error::other(e)))
     }
 
     /// The text on a session's screen, a line a row.

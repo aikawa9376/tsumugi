@@ -75,7 +75,7 @@ pub(crate) fn use_hub(app: AppCtx, local: Local) -> Hub {
 }
 
 /// The longest a console's redraws are held back: one frame.
-const FRAME: Duration = Duration::from_millis(16);
+pub(crate) const FRAME: Duration = Duration::from_millis(16);
 
 /// The tabs woken for the next redraw. A wakeup after a quiet frame is
 /// answered at once, so a key's echo is not held back; wakeups that follow

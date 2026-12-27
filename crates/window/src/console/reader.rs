@@ -24,6 +24,33 @@ use crate::console_read;
 /// showing hands Neovim the whole console.
 const READER_GAP: Duration = Duration::from_millis(30);
 
+/// When the reader is drawn again: at once after a quiet frame, so a key's
+/// step is not held back, and else once the frame is over, all that changed
+/// meanwhile together. A held key moves the cursor several times a frame.
+#[derive(Default)]
+struct Pace {
+    drawn: Option<tokio::time::Instant>,
+    asked: bool,
+}
+
+impl Pace {
+    fn ask(&mut self) {
+        self.asked = true;
+    }
+
+    /// Once the reader is to be drawn; never while nothing asked for it.
+    async fn due(&mut self) {
+        if !self.asked {
+            std::future::pending::<()>().await;
+        }
+        if let Some(at) = self.drawn {
+            tokio::time::sleep_until(at + crate::panes::FRAME).await;
+        }
+        self.asked = false;
+        self.drawn = Some(tokio::time::Instant::now());
+    }
+}
+
 /// The reader and what the window draws of it.
 #[derive(Clone)]
 pub(crate) struct Reader {
@@ -182,10 +209,28 @@ impl Reader {
         mut rx: mpsc::UnboundedReceiver<NvimEvent>,
     ) -> Option<View> {
         let app = self.app;
-        while let Some(ev) = rx.recv().await {
+        let mut pace = Pace::default();
+        let mut view = *self.reader_view.peek();
+        loop {
+            let ev = tokio::select! {
+                () = pace.due() => {
+                    if *self.reader_view.peek() != view {
+                        self.reader_view.set(view);
+                    }
+                    *self.reader_frame.write() += 1;
+                    continue;
+                }
+                ev = rx.recv() => match ev {
+                    Some(ev) => ev,
+                    None => break,
+                },
+            };
             match ev {
-                NvimEvent::Redraw => *self.reader_frame.write() += 1,
-                NvimEvent::Scrolled { top, left } => self.reader_view.set((top, left)),
+                NvimEvent::Redraw => pace.ask(),
+                NvimEvent::Scrolled { top, left } => {
+                    view = (top, left);
+                    pace.ask();
+                }
                 NvimEvent::Yank { text, lines } => match crate::clipboard::copy_to_clipboard(&text)
                 {
                     Ok(()) if lines == 1 => app.notice("Copied a line".into()),
@@ -246,6 +291,7 @@ impl Reader {
                 continue;
             }
             shown = Some(f);
+            let began = Instant::now();
             let (Some(p), Some(r)) = (self.pane(), self.reader.peek().clone()) else {
                 continue;
             };
@@ -253,7 +299,8 @@ impl Reader {
                 continue;
             };
             let _ = r.show(&lines, &marks, cur, false, &background).await;
-            tokio::time::sleep(READER_GAP).await;
+            // Neovim moves the cursor between two showings only.
+            tokio::time::sleep(READER_GAP.max(began.elapsed() * 3)).await;
         }
     }
 
@@ -275,8 +322,12 @@ impl Reader {
         });
         let mut read_rows = self.read_rows;
         read_rows.set((all.rows, screen.rows));
-        let (lines, marks, cur) = console_read::reading(&all, palette.foreground);
-        Some((lines, marks, cur, all.background.hex()))
+        tokio::task::spawn_blocking(move || {
+            let (lines, marks, cur) = console_read::reading(&all, palette.foreground);
+            (lines, marks, cur, all.background.hex())
+        })
+        .await
+        .ok()
     }
 
     /// Start reading the console, the cursor where the console's is, and give
@@ -338,5 +389,27 @@ impl Reader {
         if let Some(row) = (top + row).checked_sub(held.saturating_sub(screen)) {
             p.click(left + col, row);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn the_reader_is_drawn_at_once_after_a_quiet_frame_and_then_once_a_frame() {
+        let frame = crate::panes::FRAME;
+        let mut pace = Pace::default();
+        let start = tokio::time::Instant::now();
+        pace.ask();
+        pace.due().await;
+        assert_eq!(start.elapsed(), Duration::ZERO);
+        // Two steps of a held key within the frame are drawn together.
+        pace.ask();
+        assert!(tokio::time::timeout(frame / 4, pace.due()).await.is_err());
+        pace.ask();
+        pace.due().await;
+        assert_eq!(start.elapsed(), frame);
+        assert!(tokio::time::timeout(frame * 9, pace.due()).await.is_err());
     }
 }

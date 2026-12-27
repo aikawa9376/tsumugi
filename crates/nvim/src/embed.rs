@@ -292,6 +292,8 @@ pub struct Embedded {
     nvim: Neovim<Writer>,
     state: Arc<Mutex<UiState>>,
     input: tsumugi_term::InputPermission,
+    /// What the console's reader was last given to show.
+    pub(crate) held: tokio::sync::Mutex<Option<crate::reader::Held>>,
     _child: Child,
 }
 
@@ -359,6 +361,7 @@ impl Embedded {
             nvim,
             state,
             input: tsumugi_term::InputPermission::default(),
+            held: tokio::sync::Mutex::new(None),
             _child: child,
         })
     }
