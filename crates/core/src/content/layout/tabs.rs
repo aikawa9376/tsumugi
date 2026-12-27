@@ -216,6 +216,9 @@ impl<T: Clone + PartialEq> Content<T> {
         if self.tabs.len() == 1 {
             self.current = 0;
         } else {
+            if at <= self.current {
+                self.current += 1;
+            }
             self.set_current(at);
         }
     }
@@ -457,7 +460,18 @@ impl<T: Clone + PartialEq> Content<T> {
         let Some(tab) = self.current_mut() else {
             return;
         };
-        let Node::Split(_, parts) = tab.root.at_mut(split) else {
+        // A window may have closed since the pointer grabbed the border.
+        let mut node = &mut tab.root;
+        for &index in split {
+            let Node::Split(_, parts) = node else {
+                return;
+            };
+            let Some((_, child)) = parts.get_mut(index) else {
+                return;
+            };
+            node = child;
+        }
+        let Node::Split(_, parts) = node else {
             return;
         };
         if border + 1 >= parts.len() {

@@ -122,14 +122,7 @@ pub(crate) fn taken(state: &mut ViewState, taken: Taken) -> Vec<Effect> {
             prompt: true,
         }];
     }
-    let waits = match &taken.tab {
-        Some(Tab::Session(environment, id)) => state
-            .hosts
-            .session(environment, id)
-            .is_some_and(|(_, s)| s.state.takes_every_key()),
-        _ => false,
-    };
-    if waits {
+    if waits(state, &taken) {
         let mut effects = step(state, Msg::Focus(Area::Console));
         effects.extend(refuse(
             state,
@@ -214,6 +207,16 @@ fn refuse(state: &mut ViewState, notice: &str, taken: Taken) -> Vec<Effect> {
     effects
 }
 
+fn waits(state: &ViewState, taken: &Taken) -> bool {
+    match &taken.tab {
+        Some(Tab::Session(environment, id)) => state
+            .hosts
+            .session(environment, id)
+            .is_some_and(|(_, s)| s.state.takes_every_key()),
+        _ => false,
+    }
+}
+
 fn go(state: &mut ViewState, taken: Taken) -> Vec<Effect> {
     let has_images = !taken.images.is_empty();
     match taken.tab.clone() {
@@ -223,6 +226,12 @@ fn go(state: &mut ViewState, taken: Taken) -> Vec<Effect> {
         _ if taken.image_missing => refuse(
             state,
             "An attached image is unavailable; remove it or paste it again",
+            taken,
+        ),
+        // A dialog may have opened while the host composed the prompt.
+        _ if waits(state, &taken) => refuse(
+            state,
+            "Answer the session first; your message waits with it",
             taken,
         ),
         Some(Tab::Session(_, _)) => {
@@ -345,6 +354,47 @@ fn restore(taken: Taken) -> Effect {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scenario::Scenario;
+    use crate::testing::{listing, session, session_tab, show};
+    use tsumugi_model::{State, Wait};
+    use tsumugi_protocol::{Composed, PromptChange};
+
+    #[test]
+    fn a_permission_request_during_composition_does_not_receive_enter() {
+        let tab = session_tab("a");
+        let run = Scenario::new()
+            .event(listing([session("a").state(State::Working)]))
+            .send(show(tab.clone()))
+            .send(Msg::PromptSend)
+            .send(Msg::PromptTaken(Box::new(Taken {
+                tab: Some(tab.clone()),
+                text: "go".into(),
+                agent: Agent::Claude,
+                ..Default::default()
+            })))
+            .event(listing([
+                session("a").state(State::Waiting(Wait::Permission))
+            ]))
+            .tell(PromptChange::Composed {
+                composed: Composed {
+                    asked: 1,
+                    shell: false,
+                    image_missing: false,
+                    typing: vec![Typing::Key {
+                        name: "Enter".into(),
+                    }],
+                },
+            });
+        assert!(!run.state().prompt.is_sending());
+        assert!(run.last_effects().iter().any(|effect| matches!(
+            effect, Effect::PromptRestore { tab: Some(t), text, .. } if t == &tab && text == "go"
+        )));
+        assert!(
+            !run.effects()
+                .iter()
+                .any(|effect| matches!(effect, Effect::SendPrompt(_)))
+        );
+    }
 
     #[test]
     fn a_prompt_kept_in_place_is_not_appended_again_when_its_send_is_retained() {

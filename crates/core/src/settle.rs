@@ -474,8 +474,8 @@ fn details_usage(state: &mut ViewState, _: &mut Vec<Effect>) {
 /// The overview's About tells of the session shown as the settings name its
 /// profile, and of the workspace and worktree it works in.
 fn details_about(state: &mut ViewState, _: &mut Vec<Effect>) {
-    let work = state.hosts.whole(&content::shown_environment(state));
     let d = &state.details;
+    let work = state.hosts.whole(&d.shown.environment);
     let about = details::shown_session(d, work.map(|w| w.work()))
         .map(|s| {
             let stats = details::stats(d, work).unwrap_or_default();
@@ -485,7 +485,7 @@ fn details_about(state: &mut ViewState, _: &mut Vec<Effect>) {
                 .map(|w| w.root.as_path());
             let mut facts =
                 details::about_facts(s, &stats, &state.config.settings, workspace, worktree);
-            let tasks = tree::listed_issues(state.hosts.own().work.as_ref());
+            let tasks = tree::listed_issues(work.map(|w| w.work()));
             let task = worktree.and_then(|w| {
                 tasks
                     .iter()
@@ -889,6 +889,28 @@ mod tests {
     use crate::scenario::Scenario;
     use crate::testing::{here, listed, snapshot};
     use crate::tree::Place;
+
+    #[test]
+    fn about_names_the_task_on_the_sessions_own_machine() {
+        use crate::testing::{listing, open_issue, show, there};
+
+        let run = Scenario::new()
+            .event(snapshot().with(|w| w.tree.local_issues = vec![open_issue("local", "/task")]))
+            .send(Msg::EnvironmentOpened {
+                environment: there(),
+                name: "There".into(),
+            })
+            .event_from(
+                there(),
+                listing([session("a").cwd("/task")])
+                    .with(|w| w.tree.local_issues = vec![open_issue("remote", "/task")]),
+            )
+            .send(show(Tab::Session(there(), "a".into())))
+            .send(Msg::Focus(crate::content::Area::Console));
+        let about = &run.state().details.shown.about;
+        let task = about.iter().find(|fact| fact.label == "Task");
+        assert_eq!(task.map(|fact| fact.value.as_str()), Some("remote"));
+    }
 
     #[test]
     fn bot_details_follow_the_home_chat() {

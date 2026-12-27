@@ -5,6 +5,7 @@
 use std::collections::HashMap;
 
 use tsumugi_model::{Agent, Session, host_queues_prompt, queue_words};
+use tsumugi_protocol::ConversationRead;
 
 use crate::content::Tab;
 use crate::effect::Effect;
@@ -16,11 +17,46 @@ use crate::state::ViewState;
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct Sends {
     pub(super) side_chat: bool,
-    /// The sessions whose queue is being sent now.
-    sending: Vec<Tab>,
+    /// Keep the send busy even if its message leaves before the answer.
+    sending: HashMap<Tab, Option<First>>,
     /// Why the last send of a session's queue failed, kept with the message
     /// that was first to wait then.
-    failed: HashMap<Tab, (String, String)>,
+    failed: HashMap<Tab, (First, String)>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct First {
+    conversation: String,
+    id: Option<u64>,
+    text: String,
+}
+
+impl First {
+    /// A session no window shows is not read, which says nothing of its queue.
+    fn still_waits(&self, hosts: &Hosts, tab: &Tab) -> bool {
+        let Tab::Session(environment, id) = tab else {
+            return false;
+        };
+        if hosts.session(environment, id).is_none() {
+            return false;
+        }
+        waiting(hosts, hosts.whole(environment), tab).is_none_or(|(_, read)| {
+            self.conversation == read.id
+                && self.id == read.queued_ids.first().copied().flatten()
+                && Some(&self.text) == read.queued.first()
+        })
+    }
+}
+
+pub(super) fn keep_waiting(queues: &mut Sends, hosts: &Hosts) {
+    for (tab, first) in &mut queues.sending {
+        if first.as_ref().is_some_and(|f| !f.still_waits(hosts, tab)) {
+            *first = None;
+        }
+    }
+    queues
+        .failed
+        .retain(|tab, (f, _)| f.still_waits(hosts, tab));
 }
 
 /// The queue the prompt's card lists.
@@ -42,7 +78,7 @@ fn waiting<'a>(
     hosts: &'a Hosts,
     work: Option<Work<'a>>,
     tab: &Tab,
-) -> Option<(&'a Session, &'a tsumugi_protocol::ConversationRead)> {
+) -> Option<(&'a Session, &'a ConversationRead)> {
     let Tab::Session(environment, id) = tab else {
         return None;
     };
@@ -57,8 +93,7 @@ pub fn card(hosts: &Hosts, readings: &Readings, view: &PromptView, tab: &Tab) ->
     let work = hosts.joined(tab.environment(), readings);
     let (session, read) = waiting(hosts, work, tab)?;
     let queued = &read.queued;
-    let first = queued.first()?;
-    if !session.lists_queue() {
+    if queued.is_empty() || !session.lists_queue() {
         return None;
     }
     let words = queue_words(Some(session.agent));
@@ -71,13 +106,8 @@ pub fn card(hosts: &Hosts, readings: &Readings, view: &PromptView, tab: &Tab) ->
         },
         send_now: words.send_now,
         note: words.note,
-        sending: view.queues.sending.contains(tab),
-        failed: view
-            .queues
-            .failed
-            .get(tab)
-            .filter(|(then, _)| then == first)
-            .map(|(_, why)| why.clone()),
+        sending: view.queues.sending.contains_key(tab),
+        failed: view.queues.failed.get(tab).map(|(_, why)| why.clone()),
     })
 }
 
@@ -103,16 +133,24 @@ pub(crate) fn send_now(state: &mut ViewState, tab: Tab) -> Vec<Effect> {
     let Tab::Session(environment, id) = &tab else {
         return Vec::new();
     };
-    let Some((_, session)) = state.hosts.session(environment, id) else {
+    let Some((session, read)) = waiting(&state.hosts, state.hosts.whole(environment), &tab) else {
+        return Vec::new();
+    };
+    let Some(text) = read.queued.first() else {
         return Vec::new();
     };
     let (session_id, agent) = (id.clone(), session.agent);
     let queues = &mut state.prompt.queues;
-    if queues.side_chat || queues.sending.contains(&tab) {
+    if queues.side_chat || queues.sending.contains_key(&tab) {
         return Vec::new();
     }
     queues.failed.remove(&tab);
-    queues.sending.push(tab.clone());
+    let first = First {
+        conversation: read.id.clone(),
+        id: read.queued_ids.first().copied().flatten(),
+        text: text.clone(),
+    };
+    queues.sending.insert(tab.clone(), Some(first));
     vec![Effect::SendQueuedNow {
         tab,
         session: session_id,
@@ -122,13 +160,9 @@ pub(crate) fn send_now(state: &mut ViewState, tab: Tab) -> Vec<Effect> {
 
 /// The host answered the send of `tab`'s queue: nothing, or why it failed.
 pub(crate) fn answered(state: &mut ViewState, tab: Tab, failed: Option<String>) -> Vec<Effect> {
-    state.prompt.queues.sending.retain(|sent| *sent != tab);
-    if let Some(why) = failed {
-        let work = state.hosts.whole(tab.environment());
-        let first = waiting(&state.hosts, work, &tab)
-            .and_then(|(_, read)| read.queued.first().cloned())
-            .unwrap_or_default();
-        state.prompt.queues.failed.insert(tab, (first, why));
+    let queues = &mut state.prompt.queues;
+    if let (Some(Some(first)), Some(why)) = (queues.sending.remove(&tab), failed) {
+        queues.failed.insert(tab, (first, why));
     }
     Vec::new()
 }
@@ -147,7 +181,7 @@ pub fn offers_side_chat(hosts: &Hosts, tab: &Tab) -> bool {
 }
 
 pub fn side_chat_busy(prompt: &PromptView, tab: &Tab) -> bool {
-    prompt.is_sending() || prompt.queues.sending.contains(tab)
+    prompt.is_sending() || prompt.queues.sending.contains_key(tab)
 }
 
 pub(super) fn start_side_chat(state: &mut ViewState, tab: Tab, item: Option<u64>) -> Vec<Effect> {

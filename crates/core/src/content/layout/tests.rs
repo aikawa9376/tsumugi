@@ -394,6 +394,20 @@ fn every_border_between_parts_is_found_where_it_is_drawn() {
 }
 
 #[test]
+fn dragging_a_border_after_its_split_has_moved_is_ignored() {
+    let mut c = one("a");
+    c.split(Axis::Row, "b");
+    c.split(Axis::Row, "c");
+    c.split(Axis::Column, "d");
+    let border = c.current().unwrap().borders().pop().unwrap();
+    assert_eq!(border.split, [2]);
+    c.close_showing(|tab| *tab == "a");
+    let before = c.clone();
+    c.drag(&border.split, border.after, 0.7);
+    assert_eq!(c, before);
+}
+
+#[test]
 fn dragging_a_border_moves_it_between_the_parts_beside_it() {
     let mut c = one("a");
     c.split(Axis::Row, "b");
@@ -1074,6 +1088,23 @@ fn a_new_tool_goes_after_the_shown_tab_but_not_before_the_last_conversation() {
     c.go_to_tab(2);
     c.open_tab("t3");
     assert_eq!(order(&c), vec!["s1", "s2", "t2", "t3", "t1"]);
+}
+
+#[test]
+fn opening_a_session_before_the_current_tool_keeps_the_tool_as_last_tab() {
+    for preview in [false, true] {
+        let mut c = one("t1");
+        c.open_tab("t2");
+        if preview {
+            c.open_preview("s1");
+            c.promote_preview();
+        } else {
+            c.open_tab("s1");
+        }
+        assert_eq!(recent(&c), ["s1", "t2", "t1"]);
+        c.go_to_last_tab();
+        assert_eq!(c.focused(), Some(&"t2"));
+    }
 }
 
 #[test]
