@@ -95,13 +95,22 @@ impl<T: Clone + PartialEq> Content<T> {
         let (id, Some(to)) = (moving.window, moving.over.filter(|_| moving.dragging)) else {
             return;
         };
+        // A session can end and the tabs shift while the button is down.
+        let source = if moving.tab.is_some() {
+            let Some(at) = self.tabs().iter().position(|tab| tab.focused().id == id) else {
+                return;
+            };
+            Some(at)
+        } else {
+            None
+        };
         match to {
             DropAt::Place(at) => {
-                if let Some(from) = moving.tab {
+                if let Some(from) = source {
                     self.move_tab(from, at);
                 }
             }
-            DropAt::Side(beside, side) => match moving.tab {
+            DropAt::Side(beside, side) => match source {
                 Some(from) => self.place_tab(from, beside, side),
                 None => self.place(id, beside, side),
             },
@@ -151,6 +160,20 @@ mod tests {
         assert_eq!(dragged(1, None, DropAt::Tab(2)).over, Some(DropAt::Tab(2)));
         let a_side = DropAt::Side(2, Dir::Left);
         assert_eq!(dragged(1, Some(0), a_side).over, Some(a_side));
+    }
+
+    #[test]
+    fn a_tab_closing_during_a_drag_does_not_move_its_neighbour() {
+        let mut c = C::default();
+        c.open("a");
+        c.open_tab("b");
+        c.open_tab("c");
+        let b = id_of(&c, "b");
+        let drag = dragged(b, Some(1), DropAt::Side(id_of(&c, "a"), Dir::Down));
+        c.close_showing(|tab| *tab == "b");
+        let before = c.clone();
+        c.drop_moved(&drag);
+        assert_eq!(c, before);
     }
 
     #[test]
