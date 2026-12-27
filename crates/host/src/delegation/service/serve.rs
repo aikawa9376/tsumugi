@@ -130,7 +130,12 @@ async fn dispatch(context: &Context, request: Request) -> Result<Value> {
                     return Ok(Value::Null);
                 }
                 match next_message(store, id)? {
-                    Some((message, sender)) => answer(delivery(store, &message, sender.as_ref())?),
+                    Some((message, sender)) => {
+                        let reply = answer(delivery(store, &message, sender.as_ref())?)?;
+                        check_size(&reply)?;
+                        store.reserve(message.id);
+                        Ok(reply)
+                    }
                     None => Ok(Value::Null),
                 }
             })
@@ -329,19 +334,7 @@ async fn dispatch(context: &Context, request: Request) -> Result<Value> {
         Command::Delivered { id } => {
             let recipient = caller.id;
             context
-                .call(move |store| {
-                    let mine = store
-                        .messages_of(recipient)?
-                        .iter()
-                        .any(|message| message.id == id && message.recipient == recipient);
-                    if !mine {
-                        return Err(Error::new(
-                            Code::Refused,
-                            "the message is not this session's",
-                        ));
-                    }
-                    store.delivered(id)
-                })
+                .call(move |store| store.delivered_to(id, recipient))
                 .await?;
             Ok(Value::Null)
         }
@@ -376,6 +369,38 @@ pub(super) fn addressed(store: &crate::delegation::store::Store, to: &str) -> Re
             format!("no session has the code or id {to}"),
         )
     })
+}
+
+pub(super) fn reply_size(value: Value) -> Result<usize> {
+    let response = Response {
+        version: VERSION,
+        result: Ok(value),
+    };
+    // read_frame counts the terminating newline too.
+    Ok(serde_json::to_vec(&response).map_err(Error::storage)?.len() + 1)
+}
+
+fn check_size(value: &Value) -> Result<()> {
+    if reply_size(value.clone())? > protocol::MAX_FRAME {
+        return Err(Error::new(
+            Code::Invalid,
+            "the message is too large to deliver",
+        ));
+    }
+    Ok(())
+}
+
+pub(in crate::delegation) fn wait_reply(
+    store: &Store,
+    message: &Message,
+    sender: Option<&Session>,
+) -> Result<Value> {
+    let reply = answer(protocol::Waited {
+        message: Some(delivery(store, message, sender)?),
+        timed_out: false,
+    })?;
+    check_size(&reply)?;
+    Ok(reply)
 }
 
 pub(super) fn delivery(
@@ -492,7 +517,24 @@ async fn empty_next_authenticates_without_loading_the_session_or_run() {
     let message = context.store.lock().unwrap().notice(id, "hello").unwrap();
     let first = dispatch(&context, poll(&token)).await.unwrap();
     assert_ne!(first, Value::Null);
-    assert_eq!(dispatch(&context, poll(&token)).await.unwrap(), first);
+    assert_eq!(dispatch(&context, poll(&token)).await.unwrap(), Value::Null);
+    let caller = context.store.lock().unwrap().known(id).unwrap();
+    assert!(
+        super::stopping::waiting(&context, &caller)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let waited = wait(
+        &context,
+        &caller,
+        protocol::Wait {
+            timeout_seconds: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(waited["timed_out"], true);
     context.store.lock().unwrap().delivered(message).unwrap();
     assert_eq!(dispatch(&context, poll(&token)).await.unwrap(), Value::Null);
 }

@@ -79,6 +79,7 @@ mod turn_snapshots;
 mod workers;
 
 pub struct Store {
+    reservations: std::collections::HashMap<MessageId, std::time::Instant>,
     connection: Connection,
     file: DatabaseFile,
     sessions_cache: ReadCache<Arc<[Session]>>,
@@ -111,6 +112,7 @@ impl Store {
         migrate(&mut connection)?;
         fill_codes(&mut connection)?;
         Ok(Self {
+            reservations: Default::default(),
             connection,
             file,
             sessions_cache: Default::default(),

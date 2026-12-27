@@ -396,6 +396,14 @@ fn a_message_is_handed_over_in_the_login_its_recipient_started_in_after_a_restar
     let mut store = Store::open(&path).unwrap();
     let (message, _, started) = next_delivery(&mut store, to).unwrap().unwrap();
 
+    let (queued, _, _) = formatted(&mut store, to).unwrap().unwrap();
+    assert_eq!(queued.id, message.id);
+    assert!(store.take_next(to).unwrap().is_none());
+    assert!(next_message(&store, to).unwrap().is_none());
+    drop(store);
+    let mut reopened = Store::open(&path).unwrap();
+    assert_eq!(reopened.take_next(to).unwrap().unwrap().0.id, message.id);
+
     assert_eq!(message.body, "review");
     assert_eq!(started.home, Some("/w/codex".into()));
 }
@@ -444,15 +452,15 @@ fn a_message_taken_for_an_antigravity_session_is_not_handed_over_twice_unless_pu
     let from = register(&mut store, Agent::Claude, "leader", dir.path());
     store.send(from, record.id, "review").unwrap();
 
-    let (message, sender, started) = take_delivery(&mut store, record.id).unwrap().unwrap();
+    let (message, text, started) = formatted(&mut store, record.id).unwrap().unwrap();
     assert_eq!(message.body, "review");
-    assert_eq!(sender.map(|sender| sender.id), Some(from));
+    assert!(text.contains("leader"));
     assert_eq!(started.agent(), Agent::Antigravity);
-    assert!(take_delivery(&mut store, record.id).unwrap().is_none());
+    assert!(formatted(&mut store, record.id).unwrap().is_none());
     assert!(store.next_undelivered(record.id).unwrap().is_none());
 
-    store.requeue(message.id).unwrap();
-    let (again, _, _) = take_delivery(&mut store, record.id).unwrap().unwrap();
+    store.finish_delivery(message.id, false).unwrap();
+    let (again, _, _) = formatted(&mut store, record.id).unwrap().unwrap();
     assert_eq!(again.id, message.id);
 }
 

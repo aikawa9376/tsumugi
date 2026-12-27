@@ -110,11 +110,15 @@ impl Watcher {
         // A terminal attached after the daemon took its snapshot would
         // look like a missing terminal if we read the records second.
         let antigravity = context.antigravity.clone();
+        let holds = context.holds.clone();
         let (terminals, records, waiting, budgets) = context
             .call(move |store| {
                 let terminals = store.terminals()?;
                 let records = store.watched_records()?;
+                store.expire_reservations();
                 antigravity.discard_ended(&records);
+                holds.discard_ended(&records);
+                crate::delegation::reach::discard_ended(&records);
                 Ok((
                     terminals,
                     records,
@@ -558,19 +562,16 @@ impl SessionWatch {
                 return Ok(());
             }
         }
-        let next = context
-            .call(move |store| formatted(store, id, next_delivery))
-            .await?;
+        let next = context.call(move |store| formatted(store, id)).await?;
         let Some((message, text, started)) = next else {
             return Ok(());
         };
         let (context, cwd) = (context.clone(), record.started_dir().to_path_buf());
         self.deliveries.spawn(async move {
             let handed = crate::execution::deliver(started, cwd, conversation, text).await;
-            if handed.is_ok() {
-                let message = message.id;
-                let _ = context.call(move |store| store.delivered(message)).await;
-            }
+            let _ = context
+                .call(move |store| store.finish_delivery(message.id, handed.is_ok()))
+                .await;
             false
         });
         Ok(())
@@ -608,9 +609,8 @@ impl SessionWatch {
         if tsumugi_agents::adapter(record.agent).screen_state(&screen) != Some(State::Idle) {
             return Ok(());
         }
-        let Some((message, text, started)) = context
-            .call(move |store| formatted(store, id, take_delivery))
-            .await?
+        let Some((message, text, started)) =
+            context.call(move |store| formatted(store, id)).await?
         else {
             return Ok(());
         };
@@ -631,9 +631,10 @@ impl SessionWatch {
                 let failed = typed.is_err();
                 if let Err(error) = typed {
                     tracing::warn!(%error, "cannot type a message at Antigravity's input");
-                    let message = message.id;
-                    let _ = context.call(move |store| store.requeue(message)).await;
                 }
+                let _ = context
+                    .call(move |store| store.finish_delivery(message.id, !failed))
+                    .await;
                 failed
             });
             return Ok(());
@@ -648,21 +649,15 @@ impl SessionWatch {
                 &text,
             )
             .await;
-            match handed {
-                Ok(()) => false,
-                Err(error) => {
-                    tracing::warn!(%error, "cannot hand a message to Antigravity");
-                    let message = message.id;
-                    let hooks = context.antigravity.clone();
-                    let _ = context
-                        .call(move |store| {
-                            hooks.forget_endpoint(id, &endpoint);
-                            store.requeue(message)
-                        })
-                        .await;
-                    true
-                }
+            let failed = handed.is_err();
+            if let Err(error) = handed {
+                tracing::warn!(%error, "cannot hand a message to Antigravity");
+                context.antigravity.forget_endpoint(id, &endpoint);
             }
+            let _ = context
+                .call(move |store| store.finish_delivery(message.id, !failed))
+                .await;
+            failed
         });
         Ok(())
     }
@@ -673,11 +668,11 @@ type Pending = (Message, Option<Session>, tsumugi_agents::AgentContext);
 fn formatted(
     store: &mut Store,
     id: SessionId,
-    read: fn(&mut Store, SessionId) -> Result<Option<Pending>>,
 ) -> Result<Option<(Message, String, tsumugi_agents::AgentContext)>> {
-    read(store, id)?
+    next_delivery(store, id)?
         .map(|(message, sender, started)| {
             let text = delivery(store, &message, sender.as_ref())?.content;
+            store.reserve(message.id);
             Ok((message, text, started))
         })
         .transpose()
@@ -686,20 +681,6 @@ fn formatted(
 /// How long a message that could not be handed to an Antigravity session
 /// waits before it is tried again.
 const HANDING_OVER_AGAIN: Duration = Duration::from_secs(30);
-
-/// Takes the oldest message waiting for `id`, with its sender and the
-/// context it is handed over in, as [`next_delivery`] reads them; the
-/// message is marked delivered, so that a hook does not hand it over again.
-fn take_delivery(store: &mut Store, id: SessionId) -> Result<Option<Pending>> {
-    let (Some(launch), Some(recipient)) = (store.launch(id)?, store.session(id)?) else {
-        return Ok(None);
-    };
-    let started = crate::programs::recorded(&launch, &recipient.profile, recipient.home.as_deref())
-        .map_err(Error::storage)?;
-    Ok(store
-        .take_next(id)?
-        .map(|(message, sender)| (message, sender, started)))
-}
 
 /// The oldest message waiting for `id`, its sender, and the context it is
 /// handed over in: that of the profile `id` was recorded as started from,

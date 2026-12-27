@@ -15,9 +15,8 @@ impl Store {
         if from == to {
             return Err(Error::new(Code::Invalid, "a session cannot message itself"));
         }
-        let transaction = self
-            .connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let transaction =
+            rusqlite::Transaction::new_unchecked(&self.connection, TransactionBehavior::Immediate)?;
         let recipient = session(&transaction, to)?
             .ok_or_else(|| Error::new(Code::NotFound, "no session has that id"))?;
         if recipient.ended {
@@ -39,6 +38,16 @@ impl Store {
             ));
         }
         let id = insert_kind(&transaction, from, to, kind, body)?;
+        // Wait carries the largest of the single-message replies.
+        let message = Message {
+            id,
+            sender: Some(from),
+            recipient: to,
+            body: body.to_owned(),
+            sent_ms: 0,
+            delivered: false,
+        };
+        crate::delegation::service::wait_reply(self, &message, self.session(from)?.as_ref())?;
         if kind == "message" {
             Self::renew_on_send(&transaction, from, &recipient, id)?;
         }
@@ -61,7 +70,32 @@ impl Store {
 
     /// The oldest message waiting for `recipient` while it runs.
     pub fn next_undelivered(&self, recipient: SessionId) -> Result<Option<Message>> {
-        waiting_message(&self.connection, recipient)
+        waiting_message(&self.connection, recipient, &self.reservations)
+    }
+
+    // A bridge can disappear between Next and Delivered. After an uncertain
+    // handoff (including a queue timeout), prefer a repeat to losing the message.
+    pub(in crate::delegation) fn reserve(&mut self, id: MessageId) {
+        self.reservations
+            .insert(id, std::time::Instant::now() + Duration::from_secs(30));
+    }
+
+    pub(in crate::delegation) fn expire_reservations(&mut self) {
+        let now = std::time::Instant::now();
+        self.reservations.retain(|_, until| *until > now);
+    }
+
+    pub(in crate::delegation) fn finish_delivery(
+        &mut self,
+        id: MessageId,
+        accepted: bool,
+    ) -> Result<()> {
+        if accepted {
+            self.delivered(id)?;
+        } else {
+            self.reservations.remove(&id);
+        }
+        Ok(())
     }
 
     /// Make a message taken but not handed over wait again.
@@ -74,18 +108,45 @@ impl Store {
     }
 
     pub fn delivered(&mut self, id: MessageId) -> Result<()> {
+        self.receipt(id, None)
+    }
+
+    pub(in crate::delegation) fn delivered_to(
+        &mut self,
+        id: MessageId,
+        recipient: SessionId,
+    ) -> Result<()> {
+        self.receipt(id, Some(recipient))
+    }
+
+    fn receipt(&mut self, id: MessageId, expected: Option<SessionId>) -> Result<()> {
         let transaction = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let recipient: Option<String> = transaction.query_row(
-            "UPDATE messages SET delivered = 1 WHERE id = ?1 AND delivered = 0 RETURNING recipient",
-            [id.to_string()],
-            |row| row.get(0),
-        ).optional()?;
+        let recipient: Option<String> = transaction
+            .query_row(
+                "UPDATE messages SET delivered = 1 WHERE id = ?1 AND delivered = 0
+             AND (?2 IS NULL OR recipient = ?2) RETURNING recipient",
+                params![id.to_string(), expected.map(|id| id.to_string())],
+                |row| row.get(0),
+            )
+            .optional()?;
         if let Some(recipient) = recipient {
             budget::note_delivery(&transaction, recipient.parse().map_err(Error::storage)?)?;
+        } else if let Some(expected) = expected
+            && !transaction.query_row(
+                "SELECT EXISTS(SELECT 1 FROM messages WHERE id = ?1 AND recipient = ?2)",
+                params![id.to_string(), expected.to_string()],
+                |row| row.get::<_, bool>(0),
+            )?
+        {
+            return Err(Error::new(
+                Code::Refused,
+                "the message is not this session's",
+            ));
         }
         transaction.commit()?;
+        self.reservations.remove(&id);
         Ok(())
     }
 
@@ -182,6 +243,7 @@ pub(super) fn read_message(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<M
 pub(super) fn waiting_message(
     connection: &Connection,
     recipient: SessionId,
+    reservations: &std::collections::HashMap<MessageId, std::time::Instant>,
 ) -> Result<Option<Message>> {
     if session(connection, recipient)?.is_none_or(|session| session.ended) {
         return Ok(None);
@@ -196,7 +258,7 @@ pub(super) fn waiting_message(
     let first = budget
         .and_then(|budget| budget.continuation)
         .map(|id| id.to_string());
-    connection
+    let next = connection
         .query_row(
             &format!(
                 "SELECT {MESSAGE_COLUMNS} FROM messages WHERE recipient = ?1 AND delivered = 0
@@ -207,7 +269,8 @@ pub(super) fn waiting_message(
             read_message,
         )
         .optional()?
-        .transpose()
+        .transpose()?;
+    Ok(next.filter(|message| !reservations.contains_key(&message.id)))
 }
 
 /// A tick of a schedule, sent by no session.

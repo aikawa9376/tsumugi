@@ -811,3 +811,39 @@ fn a_session_brought_back_goes_on_with_the_timeline_of_the_one_it_stands_for() {
     let code = store.known(by).unwrap().code;
     assert_eq!(store.timeline_of(&code).unwrap(), [entry(1, "a")]);
 }
+
+#[test]
+fn waking_transfers_only_unread_mail_with_the_worker_in_one_transaction() {
+    let (_dir, mut store) = store();
+    let opener = register(&mut store, None, "opener");
+    let old = register(&mut store, Some(opener), "worker");
+    store.supervise(old).unwrap();
+    let read = store.send(opener, old, "before").unwrap();
+    store.delivered(read).unwrap();
+    let unread = store.send(opener, old, "just before sleep").unwrap();
+    store.hibernate(old).unwrap();
+    let new = register(&mut store, Some(opener), "awake");
+    store
+        .connection
+        .execute_batch(
+            "CREATE TEMP TRIGGER stop_wake BEFORE UPDATE OF recipient ON messages
+         BEGIN SELECT RAISE(ABORT, 'wake failed'); END;",
+        )
+        .unwrap();
+    assert!(store.brought_back(old, new).is_err());
+    assert!(store.owes_report(old).unwrap());
+    assert!(!store.owes_report(new).unwrap());
+    assert_eq!(store.known(old).unwrap().rest, Some(Rest::Hibernated));
+    store
+        .connection
+        .execute_batch("DROP TRIGGER stop_wake")
+        .unwrap();
+
+    store.brought_back(old, new).unwrap();
+    assert!(store.owes_report(new).unwrap());
+    assert_eq!(store.take_next(new).unwrap().unwrap().0.id, unread);
+    assert!(store.take_next(new).unwrap().is_none());
+    let history = store.messages_of(old).unwrap();
+    assert_eq!(history.len(), 1);
+    assert_eq!(history[0].id, read);
+}

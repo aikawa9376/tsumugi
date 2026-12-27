@@ -15,7 +15,7 @@ use tsumugi_model::{Agent, SessionId};
 
 use super::Context;
 use super::serve::answer;
-use super::stopping::{Stop, hold, waiting};
+use super::stopping::{Stop, hold, waiting_with_timeline};
 use crate::delegation::{Result, Session, protocol};
 use crate::hooked::Told;
 
@@ -183,7 +183,6 @@ pub(super) async fn hook(
             super::mirroring::sync(context, caller).await;
             // A model call begins a turn, or goes on with one.
             super::commands::goes_on(caller);
-            let messages = waiting(context, caller).await?;
             // Only the first of a turn is told of the timeline, as a prompt
             // is: Antigravity's hooks tell no prompt.
             let timeline = if context.holds.model_calls(caller.id) {
@@ -194,10 +193,7 @@ pub(super) async fn hook(
             } else {
                 None
             };
-            match (messages, timeline) {
-                (Some(messages), Some(timeline)) => Some(format!("{messages}\n\n{timeline}")),
-                (messages, timeline) => messages.or(timeline),
-            }
+            waiting_with_timeline(context, caller, timeline).await?
         }
         "Stop" => stopped(context, caller, &asked).await,
         _ => None,

@@ -468,34 +468,39 @@ impl Store {
 
     /// Records that the interrupted `id` was brought back as `by`.
     pub fn brought_back(&mut self, id: SessionId, by: SessionId) -> Result<()> {
-        let slept = known(&self.connection, id)?.rest == Some(Rest::Hibernated);
-        if let Some(budget) = budget::load(&self.connection, id)? {
-            budget::save(&self.connection, by, &budget)?;
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let slept = known(&tx, id)?.rest == Some(Rest::Hibernated);
+        if let Some(budget) = budget::load(&tx, id)? {
+            budget::save(&tx, by, &budget)?;
         }
         if slept {
             // Woken, it goes on being supervised by the session that
             // supervised it, as the same worker.
-            self.connection.execute(
+            tx.execute(
                 "UPDATE OR IGNORE workers SET session = ?2 WHERE session = ?1",
+                params![id.to_string(), by.to_string()],
+            )?;
+            tx.execute(
+                "UPDATE messages SET recipient = ?2 WHERE recipient = ?1 AND delivered = 0",
                 params![id.to_string(), by.to_string()],
             )?;
         }
         // Transfer active tasks before the old record can look deliberately ended.
-        self.connection.execute(
+        tx.execute(
             "UPDATE local_issues SET session = ?2 WHERE session = ?1
              AND state IN ('starting', 'running', 'waiting')
              AND id IN (SELECT issue FROM task_projects)",
             params![id.to_string(), by.to_string()],
         )?;
-        self.update(
-            id,
+        tx.execute(
             "UPDATE sessions SET interrupted = 0, brought_back_by = ?2 WHERE id = ?1",
-            by.to_string(),
+            params![id.to_string(), by.to_string()],
         )?;
-        self.connection
-            .execute("DELETE FROM rests WHERE session = ?1", [id.to_string()])?;
-        self.connection
-            .execute("DELETE FROM exits WHERE session = ?1", [id.to_string()])?;
+        tx.execute("DELETE FROM rests WHERE session = ?1", [id.to_string()])?;
+        tx.execute("DELETE FROM exits WHERE session = ?1", [id.to_string()])?;
+        tx.commit()?;
         Ok(())
     }
 

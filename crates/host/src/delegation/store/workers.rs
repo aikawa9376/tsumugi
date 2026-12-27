@@ -395,23 +395,45 @@ impl Store {
         &mut self,
         recipient: SessionId,
     ) -> Result<Option<(Message, Option<Session>)>> {
-        let transaction = self
-            .connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let Some(message) = waiting_message(&transaction, recipient)? else {
-            return Ok(None);
-        };
-        transaction.execute(
-            "UPDATE messages SET delivered = 1 WHERE id = ?1",
-            [message.id.to_string()],
-        )?;
-        super::budget::note_delivery(&transaction, recipient)?;
-        let sender = match message.sender {
-            Some(sender) => session(&transaction, sender)?,
-            None => None,
-        };
+        let mut first = None;
+        self.take_fitting(recipient, 1, |message, sender| {
+            first = Some((message, sender));
+            Ok(true)
+        })?;
+        Ok(first)
+    }
+
+    /// Commit only the prefix the caller could encode in its reply.
+    pub(in crate::delegation) fn take_fitting(
+        &self,
+        recipient: SessionId,
+        limit: usize,
+        mut fits: impl FnMut(Message, Option<Session>) -> Result<bool>,
+    ) -> Result<()> {
+        let transaction =
+            rusqlite::Transaction::new_unchecked(&self.connection, TransactionBehavior::Immediate)?;
+        for _ in 0..limit {
+            let Some(message) = waiting_message(&transaction, recipient, &self.reservations)?
+            else {
+                break;
+            };
+            let id = message.id;
+            let sender = message
+                .sender
+                .map(|id| session(&transaction, id))
+                .transpose()?
+                .flatten();
+            if !fits(message, sender)? {
+                break;
+            }
+            transaction.execute(
+                "UPDATE messages SET delivered = 1 WHERE id = ?1",
+                [id.to_string()],
+            )?;
+            super::budget::note_delivery(&transaction, recipient)?;
+        }
         transaction.commit()?;
-        Ok(Some((message, sender)))
+        Ok(())
     }
 }
 
