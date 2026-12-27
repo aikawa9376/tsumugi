@@ -71,7 +71,14 @@ pub(crate) fn begin(
 pub(crate) fn taken(state: &mut ViewState, branching: Branching, taken: Taken) -> Vec<Effect> {
     let Some(name) = written(&taken.text) else {
         state.prompt.sending = None;
-        return vec![Effect::Notice("Write the name of the branch first".into())];
+        return vec![
+            Effect::PromptRestore {
+                tab: taken.tab,
+                text: taken.text,
+                images: taken.images,
+            },
+            Effect::Notice("Write the name of the branch first".into()),
+        ];
     };
     state.prompt.sending = Some(Sending::Handed(taken));
     vec![Effect::Git {
@@ -88,6 +95,31 @@ pub(crate) fn taken(state: &mut ViewState, branching: Branching, taken: Taken) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_blank_first_line_does_not_lose_the_branch_name_below_it() {
+        let mut state = ViewState::default();
+        let tab = Some(crate::testing::session_tab("a"));
+        let effects = taken(
+            &mut state,
+            Branching {
+                environment: crate::testing::here(),
+                worktree: "/r".into(),
+                commit: "abc".into(),
+            },
+            Taken {
+                tab: tab.clone(),
+                text: "\ntopic/x".into(),
+                ..Default::default()
+            },
+        );
+        assert!(effects.contains(&Effect::PromptRestore {
+            tab,
+            text: "\ntopic/x".into(),
+            images: Vec::new(),
+        }));
+        assert!(!effects.iter().any(|e| matches!(e, Effect::Git { .. })));
+    }
 
     #[test]
     fn the_name_is_the_first_line_and_an_empty_prompt_names_nothing() {
