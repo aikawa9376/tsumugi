@@ -55,6 +55,12 @@ pub(super) fn SessionHead(live_input_ms: Option<u64>, now_ms: u64) -> Element {
             tsumugi_model::bot::running_as(&w.work().tree.projects, &w.work().tree.local_issues, &s)
         })
         .cloned();
+    let home_chat = bot.as_ref().filter(|b| {
+        s.started_as.is_none()
+            && s.home_chat
+                .as_ref()
+                .map_or_else(|| b.is_home(s.started_dir()), |id| id == &b.id)
+    });
     let stats = stats(&details, work).unwrap_or_default();
     let machine = (!hosts.is_local(&environment)).then(|| hosts.name(&environment));
     // The home of a work machine is not this computer's.
@@ -104,8 +110,15 @@ pub(super) fn SessionHead(live_input_ms: Option<u64>, now_ms: u64) -> Element {
                     }
                 }
             }
-            if let Some(bot) = bot {
-                super::parts::BotActions { environment, bot, running: true }
+            if let Some(bot) = &bot {
+                super::parts::BotActions { environment: environment.clone(), bot: bot.clone(), running: true }
+            }
+        }
+        if let Some(bot) = home_chat {
+            super::history::Previous {
+                key: "{bot.id}-{s.id}",
+                environment, project: bot.project.clone(), bot: bot.id.clone(),
+                turn: (s.session_id.clone(), s.state.clone()),
             }
         }
     }

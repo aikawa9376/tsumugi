@@ -855,6 +855,27 @@ mod tests {
     }
 
     #[test]
+    fn previous_reply_is_optional_and_leaves_live_speech_empty_for_an_older_widget() {
+        #[derive(serde::Deserialize)]
+        struct Older {
+            reply: Option<String>,
+        }
+        let mut read: crate::BotLatestReply =
+            serde_json::from_str(r#"{"chat":null,"reply":null}"#).unwrap();
+        assert_eq!(read.previous, None);
+        read.previous = Some(tsumugi_model::catch_up::PreviousReply {
+            bot: "Reviewer".into(),
+            at_ms: 42,
+            text: "Done".into(),
+            tidy: true,
+            code: "k7f3".parse().unwrap(),
+        });
+        let older: Older = serde_json::from_value(serde_json::to_value(&read).unwrap()).unwrap();
+        assert_eq!(older.reply, None);
+        round_trips(crate::Answer::BotLatestReply(Box::new(read)));
+    }
+
+    #[test]
     fn a_report_and_what_carries_it_round_trip_and_read_as_none_when_left_out() {
         use crate::{Answer, Ask};
         use tsumugi_model::{Report, ReportRead, catch_up};
@@ -882,6 +903,7 @@ mod tests {
             reports: vec![report.clone()],
         });
         round_trips(catch_up::Group {
+            previous_replies: Vec::new(),
             project: None,
             questions: Vec::new(),
             reports: vec![report],
@@ -900,6 +922,7 @@ mod tests {
         let group: catch_up::Group =
             serde_json::from_str(r#"{"project":null,"questions":[],"events":[]}"#).unwrap();
         assert!(group.reports.is_empty());
+        assert!(group.previous_replies.is_empty());
     }
 
     #[test]
@@ -935,6 +958,7 @@ mod tests {
             path: "/data/memos/x.memo.md".into(),
         });
         round_trips(catch_up::Group {
+            previous_replies: Vec::new(),
             project: None,
             questions: Vec::new(),
             reports: Vec::new(),
@@ -1303,6 +1327,7 @@ mod tests {
         });
         round_trips(crate::Answer::BotLatestReply(Box::new(
             crate::BotLatestReply {
+                previous: None,
                 chat: None,
                 reply: Some("done".into()),
             },

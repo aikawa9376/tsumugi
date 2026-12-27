@@ -166,6 +166,13 @@ fn catch_up_wire_carries_the_read_boundary_and_acknowledgment_result() {
                     kind: QuestionKind::Dialog { wait: Wait::Input },
                 }],
                 reports: vec![],
+                previous_replies: vec![tsumugi_model::catch_up::PreviousReply {
+                    bot: "Reviewer".into(),
+                    at_ms: 113,
+                    text: "Done".into(),
+                    tidy: true,
+                    code: "k7f3".parse().unwrap(),
+                }],
                 lessons: vec![],
                 events: vec![],
             }],

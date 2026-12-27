@@ -70,6 +70,7 @@ pub struct Listing {
     pub snapshot: Option<Snapshot>,
     pub last_fetch_ms: Option<u64>,
     pub status: Status,
+    pub expanded: Option<tsumugi_model::SessionCode>,
     attempted: bool,
     held: Option<(usize, Destination)>,
 }
@@ -84,6 +85,7 @@ impl Listing {
             snapshot: None,
             last_fetch_ms: None,
             status: Status::Initial,
+            expanded: None,
             attempted: false,
             held: None,
         }
@@ -155,6 +157,7 @@ impl Listing {
                 self.last_fetch_ms = Some(at_ms);
                 self.list.cursor = 0;
                 self.held = None;
+                self.expanded = None;
                 Status::Ready
             }
             (Operation::Acknowledge(through), Answer::CatchUpAcknowledged(ack))
@@ -162,6 +165,7 @@ impl Listing {
             {
                 if let Some(snapshot) = &mut self.snapshot {
                     for group in &mut snapshot.projects {
+                        group.previous_replies.clear();
                         group.events.retain(|event| event.sequence > ack.checkpoint);
                         group
                             .reports
@@ -171,6 +175,7 @@ impl Listing {
                 }
                 self.list.cursor = 0;
                 self.held = None;
+                self.expanded = None;
                 Status::Acknowledged {
                     more: ack.through > ack.checkpoint,
                 }
@@ -233,6 +238,7 @@ impl Listing {
             !group.questions.is_empty()
                 || !group.lessons.is_empty()
                 || !group.reports.is_empty()
+                || !group.previous_replies.is_empty()
                 || !group.events.is_empty()
         });
         groups
@@ -245,6 +251,7 @@ pub enum Destination {
     /// A lesson candidate, opened to be reworded and settled.
     Lesson(Box<tsumugi_model::Lesson>),
     Report(Box<tsumugi_model::Report>),
+    Previous(tsumugi_model::SessionCode),
     Issue(String),
     Session(String),
     /// An ended session, by the code it keeps.
@@ -319,6 +326,12 @@ fn destinations(view: &Listing, work: Option<&WorkSnapshot>) -> impl Iterator<It
                     .reports
                     .into_iter()
                     .map(|report| Destination::Report(Box::new(report))),
+            )
+            .chain(
+                group
+                    .previous_replies
+                    .into_iter()
+                    .map(|reply| Destination::Previous(reply.code)),
             )
             .chain(
                 group
@@ -456,7 +469,16 @@ pub(crate) fn open_destination(state: &mut ViewState, destination: Destination) 
     };
     let environment = view.environment.clone();
     let work = state.hosts.work(&environment);
-    if !destinations(view, work).any(|row| row == destination) {
+    let Some(at) = destinations(view, work).position(|row| row == destination) else {
+        return Vec::new();
+    };
+    if let Destination::Previous(code) = &destination
+        && view.expanded.as_ref() != Some(code)
+    {
+        if let Some(view) = listing(state) {
+            view.list.cursor = at;
+            view.expanded = Some(code.clone());
+        }
         return Vec::new();
     }
     let pull_tab = match &destination {
@@ -502,7 +524,9 @@ pub(crate) fn open_destination(state: &mut ViewState, destination: Destination) 
             Vec::new()
         }
         Destination::Session(id) => content::show_session(state, environment, id),
-        Destination::Ended(code) => crate::ended::show(state, environment, code),
+        Destination::Previous(code) | Destination::Ended(code) => {
+            crate::ended::show(state, environment, code)
+        }
         Destination::Issue(id) => update::step(state, Msg::LocalIssueShow(environment, id)),
         Destination::Pull(pull) => match pull_tab {
             Some(thing) => {

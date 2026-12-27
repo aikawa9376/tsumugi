@@ -15,6 +15,7 @@ pub(crate) fn tree_work(watched: &Watched) -> TreeWork {
     let tree = host.work().tree();
     TreeWork {
         listed: tree.listed.clone(),
+        projects: tree.projects.clone(),
         replies: tree.replies.clone(),
         failing: tree.failing.clone(),
         held_starts: tree.held_starts.clone(),
@@ -24,10 +25,30 @@ pub(crate) fn tree_work(watched: &Watched) -> TreeWork {
 
 pub(crate) async fn read(watched: &Watched) -> Result<Answer, String> {
     let work = tree_work(watched);
-    with_store(&root(), move |store| store.read_catch_up(&work))
+    let records = with_store(&root(), |store| store.session_records())
         .await
-        .map(Answer::CatchUp)
-        .map_err(|error| error.message)
+        .map_err(|e| e.message)?;
+    let mut replies = Vec::new();
+    for bot in work
+        .projects
+        .iter()
+        .filter(|p| !p.archived)
+        .flat_map(|p| &p.bots)
+    {
+        let live = work
+            .sessions()
+            .iter()
+            .find(|s| s.home_chat.as_ref() == Some(&bot.id));
+        if let Some(reply) = crate::bots::chat::previous(bot, &records, live, None).await {
+            replies.push((bot.project.clone(), reply));
+        }
+    }
+    with_store(&root(), move |store| {
+        store.read_with_replies(&work, replies)
+    })
+    .await
+    .map(Answer::CatchUp)
+    .map_err(|error| error.message)
 }
 
 pub(crate) async fn acknowledge(through: u64) -> Result<Answer, String> {

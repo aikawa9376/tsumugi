@@ -233,19 +233,18 @@ pub(crate) async fn latest_reply(session: &Session) -> Option<String> {
     read(session, |reader| last_said(&reader.messages())).await?
 }
 
+pub(crate) fn last_message(messages: &[Message]) -> Option<&Message> {
+    messages.iter().rev().find(|m| {
+        m.role == Role::Assistant
+            && !m.thinking
+            && m.tool.is_none()
+            && !m.turn_error
+            && !m.text.trim().is_empty()
+    })
+}
+
 fn last_said(messages: &[Message]) -> Option<String> {
-    let text = messages
-        .iter()
-        .rev()
-        .find(|m| {
-            m.role == Role::Assistant
-                && !m.thinking
-                && m.tool.is_none()
-                && !m.turn_error
-                && !m.text.trim().is_empty()
-        })?
-        .text
-        .trim();
+    let text = last_message(messages)?.text.trim();
     let mut end = text.len().min(MOST_SAID);
     while !text.is_char_boundary(end) {
         end -= 1;

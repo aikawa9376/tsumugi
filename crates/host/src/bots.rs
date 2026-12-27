@@ -220,6 +220,7 @@ pub(crate) async fn edit(
 pub(crate) async fn delete(watched: &Watched, id: String) -> crate::delegation::Result<Bot> {
     let bot = known(id.clone()).await?;
     with_store(&root(), move |store| store.delete_bot(&id)).await?;
+    chat::forget_replies(&bot);
     remove_home(&crate::projects::projects_root(), &bot);
     watched.slack.stop(&bot.id).await;
     crate::connectors::forget_bot(&crate::connectors::root(), &bot.id);
@@ -395,7 +396,21 @@ pub(crate) async fn latest_reply(
         Some(session) => crate::replies::latest_reply(session).await,
         None => None,
     };
-    Ok(BotLatestReply { chat, reply })
+    let previous = if reply.is_none() {
+        let records = with_store(&root(), |store| store.session_records()).await?;
+        let checked = session
+            .as_ref()
+            .filter(|s| !s.session_id.is_empty())
+            .and_then(|s| s.delegation);
+        chat::previous(&at_home(bot), &records, session.as_ref(), checked).await
+    } else {
+        None
+    };
+    Ok(BotLatestReply {
+        chat,
+        reply,
+        previous,
+    })
 }
 
 /// Read an exact address from the bot editor.

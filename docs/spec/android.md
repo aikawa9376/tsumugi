@@ -801,6 +801,10 @@ leads to the session or the issue it came from. A report that cannot be read
 says why and offers to try again. A work machine that does not offer reports
 shows none.
 
+Beside reports, [Catch Up](catch-up.md) previews replies from before a
+Home Chat switch with the bot's name and the time. Tap to read the whole
+reply, then open the ended session's summary.
+
 Catch Up lists the pending [lesson candidates](lessons.md) of a project above
 its reports. **Save** approves one as it stands, **Edit** opens it to reword it
 and choose where it goes, and **Dismiss** drops it; a candidate settled leaves

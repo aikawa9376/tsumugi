@@ -48,11 +48,33 @@ pub struct Group {
     /// first. An older client skips them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub reports: Vec<crate::Report>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub previous_replies: Vec<PreviousReply>,
     /// The pending lesson candidates, the oldest first, offered whatever was
     /// acknowledged. An older client skips them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub lessons: Vec<crate::Lesson>,
     pub events: Vec<Event>,
+}
+
+/// The last words of a Home Chat before a switch, for display only.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PreviousReply {
+    pub bot: String,
+    pub at_ms: u64,
+    pub text: String,
+    pub tidy: bool,
+    pub code: crate::SessionCode,
+}
+
+impl PreviousReply {
+    pub fn heading(&self) -> &'static str {
+        if self.tidy {
+            "Before the tidy"
+        } else {
+            "Before the switch"
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

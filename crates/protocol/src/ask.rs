@@ -1356,6 +1356,9 @@ fn is_yes(on: &bool) -> bool {
 /// What a widget reads of a bot.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BotLatestReply {
+    /// Kept separate so a client never announces an old reply as new.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub previous: Option<tsumugi_model::catch_up::PreviousReply>,
     /// Its Home Chat as the notification stream tells of a session; none
     /// while none is listed.
     pub chat: Option<crate::SessionState>,
