@@ -245,7 +245,15 @@ fn remember(
     target: Target,
     ssh: Option<&str>,
 ) -> Option<String> {
-    if let Some(known) = catalog.environments.iter_mut().find(|p| p.target == target) {
+    if let Target::Native { server, .. } = &target
+        && let Some(known) = catalog
+            .environments
+            .iter_mut()
+            .filter(|p| matches!(&p.target, Target::Native { server: key, .. } if key == server))
+            .min_by_key(|p| p.archived)
+    {
+        known.archived = false;
+        known.target = target;
         if known.ssh.is_none() {
             known.ssh = ssh.map(String::from);
         }
@@ -573,6 +581,30 @@ impl Tunnel {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn pairing_again_restores_a_forgotten_machine_and_follows_its_key_when_it_moves() {
+        let mut catalog = crate::environments::Catalog::default();
+        let at = |address: &str| Target::Native {
+            address: address.into(),
+            server: "ab".repeat(32),
+        };
+        let first = at("work.local:47130");
+        remember(&mut catalog, "Box", first.clone(), None);
+        let id = catalog.environments[0].id.clone();
+        catalog.environments[0].archived = true;
+        for target in [first, at("192.0.2.1:47130")] {
+            assert_eq!(
+                remember(&mut catalog, "Other", target.clone(), None),
+                Some("Box".into())
+            );
+            assert_eq!(catalog.environments.len(), 1);
+            let kept = &catalog.environments[0];
+            assert!(!kept.archived);
+            assert_eq!(kept.id, id);
+            assert_eq!(kept.target, target);
+        }
+    }
+
     #[test]
     fn a_work_machine_reached_through_ssh_is_kept_with_its_destination_once() {
         let target = Target::Native {
