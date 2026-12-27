@@ -78,7 +78,13 @@ impl GatewayFiles {
 
 /// Asks the gateway whose admin socket is `socket`.
 pub async fn ask_gateway(socket: impl AsRef<Path>, admin: &Admin) -> std::io::Result<AdminAnswer> {
-    let (read, mut write) = tokio::io::split(tsumugi_sys::local::connect(socket.as_ref()).await?);
+    // Approving a pairing also waits for the client's confirmation.
+    let wait = std::time::Duration::from_secs(30);
+    tokio::time::timeout(wait, exchange(socket.as_ref(), admin)).await?
+}
+
+async fn exchange(socket: &Path, admin: &Admin) -> std::io::Result<AdminAnswer> {
+    let (read, mut write) = tokio::io::split(tsumugi_sys::local::connect(socket).await?);
     let mut line = serde_json::to_vec(admin).map_err(std::io::Error::other)?;
     line.push(b'\n');
     write.write_all(&line).await?;
@@ -98,7 +104,15 @@ pub async fn revoke_paired(files: &GatewayFiles, fingerprint: Fingerprint) -> Re
         Ok(AdminAnswer::Failed(text)) => Err(Error::Gateway(text)),
         Ok(_) => Err(Error::Gateway("unexpected answer".into())),
         // With no gateway running there is no connection to end.
-        Err(_) => PeerFile::open(&files.peers)?.revoke(&fingerprint).map(drop),
+        Err(error)
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
+            ) =>
+        {
+            PeerFile::open(&files.peers)?.revoke(&fingerprint).map(drop)
+        }
+        Err(error) => Err(error.into()),
     }
 }
 
@@ -123,6 +137,43 @@ mod tests {
     }
 
     use crate::{Enroll, Identity};
+
+    #[tokio::test]
+    async fn an_admin_request_ends_when_the_gateway_stops_answering() {
+        let dir = tempfile::tempdir_in(tsumugi_sys::local::temp_dir()).unwrap();
+        let files = GatewayFiles::in_dir(dir.path());
+        let listener = tsumugi_sys::local::Listener::bind(&files.admin).unwrap();
+        let stalled = async {
+            let stream = listener.accept().await.unwrap();
+            let mut request = String::new();
+            let mut read = BufReader::new(stream);
+            read.read_line(&mut request).await.unwrap();
+            tokio::time::pause();
+            tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+            panic!("still waiting for the gateway");
+        };
+        tokio::select! {
+            _ = stalled => unreachable!(),
+            reply = ask_gateway(&files.admin, &Admin::Status) => {
+                assert_eq!(reply.unwrap_err().kind(), std::io::ErrorKind::TimedOut);
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_lost_admin_reply_cannot_confirm_disconnection() {
+        let dir = tempfile::tempdir_in(tsumugi_sys::local::temp_dir()).unwrap();
+        let files = GatewayFiles::in_dir(dir.path());
+        let listener = tsumugi_sys::local::Listener::bind(&files.admin).unwrap();
+        let client = Identity::generate().unwrap().fingerprint();
+        let hanging_up = async {
+            let stream = listener.accept().await.unwrap();
+            let mut request = String::new();
+            BufReader::new(stream).read_line(&mut request).await.unwrap();
+        };
+        let (_, result) = tokio::join!(hanging_up, revoke_paired(&files, client));
+        assert!(result.is_err());
+    }
 
     #[tokio::test]
     async fn a_client_is_revoked_in_the_file_when_no_gateway_runs() {

@@ -60,6 +60,12 @@ impl PeerFile {
         let mut peers = self.read()?;
         let result = edit(&mut peers);
         let bytes = serde_json::to_vec_pretty(&peers).expect("peers serialize");
+        if bytes.len() as u64 > PEER_FILE_LIMIT {
+            return Err(Error::File {
+                path: self.path.display().to_string(),
+                reason: "paired clients exceed the file size limit".into(),
+            });
+        }
         write_private(&self.path, &bytes, true)?;
         Ok(result)
     }
@@ -168,6 +174,18 @@ mod tests {
         let listed = peers.list();
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].name, "desk");
+    }
+
+    #[test]
+    fn enrolling_beyond_the_read_limit_preserves_the_existing_peers() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("peers.json");
+        let peers = PeerFile::open(&path).unwrap();
+        let existing = someone();
+        peers.enroll(existing, "laptop").unwrap();
+        let long = "x".repeat(PEER_FILE_LIMIT as usize);
+        assert!(peers.enroll(someone(), &long).is_err());
+        assert!(PeerFile::open(&path).unwrap().admits(&existing));
     }
 
     #[test]

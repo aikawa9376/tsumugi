@@ -90,6 +90,8 @@ fn a_paired_work_machine_needs_a_port_and_a_whole_key_fingerprint() {
     for (address, server) in [
         ("work-box", "ab".repeat(32)),
         ("work-box:0", "ab".repeat(32)),
+        ("192.0.2.1:0", "ab".repeat(32)),
+        ("[::1]:0", "ab".repeat(32)),
         ("-oProxyCommand=x:1", "ab".repeat(32)),
         ("work-box:47130", "ab".repeat(31)),
         ("work-box:47130", "AB".repeat(32)),

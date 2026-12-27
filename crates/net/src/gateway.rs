@@ -380,7 +380,9 @@ impl Remote {
     pub async fn info(&self) -> Result<Vec<u8>, Error> {
         let stream = self.open(Channel::Info).await?;
         let mut info = Vec::new();
-        stream.take(MAX_INFO + 1).read_to_end(&mut info).await?;
+        tokio::time::timeout(HANDSHAKE, stream.take(MAX_INFO + 1).read_to_end(&mut info))
+            .await
+            .map_err(|_| Error::Unreachable(self.address.clone()))??;
         if info.len() as u64 > MAX_INFO {
             return Err(Error::Protocol);
         }
@@ -406,9 +408,11 @@ impl Remote {
             forwarding.sockets.push(path.to_path_buf());
             let remote = self.clone();
             forwarding.tasks.push(tokio::spawn(async move {
+                let mut streams = tokio::task::JoinSet::new();
                 while let Ok(mut local) = listener.accept().await {
                     let remote = remote.clone();
-                    tokio::spawn(async move {
+                    while streams.try_join_next().is_some() {}
+                    streams.spawn(async move {
                         if let Ok(mut far) = remote.open(channel).await {
                             let _ = tokio::io::copy_bidirectional(&mut local, &mut far).await;
                         }
@@ -672,6 +676,30 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_gateway_that_never_finishes_its_info_reply_times_out() {
+        let setup = setup().await;
+        let (client, _) = paired(&setup);
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap().to_string();
+        let remote = Remote::new(client, setup.server.fingerprint(), address);
+        let config = server_config(&setup.server, setup.peers.clone()).unwrap();
+        let stalled = async {
+            let (stream, _) = listener.accept().await.unwrap();
+            let (mut stream, _) = crate::accept(config, stream).await.unwrap();
+            assert_eq!(stream.read_u8().await.unwrap(), Channel::Info as u8);
+            stream.write_all(b"{").await.unwrap();
+            stream.flush().await.unwrap();
+            tokio::time::pause();
+            tokio::time::sleep(HANDSHAKE * 2).await;
+            panic!("still waiting for discovery");
+        };
+        tokio::select! {
+            _ = stalled => unreachable!(),
+            reply = remote.info() => assert!(matches!(reply, Err(Error::Unreachable(_)))),
+        }
+    }
+
+    #[tokio::test]
     async fn a_paired_client_sees_the_hosts_identities() {
         let setup = setup().await;
         let (_, remote) = paired(&setup);
@@ -828,6 +856,23 @@ mod tests {
                 .await
                 .is_ok()
         );
+    }
+
+    #[tokio::test]
+    async fn dropping_the_forwarding_closes_open_work_and_terminal_streams() {
+        let setup = setup().await;
+        let (_, remote) = paired(&setup);
+        let (_dir, work, terminal) = sockets();
+        let forwarding = remote.forward(&work, &terminal).unwrap();
+        let mut work = BufReader::new(tsumugi_sys::local::connect(&work).await.unwrap());
+        let mut terminal = tsumugi_sys::local::connect(&terminal).await.unwrap();
+        assert!(next_line(&mut work).await.is_some());
+        terminal.write_all(b"x").await.unwrap();
+        assert_eq!(terminal.read_u8().await.unwrap(), b'x');
+
+        drop(forwarding);
+        assert_eq!(next_line(&mut work).await, None);
+        assert_eq!(next_line(&mut BufReader::new(terminal)).await, None);
     }
 
     #[tokio::test]
