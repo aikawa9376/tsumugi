@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::fs::{File, OpenOptions};
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use tsumugi_protocol::{MutationStamp, MutationState, Request, is_generation};
 use tsumugi_sys::fs::{MetadataExt, OpenOptionsExt};
 
@@ -94,6 +95,10 @@ pub struct Journal {
     instance: String,
     capacity: usize,
     _owner: File,
+    // A reconnect can scan the directory while a previous change is finishing.
+    io: tokio::sync::Mutex<()>,
+    #[cfg(test)]
+    reads: std::sync::Mutex<Vec<PathBuf>>,
 }
 
 fn private(metadata: &std::fs::Metadata) -> Result<(), String> {
@@ -151,6 +156,9 @@ impl Journal {
             instance: instance.into(),
             capacity: 256,
             _owner: owner,
+            io: tokio::sync::Mutex::new(()),
+            #[cfg(test)]
+            reads: Default::default(),
         };
         journal.pending()?;
         Ok(journal)
@@ -169,6 +177,8 @@ impl Journal {
     }
 
     fn read(&self, path: &Path) -> Result<Record, String> {
+        #[cfg(test)]
+        self.reads.lock().unwrap().push(path.to_owned());
         let file = OpenOptions::new()
             .read(true)
             .custom_flags(tsumugi_sys::fs::O_NOFOLLOW | tsumugi_sys::fs::O_NONBLOCK)
@@ -201,18 +211,37 @@ impl Journal {
         Ok(self.records()?.into_iter().map(|r| r.intent).collect())
     }
 
+    pub async fn on_disk<T: Send + 'static>(
+        self: &Arc<Self>,
+        operation: impl FnOnce(&Self) -> Result<T, String> + Send + 'static,
+    ) -> Result<T, String> {
+        let _io = self.io.lock().await;
+        let journal = self.clone();
+        tokio::task::spawn_blocking(move || operation(&journal))
+            .await
+            .map_err(|error| error.to_string())?
+    }
+
+    pub(crate) fn lookup(&self, stamp: &MutationStamp) -> Result<Record, String> {
+        let record = self.read(&self.record(stamp)?)?;
+        if record.intent.stamp != *stamp {
+            return Err("mutation journal identity changed".into());
+        }
+        Ok(record)
+    }
+
     pub fn records(&self) -> Result<Vec<Record>, String> {
-        self.records_in(Some("json"))
+        Ok(self.changes()?.0)
     }
 
     pub fn drafts(&self) -> Result<Vec<Record>, String> {
-        self.records_in(Some("draft"))
+        Ok(self.changes()?.1)
     }
 
-    fn records_in(&self, extension: Option<&str>) -> Result<Vec<Record>, String> {
+    pub fn changes(&self) -> Result<(Vec<Record>, Vec<Record>), String> {
         let mut pending = Vec::new();
+        let mut drafts = Vec::new();
         let mut total = 0;
-        let mut count = 0;
         for entry in std::fs::read_dir(&self.root).map_err(|e| e.to_string())? {
             let path = entry.map_err(|e| e.to_string())?.path();
             if path
@@ -221,17 +250,19 @@ impl Journal {
             {
                 let record = self.read(&path)?;
                 total += retained(&record)?;
-                count += 1;
-                if extension.is_none_or(|e| path.extension().is_some_and(|got| got == e)) {
+                if path.extension().is_some_and(|e| e == "draft") {
+                    drafts.push(record);
+                } else {
                     pending.push(record);
                 }
-                if count > self.capacity || total > TOTAL_LIMIT {
+                if pending.len() + drafts.len() > self.capacity || total > TOTAL_LIMIT {
                     return Err("mutation journal is full; resolve pending outcomes first".into());
                 }
             }
         }
         pending.sort_by(|a, b| a.intent.stamp.id.cmp(&b.intent.stamp.id));
-        Ok(pending)
+        drafts.sort_by(|a, b| a.intent.stamp.id.cmp(&b.intent.stamp.id));
+        Ok((pending, drafts))
     }
 
     pub fn prepare(&self, intent: &Intent) -> Result<(), String> {
@@ -258,7 +289,8 @@ impl Journal {
         {
             return Err("mutation journal record exceeds its limit".into());
         }
-        let pending = self.records_in(None)?;
+        let (mut pending, drafts) = self.changes()?;
+        pending.extend(drafts);
         if let Some(previous) = pending
             .iter()
             .find(|p| p.intent.stamp.id == intent.stamp.id)
@@ -445,6 +477,37 @@ mod tests {
             request: Request::Release { id: n.into() },
             prompt: None,
         }
+    }
+
+    #[test]
+    fn one_refresh_reads_each_pending_change_and_draft_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let journal = Journal::open(&dir.path().join("journal"), &"a".repeat(32)).unwrap();
+        let mut draft = intent(2);
+        draft.prompt = Some(PromptContext {
+            target: PromptTarget::Nothing,
+            text: "saved".into(),
+            images: vec![],
+        });
+        journal.prepare(&draft).unwrap();
+        journal.retain_draft(&draft.stamp, true).unwrap();
+        journal.prepare(&intent(1)).unwrap();
+        journal.reads.lock().unwrap().clear();
+        let (pending, drafts) = journal.changes().unwrap();
+        assert_eq!(pending[0].intent, intent(1));
+        assert_eq!(drafts[0].intent, draft);
+        let mut reads = journal.reads.lock().unwrap();
+        reads.sort();
+        assert_eq!(
+            *reads,
+            vec![
+                journal.record(&intent(1).stamp).unwrap(),
+                journal
+                    .record(&draft.stamp)
+                    .unwrap()
+                    .with_extension("draft"),
+            ]
+        );
     }
 
     #[test]

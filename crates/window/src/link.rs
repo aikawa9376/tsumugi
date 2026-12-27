@@ -532,6 +532,11 @@ impl Keep {
                         }
                         self.take(event, &mut in_flight, catch_up);
                     },
+                    Err(error) if error.kind() == std::io::ErrorKind::InvalidData => {
+                        self.tell(Told::Failure { text: error.to_string() });
+                        self.asked.close();
+                        break Served::Closed;
+                    }
                     _ => break Served::Gone,
                 },
                 request = self.asked.recv() => match request {
@@ -579,9 +584,9 @@ impl Keep {
         };
         let mut waiting = lock(&self.waiting);
         self.epoch.set_connected(None);
-        for (asked, waiter) in
-            waiting.extract_if(|asked, waiter| waiter.local_bound || in_flight.contains(asked))
-        {
+        for (asked, waiter) in waiting.extract_if(|asked, waiter| {
+            matches!(gone, Served::Closed) || waiter.local_bound || in_flight.contains(asked)
+        }) {
             let result = match (waiter.local_bound, in_flight.contains(&asked)) {
                 (true, true) => Answer::Unconfirmed {
                     text: "The work host disconnected before confirming the change".into(),
@@ -923,6 +928,38 @@ mod tests {
             .await
             .expect("nothing was told")
             .unwrap()
+    }
+
+    #[tokio::test]
+    async fn unreadable_work_or_answers_end_the_link_but_future_events_are_skipped() {
+        for kind in ["snapshot", "patch", "answer"] {
+            let dir = short_dir();
+            let socket = dir.path().join("h.sock");
+            let listener = tsumugi_sys::local::Listener::bind(&socket).unwrap();
+            let (_link, mut events, _first) =
+                Link::open(to(&socket), dir.path().join("felis.sock"), None);
+            let mut host = Accepted::from(&listener).await;
+            host.write
+                .write_all(b"{\"type\":\"future\"}\n")
+                .await
+                .unwrap();
+            host.tell(&Event::Pong).await;
+            assert_eq!(told(&mut events).await, Event::Pong);
+            let line = serde_json::json!({"type":kind, "seq":"bad", "asked":"bad"});
+            host.write
+                .write_all(format!("{line}\n").as_bytes())
+                .await
+                .unwrap();
+            assert!(
+                matches!(told(&mut events).await, Event::Told(Told::Failure { text }) if text.contains("incompatible"))
+            );
+            assert!(
+                tokio::time::timeout(Duration::from_secs(2), events.recv())
+                    .await
+                    .unwrap()
+                    .is_none()
+            );
+        }
     }
 
     #[tokio::test]

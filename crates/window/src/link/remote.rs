@@ -391,12 +391,16 @@ impl Keep {
         let journal = match journal {
             Some(journal) => Ok(journal),
             None => {
-                let root = &self.journal;
-                root.parent()
-                    .map_or(Ok(()), std::fs::create_dir_all)
-                    .map_err(|e| e.to_string())
-                    .and_then(|_| Journal::open(root, &tunnel.info().instance))
-                    .map(Arc::new)
+                let root = self.journal.clone();
+                let instance = tunnel.info().instance.clone();
+                tokio::task::spawn_blocking(move || {
+                    if let Some(parent) = root.parent() {
+                        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                    }
+                    Journal::open(&root, &instance).map(Arc::new)
+                })
+                .await
+                .unwrap_or_else(|error| Err(error.to_string()))
             }
         };
         match journal.and_then(|journal| {
@@ -415,7 +419,7 @@ impl Keep {
                     Some(format!("Remote changes are unavailable: {text}"));
             }
         }
-        self.shared.refresh_changes();
+        self.shared.refresh_changes().await;
         *lock(&self.shared.ports) = Some(tunnel.ports());
         self.tunnel = Some(tunnel);
         Ok(connection)
@@ -427,7 +431,6 @@ impl Keep {
             self.shared.ready.store(false, Ordering::Release);
             *lock(&self.shared.work) = None;
             *lock(&self.shared.ports) = None;
-            self.shared.refresh_changes();
             self.phase(
                 if self.expected.is_some() {
                     Phase::Reconnecting
@@ -457,12 +460,16 @@ impl Keep {
             self.shared.ready.store(false, Ordering::Release);
             *lock(&self.shared.ports) = None;
             self.tunnel = None;
-            let fatal = lock(&self.shared.status).problem.as_ref().is_some_and(|p| {
-                p.contains("identity or generation changed")
-                    || p.contains("protocols are incompatible")
-                    || p.contains("refused this client's key")
-                    || p.contains("is not the paired work machine")
-            });
+            let fatal = {
+                let status = lock(&self.shared.status);
+                status.phase == Phase::Error
+                    || status.problem.as_ref().is_some_and(|p| {
+                        p.contains("identity or generation changed")
+                            || p.contains("protocols are incompatible")
+                            || p.contains("refused this client's key")
+                            || p.contains("is not the paired work machine")
+                    })
+            };
             if fatal || failures >= 5 {
                 let problem = lock(&self.shared.status).problem.clone();
                 self.phase(Phase::Error, problem);
@@ -514,6 +521,7 @@ impl Keep {
         let mut dismiss_reply = false;
         let mut tick = tokio::time::interval(Duration::from_millis(250));
         let mut greeting = Some(Instant::now() + Duration::from_secs(5));
+        let mut incompatible = None;
         let closed = loop {
             tokio::select! {
                 event = events.next() => match event {
@@ -533,7 +541,11 @@ impl Keep {
                             self.shared.epoch.set_connected(Some(catch_up));
                             self.shared.input.set(true);
                             self.phase(Phase::Connected, None);
-                            self.shared.refresh_changes();
+                            {
+                                let mut status = lock(&self.shared.status);
+                                status.writable = !self.shared.storage_failed.load(Ordering::Acquire)
+                                    && lock(&self.shared.work).is_some() && status.pending.is_empty();
+                            }
                             self.shared.recover_pending();
                             if let Some(greeted) = self.greeted.take() { let _ = greeted.send(()); }
                         }
@@ -545,6 +557,10 @@ impl Keep {
                             }
                         }
                     },
+                    Err(error) if error.kind() == std::io::ErrorKind::InvalidData => {
+                        incompatible = Some(error.to_string());
+                        break false;
+                    }
                     _ => break false,
                 },
                 request = self.requests.recv() => match request {
@@ -615,8 +631,16 @@ impl Keep {
         self.shared.input.set(false);
         self.shared.ready.store(false, Ordering::Release);
         *lock(&self.shared.work) = None;
-        self.shared.refresh_changes();
-        self.phase(Phase::Reconnecting, None);
+        lock(&self.shared.status).writable = false;
+        if let Some(text) = incompatible {
+            self.phase(Phase::Error, Some(text.clone()));
+            let _ = self
+                .shared
+                .told
+                .try_send(Event::Told(Told::Failure { text }));
+        } else {
+            self.phase(Phase::Reconnecting, None);
+        }
         for asked in pending.keys() {
             if let Some(waiting) = lock(&self.waiting).remove(asked) {
                 let _ = waiting.reply.send(Answer::Failed {
