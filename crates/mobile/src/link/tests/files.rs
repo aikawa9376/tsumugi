@@ -208,7 +208,7 @@ async fn an_issue_keeps_its_files_to_outlast_it_and_names_them_after_the_images(
     }];
     let expected = vec![
         (
-            Ask::KeepImage {
+            Ask::KeepAttachment {
                 mime: "image/png".into(),
                 data: "cG5n".into(),
             },
