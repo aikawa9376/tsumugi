@@ -781,6 +781,18 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_filtered_listing_still_names_the_issue_it_waits_for() {
+        let mut first = saved(LocalIssueState::Running);
+        first.id = "first".into();
+        let mut later = saved(LocalIssueState::Queued);
+        later.after = vec![first.id.clone()];
+        let all = vec![(1, first), (2, later)];
+        let text = Shown::Issues(vec![all[1].clone()]).render(false, &all);
+        assert_eq!(text.lines().count(), 1);
+        assert!(text.ends_with("waits on #1"), "{text}");
+    }
+
     fn saved(state: LocalIssueState) -> LocalIssue {
         LocalIssue {
             hidden: false,
