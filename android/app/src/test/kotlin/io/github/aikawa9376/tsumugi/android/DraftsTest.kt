@@ -202,6 +202,30 @@ class DraftsTest {
     }
 
     @Test
+    fun pictures_picked_together_are_all_taken_in_and_one_left_out_is_told() {
+        val images = (1..5).map { DraftImage("image/jpeg", byteArrayOf(it.toByte())) }
+        val preparing = Drafts().preparingImage(session)
+        val three = preparing.attachAll(session, images.take(3), null)
+        assertEquals(images.take(3), three[session].images)
+        assertEquals(null, three[session].imageProblem)
+        assertTrue(three.canAttach(session))
+
+        val twice = three.preparingImage(session).attachAll(session, listOf(images[0], images[3]), null)
+        assertEquals(images.take(4), twice[session].images)
+        assertEquals("This image is already attached", twice[session].imageProblem)
+
+        val full = three.preparingImage(session).attachAll(session, images.drop(3), null)
+        assertEquals(images.take(4), full[session].images)
+        assertEquals("Up to 4 images can be attached", full[session].imageProblem)
+
+        val unread = preparing.attachAll(session, images.take(1), "Could not prepare every image")
+        assertEquals(images.take(1), unread[session].images)
+        assertEquals("Could not prepare every image", unread[session].imageProblem)
+        assertTrue(unread.canAttach(session))
+        assertTrue(preparing.attachAll(session, emptyList(), "Could not prepare this image").canAttach(session))
+    }
+
+    @Test
     fun an_image_that_arrives_after_the_send_began_is_left_out_and_blocks_nothing_after() {
         val failed = Drafts().edit(session, "look").preparingImage(session).sending(message)
             .attach(session, DraftImage("image/jpeg", byteArrayOf(1)))

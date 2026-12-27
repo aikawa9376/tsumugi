@@ -192,6 +192,10 @@ class IssueDrafts(private val byGroup: Map<String, IssueDraft> = emptyMap()) {
         it.copy(attachments = it.attachments.attach(image, it.locked))
     }
 
+    fun attachAll(group: String, images: List<DraftImage>, problem: String?): IssueDrafts = change(group) {
+        it.copy(attachments = it.attachments.attachAll(images, problem, it.locked))
+    }
+
     fun attachFile(group: String, file: DraftFile): IssueDrafts = change(group) {
         it.copy(attachments = it.attachments.attachFile(file, it.locked))
     }

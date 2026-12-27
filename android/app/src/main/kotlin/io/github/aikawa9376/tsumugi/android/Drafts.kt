@@ -50,6 +50,17 @@ data class Attachments(
         else -> copy(images = images + image, preparing = false, problem = null)
     }
 
+    /** `picked` taken in together, one after the other; what is said is the first reason one was left out. */
+    fun attachAll(picked: List<DraftImage>, problem: String?, locked: Boolean): Attachments {
+        var left = problem
+        var taken = this
+        for (image in picked) {
+            taken = taken.attach(image, locked)
+            left = left ?: taken.problem
+        }
+        return taken.copy(preparing = false, problem = left.takeUnless { locked })
+    }
+
     fun replace(old: DraftImage, new: DraftImage, locked: Boolean): Attachments = when {
         locked || old === new || images.none { it === old } -> this
         images.any { it !== old && it.duplicates(new) } -> copy(problem = "This image is already attached")
@@ -161,6 +172,10 @@ class Drafts(private val bySession: Map<SessionKey, Draft> = emptyMap()) {
         it.with(it.attachments.attach(image, locked = it.sending))
     }
 
+    fun attachAll(session: SessionKey, images: List<DraftImage>, problem: String?) = change(session) {
+        it.with(it.attachments.attachAll(images, problem, locked = it.sending))
+    }
+
     fun attachFile(session: SessionKey, file: DraftFile) = change(session) {
         it.with(it.attachments.attachFile(file, locked = it.sending))
     }
@@ -230,5 +245,5 @@ class Drafts(private val bySession: Map<SessionKey, Draft> = emptyMap()) {
 
 private fun joined(before: String, after: String): String = if (before.isEmpty()) after else "$before\n\n$after"
 
-private const val MaxPromptImages = 4
+internal const val MaxPromptImages = 4
 private const val MaxPromptFiles = 4

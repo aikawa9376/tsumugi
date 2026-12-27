@@ -218,6 +218,12 @@ internal fun Screen.attached(target: ImageTarget, image: DraftImage): Screen = w
     is ImageTarget.Issue -> copy(issueDrafts = issueDrafts.attach(target.key, image))
 }
 
+/** The pictures picked together, and why one of them was left out. */
+internal fun Screen.attached(target: ImageTarget, images: List<DraftImage>, problem: String?): Screen = when (target) {
+    is ImageTarget.Prompt -> copy(drafts = drafts.attachAll(target.session, images, problem))
+    is ImageTarget.Issue -> copy(issueDrafts = issueDrafts.attachAll(target.key, images, problem))
+}
+
 internal fun Screen.replaceImage(target: ImageTarget, old: DraftImage, new: DraftImage): Screen = when (target) {
     is ImageTarget.Prompt -> copy(drafts = drafts.replaceImage(target.session, old, new))
     is ImageTarget.Issue -> copy(issueDrafts = issueDrafts.replaceImage(target.key, old, new))
@@ -1672,20 +1678,27 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         draftWrites.trySend(keptDrafts(state.value, draftFields.words()))
     }
 
-    internal fun importImage(target: ImageTarget, source: ImageDecoder.Source, temporary: File? = null) {
+    /** Every picture picked at once is taken in together, and one that cannot be read leaves the others. */
+    internal fun importImages(target: ImageTarget, sources: List<ImageDecoder.Source>, temporary: File? = null) {
         if (!state.value.canAttach(target)) {
             temporary?.delete()
             return
         }
         state.update { it.preparingImage(target) }
         viewModelScope.launch {
+            val images = mutableListOf<DraftImage>()
+            var problem: String? = null
             try {
-                val image = withContext(Dispatchers.IO) { preparePromptImage(source, maxPromptImageBytes().toInt()) }
-                state.update { it.attached(target, image) }
-            } catch (_: IOException) {
-                imageFailed(target, "Could not prepare this image")
-            } catch (_: SecurityException) {
-                imageFailed(target, "Android could not read this image")
+                for (source in sources) {
+                    try {
+                        images += withContext(Dispatchers.IO) { preparePromptImage(source, maxPromptImageBytes().toInt()) }
+                    } catch (_: IOException) {
+                        problem = if (sources.size == 1) "Could not prepare this image" else "Could not prepare every image"
+                    } catch (_: SecurityException) {
+                        problem = if (sources.size == 1) "Android could not read this image" else "Android could not read every image"
+                    }
+                }
+                state.update { it.attached(target, images, problem) }
             } finally {
                 temporary?.delete()
             }

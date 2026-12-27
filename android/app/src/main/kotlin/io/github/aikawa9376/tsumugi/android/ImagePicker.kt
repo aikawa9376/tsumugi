@@ -5,6 +5,7 @@ import android.graphics.ImageDecoder
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
+import androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
 import androidx.activity.result.contract.ActivityResultContracts.TakePicture
 import androidx.compose.runtime.Composable
@@ -72,11 +73,11 @@ internal fun rememberImagePicker(model: WorkModel): (ImageTarget, ImageSource) -
             withContext(Dispatchers.IO) { removeLeftCaptures(captures, awaited) }
         }
     }
-    val photos = rememberLauncherForActivityResult(PickVisualMedia()) { uri ->
+    val photos = rememberLauncherForActivityResult(PickMultipleVisualMedia(MaxPromptImages)) { uris ->
         val request = pending
         pending = null
-        if (uri != null && request != null) {
-            model.importImage(request.target, ImageDecoder.createSource(context.contentResolver, uri))
+        if (uris.isNotEmpty() && request != null) {
+            model.importImages(request.target, uris.map { ImageDecoder.createSource(context.contentResolver, it) })
         }
     }
     val documents = rememberLauncherForActivityResult(OpenDocument()) { uri ->
@@ -89,7 +90,7 @@ internal fun rememberImagePicker(model: WorkModel): (ImageTarget, ImageSource) -
         pending = null
         if (request != null && request.captureName != null) {
             val file = captures.resolve(request.captureName)
-            if (saved) model.importImage(request.target, ImageDecoder.createSource(file), temporary = file)
+            if (saved) model.importImages(request.target, listOf(ImageDecoder.createSource(file)), temporary = file)
             else file.delete()
         }
     }
