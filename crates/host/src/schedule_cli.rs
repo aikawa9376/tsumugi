@@ -18,7 +18,7 @@ use crate::watch::Watched;
 /// supervisor, and its workers' reports reach it as they come.
 const TICK_PROMPT: &str = "Check how the sessions you opened stand. Read what changed since the last time, act only on what needs you, and otherwise end your turn.";
 
-const USAGE: &str = "usage: tsumugi schedule <list [--bot <bot> [--project <project>]] | show <schedule> | create --name <name> --prompt <text|-> --trigger <hourly|daily|weekdays|weekly|every> [--time HH:MM] [--days mon,thu] [--every-minutes <n>] [--session <code> | --bot <bot> [--project <project>] [--as-task]] [--timezone <zone>] [--dir <path>] [--profile <name>] [--missed-run-grace-minutes <n>] [--disabled] | edit <schedule> [--name …] [--prompt …] [--trigger …] [--time …] [--days …] [--timezone …] [--dir …] [--profile <name>|--default-profile] [--missed-run-grace-minutes <n>] [--enabled|--disabled] | run <schedule> | runs <schedule> | remove <schedule>> [--json] [--instance <name>]";
+const USAGE: &str = "usage: tsumugi schedule <list [--bot <bot> [--project <project>]] | show <schedule> | create --name <name> --prompt <text|-> --trigger <hourly|daily|weekdays|weekly|every|once> [--at \"YYYY-MM-DD HH:MM\"] [--time HH:MM] [--days mon,thu] [--every-minutes <n>] [--session <code> | --bot <bot> [--project <project>] [--as-task]] [--timezone <zone>] [--dir <path>] [--profile <name>] [--missed-run-grace-minutes <n>] [--disabled] | edit <schedule> [--name …] [--prompt …] [--trigger …] [--at …] [--time …] [--days …] [--timezone …] [--dir …] [--profile <name>|--default-profile] [--missed-run-grace-minutes <n>] [--enabled|--disabled] | run <schedule> | runs <schedule> | remove <schedule>> [--json] [--instance <name>]";
 
 /// What `tsumugi schedule` was asked.
 #[derive(Debug, PartialEq, Eq)]
@@ -50,6 +50,8 @@ struct Fields {
     timezone: Option<String>,
     trigger: Option<String>,
     time: Option<(u8, u8)>,
+    /// The date and time of a `once` trigger.
+    at: Option<String>,
     days: Option<Vec<Weekday>>,
     grace: Option<u32>,
     enabled: Option<bool>,
@@ -107,6 +109,7 @@ fn parse(args: &[String]) -> Option<Asked> {
                 fields.trigger = Some(value()?.to_ascii_lowercase());
             }
             "--time" if writes && fields.time.is_none() => fields.time = Some(clock(&value()?)?),
+            "--at" if writes && fields.at.is_none() => fields.at = Some(value()?),
             "--days" if writes && fields.days.is_none() => {
                 fields.days = Some(
                     value()?
@@ -177,6 +180,7 @@ fn parse(args: &[String]) -> Option<Asked> {
 fn cadence(fields: &Fields, kept: Option<&Cadence>) -> Result<Option<Cadence>, Error> {
     if fields.trigger.is_none()
         && fields.time.is_none()
+        && fields.at.is_none()
         && fields.days.is_none()
         && fields.every.is_none()
     {
@@ -187,13 +191,14 @@ fn cadence(fields: &Fields, kept: Option<&Cadence>) -> Result<Option<Cadence>, E
         .as_deref()
         .or(kept.map(Cadence::preset))
         .ok_or_else(|| {
-            refused("Say when it runs: --trigger hourly, daily, weekdays, weekly or every")
+            refused("Say when it runs: --trigger hourly, daily, weekdays, weekly, every or once")
         })?;
     let (kept_hour, kept_minute) = match kept {
         Some(
             Cadence::Daily { hour, minute }
             | Cadence::Weekdays { hour, minute }
-            | Cadence::Weekly { hour, minute, .. },
+            | Cadence::Weekly { hour, minute, .. }
+            | Cadence::Once { hour, minute, .. },
         ) => (*hour, *minute),
         Some(Cadence::Hourly { minute }) => (9, *minute),
         Some(Cadence::Every { .. }) => (9, 0),
@@ -209,6 +214,11 @@ fn cadence(fields: &Fields, kept: Option<&Cadence>) -> Result<Option<Cadence>, E
                     _ => None,
                 })
                 .ok_or_else(|| refused("Say how often: --every-minutes <n>"))?,
+        },
+        "once" => match (&fields.at, kept) {
+            (Some(at), _) => Cadence::once(at).map_err(refused)?,
+            (None, Some(kept @ Cadence::Once { .. })) => kept.clone(),
+            _ => return Err(refused("Say when: --at \"YYYY-MM-DD HH:MM\"")),
         },
         "hourly" => Cadence::Hourly { minute },
         "daily" => Cadence::Daily { hour, minute },
@@ -227,7 +237,7 @@ fn cadence(fields: &Fields, kept: Option<&Cadence>) -> Result<Option<Cadence>, E
         },
         other => {
             return Err(refused(format!(
-                "`{other}` is not a trigger Tsumugi runs; use hourly, daily, weekdays, weekly or every. Cron and RRULE are not read"
+                "`{other}` is not a trigger Tsumugi runs; use hourly, daily, weekdays, weekly, every or once. Cron and RRULE are not read"
             )));
         }
     };
@@ -236,6 +246,12 @@ fn cadence(fields: &Fields, kept: Option<&Cadence>) -> Result<Option<Cadence>, E
     }
     if fields.every.is_some() && trigger != "every" {
         return Err(refused("--every-minutes belongs to the every trigger"));
+    }
+    if fields.at.is_some() && trigger != "once" {
+        return Err(refused("--at belongs to the once trigger"));
+    }
+    if fields.time.is_some() && trigger == "once" {
+        return Err(refused("A one-time trigger takes --at, not --time"));
     }
     Ok(Some(cadence))
 }
@@ -841,6 +857,29 @@ mod tests {
         let error = make(&["--trigger", "0 18 * * 1-5"], None).unwrap_err();
         assert!(error.message.contains("Cron"), "{}", error.message);
         assert!(make(&["--trigger", "daily", "--days", "mon"], None).is_err());
+    }
+
+    #[test]
+    fn a_one_time_trigger_is_composed_from_its_date_and_time() {
+        let make = |words: &[&str], kept: Option<&Cadence>| {
+            let mut args = vec!["create"];
+            args.extend(words);
+            let Some(What::Create(fields)) = asked(&args) else {
+                panic!("understood");
+            };
+            cadence(&fields, kept)
+        };
+        let once = Cadence::once("2026-12-28 10:37").unwrap();
+        let typed = ["--trigger", "once", "--at", "2026-12-28 10:37"];
+        assert_eq!(make(&typed, None).unwrap(), Some(once.clone()));
+        assert_eq!(
+            make(&["--at", "2026-12-29 08:00"], Some(&once)).unwrap(),
+            Some(Cadence::once("2026-12-29 08:00").unwrap())
+        );
+        assert!(make(&["--trigger", "once"], None).is_err(), "when?");
+        assert!(make(&["--time", "08:00"], Some(&once)).is_err());
+        let both = ["--trigger", "daily", "--at", "2026-12-28 10:37"];
+        assert!(make(&both, None).is_err());
     }
 
     #[test]

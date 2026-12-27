@@ -1,13 +1,13 @@
 //! The schedules the work host runs by itself, even while no window is open.
 use tsumugi_model::{
-    BotScheduleMode, NewSchedule, RunOutcome, Schedule, ScheduleEdit, ScheduleRun, ScheduleTarget,
-    SessionId, State,
+    BotScheduleMode, Cadence, NewSchedule, RunOutcome, Schedule, ScheduleEdit, ScheduleRun,
+    ScheduleTarget, SessionId, State,
 };
 use tsumugi_protocol::{Answer, TreeChange};
 
-use crate::delegation::Error;
 use crate::delegation::app::{root, with_store};
 use crate::delegation::store::Store;
+use crate::delegation::{Code, Error};
 use crate::watch::Watched;
 
 /// Every schedule, as the host last settled it, with when each enabled one is
@@ -42,6 +42,127 @@ pub(crate) async fn publish_at(watched: &Watched, now: u64) -> Result<(), String
     Ok(())
 }
 
+/// How many one-time schedules may wake one bot or session.
+pub(crate) const MAX_WAKE_UPS: usize = 10;
+
+/// When a wake-up is asked for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum WakeAt {
+    /// `YYYY-MM-DD HH:MM`.
+    At(String),
+    /// Minutes from now.
+    In(u32),
+}
+
+/// Keep a wake-up of `target` and allow it at once, which nobody is asked to
+/// do, and say when it is for. Times are read in `timezone`.
+pub(crate) fn set_wake_up(
+    store: &mut Store,
+    target: ScheduleTarget,
+    prompt: String,
+    when: WakeAt,
+    timezone: &str,
+    now_ms: u64,
+) -> crate::delegation::Result<String> {
+    let invalid = |why: String| Error::new(Code::Invalid, why);
+    let (timezone, cadence) = match when {
+        WakeAt::At(at) => (timezone.to_owned(), Cadence::once(&at).map_err(invalid)?),
+        WakeAt::In(0) => return Err(invalid("Give at least one minute from now".into())),
+        WakeAt::In(minutes) => crate::schedule_time::once_in(timezone, now_ms, minutes)
+            .ok_or_else(|| invalid("That is too far from now".into()))?,
+    };
+    crate::schedule_time::refuse_past(&timezone, &cadence, now_ms).map_err(invalid)?;
+    if store.wake_ups(&target)?.len() >= MAX_WAKE_UPS {
+        return Err(Error::new(
+            Code::Refused,
+            format!("You hold {MAX_WAKE_UPS} wake-ups already; cancel one first"),
+        ));
+    }
+    let name = format!("Wake-up: {}", first_line(&prompt));
+    let new = NewSchedule {
+        id: SessionId::new().to_string(),
+        name: name.chars().take(60).collect(),
+        prompt,
+        dir: Default::default(),
+        profile: None,
+        timezone,
+        cadence,
+        target,
+        grace_minutes: tsumugi_model::DEFAULT_GRACE_MINUTES,
+    };
+    let id = new.id.clone();
+    store.add_schedule(new)?;
+    store.set_schedule_enabled(&id, true, now_ms)?;
+    let (number, made) = store.schedule_named(&id)?;
+    Ok(format!(
+        "Set wake-up #{number} for {}. It reaches you once, when you are not at work.",
+        wake_time(&made)
+    ))
+}
+
+/// The wake-ups of `target`, one to a line.
+pub(crate) fn list_wake_ups(
+    store: &Store,
+    target: &ScheduleTarget,
+) -> crate::delegation::Result<String> {
+    let lines: Vec<String> = store
+        .wake_ups(target)?
+        .into_iter()
+        .map(|schedule| {
+            let state = match &schedule.last {
+                Some(run) if !schedule.enabled => {
+                    format!(" (paused: {})", run.outcome.word().replace('_', " "))
+                }
+                _ if !schedule.enabled => " (paused)".into(),
+                _ => String::new(),
+            };
+            format!(
+                "#{} {}{state}: {}",
+                schedule.number,
+                wake_time(&schedule),
+                first_line(&schedule.prompt)
+            )
+        })
+        .collect();
+    Ok(if lines.is_empty() {
+        "You have no wake-up set.".into()
+    } else {
+        lines.join("\n")
+    })
+}
+
+/// Cancel the wake-up of `target` numbered `number`; no other schedule.
+pub(crate) fn cancel_wake_up(
+    store: &mut Store,
+    target: &ScheduleTarget,
+    number: u64,
+) -> crate::delegation::Result<String> {
+    let found = store
+        .wake_ups(target)?
+        .into_iter()
+        .find(|schedule| schedule.number == number)
+        .ok_or_else(|| Error::new(Code::NotFound, format!("You have no wake-up #{number}")))?;
+    store.delete_schedule(&found.id)?;
+    Ok(format!("Cancelled wake-up #{number}."))
+}
+
+fn first_line(prompt: &str) -> &str {
+    prompt
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .unwrap_or_default()
+}
+
+/// The date and time of a one-time schedule, with its zone.
+fn wake_time(schedule: &Schedule) -> String {
+    let zone = &schedule.timezone;
+    match crate::schedule_time::once_at(zone, &schedule.cadence) {
+        Some(at) => format!("{} ({zone})", crate::schedule_time::clock(zone, at)),
+        None => schedule.cadence.describe(),
+    }
+}
+
 /// Settle every time that came due by `now_ms`: each queues its request as an
 /// issue, or is skipped, and is recorded either way so that it is not seen
 /// again. `ready` says whether a schedule can run here, and what to put right
@@ -69,6 +190,9 @@ pub(crate) fn fire_due(
 struct Wake {
     runs: Vec<(Schedule, ScheduleRun)>,
     open: Vec<(String, String, u64)>,
+    /// The sleeping sessions to wake, each with the schedule and the time of
+    /// the tick that waits for it.
+    asleep: Vec<(String, SessionId, u64)>,
     prompts: Vec<(SessionId, String, tsumugi_model::Agent)>,
 }
 
@@ -108,8 +232,16 @@ fn wake_due(
         let due =
             crate::schedule_time::latest_in(&schedule.timezone, &schedule.cadence, cursor, now_ms);
         let run = match &schedule.target {
-            ScheduleTarget::Session { .. } => {
-                store.settle_tick(&schedule.id, due, now_ms, &waits)?
+            ScheduleTarget::Session { code } => {
+                let run = store.settle_tick(&schedule.id, due, now_ms, &waits)?;
+                if run.is_none()
+                    && matches!(schedule.cadence, Cadence::Once { .. })
+                    && let Some(held) = due.or(schedule.held_ms)
+                    && let Some(session) = store.asleep(code)?
+                {
+                    settled.asleep.push((schedule.id.clone(), session, held));
+                }
+                run
             }
             ScheduleTarget::Tidy { bot } => {
                 let free = bot_of(store, bot.as_str())?
@@ -186,11 +318,21 @@ pub(crate) async fn wake(
     for (id, terminal, agent) in settled.prompts {
         hand_prompt(id, &terminal, agent).await?;
     }
+    for (id, session, held) in settled.asleep {
+        if let Err(error) = crate::restore::restart(session).await {
+            tracing::warn!(schedule = %id, %error, "cannot wake a session for its wake-up");
+            with_store(&root(), move |store| {
+                store.fail_held_tick(&id, held, tsumugi_model::time::now_ms(), error)
+            })
+            .await
+            .map_err(|e| e.to_string())?;
+        }
+    }
     for (id, bot, held) in settled.open {
         if let Err(error) = crate::bots::open_chat(watched, bot, false, None).await {
             tracing::warn!(schedule = %id, error = %error.message, "cannot open a scheduled Home Chat");
             with_store(&root(), move |store| {
-                store.fail_bot_chat_open(&id, held, tsumugi_model::time::now_ms(), error.message)
+                store.fail_held_tick(&id, held, tsumugi_model::time::now_ms(), error.message)
             })
             .await
             .map_err(|e| e.to_string())?;
@@ -328,7 +470,12 @@ pub(crate) async fn save(watched: &Watched, mut new: NewSchedule) -> Result<Answ
             .filter(|dir| dir.is_dir())
             .ok_or_else(|| "Choose an existing working directory on the work machine".to_owned())?;
     }
-    changed(watched, move |store, _| store.add_schedule(new)).await
+    changed(watched, move |store, now| {
+        crate::schedule_time::refuse_past(&new.timezone, &new.cadence, now)
+            .map_err(|past| Error::new(Code::Invalid, past))?;
+        store.add_schedule(new)
+    })
+    .await
 }
 
 pub(crate) async fn edit(
@@ -440,7 +587,7 @@ pub(crate) fn view(schedule: &Schedule) -> serde_json::Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tsumugi_model::{Cadence, DEFAULT_GRACE_MINUTES, RunOutcome, ScheduleTarget, SessionId};
+    use tsumugi_model::{DEFAULT_GRACE_MINUTES, RunOutcome, ScheduleTarget, SessionId};
 
     const HOUR: u64 = 3_600_000;
 
@@ -880,5 +1027,97 @@ mod tests {
         assert_eq!(outcome("Tidy gone"), Some(RunOutcome::Failed));
         let (_, gone) = store.schedule_named(&ids[1]).unwrap();
         assert!(!gone.enabled);
+    }
+
+    const DUE: u64 = 33 * HOUR;
+
+    fn chat_of_b1() -> ScheduleTarget {
+        ScheduleTarget::Bot {
+            bot: "b1".into(),
+            mode: BotScheduleMode::Chat,
+        }
+    }
+
+    fn bot_store() -> (tempfile::TempDir, Store) {
+        let (dir, mut store) = store();
+        store.create_project("p1", "Project", "").unwrap();
+        store
+            .create_bot("b1", "p1", "Reviewer", "", None, None)
+            .unwrap();
+        (dir, store)
+    }
+
+    fn set(
+        store: &mut Store,
+        target: ScheduleTarget,
+        at: &str,
+    ) -> crate::delegation::Result<String> {
+        let when = WakeAt::At(at.into());
+        set_wake_up(store, target, "Go on".into(), when, "UTC", 24 * HOUR)
+    }
+
+    #[test]
+    fn a_wake_up_outlives_a_new_home_chat_and_a_restarted_host_and_is_delivered_once() {
+        let (dir, mut store) = bot_store();
+        let first = register_home_chat(&mut store, tsumugi_model::Agent::Claude);
+        let answered = set(&mut store, chat_of_b1(), "1970-01-02 09:00").unwrap();
+        assert!(answered.contains("1970-01-02 09:00 (UTC)"), "{answered}");
+        assert!(listed(&store, 24 * HOUR).unwrap()[0].enabled);
+        // The Home Chat is replaced and the host restarts.
+        store.end(first).unwrap();
+        let second = register_home_chat(&mut store, tsumugi_model::Agent::Claude);
+        drop(store);
+        let mut again = Store::open(&dir.path().join("delegation/state.sqlite3")).unwrap();
+        let working = shown_as(second, State::Working);
+        wake_due(&mut again, DUE, &working).unwrap();
+        assert_eq!(heard(&mut again, second), 0);
+        let idle = shown_as(second, State::Idle);
+        let woke = wake_due(&mut again, DUE + HOUR, &idle).unwrap();
+        assert_eq!(woke.runs[0].1.outcome, RunOutcome::Delivered);
+        assert_eq!(heard(&mut again, second), 1);
+        assert!(listed(&again, DUE + HOUR).unwrap().is_empty());
+        // And not the next day.
+        wake_due(&mut again, DUE + 24 * HOUR, &idle).unwrap();
+        assert_eq!(heard(&mut again, second), 0);
+    }
+
+    #[test]
+    fn a_cancelled_wake_up_is_not_delivered() {
+        let (_dir, mut store) = bot_store();
+        let chat = register_home_chat(&mut store, tsumugi_model::Agent::Claude);
+        set(&mut store, chat_of_b1(), "1970-01-02 09:00").unwrap();
+        let number = store.wake_ups(&chat_of_b1()).unwrap()[0].number;
+        cancel_wake_up(&mut store, &chat_of_b1(), number).unwrap();
+        wake_due(&mut store, DUE, &shown_as(chat, State::Idle)).unwrap();
+        assert_eq!(heard(&mut store, chat), 0);
+        assert!(listed(&store, DUE).unwrap().is_empty());
+    }
+
+    #[test]
+    fn wake_ups_are_bounded_for_each_owner_and_listed_and_cancelled_only_by_their_owner() {
+        let (_dir, mut store) = bot_store();
+        let chat = register_home_chat(&mut store, tsumugi_model::Agent::Claude);
+        let code = store.session(chat).unwrap().unwrap().code;
+        let other = ScheduleTarget::Session {
+            code: code.as_str().to_owned(),
+        };
+        for _ in 0..MAX_WAKE_UPS {
+            set(&mut store, chat_of_b1(), "1970-01-02 09:00").unwrap();
+        }
+        let refused = set(&mut store, chat_of_b1(), "1970-01-02 09:00").unwrap_err();
+        assert_eq!(refused.code, crate::delegation::Code::Refused);
+        // Another owner has its own count, and sees none of these.
+        assert_eq!(
+            list_wake_ups(&store, &other).unwrap(),
+            "You have no wake-up set."
+        );
+        let number = store.wake_ups(&chat_of_b1()).unwrap()[0].number;
+        assert!(cancel_wake_up(&mut store, &other, number).is_err());
+        set(&mut store, other.clone(), "1970-01-02 09:00").unwrap();
+        let listed = list_wake_ups(&store, &other).unwrap();
+        assert_eq!(listed.lines().count(), 1, "{listed}");
+        assert!(listed.contains("1970-01-02 09:00 (UTC): Go on"), "{listed}");
+        let past = set(&mut store, other, "1970-01-01 09:00").unwrap_err();
+        assert!(past.message.contains("has passed"), "{}", past.message);
     }
 }

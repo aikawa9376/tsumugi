@@ -254,6 +254,7 @@ struct Shown {
     /// Whether the window can read a memory tidy among the schedules.
     reads_tidy: bool,
     reads_bot_schedules: bool,
+    reads_once_schedules: bool,
     /// Whether the window can tell the issues taken off the lists, which are
     /// left out of what it is sent when it cannot.
     reads_hidden: bool,
@@ -305,7 +306,13 @@ impl Shown {
         }
         let reads_tidy = version >= TIDY_SCHEDULE;
         let reads_bot_schedules = version >= tsumugi_protocol::BOT_SCHEDULE;
-        readable_schedules(&mut work.0.tree.schedules, reads_tidy, reads_bot_schedules);
+        let reads_once_schedules = version >= tsumugi_protocol::ONCE_SCHEDULE;
+        readable_schedules(
+            &mut work.0.tree.schedules,
+            reads_tidy,
+            reads_bot_schedules,
+            reads_once_schedules,
+        );
         let reads_hidden = version >= ISSUE_HIDE;
         if !reads_hidden {
             unlist_hidden(&mut work.0.tree.local_issues);
@@ -336,6 +343,7 @@ impl Shown {
             work,
             reads_tidy,
             reads_bot_schedules,
+            reads_once_schedules,
             reads_hidden,
             reads_appends: version >= TRANSCRIPT_APPEND,
             reads_suggestions,
@@ -355,16 +363,20 @@ impl Shown {
     }
 }
 
-/// Keep only the schedule targets the peer can decode.
+/// Keep only the schedules whose target and cadence the peer can decode.
 fn readable_schedules(
     schedules: &mut Vec<tsumugi_model::Schedule>,
     reads_tidy: bool,
     reads_bot_schedules: bool,
+    reads_once_schedules: bool,
 ) {
-    schedules.retain(|s| match s.target {
-        tsumugi_model::ScheduleTarget::Tidy { .. } => reads_tidy,
-        tsumugi_model::ScheduleTarget::Bot { .. } => reads_bot_schedules,
-        _ => true,
+    schedules.retain(|s| {
+        (reads_once_schedules || !matches!(s.cadence, tsumugi_model::Cadence::Once { .. }))
+            && match s.target {
+                tsumugi_model::ScheduleTarget::Tidy { .. } => reads_tidy,
+                tsumugi_model::ScheduleTarget::Bot { .. } => reads_bot_schedules,
+                _ => true,
+            }
     });
 }
 
@@ -1152,6 +1164,7 @@ impl Host {
         let shown = self.windows.get_mut(&window)?;
         let reads_tidy = shown.reads_tidy;
         let reads_bot_schedules = shown.reads_bot_schedules;
+        let reads_once_schedules = shown.reads_once_schedules;
         let reads_hidden = shown.reads_hidden;
         let reads_appends = shown.reads_appends;
         let reads_suggestions = shown.reads_suggestions;
@@ -1230,7 +1243,12 @@ impl Host {
                     }
                 }
                 if let Change::Tree(TreeChange::Schedules { schedules, .. }) = &mut change {
-                    readable_schedules(schedules, reads_tidy, reads_bot_schedules);
+                    readable_schedules(
+                        schedules,
+                        reads_tidy,
+                        reads_bot_schedules,
+                        reads_once_schedules,
+                    );
                 }
                 if let (false, Change::Tree(TreeChange::LocalIssues { issues })) =
                     (reads_hidden, &mut change)
