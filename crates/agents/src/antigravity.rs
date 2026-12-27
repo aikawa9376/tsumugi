@@ -149,6 +149,10 @@ impl AgentAdapter for Antigravity {
         Box::pin(async move { models::probe(start, &dir, timeout).await })
     }
 
+    fn usage_windows(&self, model: &str) -> (crate::usage::Window, crate::usage::Window) {
+        usage::windows(model)
+    }
+
     fn usage(&self, context: AgentContext, home: PathBuf) -> Probe<crate::usage::Limit> {
         let start = self.launch(&context, vec!["usage".into(), "--json".into()], Vec::new());
         Box::pin(async move { usage::probe(start, &home, crate::usage::PROBE_TIMEOUT).await })
@@ -484,6 +488,35 @@ mod tests {
             Antigravity.screen_state(&screen(picker)),
             Some(State::Waiting(Wait::Input))
         );
+    }
+
+    #[test]
+    fn the_footer_s_count_of_tasks_tells_a_command_running_behind_the_turn() {
+        use crate::testing::screen;
+        use tsumugi_model::State;
+        let rule = "─".repeat(120);
+        let gap = " ".repeat(60);
+        // As agy 1.6.4 draws it: the commands listed between the input box and the footer.
+        let shown = |said: &str, listed: &str, footer: &str| {
+            screen(&format!(
+                "● Running (sleep 150) (ctrl+o to expand)\n\n  {said}\n\n{rule}\n> Auto mode: edits & safe commands auto-approved (shift+tab to cycle)\n{rule}\n{listed}{footer}"
+            ))
+        };
+        let listed = format!("  ● [08:21:42] sleep 150 running\n{rule}\n");
+        let tasks = "auto · Gemini Neon · low · 1 task(s) · /tasks";
+        let behind = shown("started", &listed, &format!("? for shortcuts{gap}{tasks}"));
+        assert_eq!(Antigravity.screen_state(&behind), Some(State::Background));
+        assert!(!Antigravity.dialog_open(&behind));
+
+        let working = shown("started", &listed, &format!("esc to cancel{gap}{tasks}"));
+        assert_eq!(Antigravity.screen_state(&working), Some(State::Working));
+
+        let ended = shown(
+            tasks,
+            "",
+            &format!("? for shortcuts{gap}auto · Gemini Neon · low"),
+        );
+        assert_eq!(Antigravity.screen_state(&ended), Some(State::Idle));
     }
 
     #[test]

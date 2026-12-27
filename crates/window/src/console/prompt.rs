@@ -20,6 +20,8 @@ use crate::bridge::AppCtx;
 #[derive(Clone, Copy)]
 pub(crate) struct PromptNeovim {
     pub nvim: Signal<Option<Arc<Embedded>>>,
+    /// What the Neovim that quit held, for the keeper of the drafts to take.
+    pub departed: Signal<Option<(String, View)>>,
     pub prompt_frame: Signal<u64>,
     /// The line the prompt shows from, and how many it has.
     pub prompt_view: Signal<(usize, usize)>,
@@ -46,6 +48,7 @@ pub(crate) fn use_prompt_neovim(
 ) -> PromptNeovim {
     let prompt = PromptNeovim {
         nvim: use_signal(|| None),
+        departed: use_signal(|| None),
         prompt_frame: use_signal(|| 0),
         prompt_view: use_signal(|| (0, 0)),
         prompt_rows: use_signal(|| app.config.peek().settings.prompt_min_rows),
@@ -120,8 +123,6 @@ impl PromptNeovim {
         let mut restarts = Restarts::default();
         // Whether the status line tells of a Neovim that could not run.
         let mut told = false;
-        // What was written in the Neovim before, for the one started next.
-        let mut kept: Option<(String, View)> = None;
         loop {
             let (tx, rx) = mpsc::unbounded_channel();
             let started = Embedded::spawn(&tsumugi_nvim::program(), &[], 80, 1, move |ev| {
@@ -135,10 +136,6 @@ impl PromptNeovim {
                         app.status(None);
                     }
                     let born = Instant::now();
-                    if let Some((text, view)) = kept.take() {
-                        let _ = e.put_back(&text).await;
-                        let _ = e.set_view(&view).await;
-                    }
                     if app.remote_status_of(&app.active_environment()).is_some() {
                         let _ = e.freeze_prompt(true).await;
                     }
@@ -148,9 +145,12 @@ impl PromptNeovim {
                     let ended = self
                         .serve(&embedded, rx, app, has_images, commands_wanted, asked)
                         .await;
+                    // Told before it is gone, so the keeper has it before it
+                    // shows another tab without a Neovim.
+                    let mut departed = self.departed;
+                    departed.set(ended.left);
                     nvim.set(None);
                     app.dispatch(Msg::PromptRuns(false));
-                    kept = ended.left;
                     if ended.saved {
                         let wait = restarts.saved(born.elapsed());
                         if !wait.is_zero() {

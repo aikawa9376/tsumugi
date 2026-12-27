@@ -434,6 +434,14 @@ pub(crate) fn perform(
             }
             None => Vec::new(),
         },
+        Action::SessionDismissReplyWait => {
+            match crate::unread::session_of(chat_cur.as_ref(), on_list, thing.as_ref()) {
+                Some((environment, id)) => {
+                    step(state, Msg::SessionDismissReplyWait { environment, id })
+                }
+                None => Vec::new(),
+            }
+        }
         Action::SessionMarkUnread => {
             match crate::unread::session_of(chat_cur.as_ref(), on_list, thing.as_ref()) {
                 Some((environment, id)) => step(state, Msg::SessionMarkUnread { environment, id }),

@@ -1,13 +1,16 @@
 package io.github.aikawa9376.tsumugi.android
 
 import io.github.aikawa9376.tsumugi.core.BotAddress
+import io.github.aikawa9376.tsumugi.core.BotEntry
+import io.github.aikawa9376.tsumugi.core.BotFields
+import io.github.aikawa9376.tsumugi.core.BotProject
 import io.github.aikawa9376.tsumugi.core.Standing
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-private class MapValues : KeyValues {
+internal class MapValues : KeyValues {
     val kept = mutableMapOf<String, String>()
     override fun get(key: String) = kept[key]
     override fun keys(): Set<String> = kept.keys.toSet()
@@ -22,6 +25,20 @@ private fun chat(bot: String, state: String = "working", lastAgent: String? = nu
     testSession("s-$bot", state = state).copy(homeChat = BotAddress("p", bot), lastAgent = lastAgent)
 
 class BotWidgetModelTest {
+    @Test
+    fun aWidgetTapOpensOnceWhenLiveFollowsTheFirstList() {
+        val target = BotTarget("office", "api", "b1")
+        val pending = WidgetBotOpen()
+        pending.target = target
+        val bot = BotEntry("b1", "Bot", null, BotFields("Bot", "", null, null, null, null))
+        val listed = Screen(machine = "office", standing = Standing.Connecting, generation = "first",
+            botProjects = listOf(BotProject("api", "API", listOf(bot))))
+        assertNull(pending.take(listed))
+        val live = listed.withStanding(Standing.Live, null)
+        assertEquals(target, pending.take(live))
+        assertNull(pending.take(live))
+    }
+
     @Test
     fun a_failure_stays_beside_a_saved_reply_in_any_state() {
         val cache = WidgetCache(config("a"), WidgetState.Offline, "saved", 0, "Update host")

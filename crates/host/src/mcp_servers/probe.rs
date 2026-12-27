@@ -5,8 +5,8 @@
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::process::{Child, Stdio};
+use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -164,7 +164,7 @@ impl Http {
             Duration::ZERO,
             "",
         );
-        proxy.seconds = left.as_secs().max(1) as u32;
+        proxy.timeout = left;
         proxy.reply_limit = Some(self.reply_limit);
         match proxy::exchange(&proxy, &self.link, &message.to_string()) {
             Ok((_, messages)) => Ok(messages),
@@ -198,7 +198,7 @@ struct Process {
     child: Child,
     input: Option<std::process::ChildStdin>,
     lines: Receiver<Result<String, ()>>,
-    errors: Arc<Mutex<String>>,
+    errors: Receiver<String>,
 }
 
 impl Process {
@@ -245,13 +245,12 @@ impl Process {
                 }
             });
         }
-        let errors = Arc::new(Mutex::new(String::new()));
+        let (kept, errors) = channel();
         if let Some(stderr) = child.stderr.take() {
-            let kept = errors.clone();
             std::thread::spawn(move || {
                 let mut text = String::new();
                 let _ = stderr.take(4096).read_to_string(&mut text);
-                *kept.lock().unwrap_or_else(|e| e.into_inner()) = text;
+                let _ = kept.send(text);
             });
         }
         Ok(Self {
@@ -274,13 +273,11 @@ impl Process {
     /// What is said when the command is gone: how it ended and the last line
     /// it wrote of its own complaint.
     fn ended(&self) -> Trouble {
-        // The error output is read as the command ends.
-        std::thread::sleep(Duration::from_millis(50));
+        // A descendant can keep stderr open after the server exits.
         let said = self
             .errors
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone();
+            .recv_timeout(Duration::from_millis(50))
+            .unwrap_or_default();
         let last = said
             .lines()
             .rev()
@@ -439,7 +436,7 @@ pub(crate) fn probe_in(
         Err(Trouble::Unreachable(text)) => failed(McpProbeFailure::Unreachable, told(&text)),
         Err(Trouble::TimedOut) => failed(
             McpProbeFailure::Timeout,
-            format!("No answer in {} seconds", budget.within.as_secs()),
+            format!("No answer in {} seconds", budget.within.as_secs_f64()),
         ),
         Err(Trouble::Protocol(text)) => failed(McpProbeFailure::ProtocolError, told(&text)),
         Err(Trouble::Start(text)) => failed(McpProbeFailure::StartFailed, told(&text)),

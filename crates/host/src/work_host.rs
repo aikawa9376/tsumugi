@@ -658,7 +658,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_listener_that_says_nothing_is_a_work_host_to_replace() {
         let dir = short_dir();
         let socket = dir.path().join("h.sock");

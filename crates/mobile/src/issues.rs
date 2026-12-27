@@ -193,6 +193,7 @@ impl IssueCounts {
 /// A session that needs the user.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct NeedsYou {
+    pub can_dismiss_reply: bool,
     pub session: String,
     pub name: String,
     pub workspace: String,
@@ -887,6 +888,12 @@ fn overview(work: &WorkSnapshot) -> Overview {
                 }
             };
             overview.needs_you.push(NeedsYou {
+                can_dismiss_reply: session.state == State::Done
+                    && work
+                        .tree
+                        .replies
+                        .as_ref()
+                        .is_some_and(|r| r.contains(&session.id)),
                 session: session.id.clone(),
                 name: session.name.clone(),
                 workspace: workspace.into(),
@@ -1208,7 +1215,7 @@ mod tests {
         );
         assert_eq!(shown(Some(Approved), false), ("Approved".into(), Done));
         assert_eq!(shown(Some(Merged), false), ("Merged".into(), Done));
-        assert_eq!(shown(Some(Closed), false), ("Closed".into(), Idle));
+        assert_eq!(shown(Some(Closed), false), ("Closed".into(), Dropped));
         assert_eq!(
             shown(Some(Open), true),
             ("Open (last known)".into(), Working)
@@ -1232,8 +1239,8 @@ mod tests {
         assert_eq!(shown(S::Waiting), ("Waiting".into(), T::Attention));
         assert_eq!(shown(S::Done), ("Done".into(), T::Done));
         assert_eq!(shown(S::Failed), ("Failed".into(), T::Error));
-        assert_eq!(shown(S::Closed), ("Closed".into(), T::Idle));
-        assert_eq!(shown(S::Cancelled), ("Cancelled".into(), T::Idle));
+        assert_eq!(shown(S::Closed), ("Closed".into(), T::Dropped));
+        assert_eq!(shown(S::Cancelled), ("Cancelled".into(), T::Dropped));
 
         let mut unmerged = issue("u", "/tasks/u", Some("api"), S::Done, Priority::Normal);
         unmerged.members = vec![tsumugi_model::project::TaskMember {
@@ -1759,6 +1766,25 @@ mod tests {
         assert_eq!(entry(&work, &task).label, "Running");
         task.state = LocalIssueState::Done;
         assert_eq!(entry(&work, &task).label, "Done");
+    }
+
+    #[test]
+    fn only_finished_reply_waits_can_be_dismissed() {
+        let mut work = work(Vec::new(), &[]);
+        let sessions = [
+            session("reply").state(State::Done),
+            session("question").state(State::Waiting(Wait::Input)),
+            session("permission").state(State::Waiting(Wait::Permission)),
+        ];
+        work.tree.listed.as_mut().unwrap().tree.workspaces[0].worktrees[0].sessions =
+            sessions.into_iter().map(Into::into).collect();
+        work.tree.waits.insert("reply".into(), 3);
+        work.tree.replies = Some(["reply".to_owned()].into_iter().collect());
+        let needs = board(&work).overview.needs_you;
+        assert_eq!(needs.len(), 3);
+        for need in needs {
+            assert_eq!(need.can_dismiss_reply, need.session == "reply");
+        }
     }
 
     #[test]

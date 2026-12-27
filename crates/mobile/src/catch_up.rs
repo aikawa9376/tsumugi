@@ -264,7 +264,7 @@ mod tests {
         assert_eq!(shown.state_at_event, "Done");
         assert_eq!(shown.state_at_event_tone, MobileStatusTone::Done);
         assert_eq!(shown.current_state, "Closed");
-        assert_eq!(shown.current_tone, MobileStatusTone::Idle);
+        assert_eq!(shown.current_tone, MobileStatusTone::Dropped);
 
         task.issue.as_mut().unwrap().current_state = None;
         let shown = CatchUpEvent::from(task);

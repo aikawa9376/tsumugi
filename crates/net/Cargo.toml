@@ -22,3 +22,6 @@ tempfile.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["fs"] }
 tokio-rustls.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }

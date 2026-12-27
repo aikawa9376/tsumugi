@@ -499,3 +499,24 @@ fn effects_handed_before_anything_runs_them_run_first_and_in_order_once_it_is_th
     run_all(&mut handoff);
     assert_eq!(*ran.borrow(), [1, 2, 3, 4]);
 }
+
+#[test]
+fn matching_appearance_is_checked_again_only_after_a_change_or_reconnection() {
+    use crate::client_settings::{Preferences, Written};
+    use tsumugi_core::settings::Settings;
+    let id = EnvironmentId::new("here");
+    let mut written = Written::default();
+    let mut settings = Settings::default();
+    let prefs = Preferences::of(&settings);
+    let work = work_reading("").config;
+    assert!(written.needs_check(&id, &work, &prefs));
+    assert!(!written.needs_check(&id, &work, &prefs));
+    let changed = work_reading("# edited").config;
+    assert!(written.needs_check(&id, &changed, &prefs));
+    settings.light_theme.push('x');
+    let next = Preferences::of(&settings);
+    assert!(written.needs_check(&id, &changed, &next));
+    assert!(!written.needs_check(&id, &changed, &next));
+    written.forget_check(&id);
+    assert!(written.needs_check(&id, &changed, &next));
+}

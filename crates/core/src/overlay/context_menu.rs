@@ -373,10 +373,20 @@ pub fn groups(
     target: &Target,
     session: Option<&Session>,
     reach: Reach,
+    dismiss: bool,
 ) -> Vec<Vec<(Action, &'static str)>> {
     let group = |a: &Action| a.spec().row.map_or(Group::Go, |r| r.group);
     let mut out: Vec<Vec<(Action, &'static str)>> = Vec::new();
-    for entry in entries(target, session, reach) {
+    let mut actions = entries(target, session, reach);
+    if dismiss
+        && let Some(at) = actions.iter().position(|(a, _)| {
+            *a == Action::SessionMarkUnread
+                || (matches!(target, Target::Tab(Tab::Session(..))) && *a == Action::SessionRename)
+        })
+    {
+        actions.insert(at + 1, offer(Action::SessionDismissReplyWait));
+    }
+    for entry in actions {
         match out.last_mut() {
             Some(g) if g.last().is_some_and(|(a, _)| group(a) == group(&entry.0)) => g.push(entry),
             _ => out.push(vec![entry]),

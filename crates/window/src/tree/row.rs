@@ -1967,8 +1967,8 @@ mod tests {
             (State::Waiting, "state-glyph wait", Icon::Bell),
             (State::Done, "state-glyph done", Icon::Check),
             (State::Failed, "state-glyph fail", Icon::AlertTriangle),
-            (State::Closed, "state-glyph idle", Icon::PlayerStop),
-            (State::Cancelled, "state-glyph idle", Icon::PlayerStop),
+            (State::Closed, "state-glyph dropped", Icon::PlayerStop),
+            (State::Cancelled, "state-glyph dropped", Icon::PlayerStop),
         ];
         for (state, class, icon) in cases {
             let (mark, _, _) = task_look(
@@ -2037,7 +2037,7 @@ mod tests {
         for (state, class, icon) in [
             (State::Done, "state-glyph done", Icon::Check),
             (State::Failed, "state-glyph fail", Icon::AlertTriangle),
-            (State::Closed, "state-glyph idle", Icon::PlayerStop),
+            (State::Closed, "state-glyph dropped", Icon::PlayerStop),
         ] {
             let task = task(state, Some(&commits));
             let (glyph, _, _) = task_look(&task, false, None);

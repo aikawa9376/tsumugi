@@ -84,19 +84,16 @@ struct SessionWatch {
     retry_exit: bool,
     deliveries: tokio::task::JoinSet<bool>,
     cooling: Option<Instant>,
+    next_discovery: Option<Instant>,
     lookups: tokio::task::JoinSet<(String, Option<String>)>,
     resolved: Option<(String, String)>,
 }
 
 impl Watcher {
     async fn tick(&mut self, context: &Context) -> Result<()> {
-        let native = tokio::time::timeout(Duration::from_secs(3), context.daemon.sessions())
-            .await
-            .map_err(|_| Error::storage("the terminal daemon did not answer"))?
-            .map_err(Error::storage)?;
         self.listed(
             context,
-            &native,
+            context.daemon.sessions(),
             |id| context.daemon.visible(id),
             context.daemon.draining(),
         )
@@ -106,13 +103,12 @@ impl Watcher {
     async fn listed<F: Future<Output = tsumugi_term::Result<Vec<String>>>>(
         &mut self,
         context: &Context,
-        native: &[tsumugi_term::Session],
+        listing: impl Future<Output = tsumugi_term::Result<Vec<tsumugi_term::Session>>>,
         visible: impl Fn(u128) -> F,
         draining: impl Future<Output = tsumugi_term::Result<bool>>,
     ) -> Result<()> {
-        let now = context.daemon.generation();
-        // Ask once after the listing, and only if something appears to have ended.
-        let draining = async { bounded(draining).await.ok() }.shared();
+        // A terminal attached after the daemon took its snapshot would
+        // look like a missing terminal if we read the records second.
         let antigravity = context.antigravity.clone();
         let (terminals, records, waiting, budgets) = context
             .call(move |store| {
@@ -127,8 +123,21 @@ impl Watcher {
                 ))
             })
             .await?;
+        let native = tokio::time::timeout(Duration::from_secs(3), listing)
+            .await
+            .map_err(|_| Error::storage("the terminal daemon did not answer"))?
+            .map_err(Error::storage)?;
+        let now = context.daemon.generation();
+        // Ask once after the listing, and only if something appears to have ended.
+        let draining = async { bounded(draining).await.ok() }.shared();
         let mut interrupted = self
-            .terminals(context, terminals, native, now.as_deref(), draining.clone())
+            .terminals(
+                context,
+                terminals,
+                &native,
+                now.as_deref(),
+                draining.clone(),
+            )
             .await?;
         // Each check owns its state so a silent screen costs one timeout
         // across the listing, while other sessions keep making progress.
@@ -322,6 +331,19 @@ impl SessionWatch {
         Ok(false)
     }
 
+    // Without an id Codex must check the entire tree to rule out a second
+    // match. Title resolution can still proceed while discovery waits.
+    fn discovery_due(&mut self, agent: Agent, now: Instant) -> bool {
+        if agent != Agent::Codex {
+            return true;
+        }
+        if self.next_discovery.is_some_and(|at| now < at) {
+            return false;
+        }
+        self.next_discovery = Some(now + Duration::from_secs(2));
+        true
+    }
+
     fn collect(&mut self) {
         if let Some(Ok(true)) = self.deliveries.try_join_next() {
             self.cooling = Some(Instant::now() + HANDING_OVER_AGAIN);
@@ -440,10 +462,12 @@ impl SessionWatch {
             Self::publish_conversation(context, record, native, &conversation).await?;
             return Ok(true);
         }
-        let discovering = record.conversation.is_none();
-        if (discovering || adapter.conversation_title_needs_lookup(title))
-            && self.lookups.is_empty()
-        {
+        if !self.lookups.is_empty() {
+            return Ok(false);
+        }
+        let discovering =
+            record.conversation.is_none() && self.discovery_due(record.agent, Instant::now());
+        if discovering || adapter.conversation_title_needs_lookup(title) {
             let (context, title, cwd) = (
                 context.clone(),
                 title.to_owned(),
@@ -736,9 +760,12 @@ async fn uninterrupted_listing_never_reads_settings() {
     let (_dir, mut context, _, _) = super::fixtures::conversation_watch("poll");
     context.settings = std::sync::Arc::new(|| panic!("unexpected restore settings read"));
     Watcher::default()
-        .listed(&context, &[], |_| async { Ok(Vec::new()) }, async {
-            Ok(false)
-        })
+        .listed(
+            &context,
+            async { Ok(Vec::new()) },
+            |_| async { Ok(Vec::new()) },
+            async { Ok(false) },
+        )
         .await
         .unwrap();
 }

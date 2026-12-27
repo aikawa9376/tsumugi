@@ -348,7 +348,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn recovered_transport_retries_attachment_without_a_tab_or_snapshot_change() {
         use std::cell::Cell;
         use std::rc::Rc;

@@ -5,6 +5,7 @@ import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.text.TextRange
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -20,6 +21,22 @@ internal class DraftFields(
     private val waiting = mutableMapOf<SessionKey, MutableList<(String) -> String>>()
 
     operator fun get(key: SessionKey) = fields.getOrPut(key) { TextFieldState() }
+
+    /** The words a previous process kept, put back before any composer reads them. */
+    fun restore(words: Map<SessionKey, KeptWords>) {
+        words.forEach { (key, kept) ->
+            fields[key] = TextFieldState(kept.text, TextRange(kept.selectionStart, kept.selectionEnd))
+        }
+    }
+
+    /** The words written to sessions of `machine`, which was forgotten, are dropped. */
+    fun forget(machine: String) {
+        fields.keys.removeAll { it.machine == machine }
+    }
+
+    fun words(): Map<SessionKey, KeptWords> = fields.mapValues { (_, field) ->
+        KeptWords(field.text.toString(), field.selection.start, field.selection.end)
+    }
 
     fun forSend(target: PromptTarget): Draft? {
         val screen = state.value

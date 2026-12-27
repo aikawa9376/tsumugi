@@ -112,6 +112,10 @@ impl Gui {
     pub fn screen(&self) -> tsumugi_term::Screen {
         self.state.lock().unwrap().screen()
     }
+    /// Take this before querying Normal so redraws during the RPC stay pending.
+    pub fn take_colour_change(&self) -> bool {
+        self.state.lock().unwrap().take_colour_change()
+    }
     pub async fn set_palette(&self, palette: &tsumugi_term::Palette) -> Result<(), Error> {
         // Neovim reports black/white UI defaults even when Normal has no RGB
         // background. Ask the highlight itself to preserve that transparency.

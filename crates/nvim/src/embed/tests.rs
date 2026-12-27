@@ -999,7 +999,9 @@ async fn a_frozen_prompt_keeps_its_text_until_that_exact_send_is_consumed() {
     let (e, mut rx) = start().await;
     e.input("original").await.unwrap();
     wait(&mut rx, |_| e.state().screen().text()[0] == "original").await;
+    assert!(!e.frozen());
     e.freeze_prompt(true).await.unwrap();
+    assert!(e.frozen());
     e.input("forbidden").await.unwrap();
     assert!(e.settles("&modifiable", Value::from(0)).await);
     assert_eq!(e.text().await.unwrap(), "original");
@@ -1012,6 +1014,7 @@ async fn a_frozen_prompt_keeps_its_text_until_that_exact_send_is_consumed() {
     assert_eq!(e.text().await.unwrap(), "restored\n\n");
     assert_eq!(e.take_text().await.unwrap(), "restored\n\n");
     e.freeze_prompt(false).await.unwrap();
+    assert!(!e.frozen());
     e.input("new").await.unwrap();
     wait(&mut rx, |_| e.state().screen().text()[0] == "new").await;
 }

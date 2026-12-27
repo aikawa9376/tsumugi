@@ -97,7 +97,9 @@ mod tests {
     // `dev-channels-confirmed` right after confirming it, with the lines only
     // that recording's environment showed taken out. `background-work` is the
     // last rows of a session on 2.1.323 whose turn ended with two shells
-    // still running, its commands written shorter.
+    // still running, its commands written shorter. `background-mixed` is the
+    // last rows of one on 2.1.358 whose turn ended with a shell running and a
+    // timer set.
 
     #[test]
     fn the_pickers_and_settings_slash_commands_open_are_dialogs() {
@@ -281,6 +283,11 @@ mod tests {
                 Some(State::Background),
                 "claude.work_running_behind",
             ),
+            (
+                "background-mixed",
+                Some(State::Background),
+                "claude.work_running_behind",
+            ),
             ("model", None, "claude.dialog_open"),
             ("model-while-working", None, "claude.dialog_open"),
             ("model-while-working-named", None, "claude.dialog_open"),
@@ -296,6 +303,18 @@ mod tests {
                 (state, rule),
                 "{name}"
             );
+        }
+    }
+
+    #[test]
+    fn the_footer_s_count_of_shells_monitors_or_tasks_tells_work_running_behind() {
+        for count in ["1 shell", "2 shells", "1 monitor", "1 background task"] {
+            let lines: Vec<String> = recorded("background-mixed")
+                .into_iter()
+                .map(|line| line.replace("2 background tasks", count))
+                .collect();
+            let judged = judge_state(&lines);
+            assert_eq!(judged.value, Some(State::Background), "{count}");
         }
     }
 

@@ -79,17 +79,21 @@ pub async fn start(
         Some(files.android_apk.clone()),
     )
     .map_err(std::io::Error::other)?;
-    let mut tasks = Vec::new();
+    let mut listeners = Vec::new();
     let mut listening = Vec::new();
     for address in listen {
         let listener = TcpListener::bind(address).await?;
         listening.push(listener.local_addr()?);
+        listeners.push(listener);
+    }
+    let admin = crate::work_host::bind_private(&files.admin)?;
+    let mut tasks = Vec::new();
+    for listener in listeners {
         let gateway = gateway.clone();
         tasks.push(tokio::spawn(async move {
             let _ = gateway.listen(listener).await;
         }));
     }
-    let admin = crate::work_host::bind_private(&files.admin)?;
     let announcing = Arc::new(AtomicBool::new(false));
     let served = Arc::new(Served {
         server: identity.fingerprint(),
@@ -1175,6 +1179,25 @@ mod tests {
         assert!(!task.is_finished());
         stop.send(143).unwrap();
         assert_eq!(task.await.unwrap().unwrap(), Some(143));
+    }
+
+    #[tokio::test]
+    async fn a_failed_gateway_start_drops_earlier_listeners() {
+        let dir = tempfile::tempdir_in(tsumugi_sys::local::temp_dir()).unwrap();
+        let files = GatewayFiles::in_dir(dir.path());
+        let occupied = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addresses = [
+            "127.0.0.1:0".parse().unwrap(),
+            occupied.local_addr().unwrap(),
+        ];
+        let hosts = Arc::new(NoHosts);
+
+        let error = start(&files, &addresses, hosts.clone())
+            .await
+            .err()
+            .unwrap();
+        assert_eq!(error.kind(), io::ErrorKind::AddrInUse);
+        assert_eq!(Arc::strong_count(&hosts), 1);
     }
 
     #[tokio::test]

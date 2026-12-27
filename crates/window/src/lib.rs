@@ -49,6 +49,7 @@ mod link;
 mod local_issues;
 mod logins;
 pub mod menu_bar;
+pub mod metrics;
 #[cfg(target_os = "linux")]
 mod native_layer;
 mod native_terminal;

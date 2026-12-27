@@ -73,7 +73,8 @@ permission mode and denied tools do not apply to Codex.
 
 Codex sessions started by Tsumugi list their conversation's artifacts, images,
 links and files in the details panel ([details](details.md#components)). The list follows the current
-conversation, including after switching conversations in Codex.
+conversation, including after switching conversations in Codex. It keeps following the
+conversation across midnight and when Codex archives it.
 For a Codex session already running when Tsumugi was updated, run
 `/title app-name thread-id` in Codex to have the details panel list them.
 
@@ -500,7 +501,7 @@ for good, by showing no dialog for some seconds without a break while nothing
 else asks for your answer, is taken as lost: the session shows as done at its
 prompt, in the background when work still runs behind it, or working when a
 turn runs on its screen.
-Work it started, such as subagents or shells, still running after a report
+Work it started, such as subagents, shells or monitors, still running after a report
 that its turn ended, as its screen or its transcript tells, shows it as in the
 background, not done, until that work ends. For Codex and Antigravity,
 a child counts only while the parent program runs. It stops counting when
@@ -539,6 +540,11 @@ The host reads the conversation of every agent it can read, and never takes a
 session whose conversation it cannot read for one that waits. A question or a
 permission dialog waits on you as it always did, whatever the agent said.
 
+You can dismiss a finished turn’s request for a reply without sending a message.
+The host releases the wait for everyone, even across restarts. The next turn
+can ask again. A running agent’s permission and input prompts still need an
+answer.
+
 ## How a session is marked
 
 Every window marks a session as the phone does, in its row in the tree, in the
@@ -568,7 +574,7 @@ headings, the Agents panel and the board, count them as they are marked.
 
 Whatever a window shows the state of, a session, a terminal, a task, a local
 issue, an attempt, a schedule, a pull request, a check or a task of an agent,
-it is drawn in one of five tones, and the same state is the same tone and the
+it is drawn in one of six tones, and the same state is the same tone and the
 same word wherever it shows. The words of states are lowercase.
 
 - **working**, blue: it starts, works, is in the background, is queued, runs or
@@ -582,9 +588,13 @@ same word wherever it shows. The words of states are lowercase.
   report is not done: it is idle.
 - **error**, red: it failed, its program exited, it is blocked or a check is a
   blocker, or a pull request has changes requested.
+- **dropped**, a rose between the red and the muted text: it was given up: an
+  issue closed or cancelled, a pull request closed without a merge. It reads as
+  a no beside a done one, but calls for nothing as a failure does. An issue on
+  GitHub that is closed is idle: closing one is how it ends well.
 - **idle**, muted: nothing to say or asleep: an issue that is open, a session
-  that is idle or hibernated, a task not started, an issue closed or
-  cancelled, a schedule paused, a pull request that is a draft or closed.
+  that is idle or hibernated, a task not started, a schedule paused, a pull
+  request that is a draft.
 
 A priority that is high is drawn in the attention tone, as the tree draws it,
 not in red. Other specs name the states they show and link here for how each is
@@ -592,11 +602,12 @@ drawn.
 
 ### State tones tests
 
-- the five tones are named for the classes the stylesheet colours: run, wait, done, fail and idle
+- the six tones are named for the classes the stylesheet colours: run, wait, done, fail, dropped and idle
 - a session in the details panel stands as it does in the tree: its word and tone are the tree's, and a turn waiting for your reply is attention while one that ended with a report is idle
-- a local issue is working while queued, starting or running, attention while waiting or once it ended with work not merged, error when failed, done when done and idle otherwise
+- a local issue is working while queued, starting or running, attention while waiting or once it ended with work not merged, error when failed, done when done, dropped when closed or cancelled and idle when open
 - a local issue's priority is attention when high and idle otherwise
-- a pull request's stage is working when open, attention when a review is requested, error when changes are requested, done when approved or merged, and idle as a draft or closed
+- a pull request's stage is working when open, attention when a review is requested, error when changes are requested, done when approved or merged, dropped when closed and idle as a draft
+- an issue on GitHub that is closed is idle in its thread, and a pull request closed there is dropped
 - a check is working while pending, done when passed, error when failed and idle when skipped
 - a task's status and a worktree's status are idle when not started, working in progress, attention in review, done when completed and error when blocked
 - a node of a session's rollup is working when running, attention when awaiting the user, error when blocked or failed, done when done and idle when not started
@@ -746,6 +757,8 @@ short summary of the error that ended the turn.
 - how a program left is kept with its session after it is closed
 - a summary of an ended session is asked for only by its button, read only of a host that can write one, and its answer is dropped once the sheet shows another
 - Codex's conversation names are read from the latest part of its index, and a cut line is passed over
+- Claude Code's footer tells work running behind a turn that ended when it counts shells, monitors or, where a timer is set beside them, background tasks, and not when it counts agents
+- Antigravity's footer tells a command running behind a turn that ended while it counts tasks, and Codex's line above its composer while it counts background terminals
 - a report of waiting whose screen shows no dialog for twenty seconds without a break is taken as lost and stands as done, in the background or working as the screen reads
 - a dialog on screen, an unreadable or undecided screen, a question unanswered in the transcript, a host-held approval or another report keeps or resets the wait
 - no recorded or known permission, question, trust or picker dialog of any agent reads as idle, working or in the background

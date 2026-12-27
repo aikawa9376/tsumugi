@@ -3,6 +3,9 @@
 //! settings.
 
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
 use tsumugi_core::config::Config;
@@ -10,6 +13,127 @@ use tsumugi_core::details::DetailsLayout;
 use tsumugi_core::settings::{Appearance, BrowserSettings, ConsoleSettings, Settings};
 use tsumugi_model::EnvironmentId;
 use tsumugi_protocol::{ConfigFile, ConfigWork, FileText};
+
+#[derive(PartialEq)]
+struct Stamp {
+    len: u64,
+    modified: SystemTime,
+    #[cfg(unix)]
+    identity: (u64, u64, i64, i64),
+}
+
+fn stamp(path: &Path) -> std::io::Result<Option<Stamp>> {
+    #[cfg(unix)]
+    use std::os::unix::fs::MetadataExt;
+    let file = match path.metadata() {
+        Ok(file) => file,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            // read_config distinguishes a dangling link from an absent file.
+            return match path.symlink_metadata() {
+                Err(missing) if missing.kind() == std::io::ErrorKind::NotFound => Ok(None),
+                _ => Err(e),
+            };
+        }
+        Err(e) => return Err(e),
+    };
+    Ok(Some(Stamp {
+        len: file.len(),
+        modified: file.modified()?,
+        #[cfg(unix)]
+        identity: (file.dev(), file.ino(), file.ctime(), file.ctime_nsec()),
+    }))
+}
+
+pub(crate) struct Cache<T> {
+    inputs: Vec<(PathBuf, Option<Stamp>)>,
+    value: Option<T>,
+}
+
+impl<T> Default for Cache<T> {
+    fn default() -> Self {
+        Self {
+            inputs: Vec::new(),
+            value: None,
+        }
+    }
+}
+
+impl<T: Clone> Cache<T> {
+    pub(crate) fn read<E>(
+        &mut self,
+        paths: &[&Path],
+        load: impl FnOnce() -> Result<T, E>,
+    ) -> Result<T, E> {
+        // Stamp before reading so an edit during the read triggers another poll.
+        let inputs = paths
+            .iter()
+            .map(|path| Ok((path.to_path_buf(), stamp(path)?)))
+            .collect::<std::io::Result<Vec<_>>>();
+        let Ok(inputs) = inputs else {
+            self.value = None;
+            return load();
+        };
+        if inputs == self.inputs
+            && let Some(value) = &self.value
+        {
+            return Ok(value.clone());
+        }
+        self.value = None;
+        let value = load()?;
+        self.inputs = inputs;
+        self.value = Some(value.clone());
+        Ok(value)
+    }
+}
+
+// Same-length saves can share a timestamp on coarse filesystems.
+static SAVES: AtomicUsize = AtomicUsize::new(0);
+
+pub(crate) fn saved() {
+    SAVES.fetch_add(1, Ordering::Release);
+}
+
+#[derive(Default)]
+pub(crate) struct Poll {
+    saves: usize,
+    pub keys: Cache<ConfigFile>,
+    bound: Cache<bool>,
+    preferences: Cache<Preferences>,
+}
+
+impl Poll {
+    pub(crate) fn begin(&mut self) {
+        self.after_saves(SAVES.load(Ordering::Acquire));
+    }
+
+    fn after_saves(&mut self, saves: usize) {
+        if self.saves != saves {
+            self.keys.value = None;
+            self.preferences.value = None;
+            self.saves = saves;
+        }
+    }
+
+    pub(crate) fn chosen(&mut self) -> Option<Preferences> {
+        let state = tsumugi_model::paths::instance_state();
+        if !self
+            .bound
+            .read(
+                &[&state.join("environment.toml"), &state.join("profile.toml")],
+                || tsumugi_connect::environments::active().map(|binding| binding.is_some()),
+            )
+            .ok()?
+        {
+            return None;
+        }
+        self.preferences
+            .read(
+                &[&path(), &crate::paths::config_dir().join("settings.toml")],
+                load,
+            )
+            .ok()
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -187,7 +311,9 @@ pub(crate) fn load() -> Result<Preferences, String> {
 
 pub(crate) fn save(settings: &Settings) -> Result<(), String> {
     load()?;
-    tsumugi_connect::environments::write(&path(), &Preferences::of(&settings.clone().sane()))
+    tsumugi_connect::environments::write(&path(), &Preferences::of(&settings.clone().sane()))?;
+    saved();
+    Ok(())
 }
 
 /// The preferences in force: this computer's, once it is bound to an
@@ -230,17 +356,44 @@ pub(crate) fn appearance_written(
 /// a save refused or failed, nor after another client wrote its own, which
 /// would have the two write over each other for ever.
 #[derive(Default)]
-pub(crate) struct Written(HashMap<EnvironmentId, Looks>);
+pub(crate) struct Written {
+    asked: HashMap<EnvironmentId, Looks>,
+    checked: HashMap<EnvironmentId, (Looks, Option<FileText>)>,
+}
 
 impl Written {
+    pub(crate) fn forget_check(&mut self, environment: &EnvironmentId) {
+        self.checked.remove(environment);
+    }
+
+    pub(crate) fn needs_check(
+        &mut self,
+        environment: &EnvironmentId,
+        work: &ConfigWork,
+        preferences: &Preferences,
+    ) -> bool {
+        let looks = preferences.looks();
+        let text = work.settings.as_ref().map(|file| &file.text);
+        if self
+            .checked
+            .get(environment)
+            .is_some_and(|(last, file)| *last == looks && file.as_ref() == text)
+        {
+            return false;
+        }
+        self.checked
+            .insert(environment.clone(), (looks, text.cloned()));
+        true
+    }
+
     /// Whether to ask `environment`'s host to write `preferences`'
     /// appearance; once asked, not again for the same.
     pub(crate) fn due(&mut self, environment: &EnvironmentId, preferences: &Preferences) -> bool {
         let asked = preferences.looks();
-        if self.0.get(environment) == Some(&asked) {
+        if self.asked.get(environment) == Some(&asked) {
             return false;
         }
-        self.0.insert(environment.clone(), asked);
+        self.asked.insert(environment.clone(), asked);
         true
     }
 }
@@ -248,6 +401,42 @@ impl Written {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_local_save_invalidates_even_identical_file_stamps_in_each_window() {
+        for mut poll in [Poll::default(), Poll::default()] {
+            let mut reads = 0;
+            let mut load = || {
+                reads += 1;
+                Ok::<_, ()>(Preferences::of(&Settings::default()))
+            };
+            poll.preferences.read(&[], &mut load).unwrap();
+            poll.after_saves(1);
+            poll.preferences.read(&[], &mut load).unwrap();
+            poll.after_saves(1);
+            poll.preferences.read(&[], &mut load).unwrap();
+            assert_eq!(reads, 2);
+        }
+    }
+
+    #[test]
+    fn polling_retries_errors_but_skips_reads_and_parses_until_an_input_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let window = dir.path().join("window.toml");
+        let legacy = dir.path().join("settings.toml");
+        let paths = [window.as_path(), legacy.as_path()];
+        let mut cache = Cache::default();
+        assert_eq!(cache.read(&paths, || Err("failed")), Err("failed"));
+        assert_eq!(cache.read(&paths, || Ok::<_, &str>(1)), Ok(1));
+        assert_eq!(
+            cache.read(&paths, || -> Result<_, &str> { panic!("read again") }),
+            Ok(1)
+        );
+        std::fs::write(&legacy, "zoom = 1.2").unwrap();
+        assert_eq!(cache.read(&paths, || Ok::<_, &str>(2)), Ok(2));
+        std::fs::write(&window, "zoom = 1.3").unwrap();
+        assert_eq!(cache.read(&paths, || Ok::<_, &str>(3)), Ok(3));
+    }
 
     #[test]
     fn retired_external_terminal_preferences_leave_the_other_console_preferences_usable() {

@@ -215,7 +215,9 @@ internal fun OverviewScreen(
                 item(key = "needs-you") {
                     Panel("Waiting on you · ${overview.needsYou.size}") {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            for (need in overview.needsYou) NeedsYouRow(need) { onOpenSession(need.session) }
+                            for (need in overview.needsYou) {
+                                ReplySwipe(need.session) { NeedsYouRow(need) { onOpenSession(need.session) } }
+                            }
                         }
                     }
                 }

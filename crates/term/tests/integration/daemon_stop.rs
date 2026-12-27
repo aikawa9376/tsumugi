@@ -183,7 +183,12 @@ async fn a_daemon_that_does_not_answer_is_still_stopped() {
     let socket = dir.path().join("d.sock");
     let served = run("deaf_fixture", &socket).await;
 
-    assert!(Daemon::new(&socket).stop().await.unwrap());
+    assert!(
+        Daemon::new(&socket)
+            .stop_with_handshake_timeout(Duration::from_millis(100))
+            .await
+            .unwrap()
+    );
 
     tokio::time::timeout(Duration::from_secs(5), served.exited)
         .await

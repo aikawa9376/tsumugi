@@ -567,6 +567,11 @@ pub trait AgentAdapter: Sync {
         own_login::started(self, context, args, env)
     }
     fn capabilities(&self) -> Capabilities;
+    /// The short and weekly limits shared by launches of this model.
+    fn usage_windows(&self, _model: &str) -> (usage::Window, usage::Window) {
+        (usage::Window::Session, usage::Window::Week)
+    }
+
     fn usage_url(&self) -> Option<&'static str> {
         None
     }

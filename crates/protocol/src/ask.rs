@@ -72,6 +72,9 @@ pub struct ObsidianVault {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Ask {
+    DismissReplyWait {
+        session: String,
+    },
     /// List the project’s Secrets and Variables without revealing Secret values.
     ListProjectSecrets {
         project: String,

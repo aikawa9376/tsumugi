@@ -26,6 +26,9 @@ pub enum Tone {
     Idle,
     /// A program that finished, which only a terminal's reports.
     Done,
+    /// Given up: an issue closed or a pull request closed without a merge. No
+    /// session stands so.
+    Dropped,
 }
 
 /// What a session that needs the user waits for.
@@ -90,13 +93,14 @@ impl Standing {
 
 impl Tone {
     /// The class that colours it, in the stylesheet: `run`, `wait`, `done`,
-    /// `fail` or `idle`.
+    /// `fail`, `dropped` or `idle`.
     pub fn class(self) -> &'static str {
         match self {
             Tone::Working => "run",
             Tone::Attention => "wait",
             Tone::Done => "done",
             Tone::Error => "fail",
+            Tone::Dropped => "dropped",
             Tone::Idle => "idle",
         }
     }
@@ -109,6 +113,10 @@ fn waiting_for(wait: &Wait) -> String {
         Wait::Input => "Waiting for input".into(),
         Wait::Other(what) => format!("Waiting for {what}"),
     }
+}
+
+pub(crate) fn dismissible(session: &Session, replies: Replies) -> bool {
+    replies.is_some() && of(session, replies).asks == Some(Asks::Reply)
 }
 
 /// How `session` stands, `replies` saying which of the sessions whose
@@ -441,5 +449,16 @@ mod tests {
             of_state(&State::Waiting(Wait::Input)).icon,
             Some(Icon::Bell)
         );
+    }
+}
+
+#[test]
+fn dismiss_requires_a_finished_turn_named_by_the_host() {
+    let replies = BTreeSet::from(["a".to_owned()]);
+    let session = |state| tsumugi_model::testing::session("a").state(state).build();
+    assert!(dismissible(&session(State::Done), Some(&replies)));
+    assert!(!dismissible(&session(State::Done), None));
+    for wait in [Wait::Permission, Wait::Input] {
+        assert!(!dismissible(&session(State::Waiting(wait)), Some(&replies)));
     }
 }

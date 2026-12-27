@@ -8,6 +8,8 @@ import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
 import androidx.activity.result.contract.ActivityResultContracts.TakePicture
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.listSaver
@@ -17,6 +19,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.FileProvider
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 class PromptCameraProvider : FileProvider()
 
@@ -26,6 +31,14 @@ internal enum class ImageSource { Photos, Camera, Files }
 internal sealed interface ImageTarget {
     data class Prompt(val session: SessionKey) : ImageTarget
     data class Issue(val key: String) : ImageTarget
+}
+
+/** Photos whose result never came back, once per process: an imported one is deleted as it is read. */
+private val capturesCleaned = AtomicBoolean(false)
+
+/** Remove every photo in `dir` but the one the camera has yet to return. */
+internal fun removeLeftCaptures(dir: File, awaited: String?) {
+    dir.listFiles().orEmpty().filter { it.name != awaited }.forEach { it.delete() }
 }
 
 private data class PendingImage(val target: ImageTarget, val captureName: String? = null)
@@ -49,8 +62,16 @@ private val PendingImageSaver = listSaver<PendingImage?, String>(
 @Composable
 internal fun rememberImagePicker(model: WorkModel): (ImageTarget, ImageSource) -> Unit {
     val context = LocalContext.current
-    val captures = context.cacheDir.resolve("prompt-camera")
+    // Not the cache: Android may clear it while the camera app is open and this one is ended.
+    val captures = context.filesDir.resolve("prompt-camera")
     var pending by rememberSaveable(stateSaver = PendingImageSaver) { mutableStateOf<PendingImage?>(null) }
+    // Read in composition, before the launchers are registered and a returning photo can clear it.
+    val awaited = remember { pending?.captureName }
+    LaunchedEffect(Unit) {
+        if (capturesCleaned.compareAndSet(false, true)) {
+            withContext(Dispatchers.IO) { removeLeftCaptures(captures, awaited) }
+        }
+    }
     val photos = rememberLauncherForActivityResult(PickVisualMedia()) { uri ->
         val request = pending
         pending = null

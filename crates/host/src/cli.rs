@@ -53,6 +53,8 @@ pub enum Command {
     Skills(Vec<String>),
     /// Save, read and change local issues.
     Issue(Vec<String>),
+    /// Compare local desktop response times.
+    Metrics(Vec<String>),
     /// Name projects and the repositories they are made of.
     Project(Vec<String>),
     /// Keep the bots of a project and open their Home Chats.
@@ -400,7 +402,7 @@ impl Command {
     }
 }
 
-pub const USAGE: &str = "usage: tsumugi [[--instance <name>] [--new-window] | --version | connect [--check | discover | pair <address> [--name <name>] | ssh <host> [--port <port>] [--remote-port <port>] [--start] [--install] [--name <name>]]| discover | pair <address> [--name <name>]] | terminal … | ports [--worktree <dir> | --all] | browser … | mcp … | editor … | session … | issue <list|show|create|start|cancel|retry|close|reopen|delete> … | gate [--dir <path>] [--wait <seconds>] | cleanup [--dir <path>] [--remove] | worktree merge [--dir <path> | --branch <name>] [--check] [--stash | --commit] [--message <text>] [--close-issue] [--remove] [--resolve] | skills <list|get|install|update> … | daemon [stop | restart] [--force] | host [stop | restart] [--force] | remote <daemon|host|info|gateway [--listen <address>] [--no-advertise]|tailcat [--pair|enable|disable|status]|pair|devices|revoke <fingerprint>|publish-apk <apk> <build-tools-dir>|enable [--listen <address>] [--no-advertise]|disable> [--instance <name>]]";
+pub const USAGE: &str = "usage: tsumugi [[--instance <name>] [--new-window] | --version | connect [--check | discover | pair <address> [--name <name>] | ssh <host> [--port <port>] [--remote-port <port>] [--start] [--install] [--name <name>]]| discover | pair <address> [--name <name>]] | terminal … | ports [--worktree <dir> | --all] | browser … | mcp … | editor … | session … | metrics [--days N] [--json] | issue <list|show|create|start|cancel|retry|close|reopen|delete> … | gate [--dir <path>] [--wait <seconds>] | cleanup [--dir <path>] [--remove] | worktree merge [--dir <path> | --branch <name>] [--check] [--stash | --commit] [--message <text>] [--close-issue] [--remove] [--resolve] | skills <list|get|install|update> … | daemon [stop | restart] [--force] | host [stop | restart] [--force] | remote <daemon|host|info|gateway [--listen <address>] [--no-advertise]|tailcat [--pair|enable|disable|status]|pair|devices|revoke <fingerprint>|publish-apk <apk> <build-tools-dir>|enable [--listen <address>] [--no-advertise]|disable> [--instance <name>]]";
 
 /// The command `args` ask for; `None` for one tsumugi does not know, which
 /// must not open a window: a program that ran an older tsumugi's subcommand
@@ -445,6 +447,7 @@ pub fn command(args: &[String]) -> Option<Command> {
         Some("session") => Some(Command::Session(rest())),
         Some("skills") => Some(Command::Skills(rest())),
         Some("issue") => Some(Command::Issue(rest())),
+        Some("metrics") => Some(Command::Metrics(rest())),
         Some("project") => Some(Command::Project(rest())),
         Some("bot") => Some(Command::Bot(rest())),
         Some("schedule") => Some(Command::Schedule(rest())),
@@ -513,6 +516,13 @@ mod tests {
         })
         .unwrap();
         assert_eq!(got, 42);
+    }
+
+    #[test]
+    fn metrics_reads_local_files_without_host_routing() {
+        let cmd = asked(&["metrics", "--json"]).unwrap();
+        assert!(!cmd.routed());
+        assert_eq!(cmd, Command::Metrics(vec!["--json".into()]));
     }
 
     fn asked(words: &[&str]) -> Option<Command> {

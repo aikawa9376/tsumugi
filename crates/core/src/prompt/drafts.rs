@@ -56,6 +56,19 @@ impl Drafts {
         self.kept.insert(self.shown.clone(), text);
     }
 
+    /// The prompt went, having held `text` for the tab shown: kept, after what
+    /// waits to be put in it, until [`Drafts::first`] gives it.
+    pub fn left(&mut self, text: String) {
+        if text.is_empty() {
+            return;
+        }
+        let kept = self.kept.entry(self.shown.clone()).or_default();
+        if !kept.is_empty() {
+            kept.push('\n');
+        }
+        kept.push_str(&text);
+    }
+
     /// `now` is shown, the prompt having held `taken` for the tab shown
     /// before. What to put in the prompt for `now`, if anything was kept.
     pub fn show(&mut self, now: Option<Tab>, taken: String) -> Option<String> {
@@ -98,12 +111,10 @@ impl Drafts {
             return true;
         }
         let text = self.kept.entry(tab.clone()).or_default();
-        for line in lines {
-            if !text.is_empty() {
-                text.push('\n');
-            }
-            text.push_str(line);
+        if !text.is_empty() && !lines.is_empty() {
+            text.push('\n');
         }
+        text.push_str(&lines.join("\n"));
         false
     }
 
@@ -254,6 +265,17 @@ mod tests {
         d.leave_cursor((1, 1));
         d.show(session("b"), "one\ntwo".into());
         assert_eq!(d.cursor(), Some((1, 0)));
+    }
+
+    #[test]
+    fn what_a_prompt_that_went_held_stays_with_its_tab_though_another_is_shown_since() {
+        let mut d = Drafts::default();
+        d.turn_to(session("a"));
+        d.left("a's".into());
+        d.turn_to(session("b"));
+        assert_eq!(d.first(), None);
+        assert_eq!(d.saved("").values().collect::<Vec<_>>(), ["a's"]);
+        assert_eq!(d.show(session("a"), "b's".into()), Some("a's".into()));
     }
 
     #[test]

@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) const SCHEMA_VERSION: i64 = 53;
+pub(super) const SCHEMA_VERSION: i64 = 54;
 
 /// The tables as the first schema made them; a new database is made by it
 /// and then by every step in `MIGRATIONS`, so it ends as one carried forward.
@@ -360,16 +360,18 @@ pub(super) const MIGRATIONS: &[&str] = &[
      );",
 ];
 
-/// Carries the database from the schema it holds to this tsumugi's, one step
+/// Creates a database in one transaction or upgrades an existing one a step
 /// at a time, each step whole or not at all.
 pub(super) fn migrate(connection: &mut Connection) -> Result<()> {
     if schema(connection)? == SCHEMA_VERSION {
         return Ok(());
     }
+    let mut transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    // Other openers need only the finished schema. Releasing the writer
+    // between steps on first creation makes them contend for every step.
+    let mut version = schema(&transaction)?;
+    let creating = version == 0;
     loop {
-        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        // Another connection may have migrated the database while this one waited for the lock.
-        let version = schema(&transaction)?;
         if version == 0 {
             let tables: i64 = transaction.query_row(
                 "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
@@ -421,6 +423,8 @@ pub(super) fn migrate(connection: &mut Connection) -> Result<()> {
             transaction.execute_batch(triggers::SCHEMA)?;
         } else if version == 47 {
             transaction.execute_batch(lessons::SCHEMA)?;
+        } else if version == 53 {
+            transaction.execute_batch("CREATE TABLE IF NOT EXISTS dismissed_reply_waits (session TEXT PRIMARY KEY, conversation TEXT NOT NULL, turn_key TEXT NOT NULL);")?;
         } else if version == 52 {
             transaction.execute_batch(BOT_MCP_SERVERS)?;
         } else if version == 51 {
@@ -457,12 +461,18 @@ pub(super) fn migrate(connection: &mut Connection) -> Result<()> {
         } else {
             return Ok(());
         }
-        let next = version + 1;
-        transaction.pragma_update(None, "user_version", next)?;
+        version += 1;
+        if creating && version < SCHEMA_VERSION {
+            continue;
+        }
+        transaction.pragma_update(None, "user_version", version)?;
         transaction.commit()?;
-        if next == SCHEMA_VERSION {
+        if version == SCHEMA_VERSION {
             return Ok(());
         }
+        transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        // Another opener may have migrated further while this one waited.
+        version = schema(&transaction)?;
     }
 }
 

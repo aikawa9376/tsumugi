@@ -624,6 +624,13 @@ pub fn update(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
         Msg::ReadsRestored(reads) => crate::notices::restore(state, reads),
         Msg::MutesRestored(mutes) => crate::notices::mute::restore(state, mutes),
         Msg::OrganizeRestored(organize) => tree::restore_organize(&mut state.tree, organize),
+        Msg::SessionDismissReplyWait { environment, id } => {
+            if state.hosts.can_dismiss_reply(&environment, &id) {
+                vec![Effect::SessionDismissReplyWait { environment, id }]
+            } else {
+                Vec::new()
+            }
+        }
         Msg::SessionMarkUnread { environment: _, id } => crate::unread::mark(state, &id),
         Msg::NotificationsMute { environment, path } => {
             crate::notices::mute::toggle(state, &environment, &path)
@@ -711,6 +718,7 @@ pub fn update(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
         Msg::MenuClose => overlay::close_menu(state),
         Msg::MenuRun { target, action } => overlay::run_menu(state, target, action),
         Msg::Attach { into, paths } => crate::attach::add(state, into, paths),
+        Msg::PromptAttach { tab, paths } => vec![Effect::PromptAttach { tab, paths }],
         Msg::FilesChosen { into, files } => crate::attach::chosen(state, into, files),
         Msg::Detach { from, path } => crate::attach::remove(state, from, &path),
         Msg::AttachClear(input) => crate::attach::clear(state, input),
