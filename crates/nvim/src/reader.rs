@@ -94,8 +94,8 @@ impl Embedded {
     /// it stays where the user left it.
     pub async fn show(
         &self,
-        lines: &[String],
-        marks: &[Mark],
+        lines: Vec<String>,
+        marks: Vec<Mark>,
         cursor: (usize, usize),
         follow: bool,
         background: &str,
@@ -103,21 +103,18 @@ impl Embedded {
         let mut held = self.held.lock().await;
         let from = held
             .as_ref()
-            .map_or(0, |held| held.differs_from(lines, marks));
+            .map_or(0, |held| held.differs_from(&lines, &marks));
         // Until Neovim has taken it, what it shows is not known.
         *held = None;
-        let now = Held {
-            lines: lines.to_vec(),
-            marks: marks.to_vec(),
-        };
+        let now = Held { lines, marks };
         let lines = Value::Array(
-            lines[from..]
+            now.lines[from..]
                 .iter()
                 .map(|l| Value::from(l.as_str()))
                 .collect(),
         );
         let marks = Value::Array(
-            marks
+            now.marks
                 .iter()
                 .filter(|m| m.line >= from)
                 .map(|m| {
@@ -175,9 +172,19 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn only_what_changed_is_handed_over_and_the_text_and_colours_above_stay() {
+    async fn the_reader_keeps_the_supplied_text_and_colour_allocations() {
         let (e, _rx) = start().await;
-        let mark = |line, fg: &str| Mark {
+        let text = lines(&["one"]);
+        let marks = vec![mark(0, "#ff0000")];
+        let addresses = (text.as_ptr(), marks.as_ptr());
+        e.show(text, marks, (0, 0), true, "#101010").await.unwrap();
+        let held = e.held.lock().await;
+        let held = held.as_ref().unwrap();
+        assert_eq!((held.lines.as_ptr(), held.marks.as_ptr()), addresses);
+    }
+
+    fn mark(line: usize, fg: &str) -> Mark {
+        Mark {
             line,
             start: 0,
             end: 1,
@@ -186,11 +193,16 @@ mod tests {
             bold: false,
             italic: false,
             underline: false,
-        };
+        }
+    }
+
+    #[tokio::test]
+    async fn only_what_changed_is_handed_over_and_the_text_and_colours_above_stay() {
+        let (e, _rx) = start().await;
         let first = [mark(0, "#ff0000"), mark(2, "#00ff00")];
         e.show(
-            &lines(&["a", "b", "c", "d"]),
-            &first,
+            lines(&["a", "b", "c", "d"]),
+            first.to_vec(),
             (3, 0),
             true,
             "#101010",
@@ -210,8 +222,8 @@ mod tests {
             1
         );
         e.show(
-            &lines(&["a", "B", "c"]),
-            &recoloured,
+            lines(&["a", "B", "c"]),
+            recoloured.to_vec(),
             (2, 0),
             false,
             "#101010",
@@ -263,7 +275,7 @@ mod tests {
     async fn double_brackets_ask_the_window_for_the_next_and_the_previous_window() {
         for (keys, action) in [("]]", "window.next"), ("[[", "window.prev")] {
             let (e, mut rx) = start().await;
-            e.show(&lines(&["a", "b"]), &[], (0, 0), true, "#101010")
+            e.show(lines(&["a", "b"]), vec![], (0, 0), true, "#101010")
                 .await
                 .unwrap();
             e.input(keys).await.unwrap();
@@ -299,14 +311,16 @@ mod tests {
     async fn where_one_reader_was_can_be_put_in_the_next_shown_the_same() {
         let ten: Vec<String> = (1..=10).map(|n| n.to_string()).collect();
         let (old, _rx) = start().await;
-        old.show(&ten, &[], (9, 0), true, "#101010").await.unwrap();
+        old.show(ten.clone(), vec![], (9, 0), true, "#101010")
+            .await
+            .unwrap();
         old.input("5kl").await.unwrap();
         assert!(old.settles("line('.')", Value::from(5)).await);
         let view = old.view().await.unwrap();
         let was = old.eval("[line('w0'), line('.'), col('.')]").await;
         old.quit().await.unwrap();
         let (next, mut rx) = start().await;
-        next.show(&ten, &[], (9, 0), false, "#101010")
+        next.show(ten, vec![], (9, 0), false, "#101010")
             .await
             .unwrap();
         next.set_view(&view).await.unwrap();
@@ -390,7 +404,7 @@ mod tests {
         )
         .await;
         let text: Vec<String> = (1..=10).map(|n| n.to_string()).collect();
-        e.show(&text, &[], (0, 0), true, "#101010").await.unwrap();
+        e.show(text, vec![], (0, 0), true, "#101010").await.unwrap();
         e.press("3<C-e>").await.unwrap();
         assert!(e.settles("line('w0')", Value::from(4)).await);
         e.press("2<C-y>").await.unwrap();
@@ -407,7 +421,7 @@ mod tests {
     #[tokio::test]
     async fn a_window_or_a_tab_opened_in_it_closes_at_once() {
         let (e, _rx) = start().await;
-        e.show(&lines(&["one", "two"]), &[], (0, 0), true, "#101010")
+        e.show(lines(&["one", "two"]), vec![], (0, 0), true, "#101010")
             .await
             .unwrap();
         // As a plugin or a mapping of the user's would open them.
@@ -429,7 +443,7 @@ mod tests {
     #[tokio::test]
     async fn a_floating_window_opened_in_it_stays_open_and_focused() {
         let (e, _rx) = start().await;
-        e.show(&lines(&["one", "two"]), &[], (0, 0), true, "#101010")
+        e.show(lines(&["one", "two"]), vec![], (0, 0), true, "#101010")
             .await
             .unwrap();
         e.exec(FLOAT, vec![]).await.unwrap();
@@ -445,14 +459,14 @@ mod tests {
     #[tokio::test]
     async fn a_console_refresh_leaves_the_focused_picker_its_own_buffer() {
         let (e, _rx) = start().await;
-        e.show(&lines(&["one", "two"]), &[], (0, 0), true, "#101010")
+        e.show(lines(&["one", "two"]), vec![], (0, 0), true, "#101010")
             .await
             .unwrap();
         e.exec(FLOAT, vec![]).await.unwrap();
         let picker = e.eval("bufnr()").await;
         e.show(
-            &lines(&["one", "two", "three"]),
-            &[],
+            lines(&["one", "two", "three"]),
+            vec![],
             (2, 0),
             false,
             "#101010",
@@ -470,7 +484,7 @@ mod tests {
     #[tokio::test]
     async fn a_split_opened_beside_a_floating_window_closes_and_the_float_stays() {
         let (e, _rx) = start().await;
-        e.show(&lines(&["one", "two"]), &[], (0, 0), true, "#101010")
+        e.show(lines(&["one", "two"]), vec![], (0, 0), true, "#101010")
             .await
             .unwrap();
         e.exec(FLOAT, vec![]).await.unwrap();
@@ -494,7 +508,7 @@ mod tests {
     #[tokio::test]
     async fn the_keys_it_denies_are_denied_in_its_buffer_alone() {
         let (e, _rx) = start().await;
-        e.show(&lines(&["one"]), &[], (0, 0), true, "#101010")
+        e.show(lines(&["one"]), vec![], (0, 0), true, "#101010")
             .await
             .unwrap();
         let global = "luaeval('#vim.tbl_filter(function(m) return vim.tbl_contains(\
@@ -507,7 +521,7 @@ mod tests {
     #[tokio::test]
     async fn its_keys_neither_arrange_windows_nor_run_commands_nor_quit() {
         let (e, _rx) = start().await;
-        e.show(&lines(&["one", "two"]), &[], (0, 0), true, "#101010")
+        e.show(lines(&["one", "two"]), vec![], (0, 0), true, "#101010")
             .await
             .unwrap();
         let keys = [
@@ -542,8 +556,8 @@ mod tests {
     async fn the_text_is_shown_with_the_cursor_where_asked_and_cannot_be_changed() {
         let (e, mut rx) = start().await;
         e.show(
-            &lines(&["one", "two", "three"]),
-            &[],
+            lines(&["one", "two", "three"]),
+            vec![],
             (2, 0),
             true,
             "#101010",
@@ -564,7 +578,7 @@ mod tests {
     async fn plain_text_takes_the_colour_scheme_s_colour_again_as_the_theme_changes() {
         let (e, _rx) = start().await;
         e.set_light(false).await.unwrap();
-        e.show(&lines(&["one"]), &[], (0, 0), true, "#ffffff")
+        e.show(lines(&["one"]), vec![], (0, 0), true, "#ffffff")
             .await
             .unwrap();
         e.set_light(true).await.unwrap();
@@ -577,32 +591,28 @@ mod tests {
     #[tokio::test]
     async fn the_reader_restores_only_colours_still_in_use_after_a_repaint_and_a_trim() {
         let (e, _rx) = start().await;
-        let mark = |line, fg: &str| Mark {
-            line,
-            start: 0,
-            end: 1,
-            fg: fg.into(),
-            bg: None,
-            bold: false,
-            italic: false,
-            underline: false,
-        };
         let red = mark(0, "#ff0000");
         let blue = mark(1, "#0000ff");
         let green = mark(2, "#00ff00");
         let text = lines(&["a", "b", "c"]);
         let first = [red.clone(), blue.clone(), green.clone()];
-        e.show(&text, &first, (0, 0), true, "#101010")
+        e.show(text.clone(), first.to_vec(), (0, 0), true, "#101010")
             .await
             .unwrap();
         let next = [red.clone(), mark(1, "#ff0000"), green.clone()];
-        e.show(&text, &next, (0, 0), false, "#101010")
+        e.show(text.clone(), next.to_vec(), (0, 0), false, "#101010")
             .await
             .unwrap();
         e.exec("vim.cmd('highlight clear')", vec![]).await.unwrap();
-        e.show(&text[..1], &next[..1], (0, 0), false, "#101010")
-            .await
-            .unwrap();
+        e.show(
+            text[..1].to_vec(),
+            next[..1].to_vec(),
+            (0, 0),
+            false,
+            "#101010",
+        )
+        .await
+        .unwrap();
         let fg = |m: &Mark| format!("synIDattr(hlID('{}'), 'fg#')", m.group());
         assert_eq!(e.eval(&fg(&red)).await, Value::from("#ff0000"));
         assert_eq!(e.eval(&fg(&blue)).await, Value::from(""));
@@ -623,7 +633,7 @@ mod tests {
             underline: false,
         };
         let fg = format!("synIDattr(hlID('{}'), 'fg#')", mark.group());
-        e.show(&lines(&["x"]), &[mark], (0, 0), true, "#101010")
+        e.show(lines(&["x"]), vec![mark], (0, 0), true, "#101010")
             .await
             .unwrap();
         e.exec("vim.cmd('colorscheme default')", vec![])
@@ -645,25 +655,13 @@ mod tests {
             italic: false,
             underline: false,
         };
-        e.show(
-            &lines(&["one"]),
-            std::slice::from_ref(&mark),
-            (0, 0),
-            true,
-            "#101010",
-        )
-        .await
-        .unwrap();
+        e.show(lines(&["one"]), vec![mark.clone()], (0, 0), true, "#101010")
+            .await
+            .unwrap();
         e.exec("vim.cmd('highlight clear')", vec![]).await.unwrap();
-        e.show(
-            &lines(&["one"]),
-            std::slice::from_ref(&mark),
-            (0, 0),
-            true,
-            "#101010",
-        )
-        .await
-        .unwrap();
+        e.show(lines(&["one"]), vec![mark.clone()], (0, 0), true, "#101010")
+            .await
+            .unwrap();
         let fg = format!("synIDattr(hlID('{}'), 'fg#')", mark.group());
         assert!(e.settles(&fg, Value::from("#ff0000")).await);
     }
@@ -672,7 +670,7 @@ mod tests {
     async fn the_console_s_background_is_the_reader_window_s_and_leaves_the_colour_scheme_s() {
         let (e, _config) =
             start_configured("vim.api.nvim_set_hl(0, 'Normal', { bg = '#123456' })").await;
-        e.show(&lines(&["one"]), &[], (0, 0), true, "#101010")
+        e.show(lines(&["one"]), vec![], (0, 0), true, "#101010")
             .await
             .unwrap();
         let bg = |group: &str| format!("synIDattr(hlID('{group}'), 'bg#')");
@@ -686,13 +684,19 @@ mod tests {
     #[tokio::test]
     async fn new_text_keeps_the_cursor_where_the_user_left_it() {
         let (e, mut rx) = start().await;
-        e.show(&lines(&["a", "b", "c"]), &[], (2, 0), true, "#101010")
+        e.show(lines(&["a", "b", "c"]), vec![], (2, 0), true, "#101010")
             .await
             .unwrap();
         e.input("gg").await.unwrap();
-        e.show(&lines(&["a", "b", "c", "d"]), &[], (3, 0), false, "#101010")
-            .await
-            .unwrap();
+        e.show(
+            lines(&["a", "b", "c", "d"]),
+            vec![],
+            (3, 0),
+            false,
+            "#101010",
+        )
+        .await
+        .unwrap();
         wait(&mut rx, |_| e.state().screen().text()[3] == "d").await;
         assert_eq!(e.state().screen().cursor.map(|c| c.row), Some(0));
     }
@@ -701,8 +705,8 @@ mod tests {
     async fn a_yank_is_told_with_its_text() {
         let (e, mut rx) = start().await;
         e.show(
-            &lines(&["hello world", "next"]),
-            &[],
+            lines(&["hello world", "next"]),
+            vec![],
             (0, 0),
             true,
             "#101010",
@@ -731,7 +735,7 @@ mod tests {
     async fn where_the_text_is_scrolled_to_is_told() {
         let (e, mut rx) = start().await;
         let ten: Vec<String> = (1..=10).map(|n| n.to_string()).collect();
-        e.show(&ten, &[], (9, 0), true, "#101010").await.unwrap();
+        e.show(ten, vec![], (9, 0), true, "#101010").await.unwrap();
         // Four rows end at the tenth line.
         wait(&mut rx, |ev| *ev == Event::Scrolled { top: 6, left: 0 }).await;
         e.input("gg").await.unwrap();

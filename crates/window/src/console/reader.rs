@@ -269,7 +269,7 @@ impl Reader {
             return;
         };
         if reader
-            .show(&lines, &marks, cur, false, &background)
+            .show(lines, marks, cur, false, &background)
             .await
             .is_ok()
         {
@@ -299,7 +299,7 @@ impl Reader {
             let Some((lines, marks, cur, background)) = self.everything(&p).await else {
                 continue;
             };
-            let _ = r.show(&lines, &marks, cur, false, &background).await;
+            let _ = r.show(lines, marks, cur, false, &background).await;
             // Neovim moves the cursor between two showings only.
             tokio::time::sleep(READER_GAP.max(began.elapsed() * 3)).await;
         }
@@ -343,7 +343,7 @@ impl Reader {
                 return;
             };
             let _ = r.press("<C-\\><C-N>").await;
-            if r.show(&lines, &marks, cur, true, &background).await.is_ok() {
+            if r.show(lines, marks, cur, true, &background).await.is_ok() {
                 reader.app.dispatch(Msg::ReadingStarted);
                 let _ = r.input(&keys.concat()).await;
             }
