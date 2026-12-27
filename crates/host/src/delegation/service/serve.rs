@@ -334,19 +334,7 @@ async fn dispatch(context: &Context, request: Request) -> Result<Value> {
         Command::Delivered { id } => {
             let recipient = caller.id;
             context
-                .call(move |store| {
-                    let mine = store
-                        .messages_of(recipient)?
-                        .iter()
-                        .any(|message| message.id == id && message.recipient == recipient);
-                    if !mine {
-                        return Err(Error::new(
-                            Code::Refused,
-                            "the message is not this session's",
-                        ));
-                    }
-                    store.delivered(id)
-                })
+                .call(move |store| store.delivered_to(id, recipient))
                 .await?;
             Ok(Value::Null)
         }

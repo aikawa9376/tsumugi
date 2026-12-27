@@ -656,3 +656,62 @@ async fn nothing_a_client_reads_holds_the_credential_of_a_session() {
     assert!(told.contains("bridged"), "the session is listed: {told}");
     assert!(!told.contains(&credential), "{told}");
 }
+
+#[tokio::test]
+async fn a_receipt_checks_only_its_message_and_recipient_and_can_be_repeated() {
+    let (dir, context, _, _) = super::super::fixtures::conversation_watch("lead");
+    let (from, sender) = credentialed(&context).await;
+    let (to, recipient) = credentialed(&context).await;
+    let (id, old) = context
+        .call(move |store| {
+            let old = store.send(from, to, "old")?;
+            store.delivered(old)?;
+            Ok((store.send(from, to, "new")?, old))
+        })
+        .await
+        .unwrap();
+    let receipt = |token: &str| request(token, Command::Delivered { id });
+    assert_eq!(
+        dispatch(&context, receipt(&sender)).await.unwrap_err().code,
+        Code::Refused
+    );
+    assert_eq!(
+        context
+            .store
+            .lock()
+            .unwrap()
+            .next_undelivered(to)
+            .unwrap()
+            .unwrap()
+            .id,
+        id
+    );
+
+    // Reading all of this session's history would now fail.
+    rusqlite::Connection::open(dir.path().join("state.sqlite3"))
+        .unwrap()
+        .execute(
+            "UPDATE messages SET body = X'FF' WHERE id = ?1",
+            [old.to_string()],
+        )
+        .unwrap();
+    for _ in 0..2 {
+        assert_eq!(
+            dispatch(&context, receipt(&recipient)).await.unwrap(),
+            Value::Null
+        );
+    }
+    assert!(
+        context
+            .store
+            .lock()
+            .unwrap()
+            .next_undelivered(to)
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(
+        dispatch(&context, receipt(&sender)).await.unwrap_err().code,
+        Code::Refused
+    );
+}

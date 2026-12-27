@@ -108,16 +108,42 @@ impl Store {
     }
 
     pub fn delivered(&mut self, id: MessageId) -> Result<()> {
+        self.receipt(id, None)
+    }
+
+    pub(in crate::delegation) fn delivered_to(
+        &mut self,
+        id: MessageId,
+        recipient: SessionId,
+    ) -> Result<()> {
+        self.receipt(id, Some(recipient))
+    }
+
+    fn receipt(&mut self, id: MessageId, expected: Option<SessionId>) -> Result<()> {
         let transaction = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let recipient: Option<String> = transaction.query_row(
-            "UPDATE messages SET delivered = 1 WHERE id = ?1 AND delivered = 0 RETURNING recipient",
-            [id.to_string()],
-            |row| row.get(0),
-        ).optional()?;
+        let recipient: Option<String> = transaction
+            .query_row(
+                "UPDATE messages SET delivered = 1 WHERE id = ?1 AND delivered = 0
+             AND (?2 IS NULL OR recipient = ?2) RETURNING recipient",
+                params![id.to_string(), expected.map(|id| id.to_string())],
+                |row| row.get(0),
+            )
+            .optional()?;
         if let Some(recipient) = recipient {
             budget::note_delivery(&transaction, recipient.parse().map_err(Error::storage)?)?;
+        } else if let Some(expected) = expected
+            && !transaction.query_row(
+                "SELECT EXISTS(SELECT 1 FROM messages WHERE id = ?1 AND recipient = ?2)",
+                params![id.to_string(), expected.to_string()],
+                |row| row.get::<_, bool>(0),
+            )?
+        {
+            return Err(Error::new(
+                Code::Refused,
+                "the message is not this session's",
+            ));
         }
         transaction.commit()?;
         self.reservations.remove(&id);
