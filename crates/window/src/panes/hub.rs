@@ -91,7 +91,9 @@ async fn next_wakeups(
     }
     let mut woke = vec![first];
     while let Ok(t) = woken.try_recv() {
-        woke.push(t);
+        if !woke.contains(&t) {
+            woke.push(t);
+        }
     }
     *drawn_at = Some(tokio::time::Instant::now());
     Some(woke)
@@ -218,6 +220,16 @@ mod tests {
         let woke = next_wakeups(&mut woken, &mut drawn_at).await.unwrap();
         assert_eq!(woke, vec![tab(1), tab(2)]);
         assert_eq!(drawn.elapsed(), FRAME);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_pane_woken_repeatedly_in_one_frame_is_checked_once() {
+        let (wake, mut woken) = mpsc::unbounded_channel();
+        for id in [2, 1, 2, 2, 1] {
+            wake.send(tab(id)).unwrap();
+        }
+        let woke = next_wakeups(&mut woken, &mut None).await.unwrap();
+        assert_eq!(woke, vec![tab(2), tab(1)]);
     }
 
     #[tokio::test(start_paused = true)]
