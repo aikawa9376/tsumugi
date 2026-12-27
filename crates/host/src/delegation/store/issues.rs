@@ -1148,8 +1148,8 @@ pub(super) fn followed(
 
 #[cfg(test)]
 mod tests {
-    use super::super::*;
     use super::super::tests::prepared;
+    use super::super::*;
     use tsumugi_model::{LocalIssueAction, LocalIssueState as State, NewLocalIssue, Set, TryAs};
 
     fn issue(dir: &str, title: &str) -> NewLocalIssue {
@@ -1399,9 +1399,8 @@ mod tests {
 
     #[test]
     fn a_task_keeps_the_efforts_its_leader_and_worker_start_at() {
-        let directory = tempfile::tempdir().unwrap();
+        let (directory, mut store) = prepared("state.sqlite3");
         let path = directory.path().join("state.sqlite3");
-        let mut store = Store::open(&path).unwrap();
         store.create_project("p1", "EC", "").unwrap();
         let task = NewLocalIssue {
             project: Some("p1".into()),
@@ -1776,9 +1775,8 @@ mod tests {
 
     #[test]
     fn saved_issues_wait_for_start_even_after_reopening_and_do_not_block_selected_work() {
-        let directory = tempfile::tempdir().unwrap();
+        let (directory, mut store) = prepared("state.sqlite3");
         let path = directory.path().join("state.sqlite3");
-        let mut store = Store::open(&path).unwrap();
         let first = issue("/project", "research notes");
         let second = issue("/project", "selected work");
         store.add_local_issue(first.clone()).unwrap();
@@ -1820,9 +1818,8 @@ mod tests {
 
     #[test]
     fn an_issue_survives_reopening_and_duplicate_submission_is_idempotent() {
-        let directory = tempfile::tempdir().unwrap();
+        let (directory, mut store) = prepared("state.sqlite3");
         let path = directory.path().join("state.sqlite3");
-        let mut store = Store::open(&path).unwrap();
         let new = issue("/project", "日本語の依頼");
         store.add_local_issue(new.clone()).unwrap();
         store.add_local_issue(new.clone()).unwrap();
@@ -1873,9 +1870,8 @@ mod tests {
 
     #[test]
     fn a_start_interrupted_by_host_replacement_is_not_replayed() {
-        let directory = tempfile::tempdir().unwrap();
+        let (directory, mut store) = prepared("state.sqlite3");
         let path = directory.path().join("state.sqlite3");
-        let mut store = Store::open(&path).unwrap();
         let new = issue("/project", "interrupted");
         queue(&mut store, new.clone());
         store.claim_local_issues().unwrap();
@@ -2237,9 +2233,8 @@ mod tests {
 
     #[test]
     fn an_idle_screen_finishes_only_after_work_was_seen_and_remembers_that_across_restarts() {
-        let directory = tempfile::tempdir().unwrap();
+        let (directory, mut store) = prepared("state.sqlite3");
         let path = directory.path().join("state.sqlite3");
-        let mut store = Store::open(&path).unwrap();
         let new = issue("/project", "screen agent");
         queue(&mut store, new.clone());
         store.claim_local_issues().unwrap();
@@ -2595,9 +2590,8 @@ mod tests {
     #[test]
     fn an_issue_taken_up_holds_its_directory_against_the_queue_and_keeps_its_session_across_restarts()
      {
-        let directory = tempfile::tempdir().unwrap();
+        let (directory, mut store) = prepared("state.sqlite3");
         let path = directory.path().join("state.sqlite3");
-        let mut store = Store::open(&path).unwrap();
         let (taken, waiting) = (issue("/project", "taken"), issue("/project", "waiting"));
         store.add_local_issue(taken.clone()).unwrap();
         queue(&mut store, waiting.clone());
