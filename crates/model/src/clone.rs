@@ -26,7 +26,7 @@ impl CloneTarget {
                 if !matches!(scheme, "https" | "http" | "ssh" | "git") {
                     return None;
                 }
-                (strip_user(rest).to_string(), true)
+                (strip_user(rest)?.to_string(), true)
             }
             None => match scp(typed) {
                 Some(rest) => (rest, true),
@@ -132,11 +132,13 @@ fn scp(typed: &str) -> Option<String> {
         .then(|| format!("{host}/{path}"))
 }
 
-fn strip_user(rest: &str) -> &str {
+fn strip_user(rest: &str) -> Option<&str> {
     let host_end = rest.find('/').unwrap_or(rest.len());
     match rest[..host_end].rfind('@') {
-        Some(at) => &rest[at + 1..],
-        None => rest,
+        // The original URL goes into both the command and the terminal record.
+        Some(at) if rest[..at].contains(':') => None,
+        Some(at) => Some(&rest[at + 1..]),
+        None => Some(rest),
     }
 }
 
@@ -180,6 +182,17 @@ mod tests {
             "git://github.com/o/r",
         ] {
             assert_eq!(path(typed).as_deref(), Some("github.com/o/r"), "{typed}");
+        }
+    }
+
+    #[test]
+    fn a_password_never_becomes_part_of_a_clone_command() {
+        for scheme in ["https", "http", "ssh", "git"] {
+            assert!(path(&format!("{scheme}://user:secret@host.test/o/r")).is_none());
+            assert_eq!(
+                path(&format!("{scheme}://user@host.test:22/o/r")).as_deref(),
+                Some("host.test/o/r")
+            );
         }
     }
 
