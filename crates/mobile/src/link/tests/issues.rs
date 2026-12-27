@@ -17,7 +17,7 @@ fn photo(mime: &str, bytes: &[u8]) -> PromptImage {
 
 fn keep(mime: &str, data: &str, path: &str) -> (Ask, Answer) {
     (
-        Ask::KeepImage {
+        Ask::KeepAttachment {
             mime: mime.into(),
             data: data.into(),
         },
@@ -72,7 +72,7 @@ async fn a_refused_upload_saves_no_issue() {
     let images = [photo("image/jpeg", b"jpg")];
     let why = "The image could not be saved".to_string();
     let expected = vec![(
-        Ask::KeepImage {
+        Ask::KeepAttachment {
             mime: "image/jpeg".into(),
             data: "anBn".into(),
         },

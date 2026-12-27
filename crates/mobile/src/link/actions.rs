@@ -98,7 +98,7 @@ async fn prepare_prompt(
     let mut paths = Vec::with_capacity(prompt.images.len());
     for image in &prompt.images {
         check_current(&mut still_current)?;
-        let path = keep_image(work, stamp(identity, epoch), &image.mime, &image.bytes).await?;
+        let path = keep_image(work, stamp(identity, epoch), image, false).await?;
         paths.push(path);
     }
     check_current(&mut still_current)?;
@@ -333,19 +333,21 @@ pub async fn send_answer(
 pub(super) async fn keep_image(
     work: &mut Work,
     stamp: MutationStamp,
-    mime: &str,
-    bytes: &[u8],
+    image: &crate::PromptImage,
+    persist: bool,
 ) -> Result<PathBuf, Outcome> {
-    if !matches!(mime, "image/png" | "image/jpeg") || bytes.is_empty() {
+    if !matches!(image.mime.as_str(), "image/png" | "image/jpeg") || image.bytes.is_empty() {
         return Err(not_sent("The attachment is not a prepared image"));
     }
-    if bytes.len() > MAX_PROMPT_IMAGE_BYTES as usize {
+    if image.bytes.len() > MAX_PROMPT_IMAGE_BYTES as usize {
         return Err(not_sent("The attachment is too large to upload"));
     }
-    let data = base64::engine::general_purpose::STANDARD.encode(bytes);
-    let ask = Ask::KeepImage {
-        mime: mime.into(),
-        data,
+    let mime = image.mime.clone();
+    let data = base64::engine::general_purpose::STANDARD.encode(&image.bytes);
+    let ask = if persist {
+        Ask::KeepAttachment { mime, data }
+    } else {
+        Ask::KeepImage { mime, data }
     };
     keep(work, stamp, ask, "image").await
 }

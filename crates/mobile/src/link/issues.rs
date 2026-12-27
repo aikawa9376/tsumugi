@@ -255,7 +255,7 @@ async fn keep_images(
 ) -> Result<Vec<PathBuf>, Outcome> {
     let mut paths = Vec::with_capacity(images.len());
     for image in images {
-        paths.push(keep_image(work, stamp(identity, epoch), &image.mime, &image.bytes).await?);
+        paths.push(keep_image(work, stamp(identity, epoch), image, true).await?);
     }
     Ok(paths)
 }
