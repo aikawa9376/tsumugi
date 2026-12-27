@@ -116,7 +116,6 @@ pub(super) fn SessionHead(live_input_ms: Option<u64>, now_ms: u64) -> Element {
         }
         if let Some(bot) = home_chat {
             super::history::Previous {
-                key: "{bot.id}-{s.id}",
                 environment, project: bot.project.clone(), bot: bot.id.clone(),
                 turn: (s.session_id.clone(), s.state.clone()),
             }

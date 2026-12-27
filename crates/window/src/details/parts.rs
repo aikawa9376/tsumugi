@@ -722,7 +722,6 @@ fn BotHead() -> Element {
             BotActions { environment: environment.clone(), bot: bot.clone(), running: false }
         }
         super::history::Previous {
-            key: "{bot.id}",
             environment, project: bot.project.clone(), bot: bot.id.clone(),
         }
     }

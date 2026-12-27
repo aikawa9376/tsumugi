@@ -41,11 +41,12 @@ pub(super) fn Previous(
 ) -> Element {
     use tsumugi_core::host::Link;
     let app = use_context::<AppCtx>();
-    let mut expanded = use_signal(|| false);
+    let mut expanded = use_signal(|| None::<tsumugi_model::SessionCode>);
     let ready = matches!(
         app.hosts.read().get(&environment).map(|h| &h.link),
         Some(Link::Ready {version}) if *version >= tsumugi_protocol::BOT_WIDGET
     );
+    let (shown, at) = (bot.clone(), environment.clone());
     let previous = use_resource(use_reactive!(
         |(environment, project, bot, turn, ready)| async move {
             let _ = turn;
@@ -53,26 +54,39 @@ pub(super) fn Previous(
                 return None;
             }
             match app
-                .ask_in(&environment, Ask::ReadBotLatestReply { project, bot })
+                .ask_in(
+                    &environment,
+                    Ask::ReadBotLatestReply {
+                        project,
+                        bot: bot.clone(),
+                    },
+                )
                 .await
             {
-                Answer::BotLatestReply(read) => read.previous,
+                Answer::BotLatestReply(read) => read.previous.map(|reply| (bot, reply)),
                 _ => None,
             }
         }
     ));
-    let Some(Some(reply)) = previous.read().clone() else {
+    // What was read of the bot shown before stays until this one's is told.
+    let Some((_, reply)) = previous
+        .read()
+        .clone()
+        .flatten()
+        .filter(|(of, _)| *of == shown)
+    else {
         return rsx! {};
     };
+    let open = expanded.read().as_ref() == Some(&reply.code);
     rsx! {
         div {class: "details-block",
             PreviousRow {
-                reply: reply.clone(), expanded: expanded(), selected: false, named: false,
+                reply: reply.clone(), expanded: open, selected: false, named: false,
                 onclick: move |_| {
-                    if expanded() {
-                        app.dispatch(tsumugi_core::msg::Msg::EndedShow(environment.clone(), reply.code.clone()));
+                    if open {
+                        app.dispatch(tsumugi_core::msg::Msg::EndedShow(at.clone(), reply.code.clone()));
                     } else {
-                        expanded.set(true);
+                        expanded.set(Some(reply.code.clone()));
                     }
                 }
             }
