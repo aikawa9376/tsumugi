@@ -99,6 +99,17 @@ fn put_aside_for(bot: &Bot, records: &[Session], tidy: bool) -> std::io::Result<
     )
 }
 
+fn saved_reply(
+    reader: &mut dyn tsumugi_agents::ConversationReader,
+) -> Option<(String, Option<u64>)> {
+    reader.read();
+    let messages = reader.messages();
+    let said = crate::replies::last_message(&messages)?;
+    Some((said.text.trim().to_owned(), said.at_ms))
+}
+
+/// The widget ask has already checked its live conversation. Catch Up may
+/// know a live conversation before the session record names it.
 pub(crate) async fn previous(
     bot: &Bot,
     records: &[Session],
@@ -115,14 +126,9 @@ pub(crate) async fn previous(
                 return None;
             }
             let mut reader = crate::watch::conversation::reader_of(&session).await?;
-            crate::environment::spawn_blocking(move || {
-                reader.read();
-                let messages = reader.messages();
-                let said = crate::replies::last_message(&messages)?;
-                Some((said.text.trim().to_owned(), said.at_ms))
-            })
-            .await
-            .ok()?
+            crate::environment::spawn_blocking(move || saved_reply(reader.as_mut()))
+                .await
+                .ok()?
         }
     })
     .await
@@ -692,6 +698,39 @@ mod tests {
             .cwd(home)
             .started_ms(at)
             .terminal(at as u128)
+    }
+
+    #[tokio::test]
+    async fn previous_reply_reads_the_saved_time_and_disappears_with_the_transcript() {
+        use tsumugi_model::Agent;
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        let bot = bot(home);
+        let records = [chat_record(home, 1).conversation("saved").ended().build()];
+        put_aside(&bot, &records).unwrap();
+        let mut context = tsumugi_agents::AgentContext::builtin(Agent::Claude);
+        context.home = Some(home.into());
+        let path = tsumugi_agents::claude::places::transcript(&context, home, home, "saved");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let line = serde_json::json!({"type":"assistant","timestamp":"2026-10-20T00:00:00Z",
+            "message":{"role":"assistant","content":[{"type":"text","text":"Done"}]}});
+        std::fs::write(&path, format!("{line}\n")).unwrap();
+        let read = |record: &Session| {
+            let session = crate::watch::task_usage::recorded(record);
+            let mut reader = tsumugi_agents::adapter(Agent::Claude)
+                .transcript(&context, home, &session)
+                .unwrap();
+            std::future::ready(saved_reply(reader.as_mut()))
+        };
+        let found = previous_with(&bot, &records, read).await.unwrap();
+        assert_eq!(found.text, "Done");
+        assert_eq!(
+            Some(found.at_ms),
+            tsumugi_model::time::parse_utc("2026-10-20T00:00:00Z")
+        );
+        assert_eq!(found.past.id, "saved");
+        std::fs::remove_file(path).unwrap();
+        assert!(previous_with(&bot, &records, read).await.is_none());
     }
 
     #[tokio::test]

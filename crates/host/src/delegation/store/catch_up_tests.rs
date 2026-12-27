@@ -554,9 +554,9 @@ fn catch_up_counts_a_previous_reply_once_and_another_tidy_cannot_restore_it_afte
         .acknowledged_at_ms
         .unwrap();
     assert!(read(&mut store, &reply).projects.is_empty());
-    reply.at_ms += 1;
-    assert_eq!(
-        read(&mut store, &reply).projects[0].previous_replies,
-        [reply]
-    );
+    reply.at_ms += 60_000;
+    let ahead = read(&mut store, &reply);
+    assert_eq!(ahead.projects[0].previous_replies, [reply.clone()]);
+    store.ack_catch_up(ahead.through).unwrap();
+    assert!(read(&mut store, &reply).projects.is_empty());
 }

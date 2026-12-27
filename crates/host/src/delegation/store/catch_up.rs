@@ -305,15 +305,29 @@ impl Store {
             })?;
         // The transcript is only consulted on demand. Give a newly seen reply
         // a boundary even when there is nothing else to acknowledge.
-        for (project, reply) in &replies {
-            tx.execute(
-                "INSERT INTO catch_up_events (kind, at_ms, subject, title, project)
-                 SELECT 'home_reply', ?1, ?2, '', ?3 FROM catch_up_checkpoint
-                 WHERE singleton = 1 AND (acknowledged_at_ms IS NULL OR ?1 > acknowledged_at_ms)
-                   AND NOT EXISTS (SELECT 1 FROM catch_up_events
-                      WHERE kind = 'home_reply' AND subject = ?2 AND at_ms = ?1)",
-                params![integer(reply.at_ms)?, reply.code.as_str(), project],
+        let mut unread = Vec::new();
+        for (project, reply) in replies {
+            let at = integer(reply.at_ms)?;
+            let seen: Option<bool> = tx.query_row(
+                "SELECT CASE WHEN acknowledged_at_ms >= ?2 THEN 1 ELSE
+                         (SELECT seq <= acknowledged FROM catch_up_events
+                          WHERE kind = 'home_reply' AND subject = ?1 AND at_ms = ?2)
+                        END
+                   FROM catch_up_checkpoint WHERE singleton = 1",
+                params![reply.code.as_str(), at],
+                |row| row.get(0),
             )?;
+            if seen == Some(true) {
+                continue;
+            }
+            if seen.is_none() {
+                tx.execute(
+                    "INSERT INTO catch_up_events (kind, at_ms, subject, title, project)
+                     VALUES ('home_reply', ?1, ?2, '', ?3)",
+                    params![at, reply.code.as_str(), project],
+                )?;
+            }
+            unread.push((project, reply));
         }
         let (checkpoint, through, coverage_started_at_ms, lost_sequence, lost_at_ms, acknowledged_at_ms): (
             i64,
@@ -359,12 +373,10 @@ impl Store {
                 .reports
                 .push(report);
         }
-        for (project, reply) in replies {
-            if acknowledged_at_ms.is_none_or(|at| reply.at_ms > at as u64) {
-                group(&mut groups, projects.label(Some(&project), None))
-                    .previous_replies
-                    .push(reply);
-            }
+        for (project, reply) in unread {
+            group(&mut groups, projects.label(Some(&project), None))
+                .previous_replies
+                .push(reply);
         }
         for lesson in super::lessons::pending(&tx)? {
             group(&mut groups, projects.label(lesson.project.as_deref(), None))
