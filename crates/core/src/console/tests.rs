@@ -828,7 +828,10 @@ fn image_files_dropped_for_a_session_are_kept_for_its_prompt_as_a_pasted_image_i
         run.last_effects().ends_with(&[
             Effect::KeepImageFiles(vec!["/a.PNG".into(), "/b.jpeg".into()]),
             // The other files are attached as they are, to be named.
-            Effect::PromptAttach(vec!["/notes.txt".into(), "/c".into()]),
+            Effect::PromptAttach {
+                tab: Some(session_tab("a")),
+                paths: vec!["/notes.txt".into(), "/c".into()],
+            },
         ]),
         "{:?}",
         run.last_effects()

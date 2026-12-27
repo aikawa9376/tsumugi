@@ -44,6 +44,7 @@ pub(crate) fn use_ui(app: AppCtx, hub: Hub, local: Local) -> Ui {
     });
     let PromptNeovim {
         nvim,
+        departed,
         prompt_frame,
         prompt_view,
         prompt_rows,
@@ -56,11 +57,14 @@ pub(crate) fn use_ui(app: AppCtx, hub: Hub, local: Local) -> Ui {
         commands_wanted,
         asked,
     );
-    let prompts = use_hook(|| prompts::keeper(nvim, app));
+    let prompts = use_hook(|| prompts::keeper(nvim, departed, app));
+    // What the Neovim before held is put in the one that starts at once.
+    use_effect(move || {
+        if nvim.read().is_some() {
+            let _ = prompts.send(prompts::Op::Save);
+        }
+    });
     use_future(move || async move {
-        // Whether the prompt was last frozen, so one of an environment on
-        // this computer is thawed once, not told so every time.
-        let mut frozen = false;
         loop {
             let environment = app.active_environment();
             let remotes = app.remote_statuses();
@@ -71,11 +75,12 @@ pub(crate) fn use_ui(app: AppCtx, hub: Hub, local: Local) -> Ui {
                 app.prompt.peek().is_sending(),
             );
             let nv = nvim.peek().clone();
+            // Asked of the Neovim that runs: a send freezes it too, and one
+            // started anew is not frozen.
             if let Some(nv) = nv
-                && (remotes.contains_key(&environment) || next != frozen)
+                && nv.frozen() != next
             {
                 let _ = nv.freeze_prompt(next).await;
-                frozen = next;
             }
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         }

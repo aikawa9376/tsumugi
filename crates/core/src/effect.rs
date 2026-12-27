@@ -82,8 +82,12 @@ pub enum Effect {
     /// Open the `+` menu of `0` at its button, telling where with
     /// [`crate::msg::Msg::MenuOpen`].
     OpenAttachMenu(crate::attach::Input),
-    /// Attach these to the prompt shown, as a pasted image is once kept.
-    PromptAttach(Vec<PathBuf>),
+    /// Attach these to the prompt written for `tab`, as a pasted image is
+    /// once kept.
+    PromptAttach {
+        tab: Option<Tab>,
+        paths: Vec<PathBuf>,
+    },
     /// Ask the work host of the form `into` to keep the image pasted, of
     /// `mime`, its bytes in base64, where it keeps attachments for good, and
     /// attach the copy with [`crate::msg::Msg::Attach`].

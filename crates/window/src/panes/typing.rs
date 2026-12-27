@@ -194,18 +194,28 @@ impl Ui {
     /// it was written for, though another be shown by now.
     pub(crate) fn take_prompt(&self) {
         let (app, ui) = (self.app, self.clone());
+        // What is shown as the user sends: another tab may be by the time the
+        // prompt is taken, and its text was not asked to be sent.
+        let mut sent_in = app.active();
         spawn(async move {
-            if let Some(status) = app.remote_status_of(&app.active_environment()) {
+            let environment = app.hosts.peek().environment_of(sent_in.as_ref()).clone();
+            let remote = app.remote_status_of(&environment);
+            let only_it = remote.is_some();
+            if let Some(status) = remote {
                 let refused = if !status.writable || !*app.drafts_ready.peek() {
                     Some("Wait until the work machine is connected to send the prompt")
                 } else {
-                    match remote_send(app.active().as_ref()) {
+                    match remote_send(sent_in.as_ref()) {
                         RemoteSend::Here => None,
-                        RemoteSend::Scratch => ui
-                            .move_to_scratch()
-                            .await
-                            .err()
-                            .map(|_| "The prompt could not be moved into a scratch session; it stays here"),
+                        RemoteSend::Scratch => match ui.move_to_scratch().await {
+                            Ok(draft) => {
+                                sent_in = draft;
+                                None
+                            }
+                            Err(()) => Some(
+                                "The prompt could not be moved into a scratch session; it stays here",
+                            ),
+                        },
                         RemoteSend::Kept => {
                             Some("Open a session or draft before sending a remote prompt")
                         }
@@ -222,10 +232,22 @@ impl Ui {
                 }
             }
             let (give, given) = oneshot::channel();
-            let taken = match ui.consoles.prompts.send(Op::Take(give)) {
+            let take = Op::Take {
+                only: only_it.then_some(sent_in),
+                reply: give,
+            };
+            let taken = match ui.consoles.prompts.send(take) {
                 Ok(()) => given.await.ok(),
                 Err(_) => None,
             };
+            if only_it && taken.is_none() {
+                app.status(Some(
+                    "Another prompt was shown before this one was sent; it stays with its session"
+                        .into(),
+                ));
+                app.dispatch(Msg::PromptRetained);
+                return;
+            }
             // Sent empty, the key itself goes to the session, as it would
             // in Claude Code's own input.
             if let Some(tab) = taken.as_ref().and_then(enter_target) {
@@ -273,18 +295,21 @@ impl Ui {
     /// Move what is written with nothing open into a scratch draft opened
     /// for it, so a remote prompt is journalled against the draft its
     /// session starts from, as one written in a draft is.
-    async fn move_to_scratch(&self) -> Result<(), ()> {
+    ///
+    /// The draft it is written in then, or none when nothing is written.
+    async fn move_to_scratch(&self) -> Result<Option<Tab>, ()> {
         let (app, prompts) = (self.app, &self.consoles.prompts);
         let (give, given) = oneshot::channel();
-        prompts.send(Op::Take(give)).map_err(drop)?;
-        let (shown, text, images) = given.await.map_err(drop)?;
         // A tab opened since the send began holds its own draft, not the
         // prompt written with nothing open.
-        if shown.is_some() {
-            return Err(());
-        }
+        let take = Op::Take {
+            only: Some(None),
+            reply: give,
+        };
+        prompts.send(take).map_err(drop)?;
+        let (_, text, images) = given.await.map_err(drop)?;
         if text.trim().is_empty() && images.is_empty() {
-            return Ok(());
+            return Ok(None);
         }
         let scratch = app.config.peek().scratch.clone();
         app.dispatch(Msg::Draft {
@@ -307,7 +332,7 @@ impl Ui {
             _ => return Err(()),
         };
         let environment = draft.environment().clone();
-        prompts.send(Op::Show(Some(draft))).map_err(drop)?;
+        prompts.send(Op::Show(Some(draft.clone()))).map_err(drop)?;
         let (give, given) = oneshot::channel();
         prompts
             .send(Op::Recover(
@@ -328,7 +353,7 @@ impl Ui {
             ))
             .map_err(drop)?;
         let _ = given.await;
-        Ok(())
+        Ok(Some(draft))
     }
 
     /// Send a prompt to the session it was written for, as the host composed

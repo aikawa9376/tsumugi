@@ -546,6 +546,11 @@ impl Embedded {
         self.exec_string(TEXT).await
     }
 
+    /// Whether the prompt was last frozen, whoever froze it.
+    pub fn frozen(&self) -> bool {
+        self.input.ticket().is_none()
+    }
+
     pub async fn freeze_prompt(&self, frozen: bool) -> Result<(), Error> {
         if frozen {
             self.input.set(false);

@@ -423,7 +423,7 @@ impl AppCtx {
             | Effect::KeepImage { .. }
             | Effect::KeepImageFiles(_)
             | Effect::Annotation(_)
-            | Effect::PromptAttach(_)
+            | Effect::PromptAttach { .. }
             | Effect::AskInput(_)
             | Effect::SideChat(..)
             | Effect::SendQueuedNow { .. }

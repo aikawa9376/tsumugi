@@ -62,9 +62,14 @@ fn environment_of(app: AppCtx, input: Input) -> EnvironmentId {
     .unwrap_or_else(|| app.active_environment())
 }
 
-/// Attach what the work host kept, as `answer` says, to `input`.
-fn attach_kept(app: AppCtx, input: Input, answer: Answer) {
+/// Attach what the work host kept, as `answer` says, to `input`: for the
+/// prompt, to what is written for `tab`, which was shown as it was asked.
+fn attach_kept(app: AppCtx, input: Input, tab: &Option<Tab>, answer: Answer) {
     match answer {
+        Answer::Kept { path } if input == Input::Prompt => app.dispatch(Msg::PromptAttach {
+            tab: tab.clone(),
+            paths: vec![path],
+        }),
         Answer::Kept { path } => app.dispatch(Msg::Attach {
             into: input,
             paths: vec![path],
@@ -86,21 +91,22 @@ pub(crate) fn keep_ask(input: Input, mime: String, data: String) -> Ask {
 /// machine and attach the copy: for the prompt among its pasted images, for
 /// a form where attachments stay.
 pub(crate) fn keep(app: AppCtx, input: Input, mime: String, data: String) {
+    let tab = app.active();
     let kept = app.ask_in(&environment_of(app, input), keep_ask(input, mime, data));
-    spawn(async move { attach_kept(app, input, kept.await) });
+    spawn(async move { attach_kept(app, input, &tab, kept.await) });
 }
 
 /// Keep a copy of each of the image files at `paths` for the form `input`,
 /// attached in this order.
 pub(crate) fn keep_files(app: AppCtx, input: Input, paths: Vec<PathBuf>) {
-    let environment = environment_of(app, input);
+    let (tab, environment) = (app.active(), environment_of(app, input));
     let asked: Vec<_> = paths
         .into_iter()
         .map(|path| app.ask_in(&environment, Ask::KeepAttachmentFile { path }))
         .collect();
     spawn(async move {
         for kept in asked {
-            attach_kept(app, input, kept.await);
+            attach_kept(app, input, &tab, kept.await);
         }
     });
 }
@@ -109,6 +115,7 @@ pub(crate) fn keep_files(app: AppCtx, input: Input, paths: Vec<PathBuf>) {
 /// files, and attach what is chosen as files dropped are. The chooser runs
 /// apart from the window's thread, which goes on meanwhile.
 pub(crate) fn browse(app: AppCtx, input: Input) {
+    let tab = app.active();
     spawn(async move {
         let Some(chosen) = rfd::AsyncFileDialog::new()
             .set_title("Attach files")
@@ -126,6 +133,10 @@ pub(crate) fn browse(app: AppCtx, input: Input) {
                 Err(error) => app.notice(format!("Cannot read {}: {error}", path.display())),
             }
         }
+        if input == Input::Prompt && app.active() != tab {
+            app.notice("Another prompt is shown since; choose the files again".into());
+            return;
+        }
         app.dispatch(Msg::FilesChosen { into: input, files });
     });
 }
@@ -135,7 +146,7 @@ pub(crate) fn browse(app: AppCtx, input: Input) {
 /// other file as a file of any kind, and the copy each is kept as is
 /// attached, in this order.
 pub(crate) fn upload(app: AppCtx, input: Input, paths: Vec<PathBuf>) {
-    let environment = environment_of(app, input);
+    let (tab, environment) = (app.active(), environment_of(app, input));
     spawn(async move {
         let mut asked = Vec::new();
         for path in paths {
@@ -168,7 +179,7 @@ pub(crate) fn upload(app: AppCtx, input: Input, paths: Vec<PathBuf>) {
             asked.push(app.ask_in(&environment, ask));
         }
         for kept in asked {
-            attach_kept(app, input, kept.await);
+            attach_kept(app, input, &tab, kept.await);
         }
     });
 }
@@ -238,9 +249,17 @@ pub(crate) fn use_thumbs(
 ) -> Signal<HashMap<PathBuf, Option<Arc<str>>>> {
     let app = use_context::<AppCtx>();
     let mut thumbs = use_signal(HashMap::<PathBuf, Option<Arc<str>>>::new);
+    let mut wanted = use_signal(|| (environment.clone(), Vec::new()));
     use_effect(use_reactive(
         (&paths, &environment),
         move |(paths, environment)| {
+            // The same path is another picture on another machine.
+            let moved = wanted.peek().0 != environment;
+            wanted.set((environment.clone(), paths.clone()));
+            let old = |path: &PathBuf| moved || !paths.contains(path);
+            if thumbs.peek().keys().any(old) {
+                thumbs.write().retain(|path, _| !old(path));
+            }
             for path in paths {
                 if thumbs.peek().contains_key(&path) {
                     continue;
@@ -252,12 +271,19 @@ pub(crate) fn use_thumbs(
                         whole: false,
                     },
                 );
+                let environment = environment.clone();
                 spawn(async move {
                     let url = match asked.await {
                         Answer::Picture { url } => url.map(Arc::from),
                         _ => None,
                     };
-                    thumbs.write().insert(path, url);
+                    let shown = {
+                        let now = wanted.peek();
+                        now.0 == environment && now.1.contains(&path)
+                    };
+                    if shown {
+                        thumbs.write().insert(path, url);
+                    }
                 });
             }
         },
