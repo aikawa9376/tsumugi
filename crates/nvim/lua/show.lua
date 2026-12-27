@@ -7,10 +7,14 @@ if not (b and vim.api.nvim_buf_is_valid(b)) then
   return
 end
 -- The focused window may be a plugin's picker over the console.
-local w = vim.fn.bufwinid(b)
-if w == -1 then
-  w = vim.api.nvim_get_current_win()
-  vim.api.nvim_win_set_buf(w, b)
+local w = vim.api.nvim_get_current_win()
+if vim.api.nvim_win_get_buf(w) ~= b then
+  local shown = vim.fn.bufwinid(b)
+  if shown == -1 then
+    vim.api.nvim_win_set_buf(w, b)
+  else
+    w = shown
+  end
 end
 local ns = vim.api.nvim_create_namespace("tsumugi_console")
 local was = vim.api.nvim_win_get_cursor(w)
