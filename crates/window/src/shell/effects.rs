@@ -244,11 +244,12 @@ impl Ui {
             // to can read the copy.
             Effect::KeepImage { mime, data } => {
                 let app = self.app;
+                let tab = app.active();
                 let kept = app.ask_in(&app.active_environment(), Ask::KeepImage { mime, data });
                 spawn(async move {
                     match kept.await {
                         Answer::Kept { path } => {
-                            let _ = prompts.send(Op::Attach(path));
+                            let _ = prompts.send(Op::Attach(tab, path));
                         }
                         Answer::Failed { text } => app.notice(text),
                         answer => app.notice(format!("the work host answered {answer:?}")),
@@ -257,7 +258,7 @@ impl Ui {
             }
             Effect::KeepImageFiles(paths) => {
                 let app = self.app;
-                let environment = app.active_environment();
+                let (tab, environment) = (app.active(), app.active_environment());
                 let asked: Vec<_> = paths
                     .into_iter()
                     .map(|path| app.ask_in(&environment, Ask::KeepImageFile { path }))
@@ -267,7 +268,7 @@ impl Ui {
                     for kept in asked {
                         match kept.await {
                             Answer::Kept { path } => {
-                                let _ = prompts.send(Op::Attach(path));
+                                let _ = prompts.send(Op::Attach(tab.clone(), path));
                             }
                             Answer::Failed { text } => app.notice(text),
                             answer => app.notice(format!("the work host answered {answer:?}")),
@@ -275,9 +276,9 @@ impl Ui {
                     }
                 });
             }
-            Effect::PromptAttach(paths) => {
+            Effect::PromptAttach { tab, paths } => {
                 for path in paths {
-                    let _ = prompts.send(Op::Attach(path));
+                    let _ = prompts.send(Op::Attach(tab.clone(), path));
                 }
             }
             Effect::PromptClose(to) => {

@@ -750,6 +750,12 @@ pub enum Msg {
         into: crate::attach::Input,
         paths: Vec<PathBuf>,
     },
+    /// `paths` attached to the prompt written for `tab`, shown or not: what
+    /// was asked to be kept while it was shown.
+    PromptAttach {
+        tab: Option<Tab>,
+        paths: Vec<PathBuf>,
+    },
     /// Files chosen in the operating system's file chooser opened for
     /// `into`, each with its size on this computer's disk.
     FilesChosen {
