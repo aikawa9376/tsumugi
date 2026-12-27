@@ -764,6 +764,30 @@ impl Host {
         {
             replay_picker(&mut left, self.work.pick(), previous.pick.as_ref(), pick);
         }
+        let sessions = &self.work.details().sessions;
+        if previous.session != sight.session
+            && let Some(id) = &sight.session
+            && let Some(context) = sessions.get(id).and_then(|read| read.context.as_ref())
+        {
+            left.push(
+                DetailsChange::Context {
+                    session: id.clone(),
+                    context: context.clone(),
+                }
+                .into(),
+            );
+        }
+        for id in sight.suggestions.difference(&previous.suggestions) {
+            if let Some(suggestions) = sessions.get(id).and_then(|read| read.suggestions.as_ref()) {
+                left.push(
+                    DetailsChange::Suggestions {
+                        session: id.clone(),
+                        suggestions: Some(suggestions.clone()),
+                    }
+                    .into(),
+                );
+            }
+        }
         if let Some(task) = opened_task
             && let Some(usage) = self.work.details().task_usage.get(&task)
         {
@@ -864,6 +888,11 @@ impl Host {
     /// Drop from the host's work what was read for what no window shows.
     fn prune(&mut self) {
         let sights: Vec<&Sight> = self.windows.values().map(|s| &s.seen.sight).collect();
+        for (id, read) in &mut self.work.0.details.sessions {
+            if !sights.iter().any(|s| s.session.as_ref() == Some(id)) {
+                read.context = None;
+            }
+        }
         let pick = &mut self.work.0.pick;
         let picks = || sights.iter().filter_map(|s| s.pick.as_ref());
         pick.files
@@ -1391,6 +1420,17 @@ fn left(work: &Work, sights: &[&Sight]) -> Vec<Change> {
             std::iter::once(left).chain(ports)
         })
         .map(Change::from);
+    let suggestions = work
+        .details
+        .sessions
+        .iter()
+        .filter(|(id, read)| {
+            read.suggestions.is_some() && sights.iter().any(|s| shows_session(s, id))
+        })
+        .map(|(id, _)| DetailsChange::Suggestions {
+            session: id.clone(),
+            suggestions: None,
+        });
     let tasks = work
         .details
         .task_usage
@@ -1435,6 +1475,7 @@ fn left(work: &Work, sights: &[&Sight]) -> Vec<Change> {
         .filter(|r| !sights.iter().any(|s| s.place.as_ref() == Some(&r.worktree)))
         .map(|_| Change::Place(PlaceChange::Left));
     sessions
+        .chain(suggestions)
         .chain(tasks)
         .chain(repositories)
         .map(Change::from)
@@ -1680,4 +1721,51 @@ fn a_second_picker_gets_retained_lists_and_search_without_another_read() {
     assert!(pick.files.is_empty() && pick.branches.is_empty() && pick.conversations.is_empty());
     host.leave(WindowId(2));
     assert_eq!(host.work.0.pick, Default::default());
+}
+
+#[test]
+fn a_second_window_gets_unchanged_context_and_suggestions() {
+    let mut host = Host::default();
+    let sight = Sight {
+        session: Some("a".into()),
+        details: true,
+        suggestions: ["a".into()].into(),
+        ..Default::default()
+    };
+    let readings = [
+        DetailsChange::Context {
+            session: "a".into(),
+            context: tsumugi_protocol::ContextRead {
+                conversation: "c".into(),
+                context: (10, 100),
+            },
+        },
+        DetailsChange::Suggestions {
+            session: "a".into(),
+            suggestions: Some(tsumugi_protocol::SuggestionsRead {
+                conversation: "c".into(),
+                turn: 1,
+                own: Some("continue".into()),
+                generated: vec![],
+            }),
+        },
+    ];
+    host.watch(WindowId(1), sight.clone());
+    host.record(readings.clone());
+    let sent = host.watch(WindowId(2), sight.clone());
+    let [(WindowId(2), Event::Patch(patch))] = sent.as_slice() else {
+        panic!("{sent:?}")
+    };
+    assert_eq!(patch.changes, readings.map(Change::Details));
+    assert!(host.watch(WindowId(2), sight).is_empty());
+    host.leave(WindowId(1));
+    host.watch(
+        WindowId(2),
+        Sight {
+            conversations: ["a".into()].into(),
+            ..Default::default()
+        },
+    );
+    let held = &host.work.details().sessions["a"];
+    assert!(held.context.is_none() && held.suggestions.is_none());
 }

@@ -32,10 +32,8 @@ fn key_of(session: &Session) -> Key {
 
 pub(super) async fn watch(mut watched: Watched) {
     let mut asked = Asked::new();
-    let mut told: HashMap<String, ContextRead> = HashMap::new();
     loop {
         let shown = targets(&watched.seen());
-        told.retain(|id, _| shown.iter().any(|s| &s.id == id));
         asked.retain(|key, _| shown.iter().any(|s| key_of(s) == *key));
         for s in &shown {
             let stats = watched
@@ -67,7 +65,7 @@ pub(super) async fn watch(mut watched: Watched) {
                     conversation: s.session_id.clone(),
                     context,
                 };
-                if is_news(&mut told, &s.id, &read) {
+                if is_news(watched.host().work().details(), &s.id, &read) {
                     watched.record([DetailsChange::Context {
                         session: s.id.clone(),
                         context: read,
@@ -98,14 +96,8 @@ fn waited_on(targets: &[Session]) -> Vec<(String, String)> {
         .collect()
 }
 
-/// Whether `read` differs from what was last told for `session`, which it
-/// then becomes.
-fn is_news(told: &mut HashMap<String, ContextRead>, session: &str, read: &ContextRead) -> bool {
-    if told.get(session) == Some(read) {
-        return false;
-    }
-    told.insert(session.to_string(), read.clone());
-    true
+fn is_news(held: &tsumugi_protocol::DetailsWork, session: &str, read: &ContextRead) -> bool {
+    held.sessions.get(session).and_then(|s| s.context.as_ref()) != Some(read)
 }
 
 #[cfg(test)]
@@ -120,24 +112,36 @@ mod tests {
         }
     }
 
+    fn tell(held: &mut tsumugi_protocol::DetailsWork, session: &str, read: &ContextRead) -> bool {
+        let news = is_news(held, session, read);
+        assert_eq!(
+            news,
+            held.apply(DetailsChange::Context {
+                session: session.into(),
+                context: read.clone()
+            })
+        );
+        news
+    }
+
     #[test]
     fn a_context_that_has_not_changed_is_not_told_again() {
-        let mut told = HashMap::new();
+        let mut told = tsumugi_protocol::DetailsWork::default();
         let same = read("c", 10);
-        assert!(is_news(&mut told, "s", &same));
+        assert!(tell(&mut told, "s", &same));
         for _ in 0..3 {
-            assert!(!is_news(&mut told, "s", &same));
+            assert!(!tell(&mut told, "s", &same));
         }
     }
 
     #[test]
     fn a_context_whose_value_or_conversation_changed_is_told() {
-        let mut told = HashMap::new();
-        assert!(is_news(&mut told, "s", &read("c", 10)));
-        assert!(is_news(&mut told, "s", &read("c", 20)));
-        assert!(is_news(&mut told, "s", &read("d", 20)));
-        assert!(!is_news(&mut told, "s", &read("d", 20)));
-        assert!(is_news(&mut told, "t", &read("d", 20)));
+        let mut told = tsumugi_protocol::DetailsWork::default();
+        assert!(tell(&mut told, "s", &read("c", 10)));
+        assert!(tell(&mut told, "s", &read("c", 20)));
+        assert!(tell(&mut told, "s", &read("d", 20)));
+        assert!(!tell(&mut told, "s", &read("d", 20)));
+        assert!(tell(&mut told, "t", &read("d", 20)));
     }
 
     #[test]
