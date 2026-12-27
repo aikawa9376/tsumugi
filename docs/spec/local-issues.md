@@ -51,8 +51,9 @@ not a human review. A project task ends with its leader's session and
 follows the completion rules for its repositories
 ([finishing a task](projects.md#finishing-a-task)). A session lost with the
 terminal host, or whose program exits on its own, fails its issue. A failed
-issue retains its request and error and can be retried explicitly. Queued
-issues can be cancelled.
+issue retains its request and error and can be retried explicitly. It runs
+again on its own once the session it was worked in works again, in whatever
+directory, or a session resumed from it does. Queued issues can be cancelled.
 
 ## Priority and order
 

@@ -437,6 +437,7 @@ again until it is removed from the tree.
 - a sweep not asked to remove only tells
 - a cleanup of the tasks' folders takes no directory
 - a failed task follows a leader started again in its folder
+- a failed issue follows its session working again in a worktree or resumed there
 - a read-only session names the sandbox programs missing from its path
 - trusting a folder marks it and keeps the rest of Claude Code's state
 - a work whose program exited says what its screen last showed

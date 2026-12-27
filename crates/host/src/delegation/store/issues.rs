@@ -838,7 +838,11 @@ impl Store {
                 continue;
             }
             let (mut current, mut record) = (issue.state, issue.record);
-            if let Some(leader) = restarted_leader(issue, sessions)
+            let again = match restarted_leader(issue, sessions) {
+                None => self.resumed_as(issue, sessions)?,
+                leader => leader,
+            };
+            if let Some(leader) = again
                 && self.connection.execute(
                     "UPDATE local_issues SET state = 'running', session = ?2, error = NULL, worked = 0
                      WHERE id = ?1 AND EXISTS (SELECT 1 FROM sessions WHERE id = ?2)",
@@ -936,6 +940,31 @@ impl Store {
         Ok(())
     }
 
+    /// The session at work again in the conversation the failed `issue` was
+    /// worked in. A resume makes a record of its own and hands on the code.
+    fn resumed_as(&self, issue: &LocalIssue, sessions: &[Session]) -> Result<Option<SessionId>> {
+        let Some(record) = issue
+            .record
+            .filter(|_| issue.state == LocalIssueState::Failed && issue.attempts.is_empty())
+        else {
+            return Ok(None);
+        };
+        let mut query = self.connection.prepare_cached(
+            "SELECT 1 FROM sessions old JOIN sessions new ON new.code = old.code
+             WHERE old.id = ?1 AND new.id = ?2 AND new.rowid > old.rowid",
+        )?;
+        for id in sessions
+            .iter()
+            .filter(|s| at_work_again(s))
+            .filter_map(|s| s.delegation)
+        {
+            if query.exists(params![record.to_string(), id.to_string()])? {
+                return Ok(Some(id));
+            }
+        }
+        Ok(None)
+    }
+
     /// The last lines the program of the session `record` showed as it
     /// exited on its own, joined into one.
     fn exit_tail(&self, record: Option<SessionId>) -> Result<Option<String>> {
@@ -981,14 +1010,22 @@ impl Store {
     }
 }
 
-/// The session started again in the folder of a task that failed or was
+fn at_work_again(session: &Session) -> bool {
+    session.rest.is_none()
+        && matches!(
+            session.state,
+            State::Working | State::Background | State::Awaiting | State::Waiting(_)
+        )
+}
+
+/// The session at work again on an issue that failed: its own, wherever it
+/// runs, or one started again in the folder of a task that failed or was
 /// cancelled, which leads the task from then on. The user brings a task's
 /// work back by starting its leader again there rather than by retrying it,
-/// which would start yet another leader. Only a task's own folder counts: a
-/// session in one of its worktrees does not lead it.
+/// which would start yet another leader. Only a task's own folder counts for
+/// that: another session in one of its worktrees does not lead it.
 fn restarted_leader(issue: &LocalIssue, sessions: &[Session]) -> Option<SessionId> {
-    if issue.project.is_none()
-        || !issue.attempts.is_empty()
+    if !issue.attempts.is_empty()
         || !matches!(
             issue.state,
             LocalIssueState::Failed | LocalIssueState::Cancelled
@@ -1006,25 +1043,16 @@ fn restarted_leader(issue: &LocalIssue, sessions: &[Session]) -> Option<SessionI
             })
             .filter_map(|s| s.delegation)
     };
-    active().find(|id| issue.record != Some(*id)).or_else(|| {
-        (issue.state == LocalIssueState::Failed).then(|| {
-            sessions
+    active()
+        .find(|id| issue.project.is_some() && issue.record != Some(*id))
+        .or_else(|| {
+            let own = sessions
                 .iter()
-                .filter(|s| {
-                    s.cwd == issue.dir
-                        && s.rest.is_none()
-                        && matches!(
-                            s.state,
-                            State::Working
-                                | State::Background
-                                | State::Awaiting
-                                | State::Waiting(_)
-                        )
-                })
+                .filter(|s| at_work_again(s))
                 .filter_map(|s| s.delegation)
-                .find(|id| issue.record == Some(*id))
-        })?
-    })
+                .find(|id| issue.record == Some(*id));
+            own.filter(|_| issue.state == LocalIssueState::Failed)
+        })
 }
 
 /// How a session's record says it left, for one the listing does not show.
@@ -1237,6 +1265,77 @@ mod tests {
             after: Vec::new(),
             bot: None,
             requester: None,
+        }
+    }
+
+    #[test]
+    fn a_failed_issue_follows_its_session_working_again_in_a_worktree_or_resumed_there() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut store = Store::open(&directory.path().join("state.sqlite3")).unwrap();
+        for project in [None, Some("p1".to_owned())] {
+            if project.is_some() {
+                store.create_project("p1", "Shop", "").unwrap();
+            }
+            let failed = NewLocalIssue {
+                project: project.clone(),
+                ..issue("/tasks/worked", "Audit")
+            };
+            store.add_local_issue(failed.clone()).unwrap();
+            store.begin_local_issue(&failed.id).unwrap();
+            let (worker, _) = store
+                .register(super::super::tests::new(None, "worker"))
+                .unwrap();
+            store.attach_local_issue(&failed.id, worker).unwrap();
+            let at = |record: SessionId, state: tsumugi_model::State| {
+                [tsumugi_model::testing::session("w")
+                    .delegation(record)
+                    .cwd("/elsewhere/worktree")
+                    .state(state)
+                    .build()]
+            };
+            let stood = |store: &Store| {
+                let issue = store.local_issue_named(&failed.id).unwrap().1;
+                (issue.state, issue.record)
+            };
+            let working = tsumugi_model::State::Working;
+            store
+                .follow_local_issues(&at(worker, tsumugi_model::State::Failed))
+                .unwrap();
+            assert_eq!(stood(&store), (State::Failed, Some(worker)));
+            store
+                .follow_local_issues(&at(worker, working.clone()))
+                .unwrap();
+            assert_eq!(stood(&store), (State::Running, Some(worker)));
+            store
+                .follow_local_issues(&at(worker, tsumugi_model::State::Failed))
+                .unwrap();
+
+            let code = store
+                .sessions()
+                .unwrap()
+                .into_iter()
+                .find(|s| s.id == worker)
+                .unwrap()
+                .code;
+            let (stranger, _) = store
+                .register(super::super::tests::new(None, "stranger"))
+                .unwrap();
+            store
+                .follow_local_issues(&at(stranger, working.clone()))
+                .unwrap();
+            assert_eq!(stood(&store), (State::Failed, Some(worker)));
+            let (resumed, _) = store
+                .register(NewSession {
+                    code: Some(code),
+                    ..super::super::tests::new(None, "worker")
+                })
+                .unwrap();
+            store
+                .follow_local_issues(&at(resumed, tsumugi_model::State::Idle))
+                .unwrap();
+            assert_eq!(stood(&store), (State::Failed, Some(worker)));
+            store.follow_local_issues(&at(resumed, working)).unwrap();
+            assert_eq!(stood(&store), (State::Running, Some(resumed)));
         }
     }
 
