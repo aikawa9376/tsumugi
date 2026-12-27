@@ -13,6 +13,18 @@ fn state() -> ViewState {
         .clone()
 }
 
+fn conversation_state() -> ViewState {
+    let mut state = state();
+    crate::update::step(
+        &mut state,
+        Msg::SessionConversation {
+            tab: Tab::Session(here(), "a".into()),
+            shown: true,
+        },
+    );
+    state
+}
+
 fn probe() -> Probe {
     Probe {
         pane: true,
@@ -22,14 +34,7 @@ fn probe() -> Probe {
 
 #[test]
 fn conversation_never_sends_reading_keys_to_the_hidden_console_even_during_a_dialog() {
-    let mut state = state();
-    crate::update::step(
-        &mut state,
-        Msg::SessionConversation {
-            tab: Tab::Session(here(), "a".into()),
-            shown: true,
-        },
-    );
+    let mut state = conversation_state();
     state.console.dialog = true;
     state.content.focus = Area::Console;
     state.console.direct = true;
@@ -174,14 +179,7 @@ fn input_target_does_not_call_a_live_agent_console_a_visible_neovim() {
 #[test]
 fn a_conversation_s_keys_that_write_in_the_console_write_in_the_prompt() {
     for name in ["i", "a", "I", "A", "o", "O"] {
-        let mut state = state();
-        crate::update::step(
-            &mut state,
-            Msg::SessionConversation {
-                tab: Tab::Session(here(), "a".into()),
-                shown: true,
-            },
-        );
+        let mut state = conversation_state();
         state.content.focus = Area::Console;
         let key = Key::new(name);
         let effects = press(&mut state, key.clone(), probe());
@@ -207,14 +205,7 @@ fn a_conversation_s_keys_that_write_in_the_console_write_in_the_prompt() {
 #[test]
 fn text_typed_on_a_conversation_is_written_in_the_prompt_as_on_its_console() {
     for pasted in [false, true] {
-        let mut state = state();
-        crate::update::step(
-            &mut state,
-            Msg::SessionConversation {
-                tab: Tab::Session(here(), "a".into()),
-                shown: true,
-            },
-        );
+        let mut state = conversation_state();
         state.content.focus = Area::Console;
         let effects = crate::update::step(
             &mut state,
