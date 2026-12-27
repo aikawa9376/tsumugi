@@ -1,10 +1,9 @@
 //! The cards inserted between file blocks of the shared review stream.
 
-use std::rc::Rc;
+use super::{Lines, Shared};
 
 use dioxus::prelude::*;
 use tsumugi_core::diff_view::GuideHeading;
-use tsumugi_model::repository::DiffLine;
 use tsumugi_model::review::GuideKind;
 
 #[derive(Clone, PartialEq)]
@@ -13,8 +12,8 @@ pub(crate) struct GuideRows {
     pub sections: Vec<GuideHeading>,
     /// The unchanged file order is used to judge imported threads and find
     /// the nearest line in Neovim, even where the guide skips a hunk.
-    pub original: Rc<Vec<DiffLine>>,
-    pub indices: Vec<usize>,
+    pub original: Lines,
+    pub indices: Shared<Vec<usize>>,
     pub jump: Signal<Option<usize>>,
     /// The file to bring the cursor to within the section jumped to.
     pub jump_path: Signal<Option<String>>,
