@@ -151,7 +151,7 @@ pub const USER_EDITOR: &str = "TSUMUGI_USER_EDITOR";
 /// Where the editor script for the windows in the folder `windows` lives:
 /// beside the folder, so the windows of other instances do not share one.
 pub fn editor_script(windows: &Path) -> PathBuf {
-    windows.with_extension("editor")
+    windows.with_added_extension("editor")
 }
 
 /// `path` with the home directory written as `~`.
@@ -211,6 +211,10 @@ mod tests {
         assert_ne!(
             editor_script(Path::new("/tmp/one/windows")),
             editor_script(Path::new("/tmp/two/windows"))
+        );
+        assert_ne!(
+            editor_script(Path::new("/run/windows.one")),
+            editor_script(Path::new("/run/windows.two"))
         );
     }
 

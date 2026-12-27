@@ -46,7 +46,7 @@ struct Page {
     /// The downloads running and where each is kept, by Chromium's number for
     /// them.
     downloads: HashMap<u32, (u64, PathBuf)>,
-    /// The popups the page opened, by Chromium's number for them.
+    /// Popups awaiting creation or cancellation, by Chromium's number.
     popups: HashMap<i32, PageId>,
     /// Whether the window has given the page the keys and Chromium is still to
     /// take them.
@@ -73,6 +73,17 @@ struct Pages {
     open: HashMap<Key, Page>,
     /// The contexts made, one for a profile's directory.
     profiles: HashMap<PathBuf, RequestContext>,
+}
+
+impl Pages {
+    fn popup_created(&mut self, (link, page): Key) {
+        // Only the cancellation callback gets Chromium's popup number.
+        for ((owner, _), opener) in &mut self.open {
+            if *owner == link {
+                opener.popups.retain(|_, pending| *pending != page);
+            }
+        }
+    }
 }
 
 thread_local! {
@@ -915,8 +926,12 @@ wrap_life_span_handler! {
             });
             self.own.bring_into_view();
             // No agent reaches a popup.
-            if popup != Some(false) {
+            if popup == Some(true) {
+                PAGES.with_borrow_mut(|pages| pages.popup_created(self.own.key()));
                 return self.own.ready();
+            }
+            if popup.is_none() {
+                return;
             }
             if let Some(host) = browser.host() {
                 devtools::watch(&self.own, &host);
@@ -1099,6 +1114,20 @@ mod tests {
         assert_eq!(without_overtaken(asked), left);
         let asked = vec![load(BLANK), show];
         assert_eq!(without_overtaken(asked.clone()), asked);
+    }
+
+    #[test]
+    fn a_created_popup_leaves_only_its_own_list_of_pending_popups() {
+        let mut pages = Pages::default();
+        for link in [1, 2] {
+            let opener = pages.open.entry((link, 1)).or_default();
+            opener.popups.extend([(10, 2), (11, 3)]);
+        }
+
+        pages.popup_created((1, 2));
+
+        assert_eq!(pages.open[&(1, 1)].popups, HashMap::from([(11, 3)]));
+        assert_eq!(pages.open[&(2, 1)].popups.len(), 2);
     }
 
     #[test]

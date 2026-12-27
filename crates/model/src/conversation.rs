@@ -280,13 +280,16 @@ impl Tool {
     pub fn answered(&self) -> Vec<Option<String>> {
         let questions = self.questions().unwrap_or_default();
         let output = self.output.as_deref().unwrap_or_default();
+        let name = self.name.rsplit('.').next().unwrap_or_default();
         if let Some(by_id) = coded_answers(output) {
             questions
                 .iter()
                 .map(|q| by_id.iter().find(|(id, _)| *id == q.id))
                 .map(|found| found.map(|(_, answer)| answer.clone()))
                 .collect()
-        } else if let Some(numbered) = numbered_answers(output) {
+        } else if name.eq_ignore_ascii_case("ask_question")
+            && let Some(numbered) = numbered_answers(output)
+        {
             (1..=questions.len())
                 .map(|n| {
                     numbered
@@ -302,7 +305,11 @@ impl Tool {
                 .map(|q| {
                     quoted
                         .iter()
-                        .find(|(text, answer)| *text == q.text && answer != "Unanswered")
+                        .find(|(text, answer)| {
+                            *text == q.text
+                                && !(name.eq_ignore_ascii_case("question")
+                                    && answer == "Unanswered")
+                        })
                         .map(|(_, answer)| answer.clone())
                 })
                 .collect()
@@ -623,6 +630,23 @@ mod tests {
                  You can now continue with these answers in mind."
             )),
         )
+    }
+
+    #[test]
+    fn unanswered_is_a_real_claude_answer() {
+        let tool = claude_asked(&[("Status?", &[], false)], r#""Status?"="Unanswered""#);
+        assert_eq!(tool.answered(), [Some("Unanswered".into())]);
+        assert!(!tool.dismissed());
+    }
+
+    #[test]
+    fn quoted_answers_keep_lines_that_look_like_numbered_answers() {
+        let text = "Use these labels:\nA1: apples\nA2: pears";
+        let tool = claude_asked(
+            &[("Labels?", &[], false)],
+            &format!(r#""Labels?"="{text}""#),
+        );
+        assert_eq!(tool.answered(), [Some(text.to_owned())]);
     }
 
     #[test]

@@ -345,7 +345,10 @@ pub fn spot_now(comment: &Comment, lines: &[DiffLine]) -> SpotNow {
     let wanted = comment.quoted.len();
     if wanted > 0 {
         for run in side_lines.windows(wanted) {
-            if read(run) == comment.quoted {
+            let consecutive = run
+                .windows(2)
+                .all(|pair| side(pair[0]).and_then(|n| n.checked_add(1)) == side(pair[1]));
+            if consecutive && read(run) == comment.quoted {
                 return SpotNow::Moved {
                     lines: window(lines, run[0], run[wanted - 1], SPOT_AROUND),
                 };
@@ -680,6 +683,18 @@ mod tests {
         assert_eq!(c.anchor.start, 3);
         // Lines that are not there as quoted keep no context.
         assert_eq!(context_of(&c, &edited), None);
+    }
+
+    #[test]
+    fn a_quote_cannot_move_across_a_gap_between_hunks() {
+        let c = comment(&["two", "three"], 3);
+        let now = [
+            line(DiffKind::Hunk, "@@ -9,0 +10 @@"),
+            line(DiffKind::Added, "+two"),
+            line(DiffKind::Hunk, "@@ -28,0 +30 @@"),
+            line(DiffKind::Added, "+three"),
+        ];
+        assert_eq!(spot_now(&c, &now), SpotNow::Gone);
     }
 
     #[test]

@@ -92,9 +92,11 @@ impl Resource {
         }
         match self.reach() {
             Reach::Path => {
-                let trimmed = self.target.trim_end_matches('/');
+                let drive = has_drive(&self.target);
+                let separator = |c| c == '/' || (drive && c == '\\');
+                let trimmed = self.target.trim_end_matches(separator);
                 trimmed
-                    .rsplit('/')
+                    .rsplit(separator)
                     .next()
                     .filter(|name| !name.is_empty())
                     .unwrap_or(trimmed)
@@ -228,6 +230,9 @@ mod tests {
     #[test]
     fn a_path_is_called_by_its_last_part_and_an_address_by_what_follows_its_scheme() {
         assert_eq!(resource("/srv/docs/", None, None).title(), "docs");
+        assert_eq!(resource(r"C:\srv\docs\", None, None).title(), "docs");
+        assert_eq!(resource(r"C:/srv\plan.md", None, None).title(), "plan.md");
+        assert_eq!(resource(r"/srv/a\b", None, None).title(), r"a\b");
         assert_eq!(resource("/", None, None).title(), "");
         assert_eq!(
             resource("https://example.com/guide/", None, None).title(),
