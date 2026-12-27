@@ -406,9 +406,11 @@ impl Remote {
             forwarding.sockets.push(path.to_path_buf());
             let remote = self.clone();
             forwarding.tasks.push(tokio::spawn(async move {
+                let mut streams = tokio::task::JoinSet::new();
                 while let Ok(mut local) = listener.accept().await {
                     let remote = remote.clone();
-                    tokio::spawn(async move {
+                    while streams.try_join_next().is_some() {}
+                    streams.spawn(async move {
                         if let Ok(mut far) = remote.open(channel).await {
                             let _ = tokio::io::copy_bidirectional(&mut local, &mut far).await;
                         }
@@ -828,6 +830,23 @@ mod tests {
                 .await
                 .is_ok()
         );
+    }
+
+    #[tokio::test]
+    async fn dropping_the_forwarding_closes_open_work_and_terminal_streams() {
+        let setup = setup().await;
+        let (_, remote) = paired(&setup);
+        let (_dir, work, terminal) = sockets();
+        let forwarding = remote.forward(&work, &terminal).unwrap();
+        let mut work = BufReader::new(tsumugi_sys::local::connect(&work).await.unwrap());
+        let mut terminal = tsumugi_sys::local::connect(&terminal).await.unwrap();
+        assert!(next_line(&mut work).await.is_some());
+        terminal.write_all(b"x").await.unwrap();
+        assert_eq!(terminal.read_u8().await.unwrap(), b'x');
+
+        drop(forwarding);
+        assert_eq!(next_line(&mut work).await, None);
+        assert_eq!(next_line(&mut BufReader::new(terminal)).await, None);
     }
 
     #[tokio::test]
