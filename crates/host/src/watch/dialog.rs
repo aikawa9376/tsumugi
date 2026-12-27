@@ -4,6 +4,7 @@
 //! time that window draws it anew, and told that window. An agent reports
 //! no status for a dialog it opens itself, so only its screen tells.
 
+use std::collections::VecDeque;
 use std::time::Duration;
 
 use tsumugi_model::Agent;
@@ -18,13 +19,39 @@ use crate::work::Redrawn;
 /// How long the daemon is given to show a screen.
 const VISIBLE_WAIT: Duration = Duration::from_millis(300);
 
+async fn next_redraw(
+    redraws: &mut UnboundedReceiver<Redrawn>,
+    pending: &mut VecDeque<Redrawn>,
+) -> Option<Redrawn> {
+    if pending.is_empty() {
+        pending.push_back(redraws.recv().await?);
+    }
+    // Include arrivals during the last read without letting a busy session
+    // postpone another window's turn indefinitely.
+    for _ in 0..redraws.len() {
+        let Ok(latest) = redraws.try_recv() else {
+            break;
+        };
+        if let Some(old) = pending
+            .iter_mut()
+            .find(|r| r.window == latest.window && r.session == latest.session)
+        {
+            *old = latest;
+        } else {
+            pending.push_back(latest);
+        }
+    }
+    pending.pop_front()
+}
+
 pub(super) async fn watch(watched: Watched, mut redraws: UnboundedReceiver<Redrawn>) {
     let daemon = crate::daemon::daemon();
+    let mut pending = VecDeque::new();
     while let Some(Redrawn {
         window,
         session,
         agent,
-    }) = redraws.recv().await
+    }) = next_redraw(&mut redraws, &mut pending).await
     {
         let Some(id) = id_of(&session) else {
             continue;
@@ -62,6 +89,43 @@ mod tests {
             .lines()
             .map(String::from)
             .collect()
+    }
+
+    #[tokio::test]
+    async fn only_the_latest_redraw_per_window_and_session_is_read_even_after_a_slow_read() {
+        use crate::work::WindowId;
+        let redraw = |window, session: &str, agent| Redrawn {
+            window: WindowId(window),
+            session: session.into(),
+            agent,
+        };
+        let (send, mut redraws) = tokio::sync::mpsc::unbounded_channel();
+        let mut pending = VecDeque::new();
+        let first = redraw(1, "a", Agent::Claude);
+        let other_window = redraw(2, "a", Agent::Claude);
+        send.send(first.clone()).unwrap();
+        send.send(redraw(1, "b", Agent::Codex)).unwrap();
+        send.send(other_window.clone()).unwrap();
+        assert_eq!(
+            next_redraw(&mut redraws, &mut pending).await,
+            Some(first.clone())
+        );
+
+        // While the first read waits, B opens Claude's model picker.
+        let picker = redraw(1, "b", Agent::Claude);
+        send.send(picker.clone()).unwrap();
+        send.send(first.clone()).unwrap();
+        send.send(first.clone()).unwrap();
+        drop(send);
+        let latest = next_redraw(&mut redraws, &mut pending).await.unwrap();
+        assert_eq!(latest, picker);
+        assert!(dialog_open(latest.agent, &claude_screen("model")));
+        assert_eq!(
+            next_redraw(&mut redraws, &mut pending).await,
+            Some(other_window)
+        );
+        assert_eq!(next_redraw(&mut redraws, &mut pending).await, Some(first));
+        assert!(next_redraw(&mut redraws, &mut pending).await.is_none());
     }
 
     #[test]
