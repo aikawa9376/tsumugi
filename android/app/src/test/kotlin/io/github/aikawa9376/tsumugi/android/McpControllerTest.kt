@@ -51,9 +51,11 @@ private class McpCalls {
     )
 
     fun controller() = McpController(CoroutineScope(Dispatchers.Unconfined), gateway) { "new-id" }
+
+    fun openedController() = controller().also { it.opened(mcpHere) }
 }
 
-private fun waitingConfirmation(change: McpChange? = null) =
+private fun waitingConfirmation() =
     McpSaveOutcome.NeedsConfirmation(mcpConfirmation(), mcpPage())
 
 class McpControllerTest {
@@ -77,8 +79,7 @@ class McpControllerTest {
     @Test
     fun the_page_reads_once_when_it_comes_in_front_and_again_on_the_next_visit() {
         val calls = McpCalls()
-        val controller = calls.controller()
-        controller.opened(mcpHere)
+        val controller = calls.openedController()
         controller.opened(mcpHere)
         assertEquals(1, calls.reads.size)
         assertEquals(McpLoad.Ready, controller.state.value.load)
@@ -103,8 +104,7 @@ class McpControllerTest {
     fun a_work_host_that_does_not_speak_the_page_is_asked_nothing_more() = runBlocking {
         val calls = McpCalls()
         calls.read = { McpReadOutcome.Unsupported("update the work machine") }
-        val controller = calls.controller()
-        controller.opened(mcpHere)
+        val controller = calls.openedController()
         assertEquals(McpLoad.Unsupported("update the work machine"), controller.state.value.load)
         assertFalse(controller.openNew(mcpHere))
         assertEquals(McpStep.Stay, controller.switch(mcpHere, mcpRow(), false))
@@ -115,8 +115,7 @@ class McpControllerTest {
     fun a_read_that_raises_says_it_failed_and_a_retry_reads_again() {
         val calls = McpCalls()
         calls.read = { error("the route broke") }
-        val controller = calls.controller()
-        controller.opened(mcpHere)
+        val controller = calls.openedController()
         assertEquals(McpLoad.Failed("the route broke"), controller.state.value.load)
         calls.read = { McpReadOutcome.Loaded(mcpPage()) }
         controller.reload(mcpHere)
@@ -128,8 +127,7 @@ class McpControllerTest {
         val calls = McpCalls()
         val gate = CompletableDeferred<McpReadOutcome>()
         calls.read = { gate.await() }
-        val controller = calls.controller()
-        controller.opened(mcpHere)
+        val controller = calls.openedController()
         controller.connection(mcpHereAgain)
         gate.complete(McpReadOutcome.Loaded(mcpPage("old")))
         assertNull(controller.state.value.page)
@@ -141,8 +139,7 @@ class McpControllerTest {
     @Test
     fun a_switch_sends_one_change_and_says_it_applies_to_new_sessions() = runBlocking {
         val calls = McpCalls()
-        val controller = calls.controller()
-        controller.opened(mcpHere)
+        val controller = calls.openedController()
         assertEquals(McpStep.ToList, controller.switch(mcpHere, mcpRow(), false))
         assertEquals(listOf<McpChange>(McpChange.Switch("id-a", false)), calls.saves)
         val notice = controller.state.value.notice as ManageNotice.Done
@@ -154,8 +151,7 @@ class McpControllerTest {
     fun a_switch_the_host_asks_to_confirm_shows_its_review_and_sends_nothing_again() = runBlocking {
         val calls = McpCalls()
         calls.save = { waitingConfirmation() }
-        val controller = calls.controller()
-        controller.opened(mcpHere)
+        val controller = calls.openedController()
         assertEquals(McpStep.ToReview, controller.switch(mcpHere, mcpRow(enabled = false), true))
         assertEquals(1, calls.saves.size)
         assertTrue("nothing is confirmed on the user's behalf", calls.confirms.isEmpty())
@@ -166,8 +162,7 @@ class McpControllerTest {
     fun the_confirmation_sends_the_same_change_with_exactly_the_references_the_review_showed() = runBlocking {
         val calls = McpCalls()
         calls.save = { waitingConfirmation() }
-        val controller = calls.controller()
-        controller.opened(mcpHere)
+        val controller = calls.openedController()
         controller.switch(mcpHere, mcpRow(enabled = false), true)
         val refs = controller.state.value.review!!.confirmation.refs
         assertEquals(McpStep.ToList, controller.confirm(mcpHere))
@@ -193,8 +188,7 @@ class McpControllerTest {
     @Test
     fun a_server_that_is_not_waiting_is_not_reviewed() = runBlocking {
         val calls = McpCalls()
-        val controller = calls.controller()
-        controller.opened(mcpHere)
+        val controller = calls.openedController()
         assertEquals(McpStep.Stay, controller.reviewWaiting(mcpHere, mcpRow(standing = McpStanding.ON)))
         assertTrue(calls.saves.isEmpty())
     }
@@ -203,9 +197,7 @@ class McpControllerTest {
     fun a_form_is_reviewed_and_confirmed_with_the_same_definition_the_same_id_and_the_typed_secret() = runBlocking {
         val calls = McpCalls()
         calls.save = { waitingConfirmation() }
-        val controller = calls.controller()
-        controller.opened(mcpHere)
-        controller.typedForm()
+        val controller = calls.openedController().typedForm()
 
         assertEquals(McpStep.ToReview, controller.save(mcpHere))
         assertTrue("saving never confirms", calls.confirms.isEmpty())
@@ -227,9 +219,7 @@ class McpControllerTest {
     fun cancelling_the_review_leaves_the_form_as_typed_and_sends_nothing() = runBlocking {
         val calls = McpCalls()
         calls.save = { waitingConfirmation() }
-        val controller = calls.controller()
-        controller.opened(mcpHere)
-        controller.typedForm()
+        val controller = calls.openedController().typedForm()
         controller.save(mcpHere)
         controller.cancelReview()
         assertNull(controller.state.value.review)
@@ -243,9 +233,7 @@ class McpControllerTest {
     fun an_edit_after_the_review_was_shown_means_it_cannot_be_confirmed() = runBlocking {
         val calls = McpCalls()
         calls.save = { waitingConfirmation() }
-        val controller = calls.controller()
-        controller.opened(mcpHere)
-        controller.typedForm()
+        val controller = calls.openedController().typedForm()
         controller.save(mcpHere)
         controller.editDraft { it.copy(url = "https://changed.example/mcp") }
         assertEquals(McpStep.Stay, controller.confirm(mcpHere))
@@ -256,9 +244,7 @@ class McpControllerTest {
     fun the_confirmation_of_a_review_that_came_after_the_connection_changed_is_not_sent() = runBlocking {
         val calls = McpCalls()
         calls.save = { waitingConfirmation() }
-        val controller = calls.controller()
-        controller.opened(mcpHere)
-        controller.typedForm()
+        val controller = calls.openedController().typedForm()
         controller.save(mcpHere)
         controller.connection(mcpHereAgain)
         assertEquals(McpStep.Stay, controller.confirm(mcpHereAgain))
@@ -271,9 +257,7 @@ class McpControllerTest {
     fun a_stale_form_keeps_what_was_typed_with_the_fresh_list_and_can_be_saved_again() = runBlocking {
         val calls = McpCalls()
         calls.save = { McpSaveOutcome.Conflict("The servers changed elsewhere; nothing was saved", mcpPage("r2")) }
-        val controller = calls.controller()
-        controller.opened(mcpHere)
-        controller.typedForm()
+        val controller = calls.openedController().typedForm()
         assertEquals(McpStep.ToForm, controller.save(mcpHere))
         val state = controller.state.value
         assertEquals("r2", state.page!!.revision)
@@ -289,9 +273,7 @@ class McpControllerTest {
     fun what_the_host_finds_wrong_is_shown_beside_the_form_and_the_form_is_kept() = runBlocking {
         val calls = McpCalls()
         calls.save = { McpSaveOutcome.Invalid(listOf(io.github.aikawa9376.tsumugi.core.McpProblemView("new-id", listOf("A name has 1 to 64 characters"))), mcpPage()) }
-        val controller = calls.controller()
-        controller.opened(mcpHere)
-        controller.typedForm()
+        val controller = calls.openedController().typedForm()
         assertEquals(McpStep.ToForm, controller.save(mcpHere))
         assertEquals("A name has 1 to 64 characters", controller.state.value.problems.single().messages.single())
         assertNotNull(controller.state.value.draft)
@@ -301,9 +283,7 @@ class McpControllerTest {
     fun a_change_that_may_have_been_made_is_not_shown_as_done_drops_the_secret_and_reads_again() = runBlocking {
         val calls = McpCalls()
         calls.save = { McpSaveOutcome.Unknown("no answer") }
-        val controller = calls.controller()
-        controller.opened(mcpHere)
-        controller.typedForm()
+        val controller = calls.openedController().typedForm()
         assertEquals(McpStep.ToList, controller.save(mcpHere))
         assertEquals(ManageNotice.Unknown("no answer"), controller.state.value.notice)
         assertNull(controller.state.value.draft)
@@ -318,9 +298,7 @@ class McpControllerTest {
     fun a_failed_change_says_so_keeps_the_form_and_is_not_read_again() = runBlocking {
         val calls = McpCalls()
         calls.save = { McpSaveOutcome.Failed("The work machine refused") }
-        val controller = calls.controller()
-        controller.opened(mcpHere)
-        controller.typedForm()
+        val controller = calls.openedController().typedForm()
         assertEquals(McpStep.ToForm, controller.save(mcpHere))
         assertEquals(ManageNotice.Failed("The work machine refused"), controller.state.value.notice)
         assertNotNull(controller.state.value.draft)
@@ -332,8 +310,7 @@ class McpControllerTest {
         val calls = McpCalls()
         val gate = CompletableDeferred<McpSaveOutcome>()
         calls.save = { gate.await() }
-        val controller = calls.controller()
-        controller.opened(mcpHere)
+        val controller = calls.openedController()
         val first = async(Dispatchers.Unconfined) {controller.switch(mcpHere, mcpRow(), false) }
         assertEquals(McpStep.Stay, controller.switch(mcpHere, mcpRow(), false))
         assertEquals(McpStep.Stay, controller.delete(mcpHere, mcpRow()))
@@ -346,8 +323,7 @@ class McpControllerTest {
     @Test
     fun a_change_is_not_sent_for_a_connection_that_is_gone_or_a_server_the_list_does_not_hold() = runBlocking {
         val calls = McpCalls()
-        val controller = calls.controller()
-        controller.opened(mcpHere)
+        val controller = calls.openedController()
         assertEquals(McpStep.Stay, controller.switch(null, mcpRow(), false))
         assertEquals(McpStep.Stay, controller.switch(mcpHereAgain, mcpRow(), false))
         assertEquals(McpStep.Stay, controller.delete(mcpHere, mcpRow(id = "gone")))
@@ -359,8 +335,7 @@ class McpControllerTest {
         val calls = McpCalls()
         val gate = CompletableDeferred<McpSaveOutcome>()
         calls.save = { gate.await() }
-        val controller = calls.controller()
-        controller.opened(mcpHere)
+        val controller = calls.openedController()
         val first = async(Dispatchers.Unconfined) {controller.delete(mcpHere, mcpRow()) }
         controller.connection(mcpHereAgain)
         assertEquals(ManageNotice.Unknown(CONNECTION_CHANGED_DURING_CHANGE), controller.state.value.notice)
@@ -373,8 +348,7 @@ class McpControllerTest {
     @Test
     fun a_delete_sends_the_delete_change() = runBlocking {
         val calls = McpCalls()
-        val controller = calls.controller()
-        controller.opened(mcpHere)
+        val controller = calls.openedController()
         assertEquals(McpStep.ToList, controller.delete(mcpHere, mcpRow()))
         assertEquals(listOf<McpChange>(McpChange.Delete("id-a")), calls.saves)
     }
@@ -383,9 +357,7 @@ class McpControllerTest {
 
     @Test
     fun opening_a_server_for_edit_holds_no_secret_value_and_a_template_gets_the_phone_s_id() {
-        val calls = McpCalls()
-        val controller = calls.controller()
-        controller.opened(mcpHere)
+        val controller = McpCalls().openedController()
         assertTrue(controller.openEdit(mcpHere, mcpRow()))
         assertFalse(controller.state.value.draft!!.isNew)
         assertTrue(controller.openTemplate(mcpHere, mcpDefinition(id = "", headers = listOf(McpEntryInput("Authorization", McpEntryHow.SECRET, "")))))
@@ -398,9 +370,7 @@ class McpControllerTest {
     fun leaving_the_form_drops_the_secret_but_the_review_screen_keeps_it() = runBlocking {
         val calls = McpCalls()
         calls.save = { waitingConfirmation() }
-        val controller = calls.controller()
-        controller.opened(mcpHere)
-        controller.typedForm()
+        val controller = calls.openedController().typedForm()
         controller.save(mcpHere)
         controller.entered(SettingsRoute.McpReview(McpFrom.List))
         assertNotNull(controller.state.value.draft)
@@ -413,10 +383,7 @@ class McpControllerTest {
 
     @Test
     fun the_page_going_out_of_front_drops_the_secret() {
-        val calls = McpCalls()
-        val controller = calls.controller()
-        controller.opened(mcpHere)
-        controller.typedForm()
+        val controller = McpCalls().openedController().typedForm()
         controller.left()
         assertNull(controller.state.value.draft)
     }
@@ -428,8 +395,7 @@ class McpControllerTest {
         val calls = McpCalls()
         val gate = CompletableDeferred<McpProbeOutcome>()
         calls.probe = { gate.await() }
-        val controller = calls.controller()
-        controller.opened(mcpHere)
+        val controller = calls.openedController()
         assertTrue("reading never checks", calls.probes.isEmpty())
         controller.probe(mcpHere, mcpRow())
         controller.probe(mcpHere, mcpRow())
@@ -441,8 +407,7 @@ class McpControllerTest {
     @Test
     fun a_server_the_host_cannot_start_is_not_checked() {
         val calls = McpCalls()
-        val controller = calls.controller()
-        controller.opened(mcpHere)
+        val controller = calls.openedController()
         controller.probe(mcpHere, mcpRow(canCheck = false))
         assertTrue(calls.probes.isEmpty())
     }
@@ -452,8 +417,7 @@ class McpControllerTest {
     @Test
     fun a_query_under_three_characters_asks_nothing_and_shows_the_hint() {
         val calls = McpCalls()
-        val controller = calls.controller()
-        controller.opened(mcpHere)
+        val controller = calls.openedController()
         controller.query("fi")
         controller.search(mcpHere)
         controller.searchIfDue(mcpHere)
@@ -464,8 +428,7 @@ class McpControllerTest {
     @Test
     fun the_registry_is_asked_with_the_trimmed_query_once_and_the_answer_is_shown() {
         val calls = McpCalls()
-        val controller = calls.controller()
-        controller.opened(mcpHere)
+        val controller = calls.openedController()
         controller.query(" files ")
         controller.searchIfDue(mcpHere)
         controller.searchIfDue(mcpHere)
@@ -478,8 +441,7 @@ class McpControllerTest {
         val calls = McpCalls()
         val gate = CompletableDeferred<McpRegistryOutcome>()
         calls.search = { _, _ -> gate.await() }
-        val controller = calls.controller()
-        controller.opened(mcpHere)
+        val controller = calls.openedController()
         controller.query("files")
         controller.search(mcpHere)
         controller.query("filesystem")
@@ -494,8 +456,7 @@ class McpControllerTest {
         calls.search = { q, cursor ->
             McpRegistryOutcome.Found(q, listOf(McpCandidateView(if (cursor == null) "a" else "b", "", "", "1", null, emptyList())), if (cursor == null) "c1" else null)
         }
-        val controller = calls.controller()
-        controller.opened(mcpHere)
+        val controller = calls.openedController()
         controller.more(mcpHere)
         assertTrue("nothing to continue", calls.searches.isEmpty())
         controller.query("files")
@@ -511,8 +472,7 @@ class McpControllerTest {
     fun a_registry_that_fails_says_why_and_a_new_query_asks_again() {
         val calls = McpCalls()
         calls.search = { _, _ -> McpRegistryOutcome.RegistryFailed("registry is down") }
-        val controller = calls.controller()
-        controller.opened(mcpHere)
+        val controller = calls.openedController()
         controller.query("files")
         controller.search(mcpHere)
         assertEquals("registry is down", controller.state.value.search.error)
@@ -526,8 +486,7 @@ class McpControllerTest {
     @Test
     fun the_other_tools_are_looked_in_only_when_asked() {
         val calls = McpCalls()
-        val controller = calls.controller()
-        controller.opened(mcpHere)
+        val controller = calls.openedController()
         controller.entered(SettingsRoute.McpFound)
         assertEquals(0, calls.discovers)
         controller.scan(mcpHere)
