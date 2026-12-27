@@ -5,8 +5,10 @@ Each keeps its query, cursor, scroll position and folds. Find searches the activ
 
 Tree keeps the view by directory; Agents shows sessions across connected
 machines independently of the tree's folds. Sessions can be opened with
-the keyboard or a click. Moving the cursor to a session shows its tab while
-the keys stay in Agents. Agent rows offer session actions in their context
+the keyboard or a click. The cursor moved to a session shows its tab once it
+rests there a moment, so that a held `j` or `k` passes the rows between; the
+keys stay in Agents. Whatever is done next, sooner than that, finds the row
+shown. Agent rows offer session actions in their context
 menus, applied to the row the menu was opened on. A session already shown is
 shown where it is, not in a second window.
 When the keys come into Agents from elsewhere, as `]]`, `[[` or two Escapes
@@ -91,3 +93,5 @@ The panel reads the requester from the work host and does not work it out.
 - the keys coming into Agents unfold the family of that session
 - switching from the tree to Agents puts the cursor on the session opened from the tree
 - the keys coming into Agents with no session shown leave the cursor
+- a held key passes rows and shows the one it rests on, in Tree and Agents
+- the details gone into from Agents go on telling of its row

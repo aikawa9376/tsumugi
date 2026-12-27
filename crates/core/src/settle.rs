@@ -289,6 +289,10 @@ fn overlay_naming(state: &mut ViewState, _: &mut Vec<Effect>) {
 /// Details keeps following the sidebar when it takes focus from there.
 fn details_shown(state: &mut ViewState, _: &mut Vec<Effect>) {
     use content::Area;
+    // The cursor is passing rows: the panel waits for the one it rests on.
+    if state.sidebar.due.is_some() {
+        return;
+    }
     match state.content.focus {
         Area::Sidebar => state.details.sidebar_tab = Some(state.content.active().cloned()),
         Area::Details
@@ -423,8 +427,10 @@ fn details_told(state: &mut ViewState, _: &mut Vec<Effect>) {
     let open = state.chrome.panels.layout.show_details;
     let settings = &state.config.settings;
     details::follow_settings(&mut state.details, open, &settings.details, &settings.panel);
-    let selected = crate::sidebar::selected(state);
-    details::follow_selected(&mut state.details, selected.as_ref());
+    if state.sidebar.due.is_none() {
+        let selected = crate::sidebar::selected(state);
+        details::follow_selected(&mut state.details, selected.as_ref());
+    }
 }
 
 /// The details panel shows the account usage of the agent the focused

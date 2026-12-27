@@ -11,7 +11,7 @@ that
 ([tree](tree.md)). A window showing an image a
 session's console drew is described as that session, and one showing a file
 in the worktree already described keeps the session described before.
-While the keys are in Tree or Agents, the panel follows the cursor too: on
+While the keys are in Tree or Agents, the panel follows the cursor too, once it rests: on
 a row no window shows it tells of the worktree that row is in, of a task or
 a local issue's row the folder it was worked in. Moving into Details keeps
 that selection until you focus the console or prompt or switch content tabs.

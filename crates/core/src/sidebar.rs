@@ -106,6 +106,11 @@ pub struct Sidebar {
     pub filter: String,
     pub filtering: bool,
     pub totals: Counts,
+    /// The row the cursor came to and that is not shown yet, none within for
+    /// one that shows nothing.
+    pub(crate) due: Option<Option<tree::nav::Item>>,
+    /// How often the cursor moved, to tell its last move from those before.
+    pub(crate) moves: u64,
     rows: Vec<Row>,
     all: Vec<Row>,
     built: Option<BuiltFrom>,
@@ -443,9 +448,15 @@ pub(crate) fn follow_shown(state: &mut crate::state::ViewState) {
 }
 
 /// The sidebar row commands act on, independently of the other tab's cursor.
+/// The details panel gone into from Agents goes on telling of its row.
 pub fn selected(state: &crate::state::ViewState) -> Option<tree::nav::Item> {
-    if state.content.focus == crate::content::Area::Sidebar && state.sidebar.panel == Panel::Agents
-    {
+    use crate::content::Area;
+    let from_sidebar = match state.content.focus {
+        Area::Sidebar => true,
+        Area::Details => state.details.sidebar_tab.is_some(),
+        _ => false,
+    };
+    if from_sidebar && state.sidebar.panel == Panel::Agents {
         let key = state.sidebar.selected.as_ref()?;
         match &key.identity {
             Identity::Session(id) => Some(tree::nav::Item::Session(
@@ -552,12 +563,56 @@ pub(crate) fn press(
         }
         _ => return None,
     }
-    if state.sidebar.selected != before
-        && let Some(item) = selected(state)
-    {
-        return Some(crate::content::preview_row(state, &item));
+    if state.sidebar.selected != before {
+        let row = selected(state);
+        return Some(preview_soon(state, row));
     }
     Some(Vec::new())
+}
+
+/// Show `row` once the cursor rests on it: a held key passes many rows, and
+/// showing each would hold the cursor back.
+pub(crate) fn preview_soon(
+    state: &mut crate::state::ViewState,
+    row: Option<tree::nav::Item>,
+) -> Vec<crate::effect::Effect> {
+    state.sidebar.moves += 1;
+    state.sidebar.due = Some(row);
+    vec![crate::effect::Effect::PreviewSoon(state.sidebar.moves)]
+}
+
+/// Show the row the cursor rests on, if it is not shown yet.
+pub(crate) fn preview_due(state: &mut crate::state::ViewState) -> Vec<crate::effect::Effect> {
+    match state.sidebar.due.take() {
+        Some(Some(row)) => crate::content::preview_row(state, &row),
+        _ => Vec::new(),
+    }
+}
+
+/// Whether `msg` leaves the row the cursor came to waiting to be shown:
+/// anything else the user does acts on what the cursor is on, so it is shown
+/// first.
+pub(crate) fn passes_rows(msg: &crate::msg::Msg) -> bool {
+    use crate::actions::Action;
+    use crate::msg::Msg;
+    use tree::Key;
+    matches!(
+        msg,
+        Msg::PreviewDue(_)
+            | Msg::Host { .. }
+            | Msg::Key { .. }
+            | Msg::BoardClock(_)
+            | Msg::TreeKey(Key::Down | Key::Up | Key::First | Key::Last)
+            | Msg::Perform {
+                action: Action::CursorDown
+                    | Action::CursorUp
+                    | Action::CursorFirst
+                    | Action::CursorLast
+                    | Action::FilerDown
+                    | Action::FilerUp,
+                ..
+            }
+    )
 }
 
 pub(crate) fn toggle(view: &mut Sidebar, key: NodeKey) {

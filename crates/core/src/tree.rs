@@ -822,7 +822,12 @@ pub(crate) fn move_cursor(state: &mut crate::state::ViewState, key: Key) -> Vec<
         && state.content.focus == crate::content::Area::Sidebar
         && let Some(row) = state.tree.selected.clone()
     {
-        effects.extend(crate::content::preview_row(state, &row));
+        effects.extend(match key {
+            Key::Down | Key::Up | Key::First | Key::Last => {
+                crate::sidebar::preview_soon(state, Some(row))
+            }
+            Key::Fold | Key::Into | Key::Hidden => crate::content::preview_row(state, &row),
+        });
     }
     effects
 }

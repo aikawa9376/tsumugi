@@ -75,6 +75,7 @@ impl Start {
             | Msg::MenuRun { .. }
             | Msg::HeldKey(_)
             | Msg::TreeKey(_)
+            | Msg::PreviewDue(_)
             | Msg::OpenRow { .. }
             | Msg::PanelToggle(_)
             | Msg::PanelShow(_)

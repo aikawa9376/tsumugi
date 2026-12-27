@@ -56,6 +56,10 @@ impl Scenario {
                         event,
                     }));
                 }
+                // The cursor rests after each message.
+                if let Effect::PreviewSoon(moves) = &effect {
+                    queue.push_back(Msg::PreviewDue(*moves));
+                }
                 last.push(effect);
             }
         }

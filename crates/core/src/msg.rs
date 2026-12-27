@@ -26,6 +26,9 @@ use crate::zoom;
 pub enum Msg {
     SidebarPanel(crate::sidebar::Panel),
     SidebarSelect(crate::sidebar::NodeKey),
+    /// The sidebar's cursor rested after the move so counted
+    /// ([`crate::effect::Effect::PreviewSoon`]).
+    PreviewDue(u64),
     SidebarFold(crate::sidebar::NodeKey),
     SidebarFilter(String),
     SidebarFiltering(bool),

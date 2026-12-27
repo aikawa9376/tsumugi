@@ -407,6 +407,88 @@ fn every_details_tab_follows_the_agents_cursor_while_the_keys_stay_in_agents() {
 }
 
 #[test]
+fn the_details_gone_into_from_agents_go_on_telling_of_its_row() {
+    use crate::chrome::panels::layout::Side;
+
+    let run = family()
+        .send(crate::testing::show(Tab::Session(here(), "parent".into())))
+        .send(Msg::PanelShow(Side::Details))
+        .send(Msg::SidebarPanel(Panel::Tree))
+        .send(Msg::TreeCursor(tree::nav::Item::Worktree(
+            here(),
+            "/r/independent".into(),
+        )))
+        .send(Msg::SidebarPanel(Panel::Agents))
+        .send(Msg::SidebarSelect(key("parent")))
+        .press("j");
+    let shown = run.state().details.shown.clone();
+    assert_eq!(shown.session.as_deref(), Some("child"));
+    let run = run.send(Msg::Focus(Area::Details));
+    assert_eq!(run.state().details.shown, shown);
+    assert_eq!(
+        selected(run.state()),
+        Some(tree::nav::Item::Session(here(), "child".into()))
+    );
+}
+
+#[test]
+fn a_held_key_passes_rows_and_shows_the_one_it_rests_on() {
+    use crate::actions::Action;
+    use crate::chrome::panels::layout::Side;
+    use crate::effect::Effect;
+    use crate::update::step;
+
+    let act = |action| Msg::Perform {
+        action,
+        key: None,
+        probe: Box::default(),
+    };
+    for panel in [Panel::Agents, Panel::Tree] {
+        let run = family()
+            .send(crate::testing::show(Tab::Session(here(), "parent".into())))
+            .send(Msg::PanelShow(Side::Details))
+            .send(Msg::SidebarPanel(panel));
+        let mut state = run.state().clone();
+        step(&mut state, act(Action::CursorFirst));
+        let before = (
+            state.content.active().cloned(),
+            state.details.shown.clone(),
+            selected(&state),
+        );
+        let mut moved = Vec::new();
+        for _ in 0..3 {
+            moved = step(&mut state, act(Action::CursorDown));
+            assert!(
+                !moved.iter().any(|e| matches!(e, Effect::Host { .. })),
+                "{panel:?}: {moved:?}"
+            );
+        }
+        assert_ne!(selected(&state), before.2);
+        assert_eq!(state.content.active(), before.0.as_ref());
+        assert_eq!(state.details.shown, before.1);
+        let Some(Effect::PreviewSoon(last)) =
+            moved.iter().find(|e| matches!(e, Effect::PreviewSoon(_)))
+        else {
+            panic!("{panel:?}: the row is to be shown later");
+        };
+        // A move before the last does not show what the cursor is on now.
+        step(&mut state, Msg::PreviewDue(last - 1));
+        assert!(state.sidebar.due.is_some());
+        let rested = {
+            let mut state = state.clone();
+            step(&mut state, Msg::PreviewDue(*last));
+            state
+        };
+        assert!(rested.sidebar.due.is_none());
+        // Anything else done first acts on the row as if it were shown.
+        step(&mut state, Msg::Focus(Area::Details));
+        assert!(state.sidebar.due.is_none());
+        assert_eq!(state.content.active(), rested.content.active());
+        assert_eq!(state.details.shown, rested.details.shown);
+    }
+}
+
+#[test]
 fn moving_to_an_unavailable_parent_keeps_the_tab_that_was_shown() {
     let run = Scenario::new()
         .event(listing([session("child").parent(SessionId::new())]))

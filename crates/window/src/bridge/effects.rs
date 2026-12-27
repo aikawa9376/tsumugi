@@ -5,6 +5,10 @@ use tsumugi_core::details::Scroll;
 use super::{Action, Answer, AppCtx, Ask, Effect, EnvironmentId, HostLink, Key, Links, Msg, Rc};
 use crate::layout::Kept as _;
 
+/// How long the sidebar's cursor stays on a row before the row is shown:
+/// longer than a held key takes to repeat, and than quick taps are apart.
+const CURSOR_RESTS: std::time::Duration = std::time::Duration::from_millis(120);
+
 impl AppCtx {
     pub(super) fn run(&self, effects: Vec<Effect>) {
         // Taken out, as a request run may show another environment.
@@ -23,6 +27,13 @@ impl AppCtx {
             // The scaling hook draws chrome.zoom with this window's monitor
             // factor. Applying the raw adjustment here would briefly undo it.
             Effect::Zoom(_) => {}
+            Effect::PreviewSoon(moves) => {
+                let app = *self;
+                spawn(async move {
+                    tokio::time::sleep(CURSOR_RESTS).await;
+                    app.dispatch(Msg::PreviewDue(moves));
+                });
+            }
             Effect::Open { target, .. } => open([target]),
             Effect::OpenPort {
                 environment,

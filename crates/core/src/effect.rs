@@ -25,6 +25,9 @@ pub enum Effect {
     },
     /// Draw the window at this zoom.
     Zoom(f64),
+    /// Come back with [`crate::msg::Msg::PreviewDue`] once the sidebar's
+    /// cursor has rested a moment after this move.
+    PreviewSoon(u64),
 
     // The details panel.
     /// Open `target`, an address or a file of `environment`, in the app

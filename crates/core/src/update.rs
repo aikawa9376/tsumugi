@@ -19,6 +19,16 @@ pub fn step(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
 
 /// `msg` applied to the slices it concerns.
 pub fn update(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
+    let mut effects = if crate::sidebar::passes_rows(&msg) {
+        Vec::new()
+    } else {
+        crate::sidebar::preview_due(state)
+    };
+    effects.extend(apply(state, msg));
+    effects
+}
+
+fn apply(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
     state.content.layouts.selected = state.tree.named_project();
     if matches!(
         msg,
@@ -32,6 +42,13 @@ pub fn update(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
     }
     match msg {
         Msg::SidebarPanel(panel) => crate::sidebar::switch(state, panel),
+        Msg::PreviewDue(moves) => {
+            if state.sidebar.moves == moves {
+                crate::sidebar::preview_due(state)
+            } else {
+                Vec::new()
+            }
+        }
         Msg::SidebarSelect(key) => {
             if state.sidebar.rows().iter().any(|row| row.key == key) {
                 state.sidebar.selected = Some(key);
