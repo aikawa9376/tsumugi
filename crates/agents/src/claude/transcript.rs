@@ -13,6 +13,7 @@ use crate::tail::{Tail, Tailed, file_stamp};
 #[derive(Debug, Clone)]
 pub struct Transcript {
     path: PathBuf,
+    counting: bool,
     tail: Tail,
     found: Collector,
     agents: Subagents,
@@ -31,6 +32,7 @@ impl Transcript {
             agents: Subagents::new(&path),
             metrics: super::metrics::Collector::default(),
             path,
+            counting: false,
             tail: Tail::default(),
             found: Collector::new(cwd, home),
         }
@@ -40,11 +42,25 @@ impl Transcript {
     /// up may have changed. One that shrank, was replaced or is gone is read
     /// from its start. The transcripts of its subagents are read too.
     pub fn read(&mut self, exists: &dyn Fn(&Path) -> bool) -> bool {
+        if self.counting {
+            self.counting = false;
+            self.tail = Tail::default();
+            self.restart();
+        }
         let changed = self.read_own(exists);
         self.agents.look() || changed
     }
 
-    pub(super) fn read_own(&mut self, exists: &dyn Fn(&Path) -> bool) -> bool {
+    pub(super) fn refresh_stats(&mut self) {
+        if !self.counting {
+            self.counting = true;
+            self.agents = Subagents::new(&self.path);
+            self.found.clear_except_queue();
+        }
+        self.read_own(&|_| false);
+    }
+
+    fn read_own(&mut self, exists: &dyn Fn(&Path) -> bool) -> bool {
         let had = self.tail.opened();
         let Tailed::Lines {
             restarted,
@@ -60,8 +76,12 @@ impl Transcript {
             self.restart();
         }
         for v in values {
-            self.found.take(&v, exists);
-            self.agents.feed(&v);
+            if !self.counting || v["type"] == "queue-operation" {
+                self.found.take(&v, exists);
+            }
+            if !self.counting {
+                self.agents.feed(&v);
+            }
             self.metrics.feed(&v);
         }
         restarted || ended

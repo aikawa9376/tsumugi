@@ -654,6 +654,50 @@ fn a_claude_conversation_stamp_changes_when_its_transcript_grows() {
     assert_ne!(reader.stamp().unwrap(), first);
 }
 
+#[test]
+fn counting_claude_keeps_cost_and_queue_across_visibility_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("conversation.jsonl");
+    let mut reader = ClaudeConversation(super::transcript::Transcript::new(
+        &path,
+        dir.path(),
+        dir.path(),
+    ));
+    let say = |id: &str| {
+        crate::testing::append(
+            &path,
+            &format!(
+                "{}\n",
+                serde_json::json!({
+                    "type":"assistant","message":{"id":id,"model":"claude-opus-4-7",
+                    "content":[{"type":"text","text":id}],"usage":{"input_tokens":10,"output_tokens":2}}
+                })
+            ),
+        )
+    };
+    say("one");
+    crate::testing::append(
+        &path,
+        "{\"type\":\"queue-operation\",\"operation\":\"enqueue\",\"content\":\"next\"}\n",
+    );
+    let counted = reader.refresh_stats();
+    assert!(counted.estimated_cost().is_some());
+    assert_eq!(reader.queued(), ["next"]);
+    assert!(reader.messages().is_empty());
+    reader.read();
+    assert_eq!(reader.stats(), counted);
+    assert_eq!(reader.messages().len(), 1);
+    assert_eq!(reader.refresh_stats(), counted);
+    say("two");
+    let next = reader.refresh_stats();
+    assert_eq!(next.tokens.unwrap().total(), 24);
+    assert!(reader.messages().is_empty());
+    reader.read();
+    assert_eq!(reader.stats(), next);
+    assert_eq!(reader.messages().len(), 2);
+    assert_eq!(reader.queued(), ["next"]);
+}
+
 impl ConversationReader for ClaudeConversation {
     fn stamp(&self) -> Option<u64> {
         self.0.stamp()
@@ -668,7 +712,7 @@ impl ConversationReader for ClaudeConversation {
         self.0.stats()
     }
     fn refresh_stats(&mut self) -> tsumugi_model::ConversationStats {
-        self.0.read_own(&|p: &Path| p.is_file());
+        self.0.refresh_stats();
         self.stats()
     }
     fn pictures(&mut self) -> crate::links::Pictures {

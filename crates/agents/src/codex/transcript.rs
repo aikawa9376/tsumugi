@@ -137,6 +137,7 @@ pub(super) struct Transcript {
     lookup: Lookup,
     locate: Option<(PathBuf, String)>,
     cwd: PathBuf,
+    counting: bool,
     tail: Tail,
     found: Collector,
     results: HashSet<String>,
@@ -159,6 +160,7 @@ impl Transcript {
             children: Default::default(),
             locate: None,
             cwd: cwd.into(),
+            counting: false,
             tail: Tail::default(),
             found: Collector::new(cwd, home),
             results: HashSet::new(),
@@ -377,8 +379,11 @@ impl Follow for Transcript {
     }
 
     fn take(&mut self, record: &Value) {
-        self.children.take(record);
         self.metrics.feed(record);
+        if self.counting {
+            return;
+        }
+        self.children.take(record);
         let timestamp = &record["timestamp"];
         let payload = &record["payload"];
         match record["type"].as_str() {
@@ -578,11 +583,23 @@ impl ConversationReader for Transcript {
         self.metrics.stats()
     }
     fn refresh_stats(&mut self) -> tsumugi_model::ConversationStats {
+        if !self.counting {
+            self.counting = true;
+            self.found.clear();
+            self.children = Default::default();
+            self.results.clear();
+            self.scripts.clear();
+        }
         self.refresh();
         self.stats()
     }
 
     fn read(&mut self) -> Links {
+        if self.counting {
+            self.counting = false;
+            self.tail = Tail::default();
+            self.restart();
+        }
         self.refresh();
         Links {
             agents: self
@@ -1055,6 +1072,48 @@ mod tests {
         assert!(files.contains(&("other.rs", Kind::File(Touch::Read))));
         assert!(files.contains(&("new.rs", Kind::File(Touch::Edited))));
         assert!(!files.iter().any(|(p, _)| *p == "failed.rs"));
+    }
+
+    #[test]
+    fn counting_long_conversations_releases_their_bodies() {
+        let dir = tempfile::tempdir().unwrap();
+        let body = "x".repeat(4096);
+        let mut readers = Vec::new();
+        for i in 0..8 {
+            let path = dir.path().join(format!("{i}.jsonl"));
+            std::fs::write(&path, message("assistant", &body).repeat(32)).unwrap();
+            let mut reader = Transcript::new(path.clone(), dir.path(), dir.path());
+            reader.refresh_stats();
+            assert!(reader.messages().is_empty());
+            append(
+                &path,
+                &record(
+                    "event_msg",
+                    json!({"type":"token_count","info":{
+                "total_token_usage":{"input_tokens":10,"output_tokens":2}}}),
+                ),
+            );
+            let counted = reader.refresh_stats();
+            assert_eq!(counted.tokens.unwrap().total(), 12);
+            reader.read();
+            assert_eq!(reader.stats(), counted);
+            readers.push(reader);
+        }
+        // Compare the same files with all readers shown (the old retention)
+        // and with only usage requested. Scale the file and message counts above.
+        let bytes = |readers: &[Transcript]| {
+            readers
+                .iter()
+                .flat_map(|r| r.messages())
+                .map(|m| m.text.len())
+                .sum::<usize>()
+        };
+        assert_eq!(bytes(&readers), 8 * 32 * body.len());
+        for reader in &mut readers {
+            let shown = reader.stats();
+            assert_eq!(reader.refresh_stats(), shown);
+        }
+        assert_eq!(bytes(&readers), 0);
     }
 
     #[test]
