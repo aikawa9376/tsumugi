@@ -267,6 +267,23 @@ internal fun Screen.pickedPrompt(
     return live.insertPicked(source.session, text)
 }
 
+internal class WidgetBotOpen {
+    var target: BotTarget? = null
+
+    fun take(screen: Screen): BotTarget? {
+        val pending = target ?: return null
+        if (screen.machine != pending.machine) {
+            target = null
+            return null
+        }
+        if (screen.standing != Standing.Live || screen.openingBot ||
+            screen.botProjects.none { it.id == pending.project && it.bots.any { bot -> bot.id == pending.bot } }
+        ) return null
+        target = null
+        return pending
+    }
+}
+
 internal fun Screen.withStanding(next: Standing, heardAt: Long?): Screen {
     val live = next == Standing.Live
     val connectionChanged = (standing == Standing.Live) != live
@@ -642,26 +659,17 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** A widget's bot, to be opened once its machine lists it. */
-    private var widgetBot: BotTarget? = null
+    private val widgetBot = WidgetBotOpen()
 
     internal fun openBotFromWidget(target: BotTarget) {
         if (state.value.machines.none { it.key == target.machine }) return
-        widgetBot = target
+        widgetBot.target = target
         select(target.machine)
         openWidgetBot()
     }
 
     private fun openWidgetBot() {
-        val target = widgetBot ?: return
-        val screen = state.value
-        if (screen.machine != target.machine) {
-            widgetBot = null
-            return
-        }
-        if (screen.standing != Standing.Live || screen.openingBot ||
-            screen.botProjects.none { it.id == target.project && it.bots.any { bot -> bot.id == target.bot } }
-        ) return
-        widgetBot = null
+        val target = widgetBot.take(state.value) ?: return
         openBot(target.project, target.bot, null, null) {
             state.value.session?.let { openNotification(SessionKey(target.machine, it)) }
         }
@@ -1285,6 +1293,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                     if (current != null) state.update { it.copy(machines = current) }
                 }
                 state.update { it.withStanding(standing, it.heardAt()) }
+                if (live) openWidgetBot()
             }
         }
 
