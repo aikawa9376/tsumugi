@@ -195,6 +195,13 @@ fn is_opaque(value: &Value) -> bool {
         && (value["subtype"].is_null() || value["subtype"] == "array")
 }
 
+fn objects(values: &[Value]) -> Vec<Value> {
+    values
+        .iter()
+        .filter_map(|value| value.get("objectId").filter(|id| id.is_string()).cloned())
+        .collect()
+}
+
 /// What `value` is, as far as Chromium says so unasked.
 fn shown(value: &Value) -> String {
     match &value["value"] {
@@ -310,7 +317,12 @@ impl Records {
 
     /// What `call` gives, when it is not answered yet.
     pub fn answer(&mut self, call: u64) -> Option<String> {
-        let gives = match self.calls.remove(&call)? {
+        let log = self.calls.remove(&call)?;
+        // A timeout can settle the call before Chromium answers either probe.
+        self.wanted.retain(|_, wanted| {
+            !matches!(wanted, Wanted::Caught { call: pending, .. } if *pending == call)
+        });
+        let gives = match log {
             Log::Console { limit } => self.console.told(
                 limit,
                 |line| json!({ "level": line.level, "text": line.text }),
@@ -439,8 +451,7 @@ impl Records {
         // One that writes faster than it answers is not asked for more.
         let asks = self.wanted.len() < KEEP;
         let opaque = values.iter().find(|value| asks && is_opaque(value));
-        let objects = values.iter().map(|value| value["objectId"].clone());
-        let objects = objects.filter(Value::is_string).collect();
+        let objects = objects(values);
         let lasting = self.lasting(session);
         if !self.keeps(at, lasting) {
             return self.release(out, session, objects);
@@ -483,8 +494,11 @@ impl Records {
     }
 
     fn wrote(&mut self, out: &mut Out, session: Option<&str>, event: &Value) {
+        let values = event["args"].as_array().map_or(&[][..], Vec::as_slice);
         let level = match said(event, "type") {
-            "clear" | "endGroup" | "profile" | "profileEnd" => return,
+            "clear" | "endGroup" | "profile" | "profileEnd" => {
+                return self.release(out, session, objects(values));
+            }
             "error" | "assert" => "error",
             "warning" => "warning",
             "info" => "info",
@@ -493,10 +507,9 @@ impl Records {
         };
         let frames = event["stackTrace"]["callFrames"].as_array();
         if frames.is_some_and(|frames| frames.iter().any(|f| f["functionName"] == "tsumugiShow")) {
-            return;
+            return self.release(out, session, objects(values));
         }
         let at = event["timestamp"].as_f64().unwrap_or_default();
-        let values = event["args"].as_array().map_or(&[][..], Vec::as_slice);
         self.write_values(out, session, (at, level), values, Default::default());
     }
 
@@ -829,10 +842,13 @@ mod tests {
         assert!(released.iter().all(|message| message["sessionId"] == "w"));
         // What the page writes as it is asked is not its own doing.
         let event = json!({
-            "type": "log", "args": [string("toJSON")], "timestamp": LATER,
+            "type": "log", "args": [object("nested")], "timestamp": LATER,
             "stackTrace": { "callFrames": [{ "functionName": "toJSON" }, { "functionName": "tsumugiShow" }] },
         });
-        page.hear("", "Runtime.consoleAPICalled", event);
+        let released = page.hear("w", "Runtime.consoleAPICalled", event);
+        assert_eq!(methods(&released), ["Runtime.releaseObject"]);
+        assert_eq!(released[0]["sessionId"], "w");
+        assert_eq!(released[0]["params"]["objectId"], "nested");
         assert_eq!(page.lines().len(), 1);
     }
 
@@ -1012,6 +1028,17 @@ mod tests {
         assert_eq!(methods(&asked), ["Runtime.releaseObject"]);
         page.hear("", "Target.detachedFromTarget", json!({ "sessionId": "w" }));
         assert!(page.0.wanted.is_empty());
+    }
+
+    #[test]
+    fn expired_log_reads_do_not_crowd_out_console_objects() {
+        let mut page = Page::default();
+        for call in 0..KEEP as u64 {
+            page.0.ask(call, Log::Console { limit: None });
+            assert!(page.0.answer(call).is_some());
+        }
+        let asked = page.log("", LATER, json!([object("1")]));
+        assert_eq!(methods(&asked), ["Runtime.callFunctionOn"]);
     }
 
     #[test]
