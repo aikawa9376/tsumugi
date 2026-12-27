@@ -45,6 +45,7 @@ pub fn skill(path: &Path, text: &str) -> Option<Skill> {
     let folder = path.parent()?.file_name()?.to_str()?;
     let front = text
         .strip_prefix("---\n")
+        .or_else(|| text.strip_prefix("---\r\n"))
         .and_then(|rest| rest.split_once("\n---"))
         .map_or("", |(front, _)| front);
     let field = |key: &str| {
@@ -607,6 +608,12 @@ mod tests {
         .unwrap();
         assert_eq!(full.name, "cut-release");
         assert_eq!(full.description, "Cuts a release");
+        let windows = skill(
+            path,
+            "---\r\nname: cut-release\r\ndescription: \"Cuts a release\"\r\n---\r\nSteps",
+        )
+        .unwrap();
+        assert_eq!(windows, full);
         let bare = skill(path, "Just steps").unwrap();
         assert_eq!(
             (bare.name.as_str(), bare.description.as_str()),
