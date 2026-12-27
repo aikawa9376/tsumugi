@@ -99,18 +99,13 @@ impl ThisComputer {
 
     /// Kept out of Serving so diagnostics cannot include the tunnel secret.
     pub fn tailcat_address(&self, service_enabled: bool) -> Option<String> {
-        use std::io::{Read, Seek, SeekFrom};
         match std::fs::read_to_string(self.log.with_file_name("tailcat.addr")) {
             Ok(value) => return is_tailcat(value.trim()).then(|| value.trim().to_owned()),
             Err(e) if service_enabled && e.kind() == std::io::ErrorKind::NotFound => {}
             Err(_) => return None,
         }
         // Services started before address publication still print it at startup.
-        let mut log = std::fs::File::open(self.log.with_file_name("tailcat.log")).ok()?;
-        let start = log.metadata().ok()?.len().saturating_sub(65536);
-        log.seek(SeekFrom::Start(start)).ok()?;
-        let mut bytes = Vec::new();
-        log.take(65536).read_to_end(&mut bytes).ok()?;
+        let bytes = log_tail(&self.log.with_file_name("tailcat.log"), 0).ok()?;
         String::from_utf8_lossy(&bytes)
             .split_ascii_whitespace()
             .rev()
@@ -179,8 +174,8 @@ impl ThisComputer {
             }
             tokio::time::sleep(Duration::from_millis(200)).await;
         }
-        let said = std::fs::read(&self.log).unwrap_or_default();
-        let said = String::from_utf8_lossy(said.get(since as usize..).unwrap_or_default());
+        let said = log_tail(&self.log, since).unwrap_or_default();
+        let said = String::from_utf8_lossy(&said);
         Err(match said.lines().rev().map(str::trim).find(|l| !l.is_empty()) {
             Some(last) if last.contains("Address already in use") => format!(
                 "This computer did not start accepting connections: {}. Another program, or tsumugi serving this computer from another instance, holds the gateway's port.",
@@ -263,6 +258,18 @@ impl ThisComputer {
             .await
             .map_err(|e| e.to_string())
     }
+}
+
+fn log_tail(path: &Path, since: u64) -> std::io::Result<Vec<u8>> {
+    use std::io::{Read, Seek, SeekFrom};
+    const LIMIT: u64 = 65536;
+    let mut log = std::fs::File::open(path)?;
+    let end = log.metadata()?.len();
+    let since = if since > end { 0 } else { since };
+    log.seek(SeekFrom::Start(since.max(end.saturating_sub(LIMIT))))?;
+    let mut bytes = Vec::new();
+    log.take(LIMIT).read_to_end(&mut bytes)?;
+    Ok(bytes)
 }
 
 fn is_tailcat(address: &str) -> bool {
@@ -479,6 +486,22 @@ mod tests {
         assert_eq!(here.serving().await, None);
         assert!(here.open_pairing().await.is_err());
         assert!(here.asking().await.is_err());
+    }
+
+    #[tokio::test]
+    async fn gateway_failure_uses_only_the_tail_and_restarts_after_truncation() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("gateway.log");
+        let here = ThisComputer::in_dir(dir.path());
+        std::fs::write(&log, format!("discard{}end", "x".repeat(65536))).unwrap();
+        let why = here.answering(0, Duration::ZERO).await.unwrap_err();
+        assert!(why.ends_with("end"));
+        assert!(!why.contains("discard"));
+
+        let since = here.said();
+        std::fs::write(&log, "new failure").unwrap();
+        let why = here.answering(since, Duration::ZERO).await.unwrap_err();
+        assert!(why.ends_with("new failure"), "{why}");
     }
 
     #[tokio::test]
