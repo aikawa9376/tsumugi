@@ -1624,6 +1624,18 @@ mod tests {
     }
 
     #[test]
+    fn a_codex_picker_blocks_external_prompts_until_it_closes() {
+        use tsumugi_model::{Agent, State};
+
+        let picker = ["› 1. Alpha".to_owned(), "  2. Beta".to_owned()];
+        let composer = ["› Ask Codex".to_owned()];
+        for reported in [State::Done, State::Idle] {
+            assert!(check_prompt(Agent::Codex, &reported, &picker, true).is_err());
+            assert!(check_prompt(Agent::Codex, &reported, &composer, true).is_ok());
+        }
+    }
+
+    #[test]
     fn a_scheduled_first_prompt_uses_the_composer_when_no_status_was_reported() {
         use tsumugi_model::{Agent, State};
 
