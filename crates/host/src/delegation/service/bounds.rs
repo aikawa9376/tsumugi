@@ -132,6 +132,7 @@ fn allowed(bound: &Bound, opened: bool, command: Command) -> Result<Command> {
         | Command::Rename(_)
         | Command::Close(_)
         | Command::ReportDone(_)
+        | Command::Wake(_)
         | Command::AwaitReply) => Ok(own),
         Command::AskOpener(asked) if opened => Ok(Command::AskOpener(asked)),
         Command::AskOpener(_) => Err(refused("was opened by no session it could ask")),

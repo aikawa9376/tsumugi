@@ -4,12 +4,14 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 use tsumugi_model::bot::Bot;
+use tsumugi_model::{BotScheduleMode, ScheduleTarget};
 
 use super::Context;
 use super::serve::answer;
 use crate::bots::chat::NewChat;
 use crate::delegation::store::Store;
 use crate::delegation::{Code, Error, Result, Session, protocol};
+use crate::schedules::WakeAt;
 
 /// The id of the project `dir` works in, with `primary` the root of the
 /// primary checkout of the repository holding it: the project whose task
@@ -324,30 +326,94 @@ pub(super) async fn bot_tidy(
     }))
 }
 
+/// The id of the bot `caller` is the running Home Chat of, with the bots'
+/// homes under `projects`.
+fn home_chat_bot(store: &Store, projects: &Path, caller: &Session) -> Result<Option<String>> {
+    let cwd = caller.started_in.as_ref().unwrap_or(&caller.cwd);
+    let records = store.sessions()?;
+    for mut project in store.projects()? {
+        crate::bots::homed(&mut project, projects);
+        if let Some(bot) = project.bots.into_iter().find(|bot| bot.is_home(cwd))
+            && crate::bots::chat::is_home_chat(&bot, &records, caller.id)
+        {
+            return Ok(Some(bot.id));
+        }
+    }
+    Ok(None)
+}
+
+/// Whom a wake-up of `caller` wakes: the bot it is the Home Chat of, else its
+/// own session.
+fn wake_target(store: &Store, projects: &Path, caller: &Session) -> Result<ScheduleTarget> {
+    Ok(match home_chat_bot(store, projects, caller)? {
+        Some(bot) => ScheduleTarget::Bot {
+            bot,
+            mode: BotScheduleMode::Chat,
+        },
+        None => ScheduleTarget::Session {
+            code: caller.code.as_str().to_owned(),
+        },
+    })
+}
+
+/// Set, list or cancel the caller's own wake-ups, and no other schedule.
+pub(super) async fn wake_me(
+    context: &Context,
+    caller: &Session,
+    asked: protocol::Wake,
+) -> Result<Value> {
+    enum Asked {
+        Set(String, WakeAt),
+        List,
+        Cancel(u64),
+    }
+    let asked = match (asked.prompt, asked.at, asked.in_minutes, asked.cancel) {
+        (None, None, None, None) => Asked::List,
+        (None, None, None, Some(number)) => Asked::Cancel(number),
+        (Some(prompt), Some(at), None, None) => Asked::Set(prompt, WakeAt::At(at)),
+        (Some(prompt), None, Some(minutes), None) => Asked::Set(prompt, WakeAt::In(minutes)),
+        _ => {
+            return Err(Error::new(
+                Code::Invalid,
+                "To set a wake-up give `prompt` with one of `at` or `in_minutes`; give `cancel` \
+                 alone to drop one, and nothing to list yours",
+            ));
+        }
+    };
+    let changes = !matches!(asked, Asked::List);
+    let caller = caller.clone();
+    let said = context
+        .call(move |store| {
+            let target = wake_target(store, &crate::projects::projects_root(), &caller)?;
+            match asked {
+                Asked::Set(prompt, when) => crate::schedules::set_wake_up(
+                    store,
+                    target,
+                    prompt,
+                    when,
+                    &crate::schedule_time::system_zone(),
+                    tsumugi_model::time::now_ms(),
+                ),
+                Asked::List => crate::schedules::list_wake_ups(store, &target),
+                Asked::Cancel(number) => crate::schedules::cancel_wake_up(store, &target, number),
+            }
+        })
+        .await?;
+    if changes {
+        crate::schedules::publish(&context.watched)
+            .await
+            .map_err(Error::storage)?;
+        context.watched.relist();
+    }
+    answer(Value::String(said))
+}
+
 /// Reserve a switch of the caller's bot to a new Home Chat for when the turn
 /// the caller is in ends. Only a bot's running Home Chat can.
 pub(super) async fn reset_after_turn(context: &Context, caller: &Session) -> Result<Value> {
-    let (id, cwd) = (
-        caller.id,
-        caller
-            .started_in
-            .clone()
-            .unwrap_or_else(|| caller.cwd.clone()),
-    );
+    let asking = caller.clone();
     let found = context
-        .call(move |store| {
-            let projects = crate::projects::projects_root();
-            let records = store.sessions()?;
-            for mut project in store.projects()? {
-                crate::bots::homed(&mut project, &projects);
-                if let Some(bot) = project.bots.into_iter().find(|bot| bot.is_home(&cwd))
-                    && crate::bots::chat::is_home_chat(&bot, &records, id)
-                {
-                    return Ok(Some(bot.id));
-                }
-            }
-            Ok(None)
-        })
+        .call(move |store| home_chat_bot(store, &crate::projects::projects_root(), &asking))
         .await?;
     let Some(bot) = found else {
         return Err(Error::new(
@@ -414,6 +480,36 @@ mod tests {
         assert_eq!(
             bot.home,
             tsumugi_model::bot::home(&projects, "p2", "b3cccccc")
+        );
+    }
+
+    #[test]
+    fn a_wake_up_wakes_the_bot_of_a_home_chat_and_else_the_session() {
+        let (dir, context, caller, _) = conversation_watch("lead");
+        let projects = dir.path().join("projects");
+        let mut store = context.store.lock().unwrap();
+        with_bots(&mut store);
+        let home = tsumugi_model::bot::home(&projects, "p1", "b1aaaaaa");
+        std::fs::create_dir_all(&home).unwrap();
+        let chat = super::super::fixtures::register(
+            &mut store,
+            tsumugi_model::Agent::Claude,
+            "Reviewer",
+            &home,
+        );
+        let chat = store.known(chat).unwrap();
+        assert_eq!(
+            wake_target(&store, &projects, &chat).unwrap(),
+            ScheduleTarget::Bot {
+                bot: "b1aaaaaa".into(),
+                mode: BotScheduleMode::Chat
+            }
+        );
+        assert_eq!(
+            wake_target(&store, &projects, &caller).unwrap(),
+            ScheduleTarget::Session {
+                code: caller.code.as_str().to_owned()
+            }
         );
     }
 

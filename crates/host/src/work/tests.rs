@@ -1970,6 +1970,36 @@ fn a_bot_schedule_is_sent_only_to_a_peer_that_reads_its_target() {
 }
 
 #[test]
+fn a_one_time_schedule_is_sent_only_to_a_peer_that_reads_it() {
+    use tsumugi_protocol::{ONCE_SCHEDULE, REPLY_WAIT_DISMISS};
+    let daily = keeps("daily", tsumugi_model::ScheduleTarget::Queue);
+    let once = tsumugi_model::Schedule {
+        cadence: tsumugi_model::Cadence::once("2026-12-28 10:37").unwrap(),
+        ..keeps("once", tsumugi_model::ScheduleTarget::Queue)
+    };
+    let all = vec![daily.clone(), once];
+    let mut host = Host::default();
+    host.record([TreeChange::Schedules {
+        reports: Vec::new(),
+        schedules: all.clone(),
+    }]);
+    let old = host.handle(A, hello(&[REPLY_WAIT_DISMISS.0]));
+    let current = host.handle(B, hello(&[ONCE_SCHEDULE.0]));
+    assert_eq!(schedules(&old[1].1), ["daily"]);
+    assert_eq!(schedules(&current[1].1), ["daily", "once"]);
+    host.record([TreeChange::Schedules {
+        reports: Vec::new(),
+        schedules: Vec::new(),
+    }]);
+    let sent = host.record([TreeChange::Schedules {
+        reports: Vec::new(),
+        schedules: all,
+    }]);
+    assert_eq!(schedules(&to(A, sent.clone())[0]), ["daily"]);
+    assert_eq!(schedules(&to(B, sent)[0]), ["daily", "once"]);
+}
+
+#[test]
 fn a_window_that_speaks_the_current_version_is_sent_every_schedule() {
     let tidy = keeps(
         "tidy",

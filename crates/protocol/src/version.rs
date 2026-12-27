@@ -253,6 +253,9 @@ pub const BOT_WIDGET: Version = Version(92);
 pub const BOT_SIDE_CHAT: Version = Version(93);
 pub const AGENT_USAGE_GUARD: Version = Version(94);
 pub const REPLY_WAIT_DISMISS: Version = Version(95);
+/// The first version whose schedules can be one-time. A host leaves those out
+/// of what it sends an older peer, which cannot read their cadence.
+pub const ONCE_SCHEDULE: Version = Version(96);
 
 /// An older host ignores the request to end and may reopen the chat.
 pub const TIDY_AND_END: Version = Version(84);
@@ -325,6 +328,7 @@ pub const SPOKEN: &[Version] = &[
     BOT_SIDE_CHAT,
     AGENT_USAGE_GUARD,
     REPLY_WAIT_DISMISS,
+    ONCE_SCHEDULE,
 ];
 
 /// The version two peers work in: the newest both speak, or none.
@@ -1177,4 +1181,11 @@ fn dismissing_a_reply_wait_needs_version_95_and_an_advertisement() {
     assert!(!host.supports_reply_wait_dismiss(AGENT_USAGE_GUARD));
     host.speaks.retain(|v| *v != REPLY_WAIT_DISMISS);
     assert!(!host.supports_reply_wait_dismiss(REPLY_WAIT_DISMISS));
+}
+
+#[cfg(test)]
+#[test]
+fn one_time_schedules_are_spoken_at_version_96() {
+    assert_eq!(ONCE_SCHEDULE, Version(96));
+    assert!(SPOKEN.contains(&ONCE_SCHEDULE));
 }

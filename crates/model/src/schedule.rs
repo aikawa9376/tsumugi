@@ -89,6 +89,14 @@ pub enum Cadence {
     Every {
         minutes: u32,
     },
+    /// Once, at this date and time of day; the schedule goes away with it.
+    Once {
+        year: u16,
+        month: u8,
+        day: u8,
+        hour: u8,
+        minute: u8,
+    },
 }
 
 impl Cadence {
@@ -103,6 +111,22 @@ impl Cadence {
             Self::Daily { hour, minute }
             | Self::Weekdays { hour, minute }
             | Self::Weekly { hour, minute, .. } => (*hour, *minute),
+            Self::Once {
+                year,
+                month,
+                day,
+                hour,
+                minute,
+            } => {
+                if !(1970..=9999).contains(year)
+                    || !(1..=12).contains(month)
+                    || *day == 0
+                    || *day > days_in(*year, *month)
+                {
+                    return Some("A date is a day of the calendar, written YYYY-MM-DD");
+                }
+                (*hour, *minute)
+            }
         };
         if hour > 23 || minute > 59 {
             return Some("A time is between 00:00 and 23:59");
@@ -122,6 +146,30 @@ impl Cadence {
             hours.parse::<u32>().ok()?.checked_mul(60)
         } else {
             input.strip_suffix('m').unwrap_or(input).parse().ok()
+        }
+    }
+
+    /// The one-time cadence a person writes as `YYYY-MM-DD HH:MM`.
+    pub fn once(at: &str) -> Result<Self, String> {
+        let read = || {
+            let (date, time) = at.trim().split_once([' ', 'T'])?;
+            let mut date = date.split('-');
+            let year = date.next()?.parse().ok()?;
+            let month = date.next()?.parse().ok()?;
+            let day = date.next()?.parse().ok()?;
+            let (hour, minute) = time.trim().split_once(':')?;
+            date.next().is_none().then_some(Self::Once {
+                year,
+                month,
+                day,
+                hour: hour.parse().ok()?,
+                minute: minute.parse().ok()?,
+            })
+        };
+        let cadence: Self = read().ok_or("Write the date and time as YYYY-MM-DD HH:MM")?;
+        match cadence.refuse() {
+            Some(reason) => Err(reason.to_owned()),
+            None => Ok(cadence),
         }
     }
 
@@ -183,6 +231,7 @@ impl Cadence {
             Self::Weekdays { .. } => "weekdays",
             Self::Weekly { .. } => "weekly",
             Self::Every { .. } => "every",
+            Self::Once { .. } => "once",
         }
     }
 
@@ -197,7 +246,24 @@ impl Cadence {
                 let days: Vec<_> = days.iter().map(|day| day.word()).collect();
                 format!("weekly {} {hour:02}:{minute:02}", days.join(","))
             }
+            Self::Once {
+                month,
+                day,
+                hour,
+                minute,
+                ..
+            } => format!("once {month:02}/{day:02} {hour:02}:{minute:02}"),
         }
+    }
+}
+
+/// How many days `month` of `year` has.
+fn days_in(year: u16, month: u8) -> u8 {
+    match month {
+        2 if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
     }
 }
 
@@ -380,6 +446,9 @@ pub struct Schedule {
     pub held_ms: Option<u64>,
 }
 
+/// Why a memory tidy takes no one-time cadence.
+pub const TIDY_REPEATS: &str = "A memory tidy repeats; it cannot be one-time";
+
 /// What is wrong with a schedule to keep, if anything. The time zone is the
 /// work host's to check, which holds the zone database.
 pub fn refuse_schedule(new: &NewSchedule) -> Option<&'static str> {
@@ -392,6 +461,11 @@ pub fn refuse_schedule(new: &NewSchedule) -> Option<&'static str> {
     ) && new.profile.is_some()
     {
         return Some("A bot's Home Chat uses the bot's profile");
+    }
+    if matches!(new.target, ScheduleTarget::Tidy { .. })
+        && matches!(new.cadence, Cadence::Once { .. })
+    {
+        return Some(TIDY_REPEATS);
     }
     refuse_fields(
         Some(&new.name),
@@ -550,6 +624,59 @@ mod tests {
         assert!(Cadence::Every { minutes: 1441 }.refuse().is_some());
         assert_eq!(Cadence::Every { minutes: 30 }.preset(), "every");
         assert_eq!(Cadence::Every { minutes: 30 }.describe(), "every 30 min");
+    }
+
+    #[test]
+    fn a_one_time_cadence_needs_a_date_of_the_calendar_and_is_read_back_as_it_was_written() {
+        let once = |year, month, day, hour, minute| Cadence::Once {
+            year,
+            month,
+            day,
+            hour,
+            minute,
+        };
+        assert_eq!(
+            Cadence::once("2026-12-28 10:37"),
+            Ok(once(2026, 12, 28, 10, 37))
+        );
+        assert_eq!(
+            Cadence::once(" 2028-02-29T00:05 "),
+            Ok(once(2028, 2, 29, 0, 5))
+        );
+        for bad in [
+            "",
+            "10:37",
+            "2026-12-28",
+            "2026-02-29 09:00",
+            "2100-02-29 09:00",
+            "2026-13-01 09:00",
+            "2026-04-31 09:00",
+            "2026-12-28 24:00",
+            "2026-12-28-1 09:00",
+        ] {
+            assert!(Cadence::once(bad).is_err(), "{bad}");
+        }
+        let json = serde_json::to_string(&once(2026, 12, 28, 10, 37)).unwrap();
+        assert_eq!(
+            serde_json::from_str::<Cadence>(&json).unwrap(),
+            once(2026, 12, 28, 10, 37)
+        );
+    }
+
+    #[test]
+    fn a_one_time_cadence_is_told_by_its_month_day_and_time() {
+        let cadence = Cadence::once("2027-01-05 06:39").unwrap();
+        assert_eq!(cadence.describe(), "once 01/05 06:39");
+        assert_eq!(cadence.preset(), "once");
+    }
+
+    #[test]
+    fn a_memory_tidy_cannot_be_one_time() {
+        let mut tidy = new();
+        tidy.target = ScheduleTarget::Tidy { bot: "b".into() };
+        assert_eq!(refuse_schedule(&tidy), None);
+        tidy.cadence = Cadence::once("2026-12-28 10:37").unwrap();
+        assert_eq!(refuse_schedule(&tidy), Some(TIDY_REPEATS));
     }
 
     #[test]

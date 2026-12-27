@@ -193,6 +193,8 @@ pub enum Command {
     AwaitReply,
     /// A bot's Home Chat reserves a switch to a new one for when its turn ends.
     ResetHomeChat,
+    /// The caller's own wake-ups.
+    Wake(Wake),
     /// What a hook of the Antigravity plugin tells of the caller's conversation,
     /// and what it is to say to the agent in answer.
     Antigravity(AntigravityHook),
@@ -263,6 +265,7 @@ impl Command {
                 | Self::StartSession(_)
                 | Self::BotChat(_)
                 | Self::BotTidy(_)
+                | Self::Wake(_)
                 | Self::CreateLocalIssue(_)
                 | Self::StartLocalIssue(_)
                 | Self::StartTask(_)
@@ -568,6 +571,24 @@ pub struct BotTidy {
     /// The bot's project, by its name or id; the one you work in when omitted.
     #[serde(default)]
     pub project: Option<String>,
+}
+
+/// Set, list or cancel the caller's own wake-ups.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Wake {
+    /// What you are to be told when woken; sets a wake-up, with `at` or `in_minutes`.
+    #[serde(default)]
+    pub prompt: Option<String>,
+    /// When, as `YYYY-MM-DD HH:MM` on this machine's clock.
+    #[serde(default)]
+    pub at: Option<String>,
+    /// When, in minutes from now.
+    #[serde(default)]
+    pub in_minutes: Option<u32>,
+    /// The number of a wake-up of yours to cancel.
+    #[serde(default)]
+    pub cancel: Option<u64>,
 }
 
 /// List the local issues of this environment.

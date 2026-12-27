@@ -11,8 +11,8 @@ use std::collections::BTreeSet;
 
 use rusqlite::{OptionalExtension, Row, TransactionBehavior, params};
 use tsumugi_model::{
-    BotScheduleMode, NewLocalIssue, NewSchedule, RunOutcome, Schedule, ScheduleEdit, ScheduleRun,
-    ScheduleTarget, SessionId, TryAs,
+    BotScheduleMode, Cadence, NewLocalIssue, NewSchedule, Rest, RunOutcome, Schedule, ScheduleEdit,
+    ScheduleRun, ScheduleTarget, SessionId, TryAs,
 };
 
 use super::reports::await_report;
@@ -197,6 +197,21 @@ impl Store {
         let tx = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if enabled {
+            // Not the whole row: a paused schedule's prompt can be large.
+            let timed: Option<(String, String)> = tx
+                .query_row(
+                    "SELECT timezone, cadence FROM schedules WHERE id = ?1",
+                    [id],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .optional()?;
+            if let Some((timezone, cadence)) = timed {
+                let cadence: Cadence = serde_json::from_str(&cadence).map_err(Error::storage)?;
+                crate::schedule_time::refuse_past(&timezone, &cadence, now_ms)
+                    .map_err(|past| Error::new(Code::Refused, past))?;
+            }
+        }
         let changed = tx.execute(
             "UPDATE schedules SET enabled = ?2, cursor_ms = ?3
              WHERE id = ?1 AND enabled != ?2",
@@ -258,6 +273,17 @@ impl Store {
             .as_ref()
             .is_some_and(|zone| *zone != kept.timezone)
             || edit.cadence.as_ref().is_some_and(|c| *c != kept.cadence);
+        let cadence = edit.cadence.as_ref().unwrap_or(&kept.cadence);
+        if matches!(kept.target, ScheduleTarget::Tidy { .. })
+            && matches!(cadence, Cadence::Once { .. })
+        {
+            return Err(Error::new(Code::Invalid, tsumugi_model::TIDY_REPEATS));
+        }
+        if retimed {
+            let timezone = edit.timezone.as_ref().unwrap_or(&kept.timezone);
+            crate::schedule_time::refuse_past(timezone, cadence, now_ms)
+                .map_err(|past| Error::new(Code::Invalid, past))?;
+        }
         if let Some(name) = &edit.name {
             transaction.execute(
                 "UPDATE schedules SET name = ?2 WHERE id = ?1",
@@ -390,6 +416,7 @@ impl Store {
             "UPDATE schedules SET cursor_ms = ?2 WHERE id = ?1",
             params![schedule.id, due_ms as i64],
         )?;
+        retire_once(&transaction, &schedule, run.outcome, now_ms)?;
         transaction.commit()?;
         Ok(Some(run))
     }
@@ -447,6 +474,7 @@ impl Store {
         };
         record(&transaction, &schedule.id, &run)?;
         await_report(&transaction, &schedule, &run, None)?;
+        retire_once(&transaction, &schedule, run.outcome, now_ms)?;
         transaction.commit()?;
         Ok(run)
     }
@@ -551,6 +579,17 @@ impl Store {
             return Ok(None);
         }
         let Some(recipient) = live_session(&transaction, code)? else {
+            // A one-time wake-up holds for a session that sleeps, which the
+            // host wakes to take it.
+            if matches!(schedule.cadence, Cadence::Once { .. })
+                && sleeping_session(&transaction, code)?.is_some()
+            {
+                let held = (due_ms, now_ms);
+                let settled =
+                    settle_held(&transaction, &schedule, cursor, held, false, |_| Ok(()))?.0;
+                transaction.commit()?;
+                return Ok(settled);
+            }
             let note = gone(&schedule, code);
             let run = pause_gone(&transaction, id, now_ms, note)?;
             transaction.commit()?;
@@ -670,8 +709,9 @@ impl Store {
             .transpose()
     }
 
-    /// Record a failed open only if the tick that called for it is still held.
-    pub fn fail_bot_chat_open(
+    /// Record that the Home Chat or the sleeping session a held tick waits for
+    /// could not be started, only if that tick is still held.
+    pub fn fail_held_tick(
         &mut self,
         id: &str,
         due_ms: u64,
@@ -697,6 +737,12 @@ impl Store {
                     note: Some(note),
                 },
             )?;
+            let (schedule, _) = transaction.query_row(
+                &format!("SELECT {COLUMNS} FROM schedules s WHERE s.id = ?1"),
+                [id],
+                schedule_row,
+            )?;
+            retire_once(&transaction, &schedule, RunOutcome::Failed, at_ms)?;
         }
         transaction.commit()?;
         Ok(())
@@ -726,6 +772,17 @@ impl Store {
         Ok(())
     }
 
+    /// Say on the time the schedule `id` just handed over why nothing came of
+    /// it, when that is no failure.
+    pub fn note_schedule_run(&mut self, id: &str, run: &ScheduleRun, note: &str) -> Result<()> {
+        self.connection.execute(
+            "UPDATE schedule_runs SET note=?4
+             WHERE schedule=?1 AND due_ms=?2 AND at_ms=?3 AND outcome='delivered'",
+            params![id, run.due_ms as i64, run.at_ms as i64, note],
+        )?;
+        Ok(())
+    }
+
     pub fn hold_tidy(&mut self, id: &str, run: &ScheduleRun) -> Result<()> {
         let tx = self
             .connection
@@ -743,6 +800,22 @@ impl Store {
         }
         tx.commit()?;
         Ok(())
+    }
+
+    /// The one-time schedules that wake `target`, waiting or kept with why
+    /// they could not.
+    pub fn wake_ups(&self, target: &ScheduleTarget) -> Result<Vec<Schedule>> {
+        let mut all = self.read_schedules("json_extract(s.cadence,'$.kind') = 'once'")?;
+        all.retain(|(schedule, _)| schedule.target == *target);
+        for (schedule, _) in &mut all {
+            schedule.last = self.schedule_runs(&schedule.id, 1)?.into_iter().next();
+        }
+        Ok(all.into_iter().map(|(schedule, _)| schedule).collect())
+    }
+
+    /// The session that sleeps under `code`, for a tick to wake.
+    pub fn asleep(&self, code: &str) -> Result<Option<SessionId>> {
+        sleeping_session(&self.connection, code)
     }
 
     /// The schedules that tidy the memory of the bot of `bot`.
@@ -828,6 +901,36 @@ fn pause_gone(
 
 const ARCHIVED: &str = "This project is archived and takes no scheduled bot work";
 
+/// Retire a one-time schedule as its time is settled, in the same transaction,
+/// so a host that stops can neither run it again nor lose it undelivered.
+/// Handed over or queued, it goes; otherwise, once no time is left to it, it is
+/// kept paused to show what became of it.
+fn retire_once(
+    transaction: &rusqlite::Transaction<'_>,
+    schedule: &Schedule,
+    outcome: RunOutcome,
+    now_ms: u64,
+) -> Result<()> {
+    if !matches!(schedule.cadence, Cadence::Once { .. }) {
+        return Ok(());
+    }
+    if matches!(outcome, RunOutcome::Delivered | RunOutcome::Queued) {
+        transaction.execute("DELETE FROM schedules WHERE id = ?1", [&schedule.id])?;
+    } else if crate::schedule_time::next_after(&schedule.timezone, &schedule.cadence, now_ms)
+        .is_none()
+    {
+        transaction.execute(
+            "UPDATE schedules SET enabled = 0 WHERE id = ?1",
+            [&schedule.id],
+        )?;
+        transaction.execute(
+            "DELETE FROM schedule_ticks WHERE schedule = ?1",
+            [&schedule.id],
+        )?;
+    }
+    Ok(())
+}
+
 /// The held-tick rule schedules that wait for their target
 /// follow: a time that comes due is held as the one tick in place of any
 /// held before it, handed over by `deliver` once `ready`, and a time missed
@@ -890,6 +993,7 @@ fn settle_held(
                 note,
             };
             record(transaction, id, &run)?;
+            retire_once(transaction, schedule, run.outcome, now_ms)?;
             settled = Some(run);
             held = None;
         }
@@ -949,6 +1053,23 @@ fn live_session(connection: &rusqlite::Connection, code: &str) -> Result<Option<
         .optional()?
         .transpose()?
         .filter(|session| !session.ended))
+}
+
+/// The session of `code`, if it was stopped to sleep.
+fn sleeping_session(connection: &rusqlite::Connection, code: &str) -> Result<Option<SessionId>> {
+    Ok(connection
+        .query_row(
+            &format!(
+                "SELECT {} FROM sessions WHERE code = ?1 ORDER BY rowid DESC LIMIT 1",
+                super::SESSION_COLUMNS
+            ),
+            [code],
+            super::read_session,
+        )
+        .optional()?
+        .transpose()?
+        .filter(|session| session.rest == Some(Rest::Hibernated))
+        .map(|session| session.id))
 }
 
 /// What to put right when the session a schedule wakes is gone.
@@ -2414,5 +2535,194 @@ pub(super) mod tests {
         let mut store = Store::open(&path).unwrap();
         assert_eq!(store.local_issues().unwrap()[0].title, "Kept");
         store.add_schedule(new("Triage")).unwrap();
+    }
+
+    /// 1970-01-02 09:00 UTC, when the one-time schedules here are due.
+    const ONCE_DUE: u64 = 33 * HOUR;
+
+    /// A one-time schedule due at [`ONCE_DUE`] for `target`, enabled at `now`.
+    fn one_time(store: &mut Store, target: ScheduleTarget, now: u64) -> String {
+        let mut schedule = new("Wake");
+        schedule.cadence = Cadence::once("1970-01-02 09:00").unwrap();
+        if target != ScheduleTarget::Queue {
+            schedule.dir.clear();
+            schedule.profile = None;
+        }
+        schedule.target = target;
+        let id = schedule.id.clone();
+        store.add_schedule(schedule).unwrap();
+        store.set_schedule_enabled(&id, true, now).unwrap();
+        id
+    }
+
+    /// A session that runs, with the schedule target of its code.
+    fn running_session(store: &mut Store) -> (SessionId, ScheduleTarget) {
+        let (tick, session) = ticking(store, 0);
+        store.delete_schedule(&tick).unwrap();
+        let record = store.session(session).unwrap().unwrap();
+        let code = record.code.as_str().to_owned();
+        (session, ScheduleTarget::Session { code })
+    }
+
+    fn chat_of_b1() -> ScheduleTarget {
+        ScheduleTarget::Bot {
+            bot: "b1".into(),
+            mode: tsumugi_model::BotScheduleMode::Chat,
+        }
+    }
+
+    fn kept(store: &Store) -> Vec<String> {
+        let all = store.numbered_schedules().unwrap();
+        all.into_iter().map(|(_, schedule)| schedule.id).collect()
+    }
+
+    #[test]
+    fn a_one_time_schedule_goes_away_once_its_tick_is_delivered_and_a_restarted_host_delivers_nothing_again()
+     {
+        let (directory, mut store) = store();
+        let (session, target) = running_session(&mut store);
+        let id = one_time(&mut store, target, 0);
+        let run = store
+            .settle_tick(&id, Some(ONCE_DUE), ONCE_DUE, &waiting)
+            .unwrap()
+            .unwrap();
+        assert_eq!(run.outcome, RunOutcome::Delivered);
+        assert!(kept(&store).is_empty());
+        drop(store);
+        let mut again = Store::open(&directory.path().join("delegation/state.sqlite3")).unwrap();
+        assert!(again.tick_schedules().unwrap().is_empty());
+        assert_eq!(
+            again
+                .settle_tick(&id, Some(ONCE_DUE), ONCE_DUE + MINUTE, &waiting)
+                .unwrap(),
+            None
+        );
+        assert_eq!(pending(&mut again, session).len(), 1);
+    }
+
+    #[test]
+    fn a_one_time_schedule_held_for_a_busy_bot_is_delivered_once_when_its_turn_ends() {
+        let (_directory, mut store) = store();
+        make_bot(&mut store);
+        let (chat, _) = running_session(&mut store);
+        let id = one_time(&mut store, chat_of_b1(), 0);
+        assert_eq!(
+            store
+                .settle_bot_chat(&id, Some(ONCE_DUE), ONCE_DUE, None)
+                .unwrap(),
+            (None, Some(ONCE_DUE))
+        );
+        let (run, held) = store
+            .settle_bot_chat(&id, None, ONCE_DUE + HOUR, Some(chat))
+            .unwrap();
+        assert_eq!(run.unwrap().outcome, RunOutcome::Delivered);
+        assert_eq!(held, None);
+        assert!(kept(&store).is_empty());
+        assert_eq!(
+            store
+                .settle_bot_chat(&id, None, ONCE_DUE + 2 * HOUR, Some(chat))
+                .unwrap(),
+            (None, None)
+        );
+        let messages = pending(&mut store, chat);
+        assert_eq!(messages.len(), 1);
+        assert!(messages[0].contains("Triage new issues"));
+    }
+
+    #[test]
+    fn a_one_time_schedule_that_queues_an_issue_goes_away_and_leaves_the_issue() {
+        let (_directory, mut store) = store();
+        let id = one_time(&mut store, ScheduleTarget::Queue, 0);
+        let run = store
+            .settle_schedule(&id, ONCE_DUE, ONCE_DUE, ready())
+            .unwrap()
+            .unwrap();
+        assert_eq!(run.outcome, RunOutcome::Queued);
+        assert!(kept(&store).is_empty());
+        let issues = store.local_issues().unwrap();
+        assert_eq!(issues.len(), 1);
+        assert_eq!(issues[0].schedule.as_deref(), Some(id.as_str()));
+        let launch = store.local_issue_launch(&issues[0].id).unwrap();
+        assert_eq!(launch.profile.as_deref(), Some("work"));
+    }
+
+    #[test]
+    fn a_one_time_schedule_missed_past_its_grace_stays_paused_and_says_it_was_missed() {
+        let (_directory, mut store) = store();
+        make_bot(&mut store);
+        let queue = one_time(&mut store, ScheduleTarget::Queue, 0);
+        let chat = one_time(&mut store, chat_of_b1(), 0);
+        let late = ONCE_DUE + u64::from(DEFAULT_GRACE_MINUTES) * MINUTE + 1;
+        store
+            .settle_schedule(&queue, ONCE_DUE, late, ready())
+            .unwrap();
+        store
+            .settle_bot_chat(&chat, Some(ONCE_DUE), late, None)
+            .unwrap();
+        for id in [&queue, &chat] {
+            let (_, schedule) = store.schedule_named(id).unwrap();
+            assert!(!schedule.enabled);
+            assert_eq!(schedule.held_ms, None);
+            assert_eq!(schedule.last.unwrap().outcome, RunOutcome::SkippedMissed);
+        }
+        assert!(store.local_issues().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_one_time_schedule_cannot_be_enabled_or_moved_to_a_time_that_has_passed() {
+        let (_directory, mut store) = store();
+        let id = one_time(&mut store, ScheduleTarget::Queue, 0);
+        store.set_schedule_enabled(&id, false, HOUR).unwrap();
+        assert!(store.set_schedule_enabled(&id, true, ONCE_DUE).is_err());
+        let at = |when: &str| ScheduleEdit {
+            cadence: Some(Cadence::once(when).unwrap()),
+            ..Default::default()
+        };
+        assert!(
+            store
+                .edit_schedule(&id, at("1970-01-01 01:00"), 2 * HOUR)
+                .is_err()
+        );
+        store
+            .edit_schedule(&id, at("1970-01-03 09:00"), 2 * HOUR)
+            .unwrap();
+        store.set_schedule_enabled(&id, true, ONCE_DUE).unwrap();
+        let tidy = tidying(&mut store, "b1", 0);
+        assert!(
+            store
+                .edit_schedule(&tidy, at("1970-01-03 09:00"), 2 * HOUR)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn a_one_time_schedule_waits_for_a_sleeping_session_and_pauses_for_one_that_ended() {
+        let (_directory, mut store) = store();
+        let (session, target) = running_session(&mut store);
+        let ScheduleTarget::Session { code } = target.clone() else {
+            unreachable!()
+        };
+        let id = one_time(&mut store, target, 0);
+        store.hibernate(session).unwrap();
+        assert_eq!(store.asleep(&code).unwrap(), Some(session));
+        assert_eq!(
+            store
+                .settle_tick(&id, Some(ONCE_DUE), ONCE_DUE, &waiting)
+                .unwrap(),
+            None
+        );
+        let (_, schedule) = store.schedule_named(&id).unwrap();
+        assert!(schedule.enabled);
+        assert_eq!(schedule.held_ms, Some(ONCE_DUE));
+
+        let (other, target) = running_session(&mut store);
+        let gone = one_time(&mut store, target, 0);
+        store.end(other).unwrap();
+        let run = store
+            .settle_tick(&gone, None, HOUR, &waiting)
+            .unwrap()
+            .unwrap();
+        assert_eq!(run.outcome, RunOutcome::Failed);
+        assert!(!store.schedule_named(&gone).unwrap().1.enabled);
     }
 }

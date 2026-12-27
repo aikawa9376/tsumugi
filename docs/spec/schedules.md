@@ -1,6 +1,7 @@
 # Schedules
 
-A schedule asks an agent for the same work again and again. The work host
+A schedule asks an agent for work at set times: the same again and again, or
+once ([one-time schedules](#one-time-schedules)). The work host
 keeps it and, each time it is due, queues its prompt as a local issue in the
 schedule's working directory, so the request waits its turn and runs as any
 other local issue does ([local issues](local-issues.md)). A schedule can instead
@@ -17,7 +18,8 @@ for missed times. A schedule that queues a directory issue names a working
 directory and can choose an agent profile. The cadence is hourly at a minute, daily, weekdays, or weekly on chosen
 days, at a time of day read on the clock of the time zone, or every so many
 minutes, from 5 minutes to 24 hours, counted from the Unix epoch so that the
-times are the same in every zone. Cron expressions, RRULEs, retries and checks
+times are the same in every zone, or once, at a date and time of day on that
+clock ([one-time schedules](#one-time-schedules)). Cron expressions, RRULEs, retries and checks
 before a run are not read.
 
 In the Local Issues sheet, choose the directory queue or a running session
@@ -31,7 +33,8 @@ In both sheets, deleting a schedule asks first. A change that fails to a
 schedule already listed is told on its row, apart from the form.
 
 A schedule is always made paused, except the nightly tidy made with a bot
-([bots](bots.md#tidying-the-memory)). Enabling it allows its times from that moment
+([bots](bots.md#tidying-the-memory)) and a wake-up an agent sets itself
+([wake-ups](#an-agents-wake-up)). Enabling it allows its times from that moment
 on; a time that passed before it was enabled, or while it was paused, never
 runs. Saving a local issue never gives it a schedule, and a schedule never
 starts anything by itself while it is paused. Changing a schedule's cadence or
@@ -64,6 +67,41 @@ a terminal, by `tsumugi schedule`. An issue a schedule queued says so.
 Changing or deleting a schedule leaves the issues it queued alone, including
 work in progress. The last fifty times a schedule was due are kept with it.
 
+## One-time schedules
+
+A one-time schedule has a date and a time of day in place of a repeating
+cadence. It is shown as `once 12/28 10:37`.
+
+- It goes away once its prompt is handed to a session or queued as an issue,
+  by its timetable or by `run`, and never comes due again. A restart of the
+  host neither repeats it nor loses it. What it queued stays as any schedule's
+  issue does.
+- While its target is busy it waits as any held tick does, and a session that
+  sleeps is woken to take it.
+- One whose time passed beyond the grace, or that could not be carried out,
+  stays in the list, paused, and says what happened.
+- A time that has passed is refused when a one-time schedule is saved, changed
+  or enabled. A memory tidy cannot be one-time.
+- A window or app too old to read one-time schedules is not sent them.
+
+The sheets list and delete one-time schedules; their forms do not make one.
+
+## An agent's wake-up
+
+A session sets itself a wake-up with the `wake_me` tool: what to be told, and
+when, as a date and time on the work machine's clock or as minutes from now.
+The agent's own timers end with its conversation; a wake-up does not.
+
+- From a bot's Home Chat it wakes the bot, in whichever Home Chat the bot has
+  by then, opening one if none runs. From any other session it wakes that
+  session.
+- It is a one-time schedule, enabled as it is made, and the user sees and can
+  delete it as any schedule.
+- A session can list and cancel its own wake-ups and no others. It can set
+  none for anyone else.
+- A bot or a session holds at most ten.
+- A Home Chat is told to use it to wake itself.
+
 ## Waking a session
 
 A schedule made for a session hands its prompt to that session, in place of
@@ -82,7 +120,8 @@ what no report told.
 - A schedule that wakes a session needs no directory or profile, and none of
   its times is queued as an issue.
 - When the session ends, the schedule pauses itself and says why. A session
-  resumed keeps its code, and the schedule can be enabled again.
+  resumed keeps its code, and the schedule can be enabled again. A session
+  that sleeps has not ended: a one-time schedule wakes it.
 - Pausing a schedule, enabling it or changing its timetable drops a tick it
   holds, as it allows the times from that moment on. Deleting a schedule, or
   pausing it, leaves the session and every worker it opened alone.
@@ -157,8 +196,8 @@ wrote it while that session is listed, and else to its issue while it exists.
 ```
 tsumugi schedule list [--bot <bot> [--project <project>]]
 tsumugi schedule show <schedule>
-tsumugi schedule create --name <name> --prompt <text|-> --trigger <hourly|daily|weekdays|weekly|every>
-    [--time HH:MM] [--days mon,thu] [--timezone <zone>] [--dir <path>]
+tsumugi schedule create --name <name> --prompt <text|-> --trigger <hourly|daily|weekdays|weekly|every|once>
+    [--at "YYYY-MM-DD HH:MM"] [--time HH:MM] [--days mon,thu] [--timezone <zone>] [--dir <path>]
     [--profile <name>] [--missed-run-grace-minutes <n>] [--disabled]
     [--every-minutes <n>] [--session <code> | --bot <bot> [--project <project>] [--as-task]]
 tsumugi schedule edit <schedule> [schedule fields except the target] [--default-profile] [--enabled|--disabled]
@@ -169,7 +208,7 @@ tsumugi schedule remove <schedule>
 
 A schedule is named by its number or the start of its id. `run` queues the
 request now, enabled or not, and is refused while the last request is
-unfinished. `--session` names the session a new schedule wakes by its code, which has to run, and without `--prompt` the tick carries a short standing request to look at how the sessions it opened stand. `--every-minutes` goes with `--trigger every`. Without `--timezone` the time zone of the work machine is used.
+unfinished. `--session` names the session a new schedule wakes by its code, which has to run, and without `--prompt` the tick carries a short standing request to look at how the sessions it opened stand. `--every-minutes` goes with `--trigger every`, and `--at` with `--trigger once`. Without `--timezone` the time zone of the work machine is used.
 `--bot` takes the bot's name or id in a project. Without `--project`, it uses
 the project of the working directory or a full bot id outside a project.
 Use `--as-task` for task mode. A bot target is exclusive with `--session`
@@ -180,6 +219,24 @@ A failed command exits 1 and a command not understood exits 2.
 
 ## Tests
 
+- a one-time cadence needs a date of the calendar and is read back as it was written
+- a one-time cadence is told by its month, day and time
+- a memory tidy cannot be one-time
+- a one-time schedule is due once at its time and never again
+- a one-time time in the hour a clock skips or repeats follows the other cadences
+- minutes from now fall on a whole minute, and in UTC where the clock repeats
+- a one-time schedule goes away once its tick is delivered and a restarted host delivers nothing again
+- a one-time schedule held for a busy bot is delivered once when its turn ends
+- a one-time schedule that queues an issue goes away and leaves the issue
+- a one-time schedule missed past its grace stays paused and says it was missed
+- a one-time schedule cannot be enabled or moved to a time that has passed
+- a one-time schedule waits for a sleeping session and pauses for one that ended
+- a wake-up is enabled as it is set and wakes the bot of a Home Chat and else the session
+- a wake-up outlives a new Home Chat and a restarted host and is delivered once
+- a cancelled wake-up is not delivered
+- wake-ups are bounded for each owner and listed and cancelled only by their owner
+- a one-time trigger is composed from its date and time
+- a one-time schedule is sent only to a peer that reads it
 - archived projects refuse bot ticks and resume at the next due time
 - a held tick expires before delivery
 - a missed time replaces an older held tick

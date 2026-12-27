@@ -36,6 +36,9 @@ pub fn latest_in(timezone: &str, cadence: &Cadence, after_ms: u64, now_ms: u64) 
         let latest = now_ms - now_ms % every_ms(*minutes);
         return (latest > after_ms).then_some(latest);
     }
+    if matches!(cadence, Cadence::Once { .. }) {
+        return once_at(timezone, cadence).filter(|at| *at > after_ms && *at <= now_ms);
+    }
     let zone = zone(timezone).ok()?;
     let today = local_date(&zone, now_ms)?;
     for back in 0..=REACH_DAYS {
@@ -57,6 +60,9 @@ pub fn next_after(timezone: &str, cadence: &Cadence, now_ms: u64) -> Option<u64>
         let step = every_ms(*minutes);
         return Some(now_ms - now_ms % step + step);
     }
+    if matches!(cadence, Cadence::Once { .. }) {
+        return once_at(timezone, cadence).filter(|at| *at > now_ms);
+    }
     let zone = zone(timezone).ok()?;
     let today = local_date(&zone, now_ms)?;
     (0..=REACH_DAYS)
@@ -64,6 +70,63 @@ pub fn next_after(timezone: &str, cadence: &Cadence, now_ms: u64) -> Option<u64>
         .flat_map(|date| on(&zone, cadence, date))
         .filter(|at| *at > now_ms)
         .min()
+}
+
+/// When a one-time cadence is due, in milliseconds since the Unix epoch; none
+/// for any other cadence, and in a zone that does not exist.
+pub fn once_at(timezone: &str, cadence: &Cadence) -> Option<u64> {
+    let Cadence::Once {
+        year,
+        month,
+        day,
+        hour,
+        minute,
+    } = cadence
+    else {
+        return None;
+    };
+    let date = Date::new(
+        i16::try_from(*year).ok()?,
+        i8::try_from(*month).ok()?,
+        i8::try_from(*day).ok()?,
+    )
+    .ok()?;
+    let stamp = date
+        .at(*hour as i8, *minute as i8, 0, 0)
+        .to_zoned_datetime(zone(timezone).ok()?)
+        .ok()?;
+    u64::try_from(stamp.timestamp().as_millisecond()).ok()
+}
+
+/// Why a one-time cadence cannot be allowed at `now_ms`: its time has passed.
+pub fn refuse_past(timezone: &str, cadence: &Cadence, now_ms: u64) -> Result<(), String> {
+    match once_at(timezone, cadence) {
+        Some(at) if at <= now_ms => Err(format!(
+            "{} has passed; it is {} now ({timezone})",
+            clock(timezone, at),
+            clock(timezone, now_ms)
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// The one-time cadence `minutes` from `now_ms`, on a whole minute, with the
+/// zone it is read in: `timezone`, or UTC for a time that zone's clock reads
+/// twice, since the date and time name the first of the two.
+pub fn once_in(timezone: &str, now_ms: u64, minutes: u32) -> Option<(String, Cadence)> {
+    let at = (now_ms + u64::from(minutes) * 60_000).div_ceil(60_000) * 60_000;
+    let stamp = Timestamp::from_millisecond(i64::try_from(at).ok()?).ok()?;
+    [timezone, "UTC"].into_iter().find_map(|name| {
+        let civil = stamp.to_zoned_datetime(zone(name).ok()?).datetime();
+        let cadence = Cadence::Once {
+            year: u16::try_from(civil.year()).ok()?,
+            month: civil.month() as u8,
+            day: civil.day() as u8,
+            hour: civil.hour() as u8,
+            minute: civil.minute() as u8,
+        };
+        (once_at(name, &cadence) == Some(at)).then(|| (name.to_owned(), cadence))
+    })
 }
 
 /// The length of an interval, never zero.
@@ -101,7 +164,7 @@ fn on(zone: &TimeZone, cadence: &Cadence, date: Date) -> Vec<u64> {
     let clocks: Vec<(i8, i8)> = match cadence {
         Cadence::Hourly { minute } => (0..24).map(|hour| (hour, *minute as i8)).collect(),
         Cadence::Daily { hour, minute } => vec![(*hour as i8, *minute as i8)],
-        Cadence::Every { .. } => Vec::new(),
+        Cadence::Every { .. } | Cadence::Once { .. } => Vec::new(),
         Cadence::Weekdays { hour, minute } if weekday < Weekday::Sat => {
             vec![(*hour as i8, *minute as i8)]
         }
@@ -301,6 +364,55 @@ mod tests {
         let first = at(zone, "2026-11-01T01:10:00");
         let after_first = next_after(zone, &hourly, first).unwrap();
         assert_eq!(after_first, at(zone, "2026-11-01T02:10:00"));
+    }
+
+    #[test]
+    fn a_one_time_schedule_is_due_once_at_its_time_and_never_again() {
+        let zone = "Asia/Tokyo";
+        let cadence = Cadence::once("2026-12-28 10:37").unwrap();
+        let due = at(zone, "2026-12-28T10:37:00");
+        let before = due - 60_000;
+        assert_eq!(latest_in(zone, &cadence, 0, before), None);
+        assert_eq!(next_after(zone, &cadence, before), Some(due));
+        assert_eq!(latest_in(zone, &cadence, before, due), Some(due));
+        assert_eq!(next_after(zone, &cadence, due), None);
+        // Far past the days a repeating schedule is looked for in.
+        let months_on = at(zone, "2027-06-01T00:00:00");
+        assert_eq!(latest_in(zone, &cadence, before, months_on), Some(due));
+        assert_eq!(latest_in(zone, &cadence, due, months_on), None);
+        assert_eq!(next_after(zone, &cadence, 0), Some(due));
+        assert!(refuse_past(zone, &cadence, before).is_ok());
+        let error = refuse_past(zone, &cadence, due).unwrap_err();
+        assert!(error.contains("2026-12-28 10:37"), "{error}");
+    }
+
+    #[test]
+    fn a_one_time_time_in_the_hour_a_clock_skips_or_repeats_follows_the_other_cadences() {
+        let zone = "America/New_York";
+        let skipped = Cadence::once("2026-03-08 02:30").unwrap();
+        assert_eq!(
+            once_at(zone, &skipped),
+            Some(at(zone, "2026-03-08T03:30:00"))
+        );
+        let repeated = Cadence::once("2026-11-01 01:30").unwrap();
+        assert_eq!(
+            once_at(zone, &repeated),
+            Some(at(zone, "2026-11-01T01:30:00"))
+        );
+    }
+
+    #[test]
+    fn minutes_from_now_fall_on_a_whole_minute_and_in_utc_where_the_clock_repeats() {
+        let zone = "America/New_York";
+        let now = at(zone, "2026-11-01T01:00:00") + 30_000;
+        assert_eq!(
+            once_in(zone, now, 10),
+            Some((zone.to_owned(), Cadence::once("2026-11-01 01:11").unwrap()))
+        );
+        // An hour on is 01:01 for the second time.
+        let (name, cadence) = once_in(zone, now, 60).unwrap();
+        assert_eq!(name, "UTC");
+        assert_eq!(once_at(&name, &cadence), Some(now - 30_000 + 61 * 60_000));
     }
 
     #[test]

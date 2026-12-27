@@ -227,6 +227,12 @@ page and continues using the rest of the work protocol.
 Work protocol 42 carries schedules that address a bot. A peer negotiating an
 earlier version receives the schedules it can read.
 
+## One-time schedules
+
+Work protocol 96 carries [one-time schedules](schedules.md#one-time-schedules).
+A peer negotiating an earlier version is not sent them, in the listing or in a
+change.
+
 ## Merge readiness
 
 Work protocol 44 adds the read-only ask for a worktree's current gate
