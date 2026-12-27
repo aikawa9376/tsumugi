@@ -468,8 +468,8 @@ impl Shown {
         let view = |number: u64, issue: &LocalIssue| crate::local_issues::view(number, issue, all);
         if json {
             let result = match self {
-                Self::Issues(all) => {
-                    json!({"issues": all.iter().map(|(n, i)| view(*n, i)).collect::<Vec<_>>()})
+                Self::Issues(listed) => {
+                    json!({"issues": listed.iter().map(|(n, i)| view(*n, i)).collect::<Vec<_>>()})
                 }
                 Self::One(number, issue) => json!({"issue": view(*number, issue)}),
                 Self::Changed(action, number, issue) => {
@@ -484,8 +484,8 @@ impl Shown {
             return json!({"ok": true, "result": result}).to_string();
         }
         match self {
-            Self::Issues(all) if all.is_empty() => "No local issues".into(),
-            Self::Issues(all) => all
+            Self::Issues(listed) if listed.is_empty() => "No local issues".into(),
+            Self::Issues(listed) => listed
                 .iter()
                 .map(|(number, issue)| line(*number, issue, all))
                 .collect::<Vec<_>>()
