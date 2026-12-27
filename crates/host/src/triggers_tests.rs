@@ -106,13 +106,14 @@ fn the_leader_is_told_what_happened_and_to_keep_it_on_the_machine() {
             mode,
             subject: "o/r#7".into(),
             url: "https://github.com/o/r/pull/7".into(),
-            items: vec!["build".into()],
+            items: vec!["build\nExtra line".into()],
             report: None::<TriggerReport>,
         };
         leader_prompt(&project, &task, &run, None)
     };
     let investigates = told(TriggerMode::Investigate);
-    assert!(investigates.contains("Failed check · o/r#7 · build"));
+    assert!(investigates.contains("\n> Failed check · o/r#7 · build\n> Extra line\n"));
+    assert!(!investigates.contains("\nExtra line"));
     assert!(investigates.contains("Do not push, merge"));
     assert!(investigates.contains("`report_done`"));
     assert!(!investigates.contains("add_task_repository"));
