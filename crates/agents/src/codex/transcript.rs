@@ -594,6 +594,11 @@ impl ConversationReader for Transcript {
         self.stats()
     }
 
+    fn final_stats(&mut self) -> tsumugi_model::ConversationStats {
+        self.lookup.retry = None;
+        self.refresh_stats()
+    }
+
     fn read(&mut self) -> Links {
         if self.counting {
             self.counting = false;
@@ -1502,6 +1507,22 @@ mod lookup_tests {
         std::fs::remove_file(new).unwrap();
         let archive = write(root, "archived_sessions", ID);
         assert_eq!(lookup.resolve(root, ID, now), Some(archive.as_path()));
+    }
+
+    #[test]
+    fn the_final_count_retries_a_missing_rollout_before_the_deadline() {
+        for id in [ID, "01234567-89ab-cdef-0123-456789abcdef"] {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path();
+            std::fs::create_dir_all(root.join("sessions/2000/01/01")).unwrap();
+            let mut reader = Transcript::open(root.into(), id.into(), root, root);
+            assert!(reader.refresh_stats().tokens.is_none());
+            let path = write(root, "sessions/2000/01/01", id);
+            let usage = json!({"type":"event_msg","payload":{"type":"token_count",
+                "info":{"total_token_usage":{"input_tokens":10,"output_tokens":2}}}});
+            std::fs::write(path, format!("{usage}\n")).unwrap();
+            assert_eq!(reader.final_stats().tokens.unwrap().total(), 12);
+        }
     }
 
     #[test]

@@ -386,6 +386,10 @@ pub trait ConversationReader: Send {
         self.read();
         self.stats()
     }
+    /// Take the last sample before a task stops polling this session.
+    fn final_stats(&mut self) -> tsumugi_model::ConversationStats {
+        self.refresh_stats()
+    }
     /// The pictures the user's messages carried, for an agent that records
     /// them in the transcript.
     fn pictures(&mut self) -> crate::links::Pictures {
