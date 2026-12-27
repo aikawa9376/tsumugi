@@ -527,11 +527,17 @@ fn catch_up_counts_a_previous_reply_once_and_another_tidy_cannot_restore_it_afte
     let (_dir, mut store) = store();
     project(&store, "p");
     let mut reply = PreviousReply {
-        bot: "Reviewer".into(), at_ms: 10, text: "Done".into(), tidy: true,
-        code: SessionCode::random(), past: tsumugi_model::Past::default(),
+        bot: "Reviewer".into(),
+        at_ms: 10,
+        text: "Done".into(),
+        tidy: true,
+        code: SessionCode::random(),
+        past: tsumugi_model::Past::default(),
     };
     let read = |store: &mut Store, reply: &PreviousReply| {
-        store.read_with_replies(&work(), vec![("p".into(), reply.clone())]).unwrap()
+        store
+            .read_with_replies(&work(), vec![("p".into(), reply.clone())])
+            .unwrap()
     };
     let first = read(&mut store, &reply);
     assert_eq!(first.projects[0].previous_replies, [reply.clone()]);
@@ -542,8 +548,15 @@ fn catch_up_counts_a_previous_reply_once_and_another_tidy_cannot_restore_it_afte
     store.ack_catch_up(first.through).unwrap();
     reply.code = SessionCode::random();
     assert!(read(&mut store, &reply).projects.is_empty());
-    reply.at_ms = store.read_catch_up(&work()).unwrap().acknowledged_at_ms.unwrap();
+    reply.at_ms = store
+        .read_catch_up(&work())
+        .unwrap()
+        .acknowledged_at_ms
+        .unwrap();
     assert!(read(&mut store, &reply).projects.is_empty());
     reply.at_ms += 1;
-    assert_eq!(read(&mut store, &reply).projects[0].previous_replies, [reply]);
+    assert_eq!(
+        read(&mut store, &reply).projects[0].previous_replies,
+        [reply]
+    );
 }

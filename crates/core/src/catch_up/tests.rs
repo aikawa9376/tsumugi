@@ -531,18 +531,38 @@ fn catch_up_expands_a_previous_reply_then_opens_its_history_and_drops_it_on_ack(
     group.questions.clear();
     group.events.clear();
     let code = tsumugi_model::SessionCode::random();
-    let past = tsumugi_model::Past {id:"old".into(), ..Default::default()};
-    group.previous_replies.push(tsumugi_model::catch_up::PreviousReply {
-        bot:"Reviewer".into(), text:"Done".into(), at_ms:3, tidy:false, code:code.clone(), past:past.clone()
-    });
+    let past = tsumugi_model::Past {
+        id: "old".into(),
+        ..Default::default()
+    };
+    group
+        .previous_replies
+        .push(tsumugi_model::catch_up::PreviousReply {
+            bot: "Reviewer".into(),
+            text: "Done".into(),
+            at_ms: 3,
+            tidy: false,
+            code: code.clone(),
+            past: past.clone(),
+        });
     assert_eq!(view.groups(None).len(), 1);
     let mut state = Scenario::new().state().clone();
     state.picker.open = Some(Picking::CatchUp(view.clone()));
     let enter = || Msg::PickerKey(tsumugi_model::Key::new("Enter"));
     assert!(update::step(&mut state, enter()).is_empty());
     assert_eq!(listing(&mut state).unwrap().expanded.as_ref(), Some(&code));
-    assert!(matches!(update::step(&mut state, enter()).as_slice(), [Effect::Resume {past: opened, ..}] if opened == &past));
+    assert!(
+        matches!(update::step(&mut state, enter()).as_slice(), [Effect::Resume {past: opened, ..}] if opened == &past)
+    );
     let ack = view.acknowledge(SHOWN).unwrap();
-    view.complete(1, ack, Answer::CatchUpAcknowledged(Acknowledged {checkpoint:7,through:7}), 200);
+    view.complete(
+        1,
+        ack,
+        Answer::CatchUpAcknowledged(Acknowledged {
+            checkpoint: 7,
+            through: 7,
+        }),
+        200,
+    );
     assert!(view.groups(None).is_empty());
 }

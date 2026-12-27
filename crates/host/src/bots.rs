@@ -395,7 +395,18 @@ pub(crate) async fn latest_reply(
         Some(session) => crate::replies::latest_reply(session).await,
         None => None,
     };
-    Ok(BotLatestReply { chat, reply })
+    let previous = if reply.is_none() {
+        let records = with_store(&root(), |store| store.session_records()).await?;
+        let checked = session.as_ref().filter(|s| !s.session_id.is_empty()).and_then(|s| s.delegation);
+        chat::previous(&at_home(bot), &records, None, checked).await
+    } else {
+        None
+    };
+    Ok(BotLatestReply {
+        chat,
+        reply,
+        previous,
+    })
 }
 
 /// Read an exact address from the bot editor.

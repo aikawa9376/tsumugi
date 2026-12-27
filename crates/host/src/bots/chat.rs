@@ -9,6 +9,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use tsumugi_model::bot::Bot;
+use tsumugi_model::catch_up::PreviousReply;
 use tsumugi_model::{SessionId, State, Wait};
 
 use super::Chat;
@@ -64,6 +65,12 @@ pub(super) fn set_aside(bot: &Bot) -> Vec<String> {
 /// ended: a switch that fails after that leaves the old one set aside all
 /// the same.
 pub(super) fn put_aside(bot: &Bot, records: &[Session]) -> std::io::Result<()> {
+    put_aside_for(bot, records, false)
+}
+
+const TIDIED: &str = "tidied-chat";
+
+fn put_aside_for(bot: &Bot, records: &[Session], tidy: bool) -> std::io::Result<()> {
     let mut aside = set_aside(bot);
     let before = aside.len();
     for id in super::home_records(bot, records)
@@ -78,10 +85,93 @@ pub(super) fn put_aside(bot: &Bot, records: &[Session]) -> std::io::Result<()> {
         return Ok(());
     }
     std::fs::create_dir_all(super::tidy::folder(bot))?;
+    if tidy
+        && let Some(last) = super::home_records(bot, records)
+            .into_iter()
+            .filter(|s| s.conversation.is_some() && !aside[..before].contains(&s.id.to_string()))
+            .max_by_key(|s| s.started_ms)
+    {
+        std::fs::write(super::tidy::folder(bot).join(TIDIED), last.id.to_string())?;
+    }
     std::fs::write(
         super::tidy::folder(bot).join(ASIDE),
         aside.join("\n") + "\n",
     )
+}
+
+pub(crate) async fn previous(
+    bot: &Bot,
+    records: &[Session],
+    live: Option<&tsumugi_model::Session>,
+    checked: Option<SessionId>,
+) -> Option<PreviousReply> {
+    previous_with(bot, records, |record| {
+        let session = live
+            .filter(|s| s.delegation == Some(record.id) && !s.session_id.is_empty())
+            .cloned()
+            .unwrap_or_else(|| crate::watch::task_usage::recorded(record));
+        async move {
+            if checked.is_some() && session.delegation == checked { return None; }
+            let mut reader = crate::watch::conversation::reader_of(&session).await?;
+            crate::environment::spawn_blocking(move || {
+                reader.read();
+                let messages = reader.messages();
+                let said = crate::replies::last_message(&messages)?;
+                Some((said.text.trim().to_owned(), said.at_ms))
+            })
+            .await
+            .ok()?
+        }
+    })
+    .await
+}
+
+async fn previous_with<F: Future<Output = Option<(String, Option<u64>)>>>(
+    bot: &Bot,
+    records: &[Session],
+    read: impl Fn(&Session) -> F,
+) -> Option<PreviousReply> {
+    let aside = set_aside(bot);
+    if aside.is_empty() {
+        return None;
+    }
+    let chats = super::home_records(bot, records);
+    let old = chats
+        .iter()
+        .copied()
+        .filter(|s| s.conversation.is_some() && aside.contains(&s.id.to_string()))
+        .max_by_key(|s| s.started_ms)?;
+    if let Some(current) = chats
+        .iter()
+        .copied()
+        .filter(|s| !aside.contains(&s.id.to_string()) && (s.conversation.is_some() || !s.ended))
+        .max_by_key(|s| s.started_ms)
+        && read(current).await.is_some()
+    {
+        return None;
+    }
+    let (text, at_ms) = read(old).await?;
+    let at_ms = at_ms?;
+    let tidy = std::fs::read_to_string(super::tidy::folder(bot).join(TIDIED))
+        .ok()
+        .is_some_and(|id| id == old.id.to_string());
+    Some(PreviousReply {
+        bot: bot.name.clone(),
+        at_ms,
+        text,
+        tidy,
+        code: old.code.clone(),
+        past: tsumugi_model::Past {
+            agent: old.agent,
+            home: old.home.clone(),
+            profile: old.profile.clone(),
+            id: old.conversation.clone()?,
+            cwd: old.started_dir().to_owned(),
+            title: old.name.clone(),
+            at_ms,
+            ..Default::default()
+        },
+    })
 }
 
 /// Whether a Home Chat that stands as `state` neither works nor waits: it
@@ -173,6 +263,12 @@ pub(crate) enum Switch {
     End { started_ms: u64 },
 }
 
+impl Switch {
+    fn tidy(self) -> bool {
+        matches!(self, Self::Reopen | Self::End { .. })
+    }
+}
+
 pub(crate) async fn switch(
     watched: &Watched,
     bot: &Bot,
@@ -207,7 +303,8 @@ pub(crate) async fn switch(
     match decide(&chat, &records, state.as_ref(), awaits) {
         Decision::Left => Ok(Outcome::Left),
         Decision::Mark => {
-            put_aside(bot, &records).map_err(|e| Error::new(Code::Refused, e.to_string()))?;
+            put_aside_for(bot, &records, how.tidy())
+                .map_err(|e| Error::new(Code::Refused, e.to_string()))?;
             Ok(Outcome::Marked)
         }
         Decision::End(old, terminal) => {
@@ -221,10 +318,10 @@ pub(crate) async fn switch(
                 {
                     return Ok(Outcome::Left);
                 }
-                end(bot, &records, old, terminal).await?;
+                end(bot, &records, old, terminal, how.tidy()).await?;
                 Ok(Outcome::Ended)
             } else {
-                end_and_open(watched, bot, &records, old, terminal).await?;
+                end_and_open(watched, bot, &records, old, terminal, how.tidy()).await?;
                 Ok(Outcome::Switched)
             }
         }
@@ -239,8 +336,9 @@ async fn end_and_open(
     records: &[Session],
     old: SessionId,
     terminal: Option<u128>,
+    tidy: bool,
 ) -> crate::delegation::Result<super::Opened> {
-    end(bot, records, old, terminal).await?;
+    end(bot, records, old, terminal, tidy).await?;
     super::open_chat(watched, bot.id.clone(), true, Some(old)).await
 }
 
@@ -249,8 +347,9 @@ async fn end(
     records: &[Session],
     old: SessionId,
     terminal: Option<u128>,
+    tidy: bool,
 ) -> crate::delegation::Result<()> {
-    put_aside(bot, records).map_err(|e| Error::new(Code::Refused, e.to_string()))?;
+    put_aside_for(bot, records, tidy).map_err(|e| Error::new(Code::Refused, e.to_string()))?;
     if let Some(terminal) = terminal
         && let Err(error) = crate::daemon::daemon().end(terminal).await
     {
@@ -311,7 +410,7 @@ pub(crate) async fn new_chat(
                 .iter()
                 .find(|s| s.id == old)
                 .and_then(|s| s.terminal);
-            end_and_open(watched, &bot, &records, old, terminal)
+            end_and_open(watched, &bot, &records, old, terminal, false)
                 .await
                 .map(NewChat::Opened)
         }
@@ -595,22 +694,44 @@ mod tests {
 
     #[tokio::test]
     async fn previous_reply_after_tidy_manual_switch_and_tidy_and_end_only_reads_the_home_chat() {
-        for (how, tidy) in [(Switch::Reopen,true), (Switch::Reserved(SessionId::new()),false), (Switch::End {started_ms: 3},true)] {
+        for (how, tidy) in [
+            (Switch::Reopen, true),
+            (Switch::Reserved(SessionId::new()), false),
+            (Switch::End { started_ms: 3 }, true),
+        ] {
             let dir = tempfile::tempdir().unwrap();
             let bot = bot(dir.path());
-            let home = chat_record(dir.path(), 1).conversation("home").ended().build();
-            let report = chat_record(&dir.path().join("tidy"), 2).conversation("report").ended().build();
+            let home = chat_record(dir.path(), 1)
+                .conversation("home")
+                .ended()
+                .build();
+            let report = chat_record(&dir.path().join("tidy"), 2)
+                .conversation("report")
+                .ended()
+                .build();
             let mut records = vec![home, report];
             put_aside_for(&bot, &records, how.tidy()).unwrap();
-            let read = |s: &Session| std::future::ready(Some((s.conversation.clone().unwrap(), 42)));
+            let read =
+                |s: &Session| std::future::ready(Some((s.conversation.clone().unwrap(), Some(42))));
             let reply = previous_with(&bot, &records, read).await.unwrap();
-            assert_eq!((reply.text.as_str(),reply.at_ms,reply.tidy),("home",42,tidy));
-            assert!(previous_with(&bot,&records, |_| std::future::ready(None)).await.is_none());
+            assert_eq!(
+                (reply.text.as_str(), reply.at_ms, reply.tidy),
+                ("home", 42, tidy)
+            );
+            assert!(
+                previous_with(&bot, &records, |_| std::future::ready(None))
+                    .await
+                    .is_none()
+            );
             records.push(chat_record(dir.path(), 3).conversation("new").build());
-            assert!(previous_with(&bot,&records, |s| std::future::ready(
-                (s.conversation.as_deref() == Some("home")).then(|| ("before".into(),42))
-            )).await.is_some());
-            assert!(previous_with(&bot,&records, read).await.is_none());
+            assert!(
+                previous_with(&bot, &records, |s| std::future::ready(
+                    (s.conversation.as_deref() == Some("home")).then(|| ("before".into(), Some(42)))
+                ))
+                .await
+                .is_some()
+            );
+            assert!(previous_with(&bot, &records, read).await.is_none());
         }
     }
 

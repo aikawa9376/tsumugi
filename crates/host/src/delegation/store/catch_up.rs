@@ -5,8 +5,8 @@ use std::time::Instant;
 
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use tsumugi_model::catch_up::{
-    Acknowledged, Boundary, Event, EventKind, Group, Issue, Project, Pull, PullFreshness, Question,
-    QuestionKind, Session, Snapshot,
+    Acknowledged, Boundary, Event, EventKind, Group, Issue, PreviousReply, Project, Pull,
+    PullFreshness, Question, QuestionKind, Session, Snapshot,
 };
 use tsumugi_model::github::{LinkedPull, PullKey, PullStage};
 use tsumugi_model::time::now_ms;
@@ -276,6 +276,14 @@ impl Store {
     }
 
     pub(crate) fn read_catch_up(&mut self, work: &TreeWork) -> Result<Snapshot> {
+        self.read_with_replies(work, Vec::new())
+    }
+
+    pub(crate) fn read_with_replies(
+        &mut self,
+        work: &TreeWork,
+        replies: Vec<(String, PreviousReply)>,
+    ) -> Result<Snapshot> {
         if let Some(error) = &work.failing {
             return Err(Error::new(
                 Code::Storage,
@@ -290,7 +298,23 @@ impl Store {
         }
         let tx = self
             .connection
-            .transaction_with_behavior(TransactionBehavior::Deferred)?;
+            .transaction_with_behavior(if replies.is_empty() {
+                TransactionBehavior::Deferred
+            } else {
+                TransactionBehavior::Immediate
+            })?;
+        // The transcript is only consulted on demand. Give a newly seen reply
+        // a boundary even when there is nothing else to acknowledge.
+        for (project, reply) in &replies {
+            tx.execute(
+                "INSERT INTO catch_up_events (kind, at_ms, subject, title, project)
+                 SELECT 'home_reply', ?1, ?2, '', ?3 FROM catch_up_checkpoint
+                 WHERE singleton = 1 AND (acknowledged_at_ms IS NULL OR ?1 > acknowledged_at_ms)
+                   AND NOT EXISTS (SELECT 1 FROM catch_up_events
+                      WHERE kind = 'home_reply' AND subject = ?2 AND at_ms = ?1)",
+                params![integer(reply.at_ms)?, reply.code.as_str(), project],
+            )?;
+        }
         let (checkpoint, through, coverage_started_at_ms, lost_sequence, lost_at_ms, acknowledged_at_ms): (
             i64,
             i64,
@@ -334,6 +358,13 @@ impl Store {
             group(&mut groups, projects.label(report.project.as_deref(), None))
                 .reports
                 .push(report);
+        }
+        for (project, reply) in replies {
+            if acknowledged_at_ms.is_none_or(|at| reply.at_ms > at as u64) {
+                group(&mut groups, projects.label(Some(&project), None))
+                    .previous_replies
+                    .push(reply);
+            }
         }
         for lesson in super::lessons::pending(&tx)? {
             group(&mut groups, projects.label(lesson.project.as_deref(), None))
@@ -379,7 +410,7 @@ impl Store {
                     LEFT JOIN catch_up_pulls cp ON e.kind = 'pull_ready'
                         AND e.subject = cp.repository AND e.number = cp.number
                     LEFT JOIN trigger_runs tr ON e.subject = tr.issue
-              WHERE e.seq > ?1 AND e.seq <= ?2 AND e.kind <> 'report' ORDER BY e.seq DESC",
+              WHERE e.seq > ?1 AND e.seq <= ?2 AND e.kind NOT IN ('report', 'home_reply') ORDER BY e.seq DESC",
         )?;
         let mut rows = query.query(params![checkpoint, through])?;
         while let Some(row) = rows.next()? {
@@ -393,6 +424,9 @@ impl Store {
             let group = group(&mut groups, projects.label(id, name));
             group.events.push(read_event(row, work)?);
         }
+        drop(rows);
+        drop(query);
+        tx.commit()?;
         Ok(Snapshot {
             checkpoint: unsigned(checkpoint)?,
             through: unsigned(through)?,
@@ -460,6 +494,7 @@ fn group(groups: &mut BTreeMap<Option<String>, Group>, project: Option<Project>)
             project,
             questions: Vec::new(),
             reports: Vec::new(),
+            previous_replies: Vec::new(),
             lessons: Vec::new(),
             events: Vec::new(),
         })
