@@ -62,9 +62,11 @@ async fn readiness_reads_the_gate_verdict_for_the_repository_and_commit_after_a_
 #[tokio::test]
 async fn readiness_reads_an_active_rerun_over_the_previous_gate_verdict() {
     let root = tempfile::tempdir().unwrap();
+    let environment = crate::environment::Environment::at("test", root.path()).unwrap();
+    let folder = environment.root.join("data/gate");
     let gate = Gate::default();
     let checked = key("abc");
-    keep_status(root.path(), &checked, &Ok(passing("abc"))).unwrap();
+    keep_status(&folder, &checked, &Ok(passing("abc"))).unwrap();
 
     let started = Arc::new(tokio::sync::Notify::new());
     let release = Arc::new(tokio::sync::Notify::new());
@@ -76,15 +78,16 @@ async fn readiness_reads_an_active_rerun_over_the_previous_gate_verdict() {
     });
     let check = async {
         started.notified().await;
-        assert_eq!(gate.status(root.path(), &checked), Ok(GateStatus::Running));
+        assert_eq!(gate.status(&folder, &checked), Ok(GateStatus::Running));
         assert!(
-            gate.require_pass(root.path(), &checked)
+            gate.require_pass(&folder, &checked)
                 .unwrap_err()
                 .contains("still active")
         );
         release.notify_one();
     };
-    let (answer, _) = tokio::join!(run, check);
+    let (answer, _) =
+        crate::environment::run(Some(environment), async { tokio::join!(run, check) }).await;
     assert_eq!(answer.progress, Progress::Done(Ok(passing("abc"))));
 }
 
@@ -397,4 +400,38 @@ async fn queued_runs_follow_admission_order_and_count_only_unfinished_predecesso
         check,
     );
     assert_eq!(*order.lock().unwrap(), ["one", "two", "three"]);
+}
+
+#[tokio::test]
+async fn environments_share_one_turn_but_never_join_or_read_each_others_runs() {
+    use crate::environment::{Environment, run};
+    let root = tempfile::tempdir().unwrap();
+    let a = Environment::at("first", root.path()).unwrap();
+    let b = Environment::at("second", root.path()).unwrap();
+    let gate = Gate::default();
+    let (release, held) = tokio::sync::oneshot::channel();
+    let first = run(
+        Some(a),
+        gate.request(key("abc"), PATIENCE, move || async move {
+            held.await.unwrap();
+            Err("first log".into())
+        }),
+    );
+    let second = run(Some(b), async {
+        assert_eq!(
+            gate.status(&folder(), &key("abc")),
+            Ok(GateStatus::NeverRun)
+        );
+        let answer = gate
+            .request(key("abc"), Duration::ZERO, || async { Ok(passing("abc")) })
+            .await;
+        assert!(!answer.joined);
+        assert_eq!(answer.progress, Progress::Queued { ahead: 1 });
+        release.send(()).unwrap();
+        gate.request(key("abc"), PATIENCE, || async { panic!("lost run") })
+            .await
+    });
+    let (first, second) = tokio::join!(biased; first, second);
+    assert_eq!(first.progress, Progress::Done(Err("first log".into())));
+    assert_eq!(second.progress, Progress::Done(Ok(passing("abc"))));
 }

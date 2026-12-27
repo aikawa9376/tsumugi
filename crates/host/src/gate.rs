@@ -74,7 +74,7 @@ pub struct Answer {
     pub joined: bool,
 }
 
-type Entries = VecDeque<(Key, watch::Sender<Progress>)>;
+type Entries = VecDeque<(PathBuf, Key, watch::Sender<Progress>)>;
 
 /// The runs asked for on a work host, which go one at a time.
 #[derive(Default)]
@@ -92,14 +92,18 @@ impl Gate {
         F: FnOnce() -> Fut + Send + 'static,
         Fut: Future<Output = Result<Report, String>> + Send + 'static,
     {
+        let root = folder();
         let (mut seen, joined) = {
             let mut entries = self.entries.lock().expect("the gate's lock");
-            match entries.iter().find(|(queued, _)| queued == &key) {
-                Some((_, told)) => (told.subscribe(), true),
+            match entries
+                .iter()
+                .find(|(scope, queued, _)| scope == &root && queued == &key)
+            {
+                Some((_, _, told)) => (told.subscribe(), true),
                 None => {
                     let ahead = entries.len();
                     let (told, seen) = watch::channel(Progress::Queued { ahead });
-                    entries.push_back((key, told.clone()));
+                    entries.push_back((root, key, told.clone()));
                     let runs = self.entries.clone();
                     let mut turn = seen.clone();
                     crate::environment::spawn(async move {
@@ -114,7 +118,7 @@ impl Gate {
                         let result = run().await;
                         let mut entries = runs.lock().expect("the gate's lock");
                         entries.pop_front();
-                        for (ahead, (_, next)) in entries.iter().enumerate() {
+                        for (ahead, (_, _, next)) in entries.iter().enumerate() {
                             next.send_replace(Progress::Queued { ahead });
                         }
                         told.send_replace(Progress::Done(result));
@@ -167,8 +171,8 @@ impl Gate {
             .lock()
             .expect("the gate's lock")
             .iter()
-            .find(|(queued, _)| queued == key)
-            .map(|(_, told)| told.borrow().clone());
+            .find(|(scope, queued, _)| scope == root && queued == key)
+            .map(|(_, _, told)| told.borrow().clone());
         match active {
             Some(Progress::Queued { .. }) => Ok(GateStatus::Queued),
             Some(Progress::Running) => Ok(GateStatus::Running),

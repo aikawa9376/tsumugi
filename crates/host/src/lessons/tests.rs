@@ -612,3 +612,28 @@ fn a_note_is_named_by_its_project_in_a_name_any_system_keeps() {
     assert_eq!(note_name("a/b:c?"), "a-b-c.md");
     assert_eq!(note_name(" .. "), "Other work.md");
 }
+
+#[tokio::test]
+async fn a_gate_pass_only_recovers_a_failure_in_its_own_environment() {
+    use crate::environment::{Environment, run};
+    let root = tempfile::tempdir().unwrap();
+    let a = Environment::at("first", root.path()).unwrap();
+    let b = Environment::at("second", root.path()).unwrap();
+    let failed = Mutex::default();
+    let dir = Path::new("/wt/a");
+    run(Some(a.clone()), async {
+        gate_ended(&failed, dir, &gate("c1", false));
+    })
+    .await;
+    run(Some(b), async {
+        assert_eq!(gate_ended(&failed, dir, &gate("c2", true)), None);
+    })
+    .await;
+    run(Some(a), async {
+        assert_eq!(
+            gate_ended(&failed, dir, &gate("c2", true)).unwrap().commit,
+            "c1"
+        );
+    })
+    .await;
+}

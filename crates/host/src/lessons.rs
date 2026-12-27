@@ -303,19 +303,17 @@ pub(crate) fn report_trigger(
 }
 
 /// The failures of the gate, by the directory that asked, until one passes.
-static FAILED: LazyLock<Mutex<HashMap<PathBuf, Failure>>> = LazyLock::new(Default::default);
+type Failures = Mutex<HashMap<(PathBuf, PathBuf), Failure>>;
+static FAILED: LazyLock<Failures> = LazyLock::new(Default::default);
 
 /// Note how the gate ended for `dir`: the failure a pass of another commit
 /// recovered from, once.
-fn gate_ended(
-    failed: &Mutex<HashMap<PathBuf, Failure>>,
-    dir: &Path,
-    report: &crate::gate::Report,
-) -> Option<Failure> {
+fn gate_ended(failed: &Failures, dir: &Path, report: &crate::gate::Report) -> Option<Failure> {
+    let key = (crate::gate::folder(), dir.to_path_buf());
     let mut failed = failed.lock().unwrap_or_else(|e| e.into_inner());
     if !report.passed {
         failed.insert(
-            dir.to_path_buf(),
+            key,
             Failure {
                 commit: report.commit.clone(),
                 failed: report.failed.clone(),
@@ -325,7 +323,7 @@ fn gate_ended(
         return None;
     }
     failed
-        .remove(dir)
+        .remove(&key)
         .filter(|failure| failure.commit != report.commit)
 }
 
