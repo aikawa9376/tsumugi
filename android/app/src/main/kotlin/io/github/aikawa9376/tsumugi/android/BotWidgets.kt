@@ -26,7 +26,7 @@ private val WidgetCache.problem get() = error ?: if (state == WidgetState.Offlin
 } else null
 
 internal fun widgetErrorBanner(cache: WidgetCache): String? =
-    if (cache.reply != null) cache.problem else null
+    if (cache.reply != null || cache.previous != null) cache.problem else null
 
 private class PreferenceValues(private val preferences: SharedPreferences) : KeyValues {
     override fun get(key: String): String? = preferences.getString(key, null)
@@ -107,7 +107,7 @@ internal object BotWidgets {
             if (!store.accepts(id, config, started)) continue
             val spoken = (read as? BotReplyOutcome.Read)?.let { BotSpeaker.judge(context, store, id, config, started, it) }
             when (read) {
-                is BotReplyOutcome.Read -> store.read(id, config, read.chat, read.reply, started)
+                is BotReplyOutcome.Read -> store.read(id, config, read, started)
                 is BotReplyOutcome.Failed -> store.offline(id, config, read.why, started, generation)
             }
             render(context, id)

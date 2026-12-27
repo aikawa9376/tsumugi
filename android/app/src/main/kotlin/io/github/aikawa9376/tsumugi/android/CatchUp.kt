@@ -18,6 +18,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -39,6 +43,7 @@ import io.github.aikawa9376.tsumugi.core.LessonEdit
 import io.github.aikawa9376.tsumugi.core.LessonEntry
 import io.github.aikawa9376.tsumugi.core.LessonOutcome
 import io.github.aikawa9376.tsumugi.core.MachineEntry
+import io.github.aikawa9376.tsumugi.core.PreviousReply
 import io.github.aikawa9376.tsumugi.core.Prompt
 import io.github.aikawa9376.tsumugi.core.ReportEntry
 import io.github.aikawa9376.tsumugi.core.ReportOutcome
@@ -112,6 +117,7 @@ data class CatchUpState(
                 lostThrough = null, lostAtMs = null,
                 groups = shown.groups.map { group ->
                     group.copy(
+                        previousReplies = emptyList(),
                         reports = group.reports.filter { it.sequence > checkpoint },
                         events = group.events.filter { it.sequence > checkpoint },
                     )
@@ -163,6 +169,8 @@ internal sealed interface CatchUpDestination {
 
 internal fun CatchUpQuestion.destination(machine: String) =
     CatchUpDestination.Question(SessionKey(machine, session))
+
+internal fun PreviousReply.destination() = CatchUpDestination.Ended(code)
 
 internal fun ReportEntry.destination() = CatchUpDestination.Report(id)
 
@@ -220,9 +228,10 @@ internal class CatchUpItems(
 ) {
     val events = groups.flatMap { it.events }.groupingBy { it.kind }.eachCount()
     val questions = groups.sumOf { it.questions.size } + held.size
+    val previousReplies = groups.sumOf { it.previousReplies.size }
     val reports = groups.sumOf { it.reports.size }
     val lessons = groups.sumOf { it.lessons.size }
-    private val count = questions + reports + lessons + events.values.sum() + failedPulls.size
+    private val count = questions + reports + previousReplies + lessons + events.values.sum() + failedPulls.size
     val badge = if (count == 0) null else CatchUpBadge(
         count, urgent = questions > 0 || failedPulls.isNotEmpty() ||
             CatchUpEventKind.TASK_FAILED in events || CatchUpEventKind.SESSION_FAILED in events,
@@ -237,7 +246,10 @@ internal fun CatchUpState.items(
     val sessions = screen.sessions.associateBy { it.session }
     val groups = snapshot?.groups.orEmpty().map { group ->
         if (source == null) group else group.withLiveQuestions(sessions)
-    }.filter { it.questions.isNotEmpty() || it.lessons.isNotEmpty() || it.reports.isNotEmpty() || it.events.isNotEmpty() }
+    }.filter {
+        it.questions.isNotEmpty() || it.lessons.isNotEmpty() || it.reports.isNotEmpty() ||
+            it.previousReplies.isNotEmpty() || it.events.isNotEmpty()
+    }
     return CatchUpItems(
         sessions, groups,
         if (source == null) emptyList() else screen.heldStarts.asking(),
@@ -333,6 +345,7 @@ internal fun CatchUpScreen(
                                 completed = (events[CatchUpEventKind.TASK_COMPLETED] ?: 0).toUInt(),
                                 pullsReady = (events[CatchUpEventKind.PULL_READY] ?: 0).toUInt(),
                                 reports = shown.reports.toUInt(),
+                                previousReplies = shown.previousReplies.toUInt(),
                                 newTasks = (events[CatchUpEventKind.TASK_CREATED] ?: 0).toUInt(),
                                 lessons = shown.lessons.toUInt(),
                                 newIssues = (events[CatchUpEventKind.ISSUE_CREATED] ?: 0).toUInt(),
@@ -388,6 +401,9 @@ internal fun CatchUpScreen(
                         },
                     ) { Text(report.title, maxLines = 2, overflow = TextOverflow.Ellipsis) }
                 }
+                items(group.previousReplies, key = { "previous/${it.code}" }) { reply ->
+                    PreviousReplyRow(reply) { onOpen(reply.destination()) }
+                }
                 items(group.events, key = { "event/${it.sequence}" }) { event ->
                     val target = event.destination(screen.sessions)
                     val modifier = if (target != null) Modifier.clickable { onOpen(target) } else Modifier
@@ -418,6 +434,25 @@ internal fun CatchUpScreen(
             }
         }
     }
+}
+
+@Composable
+private fun PreviousReplyRow(reply: PreviousReply, open: () -> Unit) {
+    var expanded by rememberSaveable(reply.code) { mutableStateOf(false) }
+    ListItem(
+        modifier = Modifier.clickable { expanded = !expanded },
+        supportingContent = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("${reply.heading} · ${catchUpTime(reply.atMs.toLong())}")
+                if (expanded) {
+                    MarkdownText(reply.text)
+                    TextButton(onClick = open) { Text("Open conversation") }
+                } else {
+                    Text(reply.text, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        },
+    ) { Text(reply.bot) }
 }
 
 /** The event that started a task, its pull request to open and what the bot found. */

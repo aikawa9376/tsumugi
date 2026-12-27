@@ -3,10 +3,10 @@ package io.github.aikawa9376.tsumugi.android
 import io.github.aikawa9376.tsumugi.core.BotAddress
 import io.github.aikawa9376.tsumugi.core.BotEntry
 import io.github.aikawa9376.tsumugi.core.BotFields
-import io.github.aikawa9376.tsumugi.core.BotReplyOutcome
 import io.github.aikawa9376.tsumugi.core.BotProject
-import io.github.aikawa9376.tsumugi.core.Standing
+import io.github.aikawa9376.tsumugi.core.BotReplyOutcome
 import io.github.aikawa9376.tsumugi.core.PreviousReply
+import io.github.aikawa9376.tsumugi.core.Standing
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

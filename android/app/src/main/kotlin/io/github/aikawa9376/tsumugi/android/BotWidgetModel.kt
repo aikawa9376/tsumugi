@@ -1,5 +1,6 @@
 package io.github.aikawa9376.tsumugi.android
 
+import io.github.aikawa9376.tsumugi.core.BotReplyOutcome
 import io.github.aikawa9376.tsumugi.core.SessionEntry
 
 /** Where the widgets are kept, one value to a key. */
@@ -39,6 +40,8 @@ internal data class WidgetCache(
     val pendingBaseline: String? = null,
     /** The reply last read whole, spoken or not: another is a new one. */
     val known: String? = null,
+    /** Display only. Listen can fall back to [markdown] when disconnected. */
+    val previous: String? = null,
 )
 
 /** Which replies a widget reads aloud by itself, in the order its button goes through them. */
@@ -95,7 +98,8 @@ internal enum class AutoRead { Wait, Skip, Play }
 // Every receiver and watch can open a separate store over the same preferences.
 private val autoReadLock = Any()
 private val history = listOf(
-    "autoRead", "pending", "baseline", "state", "reply", "markdown", "at", "error", "heard", "success", "failedGeneration", "known",
+    "listed", "previous", "autoRead", "pending", "baseline", "state", "reply", "markdown", "at", "error",
+    "heard", "success", "failedGeneration", "known",
 )
 private val fields = listOf("machine", "project", "bot", "botName", "projectName") + history
 
@@ -126,7 +130,7 @@ internal class WidgetStore(private val values: KeyValues) {
             config, state, read("reply")?.ifBlank { null }, read("at")?.toLongOrNull() ?: 0,
             read("error"), read("heard"), read("markdown"),
             AutoReadMode.entries.firstOrNull { it.kept == read("autoRead") } ?: AutoReadMode.Off,
-            read("pending")?.toLongOrNull(), read("baseline"), read("known"),
+            read("pending")?.toLongOrNull(), read("baseline"), read("known"), read("previous"),
         )
     }
 
@@ -225,7 +229,16 @@ internal class WidgetStore(private val values: KeyValues) {
         )
     }
 
-    fun read(id: Int, config: WidgetConfig, chat: SessionEntry?, reply: String?, now: Long) {
+    fun read(id: Int, config: WidgetConfig, result: BotReplyOutcome.Read, now: Long) {
+        val previous = result.previous?.takeIf { result.reply == null }?.let {
+            "## ${it.heading}\n${it.text.take(REPLY_MOST)}"
+        }
+        read(id, config, result.chat, result.reply, now, previous)
+    }
+
+    fun read(
+        id: Int, config: WidgetConfig, chat: SessionEntry?, reply: String?, now: Long, previous: String? = null,
+    ) {
         if (!accepts(id, config, now)) return
         values.put(
             mapOf(
@@ -234,13 +247,22 @@ internal class WidgetStore(private val values: KeyValues) {
                 key(id, "success") to now.toString(),
             ),
         )
-        keep(id, chat, reply, now)
+        keep(id, chat, reply, now, previous = previous)
     }
 
-    private fun keep(id: Int, chat: SessionEntry?, reply: String?, now: Long, preview: Boolean = false) {
+    private fun keep(
+        id: Int, chat: SessionEntry?, reply: String?, now: Long, preview: Boolean = false,
+        previous: String? = null, switched: Boolean = false,
+    ) {
         val state = chat?.let(::widgetState) ?: WidgetState.Idle
         val changes = mutableMapOf<String, String?>(key(id, "state") to state.name, key(id, "at") to now.toString())
+        if (!preview) changes[key(id, "previous")] = previous
+        if (switched || previous != null) {
+            changes[key(id, "reply")] = null
+            changes[key(id, "markdown")] = null
+        }
         if (reply != null) {
+            changes[key(id, "previous")] = null
             val shown = widgetReply(reply).ifBlank { null }
             changes[key(id, "reply")] = shown
             // A flattened preview has lost the line breaks that identify fences for speech.
@@ -250,10 +272,7 @@ internal class WidgetStore(private val values: KeyValues) {
         values.put(changes)
     }
 
-    /**
-     * Take the sessions a machine lists, and say which widgets they changed. A bot none of them is
-     * the Home Chat of is left as it was: a list that does not carry a chat says nothing of it.
-     */
+    /** A switch or closure can leave both the state and the preview unchanged. */
     fun take(
         machine: String, sessions: List<SessionEntry>, now: Long, generation: String? = null,
     ): List<WidgetChange> = ids().mapNotNull { id ->
@@ -262,12 +281,20 @@ internal class WidgetStore(private val values: KeyValues) {
         val retry = failed != null && generation != null && failed != generation
         if (retry) values.put(mapOf(key(id, "failedGeneration") to generation))
         val chat = sessions.widgetChat(before.config)
-            ?: return@mapNotNull if (retry) WidgetChange(id, true) else null
+        val listed = values.get(key(id, "listed"))
+        val switched = listed != null && listed != chat?.session
+        if (listed != chat?.session) {
+            values.put(mapOf(key(id, "listed") to chat?.session, key(id, "heard") to null))
+        }
+        if (chat == null) {
+            if (switched) keep(id, null, null, now, preview = true, switched = true)
+            return@mapNotNull if (retry || switched) WidgetChange(id, true) else null
+        }
         val state = widgetState(chat)
-        val heard = chat.lastAgent?.takeIf { it != before.heard }
-        if (!retry && state == before.state && heard == null) return@mapNotNull null
+        val heard = chat.lastAgent?.takeIf { switched || it != before.heard }
+        if (!retry && !switched && state == before.state && heard == null) return@mapNotNull null
         if (heard != null) values.put(mapOf(key(id, "heard") to heard))
-        keep(id, chat, heard, now, preview = true)
+        keep(id, chat, heard, now, preview = true, switched = switched)
         val changed = state != before.state
         val ended = changed && before.state == WidgetState.Working
         val pending = before.pendingAutoReadAtMs?.let { now - it in 0L until AUTO_READ_MS } == true
@@ -275,6 +302,6 @@ internal class WidgetStore(private val values: KeyValues) {
             (changed && state == WidgetState.Waiting ||
                 (heard != null || before.reply == null) && state != WidgetState.Working)
         // The list tells the start of a reply on one line; the whole of it is read once it is written.
-        WidgetChange(id, needsReply = retry || ended || wanted)
+        WidgetChange(id, needsReply = retry || switched || ended || wanted)
     }
 }

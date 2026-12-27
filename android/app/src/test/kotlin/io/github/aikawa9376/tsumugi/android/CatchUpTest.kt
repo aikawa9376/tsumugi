@@ -15,12 +15,12 @@ import io.github.aikawa9376.tsumugi.core.MobileStatusTone
 import io.github.aikawa9376.tsumugi.core.ReportEntry
 import io.github.aikawa9376.tsumugi.core.HeldStartEntry
 import io.github.aikawa9376.tsumugi.core.PendingQuestion
+import io.github.aikawa9376.tsumugi.core.PreviousReply
 import io.github.aikawa9376.tsumugi.core.Prompt
 import io.github.aikawa9376.tsumugi.core.PullFeedbackSummary
 import io.github.aikawa9376.tsumugi.core.PullRequest
 import java.time.Instant
 import java.time.ZoneId
-import io.github.aikawa9376.tsumugi.core.PreviousReply
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
