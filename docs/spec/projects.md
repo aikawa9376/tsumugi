@@ -279,9 +279,11 @@ on the task's row ([keys](reference/keys.md#actions)), or `tsumugi issue sync
 <task>`. Each repository the task has a worktree of then has its main
 checkout's HEAD detached at the worktree's commit and its files those of the
 worktree, uncommitted and untracked ones too, shown in the main checkout as
-its changes; and it follows the worktree as it changes. What Git ignores
-there, builds and caches, is left alone. One task is synced with a
-repository at a time: syncing another moves the repository to it.
+its changes. After a quiet spell, a worktree edit can take up to eight
+seconds to appear in the main checkout under normal load. Once a change
+is found, checks resume every two seconds. What Git ignores there, builds
+and caches, is left alone. One task is synced with a repository at a time:
+syncing another moves the repository to it.
 
 A main checkout holding work of its own is not synced, and why is told. The
 sync runs one way: a change made in a synced main checkout stops that

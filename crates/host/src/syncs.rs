@@ -1,6 +1,10 @@
 //! Syncing a task with the main checkouts of its repositories, so what the
 //! user runs there runs the task's work, and following its worktrees as
 //! they change, until the user stops.
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
 use tsumugi_model::project::Sync;
 use tsumugi_protocol::TreeChange;
 use tsumugi_vcs::worktree::sync::{self, Step};
@@ -68,6 +72,7 @@ pub(crate) async fn start(
         };
         let shown = sync::show(&repository, &member.path, last.as_deref()).await;
         let (tree, error) = match shown {
+            Ok(Step::Unchanged) => (last, None),
             Ok(Step::Shown { tree }) => (Some(tree), None),
             Ok(Step::Changed) => (
                 last.clone(),
@@ -128,22 +133,72 @@ pub(crate) async fn stop(
     Ok(left)
 }
 
-/// Follow every synced worktree once: show what it holds now in its main
-/// checkout, or, where the main checkout was changed there, stop following
-/// it and say so.
-pub(crate) async fn tick(watched: &Watched) -> Result<(), String> {
+#[derive(Default)]
+pub(crate) struct Checks {
+    repositories: HashMap<PathBuf, (Sync, Poll)>,
+}
+
+/// How early a check may come. The listing that drives the checks comes about
+/// every two seconds, and one a little early must not wait for the next.
+const EARLY: Duration = Duration::from_millis(500);
+
+#[derive(Default)]
+struct Poll {
+    next: Option<(Instant, Duration)>,
+}
+
+impl Poll {
+    async fn check(
+        &mut self,
+        now: Instant,
+        show: impl Future<Output = Result<Step, String>>,
+    ) -> Result<Step, String> {
+        let interval = match self.next {
+            Some((due, _)) if now + EARLY < due => return Ok(Step::Unchanged),
+            Some((_, interval)) => interval,
+            None => Duration::from_secs(2),
+        };
+        let step = show.await;
+        let delay = if matches!(step, Ok(Step::Unchanged)) {
+            (interval * 2).min(Duration::from_secs(8))
+        } else {
+            Duration::from_secs(2)
+        };
+        self.next = Some((now + delay, delay));
+        step
+    }
+}
+
+/// Follow each synced worktree whose check is due.
+pub(crate) async fn tick(watched: &Watched, checks: &mut Checks) -> Result<(), String> {
     let syncs = with_store(&root(), |store| store.syncs())
         .await
         .map_err(|e| e.to_string())?;
+    let mut previous = std::mem::take(&mut checks.repositories);
     let mut changed = false;
     for kept in syncs.into_iter().filter(|s| s.error.is_none()) {
-        let step = sync::show(&kept.repository, &kept.worktree, kept.tree.as_deref()).await;
+        let mut poll = previous
+            .remove(&kept.repository)
+            .filter(|(old, _)| old == &kept)
+            .map(|(_, poll)| poll)
+            .unwrap_or_default();
+        let step = poll
+            .check(
+                Instant::now(),
+                sync::show(&kept.repository, &kept.worktree, kept.tree.as_deref()),
+            )
+            .await;
         let next = match step {
-            Ok(Step::Shown { tree }) if kept.tree.as_deref() == Some(tree.as_str()) => continue,
-            Ok(Step::Shown { tree }) => Sync {
+            Ok(Step::Shown { tree }) if kept.tree.as_ref() != Some(&tree) => Sync {
                 tree: Some(tree),
                 ..kept
             },
+            Ok(Step::Unchanged | Step::Shown { .. }) => {
+                checks
+                    .repositories
+                    .insert(kept.repository.clone(), (kept, poll));
+                continue;
+            }
             Ok(Step::Changed) => Sync {
                 error: Some(format!(
                     "{} was changed while it was synced, so the sync stopped and the change is kept",
@@ -156,6 +211,11 @@ pub(crate) async fn tick(watched: &Watched) -> Result<(), String> {
                 ..kept
             },
         };
+        if next.error.is_none() {
+            checks
+                .repositories
+                .insert(next.repository.clone(), (next.clone(), poll));
+        }
         with_store(&root(), move |store| store.keep_sync(&next))
             .await
             .map_err(|e| e.to_string())?;
@@ -165,4 +225,56 @@ pub(crate) async fn tick(watched: &Watched) -> Result<(), String> {
         publish(watched).await?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    async fn checks(change_at: Option<u64>) -> Vec<u64> {
+        let mut poll = Poll::default();
+        let start = Instant::now();
+        let mut calls = Vec::new();
+        for second in (2..=22).step_by(2) {
+            let now = start + Duration::from_secs(second);
+            let _ = poll
+                .check(now, async {
+                    calls.push(second);
+                    if Some(second) == change_at {
+                        Ok(Step::Shown { tree: "new".into() })
+                    } else {
+                        Ok(Step::Unchanged)
+                    }
+                })
+                .await;
+        }
+        calls
+    }
+
+    #[tokio::test]
+    async fn quiet_syncs_run_git_less_often_up_to_eight_seconds_apart() {
+        assert_eq!(checks(None).await, [2, 6, 14, 22]);
+    }
+
+    #[tokio::test]
+    async fn a_listing_that_comes_a_little_early_does_not_skip_a_check() {
+        let mut poll = Poll::default();
+        let start = Instant::now();
+        let mut calls = 0;
+        for millis in [0, 1_900, 3_800] {
+            let now = start + Duration::from_millis(millis);
+            let _ = poll
+                .check(now, async {
+                    calls += 1;
+                    Ok(Step::Shown { tree: "new".into() })
+                })
+                .await;
+        }
+        assert_eq!(calls, 3);
+    }
+
+    #[tokio::test]
+    async fn a_change_returns_the_next_git_check_to_two_seconds() {
+        assert_eq!(checks(Some(14)).await, [2, 6, 14, 16, 20]);
+    }
 }
