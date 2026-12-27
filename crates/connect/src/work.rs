@@ -69,7 +69,7 @@ impl Work {
         })
     }
 
-    pub fn journal(&self) -> &Journal {
+    pub fn journal(&self) -> &Arc<Journal> {
         &self.journal
     }
 
@@ -203,7 +203,13 @@ impl Work {
         };
         let mut intent = Intent::new(&self.info, epoch, request)?;
         intent.prompt = prompt;
-        self.journal.prepare(&intent)?;
+        let intent = self
+            .journal
+            .on_disk(move |journal| {
+                journal.prepare(&intent)?;
+                Ok(intent)
+            })
+            .await?;
         let result = tokio::time::timeout(REPLY, async {
             let mut answer = Self::ask(&mut link, intent.apply()).await?;
             loop {
@@ -225,7 +231,7 @@ impl Work {
             Ok(state) => (state, None),
             Err(text) => (MutationState::Unknown, Some(text)),
         };
-        if let Err(text) = self.journal.finish(&intent.stamp, &state) {
+        if let Err(text) = self.finish(&intent.stamp, &state).await {
             problem = Some(text);
         }
         Ok(Outcome {
@@ -235,15 +241,22 @@ impl Work {
         })
     }
 
+    async fn finish(&self, stamp: &MutationStamp, state: &MutationState) -> Result<bool, String> {
+        let stamp = stamp.clone();
+        let state = state.clone();
+        self.journal
+            .on_disk(move |journal| journal.finish(&stamp, &state))
+            .await
+    }
+
     /// Recovery only queries the original ID. Even an intent saved before a
     /// write that never happened is left unknown rather than applied again.
     pub async fn recover(&self, stamp: &MutationStamp) -> Result<Outcome, String> {
+        let id = stamp.clone();
         let record = self
             .journal
-            .records()?
-            .into_iter()
-            .find(|r| r.intent.stamp == *stamp)
-            .ok_or("remote mutation is absent from the journal")?;
+            .on_disk(move |journal| journal.lookup(&id))
+            .await?;
         if let Some(state) = record.outcome {
             return Ok(Outcome {
                 intent: record.intent,
@@ -271,7 +284,7 @@ impl Work {
             Answer::Mutation { status } => status,
             _ => return Err("remote work host supplied no mutation outcome".into()),
         };
-        self.journal.finish(stamp, &state)?;
+        self.finish(stamp, &state).await?;
         Ok(Outcome {
             intent: record.intent,
             state,
