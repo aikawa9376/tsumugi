@@ -257,6 +257,23 @@ fn verdict(result: &Result<Report, String>) -> GateStatus {
     }
 }
 
+async fn rerun<F: Future<Output = Result<Report, String>>>(
+    root: &Path,
+    key: &Key,
+    run: impl FnOnce() -> F,
+) -> Result<Report, String> {
+    if let Err(error) = std::fs::remove_file(status_path(root, key))
+        && error.kind() != std::io::ErrorKind::NotFound
+    {
+        return Err(format!("cannot clear the previous gate verdict: {error}"));
+    }
+    let result = run().await;
+    if let Err(error) = keep_status(root, key, &result) {
+        tracing::warn!(%error, commit = %key.commit, "cannot keep the gate verdict");
+    }
+    result
+}
+
 pub(crate) fn keep_status(
     root: &Path,
     key: &Key,
@@ -525,20 +542,19 @@ pub async fn asked(
     let answer = self::gate()
         .request(key.clone(), patience, move || async move {
             let root = folder();
-            let result = run(
-                &daemon,
-                &settings,
-                &gate,
-                &primary,
-                &commit,
-                &root,
-                &crate::governor::shared_root(),
-            )
-            .await;
-            if let Err(error) = keep_status(&root, &saved, &result) {
-                tracing::warn!(%error, commit = %saved.commit, "cannot keep the gate verdict");
-            }
-            result
+            rerun(&root, &saved, || async {
+                run(
+                    &daemon,
+                    &settings,
+                    &gate,
+                    &primary,
+                    &commit,
+                    &root,
+                    &crate::governor::shared_root(),
+                )
+                .await
+            })
+            .await
         })
         .await;
     let mut told = told(&key, &answer);

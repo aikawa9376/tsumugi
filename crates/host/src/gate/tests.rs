@@ -324,3 +324,34 @@ fn the_answer_says_how_the_commit_stands() {
 fn told_of(answer: &Answer) -> serde_json::Value {
     told(&key("abc"), answer)
 }
+
+#[tokio::test]
+async fn a_failed_rerun_cannot_leave_a_pass_even_if_the_verdict_cannot_be_saved() {
+    let root = tempfile::tempdir().unwrap();
+    let checked = key("abc");
+    keep_status(root.path(), &checked, &Ok(passing("abc"))).unwrap();
+    let path = status_path(root.path(), &checked);
+    let result = rerun(root.path(), &checked, || async {
+        assert!(!path.exists());
+        std::fs::create_dir(&path).unwrap();
+        Err("failed".into())
+    })
+    .await;
+    assert_eq!(result, Err("failed".into()));
+    std::fs::remove_dir(path).unwrap();
+    assert!(Gate::default().require_pass(root.path(), &checked).is_err());
+}
+
+#[tokio::test]
+async fn a_rerun_that_cannot_clear_the_verdict_stops_before_the_command() {
+    let root = tempfile::tempdir().unwrap();
+    let checked = key("abc");
+    std::fs::create_dir_all(status_path(root.path(), &checked)).unwrap();
+    assert!(
+        rerun(root.path(), &checked, || async {
+            panic!("ran without clearing the verdict")
+        })
+        .await
+        .is_err()
+    );
+}
