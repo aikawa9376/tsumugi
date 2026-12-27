@@ -475,12 +475,12 @@ fn tools() -> Vec<Value> {
         }),
         json!({
             "name": "reset_home_chat_after_turn",
-            "description": concat!("Switch the bot you are to a new Home Chat once the turn you are in ends: this conversation is set aside, stays in the conversation history, and the user finds a new one in its place carrying only your memory. Call it only from your own Home Chat and only when the user asks you to tidy up and start over, after you wrote what this conversation taught you into your MEMORY.md, since the new conversation knows nothing else. Then end your turn, saying in your last message that you did; the switch is made after it, and holds for this turn alone. It is refused for a session that is not a bot's Home Chat. ", last_text!()),
+            "description": concat!("Switch the bot you are to a new Home Chat once the turn you are in ends: this conversation is set aside, stays in the conversation history, and the user finds a new one in its place carrying only your memory. Call it only from your own Home Chat and only when the user asks you to tidy up and start over, after you wrote what this conversation taught you into your MEMORY.md. Then end your turn, saying in your last message that you did. ", last_text!()),
             "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false},
         }),
         tool(
             "wake_me",
-            "Wake yourself once, later, with words of your choosing: to go on with work at a time, or to look again. Use it rather than your agent's own timers, which end with this conversation. Give `prompt` with `at` (YYYY-MM-DD HH:MM on this machine's clock) or `in_minutes` to set one, `cancel` with its number to drop one, or nothing to list yours. From a bot's Home Chat it wakes the bot, in a new Home Chat too; from any other session, that session. It takes effect at once, waits while you work, goes away once delivered, and you hold at most 10. The user sees it among the schedules.",
+            "Wake yourself once, later: `prompt` with `at` or `in_minutes` sets a wake-up, `cancel` drops one, and nothing lists yours. Use it rather than your agent's own timers, which end with this conversation. From a bot's Home Chat it wakes the bot, in a new Home Chat too. It waits while you work and goes once delivered; you hold at most 10.",
             schemars::schema_for!(protocol::Wake),
         ),
         json!({

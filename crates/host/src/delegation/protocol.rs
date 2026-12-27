@@ -577,16 +577,15 @@ pub struct BotTidy {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Wake {
-    /// What you are to be told when woken; sets a wake-up, with `at` or `in_minutes`.
+    /// What you are told then.
     #[serde(default)]
     pub prompt: Option<String>,
-    /// When, as `YYYY-MM-DD HH:MM` on this machine's clock.
+    /// `YYYY-MM-DD HH:MM` on this machine's clock.
     #[serde(default)]
     pub at: Option<String>,
-    /// When, in minutes from now.
     #[serde(default)]
     pub in_minutes: Option<u32>,
-    /// The number of a wake-up of yours to cancel.
+    /// The number of one of yours.
     #[serde(default)]
     pub cancel: Option<u64>,
 }
