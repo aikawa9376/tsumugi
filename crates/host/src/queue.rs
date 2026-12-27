@@ -419,13 +419,17 @@ fn read_screen(agent: Agent, screen: &[String]) -> (Option<State>, bool) {
     (adapter.screen_state(screen), adapter.dialog_open(screen))
 }
 
-static QUEUES: Mutex<Option<Queues>> = Mutex::new(None);
+static QUEUES: Mutex<BTreeMap<PathBuf, Queues>> = Mutex::new(BTreeMap::new());
 
 fn with<T>(work: impl FnOnce(&mut Queues) -> T) -> T {
+    let directory = crate::paths::instance_state();
     let mut held = QUEUES
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    work(held.get_or_insert_with(|| Queues::open(&crate::paths::instance_state())))
+    work(
+        held.entry(directory)
+            .or_insert_with_key(|dir| Queues::open(dir)),
+    )
 }
 
 /// What waits here for `session`, oldest first.
@@ -820,6 +824,32 @@ mod tests {
                 .mode();
             assert_eq!(mode & 0o777, 0o600);
         }
+    }
+
+    #[tokio::test]
+    async fn another_environments_listing_cannot_drop_queued_prompts() {
+        use crate::environment::{Environment, run};
+
+        let dir = tempfile::tempdir().unwrap();
+        let a = Environment::at("personal", dir.path()).unwrap();
+        let b = Environment::at("work", dir.path()).unwrap();
+        run(Some(a.clone()), async {
+            with(|q| q.push("a", Agent::Codex, prompt("one"))).unwrap();
+        })
+        .await;
+        run(Some(b), async {
+            tick(&[]);
+            assert!(listed("a").0.is_empty());
+        })
+        .await;
+        run(Some(a), async {
+            assert_eq!(listed("a").0, ["one"]);
+            assert_eq!(
+                Queues::open(&crate::paths::instance_state()).listed("a"),
+                ["one"]
+            );
+        })
+        .await;
     }
 
     #[test]
