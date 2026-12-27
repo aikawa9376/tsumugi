@@ -471,6 +471,22 @@ pub fn judge(said: Option<Option<&Hello>>, build: &str) -> WorkHost {
 }
 
 #[cfg(test)]
+fn hello(speaks: &[Version], build: &str) -> Hello {
+    Hello {
+        speaks: speaks.to_vec(),
+        build: build.into(),
+        endpoint: None,
+        terminal: None,
+        mutation_epoch: None,
+    }
+}
+
+#[cfg(test)]
+fn peer(speaks: &[Version]) -> Hello {
+    hello(speaks, "x")
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -486,16 +502,6 @@ mod tests {
         ];
         for (ours, theirs, want) in cases {
             assert_eq!(agree(ours, theirs), *want, "{ours:?} with {theirs:?}");
-        }
-    }
-
-    fn hello(speaks: &[Version], build: &str) -> Hello {
-        Hello {
-            speaks: speaks.to_vec(),
-            build: build.into(),
-            endpoint: None,
-            terminal: None,
-            mutation_epoch: None,
         }
     }
 
@@ -788,13 +794,7 @@ fn obsidian_vault_asks_extend_the_protocol_without_displacing_older_peers() {
 #[cfg(test)]
 #[test]
 fn catch_up_requires_an_exact_advertisement_even_if_both_peers_speak_57() {
-    let old = Hello {
-        speaks: vec![TASK_OVERLAPS],
-        build: "old".into(),
-        endpoint: None,
-        terminal: None,
-        mutation_epoch: None,
-    };
+    let old = hello(&[TASK_OVERLAPS], "old");
     assert_eq!(agree(SPOKEN, &old.speaks), Some(TASK_OVERLAPS));
     assert!(!old.supports_catch_up(TASK_OVERLAPS));
     let new = Hello {
@@ -809,13 +809,7 @@ fn catch_up_requires_an_exact_advertisement_even_if_both_peers_speak_57() {
 #[cfg(test)]
 #[test]
 fn mobile_settings_requires_an_exact_advertisement_even_if_both_peers_speak_57() {
-    let old = Hello {
-        speaks: vec![CATCH_UP, TASK_OVERLAPS],
-        build: "old".into(),
-        endpoint: None,
-        terminal: None,
-        mutation_epoch: None,
-    };
+    let old = hello(&[CATCH_UP, TASK_OVERLAPS], "old");
     assert_eq!(agree(SPOKEN, &old.speaks), Some(TASK_OVERLAPS));
     assert!(!old.supports_mobile_settings(TASK_OVERLAPS));
     let new = Hello {
@@ -831,13 +825,7 @@ fn mobile_settings_requires_an_exact_advertisement_even_if_both_peers_speak_57()
 #[cfg(test)]
 #[test]
 fn mobile_readiness_requires_an_exact_advertisement_even_if_both_peers_speak_57() {
-    let old = Hello {
-        speaks: vec![CATCH_UP, MOBILE_SETTINGS, TASK_OVERLAPS],
-        build: "old".into(),
-        endpoint: None,
-        terminal: None,
-        mutation_epoch: None,
-    };
+    let old = hello(&[CATCH_UP, MOBILE_SETTINGS, TASK_OVERLAPS], "old");
     assert_eq!(MOBILE_READINESS, Version(58));
     assert!(SPOKEN.contains(&MOBILE_READINESS));
     assert_eq!(agree(SPOKEN, &old.speaks), Some(TASK_OVERLAPS));
@@ -855,13 +843,10 @@ fn mobile_readiness_requires_an_exact_advertisement_even_if_both_peers_speak_57(
 #[cfg(test)]
 #[test]
 fn bot_connector_login_requires_an_exact_advertisement_even_if_both_peers_speak_58() {
-    let old = Hello {
-        speaks: vec![CATCH_UP, MOBILE_SETTINGS, TASK_OVERLAPS, MOBILE_READINESS],
-        build: "old".into(),
-        endpoint: None,
-        terminal: None,
-        mutation_epoch: None,
-    };
+    let old = hello(
+        &[CATCH_UP, MOBILE_SETTINGS, TASK_OVERLAPS, MOBILE_READINESS],
+        "old",
+    );
     assert_eq!(BOT_CONNECTOR_LOGIN, Version(59));
     assert!(SPOKEN.contains(&BOT_CONNECTOR_LOGIN));
     assert_eq!(agree(SPOKEN, &old.speaks), Some(MOBILE_READINESS));
@@ -879,18 +864,15 @@ fn bot_connector_login_requires_an_exact_advertisement_even_if_both_peers_speak_
 #[cfg(test)]
 #[test]
 fn editing_predecessors_requires_an_exact_advertisement_even_if_both_peers_speak_59() {
-    let old = Hello {
-        speaks: vec![
+    let old = hello(
+        &[
             CATCH_UP,
             MOBILE_SETTINGS,
             TASK_OVERLAPS,
             BOT_CONNECTOR_LOGIN,
         ],
-        build: "old".into(),
-        endpoint: None,
-        terminal: None,
-        mutation_epoch: None,
-    };
+        "old",
+    );
     assert_eq!(ISSUE_AFTER_EDIT, Version(61));
     assert!(SPOKEN.contains(&ISSUE_AFTER_EDIT));
     assert_eq!(agree(SPOKEN, &old.speaks), Some(BOT_CONNECTOR_LOGIN));
@@ -908,13 +890,7 @@ fn editing_predecessors_requires_an_exact_advertisement_even_if_both_peers_speak
 #[cfg(test)]
 #[test]
 fn managing_skills_requires_an_exact_advertisement_even_if_both_peers_speak_61() {
-    let old = Hello {
-        speaks: vec![BOT_CONNECTOR_LOGIN, ISSUE_AFTER_EDIT],
-        build: "old".into(),
-        endpoint: None,
-        terminal: None,
-        mutation_epoch: None,
-    };
+    let old = hello(&[BOT_CONNECTOR_LOGIN, ISSUE_AFTER_EDIT], "old");
     assert_eq!(SKILLS, Version(62));
     assert!(SPOKEN.contains(&SKILLS));
     assert_eq!(agree(SPOKEN, &old.speaks), Some(ISSUE_AFTER_EDIT));
@@ -931,13 +907,7 @@ fn managing_skills_requires_an_exact_advertisement_even_if_both_peers_speak_61()
 #[cfg(test)]
 #[test]
 fn mcp_servers_require_an_exact_advertisement_even_if_both_peers_speak_62() {
-    let old = Hello {
-        speaks: vec![BOT_CONNECTOR_LOGIN, ISSUE_AFTER_EDIT, SKILLS],
-        build: "old".into(),
-        endpoint: None,
-        terminal: None,
-        mutation_epoch: None,
-    };
+    let old = hello(&[BOT_CONNECTOR_LOGIN, ISSUE_AFTER_EDIT, SKILLS], "old");
     assert_eq!(MCP_SERVERS, Version(64));
     assert!(SPOKEN.contains(&MCP_SERVERS));
     assert_eq!(agree(SPOKEN, &old.speaks), Some(SKILLS));
@@ -957,13 +927,7 @@ fn mcp_servers_require_an_exact_advertisement_even_if_both_peers_speak_62() {
 #[cfg(test)]
 #[test]
 fn review_resume_requires_an_exact_advertisement_even_if_both_peers_speak_64() {
-    let old = Hello {
-        speaks: vec![ISSUE_AFTER_EDIT, SKILLS, MCP_SERVERS],
-        build: "old".into(),
-        endpoint: None,
-        terminal: None,
-        mutation_epoch: None,
-    };
+    let old = hello(&[ISSUE_AFTER_EDIT, SKILLS, MCP_SERVERS], "old");
     assert_eq!(REVIEW_RESUME, Version(66));
     assert!(SPOKEN.contains(&REVIEW_RESUME));
     assert_eq!(agree(SPOKEN, &old.speaks), Some(MCP_SERVERS));
@@ -981,13 +945,7 @@ fn review_resume_requires_an_exact_advertisement_even_if_both_peers_speak_64() {
 #[cfg(test)]
 #[test]
 fn mobile_efforts_require_an_exact_advertisement_even_if_both_peers_speak_66() {
-    let old = Hello {
-        speaks: vec![SKILLS, MCP_SERVERS, REVIEW_RESUME],
-        build: "old".into(),
-        endpoint: None,
-        terminal: None,
-        mutation_epoch: None,
-    };
+    let old = hello(&[SKILLS, MCP_SERVERS, REVIEW_RESUME], "old");
     assert_eq!(MOBILE_EFFORT, Version(68));
     assert!(SPOKEN.contains(&MOBILE_EFFORT));
     assert_eq!(agree(SPOKEN, &old.speaks), Some(REVIEW_RESUME));
@@ -1005,13 +963,7 @@ fn mobile_efforts_require_an_exact_advertisement_even_if_both_peers_speak_66() {
 #[cfg(test)]
 #[test]
 fn the_session_console_requires_an_exact_advertisement_even_if_both_peers_speak_68() {
-    let old = Hello {
-        speaks: vec![SKILLS, MCP_SERVERS, REVIEW_RESUME, MOBILE_EFFORT],
-        build: "old".into(),
-        endpoint: None,
-        terminal: None,
-        mutation_epoch: None,
-    };
+    let old = hello(&[SKILLS, MCP_SERVERS, REVIEW_RESUME, MOBILE_EFFORT], "old");
     assert_eq!(SESSION_CONSOLE, Version(69));
     assert!(SPOKEN.contains(&SESSION_CONSOLE));
     assert_eq!(agree(SPOKEN, &old.speaks), Some(MOBILE_EFFORT));
@@ -1029,19 +981,16 @@ fn the_session_console_requires_an_exact_advertisement_even_if_both_peers_speak_
 #[cfg(test)]
 #[test]
 fn the_review_scope_requires_an_exact_advertisement_even_if_both_peers_speak_69() {
-    let old = Hello {
-        speaks: vec![
+    let old = hello(
+        &[
             SKILLS,
             MCP_SERVERS,
             REVIEW_RESUME,
             MOBILE_EFFORT,
             SESSION_CONSOLE,
         ],
-        build: "old".into(),
-        endpoint: None,
-        terminal: None,
-        mutation_epoch: None,
-    };
+        "old",
+    );
     assert_eq!(REVIEW_SCOPE, Version(70));
     assert!(SPOKEN.contains(&REVIEW_SCOPE));
     assert_eq!(agree(SPOKEN, &old.speaks), Some(SESSION_CONSOLE));
@@ -1062,13 +1011,7 @@ fn the_review_scope_requires_an_exact_advertisement_even_if_both_peers_speak_69(
 #[cfg(test)]
 #[test]
 fn reading_every_project_as_a_bot_requires_an_exact_advertisement_even_if_both_peers_speak_72() {
-    let old = Hello {
-        speaks: vec![REVIEW_SCOPE, MCP_OAUTH, CI_FAILURES],
-        build: "old".into(),
-        endpoint: None,
-        terminal: None,
-        mutation_epoch: None,
-    };
+    let old = hello(&[REVIEW_SCOPE, MCP_OAUTH, CI_FAILURES], "old");
     assert_eq!(BOT_CROSS_PROJECT_READ, Version(76));
     assert_eq!(agree(SPOKEN, &old.speaks), Some(CI_FAILURES));
     assert!(!old.supports_bot_cross_project_read(CI_FAILURES));
@@ -1085,13 +1028,7 @@ fn reading_every_project_as_a_bot_requires_an_exact_advertisement_even_if_both_p
 #[test]
 fn a_host_that_speaks_76_still_speaks_75_with_a_peer_that_stops_there() {
     assert_eq!(HELD_STARTS, Version(75));
-    let host = Hello {
-        speaks: SPOKEN.to_vec(),
-        build: "new".into(),
-        endpoint: None,
-        terminal: None,
-        mutation_epoch: None,
-    };
+    let host = hello(SPOKEN, "new");
     let until = |last| {
         let spoken = SPOKEN.iter().copied();
         spoken
@@ -1110,30 +1047,17 @@ fn a_host_that_speaks_76_still_speaks_75_with_a_peer_that_stops_there() {
 #[cfg(test)]
 #[test]
 fn reports_require_an_exact_advertisement_even_if_both_peers_speak_72() {
-    let hello = |speaks: &[Version]| Hello {
-        speaks: speaks.to_vec(),
-        build: "x".into(),
-        endpoint: None,
-        terminal: None,
-        mutation_epoch: None,
-    };
     let later = Version(REPORTS.0 + 1);
     assert_eq!(REPORTS, Version(77));
-    assert!(!hello(&[CI_FAILURES, later]).supports_reports(later));
-    assert!(hello(&[CI_FAILURES, REPORTS]).supports_reports(REPORTS));
-    assert!(!hello(&[CI_FAILURES, REPORTS]).supports_reports(CI_FAILURES));
+    assert!(!peer(&[CI_FAILURES, later]).supports_reports(later));
+    assert!(peer(&[CI_FAILURES, REPORTS]).supports_reports(REPORTS));
+    assert!(!peer(&[CI_FAILURES, REPORTS]).supports_reports(CI_FAILURES));
 }
 
 #[cfg(test)]
 #[test]
 fn event_triggers_require_an_exact_advertisement_even_if_both_peers_speak_76() {
-    let old = Hello {
-        speaks: vec![CI_FAILURES, BOT_CROSS_PROJECT_READ],
-        build: "old".into(),
-        endpoint: None,
-        terminal: None,
-        mutation_epoch: None,
-    };
+    let old = hello(&[CI_FAILURES, BOT_CROSS_PROJECT_READ], "old");
     assert_eq!(EVENT_TRIGGERS, Version(78));
     assert_eq!(agree(SPOKEN, &old.speaks), Some(BOT_CROSS_PROJECT_READ));
     assert!(!old.supports_event_triggers(BOT_CROSS_PROJECT_READ));
@@ -1149,70 +1073,42 @@ fn event_triggers_require_an_exact_advertisement_even_if_both_peers_speak_76() {
 #[cfg(test)]
 #[test]
 fn correcting_dictation_requires_an_exact_advertisement() {
-    let hello = |speaks: &[Version]| Hello {
-        speaks: speaks.to_vec(),
-        build: "x".into(),
-        endpoint: None,
-        terminal: None,
-        mutation_epoch: None,
-    };
     let later = Version(VOICE_INPUT.0 + 1);
     assert_eq!(VOICE_INPUT, Version(79));
-    assert!(!hello(&[EVENT_TRIGGERS, later]).supports_voice_input(later));
-    assert!(hello(SPOKEN).supports_voice_input(VOICE_INPUT));
-    assert!(!hello(SPOKEN).supports_voice_input(EVENT_TRIGGERS));
+    assert!(!peer(&[EVENT_TRIGGERS, later]).supports_voice_input(later));
+    assert!(peer(SPOKEN).supports_voice_input(VOICE_INPUT));
+    assert!(!peer(SPOKEN).supports_voice_input(EVENT_TRIGGERS));
 }
 
 #[cfg(test)]
 #[test]
 fn reading_an_ended_session_requires_an_exact_advertisement() {
-    let hello = |speaks: &[Version]| Hello {
-        speaks: speaks.to_vec(),
-        build: "x".into(),
-        endpoint: None,
-        terminal: None,
-        mutation_epoch: None,
-    };
     let later = Version(ENDED_SESSIONS.0 + 1);
     assert_eq!(ENDED_SESSIONS, Version(80));
-    assert!(!hello(&[VOICE_INPUT, later]).supports_ended_sessions(later));
-    assert!(hello(SPOKEN).supports_ended_sessions(ENDED_SESSIONS));
-    assert!(!hello(SPOKEN).supports_ended_sessions(VOICE_INPUT));
+    assert!(!peer(&[VOICE_INPUT, later]).supports_ended_sessions(later));
+    assert!(peer(SPOKEN).supports_ended_sessions(ENDED_SESSIONS));
+    assert!(!peer(SPOKEN).supports_ended_sessions(VOICE_INPUT));
 }
 
 #[cfg(test)]
 #[test]
 fn summarizing_an_ended_session_requires_an_exact_advertisement() {
-    let hello = |speaks: &[Version]| Hello {
-        speaks: speaks.to_vec(),
-        build: "x".into(),
-        endpoint: None,
-        terminal: None,
-        mutation_epoch: None,
-    };
     let later = Version(ENDED_SUMMARIES.0 + 1);
     assert_eq!(ENDED_SUMMARIES, Version(81));
-    assert!(!hello(&[ENDED_SESSIONS, later]).supports_ended_summaries(later));
-    assert!(hello(SPOKEN).supports_ended_summaries(ENDED_SUMMARIES));
-    assert!(!hello(SPOKEN).supports_ended_summaries(ENDED_SESSIONS));
+    assert!(!peer(&[ENDED_SESSIONS, later]).supports_ended_summaries(later));
+    assert!(peer(SPOKEN).supports_ended_summaries(ENDED_SUMMARIES));
+    assert!(!peer(SPOKEN).supports_ended_summaries(ENDED_SESSIONS));
 }
 
 #[cfg(test)]
 #[test]
 fn version_82_requires_an_explicit_advertisement_even_when_both_peers_speak_81() {
-    let hello = |speaks: &[Version]| Hello {
-        speaks: speaks.to_vec(),
-        build: "x".into(),
-        endpoint: None,
-        terminal: None,
-        mutation_epoch: None,
-    };
     let later = Version(LESSONS.0 + 1);
     assert_eq!(LESSONS, Version(82));
-    assert!(!hello(&[ENDED_SESSIONS, ENDED_SUMMARIES, later]).supports_lessons(later));
-    assert!(hello(SPOKEN).supports_lessons(LESSONS));
-    assert!(!hello(SPOKEN).supports_lessons(ENDED_SUMMARIES));
-    assert!(!hello(SPOKEN).supports_lessons(ENDED_SESSIONS));
+    assert!(!peer(&[ENDED_SESSIONS, ENDED_SUMMARIES, later]).supports_lessons(later));
+    assert!(peer(SPOKEN).supports_lessons(LESSONS));
+    assert!(!peer(SPOKEN).supports_lessons(ENDED_SUMMARIES));
+    assert!(!peer(SPOKEN).supports_lessons(ENDED_SESSIONS));
 }
 
 #[test]
@@ -1223,13 +1119,7 @@ fn usage_estimates_require_version_85() {
 
 #[test]
 fn tidy_and_end_needs_protocol_84_advertised_and_negotiated() {
-    let mut host = Hello {
-        speaks: SPOKEN.to_vec(),
-        build: "x".into(),
-        endpoint: None,
-        terminal: None,
-        mutation_epoch: None,
-    };
+    let mut host = peer(SPOKEN);
     assert_eq!(TIDY_AND_END, Version(84));
     assert!(host.supports_tidy_and_end(TIDY_AND_END));
     assert!(!host.supports_tidy_and_end(LESSONS));
@@ -1249,13 +1139,7 @@ fn shell_activity_is_agreed_only_with_a_capable_peer() {
 
 #[test]
 fn the_mcp_servers_of_a_bot_need_version_91_advertised_and_negotiated() {
-    let mut host = Hello {
-        speaks: SPOKEN.to_vec(),
-        build: "x".into(),
-        endpoint: None,
-        terminal: None,
-        mutation_epoch: None,
-    };
+    let mut host = peer(SPOKEN);
     assert_eq!(BOT_MCP_SERVERS, Version(91));
     assert!(host.supports_bot_mcp_servers(BOT_MCP_SERVERS));
     assert!(!host.supports_bot_mcp_servers(PROJECT_SECRETS));
@@ -1265,13 +1149,7 @@ fn the_mcp_servers_of_a_bot_need_version_91_advertised_and_negotiated() {
 
 #[test]
 fn talking_to_a_bot_needs_an_explicit_advertisement() {
-    let mut host = Hello {
-        speaks: SPOKEN.to_vec(),
-        build: "x".into(),
-        endpoint: None,
-        terminal: None,
-        mutation_epoch: None,
-    };
+    let mut host = peer(SPOKEN);
     let mut peer = host.clone();
     assert_eq!(BOT_SIDE_CHAT, Version(93));
     assert!(peer.supports_bot_side_chat(BOT_SIDE_CHAT));
@@ -1293,13 +1171,7 @@ fn per_agent_reserves_are_spoken_at_version_94() {
 
 #[test]
 fn dismissing_a_reply_wait_needs_version_95_and_an_advertisement() {
-    let mut host = Hello {
-        speaks: SPOKEN.to_vec(),
-        build: "x".into(),
-        endpoint: None,
-        terminal: None,
-        mutation_epoch: None,
-    };
+    let mut host = peer(SPOKEN);
     assert_eq!(REPLY_WAIT_DISMISS, Version(95));
     assert!(host.supports_reply_wait_dismiss(REPLY_WAIT_DISMISS));
     assert!(!host.supports_reply_wait_dismiss(AGENT_USAGE_GUARD));

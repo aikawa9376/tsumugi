@@ -37,13 +37,14 @@ class ConsoleModelTest {
     }
 
     @Test
-    fun any_typed_text_turns_the_button_back_into_send() {
-        assertEquals(ComposerButton.Send, button(typed = true))
-    }
-
-    @Test
-    fun an_attachment_keeps_the_send_button() {
-        assertEquals(ComposerButton.Send, button(attached = true))
+    fun pending_content_keeps_the_send_button() {
+        for ((case, actual) in listOf(
+            "typed text" to button(typed = true),
+            "attachment" to button(attached = true),
+            "message in flight" to button(sending = true),
+        )) {
+            assertEquals(case, ComposerButton.Send, actual)
+        }
     }
 
     @Test
@@ -56,11 +57,6 @@ class ConsoleModelTest {
     fun an_old_work_machine_or_a_lost_connection_sends() {
         assertEquals(ComposerButton.Send, button(supported = false))
         assertEquals(ComposerButton.Send, button(live = false))
-    }
-
-    @Test
-    fun a_message_on_its_way_keeps_the_send_button() {
-        assertEquals(ComposerButton.Send, button(sending = true))
     }
 
     @Test

@@ -766,18 +766,14 @@ mod tests {
     }
 
     #[test]
-    fn the_menu_opens_at_the_cursor_when_it_fits() {
-        assert_eq!(menu_span(40.0, 600.0), (40.0, 260.0, 520.0));
-    }
-
-    #[test]
-    fn near_the_right_end_the_menu_moves_left_to_stay_inside() {
-        assert_eq!(menu_span(500.0, 600.0), (340.0, 260.0, 260.0));
-    }
-
-    #[test]
-    fn a_grid_narrower_than_the_menu_gets_a_menu_as_wide_as_itself() {
-        assert_eq!(menu_span(100.0, 200.0), (0.0, 200.0, 200.0));
+    fn the_menu_fits_the_grid_as_close_to_the_cursor_as_possible() {
+        for (cursor, width, expected) in [
+            (40.0, 600.0, (40.0, 260.0, 520.0)),
+            (500.0, 600.0, (340.0, 260.0, 260.0)),
+            (100.0, 200.0, (0.0, 200.0, 200.0)),
+        ] {
+            assert_eq!(menu_span(cursor, width), expected, "{cursor} in {width}");
+        }
     }
 
     #[test]

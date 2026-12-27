@@ -980,20 +980,8 @@ mod tests {
                 .build(),
         );
         w.tree.local_issues = vec![
-            issue(
-                "one",
-                "/tasks/one",
-                Some("p"),
-                LocalIssueState::Open,
-                Priority::Normal,
-            ),
-            issue(
-                "two",
-                "/tasks/two",
-                Some("p"),
-                LocalIssueState::Running,
-                Priority::Normal,
-            ),
+            issue("one", "/tasks/one", Some("p"), LocalIssueState::Open),
+            issue("two", "/tasks/two", Some("p"), LocalIssueState::Running),
         ];
         w.tree.resources.push(tsumugi_model::Resource {
             id: "doc".into(),
@@ -1042,7 +1030,11 @@ mod tests {
         assert_eq!(d.resources.rows[0].detail, "Start here\n/guide");
     }
 
-    fn issue(
+    fn issue(id: &str, dir: &str, project: Option<&str>, state: LocalIssueState) -> LocalIssue {
+        issue_with_priority(id, dir, project, state, Priority::Normal)
+    }
+
+    fn issue_with_priority(
         id: &str,
         dir: &str,
         project: Option<&str>,
@@ -1073,13 +1065,7 @@ mod tests {
 
     #[test]
     fn task_details_carry_only_the_consumption_the_work_host_read() {
-        let task = issue(
-            "t",
-            "/tasks/t",
-            Some("api"),
-            LocalIssueState::Running,
-            Priority::Normal,
-        );
+        let task = issue("t", "/tasks/t", Some("api"), LocalIssueState::Running);
         let mut work = WorkSnapshot::default();
         assert!(entry(&work, &task).consumption.is_none());
         work.details.task_usage.insert(
@@ -1106,19 +1092,12 @@ mod tests {
             "/data/projects/api/tasks/t",
             Some("api"),
             LocalIssueState::Done,
-            Priority::Normal,
         );
         assert_eq!(
             entry(&work, &task).folder.as_deref(),
             Some("/data/projects/api/tasks/t")
         );
-        let plain = issue(
-            "d",
-            "/code/api",
-            None,
-            LocalIssueState::Open,
-            Priority::Normal,
-        );
+        let plain = issue("d", "/code/api", None, LocalIssueState::Open);
         assert_eq!(entry(&work, &plain).folder, None);
     }
 
@@ -1173,7 +1152,7 @@ mod tests {
 
     #[test]
     fn a_hidden_done_issue_keeps_its_details_for_references() {
-        let mut hidden = issue("old", "/old", None, LocalIssueState::Done, Priority::Normal);
+        let mut hidden = issue("old", "/old", None, LocalIssueState::Done);
         hidden.hidden = true;
         hidden.body = "Kept for later readers".into();
         let board = board(&work(vec![hidden], &[("old", 19)]));
@@ -1229,7 +1208,7 @@ mod tests {
         use MobileStatusTone as T;
         let work = WorkSnapshot::default();
         let shown = |state| {
-            let task = issue("t", "/tasks/t", Some("api"), state, Priority::Normal);
+            let task = issue("t", "/tasks/t", Some("api"), state);
             let entry = entry(&work, &task);
             (entry.label, entry.tone)
         };
@@ -1242,7 +1221,7 @@ mod tests {
         assert_eq!(shown(S::Closed), ("Closed".into(), T::Dropped));
         assert_eq!(shown(S::Cancelled), ("Cancelled".into(), T::Dropped));
 
-        let mut unmerged = issue("u", "/tasks/u", Some("api"), S::Done, Priority::Normal);
+        let mut unmerged = issue("u", "/tasks/u", Some("api"), S::Done);
         unmerged.members = vec![tsumugi_model::project::TaskMember {
             alias: "r".into(),
             path: "/tasks/u/r".into(),
@@ -1267,15 +1246,7 @@ mod tests {
     #[test]
     fn overview_lists_each_visible_pull_awaiting_review_once_and_issues_keep_other_stages() {
         use tsumugi_model::github::{LinkedPull, PullKey, PullStage::*};
-        let entry = |id| {
-            issue(
-                id,
-                "/code/tsumugi",
-                None,
-                LocalIssueState::Done,
-                Priority::Normal,
-            )
-        };
+        let entry = |id| issue(id, "/code/tsumugi", None, LocalIssueState::Done);
         let mut hidden = entry("hidden");
         hidden.hidden = true;
         let mut work = work(vec![entry("first"), entry("second"), hidden], &[]);
@@ -1369,20 +1340,8 @@ mod tests {
     fn an_issue_is_moved_only_while_it_is_listed_and_the_move_is_one_its_state_offers() {
         let work = work(
             vec![
-                issue(
-                    "o",
-                    "/code/a",
-                    None,
-                    LocalIssueState::Open,
-                    Priority::Normal,
-                ),
-                issue(
-                    "r",
-                    "/code/a",
-                    None,
-                    LocalIssueState::Running,
-                    Priority::Normal,
-                ),
+                issue("o", "/code/a", None, LocalIssueState::Open),
+                issue("r", "/code/a", None, LocalIssueState::Running),
             ],
             &[("o", 1), ("r", 2)],
         );
@@ -1410,24 +1369,12 @@ mod tests {
         assert_eq!(Priority::from(IssuePriority::High), Priority::High);
         assert_eq!(Priority::from(IssuePriority::Normal), Priority::Normal);
         assert_eq!(Priority::from(IssuePriority::Low), Priority::Low);
-        let mut off = issue(
-            "off",
-            "/code/a",
-            None,
-            LocalIssueState::Open,
-            Priority::Normal,
-        );
+        let mut off = issue("off", "/code/a", None, LocalIssueState::Open);
         off.hidden = true;
         let work = work(
             vec![
-                issue(
-                    "r",
-                    "/code/a",
-                    None,
-                    LocalIssueState::Running,
-                    Priority::Normal,
-                ),
-                issue("d", "/code/a", None, LocalIssueState::Done, Priority::Low),
+                issue("r", "/code/a", None, LocalIssueState::Running),
+                issue_with_priority("d", "/code/a", None, LocalIssueState::Done, Priority::Low),
                 off,
             ],
             &[("r", 1), ("d", 2), ("off", 3)],
@@ -1441,36 +1388,12 @@ mod tests {
 
     #[test]
     fn an_issue_taken_off_is_listed_and_counted_nowhere_and_still_holds_back_what_follows_it() {
-        let mut off = issue(
-            "off",
-            "/code/tsumugi",
-            None,
-            LocalIssueState::Open,
-            Priority::Normal,
-        );
+        let mut off = issue("off", "/code/tsumugi", None, LocalIssueState::Open);
         off.hidden = true;
-        let mut off_task = issue(
-            "off-task",
-            "/t/off",
-            Some("api"),
-            LocalIssueState::Done,
-            Priority::Normal,
-        );
+        let mut off_task = issue("off-task", "/t/off", Some("api"), LocalIssueState::Done);
         off_task.hidden = true;
-        let on_task = issue(
-            "on-task",
-            "/t/on",
-            Some("api"),
-            LocalIssueState::Done,
-            Priority::Normal,
-        );
-        let mut after = issue(
-            "after",
-            "/code/tsumugi",
-            None,
-            LocalIssueState::Open,
-            Priority::Normal,
-        );
+        let on_task = issue("on-task", "/t/on", Some("api"), LocalIssueState::Done);
+        let mut after = issue("after", "/code/tsumugi", None, LocalIssueState::Open);
         after.after = vec!["off".into()];
         let work = work(
             vec![off, off_task, on_task, after],
@@ -1505,41 +1428,16 @@ mod tests {
      {
         let work = work(
             vec![
-                issue(
-                    "t1",
-                    "/data/api/t1",
-                    Some("api"),
-                    LocalIssueState::Open,
-                    Priority::Normal,
-                ),
-                issue(
-                    "i1",
-                    "/code/tsumugi",
-                    None,
-                    LocalIssueState::Open,
-                    Priority::Normal,
-                ),
+                issue("t1", "/data/api/t1", Some("api"), LocalIssueState::Open),
+                issue("i1", "/code/tsumugi", None, LocalIssueState::Open),
                 issue(
                     "i2",
                     "/code/tsumugi/crates/mobile",
                     None,
                     LocalIssueState::Open,
-                    Priority::Normal,
                 ),
-                issue(
-                    "i3",
-                    "/scratch/notes",
-                    None,
-                    LocalIssueState::Open,
-                    Priority::Normal,
-                ),
-                issue(
-                    "i4",
-                    "/elsewhere/docs",
-                    None,
-                    LocalIssueState::Done,
-                    Priority::Normal,
-                ),
+                issue("i3", "/scratch/notes", None, LocalIssueState::Open),
+                issue("i4", "/elsewhere/docs", None, LocalIssueState::Done),
             ],
             &[("t1", 4), ("i1", 5), ("i2", 6), ("i3", 7), ("i4", 8)],
         );
@@ -1576,26 +1474,14 @@ mod tests {
 
     #[test]
     fn the_tasks_list_says_by_whom_a_task_was_requested_and_nothing_for_one_the_user_started() {
-        let mut queued = issue(
-            "t1",
-            "/data/api/t1",
-            Some("api"),
-            LocalIssueState::Open,
-            Priority::Normal,
-        );
+        let mut queued = issue("t1", "/data/api/t1", Some("api"), LocalIssueState::Open);
         queued.requester = Some(tsumugi_model::Requester {
             session: tsumugi_model::SessionId::new(),
             bot: None,
             name: "Reviewer".into(),
             holder: None,
         });
-        let started = issue(
-            "t2",
-            "/data/api/t2",
-            Some("api"),
-            LocalIssueState::Open,
-            Priority::Normal,
-        );
+        let started = issue("t2", "/data/api/t2", Some("api"), LocalIssueState::Open);
         let work = work(vec![queued, started], &[("t1", 1), ("t2", 2)]);
         let groups = board(&work).groups;
         let by = |id: &str| {
@@ -1614,13 +1500,7 @@ mod tests {
     #[test]
     fn a_group_that_holds_no_issue_yet_can_take_one_and_an_archived_project_cannot() {
         let work = work(
-            vec![issue(
-                "t1",
-                "/d",
-                Some("old"),
-                LocalIssueState::Done,
-                Priority::Normal,
-            )],
+            vec![issue("t1", "/d", Some("old"), LocalIssueState::Done)],
             &[],
         );
 
@@ -1661,13 +1541,7 @@ mod tests {
     #[test]
     fn the_tasks_of_a_project_the_host_no_longer_lists_keep_a_group_that_takes_nothing() {
         let work = work(
-            vec![issue(
-                "t1",
-                "/d",
-                Some("gone"),
-                LocalIssueState::Done,
-                Priority::Normal,
-            )],
+            vec![issue("t1", "/d", Some("gone"), LocalIssueState::Done)],
             &[("t1", 1)],
         );
 
@@ -1680,7 +1554,7 @@ mod tests {
 
     #[test]
     fn issues_sort_by_priority_and_then_by_the_order_they_were_saved_and_say_what_they_wait_on() {
-        let mut waits = issue(
+        let mut waits = issue_with_priority(
             "c",
             "/d",
             Some("api"),
@@ -1690,8 +1564,8 @@ mod tests {
         waits.after = vec!["a".into(), "b".into()];
         let work = work(
             vec![
-                issue("a", "/d", Some("api"), LocalIssueState::Open, Priority::Low),
-                issue(
+                issue_with_priority("a", "/d", Some("api"), LocalIssueState::Open, Priority::Low),
+                issue_with_priority(
                     "b",
                     "/d",
                     Some("api"),
@@ -1699,7 +1573,7 @@ mod tests {
                     Priority::High,
                 ),
                 waits,
-                issue(
+                issue_with_priority(
                     "d",
                     "/d",
                     Some("api"),
@@ -1725,13 +1599,7 @@ mod tests {
     #[test]
     fn an_issue_a_host_sent_no_number_for_reads_as_number_0() {
         let work = work(
-            vec![issue(
-                "a",
-                "/d",
-                Some("api"),
-                LocalIssueState::Open,
-                Priority::Normal,
-            )],
+            vec![issue("a", "/d", Some("api"), LocalIssueState::Open)],
             &[],
         );
 
@@ -1741,7 +1609,7 @@ mod tests {
     #[test]
     fn running_issues_follow_the_session_until_the_issue_waits() {
         let mut work = work(Vec::new(), &[]);
-        let mut task = issue("i", "/", None, LocalIssueState::Running, Priority::Normal);
+        let mut task = issue("i", "/", None, LocalIssueState::Running);
         task.session = Some("lead".into());
         let mut lead: tsumugi_model::Session = session("lead").state(State::Working).into();
         lead.working_since_ms = Some(123);
@@ -1931,7 +1799,7 @@ mod tests {
     #[test]
     fn the_overview_counts_each_projects_tasks_by_state_and_lists_the_running_and_waiting_ones() {
         use LocalIssueState::*;
-        let task = |id: &str, state| issue(id, "/d", Some("api"), state, Priority::Normal);
+        let task = |id: &str, state| issue(id, "/d", Some("api"), state);
         let work = work(
             vec![
                 task("a", Open),
@@ -1943,9 +1811,9 @@ mod tests {
                 task("g", Failed),
                 task("h", Closed),
                 task("i", Cancelled),
-                issue("j", "/code/tsumugi", None, Open, Priority::Normal),
-                issue("k", "/code/tsumugi", None, Running, Priority::Normal),
-                issue("l", "/d", Some("old"), Running, Priority::Normal),
+                issue("j", "/code/tsumugi", None, Open),
+                issue("k", "/code/tsumugi", None, Running),
+                issue("l", "/d", Some("old"), Running),
             ],
             &[("c", 3), ("d", 4), ("e", 5), ("l", 12)],
         );
@@ -2023,27 +1891,9 @@ mod tests {
     fn editable() -> Board {
         board(&work(
             vec![
-                issue(
-                    "t1",
-                    "/data/api/t1",
-                    Some("api"),
-                    LocalIssueState::Open,
-                    Priority::Normal,
-                ),
-                issue(
-                    "i1",
-                    "/code/tsumugi",
-                    None,
-                    LocalIssueState::Open,
-                    Priority::Normal,
-                ),
-                issue(
-                    "i2",
-                    "/code/tsumugi",
-                    None,
-                    LocalIssueState::Queued,
-                    Priority::Normal,
-                ),
+                issue("t1", "/data/api/t1", Some("api"), LocalIssueState::Open),
+                issue("i1", "/code/tsumugi", None, LocalIssueState::Open),
+                issue("i2", "/code/tsumugi", None, LocalIssueState::Queued),
             ],
             &[],
         ))
@@ -2157,7 +2007,7 @@ mod tests {
         let issues = states
             .iter()
             .map(|(id, state)| {
-                let mut one = issue(id, "/code/tsumugi", None, *state, Priority::Normal);
+                let mut one = issue(id, "/code/tsumugi", None, *state);
                 one.title = format!("Title of {id}");
                 one.hidden = hidden.contains(id);
                 one.after = follows
