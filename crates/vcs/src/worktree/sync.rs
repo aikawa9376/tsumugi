@@ -31,6 +31,32 @@ async fn require_idle(main: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Refuse a checkout whose index alone still holds an edit: a snapshot sees
+/// the files only, so replacing the index would lose it.
+async fn require_unstaged(main: &Path) -> Result<()> {
+    let staged = git(
+        main,
+        &["diff", "--cached", "--name-only", "-z", "HEAD"],
+        None,
+    )
+    .await?;
+    if staged.is_empty() {
+        return Ok(());
+    }
+    let unlike_files = git(main, &["diff", "--name-only", "-z"], None).await?;
+    let unlike_files: std::collections::HashSet<_> = unlike_files.split_terminator('\0').collect();
+    match staged
+        .split_terminator('\0')
+        .find(|path| unlike_files.contains(path))
+    {
+        Some(path) => Err(format!(
+            "{path} has a staged change of its own in {}, so it is left as it is",
+            main.display()
+        )),
+        None => Ok(()),
+    }
+}
+
 /// How the main checkout at `main` stands before a sync begins, refused
 /// while it holds work of its own: a change, a file Git does not ignore that
 /// it does not track, or an operation under way.
@@ -104,6 +130,7 @@ pub async fn show(main: &Path, worktree: &Path, last: Option<&str>) -> Result<St
     // The files are `from`, so its index is too, and the merge moves only
     // what differs.
     require_idle(main).await?;
+    require_unstaged(main).await?;
     git(main, &["read-tree", &from], None).await?;
     // Reading a tree into the index forgets what it knew of the files on
     // disk; refreshing it lets the merge see they are unchanged.
@@ -143,6 +170,7 @@ pub async fn end(main: &Path, before: &Before, last: &str) -> Result<()> {
     .trim()
     .to_owned();
     require_idle(main).await?;
+    require_unstaged(main).await?;
     git(main, &["read-tree", last], None).await?;
     let _ = git(main, &["update-index", "-q", "--refresh"], None).await;
     git(main, &["read-tree", "-m", "-u", last, &to], None).await?;
@@ -350,6 +378,27 @@ mod tests {
         );
         assert_eq!(run(&main, &["branch", "--show-current"]), "");
         assert_eq!(read(&main, "a.txt").as_deref(), Some("uncommitted"));
+    }
+
+    #[tokio::test]
+    async fn sync_preserves_an_edit_only_the_index_still_holds() {
+        let dir = tempfile::tempdir().unwrap();
+        let (main, task) = repository(dir.path());
+        let before = begin(&main).await.unwrap();
+        let Step::Shown { tree } = show(&main, &task, None).await.unwrap() else {
+            panic!("shown");
+        };
+        std::fs::write(main.join("a.txt"), "only staged").unwrap();
+        run(&main, &["add", "a.txt"]);
+        std::fs::write(main.join("a.txt"), "uncommitted").unwrap();
+        assert!(end(&main, &before, &tree).await.is_err());
+        std::fs::write(task.join("a.txt"), "next").unwrap();
+        assert!(show(&main, &task, Some(&tree)).await.is_err());
+        assert!(end(&main, &before, &tree).await.is_err());
+        assert_eq!(run(&main, &["show", ":a.txt"]), "only staged");
+        // Files staged as they are lie in the snapshot too.
+        run(&main, &["add", "a.txt"]);
+        end(&main, &before, &tree).await.unwrap();
     }
 
     #[tokio::test]
