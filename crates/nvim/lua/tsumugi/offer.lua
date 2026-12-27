@@ -76,7 +76,7 @@ end
 --- `start` is the byte the text chosen goes from, counted from 1, and
 --- `wants_commands` says a bare sigil asks the window for the commands anew.
 function M.at(before, from)
-  local s, typed = word_start(before, "@[^%s@]*$")
+  local s, typed = word_start(before, "@%S*$")
   if s then
     return {
       start = s + 1,

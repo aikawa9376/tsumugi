@@ -658,10 +658,6 @@ impl Pane {
         self.state.lock().unwrap().shadow.mouse_protocol_active()
     }
 
-    fn mouse(&self, button: MouseButton, action: MouseAction, col: usize, row: usize) {
-        self.send(Self::mouse_message(button, action, col, row));
-    }
-
     fn mouse_message(button: MouseButton, action: MouseAction, col: usize, row: usize) -> InputMsg {
         let at = |n: usize| u16::try_from(n + 1).unwrap_or(u16::MAX);
         InputMsg::Mouse(MouseEvent {
@@ -678,11 +674,14 @@ impl Pane {
     /// Click the cell at `col` and `row`, counted from 0, for a program
     /// that asked for the mouse.
     pub fn click(&self, col: usize, row: usize) {
-        if self.input.ticket().is_some() && self.takes_mouse() {
+        let mouse = self.takes_mouse();
+        let sent = self.send_many([
+            Self::mouse_message(MouseButton::Left, MouseAction::Press, col, row),
+            Self::mouse_message(MouseButton::Left, MouseAction::Release, col, row),
+        ]);
+        if sent && mouse {
             self.record_input();
         }
-        self.mouse(MouseButton::Left, MouseAction::Press, col, row);
-        self.mouse(MouseButton::Left, MouseAction::Release, col, row);
     }
 
     /// Turn the wheel `lines` notches, up when positive, over `col` and
@@ -1044,14 +1043,14 @@ mod tests {
     use super::*;
     use crate::held::gated;
 
-    #[tokio::test]
-    async fn pane_summary_matches_the_screen_with_hidden_cursor_osc_11_and_scrollback() {
+    fn queued_pane() -> (Pane, mpsc::UnboundedReceiver<QueuedWrite>) {
         let dims = GridDims {
             cols: 43,
             rows: 7,
             pixel_w: 0,
             pixel_h: 0,
         };
+        let (out, queue) = mpsc::unbounded_channel();
         let pane = Pane {
             id: 1,
             last_input_ms: AtomicU64::new(0),
@@ -1062,11 +1061,28 @@ mod tests {
                 false,
                 (8.0, 16.0),
             ))),
-            out: mpsc::unbounded_channel().0,
+            out,
             slots: None,
             waker: Arc::new(|| {}),
             reader: tokio::spawn(async {}),
         };
+        (pane, queue)
+    }
+
+    #[tokio::test]
+    async fn a_click_with_one_queue_slot_left_sends_both_press_and_release() {
+        let (mut pane, mut queue) = queued_pane();
+        pane.slots = Some(Arc::new(tokio::sync::Semaphore::new(1)));
+        pane.click(2, 1);
+        let WriteRequest::Frames { frames, .. } = queue.try_recv().unwrap().request else {
+            panic!("expected mouse input");
+        };
+        assert_eq!(frames.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn pane_summary_matches_the_screen_with_hidden_cursor_osc_11_and_scrollback() {
+        let (pane, _queue) = queued_pane();
         let check = || {
             let screen = pane.screen();
             assert_eq!(pane.dims(), (screen.cols as u16, screen.rows as u16));

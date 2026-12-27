@@ -273,6 +273,35 @@ fn a_work_host_a_command_starts_for_the_hosts_of_another_instance_serves_that_in
 }
 
 #[test]
+fn a_scoped_remote_binding_never_routes_terminal_commands_to_local_hosts() {
+    let hosts = Hosts::new();
+    let root = hosts.0.path();
+    let state = root.join("state/tsumugi/instances/headless-test");
+    std::fs::create_dir_all(&state).unwrap();
+    tsumugi_connect::environments::Binding {
+        environment: "remote".into(),
+        name: "Remote".into(),
+        target: tsumugi_connect::Target::Native {
+            address: "work.local:47130".into(),
+            server: "ab".repeat(32),
+        },
+        scope: Some("work".into()),
+        client: "headless-test".into(),
+        work_instance: None,
+    }
+    .save(&state)
+    .unwrap();
+    let output = isolated(root)
+        .args(["terminal", "list", "--json"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("Remote execution"));
+    assert!(!root.join("work.sock").exists());
+    assert!(!root.join("term.sock").exists());
+}
+
+#[test]
 fn a_paired_target_or_invalid_execution_file_never_runs_native_client_commands_locally() {
     let paired = format!(
         "backend = 'native'\naddress = 'work-machine.local:47130'\nserver = '{}'\n",
@@ -289,6 +318,7 @@ fn a_paired_target_or_invalid_execution_file_never_runs_native_client_commands_l
         std::fs::write(state.join("execution.toml"), config).unwrap();
         for args in [
             vec!["terminal", "list", "--json"],
+            vec!["worktree", "merge", "--check"],
             vec!["session", "list"],
             vec!["daemon", "stop"],
             vec!["host", "stop"],

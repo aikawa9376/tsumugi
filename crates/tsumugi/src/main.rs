@@ -130,13 +130,8 @@ fn main() {
                         std::env::set_var("TSUMUGI_HOST", service.join("host/host.sock"));
                         std::env::set_var("TSUMUGI_DAEMON", service.join("felis/daemon.sock"));
                     }
-                }
-                match binding.scope {
-                    Some(scope) => {
+                    if let Some(scope) = binding.scope {
                         std::env::set_var("TSUMUGI_ENVIRONMENT", scope);
-                    }
-                    None => {
-                        std::env::remove_var("TSUMUGI_ENVIRONMENT");
                     }
                 }
             }
@@ -155,6 +150,7 @@ fn main() {
                     | Command::Schedule(_)
                     | Command::Gate(_)
                     | Command::Cleanup(_)
+                    | Command::Worktree(_)
                     | Command::Terminal(_)
                     | Command::Ports(_)
                     | Command::Browser(_)

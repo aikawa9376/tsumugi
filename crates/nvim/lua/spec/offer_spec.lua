@@ -38,6 +38,12 @@ describe("after an at sign", function()
     eq(nil, offer.at("mail@au", { candidates = candidates }))
   end)
 
+  it("keeps walking a directory with an at sign in its name", function()
+    local offered = offer.at("see @node_modules/@types/", { root = "/project" })
+    eq(6, offered.start)
+    eq("node_modules/@types/", offered.paths)
+  end)
+
   it("offers sessions before entries supplied by the host", function()
     local offered = offer.at("@", { candidates = { c("fix", "session") }, root = worktree(), path_entries = { c("src/", "dir"), c("README.md", "file") } })
     eq({ "fix ", "src/", "README.md " }, words(offered))

@@ -6,16 +6,42 @@ local b = vim.g.tsumugi_buf
 if not (b and vim.api.nvim_buf_is_valid(b)) then
   return
 end
-if vim.api.nvim_get_current_buf() ~= b then
-  vim.api.nvim_win_set_buf(0, b)
+-- The focused window may be a plugin's picker over the console.
+local w = vim.fn.bufwinid(b)
+if w == -1 then
+  w = vim.api.nvim_get_current_win()
+  vim.api.nvim_win_set_buf(w, b)
 end
 local ns = vim.api.nvim_create_namespace("tsumugi_console")
-local was = vim.api.nvim_win_get_cursor(0)
-local view = vim.fn.winsaveview()
+local was = vim.api.nvim_win_get_cursor(w)
+local view = vim.api.nvim_win_call(w, vim.fn.winsaveview)
 vim.bo[b].modifiable = true
 vim.api.nvim_buf_clear_namespace(b, ns, from, -1)
 vim.api.nvim_buf_set_lines(b, from, -1, false, lines)
 vim.bo[b].modifiable = false
+-- A look survives the cut exactly when its first mark is above it.
+package.loaded["tsumugi.looks"] = package.loaded["tsumugi.looks"] or {}
+local looks = package.loaded["tsumugi.looks"]
+for group, entry in pairs(looks) do
+  if entry.first >= from then
+    looks[group] = nil
+  end
+end
+for _, m in ipairs(marks) do
+  local entry = looks[m[4]]
+  if not entry or m[1] < entry.first then
+    looks[m[4]] = {
+      first = m[1],
+      look = {
+        fg = m[5],
+        bg = m[6] ~= "" and m[6] or nil,
+        bold = m[7],
+        italic = m[8],
+        underline = m[9],
+      },
+    }
+  end
+end
 -- The console's background is the reader window's alone; the colour scheme's
 -- `Normal` stays as the configuration set it. Its text colour is taken again
 -- whenever the colour scheme or the theme's background changes it, or text
@@ -29,6 +55,12 @@ local function console()
     bg = background,
     fg = fg ~= "" and fg or nil,
   })
+  for group, entry in pairs(looks) do
+    -- A cleared group still exists, as `:colorscheme` leaves each it clears.
+    if vim.tbl_isempty(vim.api.nvim_get_hl(0, { name = group })) then
+      vim.api.nvim_set_hl(0, group, entry.look)
+    end
+  end
 end
 console()
 vim.api.nvim_create_autocmd({ "ColorScheme", "OptionSet" }, {
@@ -39,35 +71,19 @@ vim.api.nvim_create_autocmd({ "ColorScheme", "OptionSet" }, {
     end
   end,
 })
-vim.wo.winhighlight = "Normal:TsumugiConsole"
--- Every look shown so far, those of the lines left as they were included.
-package.loaded["tsumugi.looks"] = package.loaded["tsumugi.looks"] or {}
-local looks = package.loaded["tsumugi.looks"]
-for _, m in ipairs(marks) do
-  looks[m[4]] = {
-    fg = m[5],
-    bg = m[6] ~= "" and m[6] or nil,
-    bold = m[7],
-    italic = m[8],
-    underline = m[9],
-  }
-end
-for group, look in pairs(looks) do
-  -- A cleared group still exists, as `:colorscheme` leaves each it clears.
-  if vim.tbl_isempty(vim.api.nvim_get_hl(0, { name = group })) then
-    vim.api.nvim_set_hl(0, group, look)
-  end
-end
+vim.wo[w].winhighlight = "Normal:TsumugiConsole"
 for _, m in ipairs(marks) do
   pcall(vim.api.nvim_buf_set_extmark, b, ns, m[1], m[2], { end_col = m[3], hl_group = m[4] })
 end
-if follow then
-  vim.api.nvim_win_set_cursor(0, { cur[1] + 1, cur[2] })
-else
-  local n = vim.api.nvim_buf_line_count(b)
-  vim.fn.winrestview(view)
-  vim.api.nvim_win_set_cursor(0, { math.min(was[1], n), was[2] })
-end
-if vim.g.tsumugi_view then
-  vim.g.tsumugi_view()
-end
+vim.api.nvim_win_call(w, function()
+  if follow then
+    vim.api.nvim_win_set_cursor(w, { cur[1] + 1, cur[2] })
+  else
+    local n = vim.api.nvim_buf_line_count(b)
+    vim.fn.winrestview(view)
+    vim.api.nvim_win_set_cursor(w, { math.min(was[1], n), was[2] })
+  end
+  if vim.g.tsumugi_view then
+    vim.g.tsumugi_view()
+  end
+end)
