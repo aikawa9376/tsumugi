@@ -300,7 +300,8 @@ pub fn home_chat_told(new: bool) -> String {
     let mut told = String::from(
         "This is your Home Chat. When the user asks you to tidy up and start over, or this \
          conversation has grown long: write what it taught you into your MEMORY.md, then call \
-         `reset_home_chat_after_turn` and end your turn.",
+         `reset_home_chat_after_turn` and end your turn. To wake yourself later, use \
+         `wake_me`: your agent's own timers end with this conversation.",
     );
     if new {
         told.push_str(
