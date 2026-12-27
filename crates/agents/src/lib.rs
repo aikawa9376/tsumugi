@@ -365,6 +365,10 @@ pub trait ConversationReader: Send {
     fn stamp(&self) -> Option<u64> {
         None
     }
+    /// The inputs followed by [`Self::refresh_stats`] alone.
+    fn stats_stamp(&self) -> Option<u64> {
+        self.stamp()
+    }
     fn messages(&self) -> Vec<tsumugi_model::conversation::Message> {
         Vec::new()
     }
@@ -385,6 +389,10 @@ pub trait ConversationReader: Send {
     fn refresh_stats(&mut self) -> tsumugi_model::ConversationStats {
         self.read();
         self.stats()
+    }
+    /// Take the last sample before a task stops polling this session.
+    fn final_stats(&mut self) -> tsumugi_model::ConversationStats {
+        self.refresh_stats()
     }
     /// The pictures the user's messages carried, for an agent that records
     /// them in the transcript.

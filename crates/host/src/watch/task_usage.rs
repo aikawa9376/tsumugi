@@ -31,7 +31,11 @@ impl Reader {
 
     fn refresh(&mut self, ended: bool) {
         if !ended || !self.finalized {
-            self.stats = self.reader.refresh_stats();
+            self.stats = if ended {
+                self.reader.final_stats()
+            } else {
+                self.reader.refresh_stats()
+            };
             self.finalized = ended;
         }
     }
@@ -240,6 +244,10 @@ mod tests {
             fn read(&mut self) -> tsumugi_agents::links::Links {
                 unreachable!()
             }
+            fn final_stats(&mut self) -> ConversationStats {
+                self.0 += 10;
+                self.refresh_stats()
+            }
             fn refresh_stats(&mut self) -> ConversationStats {
                 self.0 += 1;
                 ConversationStats {
@@ -254,12 +262,12 @@ mod tests {
         let mut reader = Reader::new("one".into(), Box::new(Counter(0)));
         for (ended, expected) in [
             (false, 1),
-            (true, 2),
-            (true, 2),
-            (false, 3),
-            (false, 4),
-            (true, 5),
-            (true, 5),
+            (true, 12),
+            (true, 12),
+            (false, 13),
+            (false, 14),
+            (true, 25),
+            (true, 25),
         ] {
             reader.refresh(ended);
             assert_eq!(reader.stats.tokens.unwrap().input, expected);

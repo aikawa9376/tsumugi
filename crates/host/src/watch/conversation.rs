@@ -160,7 +160,11 @@ pub(super) async fn watch(mut watched: Watched) {
             let full = transcript || copy_for_question || overview || subagents;
             let sample = Sample {
                 full,
-                stamp: held.reader.stamp(),
+                stamp: if full {
+                    held.reader.stamp()
+                } else {
+                    held.reader.stats_stamp()
+                },
                 sights: seen
                     .iter()
                     .filter(|w| {
@@ -596,6 +600,12 @@ mod tests {
         };
         assert!(needs_read(None, &now));
         assert!(!needs_read(Some(&now), &now));
+        let full = Sample {
+            full: true,
+            ..now.clone()
+        };
+        assert!(needs_read(Some(&now), &full));
+        assert!(needs_read(Some(&full), &now));
         let changed = Sample {
             stamp: Some(13),
             ..now.clone()
