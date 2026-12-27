@@ -6,7 +6,7 @@
 //! in a terminal that stays with its output. An ask for a commit that is
 //! already queued or running joins that run rather than starting another.
 
-use std::collections::HashMap;
+use std::collections::VecDeque;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -74,13 +74,12 @@ pub struct Answer {
     pub joined: bool,
 }
 
-type Entries = HashMap<Key, watch::Receiver<Progress>>;
+type Entries = VecDeque<(Key, watch::Sender<Progress>)>;
 
 /// The runs asked for on a work host, which go one at a time.
 #[derive(Default)]
 pub struct Gate {
     entries: Arc<Mutex<Entries>>,
-    turn: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl Gate {
@@ -95,21 +94,30 @@ impl Gate {
     {
         let (mut seen, joined) = {
             let mut entries = self.entries.lock().expect("the gate's lock");
-            match entries.get(&key) {
-                Some(seen) => (seen.clone(), true),
+            match entries.iter().find(|(queued, _)| queued == &key) {
+                Some((_, told)) => (told.subscribe(), true),
                 None => {
                     let ahead = entries.len();
                     let (told, seen) = watch::channel(Progress::Queued { ahead });
-                    entries.insert(key.clone(), seen.clone());
-                    let (turn, runs) = (self.turn.clone(), self.entries.clone());
+                    entries.push_back((key, told.clone()));
+                    let runs = self.entries.clone();
+                    let mut turn = seen.clone();
                     crate::environment::spawn(async move {
-                        let result = {
-                            let _turn = turn.lock().await;
-                            let _ = told.send(Progress::Running);
-                            run().await
-                        };
-                        runs.lock().expect("the gate's lock").remove(&key);
-                        let _ = told.send(Progress::Done(result));
+                        if turn
+                            .wait_for(|p| matches!(p, Progress::Queued { ahead: 0 }))
+                            .await
+                            .is_err()
+                        {
+                            return;
+                        }
+                        told.send_replace(Progress::Running);
+                        let result = run().await;
+                        let mut entries = runs.lock().expect("the gate's lock");
+                        entries.pop_front();
+                        for (ahead, (_, next)) in entries.iter().enumerate() {
+                            next.send_replace(Progress::Queued { ahead });
+                        }
+                        told.send_replace(Progress::Done(result));
                     });
                     (seen, false)
                 }
@@ -158,9 +166,10 @@ impl Gate {
             .entries
             .lock()
             .expect("the gate's lock")
-            .get(key)
-            .cloned();
-        match active.as_ref().map(|seen| seen.borrow().clone()) {
+            .iter()
+            .find(|(queued, _)| queued == key)
+            .map(|(_, told)| told.borrow().clone());
+        match active {
             Some(Progress::Queued { .. }) => Ok(GateStatus::Queued),
             Some(Progress::Running) => Ok(GateStatus::Running),
             Some(Progress::Done(result)) => Ok(verdict(&result)),

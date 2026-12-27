@@ -355,3 +355,46 @@ async fn a_rerun_that_cannot_clear_the_verdict_stops_before_the_command() {
         .is_err()
     );
 }
+
+#[tokio::test]
+async fn queued_runs_follow_admission_order_and_count_only_unfinished_predecessors() {
+    let gate = Gate::default();
+    let (release, held) = tokio::sync::oneshot::channel();
+    let (finish, waiting) = tokio::sync::oneshot::channel();
+    let order = Arc::new(Mutex::new(Vec::new()));
+    let ask = |name: &'static str, hold: Option<tokio::sync::oneshot::Receiver<()>>| {
+        let order = order.clone();
+        gate.request(key(name), PATIENCE, move || async move {
+            order.lock().unwrap().push(name);
+            if let Some(hold) = hold {
+                hold.await.unwrap();
+            }
+            Ok(passing(name))
+        })
+    };
+    let check = async {
+        let ahead = || async {
+            let answer = gate
+                .request(key("three"), Duration::ZERO, || async {
+                    panic!("third request was lost")
+                })
+                .await;
+            assert!(answer.joined);
+            answer.progress
+        };
+        assert_eq!(ahead().await, Progress::Queued { ahead: 2 });
+        release.send(()).unwrap();
+        while gate.pending() == 3 {
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(ahead().await, Progress::Queued { ahead: 1 });
+        finish.send(()).unwrap();
+    };
+    tokio::join!(biased;
+        ask("one", Some(held)),
+        ask("two", Some(waiting)),
+        ask("three", None),
+        check,
+    );
+    assert_eq!(*order.lock().unwrap(), ["one", "two", "three"]);
+}
