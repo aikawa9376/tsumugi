@@ -267,6 +267,20 @@ internal fun Screen.pickedPrompt(
     return live.insertPicked(source.session, text)
 }
 
+internal fun Screen.withStanding(next: Standing, heardAt: Long?): Screen {
+    val live = next == Standing.Live
+    val connectionChanged = (standing == Standing.Live) != live
+    return copy(
+        standing = next,
+        asOfMs = if (live) asOfMs else heardAt,
+        catchUp = if (live) catchUp else catchUp.mapValues { (_, review) -> review.connection(null) },
+        machineSettings = if (live) machineSettings else machineSettings.mapValues { (_, settings) -> settings.connection(null) },
+        generation = generation.takeIf { live },
+        loginAttempts = if (live) loginAttempts else loginAttempts.mapValues { (_, attempt) -> attempt.pause() },
+        promptPickerRevision = if (connectionChanged) promptPickerRevision + 1 else promptPickerRevision,
+    )
+}
+
 internal fun Screen.newAgentLoginAttempt(profile: AgentLoginProfile): LoginAttempt? {
     val machine = machine ?: return null
     val workGeneration = workGeneration ?: return null
@@ -1270,17 +1284,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                     val current = withContext(machinesIo) { runCatching { phone.machines() }.getOrNull() }
                     if (current != null) state.update { it.copy(machines = current) }
                 }
-                state.update {
-                    val connectionChanged = (it.standing == Standing.Live) != live
-                    it.copy(
-                        standing = standing,
-                        asOfMs = if (live) it.asOfMs else it.heardAt(),
-                        catchUp = if (live) it.catchUp else it.catchUp.mapValues { (_, review) -> review.connection(null) },
-                        machineSettings = if (live) it.machineSettings else it.machineSettings.mapValues { (_, settings) -> settings.connection(null) },
-                        generation = it.generation.takeIf { live },
-                        promptPickerRevision = if (connectionChanged) it.promptPickerRevision + 1 else it.promptPickerRevision,
-                    )
-                }
+                state.update { it.withStanding(standing, it.heardAt()) }
             }
         }
 
