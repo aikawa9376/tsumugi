@@ -141,19 +141,35 @@ fn wake_due(
             settled.runs.push((schedule, run));
         }
     }
-    let pending = store.pending_bot_prompts()?;
-    for session in shown.iter().filter(|session| {
-        crate::bots::accepts_external_prompt(&session.state) && !crate::replies::awaits(&session.id)
-    }) {
-        if let Some(id) = session.delegation
-            && pending.contains(&id.to_string())
-        {
-            settled
-                .prompts
-                .push((id, session.id.clone(), session.agent));
-        }
-    }
+    settled.find_prompts(shown, || store.pending_bot_prompts())?;
     Ok(settled)
+}
+
+impl Wake {
+    fn find_prompts(
+        &mut self,
+        shown: &[tsumugi_model::Session],
+        read: impl FnOnce() -> crate::delegation::Result<std::collections::BTreeSet<String>>,
+    ) -> crate::delegation::Result<()> {
+        let mut recipients = shown
+            .iter()
+            .filter_map(|session| Some((session.delegation?, session)))
+            .filter(|(_, session)| {
+                crate::bots::accepts_external_prompt(&session.state)
+                    && !crate::replies::awaits(&session.id)
+            })
+            .peekable();
+        if recipients.peek().is_none() {
+            return Ok(());
+        }
+        let pending = read()?;
+        for (id, session) in recipients {
+            if pending.contains(&id.to_string()) {
+                self.prompts.push((id, session.id.clone(), session.agent));
+            }
+        }
+        Ok(())
+    }
 }
 
 /// Wake the sessions whose schedules are due. What it settles is shown to the
@@ -782,6 +798,18 @@ mod tests {
         let free = wake_due(&mut store, due + 2, &shown_as(chat, State::Idle)).unwrap();
         assert_eq!(free.runs[0].1.outcome, RunOutcome::Delivered);
         assert_eq!(heard(&mut store, chat), 1);
+    }
+
+    #[test]
+    fn no_pending_prompts_are_read_without_a_recipient() {
+        let working = shown_as(SessionId::new(), State::Working);
+        let mut idle = shown_as(SessionId::new(), State::Idle);
+        idle[0].delegation = None;
+        for shown in [&[][..], &working[..], &idle[..]] {
+            Wake::default()
+                .find_prompts(shown, || panic!("no session can receive a prompt"))
+                .unwrap();
+        }
     }
 
     #[test]
