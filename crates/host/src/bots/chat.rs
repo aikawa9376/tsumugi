@@ -5,7 +5,7 @@
 //! a switch never cuts what someone is in the middle of unless the user said
 //! to.
 use std::collections::BTreeMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use tsumugi_model::bot::Bot;
@@ -99,13 +99,71 @@ fn put_aside_for(bot: &Bot, records: &[Session], tidy: bool) -> std::io::Result<
     )
 }
 
-fn saved_reply(
-    reader: &mut dyn tsumugi_agents::ConversationReader,
-) -> Option<(String, Option<u64>)> {
-    reader.read();
-    let messages = reader.messages();
-    let said = crate::replies::last_message(&messages)?;
-    Some((said.text.trim().to_owned(), said.at_ms))
+type Conversation = (SessionId, String);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Reading {
+    Answered,
+    Previous(String, u64),
+}
+
+#[derive(Default)]
+struct ReplyCache {
+    previous: Option<(Conversation, u64, Option<Reading>)>,
+    answered: Option<Conversation>,
+}
+
+impl ReplyCache {
+    fn read(
+        &mut self,
+        key: &Conversation,
+        old: bool,
+        reader: &mut dyn tsumugi_agents::ConversationReader,
+    ) -> Option<Reading> {
+        if !old && self.answered.as_ref() == Some(key) {
+            return Some(Reading::Answered);
+        }
+        let stamp = reader.stamp();
+        if old
+            && let Some((conversation, seen, reply)) = &self.previous
+            && conversation == key
+            && stamp == Some(*seen)
+        {
+            return reply.clone();
+        }
+        reader.read();
+        let messages = reader.messages();
+        let said = crate::replies::last_message(&messages);
+        if !old {
+            said?;
+            self.answered = stamp.map(|_| key.clone());
+            return Some(Reading::Answered);
+        }
+        let reply = said.and_then(|m| Some(Reading::Previous(m.text.trim().into(), m.at_ms?)));
+        self.previous = stamp.map(|stamp| (key.clone(), stamp, reply.clone()));
+        reply
+    }
+}
+
+// Serialize reads of the same bot on the blocking pool without making a
+// large transcript hold up any other bot.
+type ReplyCaches = BTreeMap<std::path::PathBuf, Arc<Mutex<ReplyCache>>>;
+static REPLY_CACHES: Mutex<ReplyCaches> = Mutex::new(BTreeMap::new());
+
+fn reply_cache(bot: &Bot) -> Arc<Mutex<ReplyCache>> {
+    REPLY_CACHES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .entry(bot.home.clone())
+        .or_default()
+        .clone()
+}
+
+pub(super) fn forget_replies(bot: &Bot) {
+    REPLY_CACHES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(&bot.home);
 }
 
 /// The widget ask has already checked its live conversation. Catch Up may
@@ -116,28 +174,43 @@ pub(crate) async fn previous(
     live: Option<&tsumugi_model::Session>,
     checked: Option<SessionId>,
 ) -> Option<PreviousReply> {
-    previous_with(bot, records, |record| {
+    previous_with(bot, records, |record, old| {
+        let cache = reply_cache(bot);
+        let id = record.id;
         let session = live
             .filter(|s| s.delegation == Some(record.id) && !s.session_id.is_empty())
             .cloned()
             .unwrap_or_else(|| crate::watch::task_usage::recorded(record));
         async move {
+            let key = (id, session.session_id.clone());
+            if !old
+                && cache
+                    .try_lock()
+                    .is_ok_and(|cache| cache.answered.as_ref() == Some(&key))
+            {
+                return Some(Reading::Answered);
+            }
             if checked.is_some() && session.delegation == checked {
                 return None;
             }
             let mut reader = crate::watch::conversation::reader_of(&session).await?;
-            crate::environment::spawn_blocking(move || saved_reply(reader.as_mut()))
-                .await
-                .ok()?
+            crate::environment::spawn_blocking(move || {
+                cache
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .read(&key, old, reader.as_mut())
+            })
+            .await
+            .ok()?
         }
     })
     .await
 }
 
-async fn previous_with<F: Future<Output = Option<(String, Option<u64>)>>>(
+async fn previous_with<F: Future<Output = Option<Reading>>>(
     bot: &Bot,
     records: &[Session],
-    read: impl Fn(&Session) -> F,
+    read: impl Fn(&Session, bool) -> F,
 ) -> Option<PreviousReply> {
     let aside = set_aside(bot);
     if aside.is_empty() {
@@ -154,12 +227,13 @@ async fn previous_with<F: Future<Output = Option<(String, Option<u64>)>>>(
         .copied()
         .filter(|s| !aside.contains(&s.id.to_string()) && (s.conversation.is_some() || !s.ended))
         .max_by_key(|s| s.started_ms)
-        && read(current).await.is_some()
+        && read(current, false).await.is_some()
     {
         return None;
     }
-    let (text, at_ms) = read(old).await?;
-    let at_ms = at_ms?;
+    let Reading::Previous(text, at_ms) = read(old, true).await? else {
+        return None;
+    };
     let tidy = std::fs::read_to_string(super::tidy::folder(bot).join(TIDIED))
         .ok()
         .is_some_and(|id| id == old.id.to_string());
@@ -690,6 +764,83 @@ mod tests {
             .terminal(at as u128)
     }
 
+    #[test]
+    fn previous_reply_checks_the_stamp_and_remembers_only_that_the_current_chat_answered() {
+        use tsumugi_model::conversation::{Message, Role};
+        struct Count {
+            reads: u64,
+            stamp: Option<u64>,
+        }
+        impl tsumugi_agents::ConversationReader for Count {
+            fn read(&mut self) -> tsumugi_agents::links::Links {
+                self.reads += 1;
+                Default::default()
+            }
+            fn stamp(&self) -> Option<u64> {
+                self.stamp
+            }
+            fn messages(&self) -> Vec<Message> {
+                vec![Message {
+                    role: Role::Assistant,
+                    text: self.reads.to_string(),
+                    at_ms: Some(self.reads),
+                    thinking: false,
+                    incoming: None,
+                    turn_error: false,
+                    narration: false,
+                    tool: None,
+                }]
+            }
+        }
+        let mut reader = Count {
+            reads: 0,
+            stamp: Some(1),
+        };
+        let mut cache = ReplyCache::default();
+        let id = SessionId::new();
+        let key = (id, "old".to_owned());
+        for _ in 0..2 {
+            assert_eq!(
+                cache.read(&key, true, &mut reader),
+                Some(Reading::Previous("1".into(), 1))
+            );
+        }
+        assert_eq!(reader.reads, 1);
+        reader.stamp = Some(2);
+        assert_eq!(
+            cache.read(&key, true, &mut reader),
+            Some(Reading::Previous("2".into(), 2))
+        );
+        assert_eq!(reader.reads, 2);
+        reader.stamp = None;
+        for _ in 0..2 {
+            assert!(cache.read(&key, true, &mut reader).is_some());
+        }
+        assert_eq!(reader.reads, 4);
+        reader.stamp = Some(3);
+        let current = (SessionId::new(), "current".into());
+        assert_eq!(
+            cache.read(&current, false, &mut reader),
+            Some(Reading::Answered)
+        );
+        reader.stamp = Some(4);
+        assert_eq!(
+            cache.read(&current, false, &mut reader),
+            Some(Reading::Answered)
+        );
+        assert_eq!(reader.reads, 5);
+        let next = (current.0, "next".into());
+        assert_eq!(
+            cache.read(&next, false, &mut reader),
+            Some(Reading::Answered)
+        );
+        assert_eq!(reader.reads, 6);
+        assert!(matches!(
+            cache.read(&next, true, &mut reader),
+            Some(Reading::Previous(_, 7))
+        ));
+    }
+
     #[tokio::test]
     async fn previous_reply_reads_the_saved_time_and_disappears_with_the_transcript() {
         use tsumugi_model::Agent;
@@ -705,12 +856,16 @@ mod tests {
         let line = serde_json::json!({"type":"assistant","timestamp":"2026-10-20T00:00:00Z",
             "message":{"role":"assistant","content":[{"type":"text","text":"Done"}]}});
         std::fs::write(&path, format!("{line}\n")).unwrap();
-        let read = |record: &Session| {
+        let read = |record: &Session, old: bool| {
             let session = crate::watch::task_usage::recorded(record);
             let mut reader = tsumugi_agents::adapter(Agent::Claude)
                 .transcript(&context, home, &session)
                 .unwrap();
-            std::future::ready(saved_reply(reader.as_mut()))
+            std::future::ready(reply_cache(&bot).lock().unwrap().read(
+                &(record.id, session.session_id),
+                old,
+                reader.as_mut(),
+            ))
         };
         let found = previous_with(&bot, &records, read).await.unwrap();
         assert_eq!(found.text, "Done");
@@ -742,23 +897,28 @@ mod tests {
                 .build();
             let mut records = vec![home, report];
             put_aside_for(&bot, &records, how.tidy()).unwrap();
-            let read =
-                |s: &Session| std::future::ready(Some((s.conversation.clone().unwrap(), Some(42))));
+            let read = |s: &Session, old: bool| {
+                std::future::ready(Some(if old {
+                    Reading::Previous(s.conversation.clone().unwrap(), 42)
+                } else {
+                    Reading::Answered
+                }))
+            };
             let reply = previous_with(&bot, &records, read).await.unwrap();
             assert_eq!(
                 (reply.text.as_str(), reply.at_ms, reply.tidy),
                 ("home", 42, tidy)
             );
             assert!(
-                previous_with(&bot, &records, |_| std::future::ready(None))
+                previous_with(&bot, &records, |_, _| std::future::ready(None))
                     .await
                     .is_none()
             );
             records.push(chat_record(dir.path(), 3).conversation("new").build());
             assert!(
-                previous_with(&bot, &records, |s| std::future::ready(
+                previous_with(&bot, &records, |s, _| std::future::ready(
                     (s.conversation.as_deref() == Some("home"))
-                        .then(|| ("before".into(), Some(42)))
+                        .then(|| Reading::Previous("before".into(), 42))
                 ))
                 .await
                 .is_some()
@@ -770,7 +930,6 @@ mod tests {
     #[tokio::test]
     async fn tidy_and_end_leaves_work_and_questions_then_retires_a_settled_chat_without_restore() {
         use crate::delegation::store::{LaunchAttributes, NewSession};
-        use std::sync::Arc;
         use tsumugi_model::{Agent, profile::ProfileId};
         let dir = tempfile::tempdir().unwrap();
         let env = crate::environment::Environment::at("test", dir.path()).unwrap();
