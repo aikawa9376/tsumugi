@@ -539,8 +539,14 @@ async fn resume(
         Err(e) => return failed(e),
     };
     let program = crate::work_host::tsumugi_program();
-    let (resolved, recorded) = match crate::delegation::app::prepare(
-        root, settings, request, opener, &program, None,
+    let (resolved, recorded) = match crate::delegation::app::prepare_with_origin(
+        root,
+        settings,
+        request,
+        opener,
+        &program,
+        None,
+        Some(record.id),
     )
     .await
     {
