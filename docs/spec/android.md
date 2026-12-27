@@ -1014,8 +1014,10 @@ running Home Chat; you can edit them and tap **Send**. Words you edit or send
 while they are being corrected are left as they are, and the late correction
 says nothing in place of what became of your message. Sending starts or resumes
 the Home Chat when it is not running. The sheet closes once the work machine
-confirms the message; otherwise it says why and keeps the words. A message is
-never sent again by itself. A Home Chat that waits for your answer to a dialog
+confirms the message; otherwise it says why and keeps the words. Leaving the
+sheet while it sends takes nothing back: the reply is still read aloud where
+Auto-read asks for it, and a message that failed is told of. A message is never
+sent again by itself. A Home Chat that waits for your answer to a dialog
 takes no message.
 
 You can switch on a **trigger phrase** in the widget's settings and write your

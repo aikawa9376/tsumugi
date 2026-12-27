@@ -206,7 +206,8 @@ class BotVoiceActivity : ComponentActivity() {
         stopCountdown()
         claim(draft.sending())
         sending = true
-        scope.launch {
+        // Closing the sheet does not take back what is on its way, so its outcome is seen to all the same.
+        MainScope().launch {
             val store = BotWidgets.store(this@BotVoiceActivity)
             val enabled = (store.cache(widgetId)?.autoRead ?: AutoReadMode.Off) != AutoReadMode.Off
             val before = if (enabled) {
@@ -219,13 +220,20 @@ class BotVoiceActivity : ComponentActivity() {
                     Toast.makeText(applicationContext, "Sent to ${config.botName}.$note", Toast.LENGTH_SHORT).show()
                     finish()
                 }
-                is ReplyOutcome.NotSent -> say("Not sent: ${outcome.why}")
-                is ReplyOutcome.Refused -> say("Refused: ${outcome.why}")
-                is ReplyOutcome.Unknown -> say("It may have been sent. Check before sending again. ${outcome.why}")
-                is ReplyOutcome.Held -> say(outcome.why)
+                is ReplyOutcome.NotSent -> tell("Not sent: ${outcome.why}")
+                is ReplyOutcome.Refused -> tell("Refused: ${outcome.why}")
+                is ReplyOutcome.Unknown -> tell("It may have been sent. Check before sending again. ${outcome.why}")
+                is ReplyOutcome.Held -> tell(outcome.why)
             }
             sending = false
+            if (isDestroyed) this@BotVoiceActivity.link?.close()
         }
+    }
+
+    /** Say it in the sheet, or over what the user went on to once the sheet is closed. */
+    private fun tell(note: String) {
+        if (isDestroyed) Toast.makeText(applicationContext, "${config?.botName}: $note", Toast.LENGTH_LONG).show()
+        else say(note)
     }
 
     private fun awaitReply(config: WidgetConfig, connected: BotLink, baseline: String?) {
@@ -283,7 +291,8 @@ class BotVoiceActivity : ComponentActivity() {
         engine?.destroy()
         correction?.cancel()
         scope.cancel()
-        link?.close()
+        // What is being sent closes it.
+        if (!sending) link?.close()
         super.onDestroy()
     }
 
