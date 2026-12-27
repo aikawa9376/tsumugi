@@ -63,9 +63,23 @@ pub(crate) struct Management {
 }
 
 impl Management {
+    pub fn with_pages<R>(
+        &mut self,
+        generation: &str,
+        live: Option<&str>,
+        held: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        // Even a rejected read goes through its finish handler. Give a late
+        // handler scratch space so it cannot reset the new connection's pages.
+        if live.is_some_and(|current| current != generation) {
+            return held(&mut Self::default());
+        }
+        held(self.of(generation))
+    }
+
     /// What is held of the connection `generation`: nothing, when the one
     /// that held it is another.
-    pub fn of(&mut self, generation: &str) -> &mut Self {
+    fn of(&mut self, generation: &str) -> &mut Self {
         if self.generation != generation {
             *self = Self {
                 generation: generation.to_owned(),
@@ -79,6 +93,25 @@ impl Management {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_late_read_cannot_discard_the_reconnected_pages() {
+        let mut pages = Management::default();
+        let list = tsumugi_protocol::McpServerList {
+            revision: "fresh".into(),
+            servers: Vec::new(),
+            reserved: Vec::new(),
+            agents: Vec::new(),
+        };
+        pages.with_pages("new", Some("new"), |m| {
+            m.mcp
+                .finish_read(Reached::Answer(Answer::McpServers(Box::new(list))))
+        });
+        pages.with_pages("old", Some("new"), |m| {
+            m.skills.finish_read(Reached::Failed(CHANGED.into()))
+        });
+        assert_eq!(pages.of("new").mcp.page().unwrap().revision, "fresh");
+    }
 
     #[test]
     fn a_read_answered_over_a_route_that_is_gone_is_not_shown() {
