@@ -38,6 +38,7 @@ pub(crate) fn use_hub(app: AppCtx, local: Local) -> Hub {
             .and_then(|w| w.config.configured.as_ref());
         theme.map_or_else(Palette::default, |c| palette_of(&c.theme.colours))
     });
+    let frames = use_frames(local.frame);
     let hub = use_hook(|| {
         let (wake, woken) = mpsc::unbounded_channel::<Tab>();
         let panes: Panes = Rc::new(RefCell::new(HashMap::new()));
@@ -45,6 +46,7 @@ pub(crate) fn use_hub(app: AppCtx, local: Local) -> Hub {
         spawn(redraw_woken(
             app,
             local,
+            frames,
             panes.clone(),
             drawn.clone(),
             woken,
@@ -99,6 +101,37 @@ async fn next_wakeups(
     Some(woke)
 }
 
+#[derive(Clone, Copy)]
+struct Frames {
+    display: Signal<u64>,
+    other: Signal<u64>,
+}
+
+impl Frames {
+    fn redraw(&mut self, active: Option<&Tab>, woke: &[Tab]) {
+        if !active.is_some_and(|tab| woke.contains(tab)) {
+            *self.other.write() += 1;
+        }
+        *self.display.write() += 1;
+    }
+}
+
+#[derive(Clone, Copy)]
+struct ActiveFrame(Memo<u64>);
+
+fn use_frames(display: Signal<u64>) -> Frames {
+    let other = use_signal(|| 0);
+    // Discount only wakeups confined to other splits. Direct writes to the
+    // display frame still count, even when several redraws arrive together.
+    let active = use_memo(move || display() - other());
+    use_context_provider(|| ActiveFrame(active));
+    Frames { display, other }
+}
+
+pub(crate) fn use_active_frame() -> Memo<u64> {
+    use_context::<ActiveFrame>().0
+}
+
 /// Coalesce wakeups into at most one redraw a frame, and only for the panes
 /// on screen; another pane is drawn afresh when it is shown. The images a
 /// console drew are kept, and a shell that has exited has its windows
@@ -106,11 +139,11 @@ async fn next_wakeups(
 async fn redraw_woken(
     app: AppCtx,
     local: Local,
+    mut frames: Frames,
     panes: Panes,
     drawn: Rc<tokio::sync::Notify>,
     mut woken: mpsc::UnboundedReceiver<Tab>,
 ) {
-    let mut frame = local.frame;
     let mut drawn_at = None;
     while let Some(woke) = next_wakeups(&mut woken, &mut drawn_at).await {
         for tab in &woke {
@@ -143,7 +176,7 @@ async fn redraw_woken(
             .current()
             .is_some_and(|t| t.windows().iter().any(|w| woke.contains(&w.shows)));
         if on_screen {
-            *frame.write() += 1;
+            frames.redraw(app.content.peek().active(), &woke);
             drawn.notify_one();
         }
     }
@@ -165,10 +198,11 @@ impl crate::shell::Ui {
 /// Tell the host each time the screen of the session shown is drawn anew:
 /// an agent reports no status for a dialog it opens itself, so the host
 /// looks at the screen.
-pub(crate) fn use_redraws_told(app: AppCtx, local: Local) {
+pub(crate) fn use_redraws_told(app: AppCtx, _local: Local) {
+    let frame = use_active_frame();
     let active = use_memo(move || app.content.read().active().cloned());
     use_effect(move || {
-        let _ = (local.frame)();
+        let _ = frame();
         if let Some(tab @ Tab::Session(_, id)) = &*active.read() {
             let agent = app.agent_of(Some(tab));
             app.tell_host_in(
@@ -189,6 +223,39 @@ mod tests {
 
     fn tab(n: u128) -> Tab {
         Tab::Terminal(tsumugi_model::EnvironmentId::new("here"), n)
+    }
+
+    #[test]
+    fn a_shell_in_another_split_advances_the_display_but_not_dialog_or_read() {
+        use std::cell::Cell;
+        type Probe = Rc<Cell<Option<(Frames, Memo<u64>)>>>;
+        let probe = Probe::default();
+        let mut dom = VirtualDom::new(|| {
+            let frame = use_signal(|| 0);
+            let frames = use_frames(frame);
+            use_context::<Probe>().set(Some((frames, use_active_frame())));
+            rsx! {}
+        })
+        .with_root_context(probe.clone());
+        dom.rebuild_in_place();
+        dom.in_runtime(|| {
+            let (mut frames, active) = probe.get().unwrap();
+            let a = Tab::Session(tsumugi_model::EnvironmentId::new("here"), "a".into());
+            let b = tab(2);
+            frames.redraw(Some(&a), std::slice::from_ref(&b));
+            assert_eq!(*frames.display.peek(), 1);
+            assert_eq!(*active.read(), 0);
+
+            // A dialog opens, and B writes again before either consumer runs.
+            frames.redraw(Some(&a), &[a.clone(), b.clone()]);
+            frames.redraw(Some(&a), std::slice::from_ref(&b));
+            assert_eq!(*active.read(), 1);
+
+            // A redraw requested directly (such as scrolling) still counts.
+            *frames.display.write() += 1;
+            frames.redraw(Some(&a), &[b]);
+            assert_eq!(*active.read(), 2);
+        });
     }
 
     #[tokio::test(start_paused = true)]
