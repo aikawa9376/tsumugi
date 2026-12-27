@@ -169,7 +169,10 @@ mod tests {
         let hanging_up = async {
             let stream = listener.accept().await.unwrap();
             let mut request = String::new();
-            BufReader::new(stream).read_line(&mut request).await.unwrap();
+            BufReader::new(stream)
+                .read_line(&mut request)
+                .await
+                .unwrap();
         };
         let (_, result) = tokio::join!(hanging_up, revoke_paired(&files, client));
         assert!(result.is_err());
