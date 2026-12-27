@@ -524,7 +524,9 @@ pub(crate) fn open_destination(state: &mut ViewState, destination: Destination) 
             Vec::new()
         }
         Destination::Session(id) => content::show_session(state, environment, id),
-        Destination::Previous(code) | Destination::Ended(code) => crate::ended::show(state, environment, code),
+        Destination::Previous(code) | Destination::Ended(code) => {
+            crate::ended::show(state, environment, code)
+        }
         Destination::Issue(id) => update::step(state, Msg::LocalIssueShow(environment, id)),
         Destination::Pull(pull) => match pull_tab {
             Some(thing) => {

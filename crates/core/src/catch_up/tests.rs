@@ -542,7 +542,9 @@ fn catch_up_expands_a_previous_reply_then_opens_its_summary_and_drops_it_on_ack(
         });
     assert_eq!(view.groups(None).len(), 1);
     let mut state = Scenario::new().state().clone();
-    state.hosts.own_mut().link = crate::host::Link::Ready { version: tsumugi_protocol::ENDED_SESSIONS };
+    state.hosts.own_mut().link = crate::host::Link::Ready {
+        version: tsumugi_protocol::ENDED_SESSIONS,
+    };
     view.environment = here();
     state.picker.open = Some(Picking::CatchUp(view.clone()));
     let enter = || Msg::PickerKey(tsumugi_model::Key::new("Enter"));
