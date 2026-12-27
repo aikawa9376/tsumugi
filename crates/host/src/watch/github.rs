@@ -53,13 +53,6 @@ pub(super) async fn watch(mut watched: Watched) {
         let seen = watched.seen();
         let open = open(&seen);
         let now = Instant::now();
-        if kept
-            .gh
-            .is_none_or(|(_, at)| now.duration_since(at) >= STANDS)
-        {
-            kept.gh = Some((github::installed().await, now));
-        }
-        let installed = kept.gh.is_some_and(|(installed, _)| installed);
         for root in &roots {
             let stale = kept
                 .remotes
@@ -71,6 +64,10 @@ pub(super) async fn watch(mut watched: Watched) {
             }
         }
         kept.remotes.retain(|root, _| roots.contains(root));
+        if kept.probe_due(now) {
+            kept.gh = Some((github::installed().await, now));
+        }
+        let installed = kept.gh.is_some_and(|(installed, _)| installed);
         let dirty = std::mem::take(&mut super::lock(&watched.linked_pulls).dirty);
         kept.read.retain(|(root, listing), _| {
             *listing != Listing::Pulls
@@ -309,6 +306,12 @@ struct Kept {
 }
 
 impl Kept {
+    fn probe_due(&self, now: Instant) -> bool {
+        self.gh
+            .is_none_or(|(_, at)| now.duration_since(at) >= STANDS)
+            && self.remotes.values().any(|(remote, _)| remote.is_some())
+    }
+
     fn set_remote(&mut self, root: &std::path::Path, remote: Option<github::Remote>, now: Instant) {
         if let Some((Some(old), _)) = self.remotes.get(root)
             && remote.as_ref().is_none_or(|new| new.slug != old.slug)
@@ -558,6 +561,27 @@ mod tests {
         );
         assert_eq!(counts_due(&on, &counted, &none, start + COUNTED), [r]);
         assert!(counts_due(&none, &counted, &none, start + COUNTED).is_empty());
+    }
+
+    #[test]
+    fn gh_is_only_probed_for_a_github_remote() {
+        let mut kept = Kept::default();
+        let now = Instant::now();
+        assert!(!kept.probe_due(now));
+        let root = PathBuf::from("/r");
+        kept.set_remote(&root, None, now);
+        assert!(!kept.probe_due(now));
+        let remote = github::Remote {
+            name: "origin".into(),
+            slug: "o/r".into(),
+        };
+        kept.set_remote(&root, Some(remote), now);
+        assert!(kept.probe_due(now));
+        kept.gh = Some((false, now));
+        assert!(!kept.probe_due(now + LOOKS));
+        assert!(kept.probe_due(now + STANDS));
+        kept.set_remote(&root, None, now + STANDS);
+        assert!(!kept.probe_due(now + STANDS));
     }
 
     #[test]
