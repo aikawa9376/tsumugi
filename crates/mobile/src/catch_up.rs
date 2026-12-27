@@ -237,6 +237,42 @@ mod tests {
 
     use super::*;
 
+    #[test]
+    fn previous_replies_keep_the_heading_time_and_ended_chat() {
+        let snapshot = CatchUpSnapshot::from(catch_up::Snapshot {
+            checkpoint: 0,
+            through: 1,
+            coverage_started_at_ms: 1,
+            acknowledged_at_ms: None,
+            snapshot_at_ms: None,
+            lost_through: None,
+            projects: vec![catch_up::Group {
+                project: None,
+                questions: vec![],
+                lessons: vec![],
+                reports: vec![],
+                events: vec![],
+                previous_replies: vec![catch_up::PreviousReply {
+                    bot: "Planner".into(),
+                    at_ms: 42,
+                    text: "**Done**".into(),
+                    tidy: true,
+                    code: "f9vu".parse().unwrap(),
+                }],
+            }],
+        });
+        assert_eq!(
+            snapshot.groups[0].previous_replies,
+            [PreviousReply {
+                bot: "Planner".into(),
+                at_ms: 42,
+                text: "**Done**".into(),
+                heading: "Before the tidy".into(),
+                code: "f9vu".into(),
+            }]
+        );
+    }
+
     fn event(kind: EventKind) -> Event {
         Event {
             sequence: 1,

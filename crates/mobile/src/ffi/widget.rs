@@ -76,3 +76,34 @@ impl Phone {
         outcome.into()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_previous_reply_is_never_the_widgets_current_reply() {
+        let shown = BotReplyOutcome::from(tsumugi_protocol::BotLatestReply {
+            chat: None,
+            reply: None,
+            previous: Some(tsumugi_model::catch_up::PreviousReply {
+                bot: "Planner".into(),
+                at_ms: 42,
+                text: "Done".into(),
+                tidy: false,
+                code: "f9vu".parse().unwrap(),
+            }),
+        });
+        let BotReplyOutcome::Read {
+            reply,
+            previous: Some(old),
+            ..
+        } = shown
+        else {
+            panic!("expected a previous reply")
+        };
+        assert_eq!(reply, None);
+        assert_eq!(old.heading, "Before the switch");
+        assert_eq!(old.text, "Done");
+    }
+}
