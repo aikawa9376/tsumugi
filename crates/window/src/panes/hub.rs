@@ -198,7 +198,7 @@ impl crate::shell::Ui {
 /// Tell the host each time the screen of the session shown is drawn anew:
 /// an agent reports no status for a dialog it opens itself, so the host
 /// looks at the screen.
-pub(crate) fn use_redraws_told(app: AppCtx, _local: Local) {
+pub(crate) fn use_redraws_told(app: AppCtx) {
     let frame = use_active_frame();
     let active = use_memo(move || app.content.read().active().cloned());
     use_effect(move || {

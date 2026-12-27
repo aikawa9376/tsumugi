@@ -83,7 +83,7 @@ fn App() -> Element {
     #[cfg(target_os = "linux")]
     crate::native_terminal::use_native_layer(&ui);
     use_console_sizes(&ui);
-    use_redraws_told(app, local);
+    use_redraws_told(app);
     use_scroll_into_view(app);
     use_window_title(app);
     use_effects(&ui);
