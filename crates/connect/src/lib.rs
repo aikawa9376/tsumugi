@@ -54,8 +54,8 @@ pub enum Target {
 
 /// Whether `address` is a host or IP address with a port.
 pub fn valid_address(address: &str) -> bool {
-    if address.parse::<std::net::SocketAddr>().is_ok() {
-        return true;
+    if let Ok(socket) = address.parse::<std::net::SocketAddr>() {
+        return socket.port() != 0;
     }
     address
         .rsplit_once(':')
