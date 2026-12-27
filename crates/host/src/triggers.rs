@@ -8,7 +8,6 @@
 use std::collections::{BTreeSet, HashMap};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
-use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 
 use tsumugi_model::bot::Bot;
@@ -354,8 +353,8 @@ pub(crate) fn leader_prompt(
 }
 
 /// When each leader that has not reported was first seen with its turn ended.
-static QUIET: LazyLock<Mutex<HashMap<tsumugi_model::SessionId, u64>>> =
-    LazyLock::new(Default::default);
+#[derive(Default)]
+pub(crate) struct Quiet(HashMap<tsumugi_model::SessionId, u64>);
 
 /// Whether the run `run` is over with `leader` standing as it does: its turn
 /// ended, nothing goes on behind it, and it reported, or stayed `silent_ms`
@@ -372,7 +371,7 @@ fn over(run: &Active, leader: &Session, awaits: bool, silent_ms: u64) -> bool {
 }
 
 /// Close the sessions of the runs that are over, which ends their tasks.
-pub(crate) async fn settle(watched: &Watched, sessions: &[Session]) {
+pub(crate) async fn settle(quiet: &mut Quiet, watched: &Watched, sessions: &[Session]) {
     let runs = match with_store(&root(), |store| store.active_runs()).await {
         Ok(runs) => runs,
         Err(error) => {
@@ -387,7 +386,7 @@ pub(crate) async fn settle(watched: &Watched, sessions: &[Session]) {
         let Some(leader) = sessions.iter().find(|s| s.delegation == Some(run.leader)) else {
             continue;
         };
-        let silent = silent_ms(leader, run.leader, now);
+        let silent = quiet.silent_ms(leader, run.leader, now);
         if !over(run, leader, awaiting.contains(&leader.id), silent) {
             continue;
         }
@@ -396,23 +395,26 @@ pub(crate) async fn settle(watched: &Watched, sessions: &[Session]) {
             Err(error) => tracing::warn!(%error, task = %run.issue, "cannot close a run of a bot"),
         }
     }
-    let leaders: BTreeSet<_> = runs.iter().map(|run| run.leader).collect();
-    QUIET
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .retain(|leader, _| leaders.contains(leader));
+    quiet.retain(&runs);
     if ended {
         watched.relist();
     }
 }
 
-fn silent_ms(leader: &Session, id: tsumugi_model::SessionId, now: u64) -> u64 {
-    let mut quiet = QUIET.lock().unwrap_or_else(|e| e.into_inner());
-    if matches!(leader.state, State::Done | State::Idle) {
-        now.saturating_sub(*quiet.entry(id).or_insert(now))
-    } else {
-        quiet.remove(&id);
-        0
+impl Quiet {
+    fn retain(&mut self, runs: &[Active]) {
+        let leaders: BTreeSet<_> = runs.iter().map(|run| run.leader).collect();
+        self.0.retain(|leader, _| leaders.contains(leader));
+    }
+
+    fn silent_ms(&mut self, leader: &Session, id: tsumugi_model::SessionId, now: u64) -> u64 {
+        let quiet = &mut self.0;
+        if matches!(leader.state, State::Done | State::Idle) {
+            now.saturating_sub(*quiet.entry(id).or_insert(now))
+        } else {
+            quiet.remove(&id);
+            0
+        }
     }
 }
 
@@ -451,6 +453,20 @@ async fn close(
             .map_err(|error| error.message)?;
     }
     Ok(())
+}
+
+#[test]
+fn an_empty_watch_does_not_restart_another_environments_silent_leader() {
+    let mut a = Quiet::default();
+    let mut b = Quiet::default();
+    let leader = tsumugi_model::testing::session("leader")
+        .state(State::Done)
+        .build();
+    let id = tsumugi_model::SessionId::new();
+    assert_eq!(a.silent_ms(&leader, id, 10), 0);
+    b.retain(&[]);
+    let limit = SILENT.as_millis() as u64;
+    assert_eq!(a.silent_ms(&leader, id, 10 + limit), limit);
 }
 
 #[cfg(test)]

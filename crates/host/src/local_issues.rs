@@ -617,6 +617,7 @@ pub(crate) async fn publish_at(watched: &Watched, root: &Path) -> DelegationResu
 pub(crate) async fn advance(
     watched: &Watched,
     sessions: &mut [Session],
+    leaders: &mut crate::triggers::Quiet,
 ) -> Result<Vec<std::path::PathBuf>, String> {
     let listed = sessions.to_vec();
     // What the last look found: a leader's turn that ended stands its task as
@@ -650,7 +651,7 @@ pub(crate) async fn advance(
         .await
         .map_err(|e| e.to_string())?;
     crate::cleanup::tasks::follow(&before, &after);
-    crate::triggers::settle(watched, sessions).await;
+    crate::triggers::settle(leaders, watched, sessions).await;
     publish(watched).await?;
     for issue in claimed {
         let moved = cleared.get(&issue.id).and_then(Option::as_ref);
