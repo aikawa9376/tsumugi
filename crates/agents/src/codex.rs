@@ -522,6 +522,14 @@ mod tests {
                 State::Idle,
             ),
             ("› \n\n? for shortcuts", State::Idle),
+            (
+                "• started\n\n  Worked for 7s • 09:04\n\n  1 background terminal running · /ps to view · /stop to close\n\n\n› Ask Codex to do anything\n\n  GPT-6.3 Astra low · ~/repo\n  ← for agents · ? for shortcuts",
+                State::Background,
+            ),
+            (
+                "  1 background terminal running · /ps to view · /stop to close\n\n› and now?\n\n• It ended.\n\n  Nothing runs.\n\n  Worked for 2s • 09:07\n\n› \n\n  ? for shortcuts",
+                State::Idle,
+            ),
             ("• Worked for 2s\n\n› \n\n100% context left", State::Idle),
         ] {
             assert_eq!(Codex.screen_state(&screen(text)), Some(expected), "{text}");
@@ -565,6 +573,11 @@ mod tests {
             (
                 "• Worked for 2s\n\n› \n\n100% context left",
                 "codex.worked_for",
+                false,
+            ),
+            (
+                "• Worked for 2s\n\n  2 background terminals running · /ps to view · /stop to close\n\n› \n\n100% context left",
+                "codex.work_running_behind",
                 false,
             ),
             ("› \n\n? for shortcuts", "codex.composer_idle", true),
