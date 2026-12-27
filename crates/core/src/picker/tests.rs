@@ -16,6 +16,13 @@ use tsumugi_model::EnvironmentId;
 
 const HOME: &str = "/Users/me";
 
+fn window() -> Scenario {
+    Scenario::new().send(Msg::Opened {
+        environment: here(),
+        home: HOME.into(),
+    })
+}
+
 fn dirs(dir: &str, children: &[&str]) -> TreeChange {
     TreeChange::Entries {
         dir: dir.into(),
@@ -61,11 +68,7 @@ fn tree_key() -> Msg {
 
 /// A window with a session `a` running in `/r/a`, the picker open on it.
 fn picking() -> Scenario {
-    Scenario::new()
-        .send(Msg::Opened {
-            environment: here(),
-            home: HOME.into(),
-        })
+    window()
         .event(listing([session("a")]))
         .send(Msg::PickerOpen)
 }
@@ -441,18 +444,13 @@ fn choosing_a_directory_to_add_keeps_it_in_the_tree_and_starts_nothing() {
 fn adding_to_the_tree_from_a_named_project_adds_a_repository_to_it() {
     use crate::tree::nav::Item;
     let listed = || {
-        Scenario::new()
-            .send(Msg::Opened {
-                environment: here(),
-                home: HOME.into(),
-            })
-            .event(listing([session("a")]).with(|work| {
-                work.tree.projects = vec![
-                    tsumugi_model::testing::project("p1", "EC")
-                        .repo("/r")
-                        .build(),
-                ]
-            }))
+        window().event(listing([session("a")]).with(|work| {
+            work.tree.projects = vec![
+                tsumugi_model::testing::project("p1", "EC")
+                    .repo("/r")
+                    .build(),
+            ]
+        }))
     };
     for (row, into) in [
         (Item::Project(here(), "p1".into()), Some("p1")),
@@ -475,11 +473,7 @@ fn a_shell_from_a_named_project_is_picked_among_its_repositories() {
     use crate::tree::nav::Item;
     let row = Item::Project(here(), "p1".into());
     {
-        let run = Scenario::new()
-            .send(Msg::Opened {
-                environment: here(),
-                home: HOME.into(),
-            })
+        let run = window()
             .event(listing([session("a")]).with(|work| {
                 work.tree.projects = vec![
                     tsumugi_model::testing::project("p1", "EC")
@@ -513,12 +507,7 @@ fn opening_one_picker_closes_the_other() {
 /// A window with `a` running in its own environment and `b` in `there()`,
 /// the picker open on both.
 fn picking_in_two() -> Scenario {
-    let run = Scenario::new()
-        .send(Msg::Opened {
-            environment: here(),
-            home: HOME.into(),
-        })
-        .event(listing([session("a")]));
+    let run = window().event(listing([session("a")]));
     shows_there(run, [session("b")]).send(Msg::PickerOpen)
 }
 
@@ -589,11 +578,7 @@ fn with_a_work_machine_the_picker_offers_its_places_marked_with_it_and_this_comp
 /// [`picking`] with the projects `p1`, named EC and holding `/r`, and `p2`,
 /// archived, kept by this computer's host.
 fn picking_with_projects() -> Scenario {
-    Scenario::new()
-        .send(Msg::Opened {
-            environment: here(),
-            home: HOME.into(),
-        })
+    window()
         .event(listing([session("a")]).with(|work| {
             work.tree.projects = vec![
                 tsumugi_model::testing::project("p1", "EC")
@@ -775,11 +760,7 @@ fn a_session_chosen_from_another_environment_is_shown_from_there() {
 /// A window with `a` running in its own environment and `b`, in a scratch
 /// directory of its own, in `there()`, showing `b`, the picker opened.
 fn picking_from_there() -> Scenario {
-    let run = Scenario::new()
-        .send(Msg::Opened {
-            environment: here(),
-            home: HOME.into(),
-        })
+    let run = window()
         .event(listing([session("a")]))
         .send(Msg::ContentOpened {
             kept: Default::default(),
@@ -853,11 +834,7 @@ fn badges(run: &Scenario) -> Vec<(String, String)> {
 fn a_turn_waiting_for_a_reply_stands_waiting_and_one_that_reported_idle_in_the_picker_as_in_the_tree()
  {
     let done = |id: &str| session(id).state(tsumugi_model::State::Done);
-    let run = Scenario::new()
-        .send(Msg::Opened {
-            environment: here(),
-            home: HOME.into(),
-        })
+    let run = window()
         .event(crate::testing::replying(
             listing([done("a"), done("b")]),
             &["a"],
@@ -912,11 +889,7 @@ fn standing(ids: &[(&str, tsumugi_model::State)], seq: u64) -> crate::testing::P
 #[test]
 fn of_the_sessions_standing_alike_the_one_the_window_last_saw_change_comes_first() {
     use tsumugi_model::State::{Idle, Working};
-    let run = Scenario::new()
-        .send(Msg::Opened {
-            environment: here(),
-            home: HOME.into(),
-        })
+    let run = window()
         .event(listing([
             session("a").state(Idle),
             session("b").state(Idle),
@@ -939,11 +912,7 @@ fn of_the_sessions_standing_alike_the_one_the_window_last_saw_change_comes_first
 fn the_cursor_stays_on_its_session_while_a_change_of_state_moves_it() {
     use tsumugi_model::State::{Idle, Waiting, Working};
     let done = Waiting(tsumugi_model::Wait::Input);
-    let run = Scenario::new()
-        .send(Msg::Opened {
-            environment: here(),
-            home: HOME.into(),
-        })
+    let run = window()
         .event(listing([
             session("a").state(Working),
             session("b").state(Idle),
@@ -1161,12 +1130,7 @@ fn a_repository_once_cloned_is_kept_in_the_tree_and_taken_as_its_row_was_chosen(
         dir: "/g/github.com/o/r".into(),
         then,
     };
-    let run = Scenario::new()
-        .send(Msg::Opened {
-            environment: here(),
-            home: HOME.into(),
-        })
-        .send(cloned(Then::Start));
+    let run = window().send(cloned(Then::Start));
     assert_eq!(kept(&run), Some("/g/github.com/o/r".into()));
     assert!(matches!(
         &run.state().content.showing().tab,
@@ -1198,11 +1162,7 @@ fn a_repository_once_cloned_is_kept_in_the_tree_and_taken_as_its_row_was_chosen(
 /// A window with session `a` in `/r/a`, the settings as `settings` says,
 /// that shows the session, the picker open.
 fn scoped(settings: &str) -> Scenario {
-    Scenario::new()
-        .send(Msg::Opened {
-            environment: here(),
-            home: HOME.into(),
-        })
+    window()
         .event(listing([session("a")]).with(|w| {
             w.config.settings = Some(crate::config::testing::settings_file(settings));
         }))
@@ -1540,11 +1500,7 @@ fn searched(run: &Scenario) -> Option<BTreeSet<PathBuf>> {
 
 #[test]
 fn the_files_of_a_directory_outside_git_are_those_of_the_worktrees_the_tree_lists_in_it() {
-    let run = Scenario::new()
-        .send(Msg::Opened {
-            environment: here(),
-            home: HOME.into(),
-        })
+    let run = window()
         .event(task_listing())
         .send(show_in(session_tab("lead"), "/tasks/t1"))
         .send(Msg::PickerOpen)
@@ -1586,19 +1542,7 @@ fn the_files_of_a_directory_outside_git_are_those_of_the_worktrees_the_tree_list
 #[test]
 fn the_files_searched_are_those_of_the_row_under_the_tree_cursor() {
     use crate::tree::nav::Item;
-    let open_on = |row: Item| {
-        Scenario::new()
-            .send(Msg::Opened {
-                environment: here(),
-                home: HOME.into(),
-            })
-            .event(task_listing())
-            .send(show_in(session_tab("a"), "/r/a"))
-            .send(Msg::Focus(Area::Sidebar))
-            .send(Msg::TreeSelect(Some(row)))
-            .send(Msg::PickerOpen)
-            .send(Msg::PickerQuery(";".into()))
-    };
+    let open_on = |row: Item| opened_on(row).send(Msg::PickerQuery(";".into()));
     let all = |paths: &[&str]| Some(paths.iter().map(PathBuf::from).collect::<BTreeSet<_>>());
     assert_eq!(
         searched(&open_on(Item::Worktree(here(), "/tasks/t1/web".into()))),
@@ -1616,11 +1560,7 @@ fn the_files_searched_are_those_of_the_row_under_the_tree_cursor() {
 
 #[test]
 fn the_files_of_the_worktree_shown_are_searched_with_nothing_under_the_tree_cursor() {
-    let run = Scenario::new()
-        .send(Msg::Opened {
-            environment: here(),
-            home: HOME.into(),
-        })
+    let run = window()
         .event(task_listing())
         .send(show_in(session_tab("a"), "/r/a"))
         .send(Msg::TreeSelect(None))
@@ -1908,11 +1848,7 @@ fn found(id: &str, said: &str, turns: usize) -> tsumugi_model::Found {
 /// The picker searching the conversations for `login`, which the host
 /// found in `conv-a`, the conversation of session `a`, and in `conv-b`.
 fn searching() -> Scenario {
-    Scenario::new()
-        .send(Msg::Opened {
-            environment: here(),
-            home: HOME.into(),
-        })
+    window()
         .event(listing([session("a").session_id("conv-a")]))
         .send(Msg::PickerOpen)
         .send(Msg::PickerQuery("#login".into()))
@@ -1961,11 +1897,7 @@ fn choosing_a_conversation_found_resumes_it_unless_a_session_holds_it() {
 fn on_a_project_of_two_worktrees(open: Msg) -> Scenario {
     use crate::tree::nav::Item;
     let worktree = tsumugi_model::testing::worktree;
-    Scenario::new()
-        .send(Msg::Opened {
-            environment: here(),
-            home: HOME.into(),
-        })
+    window()
         .event(
             tsumugi_protocol::testing::snapshot()
                 .listed(
@@ -2016,11 +1948,7 @@ fn the_files_searched_from_a_named_project_are_those_of_its_main_checkouts() {
 /// The picker opened with the tree's cursor on `row` of [`task_listing`],
 /// the session `a` shown in `/r/a`.
 fn opened_on(row: crate::tree::nav::Item) -> Scenario {
-    Scenario::new()
-        .send(Msg::Opened {
-            environment: here(),
-            home: HOME.into(),
-        })
+    window()
         .event(task_listing())
         .send(show_in(session_tab("a"), "/r/a"))
         .send(Msg::Focus(Area::Sidebar))
@@ -2045,11 +1973,7 @@ fn the_branches_listed_are_those_of_the_row_under_the_tree_cursor() {
         one("/tasks/t1/api"),
         "a folder outside git lists those of the first worktree in it"
     );
-    let run = Scenario::new()
-        .send(Msg::Opened {
-            environment: here(),
-            home: HOME.into(),
-        })
+    let run = window()
         .event(task_listing())
         .send(show_in(session_tab("a"), "/r/a"))
         .send(Msg::TreeSelect(None))
@@ -2080,11 +2004,7 @@ const BOT_HOME: &str = "/data/projects/p1/bots/b1";
 
 /// [`scoped`] with the project `EC` keeping the bot `Reviewer`.
 fn with_a_bot() -> Scenario {
-    Scenario::new()
-        .send(Msg::Opened {
-            environment: here(),
-            home: HOME.into(),
-        })
+    window()
         .event(listing([session("a")]).with(|w| {
             w.config.settings = Some(crate::config::testing::settings_file(""));
             w.tree.projects = vec![
