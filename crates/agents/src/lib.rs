@@ -365,6 +365,10 @@ pub trait ConversationReader: Send {
     fn stamp(&self) -> Option<u64> {
         None
     }
+    /// The inputs followed by [`Self::refresh_stats`] alone.
+    fn stats_stamp(&self) -> Option<u64> {
+        self.stamp()
+    }
     fn messages(&self) -> Vec<tsumugi_model::conversation::Message> {
         Vec::new()
     }

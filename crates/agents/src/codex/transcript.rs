@@ -568,6 +568,10 @@ impl ConversationReader for Transcript {
         self.children.stamp(self.lookup.path.as_deref()?)
     }
 
+    fn stats_stamp(&self) -> Option<u64> {
+        crate::tail::file_stamp(self.lookup.path.as_deref()?)
+    }
+
     fn messages(&self) -> Vec<tsumugi_model::conversation::Message> {
         self.found.messages()
     }
@@ -1507,6 +1511,32 @@ mod lookup_tests {
         std::fs::remove_file(new).unwrap();
         let archive = write(root, "archived_sessions", ID);
         assert_eq!(lookup.resolve(root, ID, now), Some(archive.as_path()));
+    }
+
+    #[test]
+    fn counting_ignores_a_pending_child_lookup_until_the_next_full_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let child = "01234567-89ab-cdef-0123-456789abcdef";
+        let parent = write(root, "sessions", ID);
+        let started = json!({"type":"event_msg","payload":{"type":"item_completed",
+            "item":{"type":"SubAgentActivity","kind":"started","agent_thread_id":child}}});
+        std::fs::write(&parent, format!("{started}\n")).unwrap();
+        let mut reader = Transcript::open(root.into(), ID.into(), root, root);
+        assert!(reader.read().agents.is_empty());
+
+        let before = reader.stats_stamp().unwrap();
+        let path = write(root, "archived_sessions", child);
+        let meta = json!({"type":"session_meta","payload":{"id":child,
+            "source":{"subagent":{"thread_spawned_from_id":ID}}}});
+        std::fs::write(path, format!("{meta}\n")).unwrap();
+        assert_eq!(reader.stamp(), None);
+        assert_eq!(reader.stats_stamp(), Some(before));
+        reader.refresh_stats();
+        assert_eq!(reader.stats_stamp(), Some(before));
+        crate::testing::append(&parent, "{}\n");
+        assert_ne!(reader.stats_stamp().unwrap(), before);
+        assert_eq!(reader.read().agents.len(), 1);
     }
 
     #[test]
