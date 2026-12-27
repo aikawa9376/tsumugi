@@ -306,9 +306,15 @@ async fn hold_to_run(
     root: &Path,
     request: &mut StartRequest,
     parent: Option<SessionId>,
+    origin: Option<SessionId>,
 ) -> std::result::Result<Option<crate::delegation::store::Bound>, String> {
     let (issue, resumed) = (request.local_issue.clone(), request.resume.clone());
     let bound = with_store(root, move |store| {
+        if let Some(origin) = origin
+            && let Some(bound) = store.run_of(origin)?
+        {
+            return Ok(Some(bound));
+        }
         store.run_joined(issue.as_deref(), parent, resumed.as_deref())
     })
     .await
@@ -323,12 +329,24 @@ async fn hold_to_run(
 pub async fn prepare(
     root: &Path,
     settings: &Settings,
-    mut request: StartRequest,
+    request: StartRequest,
     parent: Option<SessionId>,
     program: &Path,
     made: Option<&tsumugi_vcs::worktree::Worktree>,
 ) -> std::result::Result<(crate::execution::ResolvedLaunch, Recorded), String> {
-    let bound = hold_to_run(root, &mut request, parent).await?;
+    prepare_with_origin(root, settings, request, parent, program, made, None).await
+}
+
+pub(crate) async fn prepare_with_origin(
+    root: &Path,
+    settings: &Settings,
+    mut request: StartRequest,
+    parent: Option<SessionId>,
+    program: &Path,
+    made: Option<&tsumugi_vcs::worktree::Worktree>,
+    origin: Option<SessionId>,
+) -> std::result::Result<(crate::execution::ResolvedLaunch, Recorded), String> {
+    let bound = hold_to_run(root, &mut request, parent, origin).await?;
     // Refused before anything is recorded or asked of the agent, so a start
     // that cannot run leaves nothing behind.
     request.effort = crate::execution::resolve(settings, request.clone(), program)?.effort;
@@ -777,7 +795,7 @@ mod tests {
         })
         .await
         .unwrap();
-        let start = |issue: Option<String>, parent, resume: Option<&str>| {
+        let start = |issue: Option<String>, parent, resume: Option<&str>, origin| {
             let mut request = StartRequest {
                 agent: Agent::Claude,
                 name: "one".into(),
@@ -787,7 +805,9 @@ mod tests {
                 ..Default::default()
             };
             async move {
-                let bound = hold_to_run(root, &mut request, parent).await.unwrap();
+                let bound = hold_to_run(root, &mut request, parent, origin)
+                    .await
+                    .unwrap();
                 let held = bound.is_some();
                 assert_eq!(request.confined, held);
                 assert_eq!(
@@ -805,16 +825,23 @@ mod tests {
                 (id, held)
             }
         };
-        let (leader, held) = start(Some(issue), None, None).await;
+        let (leader, held) = start(Some(issue), None, None, None).await;
         assert!(held);
-        with_store(root, move |store| store.learn_conversation(leader, "talk"))
+        with_store(root, move |store| store.exit(leader, None))
             .await
             .unwrap();
-        let (worker, held) = start(None, Some(leader), None).await;
+        let (restarted, held) = start(None, None, None, Some(leader)).await;
         assert!(held);
-        assert!(start(None, Some(worker), None).await.1);
-        assert!(start(None, None, Some("talk")).await.1);
-        assert!(!start(None, None, None).await.1);
+        with_store(root, move |store| {
+            store.learn_conversation(restarted, "talk")
+        })
+        .await
+        .unwrap();
+        let (worker, held) = start(None, Some(restarted), None, None).await;
+        assert!(held);
+        assert!(start(None, Some(worker), None, None).await.1);
+        assert!(start(None, None, Some("talk"), None).await.1);
+        assert!(!start(None, None, None, None).await.1);
     }
 
     #[tokio::test]

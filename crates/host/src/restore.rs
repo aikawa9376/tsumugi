@@ -197,8 +197,54 @@ pub enum Step {
     },
 }
 
-/// What bringing back `chosen`, by the daemon ids they ran as, does: in the
-/// order they were recorded, so a session that opened another is brought
+fn latest(mut id: SessionId, successor: impl Fn(SessionId) -> Option<SessionId>) -> SessionId {
+    let mut seen = HashSet::new();
+    while let Some(by) = successor(id) {
+        if !seen.insert(id) {
+            break;
+        }
+        id = by;
+    }
+    id
+}
+
+// A replacement opener may have been registered after its children.
+fn in_opening_order<'a>(
+    records: &'a [Session],
+    chosen: &[String],
+) -> Vec<(&'a Session, Option<SessionId>)> {
+    let by_id: HashMap<_, _> = records.iter().map(|r| (r.id, r)).collect();
+    let mut pending: HashMap<_, _> = records
+        .iter()
+        .filter(|r| (r.interrupted || r.rest.is_some()) && restorable(r))
+        .filter(|r| {
+            r.terminal
+                .is_some_and(|t| chosen.contains(&crate::sessions::hex(t)))
+        })
+        .map(|r| (r.id, r))
+        .collect();
+    let mut ordered = Vec::new();
+    for record in records {
+        let start = ordered.len();
+        let mut next = Some(record.id);
+        while let Some(r) = next.and_then(|id| pending.remove(&id)) {
+            next = r.parent.map(|parent| {
+                latest(parent, |id| {
+                    by_id
+                        .get(&id)?
+                        .brought_back_by
+                        .filter(|by| by_id.contains_key(by))
+                })
+            });
+            ordered.push((r, next));
+        }
+        ordered[start..].reverse();
+    }
+    ordered
+}
+
+/// What bringing back `chosen`, by the daemon ids they ran as, does: in an
+/// order where a session that opened another is brought
 /// back first and opens it again. `records` are every session Tsumugi keeps,
 /// `running` the sessions the terminal host holds now, and `exists` says
 /// whether a directory is there still.
@@ -222,19 +268,13 @@ pub fn plan(
         .collect();
     let mut resumed: HashSet<SessionId> = records
         .iter()
-        .filter(|r| r.brought_back_by.is_some())
-        .map(|r| r.id)
+        .filter_map(|r| r.brought_back_by.map(|by| [r.id, by]))
+        .flatten()
         .collect();
-    for record in records
-        .iter()
-        .filter(|r| (r.interrupted || r.rest.is_some()) && restorable(r))
-    {
+    for (record, opener) in in_opening_order(records, chosen) {
         let Some(id) = record.terminal.map(crate::sessions::hex) else {
             continue;
         };
-        if !is_chosen(&id) {
-            continue;
-        }
         let refuse = |why: String, held_by| Step::Refuse {
             id: id.clone(),
             name: record.name.clone(),
@@ -281,9 +321,7 @@ pub fn plan(
         // A session that rested is opened still by the session that opened it,
         // which runs on or was itself brought back; one the terminal host took
         // is opened by what stands for its opener, if that is brought back.
-        let parent = record
-            .parent
-            .filter(|parent| record.rest.is_some() || resumed.contains(parent));
+        let parent = opener.filter(|parent| record.rest.is_some() || resumed.contains(parent));
         steps.push(Step::Resume {
             record: Box::new(record.clone()),
             parent,
@@ -360,9 +398,53 @@ pub async fn restart(id: SessionId) -> Result<Session, String> {
 /// agents do not all start at once.
 const STAGGER: std::time::Duration = std::time::Duration::from_millis(200);
 
+// The window can see a lost terminal host before the watcher records its losses.
+fn check_selection<'a>(
+    chosen: &[String],
+    records: impl Iterator<Item = &'a Session>,
+    terminals: &[KeptTerminal],
+) -> crate::delegation::Result<()> {
+    let available: HashSet<_> = records
+        .filter_map(|r| r.terminal)
+        .chain(terminals.iter().map(|k| k.terminal.id))
+        .map(crate::sessions::hex)
+        .collect();
+    if chosen.iter().any(|id| !available.contains(id)) {
+        return Err(crate::delegation::Error::new(
+            crate::delegation::Code::Refused,
+            "The selection is not ready. Please try again.",
+        ));
+    }
+    Ok(())
+}
+
+/// Refuse what the user chose while a loss among it is not recorded yet. What
+/// the host settles by itself is not checked: it chooses from the records, and
+/// one settled meanwhile must not keep the others waiting.
+async fn ready(chosen: &[String]) -> Result<(), String> {
+    let chosen = chosen.to_vec();
+    with_store(&crate::delegation::app::root(), move |store| {
+        let records = store.sessions()?;
+        // A concurrent restart may already have woken the session.
+        let settled = records
+            .iter()
+            .filter(|r| r.interrupted || r.rest.is_some() || r.brought_back_by.is_some());
+        check_selection(&chosen, settled, &store.interrupted_terminals()?)
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// Bring back what the user chose, as [`bring_back_listed`] does, once every
+/// loss among it is recorded.
+pub async fn bring_back(chosen: Vec<String>) -> Result<Vec<BroughtBack>, String> {
+    ready(&chosen).await?;
+    bring_back_listed(chosen).await
+}
+
 /// Bring back `chosen`, by the daemon ids they ran as, as [`plan`] says,
 /// recording what stands for each; what is refused waits no more.
-pub async fn bring_back(chosen: Vec<String>) -> Result<Vec<BroughtBack>, String> {
+pub(crate) async fn bring_back_listed(chosen: Vec<String>) -> Result<Vec<BroughtBack>, String> {
     // One at a time: a session being brought back is still recorded as
     // interrupted, and its new session not yet listed, until it has started,
     // so a second run beside it would start it again.
@@ -409,8 +491,14 @@ pub async fn bring_back(chosen: Vec<String>) -> Result<Vec<BroughtBack>, String>
     Ok(out)
 }
 
-/// Let go of `chosen`, by the daemon ids they ran as.
+/// Let go of what the user chose, once every loss among it is recorded.
 pub async fn let_go(chosen: Vec<String>) -> Result<(), String> {
+    ready(&chosen).await?;
+    let_go_listed(chosen).await
+}
+
+/// Let go of `chosen`, by the daemon ids they ran as.
+pub(crate) async fn let_go_listed(chosen: Vec<String>) -> Result<(), String> {
     let root = crate::delegation::app::root();
     with_store(&root, move |store| {
         for record in store.interrupted()? {
@@ -515,10 +603,12 @@ async fn resume(
     };
     let opener = match parent {
         Some(parent) => with_store(root, move |store| {
-            let opener = store.known(parent)?;
-            Ok(opener
-                .brought_back_by
-                .or_else(|| (!opener.ended).then_some(opener.id)))
+            let records = store.session_records()?;
+            let id = latest(parent, |id| {
+                records.iter().find(|r| r.id == id)?.brought_back_by
+            });
+            let opener = store.known(id)?;
+            Ok((!opener.ended).then_some(opener.id))
         })
         .await
         .ok()
@@ -539,8 +629,14 @@ async fn resume(
         Err(e) => return failed(e),
     };
     let program = crate::work_host::tsumugi_program();
-    let (resolved, recorded) = match crate::delegation::app::prepare(
-        root, settings, request, opener, &program, None,
+    let (resolved, recorded) = match crate::delegation::app::prepare_with_origin(
+        root,
+        settings,
+        request,
+        opener,
+        &program,
+        None,
+        Some(record.id),
     )
     .await
     {
@@ -952,6 +1048,52 @@ mod tests {
         assert!(plan(&chosen(&[1]), &records, &[], &[], |_| true).is_empty());
     }
 
+    #[tokio::test]
+    async fn bring_back_and_let_go_ask_for_a_retry_until_interruptions_are_recorded() {
+        let dir = tempfile::tempdir().unwrap();
+        let env = crate::environment::Environment::at("test", dir.path()).unwrap();
+        crate::environment::run(Some(env), async {
+            let root = crate::delegation::app::root();
+            with_store(&root, |store| {
+                for id in [1, 2] {
+                    let kept = shell(id, "/repo");
+                    store.open_terminal(&kept.terminal, kept.generation, kept.started_ms)?;
+                }
+                store.interrupt_terminal(1)
+            })
+            .await
+            .unwrap();
+            assert!(
+                let_go(chosen(&[1, 2]))
+                    .await
+                    .unwrap_err()
+                    .contains("try again")
+            );
+            assert!(
+                bring_back(chosen(&[2]))
+                    .await
+                    .unwrap_err()
+                    .contains("try again")
+            );
+            with_store(&root, |store| {
+                assert_eq!(store.interrupted_terminals()?.len(), 1);
+                store.interrupt_terminal(2)
+            })
+            .await
+            .unwrap();
+            // One settled meanwhile does not keep the host's own choice waiting.
+            let_go_listed(chosen(&[1])).await.unwrap();
+            let_go_listed(chosen(&[1, 2])).await.unwrap();
+            assert!(
+                with_store(&root, |store| store.interrupted_terminals())
+                    .await
+                    .unwrap()
+                    .is_empty()
+            );
+        })
+        .await;
+    }
+
     #[test]
     fn only_what_was_chosen_comes_back() {
         let records = [
@@ -1088,6 +1230,32 @@ mod tests {
 
         assert_eq!(parents(&together), [None, Some(opener.id)]);
         assert_eq!(parents(&after), [Some(opener.id)]);
+    }
+
+    #[test]
+    fn a_child_follows_its_twice_reopened_parent_even_in_a_batch() {
+        let mut first = interrupted("first", 1, Some("p"));
+        let mut child = interrupted("child", 2, Some("c"));
+        let mut second = interrupted("second", 3, Some("p"));
+        let mut latest = record("latest").build();
+        child.parent = Some(first.id);
+        first.interrupted = false;
+        first.brought_back_by = Some(second.id);
+        second.interrupted = false;
+        second.brought_back_by = Some(latest.id);
+        latest.terminal = Some(4);
+        let id = latest.id;
+        let mut records = [first, child, second, latest];
+
+        let alone = plan(&chosen(&[2]), &records, &[], &[], |_| true);
+        assert_eq!(parents(&alone), [Some(id)]);
+
+        records[3].ended = true;
+        records[3].interrupted = true;
+        records[3].conversation = Some("p".into());
+        let batch = plan(&chosen(&[2, 4]), &records, &[], &[], |_| true);
+        assert_eq!(outcomes(&batch), ["resume latest", "resume child"]);
+        assert_eq!(parents(&batch), [None, Some(id)]);
     }
 
     #[test]

@@ -203,8 +203,10 @@ impl Watcher {
             let chosen: Vec<String> = waiting.into_iter().map(|w| w.id).collect();
             tokio::spawn(async move {
                 let done = match restore {
-                    RestoreSessions::Always => crate::restore::bring_back(chosen).await.map(drop),
-                    _ => crate::restore::let_go(chosen).await,
+                    RestoreSessions::Always => {
+                        crate::restore::bring_back_listed(chosen).await.map(drop)
+                    }
+                    _ => crate::restore::let_go_listed(chosen).await,
                 };
                 if let Err(error) = done {
                     tracing::warn!(%error, "cannot settle what the terminal host took with it");
