@@ -3,21 +3,19 @@
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
-use std::time::Duration;
 
 use tsumugi_protocol::{PickChange, Sight};
 
 use super::Watched;
 
 pub(super) async fn watch(mut watched: Watched) {
-    let mut read: BTreeSet<PathBuf> = BTreeSet::new();
+    let mut failed: BTreeSet<PathBuf> = BTreeSet::new();
     loop {
-        let now = asked(watched.seen().iter().map(|s| &s.sight));
-        // The picker opened anew reads them again, as a branch may have been
-        // made or checked out since.
-        read.retain(|worktree| now.contains(worktree));
-        for worktree in now.difference(&read).cloned().collect::<Vec<_>>() {
-            read.insert(worktree.clone());
+        let seen = watched.seen();
+        let now = asked(seen.iter().map(|s| &s.sight));
+        failed.retain(|path| now.contains(path));
+        let paths = pending(now, watched.host().work().pick());
+        for worktree in paths.difference(&failed).cloned().collect::<Vec<_>>() {
             match tsumugi_vcs::worktree::starts(&worktree).await {
                 Ok(starts) => {
                     // The checkout's own commit is no branch to go to.
@@ -28,15 +26,19 @@ pub(super) async fn watch(mut watched: Watched) {
                     watched.record([PickChange::Branches { worktree, branches }]);
                 }
                 // A directory outside git has no branches.
-                Err(error) => tracing::debug!(%error, "git listed no branches"),
+                Err(error) => {
+                    failed.insert(worktree);
+                    tracing::debug!(%error, "git listed no branches");
+                }
             }
         }
-        watched
-            .wait(Duration::from_secs(300), |seen| {
-                asked(seen.iter().map(|s| &s.sight))
-            })
-            .await;
+        watched.wait_picker(&seen).await;
     }
+}
+
+fn pending(mut now: BTreeSet<PathBuf>, held: &tsumugi_protocol::PickWork) -> BTreeSet<PathBuf> {
+    now.retain(|path| !held.branches.contains_key(path));
+    now
 }
 
 /// The worktrees whose repository's branches any window's picker offers.
@@ -62,6 +64,13 @@ mod tests {
             }),
             ..Sight::default()
         };
+        let first = offering(&["/a"]);
+        let mut held = tsumugi_protocol::PickWork::default();
+        let initial = pending(asked(std::iter::once(&first)), &held);
+        assert_eq!(initial.len(), 1);
+        held.branches.insert("/a".into(), vec![]);
+        let both = [first.clone(), first];
+        assert!(pending(asked(both.iter()), &held).is_empty());
         let sights = [offering(&["/a"]), offering(&["/a", "/b"]), Sight::default()];
         assert_eq!(
             asked(sights.iter()),

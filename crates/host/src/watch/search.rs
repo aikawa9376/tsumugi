@@ -20,18 +20,26 @@ const FOUND: usize = 50;
 const LONGEST: Duration = Duration::from_secs(20);
 
 pub(super) async fn watch(mut watched: Watched) {
-    let mut searched: BTreeSet<String> = BTreeSet::new();
+    let mut failed: BTreeSet<String> = BTreeSet::new();
     let mut listed: Option<Vec<Past>> = None;
     loop {
-        let now = asked(watched.seen().iter().map(|s| &s.sight));
+        let seen = watched.seen();
+        let mut now = asked(seen.iter().map(|s| &s.sight));
         if now.is_empty() {
             listed = None;
         }
-        searched.retain(|words| now.contains(words));
+        failed.retain(|words| now.contains(words));
+        now.retain(|words| {
+            !watched
+                .host()
+                .work()
+                .pick()
+                .conversations
+                .contains_key(words)
+        });
         // What is typed while a search runs is searched once it ends; what
         // was typed and replaced meanwhile is not searched at all.
-        if let Some(words) = now.difference(&searched).next().cloned() {
-            searched.insert(words.clone());
+        if let Some(words) = now.difference(&failed).next().cloned() {
             let was = listed.take();
             let asked = words.clone();
             let done = crate::environment::spawn_blocking(move || {
@@ -50,14 +58,12 @@ pub(super) async fn watch(mut watched: Watched) {
             if let Ok((pasts, found)) = done {
                 listed = pasts;
                 watched.record([PickChange::Conversations { words, found }]);
+            } else {
+                failed.insert(words);
             }
             continue;
         }
-        watched
-            .wait(Duration::from_secs(300), |seen| {
-                asked(seen.iter().map(|s| &s.sight))
-            })
-            .await;
+        watched.wait_picker(&seen).await;
     }
 }
 

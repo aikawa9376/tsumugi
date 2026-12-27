@@ -11,7 +11,8 @@ use super::{Watched, distinct};
 
 pub(super) async fn watch(mut watched: Watched) {
     loop {
-        for worktree in distinct(&watched.sights(), |s| s.place.clone()) {
+        let seen = watched.seen();
+        for worktree in distinct(&seen, |s| s.sight.place.clone()) {
             // Only the host's own machine can be read for now.
             let Some(path) = worktree.on_local() else {
                 continue;
@@ -24,7 +25,7 @@ pub(super) async fn watch(mut watched: Watched) {
             watched.record([PlaceChange::Read { read }]);
         }
         watched
-            .wait(Duration::from_secs(300), |seen| {
+            .wait_since(Duration::from_secs(300), &seen, |seen| {
                 seen.iter()
                     .map(|s| s.sight.place.clone())
                     .collect::<Vec<_>>()

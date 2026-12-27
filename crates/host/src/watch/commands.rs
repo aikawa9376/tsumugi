@@ -20,12 +20,13 @@ type Caches = Arc<Mutex<HashMap<(Agent, Option<PathBuf>), Cache>>>;
 pub(super) async fn watch(mut watched: Watched) {
     let caches = Caches::default();
     loop {
-        for sight in distinct(&watched.sights(), |s| s.commands.clone()) {
+        let seen = watched.seen();
+        for sight in distinct(&seen, |s| s.sight.commands.clone()) {
             watched.record([offered(&caches, &sight)]);
             ask(&watched, &caches, sight);
         }
         watched
-            .wait_commands(|seen| {
+            .wait_commands(&seen, |seen| {
                 seen.iter()
                     .map(|s| s.sight.commands.clone())
                     .collect::<Vec<_>>()

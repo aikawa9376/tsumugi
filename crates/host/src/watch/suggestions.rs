@@ -41,23 +41,10 @@ struct Memo {
 pub(super) async fn watch(mut watched: Watched) {
     let daemon = crate::daemon::daemon();
     let mut memos: HashMap<String, Memo> = HashMap::new();
-    let mut told: HashMap<String, SuggestionsRead> = HashMap::new();
     loop {
         let asked = asked(&watched.seen());
         let settings = crate::settings::current();
         let mut changes = Vec::new();
-        for gone in told
-            .keys()
-            .filter(|id| !asked.contains(*id))
-            .cloned()
-            .collect::<Vec<_>>()
-        {
-            told.remove(&gone);
-            changes.push(DetailsChange::Suggestions {
-                session: gone,
-                suggestions: None,
-            });
-        }
         // Returning to the same turn should reuse its answer.
         {
             let host = watched.host();
@@ -78,11 +65,15 @@ pub(super) async fn watch(mut watched: Watched) {
                 }
                 _ => None,
             };
-            if told.get(id) != read.as_ref() {
-                match &read {
-                    Some(read) => told.insert(id.clone(), read.clone()),
-                    None => told.remove(id),
-                };
+            if watched
+                .host()
+                .work()
+                .details()
+                .sessions
+                .get(id)
+                .and_then(|held| held.suggestions.as_ref())
+                != read.as_ref()
+            {
                 changes.push(DetailsChange::Suggestions {
                     session: id.clone(),
                     suggestions: read,

@@ -380,6 +380,13 @@ impl Watched {
         }
     }
 
+    async fn wait_picker(&mut self, seen: &[Seen]) {
+        self.wait_since(Duration::from_secs(300), seen, |windows| {
+            windows.iter().map(|w| w.picker_sight).collect::<Vec<_>>()
+        })
+        .await;
+    }
+
     /// Wait `every`, or less once what `part` takes of what the windows
     /// show changes or a window asks for everything read again.
     async fn wait<T: PartialEq>(&mut self, every: Duration, part: impl Fn(&[Seen]) -> T) {
@@ -422,16 +429,16 @@ impl Watched {
 
     /// Wait until what `part` takes of what the windows show changes, or a
     /// window asks for the commands `/` offers again.
-    async fn wait_commands<T: PartialEq>(&mut self, part: impl Fn(&[Seen]) -> T) {
+    async fn wait_commands<T: PartialEq>(&mut self, seen: &[Seen], part: impl Fn(&[Seen]) -> T) {
         tokio::select! {
-            _ = Self::sight_changes(&mut self.seen, None, &part) => {}
+            _ = Self::sight_changes(&mut self.seen, Some(part(seen)), &part) => {}
             _ = Self::raised(&mut self.commands) => {}
         }
     }
 }
 
 /// Each distinct value `part` takes of `sights`, in the order first seen.
-fn distinct<T: PartialEq>(sights: &[Sight], part: impl Fn(&Sight) -> Option<T>) -> Vec<T> {
+fn distinct<S, T: PartialEq>(sights: &[S], part: impl Fn(&S) -> Option<T>) -> Vec<T> {
     let mut found = Vec::new();
     for value in sights.iter().filter_map(part) {
         if !found.contains(&value) {
@@ -540,4 +547,67 @@ pub fn start(watched: Watched) {
     crate::environment::spawn(turn_snapshots::retire());
     crate::environment::spawn(suggestions::watch(watched.clone()));
     crate::environment::spawn(system::watch(watched));
+}
+
+#[cfg(test)]
+mod switch_tests {
+    use super::*;
+    use tsumugi_protocol::{CommandsSight, HostPath, Request};
+
+    async fn switch_during_read(first: Sight, next: Sight, run: impl AsyncFnOnce(Watched)) {
+        let mut host = Host::default();
+        host.handle(WindowId(1), Request::Watch(Box::new(first.clone())));
+        host.handle(WindowId(2), Request::Watch(Box::new(next.clone())));
+        // Both windows accept results, but the watcher sees only the first
+        // until it sends that result, just before it starts waiting.
+        let (shown, seen) = watch::channel(vec![Seen {
+            sight: first,
+            ..Default::default()
+        }]);
+        let (sent, mut received) = tokio::sync::mpsc::unbounded_channel();
+        let mut watched = Watched::new(
+            Arc::new(Mutex::new(host)),
+            Arc::new(move |window, _| {
+                if window == WindowId(1) {
+                    shown.send_replace(vec![Seen {
+                        sight: next.clone(),
+                        ..Default::default()
+                    }]);
+                }
+                sent.send(window).unwrap();
+            }),
+        );
+        watched.seen = seen;
+        tokio::select! {
+            _ = run(watched) => panic!("watcher stopped"),
+            _ = tokio::time::sleep(Duration::from_secs(5)) => panic!("missed the switch"),
+            _ = async {
+                assert_eq!(received.recv().await, Some(WindowId(1)));
+                assert_eq!(received.recv().await, Some(WindowId(2)));
+            } => {}
+        }
+    }
+
+    #[tokio::test]
+    async fn place_notices_a_switch_during_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let place = |name: &str| Sight {
+            place: Some(HostPath::local(dir.path().join(name))),
+            ..Default::default()
+        };
+        switch_during_read(place("a"), place("b"), place::watch).await;
+    }
+
+    #[tokio::test]
+    async fn commands_notice_a_switch_during_read() {
+        let commands = |dir: &str| Sight {
+            commands: Some(CommandsSight {
+                agent: tsumugi_model::Agent::Generic,
+                home: None,
+                dir: dir.into(),
+            }),
+            ..Default::default()
+        };
+        switch_during_read(commands("/a"), commands("/b"), commands::watch).await;
+    }
 }
