@@ -34,6 +34,7 @@ mod stopping;
 mod watcher;
 
 pub use serve::envelope;
+pub(super) use serve::wait_reply;
 
 type SettingsSource = Arc<dyn Fn() -> std::result::Result<Settings, String> + Send + Sync>;
 

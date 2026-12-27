@@ -11,7 +11,7 @@ use tsumugi_model::timeline::{Entry, Status, Timeline, mirror};
 
 use super::Context;
 use super::serve::delivery;
-use crate::delegation::{Result, Session};
+use crate::delegation::{Error, Result, Session, protocol};
 
 /// How many messages one hold hands over at most.
 const AT_MOST: usize = 16;
@@ -293,19 +293,49 @@ fn owed(ask_opener: bool) -> String {
 
 /// The messages waiting for `caller`, taken, as its agent reads them.
 pub(super) async fn waiting(context: &Context, caller: &Session) -> Result<Option<String>> {
+    waiting_with_timeline(context, caller, None).await
+}
+
+pub(super) async fn waiting_with_timeline(
+    context: &Context,
+    caller: &Session,
+    timeline: Option<String>,
+) -> Result<Option<String>> {
     let id = caller.id;
-    let taken = context
+    context
         .call(move |store| {
-            let mut taken = Vec::new();
-            while taken.len() < AT_MOST
-                && let Some((message, sender)) = store.take_next(id)?
-            {
-                taken.push(delivery(store, &message, sender.as_ref())?.content);
+            let mut note = String::new();
+            let base = protocol::Note {
+                note: Some(timeline.clone().unwrap_or_default()),
+            };
+            let mut size = super::serve::reply_size(super::serve::answer(base)?)?;
+            store.take_fitting(id, AT_MOST, |message, sender| {
+                let content = delivery(store, &message, sender.as_ref())?.content;
+                // The reply already includes the string's quotes. Each separator
+                // is two newlines, each escaped as two bytes in JSON.
+                size += serde_json::to_vec(&content).map_err(Error::storage)?.len() - 2;
+                if !note.is_empty() || timeline.is_some() {
+                    size += 4;
+                }
+                if size > protocol::MAX_FRAME {
+                    return Ok(false);
+                }
+                if !note.is_empty() {
+                    note.push_str("\n\n");
+                }
+                note.push_str(&content);
+                Ok(true)
+            })?;
+            if note.is_empty() {
+                return Ok(timeline);
             }
-            Ok(taken)
+            if let Some(timeline) = timeline {
+                note.push_str("\n\n");
+                note.push_str(&timeline);
+            }
+            Ok(Some(note))
         })
-        .await?;
-    Ok((!taken.is_empty()).then(|| taken.join("\n\n")))
+        .await
 }
 
 #[cfg(test)]
@@ -332,6 +362,34 @@ mod tests {
             store.send(sender, caller.id, body).unwrap();
         }
         (dir, context, caller)
+    }
+
+    #[tokio::test]
+    async fn a_hook_leaves_the_messages_that_do_not_fit_for_the_next_call() {
+        for body in ["x".repeat(600 * 1024), "\"".repeat(300 * 1024)] {
+            let (dir, context, caller) = messaged(&body);
+            {
+                let mut store = context.store.lock().unwrap();
+                let other = register(&mut store, Agent::Codex, "other", dir.path());
+                store.send(other, caller.id, &body).unwrap();
+            }
+            for name in ["leader", "other"] {
+                let note = waiting(&context, &caller).await.unwrap().unwrap();
+                assert!(note.contains(name));
+                assert_eq!(note.matches(&body).count(), 1);
+            }
+            assert!(waiting(&context, &caller).await.unwrap().is_none());
+        }
+    }
+
+    #[test]
+    fn send_refuses_a_message_that_cannot_fit_even_on_its_own() {
+        let (dir, context, caller, _) = watching(Agent::Claude, None, Vec::new());
+        let mut store = context.store.lock().unwrap();
+        let sender = register(&mut store, Agent::Codex, "leader", dir.path());
+        let body = "\"".repeat(crate::delegation::protocol::MAX_FRAME / 2);
+        assert!(store.send(sender, caller.id, &body).is_err());
+        assert!(store.next_undelivered(caller.id).unwrap().is_none());
     }
 
     /// A worker of Claude its supervisor supervises.

@@ -132,6 +132,7 @@ async fn dispatch(context: &Context, request: Request) -> Result<Value> {
                 match next_message(store, id)? {
                     Some((message, sender)) => {
                         let reply = answer(delivery(store, &message, sender.as_ref())?)?;
+                        check_size(&reply)?;
                         store.reserve(message.id);
                         Ok(reply)
                     }
@@ -380,6 +381,38 @@ pub(super) fn addressed(store: &crate::delegation::store::Store, to: &str) -> Re
             format!("no session has the code or id {to}"),
         )
     })
+}
+
+pub(super) fn reply_size(value: Value) -> Result<usize> {
+    let response = Response {
+        version: VERSION,
+        result: Ok(value),
+    };
+    // read_frame counts the terminating newline too.
+    Ok(serde_json::to_vec(&response).map_err(Error::storage)?.len() + 1)
+}
+
+fn check_size(value: &Value) -> Result<()> {
+    if reply_size(value.clone())? > protocol::MAX_FRAME {
+        return Err(Error::new(
+            Code::Invalid,
+            "the message is too large to deliver",
+        ));
+    }
+    Ok(())
+}
+
+pub(in crate::delegation) fn wait_reply(
+    store: &Store,
+    message: &Message,
+    sender: Option<&Session>,
+) -> Result<Value> {
+    let reply = answer(protocol::Waited {
+        message: Some(delivery(store, message, sender)?),
+        timed_out: false,
+    })?;
+    check_size(&reply)?;
+    Ok(reply)
 }
 
 pub(super) fn delivery(

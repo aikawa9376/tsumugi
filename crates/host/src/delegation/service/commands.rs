@@ -1296,19 +1296,16 @@ pub(super) async fn wait(
     loop {
         let taken = context
             .call(move |store| {
-                store
-                    .take_next(id)?
-                    .map(|(message, sender)| {
-                        super::serve::delivery(store, &message, sender.as_ref())
-                    })
-                    .transpose()
+                let mut reply = None;
+                store.take_fitting(id, 1, |message, sender| {
+                    reply = Some(super::wait_reply(store, &message, sender.as_ref())?);
+                    Ok(true)
+                })?;
+                Ok(reply)
             })
             .await?;
-        if let Some(message) = taken {
-            return answer(protocol::Waited {
-                message: Some(message),
-                timed_out: false,
-            });
+        if let Some(reply) = taken {
+            return Ok(reply);
         }
         if tokio::time::Instant::now() >= until {
             let mut empty = answer(protocol::Waited {

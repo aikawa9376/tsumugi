@@ -15,9 +15,8 @@ impl Store {
         if from == to {
             return Err(Error::new(Code::Invalid, "a session cannot message itself"));
         }
-        let transaction = self
-            .connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let transaction =
+            rusqlite::Transaction::new_unchecked(&self.connection, TransactionBehavior::Immediate)?;
         let recipient = session(&transaction, to)?
             .ok_or_else(|| Error::new(Code::NotFound, "no session has that id"))?;
         if recipient.ended {
@@ -39,6 +38,16 @@ impl Store {
             ));
         }
         let id = insert_kind(&transaction, from, to, kind, body)?;
+        // Wait carries the largest of the single-message replies.
+        let message = Message {
+            id,
+            sender: Some(from),
+            recipient: to,
+            body: body.to_owned(),
+            sent_ms: 0,
+            delivered: false,
+        };
+        crate::delegation::service::wait_reply(self, &message, self.session(from)?.as_ref())?;
         if kind == "message" {
             Self::renew_on_send(&transaction, from, &recipient, id)?;
         }
