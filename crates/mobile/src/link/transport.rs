@@ -222,28 +222,8 @@ fn answer_wait(ask: &Ask, requested: Duration) -> Duration {
     requested.max(Duration::from_secs(seconds))
 }
 
-/// The event `line` tells, or none for one of a kind this app does not know,
-/// which a newer host may send. The work itself is not skippable: an app that
-/// cannot read a snapshot or a patch would wait for work that never comes, and
-/// one that cannot read an answer would wait for it while the work flows on.
 pub(super) fn read(line: &str) -> Result<Option<Event>, LinkError> {
-    if let Ok(event) = decode(line) {
-        return Ok(Some(event));
-    }
-    let carries_work = serde_json::from_str::<serde_json::Value>(line)
-        .ok()
-        .and_then(|value| {
-            value
-                .get("type")?
-                .as_str()
-                .map(|t| matches!(t, "snapshot" | "patch" | "answer"))
-        })
-        .unwrap_or(false);
-    if carries_work {
-        Err(LinkError::AppTooOld)
-    } else {
-        Ok(None)
-    }
+    tsumugi_protocol::client::read_event(line).map_err(|_| LinkError::AppTooOld)
 }
 
 pub(super) fn greeting(notifications_only: bool, versions: &[Version]) -> Request {

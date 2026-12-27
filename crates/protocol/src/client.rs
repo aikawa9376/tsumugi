@@ -214,11 +214,35 @@ pub struct Events {
     lines: Frames<BufReader<ReadHalf>>,
 }
 
+/// A newer host may send unfamiliar events. Skipping work would leave a
+/// stale view, and skipping an answer would leave its caller waiting.
+pub fn read_event(line: &str) -> std::io::Result<Option<Event>> {
+    if let Ok(event) = decode(line) {
+        return Ok(Some(event));
+    }
+    #[derive(serde::Deserialize)]
+    struct Kind {
+        r#type: String,
+    }
+    match serde_json::from_str::<Kind>(line) {
+        Ok(kind) if matches!(kind.r#type.as_str(), "snapshot" | "patch" | "answer") => {
+            Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!(
+                    "The work host and client protocols are incompatible: cannot read {}",
+                    kind.r#type
+                ),
+            ))
+        }
+        _ => Ok(None),
+    }
+}
+
 impl Events {
     /// The next event the host tells; none once it hangs up.
     pub async fn next(&mut self) -> std::io::Result<Option<Event>> {
         while let Some(line) = self.lines.next().await? {
-            if let Ok(event) = decode(&line) {
+            if let Some(event) = read_event(&line)? {
                 return Ok(Some(event));
             }
         }

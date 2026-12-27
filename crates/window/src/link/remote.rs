@@ -457,12 +457,16 @@ impl Keep {
             self.shared.ready.store(false, Ordering::Release);
             *lock(&self.shared.ports) = None;
             self.tunnel = None;
-            let fatal = lock(&self.shared.status).problem.as_ref().is_some_and(|p| {
-                p.contains("identity or generation changed")
-                    || p.contains("protocols are incompatible")
-                    || p.contains("refused this client's key")
-                    || p.contains("is not the paired work machine")
-            });
+            let fatal = {
+                let status = lock(&self.shared.status);
+                status.phase == Phase::Error
+                    || status.problem.as_ref().is_some_and(|p| {
+                        p.contains("identity or generation changed")
+                            || p.contains("protocols are incompatible")
+                            || p.contains("refused this client's key")
+                            || p.contains("is not the paired work machine")
+                    })
+            };
             if fatal || failures >= 5 {
                 let problem = lock(&self.shared.status).problem.clone();
                 self.phase(Phase::Error, problem);
@@ -514,6 +518,7 @@ impl Keep {
         let mut dismiss_reply = false;
         let mut tick = tokio::time::interval(Duration::from_millis(250));
         let mut greeting = Some(Instant::now() + Duration::from_secs(5));
+        let mut incompatible = None;
         let closed = loop {
             tokio::select! {
                 event = events.next() => match event {
@@ -545,6 +550,10 @@ impl Keep {
                             }
                         }
                     },
+                    Err(error) if error.kind() == std::io::ErrorKind::InvalidData => {
+                        incompatible = Some(error.to_string());
+                        break false;
+                    }
                     _ => break false,
                 },
                 request = self.requests.recv() => match request {
@@ -616,7 +625,15 @@ impl Keep {
         self.shared.ready.store(false, Ordering::Release);
         *lock(&self.shared.work) = None;
         self.shared.refresh_changes();
-        self.phase(Phase::Reconnecting, None);
+        if let Some(text) = incompatible {
+            self.phase(Phase::Error, Some(text.clone()));
+            let _ = self
+                .shared
+                .told
+                .try_send(Event::Told(Told::Failure { text }));
+        } else {
+            self.phase(Phase::Reconnecting, None);
+        }
         for asked in pending.keys() {
             if let Some(waiting) = lock(&self.waiting).remove(asked) {
                 let _ = waiting.reply.send(Answer::Failed {
