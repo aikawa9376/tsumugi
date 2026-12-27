@@ -3,6 +3,25 @@
 Static inspection only. No builds or tests. Locations refer to the base
 revision and are relative to crates.
 
+## Memos
+
+- **Data loss. Left for the host.** Make a memo in project A and keep
+  its path as a resource in project B. They have independent IDs
+  (host/src/delegation/store/resources.rs:27–56). Remove B's pin.
+  host/src/resources.rs:134–147 or host/src/delegation/service/commands.rs:775–788
+  passes just the target to host/src/resources.rs:85–89. The folder and
+  suffix match, so it deletes A's file while A still lists it. Likewise,
+  naming the pin Lessons makes host/src/lessons.rs:552–554,646–649
+  append B's lessons to A's file. Check the target against
+  `memo_path(data, &resource.id)` before deleting or reusing a memo.
+- **File leak. Left for the host.** A 257-byte title passes the New
+  memo form (window/src/resources.rs:72–76). host/src/resources.rs:67–79
+  writes the file before host/src/delegation/store/resources.rs:28
+  rejects the title at model/src/resource.rs:145. The error at
+  host/src/resources.rs:48–50 leaves an unlisted file on each attempt.
+  Validate the final resource before writing and clean up on insert
+  failure, as host/src/lessons.rs does.
+
 ## Model
 
 - **Credential exposure. Fixed in 16f63436.** model/src/clone.rs:29,52
@@ -33,6 +52,17 @@ revision and are relative to crates.
   host/src/bots.rs:309. Only the folder name reached the session
   (bots.rs:278). Accept CRLF on the opening delimiter too.
   Filter `a_skill_is_introduced_by_its_front_matter_or_its_folder`.
+- **Misdirected editor. Fixed in 4787d2da.** With TSUMUGI_WINDOWS set to
+  sibling folders windows.one and windows.two, model/src/paths.rs:154
+  made both use windows.editor (host/src/editor.rs:12). Opening the
+  second rewrote the first script to contact the second folder
+  (window/src/editor.rs:41,51,73–74). Append the extension.
+  Filter `each_folder_of_windows_has_a_script_of_its_own_beside_it`.
+- **Wrong title. Fixed in 35af7646.** A resource without a label at
+  `C:\srv\plan.md` appeared by full path in core/src/details/rows.rs:286
+  and host/src/delegation/service/commands.rs:732. model/src/resource.rs:95–97
+  now takes either separator on drive paths. Filter
+  `a_path_is_called_by_its_last_part_and_an_address_by_what_follows_its_scheme`.
 
 ## Chromium popups
 
@@ -57,3 +87,6 @@ revision and are relative to crates.
 - `model/{Cargo.toml,tests/product.rs,templates/bots/*.md}`
 - `model/src/{lib,ai_action,bot,bot/roles,catalog,checkpoint,clone,code,code_mentions,command,config,connector}.rs`
 - `model/src/{conversation,conversation/incoming,conversation/reply,conversation/runs,conversation/tools,cost,daemon,ended,environment,files,github,inbox,interrupted,key,launch,lesson,links,local_issue}.rs`
+- `model/src/{mcp,metrics,models,note,notice,past,paths,port,process,profile,profile/earlier,project,references,report,repository,repository/marks,resource}.rs`
+- `{host,window}/src/{editor,resources}.rs`, `host/src/delegation/store/resources.rs`
+- `../docs/spec/resources.md`
