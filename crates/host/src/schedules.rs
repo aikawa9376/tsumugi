@@ -1,5 +1,7 @@
 //! The schedules the work host runs by itself, even while no window is open.
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use tsumugi_model::{
     BotScheduleMode, Cadence, NewSchedule, RunOutcome, Schedule, ScheduleEdit, ScheduleRun,
@@ -11,6 +13,7 @@ use crate::bots::tidy::Tried;
 use crate::delegation::app::{root, with_store};
 use crate::delegation::store::Store;
 use crate::delegation::{Code, Error};
+use crate::usage_guard::Verdict;
 use crate::watch::Watched;
 
 /// Every schedule, as the host last settled it, with when each enabled one is
@@ -236,6 +239,38 @@ fn waiting_tidies(
     Ok(waiting)
 }
 
+/// How long a tidy found short of usage waits before it is judged again: it may
+/// wait for hours, and judging reads the usage history.
+const JUDGED_AGAIN: Duration = Duration::from_secs(60);
+
+/// Those of `tidies` whose account has too little left, which wait as one for a
+/// busy bot does.
+async fn short_tidies(
+    watched: &Watched,
+    tidies: Vec<(String, tsumugi_model::bot::Bot)>,
+) -> BTreeSet<String> {
+    static HELD: Mutex<BTreeMap<String, Instant>> = Mutex::new(BTreeMap::new());
+    let mut held = std::mem::take(&mut *HELD.lock().expect("the held tidies' lock"));
+    held.retain(|id, at| at.elapsed() < JUDGED_AGAIN && tidies.iter().any(|(t, _)| t == id));
+    let mut short: BTreeSet<String> = held.keys().cloned().collect();
+    for (schedule, bot) in tidies {
+        if short.contains(&schedule) {
+            continue;
+        }
+        match crate::bots::tidy::usage_verdict(watched, &bot).await {
+            Verdict::Go => continue,
+            // Unread is asked again at the next look, once the reading is in.
+            Verdict::Hold { .. } => {
+                held.insert(schedule.clone(), Instant::now());
+            }
+            _ => {}
+        }
+        short.insert(schedule);
+    }
+    *HELD.lock().expect("the held tidies' lock") = held;
+    short
+}
+
 /// Settle held ticks that can reach their target and find the ones that need
 /// a Home Chat opened before they can be delivered.
 fn wake_due(
@@ -348,14 +383,7 @@ pub(crate) async fn wake(
     let tidies = with_store(&root(), move |store| waiting_tidies(store, now_ms))
         .await
         .map_err(|e| e.to_string())?;
-    // A tidy whose account has too little left waits as one for a busy bot.
-    let mut short = BTreeSet::new();
-    for (schedule, bot) in tidies {
-        let verdict = crate::bots::tidy::usage_verdict(watched, &bot).await;
-        if verdict != crate::usage_guard::Verdict::Go {
-            short.insert(schedule);
-        }
-    }
+    let short = short_tidies(watched, tidies).await;
     let settled = with_store(&root(), move |store| {
         wake_due(store, now_ms, &shown, &short)
     })
