@@ -443,6 +443,31 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_console_refresh_leaves_the_focused_picker_its_own_buffer() {
+        let (e, _rx) = start().await;
+        e.show(&lines(&["one", "two"]), &[], (0, 0), true, "#101010")
+            .await
+            .unwrap();
+        e.exec(FLOAT, vec![]).await.unwrap();
+        let picker = e.eval("bufnr()").await;
+        e.show(
+            &lines(&["one", "two", "three"]),
+            &[],
+            (2, 0),
+            false,
+            "#101010",
+        )
+        .await
+        .unwrap();
+        assert_eq!(e.eval("win_getid() == g:float").await, Value::from(1));
+        assert_eq!(e.eval("bufnr()").await, picker);
+        assert_eq!(
+            e.eval("getbufline(g:tsumugi_buf, 3)[0]").await,
+            Value::from("three")
+        );
+    }
+
+    #[tokio::test]
     async fn a_split_opened_beside_a_floating_window_closes_and_the_float_stays() {
         let (e, _rx) = start().await;
         e.show(&lines(&["one", "two"]), &[], (0, 0), true, "#101010")
@@ -567,9 +592,13 @@ mod tests {
         let green = mark(2, "#00ff00");
         let text = lines(&["a", "b", "c"]);
         let first = [red.clone(), blue.clone(), green.clone()];
-        e.show(&text, &first, (0, 0), true, "#101010").await.unwrap();
+        e.show(&text, &first, (0, 0), true, "#101010")
+            .await
+            .unwrap();
         let next = [red.clone(), mark(1, "#ff0000"), green.clone()];
-        e.show(&text, &next, (0, 0), false, "#101010").await.unwrap();
+        e.show(&text, &next, (0, 0), false, "#101010")
+            .await
+            .unwrap();
         e.exec("vim.cmd('highlight clear')", vec![]).await.unwrap();
         e.show(&text[..1], &next[..1], (0, 0), false, "#101010")
             .await

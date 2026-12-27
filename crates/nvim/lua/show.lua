@@ -6,12 +6,15 @@ local b = vim.g.tsumugi_buf
 if not (b and vim.api.nvim_buf_is_valid(b)) then
   return
 end
-if vim.api.nvim_get_current_buf() ~= b then
-  vim.api.nvim_win_set_buf(0, b)
+-- The focused window may be a plugin's picker over the console.
+local w = vim.fn.bufwinid(b)
+if w == -1 then
+  w = vim.api.nvim_get_current_win()
+  vim.api.nvim_win_set_buf(w, b)
 end
 local ns = vim.api.nvim_create_namespace("tsumugi_console")
-local was = vim.api.nvim_win_get_cursor(0)
-local view = vim.fn.winsaveview()
+local was = vim.api.nvim_win_get_cursor(w)
+local view = vim.api.nvim_win_call(w, vim.fn.winsaveview)
 vim.bo[b].modifiable = true
 vim.api.nvim_buf_clear_namespace(b, ns, from, -1)
 vim.api.nvim_buf_set_lines(b, from, -1, false, lines)
@@ -39,7 +42,7 @@ vim.api.nvim_create_autocmd({ "ColorScheme", "OptionSet" }, {
     end
   end,
 })
-vim.wo.winhighlight = "Normal:TsumugiConsole"
+vim.wo[w].winhighlight = "Normal:TsumugiConsole"
 -- A look survives the cut exactly when its first mark is above it.
 package.loaded["tsumugi.looks"] = package.loaded["tsumugi.looks"] or {}
 local looks = package.loaded["tsumugi.looks"]
@@ -72,13 +75,15 @@ end
 for _, m in ipairs(marks) do
   pcall(vim.api.nvim_buf_set_extmark, b, ns, m[1], m[2], { end_col = m[3], hl_group = m[4] })
 end
-if follow then
-  vim.api.nvim_win_set_cursor(0, { cur[1] + 1, cur[2] })
-else
-  local n = vim.api.nvim_buf_line_count(b)
-  vim.fn.winrestview(view)
-  vim.api.nvim_win_set_cursor(0, { math.min(was[1], n), was[2] })
-end
-if vim.g.tsumugi_view then
-  vim.g.tsumugi_view()
-end
+vim.api.nvim_win_call(w, function()
+  if follow then
+    vim.api.nvim_win_set_cursor(w, { cur[1] + 1, cur[2] })
+  else
+    local n = vim.api.nvim_buf_line_count(b)
+    vim.fn.winrestview(view)
+    vim.api.nvim_win_set_cursor(w, { math.min(was[1], n), was[2] })
+  end
+  if vim.g.tsumugi_view then
+    vim.g.tsumugi_view()
+  end
+end)
