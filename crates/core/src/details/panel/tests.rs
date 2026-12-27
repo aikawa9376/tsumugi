@@ -420,24 +420,9 @@ fn past_rows(run: &Scenario) -> Vec<(String, Option<String>)> {
 
 fn issue_in(id: &str, dir: &str) -> tsumugi_model::LocalIssue {
     tsumugi_model::LocalIssue {
-        hidden: false,
-        id: id.into(),
-        number: 0,
-        dir: dir.into(),
-        title: id.into(),
-        body: String::new(),
         state: tsumugi_model::LocalIssueState::Done,
-        record: None,
-        session: None,
-        error: None,
-        schedule: None,
-        attempts: Vec::new(),
         project: Some("p".into()),
-        members: Vec::new(),
-        priority: Default::default(),
-        after: Vec::new(),
-        bot: None,
-        requester: None,
+        ..crate::testing::open_issue(id, dir)
     }
 }
 
@@ -467,11 +452,7 @@ pub(crate) const PINNED_TAB: &str =
 fn changing(files: &[(&str, &str)]) -> Scenario {
     let listed = files
         .iter()
-        .map(|(status, path)| tsumugi_model::repository::Change {
-            status: (*status).into(),
-            path: (*path).into(),
-            from: None,
-        })
+        .map(|&(status, path)| change_of(status, path))
         .collect();
     scenario()
         .event(work(DetailsWork::default()))
@@ -534,6 +515,36 @@ fn committed(description: &str) -> Scenario {
             }),
         },
     }))
+}
+
+fn with_pulls(pulls: &[(u64, &str)]) -> Scenario {
+    let pull = |number: u64, head: &str| tsumugi_model::github::Item {
+        number,
+        pull: Some(tsumugi_model::github::Pull {
+            head: head.into(),
+            base: "trunk".into(),
+            head_sha: String::new(),
+            additions: 0,
+            deletions: 0,
+            changed_files: 0,
+            review: None,
+            requested: Vec::new(),
+            checks: Default::default(),
+        }),
+        ..Default::default()
+    };
+    let mut repository = tsumugi_model::github::Repository::new("o/r");
+    repository.pulls = Some(Ok(pulls
+        .iter()
+        .map(|&(number, head)| pull(number, head))
+        .collect()));
+    scenario()
+        .event(snapshot().listed(listed().session(session("a").cwd("/r"))))
+        .event(patch(2).change(tsumugi_protocol::TreeChange::GitHub {
+            repository: "/r".into(),
+            github: Some(Box::new(repository)),
+        }))
+        .send(shown(Some("a"), Some("/r")))
 }
 
 fn pull_op(base: Option<&str>, title: &str, body: &str, draft: bool) -> Effect {

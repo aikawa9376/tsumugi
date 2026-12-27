@@ -515,30 +515,7 @@ fn each_thing_the_panel_describes_comes_back_to_the_tab_it_was_left_on() {
 
 #[test]
 fn the_pull_request_of_the_branch_shown_is_the_one_open_for_it() {
-    let pull = |number: u64, head: &str| tsumugi_model::github::Item {
-        number,
-        pull: Some(tsumugi_model::github::Pull {
-            head: head.into(),
-            base: "trunk".into(),
-            head_sha: String::new(),
-            additions: 0,
-            deletions: 0,
-            changed_files: 0,
-            review: None,
-            requested: Vec::new(),
-            checks: Default::default(),
-        }),
-        ..Default::default()
-    };
-    let mut repository = tsumugi_model::github::Repository::new("o/r");
-    repository.pulls = Some(Ok(vec![pull(3, "other"), pull(7, "main")]));
-    let run = scenario()
-        .event(snapshot().listed(listed().session(session("a").cwd("/r"))))
-        .event(patch(2).change(tsumugi_protocol::TreeChange::GitHub {
-            repository: "/r".into(),
-            github: Some(Box::new(repository)),
-        }))
-        .send(shown(Some("a"), Some("/r")));
+    let run = with_pulls(&[(3, "other"), (7, "main")]);
     let work = run.state().hosts.own().work.as_ref();
     assert_eq!(
         branch_pull(&run.state().details, work),

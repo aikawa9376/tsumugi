@@ -379,12 +379,12 @@ fn the_overview_tells_the_change_the_worktree_is_on_from_its_files_read() {
 #[test]
 fn the_overview_branch_follows_host_reads_without_reselecting_the_session() {
     use tsumugi_model::repository::{Branch, Comparison, Head};
-    let branch_read = |name: &str| DetailsChange::Repository {
+    let branch_read = |head| DetailsChange::Repository {
         worktree: "/w".into(),
         read: RepositoryRead {
             spot: Spot::Branch,
             listing: Ok(Read::Branch(Box::new(Branch {
-                head: Head::Branch(name.into()),
+                head,
                 operation: None,
                 chosen: None,
                 comparison: Comparison {
@@ -404,8 +404,8 @@ fn the_overview_branch_follows_host_reads_without_reselecting_the_session() {
     let run = scenario()
         .event(work(DetailsWork::default()))
         .send(shown(Some("a"), Some("/w")))
-        .event(patch(2).change(branch_read("first")))
-        .event(patch(3).change(branch_read("second")));
+        .event(patch(2).change(branch_read(Head::Branch("first".into()))))
+        .event(patch(3).change(branch_read(Head::Branch("second".into()))));
     let place = shown_place(
         &run.state().details,
         run.state().hosts.own_work(),
@@ -413,28 +413,7 @@ fn the_overview_branch_follows_host_reads_without_reselecting_the_session() {
         None,
     );
     assert_eq!(place.head, Some(Head::Branch("second".into())));
-    let detached = run.event(patch(4).change(DetailsChange::Repository {
-        worktree: "/w".into(),
-        read: RepositoryRead {
-            spot: Spot::Branch,
-            listing: Ok(Read::Branch(Box::new(Branch {
-                head: Head::Detached("abc123".into()),
-                operation: None,
-                chosen: None,
-                comparison: Comparison {
-                    status: tsumugi_model::repository::Compared::Ready,
-                    base: None,
-                    merge_base: None,
-                    ahead: 0,
-                    behind: 0,
-                    added: 0,
-                    removed: 0,
-                    files: Vec::new(),
-                },
-            }))),
-            revision: None,
-        },
-    }));
+    let detached = run.event(patch(4).change(branch_read(Head::Detached("abc123".into()))));
     let place = shown_place(
         &detached.state().details,
         detached.state().hosts.own_work(),
