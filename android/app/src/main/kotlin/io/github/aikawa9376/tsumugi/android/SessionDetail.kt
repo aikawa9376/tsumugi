@@ -966,9 +966,10 @@ private fun SendButton(
     ) { icon(Modifier) }
 }
 
-/** How long the send button shows a check once a message went through. */
+/** Whether the send button shows a check: only for the message last sent, until its time is up. */
 internal fun showSentMark(note: Delivery?, expired: Boolean) = note == Delivery.Sent && !expired
 
+/** How long the send button shows a check once a message went through. */
 private const val SentMarkMs = 1500L
 
 private fun percent(value: Double): String = "${value.roundToInt()}%"
