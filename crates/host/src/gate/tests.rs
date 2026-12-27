@@ -62,9 +62,11 @@ async fn readiness_reads_the_gate_verdict_for_the_repository_and_commit_after_a_
 #[tokio::test]
 async fn readiness_reads_an_active_rerun_over_the_previous_gate_verdict() {
     let root = tempfile::tempdir().unwrap();
+    let environment = crate::environment::Environment::at("test", root.path()).unwrap();
+    let folder = environment.root.join("data/gate");
     let gate = Gate::default();
     let checked = key("abc");
-    keep_status(root.path(), &checked, &Ok(passing("abc"))).unwrap();
+    keep_status(&folder, &checked, &Ok(passing("abc"))).unwrap();
 
     let started = Arc::new(tokio::sync::Notify::new());
     let release = Arc::new(tokio::sync::Notify::new());
@@ -76,15 +78,16 @@ async fn readiness_reads_an_active_rerun_over_the_previous_gate_verdict() {
     });
     let check = async {
         started.notified().await;
-        assert_eq!(gate.status(root.path(), &checked), Ok(GateStatus::Running));
+        assert_eq!(gate.status(&folder, &checked), Ok(GateStatus::Running));
         assert!(
-            gate.require_pass(root.path(), &checked)
+            gate.require_pass(&folder, &checked)
                 .unwrap_err()
                 .contains("still active")
         );
         release.notify_one();
     };
-    let (answer, _) = tokio::join!(run, check);
+    let (answer, _) =
+        crate::environment::run(Some(environment), async { tokio::join!(run, check) }).await;
     assert_eq!(answer.progress, Progress::Done(Ok(passing("abc"))));
 }
 
@@ -323,4 +326,112 @@ fn the_answer_says_how_the_commit_stands() {
 
 fn told_of(answer: &Answer) -> serde_json::Value {
     told(&key("abc"), answer)
+}
+
+#[tokio::test]
+async fn a_failed_rerun_cannot_leave_a_pass_even_if_the_verdict_cannot_be_saved() {
+    let root = tempfile::tempdir().unwrap();
+    let checked = key("abc");
+    keep_status(root.path(), &checked, &Ok(passing("abc"))).unwrap();
+    let path = status_path(root.path(), &checked);
+    let result = rerun(root.path(), &checked, || async {
+        assert!(!path.exists());
+        std::fs::create_dir(&path).unwrap();
+        Err("failed".into())
+    })
+    .await;
+    assert_eq!(result, Err("failed".into()));
+    std::fs::remove_dir(path).unwrap();
+    assert!(Gate::default().require_pass(root.path(), &checked).is_err());
+}
+
+#[tokio::test]
+async fn a_rerun_that_cannot_clear_the_verdict_stops_before_the_command() {
+    let root = tempfile::tempdir().unwrap();
+    let checked = key("abc");
+    std::fs::create_dir_all(status_path(root.path(), &checked)).unwrap();
+    assert!(
+        rerun(root.path(), &checked, || async {
+            panic!("ran without clearing the verdict")
+        })
+        .await
+        .is_err()
+    );
+}
+
+#[tokio::test]
+async fn queued_runs_follow_admission_order_and_count_only_unfinished_predecessors() {
+    let gate = Gate::default();
+    let (release, held) = tokio::sync::oneshot::channel();
+    let (finish, waiting) = tokio::sync::oneshot::channel();
+    let order = Arc::new(Mutex::new(Vec::new()));
+    let ask = |name: &'static str, hold: Option<tokio::sync::oneshot::Receiver<()>>| {
+        let order = order.clone();
+        gate.request(key(name), PATIENCE, move || async move {
+            order.lock().unwrap().push(name);
+            if let Some(hold) = hold {
+                hold.await.unwrap();
+            }
+            Ok(passing(name))
+        })
+    };
+    let check = async {
+        let ahead = || async {
+            let answer = gate
+                .request(key("three"), Duration::ZERO, || async {
+                    panic!("third request was lost")
+                })
+                .await;
+            assert!(answer.joined);
+            answer.progress
+        };
+        assert_eq!(ahead().await, Progress::Queued { ahead: 2 });
+        release.send(()).unwrap();
+        while gate.pending() == 3 {
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(ahead().await, Progress::Queued { ahead: 1 });
+        finish.send(()).unwrap();
+    };
+    tokio::join!(biased;
+        ask("one", Some(held)),
+        ask("two", Some(waiting)),
+        ask("three", None),
+        check,
+    );
+    assert_eq!(*order.lock().unwrap(), ["one", "two", "three"]);
+}
+
+#[tokio::test]
+async fn environments_share_one_turn_but_never_join_or_read_each_others_runs() {
+    use crate::environment::{Environment, run};
+    let root = tempfile::tempdir().unwrap();
+    let a = Environment::at("first", root.path()).unwrap();
+    let b = Environment::at("second", root.path()).unwrap();
+    let gate = Gate::default();
+    let (release, held) = tokio::sync::oneshot::channel();
+    let first = run(
+        Some(a),
+        gate.request(key("abc"), PATIENCE, move || async move {
+            held.await.unwrap();
+            Err("first log".into())
+        }),
+    );
+    let second = run(Some(b), async {
+        assert_eq!(
+            gate.status(&folder(), &key("abc")),
+            Ok(GateStatus::NeverRun)
+        );
+        let answer = gate
+            .request(key("abc"), Duration::ZERO, || async { Ok(passing("abc")) })
+            .await;
+        assert!(!answer.joined);
+        assert_eq!(answer.progress, Progress::Queued { ahead: 1 });
+        release.send(()).unwrap();
+        gate.request(key("abc"), PATIENCE, || async { panic!("lost run") })
+            .await
+    });
+    let (first, second) = tokio::join!(biased; first, second);
+    assert_eq!(first.progress, Progress::Done(Err("first log".into())));
+    assert_eq!(second.progress, Progress::Done(Ok(passing("abc"))));
 }

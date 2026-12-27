@@ -6,7 +6,7 @@
 //! in a terminal that stays with its output. An ask for a commit that is
 //! already queued or running joins that run rather than starting another.
 
-use std::collections::HashMap;
+use std::collections::VecDeque;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -74,13 +74,12 @@ pub struct Answer {
     pub joined: bool,
 }
 
-type Entries = HashMap<Key, watch::Receiver<Progress>>;
+type Entries = VecDeque<(PathBuf, Key, watch::Sender<Progress>)>;
 
 /// The runs asked for on a work host, which go one at a time.
 #[derive(Default)]
 pub struct Gate {
     entries: Arc<Mutex<Entries>>,
-    turn: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl Gate {
@@ -93,23 +92,36 @@ impl Gate {
         F: FnOnce() -> Fut + Send + 'static,
         Fut: Future<Output = Result<Report, String>> + Send + 'static,
     {
+        let root = folder();
         let (mut seen, joined) = {
             let mut entries = self.entries.lock().expect("the gate's lock");
-            match entries.get(&key) {
-                Some(seen) => (seen.clone(), true),
+            match entries
+                .iter()
+                .find(|(scope, queued, _)| scope == &root && queued == &key)
+            {
+                Some((_, _, told)) => (told.subscribe(), true),
                 None => {
                     let ahead = entries.len();
                     let (told, seen) = watch::channel(Progress::Queued { ahead });
-                    entries.insert(key.clone(), seen.clone());
-                    let (turn, runs) = (self.turn.clone(), self.entries.clone());
+                    entries.push_back((root, key, told.clone()));
+                    let runs = self.entries.clone();
+                    let mut turn = seen.clone();
                     crate::environment::spawn(async move {
-                        let result = {
-                            let _turn = turn.lock().await;
-                            let _ = told.send(Progress::Running);
-                            run().await
-                        };
-                        runs.lock().expect("the gate's lock").remove(&key);
-                        let _ = told.send(Progress::Done(result));
+                        if turn
+                            .wait_for(|p| matches!(p, Progress::Queued { ahead: 0 }))
+                            .await
+                            .is_err()
+                        {
+                            return;
+                        }
+                        told.send_replace(Progress::Running);
+                        let result = run().await;
+                        let mut entries = runs.lock().expect("the gate's lock");
+                        entries.pop_front();
+                        for (ahead, (_, _, next)) in entries.iter().enumerate() {
+                            next.send_replace(Progress::Queued { ahead });
+                        }
+                        told.send_replace(Progress::Done(result));
                     });
                     (seen, false)
                 }
@@ -158,9 +170,10 @@ impl Gate {
             .entries
             .lock()
             .expect("the gate's lock")
-            .get(key)
-            .cloned();
-        match active.as_ref().map(|seen| seen.borrow().clone()) {
+            .iter()
+            .find(|(scope, queued, _)| scope == root && queued == key)
+            .map(|(_, _, told)| told.borrow().clone());
+        match active {
             Some(Progress::Queued { .. }) => Ok(GateStatus::Queued),
             Some(Progress::Running) => Ok(GateStatus::Running),
             Some(Progress::Done(result)) => Ok(verdict(&result)),
@@ -255,6 +268,23 @@ fn verdict(result: &Result<Report, String>) -> GateStatus {
         },
         Err(_) => GateStatus::Failed { terminal: None },
     }
+}
+
+async fn rerun<F: Future<Output = Result<Report, String>>>(
+    root: &Path,
+    key: &Key,
+    run: impl FnOnce() -> F,
+) -> Result<Report, String> {
+    if let Err(error) = std::fs::remove_file(status_path(root, key))
+        && error.kind() != std::io::ErrorKind::NotFound
+    {
+        return Err(format!("cannot clear the previous gate verdict: {error}"));
+    }
+    let result = run().await;
+    if let Err(error) = keep_status(root, key, &result) {
+        tracing::warn!(%error, commit = %key.commit, "cannot keep the gate verdict");
+    }
+    result
 }
 
 pub(crate) fn keep_status(
@@ -476,24 +506,14 @@ fn read_end(path: &Path) -> String {
 
 /// Asks the gate of the repository holding `dir` to check its latest commit,
 /// and answers once the run ends or `wait` seconds, 600 when none, have gone.
-pub async fn ask(
+pub(crate) async fn ask(
     daemon: &Daemon,
+    watched: &crate::watch::Watched,
+    session: Option<tsumugi_model::SessionId>,
     settings: Settings,
     dir: &Path,
     wait: Option<u64>,
 ) -> crate::delegation::Result<serde_json::Value> {
-    asked(daemon, settings, dir, wait)
-        .await
-        .map(|(told, _)| told)
-}
-
-/// [`ask`], with how far the run had got when it answered.
-pub async fn asked(
-    daemon: &Daemon,
-    settings: Settings,
-    dir: &Path,
-    wait: Option<u64>,
-) -> crate::delegation::Result<(serde_json::Value, Progress)> {
     use crate::delegation::{Code, Error};
     let primary = tsumugi_vcs::worktree::primary(dir)
         .await
@@ -522,23 +542,24 @@ pub async fn asked(
         Duration::from_secs(wait.map_or(PATIENCE.as_secs(), |seconds| seconds.min(3600)));
     let daemon = daemon.clone();
     let saved = key.clone();
+    let watched = watched.clone();
+    let dir = tsumugi_sys::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
     let answer = self::gate()
         .request(key.clone(), patience, move || async move {
             let root = folder();
-            let result = run(
-                &daemon,
-                &settings,
-                &gate,
-                &primary,
-                &commit,
-                &root,
-                &crate::governor::shared_root(),
-            )
-            .await;
-            if let Err(error) = keep_status(&root, &saved, &result) {
-                tracing::warn!(%error, commit = %saved.commit, "cannot keep the gate verdict");
-            }
-            result
+            let check = rerun(&root, &saved, || async {
+                run(
+                    &daemon,
+                    &settings,
+                    &gate,
+                    &primary,
+                    &commit,
+                    &root,
+                    &crate::governor::shared_root(),
+                )
+                .await
+            });
+            crate::lessons::track_gate(&watched, &settings, session, &dir, check).await
         })
         .await;
     let mut told = told(&key, &answer);
@@ -548,7 +569,7 @@ pub async fn asked(
             format!("{uncommitted} uncommitted changes are not in the commit that was checked")
                 .into();
     }
-    Ok((told, answer.progress))
+    Ok(told)
 }
 
 /// What a session that asks is told, as the answer the tool gives.

@@ -612,3 +612,61 @@ fn a_note_is_named_by_its_project_in_a_name_any_system_keeps() {
     assert_eq!(note_name("a/b:c?"), "a-b-c.md");
     assert_eq!(note_name(" .. "), "Other work.md");
 }
+
+#[tokio::test]
+async fn a_gate_pass_only_recovers_a_failure_in_its_own_environment() {
+    use crate::environment::{Environment, run};
+    let root = tempfile::tempdir().unwrap();
+    let a = Environment::at("first", root.path()).unwrap();
+    let b = Environment::at("second", root.path()).unwrap();
+    let failed = Mutex::default();
+    let dir = Path::new("/wt/a");
+    run(Some(a.clone()), async {
+        gate_ended(&failed, dir, &gate("c1", false));
+    })
+    .await;
+    run(Some(b), async {
+        assert_eq!(gate_ended(&failed, dir, &gate("c2", true)), None);
+    })
+    .await;
+    run(Some(a), async {
+        assert_eq!(
+            gate_ended(&failed, dir, &gate("c2", true)).unwrap().commit,
+            "c1"
+        );
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_gate_failure_after_the_wait_expires_is_kept_for_both_cli_and_session_requests() {
+    use crate::gate::{Gate, Key, Progress};
+    use std::sync::Arc;
+    for session in [None, Some(SessionId::new())] {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().to_path_buf();
+        let queue = Gate::default();
+        let key = Key {
+            primary: dir.clone(),
+            commit: "c1".into(),
+        };
+        let (release, held) = tokio::sync::oneshot::channel();
+        let answer = queue
+            .request(key, Duration::ZERO, move || async move {
+                let watched = Watched::new(Arc::default(), Arc::new(|_, _| {}));
+                track_gate(&watched, &Settings::default(), session, &dir, async {
+                    held.await.unwrap();
+                    Ok(gate("c1", false))
+                })
+                .await
+            })
+            .await;
+        assert!(!matches!(answer.progress, Progress::Done(_)));
+        release.send(()).unwrap();
+        while queue.pending() != 0 {
+            tokio::task::yield_now().await;
+        }
+        let recovered = gate_ended(&FAILED, root.path(), &gate("c2", true)).unwrap();
+        assert_eq!(recovered.commit, "c1");
+    }
+}

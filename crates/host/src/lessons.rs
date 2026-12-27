@@ -303,19 +303,17 @@ pub(crate) fn report_trigger(
 }
 
 /// The failures of the gate, by the directory that asked, until one passes.
-static FAILED: LazyLock<Mutex<HashMap<PathBuf, Failure>>> = LazyLock::new(Default::default);
+type Failures = Mutex<HashMap<(PathBuf, PathBuf), Failure>>;
+static FAILED: LazyLock<Failures> = LazyLock::new(Default::default);
 
 /// Note how the gate ended for `dir`: the failure a pass of another commit
 /// recovered from, once.
-fn gate_ended(
-    failed: &Mutex<HashMap<PathBuf, Failure>>,
-    dir: &Path,
-    report: &crate::gate::Report,
-) -> Option<Failure> {
+fn gate_ended(failed: &Failures, dir: &Path, report: &crate::gate::Report) -> Option<Failure> {
+    let key = (crate::gate::folder(), dir.to_path_buf());
     let mut failed = failed.lock().unwrap_or_else(|e| e.into_inner());
     if !report.passed {
         failed.insert(
-            dir.to_path_buf(),
+            key,
             Failure {
                 commit: report.commit.clone(),
                 failed: report.failed.clone(),
@@ -325,28 +323,26 @@ fn gate_ended(
         return None;
     }
     failed
-        .remove(dir)
+        .remove(&key)
         .filter(|failure| failure.commit != report.commit)
 }
 
-/// Look for a lesson in how the gate answered `session`, which asked for
-/// `dir`: a pass after a failure of the same directory.
-pub(crate) fn gate_answered(
+/// Record the result inside the running gate so a waiter timing out cannot lose it.
+pub(crate) async fn track_gate(
     watched: &Watched,
-    settings: Settings,
-    session: SessionId,
+    settings: &Settings,
+    session: Option<SessionId>,
     dir: &Path,
-    progress: &crate::gate::Progress,
-) {
-    let crate::gate::Progress::Done(Ok(report)) = progress else {
-        return;
-    };
-    let Some(failure) = gate_ended(&FAILED, dir, report) else {
-        return;
+    check: impl Future<Output = Result<crate::gate::Report, String>>,
+) -> Result<crate::gate::Report, String> {
+    let report = check.await?;
+    let Some(failure) = gate_ended(&FAILED, dir, &report) else {
+        return Ok(report);
     };
     if !settings.lessons.enabled {
-        return;
+        return Ok(report);
     }
+    let settings = settings.clone();
     let (watched, dir, passed) = (watched.clone(), dir.to_path_buf(), report.commit.clone());
     crate::environment::spawn(async move {
         let changed = tsumugi_vcs::git::range_files(&dir, &failure.commit, &passed)
@@ -370,7 +366,10 @@ pub(crate) fn gate_answered(
             if store.lesson_drawn(&origin)? {
                 return Ok(None);
             }
-            let task = store.task_of(session)?;
+            let task = match session {
+                Some(id) => store.task_of(id)?,
+                None => None,
+            };
             let material = recovered_material(task.as_ref(), &failure, &passed, &changed, &commits);
             trigger(
                 store,
@@ -389,6 +388,7 @@ pub(crate) fn gate_answered(
             Err(error) => tracing::debug!(%error, "cannot look for a lesson in a gate's recovery"),
         }
     });
+    Ok(report)
 }
 
 /// Look for a lesson in `trigger` in the background.
