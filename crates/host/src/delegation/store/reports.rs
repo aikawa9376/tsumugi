@@ -29,7 +29,7 @@ pub(super) const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS schedule_reports (
      );
      CREATE INDEX IF NOT EXISTS schedule_reports_by_scope ON schedule_reports(scope, event);
      CREATE TABLE IF NOT EXISTS schedule_awaited (
-         schedule TEXT PRIMARY KEY,
+         schedule TEXT NOT NULL,
          number INTEGER NOT NULL,
          title TEXT NOT NULL,
          dir TEXT NOT NULL,
@@ -37,8 +37,33 @@ pub(super) const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS schedule_reports (
          since_ms INTEGER NOT NULL,
          bot TEXT,
          issue TEXT,
-         session TEXT
+         session TEXT,
+         tick TEXT,
+         before_ms INTEGER,
+         PRIMARY KEY (schedule, due_ms)
      );";
+
+pub(super) fn migrate_awaited(db: &Connection) -> Result<()> {
+    db.execute_batch(SCHEMA)?;
+    if db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('schedule_awaited') WHERE name='tick')",
+        [],
+        |row| row.get::<_, bool>(0),
+    )? {
+        return Ok(());
+    }
+    db.execute_batch("ALTER TABLE schedule_awaited RENAME TO old_awaited;")?;
+    db.execute_batch(SCHEMA)?;
+    db.execute_batch(
+        "INSERT INTO schedule_awaited
+         SELECT a.*, (SELECT m.id FROM messages m WHERE m.recipient=a.session
+             AND m.delivered=0 AND m.kind IN ('tick','bot_prompt')
+             AND instr(m.body, 'schedule_tick' || char(10) || 'schedule: #' || a.number || ' ') = 1 LIMIT 1), NULL
+         FROM old_awaited a;
+         DROP TABLE old_awaited;",
+    )?;
+    Ok(())
+}
 
 const COLUMNS: &str = "r.id, r.title, r.at_ms, r.project, r.bot, r.issue, r.session, r.event,
      r.event > (SELECT acknowledged FROM catch_up_checkpoint WHERE singleton = 1)";
@@ -52,6 +77,8 @@ pub struct Awaited {
     pub due_ms: u64,
     /// When the run was started.
     pub since_ms: u64,
+    /// The next tick handed to the same chat, even if already reported.
+    pub before_ms: Option<u64>,
     pub of: Source,
 }
 
@@ -68,22 +95,28 @@ pub enum Source {
     Issue(Option<(LocalIssueState, Option<SessionId>)>),
 }
 
-/// Await the report of `run`, which `schedule` started, in place of one still
-/// awaited from its run before.
+/// Await the report of `run`, which `schedule` started, for this due time.
 pub(super) fn await_report(
     db: &Connection,
     schedule: &Schedule,
     run: &ScheduleRun,
-    session: Option<SessionId>,
+    chat: Option<(SessionId, String)>,
 ) -> Result<()> {
     let bot = match &schedule.target {
         ScheduleTarget::Bot { bot, .. } => Some(bot),
         _ => None,
     };
+    let (session, tick) = chat.map(|(id, tick)| (id.to_string(), tick)).unzip();
+    if let Some(session) = &session {
+        db.execute(
+            "UPDATE schedule_awaited SET before_ms=?2 WHERE session=?1 AND before_ms IS NULL",
+            params![session, run.at_ms as i64],
+        )?;
+    }
     db.execute(
-        "INSERT OR REPLACE INTO schedule_awaited
-             (schedule, number, title, dir, due_ms, since_ms, bot, issue, session)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        "INSERT INTO schedule_awaited
+             (schedule, number, title, dir, due_ms, since_ms, bot, issue, session, tick)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         params![
             schedule.id,
             schedule.number as i64,
@@ -93,7 +126,8 @@ pub(super) fn await_report(
             run.at_ms as i64,
             bot,
             run.issue,
-            session.map(|id| id.to_string()),
+            session,
+            tick,
         ],
     )?;
     Ok(())
@@ -164,8 +198,7 @@ impl Store {
         let mut query = self.connection.prepare_cached(
             "SELECT a.schedule, a.number, a.due_ms, a.since_ms, a.issue, a.session,
                     i.state, i.session,
-                    EXISTS (SELECT 1 FROM messages m WHERE m.recipient = a.session
-                            AND m.delivered = 0 AND m.kind IN ('tick', 'bot_prompt'))
+                    EXISTS (SELECT 1 FROM messages m WHERE m.id = a.tick AND m.delivered = 0), a.before_ms
                FROM schedule_awaited a LEFT JOIN local_issues i ON i.id = a.issue",
         )?;
         let mut rows = query.query([])?;
@@ -198,6 +231,7 @@ impl Store {
                 number: row.get::<_, i64>(1)?.unsigned_abs(),
                 due_ms: row.get::<_, i64>(2)?.unsigned_abs(),
                 since_ms: row.get::<_, i64>(3)?.unsigned_abs(),
+                before_ms: row.get::<_, Option<i64>>(9)?.map(i64::unsigned_abs),
                 of,
             });
         }

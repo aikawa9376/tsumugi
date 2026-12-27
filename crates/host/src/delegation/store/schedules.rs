@@ -608,6 +608,7 @@ impl Store {
             }
             _ => None,
         };
+        let mut chat = None;
         let settled = settle_held(
             &transaction,
             &schedule,
@@ -618,19 +619,20 @@ impl Store {
                 let recipient = recipient
                     .as_ref()
                     .expect("only a ready Home Chat receives a tick");
-                insert_tick(
+                let tick = insert_tick(
                     t,
                     recipient.id,
-                    &bot_tick_body(&schedule),
+                    &bot_tick_body(&schedule, now_ms),
                     crate::bots::scheduled_prompt_uses_terminal(recipient),
-                )
-                .map(|_| ())
+                )?;
+                chat = Some((recipient.id, tick.to_string()));
+                Ok(())
             },
         )?;
-        if let (Some(run), Some(recipient)) = (&settled.0, &recipient)
+        if let Some(run) = &settled.0
             && run.outcome == RunOutcome::Delivered
         {
-            await_report(&transaction, &schedule, run, Some(recipient.id))?;
+            await_report(&transaction, &schedule, run, chat)?;
         }
         transaction.commit()?;
         Ok(settled)
@@ -977,10 +979,10 @@ fn bot_gone(schedule: &Schedule) -> String {
     )
 }
 
-fn bot_tick_body(schedule: &Schedule) -> String {
+fn bot_tick_body(schedule: &Schedule, now_ms: u64) -> String {
     format!(
-        "schedule_tick\nschedule: #{} {}\n\nThis is a scheduled run. Keep only durable lessons under your normal memory rules. If the run finds something worth keeping, put a note in memory/journal/schedule-{}.md in your bot home. Then end your turn with the report itself, whole and in Markdown: the user reads those last words on their own, apart from this conversation.\n\n{}",
-        schedule.number, schedule.name, schedule.number, schedule.prompt
+        "schedule_tick\nschedule: #{} {}\nschedule_run: #{} {now_ms}\n\nThis is a scheduled run. Keep only durable lessons under your normal memory rules. If the run finds something worth keeping, put a note in memory/journal/schedule-{}.md in your bot home. Then end your turn with the report itself, whole and in Markdown: the user reads those last words on their own, apart from this conversation.\n\n{}",
+        schedule.number, schedule.name, schedule.number, schedule.number, schedule.prompt
     )
 }
 

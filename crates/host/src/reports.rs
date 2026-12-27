@@ -100,17 +100,17 @@ fn judge(answer: Option<Answer>, ago: Duration) -> Verdict {
 /// A run whose turn was seen to have ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Ended {
-    due_ms: u64,
     finished: bool,
     since: Instant,
     /// Whether nothing more is to be read of it until it goes on.
     read: bool,
 }
 
-/// The runs whose turn ended, by schedule.
-static ENDED: LazyLock<Mutex<HashMap<String, Ended>>> = LazyLock::new(Default::default);
+/// The runs whose turn ended, by schedule and due time.
+type RunKey = (String, u64);
+static ENDED: LazyLock<Mutex<HashMap<RunKey, Ended>>> = LazyLock::new(Default::default);
 
-fn ended() -> std::sync::MutexGuard<'static, HashMap<String, Ended>> {
+fn ended() -> std::sync::MutexGuard<'static, HashMap<RunKey, Ended>> {
     ENDED.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -120,22 +120,26 @@ pub(crate) async fn follow(sessions: &[Session]) -> Result<(), String> {
     let awaited = with_store(&root(), |store| store.awaited_reports())
         .await
         .map_err(|e| e.to_string())?;
-    ended().retain(|schedule, _| awaited.iter().any(|run| run.schedule == *schedule));
+    ended().retain(|(schedule, due), _| {
+        awaited
+            .iter()
+            .any(|run| run.schedule == *schedule && run.due_ms == *due)
+    });
     for run in awaited {
+        let key = (run.schedule.clone(), run.due_ms);
         let listed = |id| sessions.iter().find(|s| s.delegation == Some(id)).cloned();
         match step(&run.of, listed, crate::replies::awaits) {
             Step::Wait => {
-                ended().remove(&run.schedule);
+                ended().remove(&key);
             }
             Step::Forget => forget(run).await?,
             Step::Read { writer, finished } => {
                 let now = Instant::now();
                 let mut turn = ended()
-                    .get(&run.schedule)
+                    .get(&key)
                     .copied()
-                    .filter(|e| e.due_ms == run.due_ms && e.finished == finished)
+                    .filter(|e| e.finished == finished)
                     .unwrap_or(Ended {
-                        due_ms: run.due_ms,
                         finished,
                         since: now,
                         read: false,
@@ -147,9 +151,8 @@ pub(crate) async fn follow(sessions: &[Session]) -> Result<(), String> {
                     read_answer(&run, listed(writer), writer).await?,
                     now.duration_since(turn.since),
                 );
-                ended().insert(run.schedule.clone(), turn);
+                ended().insert(key.clone(), turn);
                 turn.read = verdict != Verdict::Again;
-                let schedule = run.schedule.clone();
                 match verdict {
                     Verdict::Again => {}
                     Verdict::Keep(answer) => {
@@ -165,7 +168,7 @@ pub(crate) async fn follow(sessions: &[Session]) -> Result<(), String> {
                 }
                 // Only now, so that a report that could not be kept is tried
                 // again.
-                ended().insert(schedule, turn);
+                ended().insert(key, turn);
             }
         }
     }
@@ -199,18 +202,59 @@ async fn read_answer(
         return Ok(None);
     };
     let of = run.of.clone();
-    let marker = format!("schedule: #{} ", run.number);
+    let number = run.number;
     let since_ms = run.since_ms;
+    let before_ms = run.before_ms;
     crate::environment::spawn_blocking(move || {
         reader.read();
         let messages = reader.messages();
         match of {
-            Source::Chat { .. } => turn_answer(&messages, &marker, since_ms),
+            Source::Chat { .. } => chat_answer(&messages, number, since_ms, before_ms),
             Source::Issue(_) => fullest_answer(&messages),
         }
     })
     .await
     .map_err(|e| e.to_string())
+}
+
+fn chat_answer(
+    messages: &[tsumugi_model::conversation::Message],
+    number: u64,
+    since_ms: u64,
+    before_ms: Option<u64>,
+) -> Option<Answer> {
+    // Agents that hide ticks leave only timestamps. Others omit timestamps
+    // but keep the tick, including its run marker.
+    let marker = format!("schedule_run: #{number} {since_ms}\n");
+    let legacy = format!("schedule: #{number} ");
+    let mut start = None;
+    let mut end = messages.len();
+    for (at, message) in messages.iter().enumerate() {
+        if before_ms.is_some_and(|limit| message.at_ms.is_some_and(|ms| ms >= limit)) {
+            end = at;
+            break;
+        }
+        let prompt = if message.incoming.is_some() {
+            message.tool.as_ref().and_then(|t| t.output.as_deref()).unwrap_or(&message.text)
+        } else if message.role == tsumugi_model::conversation::Role::User && message.tool.is_none() {
+            &message.text
+        } else {
+            continue;
+        };
+        if prompt.contains(&marker) {
+            start = Some((at, &marker));
+        } else if !prompt.contains("\nschedule_run: #") && prompt.contains(&legacy) && message.at_ms.is_none_or(|ms| ms >= since_ms) {
+            start = Some((at, &legacy));
+        } else if before_ms.is_some() && prompt.contains("\nschedule_run: #") && message.at_ms.is_none_or(|ms|ms >= since_ms) && start.is_some() {
+            end = at;
+            break;
+        }
+    }
+    if let Some((start, found)) = start {
+        turn_answer(&messages[start..end], found, 0)
+    } else {
+        turn_answer(&messages[..end], &marker, since_ms)
+    }
 }
 
 pub(crate) async fn read(id: u64) -> Result<tsumugi_protocol::Answer, String> {
@@ -306,5 +350,41 @@ mod tests {
         );
         assert_eq!(judge(None, SETTLE), Verdict::Again);
         assert_eq!(judge(None, SILENT), Verdict::Nothing);
+    }
+}
+
+#[test]
+fn a_later_tick_cannot_supply_the_previous_report() {
+    use tsumugi_model::conversation::{Message, Role};
+    let message = |role, text: &str, at_ms| Message {
+        role,
+        text: text.into(),
+        at_ms,
+        thinking: false,
+        narration: false,
+        turn_error: false,
+        incoming: None,
+        tool: None,
+    };
+    for timed in [true, false] {
+        let messages = [
+            message(
+                Role::User,
+                "schedule: #1 Brief\nschedule_run: #1 10\n",
+                timed.then_some(10),
+            ),
+            message(Role::Assistant, "first", timed.then_some(15)),
+            message(
+                Role::User,
+                "schedule: #1 Brief\nschedule_run: #1 20\n",
+                timed.then_some(20),
+            ),
+            message(Role::Assistant, "second", timed.then_some(25)),
+        ];
+        assert_eq!(
+            chat_answer(&messages, 1, 10, Some(20)).unwrap().text,
+            "first"
+        );
+        assert_eq!(chat_answer(&messages, 1, 20, None).unwrap().text, "second");
     }
 }
