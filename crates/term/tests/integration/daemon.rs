@@ -412,6 +412,25 @@ async fn an_ended_session_is_listed_no_more() {
 }
 
 #[tokio::test]
+async fn cancelling_the_daemon_drops_its_session_counter() {
+    let dir = socket_dir();
+    let socket = dir.path().join("d.sock");
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let server = tokio::spawn(async move {
+        Daemon::serve(&socket, Duration::from_secs(60), move |count| {
+            let _ = tx.send(count);
+        })
+        .await
+    });
+    let next = tokio::time::timeout(Duration::from_secs(5), rx.recv()).await;
+    assert_eq!(next.unwrap(), Some(0));
+    server.abort();
+    assert!(server.await.unwrap_err().is_cancelled());
+    let next = tokio::time::timeout(Duration::from_secs(5), rx.recv()).await;
+    assert_eq!(next.unwrap(), None);
+}
+
+#[tokio::test]
 async fn the_daemon_tells_how_many_sessions_run_as_they_start_and_end() {
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
     let (d, _dir) = daemon_telling(move |n| {

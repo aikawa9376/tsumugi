@@ -156,7 +156,9 @@ impl Daemon {
         // felis tells no one of a session starting, so the pool is counted
         // on a timer rather than on its changes.
         let counted = Arc::clone(&pool);
-        let counting = tokio::spawn(async move {
+        // Cancelling the server must also drop the counter's share of the pool.
+        let mut counting = tokio::task::JoinSet::new();
+        counting.spawn(async move {
             let mut tick = tokio::time::interval(every);
             loop {
                 tick.tick().await;
@@ -170,7 +172,6 @@ impl Daemon {
             pool,
         )
         .await;
-        counting.abort();
         served.map_err(|e| Error::Protocol(e.to_string()))
     }
 
