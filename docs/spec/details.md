@@ -45,7 +45,7 @@ its buttons), Conversation and Files, over a foot of its checks.
 The Overview of a bot or its Home Chat previews the last reply before
 [a switch](bots.md#switching-a-home-chat), with its time and whether a tidy
 prompted the switch. Expand it to read the whole reply and open the
-original conversation in history.
+ended session's summary without starting another agent.
 
 ## Components
 

@@ -803,7 +803,7 @@ shows none.
 
 Beside reports, [Catch Up](catch-up.md) previews replies from before a
 Home Chat switch with the bot's name and the time. Tap to read the whole
-reply and open the original conversation from there.
+reply, then open the ended session's summary.
 
 Catch Up lists the pending [lesson candidates](lessons.md) of a project above
 its reports. **Save** approves one as it stands, **Edit** opens it to reword it
