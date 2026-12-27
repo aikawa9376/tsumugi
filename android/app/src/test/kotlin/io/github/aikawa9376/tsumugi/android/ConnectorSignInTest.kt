@@ -8,6 +8,8 @@ import io.github.aikawa9376.tsumugi.core.ConnectorLoginOutcome
 import io.github.aikawa9376.tsumugi.core.ConnectorLoginStart
 import io.github.aikawa9376.tsumugi.core.RedirectCheck
 import java.net.Socket
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -356,6 +358,31 @@ class ConnectorSignInTest {
         assertEquals("http://localhost:47293/callback", waiting.await())
         // The port is free again once the wait ended.
         assertNotNull(LoopbackListener.bind(port = port) { CallbackReply("", null) })
+    }
+
+    @Test
+    fun cancellingReleasesTheLoopbackPortBeforeTheListenerReturns() = runBlocking {
+        val serving = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val listener = LoopbackListener.bind(port = 0) {
+            serving.countDown()
+            release.await(10, TimeUnit.SECONDS)
+            CallbackReply("", null)
+        }!!
+        val port = listener.port
+        val waiting = async(Dispatchers.Default) { listener.redirected(5_000) }
+        try {
+            Socket("127.0.0.1", port).use { client ->
+                client.getOutputStream().write("GET / HTTP/1.1\r\n\r\n".toByteArray())
+                assertTrue(serving.await(5, TimeUnit.SECONDS))
+                waiting.cancel()
+                LoopbackListener.bind(port) { CallbackReply("", null) }.use { assertNotNull(it) }
+            }
+        } finally {
+            release.countDown()
+            waiting.cancel()
+            listener.close()
+        }
     }
 
     @Test
