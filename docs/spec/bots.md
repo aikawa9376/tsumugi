@@ -113,6 +113,24 @@ An interrupted tidy closes with its terminal and is never restored. Its
 interruption is recorded separately so the next tidy covers the same
 conversations. A scheduled tidy retries within its original catch-up window.
 
+A scheduled tidy starts only when there is something to take in. When no
+conversation of the bot was written to since its last tidy that ended well, it
+opens no session and reports no failure; its run says there was nothing new. A
+`MEMORY.md` the user edited does not count: a tidy takes in what conversations
+taught, and the edit already says what the user wants remembered.
+
+It also waits while the account that the bot's profile and model run on is
+short, judged as the [usage guard](resource-limits.md#usage-left) judges a
+start. What the guard keeps is kept from a tidy too, since nobody waits for one,
+and an account with nothing left holds it even with the guard off, since it
+would stop at once. It starts once when there is enough again, within the same
+twelve hours; after that the night is recorded as skipped. A tidy that stops
+without ending well while the account is short is tried again in the same way.
+One that fails for another reason is reported and not tried again.
+
+A tidy started by hand, from the bot's sheet, `bot.tidy` or
+`tsumugi schedule run`, starts whatever is new and whatever is left.
+
 A tidy writes the memory and nothing else the user wrote: a `SOUL.md` it
 changed is put back when it ends. The memory it replaced and what changed
 stay in the bot's home, the latest ten of them, for the user to read and
@@ -798,6 +816,11 @@ claiming a review or lost confirmation, check its Home Chat and the
 - a tidy schedule is never queued as an issue
 - a tidy schedule starts a tidy for a bot that exists and pauses for one that is gone
 - only a tidy whose turn ended ended well
+- a scheduled tidy with nothing new opens no session and says so on its run
+- a tidy asked for by hand is told from one that came due
+- a tidy waits while its account is short, starts once when it is not and is skipped past its grace
+- a tidy that stopped while its account was short is tried again and no other failure is
+- a tidy is kept off a spent account whether or not the usage guard is on
 - a home chat that works or waits is not settled
 - a switch ends a settled home chat leaves one that works and marks where none runs
 - the switch after a tidy is on until the user turns it off
