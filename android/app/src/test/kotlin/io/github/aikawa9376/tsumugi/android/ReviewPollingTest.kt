@@ -6,6 +6,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ReviewPollingTest {
+    @Test
+    fun a_lost_connection_keeps_the_tab_until_the_machine_answers() {
+        val before = ReviewSource(SessionKey("office", "a"), "first", "/w")
+        val after = before.copy(generation = "second")
+        assertEquals(before, shownReviewSource(null, before, answered = false))
+        assertEquals(after, shownReviewSource(after, before, answered = true))
+        assertEquals(null, shownReviewSource(null, before, answered = true))
+    }
+
     @Test fun outsideGitStopsEvenWhileWorking() {
         assertFalse(ReviewRefresh.Stop.wakes(false, true))
         assertEquals(ReviewPoll(null, ReviewRefresh.Stop), reviewPoll(3u, Result.success(null), true))

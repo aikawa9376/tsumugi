@@ -67,6 +67,7 @@ import androidx.compose.material3.LocalContentColor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -104,6 +105,11 @@ import kotlin.math.roundToInt
 private val SWIPE_BACK_DISTANCE = 96.dp
 
 internal fun offersComposerSideChat(offered: Boolean, sendEnabled: Boolean): Boolean = offered && sendEnabled
+
+/** Whether the prompt box shows: there is something to answer, to send or to pick for it. */
+internal fun showsComposer(waited: Boolean, hasWords: Boolean, dictating: Boolean, history: Boolean, draft: Draft): Boolean =
+    waited || hasWords || dictating || history || draft.images.isNotEmpty() || draft.files.isNotEmpty() ||
+        draft.preparingImage || draft.imageProblem != null || draft.sending || draft.delivery != null
 
 internal fun waitingInComposer(target: PromptTarget?, timeline: Boolean): Boolean =
     target?.wait != null && !timeline
@@ -143,13 +149,16 @@ internal fun SessionPane(
     val sessionLinks = remember(codes) { SessionLinks(codes) { openTarget(sessionByCode(it, sessionsNow)) } }
     val reviewActions = LocalReviewActions.current
     val onPause = LocalPauseSession.current
-    val reviewSource = if (screen.reviewSupported && session != null) {
+    val connected = screen.standing == Standing.Live
+    val liveSource = if (screen.reviewSupported && session != null) {
         screen.generation?.let { ReviewSource(selection, it, session.cwd, selection in screen.reviewUncommitted) }
     } else null
-    val connected = screen.standing == Standing.Live
+    val keptSource = remember(selection) { arrayOfNulls<ReviewSource>(1) }
+    if (liveSource != null) keptSource[0] = liveSource
+    val reviewSource = shownReviewSource(liveSource, keptSource[0], connected && screen.generation != null)
     // The button's number is that of the whole change, so choosing a range does not restart it.
     val countSource = reviewSource?.copy(uncommittedOnly = false)
-    var changedFiles by remember(countSource) { mutableStateOf<UInt?>(null) }
+    var changedFiles by remember(selection, countSource?.directory) { mutableStateOf<UInt?>(null) }
     val activeNow by rememberUpdatedState(reviewActive(session?.state, session?.workingSinceMs != null))
     ForegroundPolling(countSource, reviewActions, connected) {
         if (countSource != null && reviewActions != null && connected) {
@@ -339,10 +348,12 @@ internal fun SessionPane(
                     derivedStateOf { draftFields[selection].text.isNotEmpty() }
                 }
                 val dictating = LocalVoiceDrafts.current?.dictating == selection
-                if (pickerSource != null && (target != null || hasWords || dictating || draft.images.isNotEmpty() ||
-                    draft.files.isNotEmpty() || draft.preparingImage || draft.imageProblem != null || draft.sending || draft.delivery != null)
+                val history = remember(selection, screen.promptSelectionRevision) { mutableStateOf(false) }
+                if (pickerSource != null &&
+                    showsComposer(target != null, hasWords, dictating, history.value, draft)
                 ) {
                     Composer(
+                        history = history,
                         draft = draft,
                         pickerSource = pickerSource,
                         commands = detail?.commands.orEmpty(),
@@ -605,6 +616,8 @@ private fun TaskHistory(task: TimelineTask) {
 
 @Composable
 private fun Composer(
+    /** Whether the history is picked from, which a lost connection does not close. */
+    history: MutableState<Boolean>,
     draft: Draft,
     pickerSource: PromptPickerSource,
     commands: List<PromptCommand>,
@@ -633,7 +646,7 @@ private fun Composer(
     val busy = draft.sending || sideChatStarting
     val actions = LocalComposerPickerActions.current
     var showCommands by remember(pickerSource) { mutableStateOf(false) }
-    var showHistory by remember(pickerSource.selection) { mutableStateOf(false) }
+    var showHistory by history
     var restoreFocus by remember(pickerSource.selection) { mutableStateOf(false) }
     val inputFocus = remember(pickerSource.session) { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
