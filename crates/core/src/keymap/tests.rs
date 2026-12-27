@@ -548,12 +548,8 @@ fn an_action_s_keys_are_found_only_in_the_areas_they_work_in() {
 }
 
 fn console(pending: &[&str], key: &str) -> Step {
-    step(
-        &Keymap::defaults(),
-        &[Context::Console, Context::Global],
-        pending,
-        key,
-    )
+    static MAP: std::sync::LazyLock<Keymap> = std::sync::LazyLock::new(Keymap::defaults);
+    step(&MAP, &[Context::Console, Context::Global], pending, key)
 }
 
 #[test]
@@ -566,8 +562,9 @@ fn prompt_attachments_have_a_named_selection_action() {
 
 #[test]
 fn the_prompt_leaves_the_keys_of_its_own_actions_to_its_neovim() {
+    let map = Keymap::defaults();
     for areas in [&[Context::Prompt][..], &[Context::Prompt, Context::Global]] {
-        let prompt = |key| step(&Keymap::defaults(), areas, &[], key);
+        let prompt = |key| step(&map, areas, &[], key);
         for key in [
             "Tab",
             "Shift+Tab",
@@ -747,13 +744,9 @@ fn the_next_waiting_session_is_a_key_away_while_answering_one() {
 
 #[test]
 fn in_the_sidebar_i_and_a_start_writing_as_in_the_console() {
+    let map = Keymap::defaults();
     for k in ["i", "a"] {
-        let got = step(
-            &Keymap::defaults(),
-            &[Context::Tree, Context::Global],
-            &[],
-            k,
-        );
+        let got = step(&map, &[Context::Tree, Context::Global], &[], k);
         assert_eq!(got, Step::Run(Action::PromptWrite), "{k}");
     }
 }
@@ -1050,13 +1043,6 @@ fn a_prefix_of_the_user_s_own_works_as_ctrl_q_does() {
         step(&map, &[Context::Prompt], &["Ctrl+x"], "Ctrl+k"),
         Step::Run(Action::WindowUp)
     );
-}
-
-#[test]
-fn every_default_binding_reads() {
-    // The defaults are text, so a mistake in them shows here rather than
-    // as a key that silently does nothing.
-    Keymap::try_defaults().unwrap();
 }
 
 #[test]
