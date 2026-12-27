@@ -20,10 +20,22 @@ pub enum Step {
     Changed,
 }
 
+async fn require_idle(main: &Path) -> Result<()> {
+    if let Some(operation) = crate::branch::operation(main).await {
+        return Err(format!(
+            "a {} is in progress in {}; finish or abort it before syncing",
+            operation.name(),
+            main.display()
+        ));
+    }
+    Ok(())
+}
+
 /// How the main checkout at `main` stands before a sync begins, refused
 /// while it holds work of its own: a change, a file Git does not ignore that
 /// it does not track, or an operation under way.
 pub async fn begin(main: &Path) -> Result<Before> {
+    require_idle(main).await?;
     let status = git(
         main,
         &["status", "--porcelain", "--untracked-files=normal"],
@@ -91,6 +103,7 @@ pub async fn show(main: &Path, worktree: &Path, last: Option<&str>) -> Result<St
     // so what Git ignores, builds and caches, stays.
     // The files are `from`, so its index is too, and the merge moves only
     // what differs.
+    require_idle(main).await?;
     git(main, &["read-tree", &from], None).await?;
     // Reading a tree into the index forgets what it knew of the files on
     // disk; refreshing it lets the merge see they are unchanged.
@@ -129,6 +142,7 @@ pub async fn end(main: &Path, before: &Before, last: &str) -> Result<()> {
     .await?
     .trim()
     .to_owned();
+    require_idle(main).await?;
     git(main, &["read-tree", last], None).await?;
     let _ = git(main, &["update-index", "-q", "--refresh"], None).await;
     git(main, &["read-tree", "-m", "-u", last, &to], None).await?;
@@ -336,6 +350,14 @@ mod tests {
         );
         assert_eq!(run(&main, &["branch", "--show-current"]), "");
         assert_eq!(read(&main, "a.txt").as_deref(), Some("uncommitted"));
+    }
+
+    #[tokio::test]
+    async fn a_clean_edit_stop_in_a_rebase_keeps_its_checkout() {
+        let dir = tempfile::tempdir().unwrap();
+        let (main, _) = repository(dir.path());
+        std::fs::create_dir(main.join(".git/rebase-merge")).unwrap();
+        assert!(begin(&main).await.unwrap_err().contains("rebase"));
     }
 
     #[tokio::test]
