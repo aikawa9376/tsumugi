@@ -793,24 +793,10 @@ fn the_status_line_says_why_the_sessions_cannot_be_listed_while_they_cannot() {
 #[test]
 fn a_task_s_folder_is_named_by_the_task_s_title() {
     let task = tsumugi_model::LocalIssue {
-        hidden: false,
-        number: 0,
-        members: Vec::new(),
-        id: "29cf7517".into(),
-        dir: "/tasks/29cf7517".into(),
         title: "Members".into(),
-        body: String::new(),
         state: tsumugi_model::LocalIssueState::Running,
-        record: None,
-        session: None,
-        error: None,
-        schedule: None,
-        attempts: Vec::new(),
         project: Some("p1".into()),
-        priority: Default::default(),
-        after: Vec::new(),
-        bot: None,
-        requester: None,
+        ..crate::testing::open_issue("29cf7517", "/tasks/29cf7517")
     };
     let tasks = [task];
     let named = |path: &str| task_named(Path::new(path), &tasks);
@@ -822,24 +808,10 @@ fn a_task_s_folder_is_named_by_the_task_s_title() {
 #[test]
 fn a_session_started_for_an_issue_is_named_on_its_tab_by_the_issue_s_title() {
     let issue = |id: &str, title: &str, session: Option<&str>| tsumugi_model::LocalIssue {
-        hidden: false,
-        number: 0,
-        members: Vec::new(),
-        id: id.into(),
-        dir: "/r".into(),
         title: title.into(),
-        body: String::new(),
         state: tsumugi_model::LocalIssueState::Running,
-        record: None,
         session: session.map(Into::into),
-        error: None,
-        schedule: None,
-        attempts: Vec::new(),
-        project: None,
-        priority: Default::default(),
-        after: Vec::new(),
-        bot: None,
-        requester: None,
+        ..crate::testing::open_issue(id, "/r")
     };
     let issues = [
         issue("i1", "Fix the login", Some("a")),
@@ -953,24 +925,10 @@ fn linked_pull_demand_follows_the_visible_task_rows_and_issue_sheet() {
     use tsumugi_model::github::{LinkedPull, PullKey, PullStage};
 
     let issue = |id: &str, hidden| tsumugi_model::LocalIssue {
-        id: id.into(),
-        title: id.into(),
-        dir: format!("/tasks/{id}").into(),
         project: Some("p".into()),
         state: tsumugi_model::LocalIssueState::Running,
         hidden,
-        number: 0,
-        body: String::new(),
-        record: None,
-        session: None,
-        error: None,
-        schedule: None,
-        attempts: Vec::new(),
-        members: Vec::new(),
-        priority: Default::default(),
-        after: Vec::new(),
-        bot: None,
-        requester: None,
+        ..crate::testing::open_issue(id, &format!("/tasks/{id}"))
     };
     let link = |number| LinkedPull {
         key: PullKey {

@@ -85,3 +85,26 @@ pub fn shows_there<S: Into<Session>>(
     })
     .event_from(there(), listing(sessions))
 }
+
+pub fn open_issue(id: &str, dir: &str) -> tsumugi_model::LocalIssue {
+    tsumugi_model::LocalIssue {
+        hidden: false,
+        number: 0,
+        members: Vec::new(),
+        project: None,
+        id: id.into(),
+        dir: dir.into(),
+        title: id.into(),
+        body: String::new(),
+        state: tsumugi_model::LocalIssueState::Open,
+        record: None,
+        session: None,
+        error: None,
+        schedule: None,
+        attempts: Vec::new(),
+        priority: Default::default(),
+        after: Vec::new(),
+        bot: None,
+        requester: None,
+    }
+}

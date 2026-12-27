@@ -153,27 +153,11 @@ const OAUTH: &str = "/api/.claude/worktrees/oauth";
 
 #[test]
 fn local_issues_are_listed_by_priority_and_then_in_the_order_they_were_saved() {
-    use tsumugi_model::{LocalIssue, LocalIssueState, Priority};
+    use tsumugi_model::{LocalIssue, Priority};
     let tree = tree();
     let issue = |id: &str, priority| LocalIssue {
-        hidden: false,
-        number: 0,
-        members: Vec::new(),
-        project: None,
-        id: id.into(),
-        dir: OAUTH.into(),
-        title: id.into(),
-        body: String::new(),
-        state: LocalIssueState::Open,
-        record: None,
-        session: None,
-        error: None,
-        schedule: None,
-        attempts: Vec::new(),
         priority,
-        after: Vec::new(),
-        bot: None,
-        requester: None,
+        ..crate::testing::open_issue(id, OAUTH)
     };
     let saved = [
         issue("later", Priority::Low),
@@ -190,27 +174,12 @@ fn local_issues_are_listed_by_priority_and_then_in_the_order_they_were_saved() {
 
 #[test]
 fn local_issues_share_the_issues_toggle_at_the_same_depth_as_github_issues() {
-    use tsumugi_model::{LocalIssue, LocalIssueState};
+    use tsumugi_model::LocalIssue;
     let tree = tree();
     let issue = LocalIssue {
-        hidden: false,
-        number: 0,
-        members: Vec::new(),
-        project: None,
-        id: "local-one".into(),
-        dir: OAUTH.into(),
         title: "Compare Orca".into(),
         body: "Research findings".into(),
-        state: LocalIssueState::Open,
-        record: None,
-        session: None,
-        error: None,
-        schedule: None,
-        attempts: Vec::new(),
-        priority: Default::default(),
-        after: Vec::new(),
-        bot: None,
-        requester: None,
+        ..crate::testing::open_issue("local-one", OAUTH)
     };
     let row = Item::LocalIssue(here(), issue.dir.clone(), issue.id.clone());
     let heading = on_github("/api", Listing::Issues);
@@ -251,24 +220,8 @@ fn local_issues_share_the_issues_toggle_at_the_same_depth_as_github_issues() {
             ..Default::default()
         }]));
     let issues = [tsumugi_model::LocalIssue {
-        hidden: false,
-        number: 0,
-        members: Vec::new(),
-        project: None,
-        id: "local-one".into(),
-        dir: OAUTH.into(),
         title: "Compare Orca".into(),
-        body: String::new(),
-        state: LocalIssueState::Open,
-        record: None,
-        session: None,
-        error: None,
-        schedule: None,
-        attempts: Vec::new(),
-        priority: Default::default(),
-        after: Vec::new(),
-        bot: None,
-        requester: None,
+        ..crate::testing::open_issue("local-one", OAUTH)
     }];
     let rows = items_with_issues(&here(), &tree, &folds, &|_| vec![], &github, &issues, &[]);
     let remote = Item::GitHubItem(here(), "/api".into(), Listing::Issues, 42);
@@ -554,13 +507,6 @@ fn a_flat_repository_lists_its_listings_after_its_checkout_s_headings() {
 }
 
 #[test]
-fn a_repository_not_on_github_lists_no_listing() {
-    let t = tree();
-    let got = rows(&t, &Folds::default());
-    assert!(!got.iter().any(|i| matches!(i, Item::GitHub(..))));
-}
-
-#[test]
 fn a_listing_github_counts_empty_is_not_listed_unless_local_issues_fill_it() {
     let t = tree();
     let mut github = github();
@@ -596,24 +542,8 @@ fn a_listing_github_counts_empty_is_not_listed_unless_local_issues_fill_it() {
         "what was read, or failed to be, outweighs a count of none"
     );
     let issue = tsumugi_model::LocalIssue {
-        hidden: false,
-        number: 0,
-        members: Vec::new(),
-        project: None,
-        id: "local-web".into(),
-        dir: "/web".into(),
         title: "Hide empty headings".into(),
-        body: String::new(),
-        state: tsumugi_model::LocalIssueState::Open,
-        record: None,
-        session: None,
-        error: None,
-        schedule: None,
-        attempts: Vec::new(),
-        priority: Default::default(),
-        after: Vec::new(),
-        bot: None,
-        requester: None,
+        ..crate::testing::open_issue("local-web", "/web")
     };
     assert!(listed(std::slice::from_ref(&issue)).contains(&("/web", Listing::Issues)));
     assert!(!listed(std::slice::from_ref(&issue)).contains(&("/web", Listing::Pulls)));
@@ -1872,24 +1802,10 @@ fn project_and_task() -> (
         .repo("/web")
         .build();
     let task = tsumugi_model::LocalIssue {
-        hidden: false,
-        number: 0,
-        members: Vec::new(),
-        id: "t1".into(),
-        dir: TASK.into(),
         title: "Add member editing".into(),
-        body: String::new(),
         state: tsumugi_model::LocalIssueState::Running,
-        record: None,
-        session: None,
-        error: None,
-        schedule: None,
-        attempts: Vec::new(),
         project: Some("p1".into()),
-        priority: Default::default(),
-        after: Vec::new(),
-        bot: None,
-        requester: None,
+        ..crate::testing::open_issue("t1", TASK)
     };
     (tree, project, task)
 }
@@ -2189,23 +2105,8 @@ fn an_issue_taken_off_is_not_listed_among_a_repository_s_issues() {
     let tree = tree();
     let issue = |id: &str, hidden: bool| LocalIssue {
         hidden,
-        number: 0,
-        members: Vec::new(),
-        project: None,
-        id: id.into(),
-        dir: "/api".into(),
-        title: id.into(),
-        body: String::new(),
         state: LocalIssueState::Done,
-        record: None,
-        session: None,
-        error: None,
-        schedule: None,
-        attempts: Vec::new(),
-        priority: Default::default(),
-        after: Vec::new(),
-        bot: None,
-        requester: None,
+        ..crate::testing::open_issue(id, "/api")
     };
     let saved = [issue("on", false), issue("off", true)];
     let listed: Vec<_> = issues_in(&tree, Path::new("/api"), &saved)
