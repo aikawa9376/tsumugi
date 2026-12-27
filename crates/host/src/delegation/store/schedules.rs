@@ -192,9 +192,12 @@ impl Store {
     /// and none before it, so a time that passed while it was paused or
     /// before it was kept never runs.
     pub fn set_schedule_enabled(&mut self, id: &str, enabled: bool, now_ms: u64) -> Result<()> {
-        let changed = self.connection.execute(
-            "UPDATE schedules SET enabled = ?2,
-                 cursor_ms = CASE WHEN ?2 = 1 THEN ?3 ELSE cursor_ms END
+        // A pause also invalidates a tidy between delivery and starting.
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let changed = tx.execute(
+            "UPDATE schedules SET enabled = ?2, cursor_ms = ?3
              WHERE id = ?1 AND enabled != ?2",
             params![id, enabled, now_ms as i64],
         )?;
@@ -210,8 +213,8 @@ impl Store {
         }
         // Enabling or pausing allows the times from now on; a tick held for
         // an earlier time is not one of them.
-        self.connection
-            .execute("DELETE FROM schedule_ticks WHERE schedule = ?1", [id])?;
+        tx.execute("DELETE FROM schedule_ticks WHERE schedule = ?1", [id])?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -733,7 +736,8 @@ impl Store {
         if removed != 0 {
             tx.execute(
                 "INSERT OR IGNORE INTO schedule_ticks (schedule, held_ms)
-                SELECT id, ?2 FROM schedules WHERE id=?1 AND enabled=1 AND cursor_ms=?2",
+                SELECT id, ?2 FROM schedules WHERE id=?1 AND cursor_ms<=?2
+                  AND NOT EXISTS (SELECT 1 FROM schedule_runs WHERE schedule=?1 AND due_ms>?2)",
                 params![id, run.due_ms as i64],
             )?;
         }
@@ -1576,6 +1580,39 @@ pub(super) mod tests {
         assert_eq!(runs.len(), 1);
         assert_eq!(runs[0].outcome, RunOutcome::Failed);
         assert_eq!(runs[0].due_ms, due);
+    }
+
+    #[test]
+    fn a_manual_tidy_returns_to_hold_even_while_paused() {
+        let (_directory, mut store) = store();
+        make_bot(&mut store);
+        let id = tidying(&mut store, "b1", 0);
+        store.set_schedule_enabled(&id, false, 1).unwrap();
+        store.hold_tick(&id, 2).unwrap();
+        let run = store.settle_tidy(&id, None, 3, &free).unwrap().unwrap();
+        store.hold_tidy(&id, &run).unwrap();
+        assert_eq!(store.schedule_named(&id).unwrap().1.held_ms, Some(2));
+        let retry = store.settle_tidy(&id, None, 4, &free).unwrap().unwrap();
+        assert_eq!(retry.due_ms, 2);
+        store.set_schedule_enabled(&id, true, 5).unwrap();
+        store.hold_tidy(&id, &retry).unwrap();
+        assert_eq!(store.schedule_named(&id).unwrap().1.held_ms, None);
+    }
+
+    #[test]
+    fn a_busy_tidy_cannot_displace_a_newer_run_or_undo_a_pause() {
+        let (_directory, mut store) = store();
+        make_bot(&mut store);
+        let id = tidying(&mut store, "b1", 0);
+        store.hold_tick(&id, 1).unwrap();
+        let first = store.settle_tidy(&id, None, 2, &free).unwrap().unwrap();
+        store.hold_tick(&id, 3).unwrap();
+        let second = store.settle_tidy(&id, None, 4, &free).unwrap().unwrap();
+        store.hold_tidy(&id, &first).unwrap();
+        assert_eq!(store.schedule_named(&id).unwrap().1.held_ms, None);
+        store.set_schedule_enabled(&id, false, 5).unwrap();
+        store.hold_tidy(&id, &second).unwrap();
+        assert_eq!(store.schedule_named(&id).unwrap().1.held_ms, None);
     }
 
     #[test]
