@@ -12,7 +12,7 @@ use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 
 use tsumugi_model::bot::Bot;
-use tsumugi_model::github::{Log, PullKey};
+use tsumugi_model::github::{FixContext, Log, PullKey};
 use tsumugi_model::project::Project;
 use tsumugi_model::time::now_ms;
 use tsumugi_model::{
@@ -168,7 +168,10 @@ async fn fire(
     }
     let logs = match (source, checkout) {
         (TriggerSource::GithubCheckFailed, Some((repository, _))) => {
-            logs(repository, key.number, &fresh).await
+            let Some(logs) = logs(repository, key.number, &head.head_commit, &fresh).await else {
+                return Ok(());
+            };
+            logs
         }
         _ => Vec::new(),
     };
@@ -194,7 +197,12 @@ fn title(source: TriggerSource, number: u64) -> String {
 }
 
 /// The end of the log of each check `noticed`, by its name, read once.
-async fn logs(repository: &Path, number: u64, noticed: &[&Noticed]) -> Vec<(String, Log)> {
+async fn logs(
+    repository: &Path,
+    number: u64,
+    head: &str,
+    noticed: &[&Noticed],
+) -> Option<Vec<(String, Log)>> {
     let read = tokio::time::timeout(
         LOGS,
         tsumugi_vcs::github::fix_context(repository, number, true),
@@ -204,16 +212,22 @@ async fn logs(repository: &Path, number: u64, noticed: &[&Noticed]) -> Vec<(Stri
         Ok(Ok(context)) => context,
         Ok(Err(why)) => {
             tracing::debug!(%why, "cannot read the logs of a failed check");
-            return Vec::new();
+            return Some(Vec::new());
         }
-        Err(_) => return Vec::new(),
+        Err(_) => return Some(Vec::new()),
     };
-    context
-        .checks
-        .into_iter()
-        .filter(|read| noticed.iter().any(|n| n.label == read.check.name))
-        .map(|read| (read.check.name, read.log))
-        .collect()
+    logs_for(head, context, noticed)
+}
+
+fn logs_for(head: &str, context: FixContext, noticed: &[&Noticed]) -> Option<Vec<(String, Log)>> {
+    (context.head == head).then(|| {
+        context
+            .checks
+            .into_iter()
+            .filter(|read| noticed.iter().any(|n| n.label == read.check.name))
+            .map(|read| (read.check.name, read.log))
+            .collect()
+    })
 }
 
 /// What the run is asked: where it happened, and what was said there, quoted.

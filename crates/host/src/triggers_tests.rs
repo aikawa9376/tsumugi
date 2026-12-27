@@ -122,6 +122,16 @@ fn the_leader_is_told_what_happened_and_to_keep_it_on_the_machine() {
 }
 
 #[test]
+fn a_check_read_on_a_newer_commit_waits_for_the_next_inbox_refresh() {
+    let context = tsumugi_model::github::FixContext {
+        head: "new".into(),
+        ..Default::default()
+    };
+    assert_eq!(logs_for("old", context.clone(), &[]), None);
+    assert_eq!(logs_for("new", context, &[]), Some(Vec::new()));
+}
+
+#[test]
 fn what_others_wrote_reaches_the_bot_quoted() {
     use tsumugi_model::github::{LinkedPull, PullStage};
     let head = PullCommentHead {
