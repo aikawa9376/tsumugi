@@ -19,6 +19,11 @@ their last observation. The [reports](schedules.md#reports) scheduled runs
 wrote since the checkpoint come with their project, apart from the events, and
 open to be read without leaving a mark.
 
+After a [Home Chat switch](bots.md#switching-a-home-chat), the project's
+ordinary activity includes the previous reply if it was written since the
+last acknowledgment. It leaves when acknowledged or when the new chat
+answers. Another tidy cannot bring an acknowledged reply back.
+
 A task that [an event started](event-triggers.md) also shows that event, the
 pull request to open and, once the task ended, what the bot reported.
 

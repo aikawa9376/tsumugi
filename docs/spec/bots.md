@@ -287,6 +287,10 @@ There are three ways to a switch, and each says what became of it:
   that works, waits or received input during the tidy is left alone.
   The last tidy records what happened.
 
+After a switch, you can still read the previous Home Chat's last reply
+until the new Home Chat answers, even while the chat is closed. This preview
+is for you alone. The new agent receives no copy of it.
+
 ## Tasks led as a bot
 
 New Task, `task.start`, and task starts from the command line or an agent
