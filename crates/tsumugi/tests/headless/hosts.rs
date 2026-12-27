@@ -70,7 +70,10 @@ done"#;
         let shown = hosts.run(&["session", "explain", "probe", "--json"]);
         assert_eq!(shown["state"], expected.word(), "{report}: {shown}");
         assert_eq!(shown["source"], "osc7501", "{report}: {shown}");
-        daemon.press(id, b"\r").await.unwrap();
+        // A key that ends the program can lose its answer to the hangup.
+        if report != "error" {
+            daemon.press(id, b"\r").await.unwrap();
+        }
     }
     daemon.end(id).await.unwrap();
 }
