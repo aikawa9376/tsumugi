@@ -283,7 +283,7 @@ impl Pairing {
             .confirm(&mut stream, &code, client, &name, &exporter, &from_client)
             .await;
         if result.is_ok() {
-            self.state.lock().unwrap().open_until = None;
+            self.close();
         }
         let _ = outcome.send(match &result {
             Ok(client) => Ok(*client),
@@ -722,7 +722,13 @@ mod tests {
         let request = waiting(&server.pairing).await;
         assert_eq!(request.name, "laptop");
         assert_eq!(request.client, client.fingerprint());
+        let other = Identity::generate().unwrap();
+        let (_, mut decision, _) = server
+            .pairing
+            .enqueue("phone", other.fingerprint())
+            .unwrap();
         let paired = server.pairing.approve(request.id, code).await.unwrap();
+        assert!(matches!(decision.try_recv(), Ok(Decision::Reject)));
         assert_eq!(paired, client.fingerprint());
         assert_eq!(
             asking.await.unwrap().unwrap(),
