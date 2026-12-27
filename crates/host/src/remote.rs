@@ -70,18 +70,24 @@ pub(crate) fn random() -> std::io::Result<String> {
 }
 
 fn instance(dir: &Path) -> std::io::Result<String> {
+    instance_with(dir, |file, id| {
+        file.write_all(id.as_bytes())?;
+        file.sync_all()
+    })
+}
+
+fn instance_with(
+    dir: &Path,
+    write: impl FnOnce(&mut File, &str) -> std::io::Result<()>,
+) -> std::io::Result<String> {
     let path = dir.join("instance-id");
     let id = random()?;
-    let aside = dir.join(format!("instance-{id}"));
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&aside)?;
-    file.write_all(id.as_bytes())?;
-    file.sync_all()?;
-    let published = std::fs::hard_link(&aside, &path);
-    let _ = std::fs::remove_file(aside);
+    let mut aside = tempfile::Builder::new()
+        .prefix("instance-")
+        .tempfile_in(dir)?;
+    write(aside.as_file_mut(), &id)?;
+    let published = std::fs::hard_link(aside.path(), &path);
+    drop(aside);
     match published {
         Ok(()) => {}
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
@@ -318,6 +324,18 @@ mod tests {
         tsumugi_sys::fs::set_mode(&file, 0o600).unwrap();
         std::fs::write(&file, vec![b'x'; LIMIT as usize + 1]).unwrap();
         assert!(read_private(&file).is_err());
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_failed_instance_write_leaves_no_partial_identity() {
+        let dir = tempfile::tempdir().unwrap();
+        let result = instance_with(dir.path(), |file, _| {
+            file.write_all(b"partial")?;
+            Err(std::io::Error::other("write failed"))
+        });
+        assert_eq!(result.unwrap_err().to_string(), "write failed");
+        assert_eq!(dir.path().read_dir().unwrap().count(), 0);
     }
 
     #[test]
