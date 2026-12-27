@@ -637,3 +637,36 @@ async fn a_gate_pass_only_recovers_a_failure_in_its_own_environment() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn a_gate_failure_after_the_wait_expires_is_kept_for_both_cli_and_session_requests() {
+    use crate::gate::{Gate, Key, Progress};
+    use std::sync::Arc;
+    for session in [None, Some(SessionId::new())] {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().to_path_buf();
+        let queue = Gate::default();
+        let key = Key {
+            primary: dir.clone(),
+            commit: "c1".into(),
+        };
+        let (release, held) = tokio::sync::oneshot::channel();
+        let answer = queue
+            .request(key, Duration::ZERO, move || async move {
+                let watched = Watched::new(Arc::default(), Arc::new(|_, _| {}));
+                track_gate(&watched, &Settings::default(), session, &dir, async {
+                    held.await.unwrap();
+                    Ok(gate("c1", false))
+                })
+                .await
+            })
+            .await;
+        assert!(!matches!(answer.progress, Progress::Done(_)));
+        release.send(()).unwrap();
+        while queue.pending() != 0 {
+            tokio::task::yield_now().await;
+        }
+        let recovered = gate_ended(&FAILED, root.path(), &gate("c2", true)).unwrap();
+        assert_eq!(recovered.commit, "c1");
+    }
+}

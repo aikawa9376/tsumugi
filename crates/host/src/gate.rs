@@ -506,24 +506,14 @@ fn read_end(path: &Path) -> String {
 
 /// Asks the gate of the repository holding `dir` to check its latest commit,
 /// and answers once the run ends or `wait` seconds, 600 when none, have gone.
-pub async fn ask(
+pub(crate) async fn ask(
     daemon: &Daemon,
+    watched: &crate::watch::Watched,
+    session: Option<tsumugi_model::SessionId>,
     settings: Settings,
     dir: &Path,
     wait: Option<u64>,
 ) -> crate::delegation::Result<serde_json::Value> {
-    asked(daemon, settings, dir, wait)
-        .await
-        .map(|(told, _)| told)
-}
-
-/// [`ask`], with how far the run had got when it answered.
-pub async fn asked(
-    daemon: &Daemon,
-    settings: Settings,
-    dir: &Path,
-    wait: Option<u64>,
-) -> crate::delegation::Result<(serde_json::Value, Progress)> {
     use crate::delegation::{Code, Error};
     let primary = tsumugi_vcs::worktree::primary(dir)
         .await
@@ -552,10 +542,12 @@ pub async fn asked(
         Duration::from_secs(wait.map_or(PATIENCE.as_secs(), |seconds| seconds.min(3600)));
     let daemon = daemon.clone();
     let saved = key.clone();
+    let watched = watched.clone();
+    let dir = tsumugi_sys::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
     let answer = self::gate()
         .request(key.clone(), patience, move || async move {
             let root = folder();
-            rerun(&root, &saved, || async {
+            let check = rerun(&root, &saved, || async {
                 run(
                     &daemon,
                     &settings,
@@ -566,8 +558,8 @@ pub async fn asked(
                     &crate::governor::shared_root(),
                 )
                 .await
-            })
-            .await
+            });
+            crate::lessons::track_gate(&watched, &settings, session, &dir, check).await
         })
         .await;
     let mut told = told(&key, &answer);
@@ -577,7 +569,7 @@ pub async fn asked(
             format!("{uncommitted} uncommitted changes are not in the commit that was checked")
                 .into();
     }
-    Ok((told, answer.progress))
+    Ok(told)
 }
 
 /// What a session that asks is told, as the answer the tool gives.

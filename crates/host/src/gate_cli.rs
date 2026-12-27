@@ -64,7 +64,12 @@ pub fn cli(verb: &str, args: &[String]) -> i32 {
 }
 
 /// The command as the work host runs it for a command run in `cwd`.
-pub(crate) async fn run(verb: &str, args: &[String], cwd: &Path) -> Output {
+pub(crate) async fn run(
+    watched: &crate::watch::Watched,
+    verb: &str,
+    args: &[String],
+    cwd: &Path,
+) -> Output {
     let Some(asked) = parse(verb, args) else {
         return Output {
             wrote: Err(usage(verb).into()),
@@ -85,7 +90,7 @@ pub(crate) async fn run(verb: &str, args: &[String], cwd: &Path) -> Output {
     let daemon = crate::daemon::daemon();
     let settings = crate::settings::current();
     let (told, code) = if verb == "gate" {
-        match crate::gate::ask(&daemon, settings, &dir, asked.wait).await {
+        match crate::gate::ask(&daemon, watched, None, settings, &dir, asked.wait).await {
             Ok(told) => {
                 let code = match told["state"].as_str() {
                     Some("done") if told["report"]["passed"] == true => 0,

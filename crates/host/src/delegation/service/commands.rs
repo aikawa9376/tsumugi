@@ -2464,10 +2464,15 @@ pub(super) async fn request_gate(
 ) -> Result<Value> {
     let dir = directory(caller, asked.dir)?;
     let settings = context.settings()?;
-    let (told, progress) =
-        crate::gate::asked(&context.daemon, settings.clone(), &dir, asked.wait_seconds).await?;
-    crate::lessons::gate_answered(&context.watched, settings, caller.id, &dir, &progress);
-    Ok(told)
+    crate::gate::ask(
+        &context.daemon,
+        &context.watched,
+        Some(caller.id),
+        settings,
+        &dir,
+        asked.wait_seconds,
+    )
+    .await
 }
 
 /// List the worktrees of the caller's repository that are done with, and
