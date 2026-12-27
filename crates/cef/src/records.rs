@@ -319,9 +319,9 @@ impl Records {
     pub fn answer(&mut self, call: u64) -> Option<String> {
         let log = self.calls.remove(&call)?;
         // A timeout can settle the call before Chromium answers either probe.
-        self.wanted.retain(|_, wanted| {
-            !matches!(wanted, Wanted::Caught { call: pending, .. } if *pending == call)
-        });
+        self.wanted.retain(
+            |_, wanted| !matches!(wanted, Wanted::Caught { call: pending, .. } if *pending == call),
+        );
         let gives = match log {
             Log::Console { limit } => self.console.told(
                 limit,

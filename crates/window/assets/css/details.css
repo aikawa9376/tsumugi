@@ -274,5 +274,7 @@ button.readiness-row:hover, button.readiness-row:focus-visible { background: var
 .timeline-task .timeline-mark.run + .list-row-name { color: var(--run); font-weight: 600; }
 .timeline-task .timeline-mark.fail + .list-row-name { color: var(--fail); font-weight: 600; }
 .list-row.previous-reply { height: auto; min-height: var(--row-height); white-space: normal; cursor: pointer; }
+/* Its text starts where the lines above it do. */
+.details-block > .previous-reply { margin-inline: calc(-1 * var(--space-4)); }
 .previous-reply .resume-turn { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .previous-reply .resume-turn.full { display: block; }

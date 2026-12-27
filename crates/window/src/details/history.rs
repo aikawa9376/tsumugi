@@ -94,6 +94,24 @@ pub(super) fn Previous(
     }
 }
 
+/// `markdown` without its marks for bold, code and headings; a preview,
+/// which is not `whole`, spends none of its few lines on empty ones.
+fn unmarked(markdown: &str, whole: bool) -> String {
+    let lines: Vec<String> = markdown
+        .lines()
+        .filter(|line| whole || !line.trim().is_empty())
+        .map(|line| {
+            let hashes = line.trim_start_matches('#');
+            let line = match hashes.strip_prefix(' ') {
+                Some(heading) if hashes.len() < line.len() => heading,
+                _ => line,
+            };
+            line.replace("**", "").replace('`', "")
+        })
+        .collect();
+    lines.join("\n")
+}
+
 #[component]
 pub(crate) fn PreviousRow(
     reply: tsumugi_model::catch_up::PreviousReply,
@@ -104,23 +122,36 @@ pub(crate) fn PreviousRow(
 ) -> Element {
     use tsumugi_model::time::{ago, now_ms};
     let heading = reply.heading();
-    let at = reply.at_ms;
-    let relative = ago(now_ms().saturating_sub(at));
-    use_effect(use_reactive!(|at| {
-        document::eval(&format!(
-            "document.querySelectorAll('.previous-reply time[data-ms=\"{at}\"]').forEach(t => t.textContent = new Date(Number(t.dataset.ms)).toLocaleString());"
-        ));
-    }));
+    let at = ago(now_ms().saturating_sub(reply.at_ms));
+    let text = unmarked(&reply.text, expanded);
     rsx! {
         crate::components::ListRow {
             kind: "previous-reply", selected, onclick,
             title: if expanded {"Open the conversation's summary"} else {"Read full reply"},
             span {class: "list-row-name",
                 if named { "{reply.bot} · " }
-                "{heading} · " time { "data-ms": "{at}", "{relative}" }
-                span {class: if expanded { "resume-turn full" } else { "resume-turn" }, "{reply.text}" }
+                "{heading} · {at}"
+                span {class: if expanded { "resume-turn full" } else { "resume-turn" }, "{text}" }
                 if expanded {span {class: "catch-up-detail", "Open the conversation's summary"}}
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_preview_drops_the_marks_and_the_empty_lines() {
+        let said = "## Done\n\nAll **8** passed, see `a.rs` #5\n\n- one";
+        assert_eq!(
+            unmarked(said, false),
+            "Done\nAll 8 passed, see a.rs #5\n- one"
+        );
+        assert_eq!(
+            unmarked(said, true),
+            "Done\n\nAll 8 passed, see a.rs #5\n\n- one"
+        );
     }
 }
