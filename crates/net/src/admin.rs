@@ -98,7 +98,15 @@ pub async fn revoke_paired(files: &GatewayFiles, fingerprint: Fingerprint) -> Re
         Ok(AdminAnswer::Failed(text)) => Err(Error::Gateway(text)),
         Ok(_) => Err(Error::Gateway("unexpected answer".into())),
         // With no gateway running there is no connection to end.
-        Err(_) => PeerFile::open(&files.peers)?.revoke(&fingerprint).map(drop),
+        Err(error)
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
+            ) =>
+        {
+            PeerFile::open(&files.peers)?.revoke(&fingerprint).map(drop)
+        }
+        Err(error) => Err(error.into()),
     }
 }
 
@@ -123,6 +131,21 @@ mod tests {
     }
 
     use crate::{Enroll, Identity};
+
+    #[tokio::test]
+    async fn a_lost_admin_reply_cannot_confirm_disconnection() {
+        let dir = tempfile::tempdir_in(tsumugi_sys::local::temp_dir()).unwrap();
+        let files = GatewayFiles::in_dir(dir.path());
+        let listener = tsumugi_sys::local::Listener::bind(&files.admin).unwrap();
+        let client = Identity::generate().unwrap().fingerprint();
+        let hanging_up = async {
+            let stream = listener.accept().await.unwrap();
+            let mut request = String::new();
+            BufReader::new(stream).read_line(&mut request).await.unwrap();
+        };
+        let (_, result) = tokio::join!(hanging_up, revoke_paired(&files, client));
+        assert!(result.is_err());
+    }
 
     #[tokio::test]
     async fn a_client_is_revoked_in_the_file_when_no_gateway_runs() {
