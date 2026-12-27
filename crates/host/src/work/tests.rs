@@ -1378,6 +1378,38 @@ fn moving_away_drops_what_was_read_for_what_is_no_longer_shown() {
 }
 
 #[test]
+fn a_list_of_every_port_keeps_nothing_else_of_a_session_no_window_shows() {
+    let mut host = Host::default();
+    let every_port = |session: Option<&str>| {
+        Request::Watch(Box::new(Sight {
+            session: session.map(Into::into),
+            details: true,
+            all_ports: true,
+            ..Default::default()
+        }))
+    };
+    let ports = || DetailsChange::Ports {
+        session: "a".into(),
+        ports: Vec::new(),
+    };
+    host.on(every_port(Some("a")));
+    host.read([links("a"), ports()]);
+    let events = host.on(every_port(None));
+    assert_eq!(
+        changes(events.into_iter().next()),
+        vec![
+            DetailsChange::SessionLeft {
+                session: "a".into()
+            },
+            ports(),
+        ]
+    );
+    let read = &host.work().details().sessions["a"];
+    assert_eq!((&read.links, read.ports.is_some()), (&None, true));
+    assert!(host.on(every_port(None)).is_empty());
+}
+
+#[test]
 fn the_watchers_are_told_what_the_window_shows_and_when_to_read_again() {
     let mut host = Host::default();
     let seen = host.seen();

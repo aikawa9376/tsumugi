@@ -15,8 +15,13 @@ pub const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 /// sessions run, and asking costs a process for a moment and no tokens.
 pub const COMMANDS_TTL: Duration = Duration::from_secs(60);
 
+/// The directories whose commands are kept, those last wanted: worktrees come
+/// and go for as long as the host runs.
+const KEPT: usize = 32;
+
 #[derive(Debug, Default)]
 struct Entry {
+    wanted: Option<Instant>,
     commands: Vec<Command>,
     asked: Option<Instant>,
     asking: bool,
@@ -41,7 +46,9 @@ impl Cache {
     /// longer than [`COMMANDS_TTL`] ago, and not being asked. A yes counts as
     /// asking until [`Cache::settle`].
     pub fn want(&mut self, dir: &Path, now: Instant) -> bool {
+        self.forget_for(dir);
         let e = self.dirs.entry(dir.to_path_buf()).or_default();
+        e.wanted = Some(now);
         let stale = e
             .asked
             .is_none_or(|at| now.saturating_duration_since(at) >= COMMANDS_TTL);
@@ -50,6 +57,19 @@ impl Cache {
         }
         e.asking = true;
         true
+    }
+
+    /// Make room for `dir` where it is new, by the directory least lately
+    /// wanted; one being asked stays for its answer.
+    fn forget_for(&mut self, dir: &Path) {
+        if self.dirs.len() < KEPT || self.dirs.contains_key(dir) {
+            return;
+        }
+        let settled = self.dirs.iter().filter(|(_, e)| !e.asking);
+        let oldest = settled.min_by_key(|(_, e)| e.wanted);
+        if let Some(oldest) = oldest.map(|(dir, _)| dir.clone()) {
+            self.dirs.remove(&oldest);
+        }
     }
 
     /// Take the answer for `dir`, at `now`. A failure keeps the list there
@@ -125,6 +145,25 @@ mod tests {
         assert_eq!(cache.get(&dir()), [command("review", "", "")]);
         assert!(!cache.want(&dir(), later + Duration::from_secs(1)));
         assert!(cache.want(&dir(), later + COMMANDS_TTL));
+    }
+
+    #[test]
+    fn only_the_directories_last_wanted_are_kept_and_those_being_asked() {
+        let mut cache = Cache::default();
+        let t = Instant::now();
+        let nth = |n: usize| PathBuf::from(format!("/w/{n}"));
+        assert!(cache.want(Path::new("/asking"), t));
+        for n in 0..KEPT * 2 {
+            let now = t + Duration::from_millis(n as u64 + 1);
+            assert!(cache.want(&nth(n), now));
+            cache.settle(&nth(n), now, Some(vec![command("review", "", "")]));
+            cache.want(&nth(0), now);
+        }
+        assert_eq!(cache.dirs.len(), KEPT);
+        assert!(cache.dirs[Path::new("/asking")].asking);
+        assert!(!cache.get(&nth(0)).is_empty());
+        assert!(cache.get(&nth(1)).is_empty());
+        assert!(!cache.get(&nth(KEPT * 2 - 1)).is_empty());
     }
 
     #[test]

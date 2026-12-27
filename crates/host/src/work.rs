@@ -11,9 +11,9 @@ use tsumugi_model::{Agent, Session, State, TerminalProgram, TerminalSession};
 use tsumugi_protocol::{
     AgentFacts, AgentsWork, Change, ConfigWork, DetailsChange, DetailsWork, Event, HomeChatAddress,
     ISSUE_HIDE, PULL_REQUEST_COMMENTS, PastChange, PickChange, PlaceChange, PromptChange,
-    QUESTION_STATES, RepositoryRead, Request, SESSION_STATES, SPOKEN, SUGGESTIONS, SessionState,
-    Sight, TIDY_SCHEDULE, TRANSCRIPT_APPEND, TreeChange, TreeWork, Version, WorkPatch,
-    WorkSnapshot, agree,
+    QUESTION_STATES, RepositoryRead, Request, SESSION_STATES, SPOKEN, SUGGESTIONS, SessionRead,
+    SessionState, Sight, TIDY_SCHEDULE, TRANSCRIPT_APPEND, TreeChange, TreeWork, Version,
+    WorkPatch, WorkSnapshot, agree,
 };
 
 mod session_questions;
@@ -73,22 +73,43 @@ impl Work {
     /// window is sent whatever it shows, and nothing read for what another
     /// window shows or asked.
     fn common(&self) -> Work {
+        // What is read for one window can be large: it is not even copied.
+        let (details, tree) = (&self.0.details, &self.0.tree);
         Work(WorkSnapshot {
             seq: self.0.seq,
             agents: self.0.agents.clone(),
             profile_models: self.0.profile_models.clone(),
             pull_request_inbox: self.0.pull_request_inbox.clone(),
             details: DetailsWork {
-                system: None,
+                estimates: details.estimates.clone(),
                 sessions: BTreeMap::new(),
-                task_usage: BTreeMap::new(),
                 repositories: BTreeMap::new(),
-                ..self.0.details.clone()
+                task_usage: BTreeMap::new(),
+                usage: details.usage.clone(),
+                unavailable: details.unavailable.clone(),
+                system: None,
             },
             tree: TreeWork {
+                shell_busy: tree.shell_busy.clone(),
+                local_issues: tree.local_issues.clone(),
+                linked_pulls: tree.linked_pulls.clone(),
+                projects: tree.projects.clone(),
+                syncs: tree.syncs.clone(),
+                resources: tree.resources.clone(),
+                saved_commands: tree.saved_commands.clone(),
+                checkpoints: tree.checkpoints.clone(),
+                schedules: tree.schedules.clone(),
+                reports: tree.reports.clone(),
+                notices: tree.notices.clone(),
+                waits: tree.waits.clone(),
+                replies: tree.replies.clone(),
+                held_starts: tree.held_starts.clone(),
+                listed: tree.listed.clone(),
+                failing: tree.failing.clone(),
                 marks: BTreeMap::new(),
+                standings: tree.standings.clone(),
                 entries: BTreeMap::new(),
-                ..self.0.tree.clone()
+                github: tree.github.clone(),
             },
             config: self.0.config.clone(),
             ..WorkSnapshot::default()
@@ -1251,6 +1272,32 @@ fn left(work: &Work, sights: &[&Sight]) -> Vec<Change> {
         .keys()
         .cloned()
         .map(|session| DetailsChange::SessionLeft { session });
+    // A list of every port keeps a session for its ports alone: what else was
+    // read of it while a window showed it goes, and its ports are told again.
+    let ports_only = work
+        .details
+        .sessions
+        .iter()
+        .filter(|(id, read)| {
+            sights.iter().any(|s| every_port(s))
+                && !sights.iter().any(|s| shows_session(s, id))
+                && **read
+                    != SessionRead {
+                        ports: read.ports.clone(),
+                        ..SessionRead::default()
+                    }
+        })
+        .flat_map(|(id, read)| {
+            let left = DetailsChange::SessionLeft {
+                session: id.clone(),
+            };
+            let ports = read.ports.clone().map(|ports| DetailsChange::Ports {
+                session: id.clone(),
+                ports,
+            });
+            std::iter::once(left).chain(ports)
+        })
+        .map(Change::from);
     let tasks = work
         .details
         .task_usage
@@ -1300,6 +1347,7 @@ fn left(work: &Work, sights: &[&Sight]) -> Vec<Change> {
         .map(Change::from)
         .chain(marks.chain(entries).map(Change::from))
         .filter(|c| !shown(c))
+        .chain(ports_only)
         .chain(past)
         .chain(pick)
         .chain(place)
@@ -1404,6 +1452,14 @@ pub(crate) fn every_port(sight: &Sight) -> bool {
     sight.details && sight.all_ports
 }
 
+/// Whether `sight` shows something of `session` besides its ports.
+fn shows_session(sight: &Sight, session: &str) -> bool {
+    sight.session.as_deref() == Some(session)
+        || sight.conversations.contains(session)
+        || sight.questions.contains(session)
+        || sight.suggestions.contains(session)
+}
+
 fn wants_system(sight: &Sight) -> bool {
     sight.details && (sight.host_processes || sight.system.is_none_or(|settings| settings.any()))
 }
@@ -1434,11 +1490,7 @@ fn details_in_sight(change: &DetailsChange, sight: &Sight) -> bool {
             sight.turn_snapshots && sight.session.as_ref() == Some(session)
         }
         DetailsChange::SessionLeft { session } => {
-            every_port(sight)
-                || sight.session.as_ref() == Some(session)
-                || sight.conversations.contains(session)
-                || sight.questions.contains(session)
-                || sight.suggestions.contains(session)
+            every_port(sight) || shows_session(sight, session)
         }
         DetailsChange::Repository {
             worktree,
