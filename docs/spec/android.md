@@ -747,7 +747,7 @@ replacing their prerequisites and deleting several issues are not offered.
 ## Overview
 
 Open **Overview** from the drawer to see how the machine stands: how many
-sessions are working, waiting on you, idle, failed or asleep, those
+sessions are working, in background, waiting on you, idle, failed or asleep, those
 waiting on you by name, which opens the session when chosen, and for each
 project how many of its tasks are open, queued, running, waiting, done or
 failed, with the ones running or waiting by number and title, and the issues
@@ -983,7 +983,7 @@ host's summary. The phone reads the feedback itself when you open the view.
 A home screen widget talks to one bot. When you place it you choose a work
 machine, a project and one of its bots; each widget keeps its own choice, and
 **Reconfigure** changes it. It shows the bot and project, how the bot's Home
-Chat stands (Working, Waiting, Idle, Error or Offline, in the app's status
+Chat stands (Working, In background, Waiting, Idle, Error or Offline, in the app's status
 colours), the latest reply, and the buttons **Talk** and
 **Listen**. A reply longer than the widget scrolls inside it; before Android 12
 only its first three lines show. Replies keep their Markdown formatting.
@@ -1634,7 +1634,7 @@ calls out requests for your reply without pulsing.
 - the overview counts a session whose program exited as failed and not asleep, and names none of them
 - the overview names a failed session in the error tone and one that waits in the attention tone
 - the overview has no done count of sessions
-- the count rows read waiting, working, failed, idle and asleep for sessions and leave out zero
+- the count rows read waiting, working, in background, failed, idle and asleep for sessions and leave out zero
 - the issue count rows are toned as the issue states are, and queued is working
 - board_updates_follow_snapshots_resumes_and_board_inputs
 - the_open_session_is_told_again_when_its_subagents_or_its_standing_change

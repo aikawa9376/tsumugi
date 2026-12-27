@@ -21,7 +21,7 @@ internal data class WidgetConfig(
     val target get() = BotTarget(machine, project, bot)
 }
 
-internal enum class WidgetState { Working, Waiting, Idle, Error, Offline }
+internal enum class WidgetState { Working, Background, Waiting, Idle, Error, Offline }
 
 /** What a widget last heard of its bot. */
 internal data class WidgetCache(
@@ -58,7 +58,10 @@ internal enum class AutoReadMode(val kept: String, val label: String, val told: 
 /** A widget whose picture changed, and whether what its bot said last is to be read. */
 internal data class WidgetChange(val id: Int, val needsReply: Boolean)
 
-/** The tone the session's badge takes, as a widget shows it. */
+/** How the chat stands, in the tone and words of its badge. */
+internal fun widgetState(chat: SessionEntry): WidgetState =
+    if (chat.inBackground) WidgetState.Background else widgetState(sessionStatus(chat).tone)
+
 internal fun widgetState(tone: StatusTone): WidgetState = when (tone) {
     StatusTone.Working -> WidgetState.Working
     StatusTone.Attention -> WidgetState.Waiting
@@ -235,7 +238,7 @@ internal class WidgetStore(private val values: KeyValues) {
     }
 
     private fun keep(id: Int, chat: SessionEntry?, reply: String?, now: Long, preview: Boolean = false) {
-        val state = chat?.let { widgetState(sessionStatus(it).tone) } ?: WidgetState.Idle
+        val state = chat?.let(::widgetState) ?: WidgetState.Idle
         val changes = mutableMapOf<String, String?>(key(id, "state") to state.name, key(id, "at") to now.toString())
         if (reply != null) {
             val shown = widgetReply(reply).ifBlank { null }
@@ -260,7 +263,7 @@ internal class WidgetStore(private val values: KeyValues) {
         if (retry) values.put(mapOf(key(id, "failedGeneration") to generation))
         val chat = sessions.widgetChat(before.config)
             ?: return@mapNotNull if (retry) WidgetChange(id, true) else null
-        val state = widgetState(sessionStatus(chat).tone)
+        val state = widgetState(chat)
         val heard = chat.lastAgent?.takeIf { it != before.heard }
         if (!retry && state == before.state && heard == null) return@mapNotNull null
         if (heard != null) values.put(mapOf(key(id, "heard") to heard))

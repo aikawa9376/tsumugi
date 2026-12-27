@@ -6,7 +6,7 @@ use tsumugi_model::timeline::rollup::{Kind, Node, Rollup, Standing, Summary};
 use tsumugi_core::tone;
 
 use crate::sessions::{TimelineTask, steps};
-use crate::tone::{MobileStatusTone, rollup_word};
+use crate::tone::{MobileStatusTone, capitalized, rollup_word};
 
 /// How a card stands. Its words are in [`RollupCard::word`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -105,10 +105,18 @@ pub struct TimelineRollup {
     pub show_summary: bool,
 }
 
-pub(crate) fn rollup(rollup: &Rollup) -> TimelineRollup {
+/// The cards of `rollup`, with `behind` the listed sessions whose turn ended
+/// and whose work goes on behind it: the host's rollup says only that they run.
+pub(crate) fn rollup(rollup: &Rollup, behind: impl Fn(&str) -> bool) -> TimelineRollup {
     let mut cards = Vec::new();
     for node in &rollup.nodes {
         push(node, "", 0, &mut cards);
+    }
+    for card in &mut cards {
+        if card.standing == RollupStanding::Running && card.session.as_deref().is_some_and(&behind)
+        {
+            card.word = capitalized(tone::IN_BACKGROUND);
+        }
     }
     TimelineRollup {
         summary: rollup.summary.into(),
@@ -204,7 +212,9 @@ mod tests {
         worker.children.push(node("grand", Standing::Failed));
         leader.children.push(worker);
         leader.children.push(node("other", Standing::Waiting));
-        let read = rollup(&rolled(vec![leader, node("last", Standing::Done)]));
+        let read = rollup(&rolled(vec![leader, node("last", Standing::Done)]), |_| {
+            false
+        });
         let order: Vec<_> = read
             .cards
             .iter()
@@ -230,12 +240,12 @@ mod tests {
     fn the_overall_share_is_the_hosts_and_none_without_a_node() {
         let mut half = node("half", Standing::Running);
         half.progress = Some(50);
-        let read = rollup(&rolled(vec![half, node("done", Standing::Done)]));
+        let read = rollup(&rolled(vec![half, node("done", Standing::Done)]), |_| false);
         assert_eq!(read.overall, Some(75));
         let mut left_out = rolled(vec![node("w", Standing::Waiting)]);
         left_out.cut = 1;
-        assert_eq!(rollup(&left_out).overall, Some(50));
-        assert_eq!(rollup(&rolled(Vec::new())).overall, None);
+        assert_eq!(rollup(&left_out, |_| false).overall, Some(50));
+        assert_eq!(rollup(&rolled(Vec::new()), |_| false).overall, None);
     }
 
     #[test]
@@ -245,16 +255,17 @@ mod tests {
         leader.cut = 5;
         let mut rollup_ = rolled(vec![leader]);
         rollup_.cut = 2;
-        let read = rollup(&rollup_);
+        let read = rollup(&rollup_, |_| false);
         assert_eq!((read.cards[0].below, read.cards[0].cut), (6, 5));
         assert_eq!(read.cut, 2);
     }
 
     #[test]
     fn a_running_blocked_or_awaiting_card_starts_unfolded_and_the_rest_folded() {
-        let read = rollup(&rolled(
-            Standing::ALL.iter().map(|s| node(s.word(), *s)).collect(),
-        ));
+        let read = rollup(
+            &rolled(Standing::ALL.iter().map(|s| node(s.word(), *s)).collect()),
+            |_| false,
+        );
         let open: Vec<_> = read
             .cards
             .iter()
@@ -275,9 +286,10 @@ mod tests {
 
     #[test]
     fn a_standing_is_told_in_words_and_by_its_kind() {
-        let read = rollup(&rolled(
-            Standing::ALL.iter().map(|s| node(s.word(), *s)).collect(),
-        ));
+        let read = rollup(
+            &rolled(Standing::ALL.iter().map(|s| node(s.word(), *s)).collect()),
+            |_| false,
+        );
         assert_eq!(read.cards[1].standing, RollupStanding::AwaitingUser);
         assert_eq!(read.cards[1].word, "Awaiting you");
         assert_eq!(read.cards[5].standing, RollupStanding::Failed);
@@ -285,9 +297,10 @@ mod tests {
 
     #[test]
     fn a_card_is_toned_as_the_desktop_tones_its_node_and_not_started_rests() {
-        let read = rollup(&rolled(
-            Standing::ALL.iter().map(|s| node(s.word(), *s)).collect(),
-        ));
+        let read = rollup(
+            &rolled(Standing::ALL.iter().map(|s| node(s.word(), *s)).collect()),
+            |_| false,
+        );
         let tones: Vec<_> = read.cards.iter().map(|c| c.tone).collect();
         assert_eq!(
             tones,
@@ -309,7 +322,7 @@ mod tests {
         running.code = Some(SessionCode::random());
         let mut task = node("issue", Standing::Waiting);
         task.kind = Kind::Task;
-        let read = rollup(&rolled(vec![running, task]));
+        let read = rollup(&rolled(vec![running, task]), |_| false);
         assert_eq!(read.cards[0].session.as_deref(), Some("listed"));
         assert!(read.cards[0].code.is_some() && !read.cards[0].task);
         assert_eq!(read.cards[1].session, None);
@@ -327,7 +340,7 @@ mod tests {
           {"op":"add","id":"check","title":"Check","parent":"now","status":"blocked"}
         ]}]))
         .unwrap();
-        let read = rollup(&rolled(vec![worker]));
+        let read = rollup(&rolled(vec![worker]), |_| false);
         assert!(!read.show_summary);
         let card = &read.cards[0];
         assert!(card.expandable);
@@ -355,7 +368,10 @@ mod tests {
                 note: None,
             }],
         }];
-        let read = rollup(&rolled(vec![worker, node("none", Standing::Waiting)]));
+        let read = rollup(
+            &rolled(vec![worker, node("none", Standing::Waiting)]),
+            |_| false,
+        );
         let card = &read.cards[0];
         assert_eq!(card.percent, Some(100.0));
         assert_eq!((card.started_ms, card.ended_ms), (Some(1_000), None));
@@ -372,7 +388,7 @@ mod tests {
         one.children.push(node("same", Standing::Done));
         let mut two = node("two", Standing::Running);
         two.children.push(node("same", Standing::Done));
-        let read = rollup(&rolled(vec![one, two]));
+        let read = rollup(&rolled(vec![one, two]), |_| false);
         let mut keys: Vec<_> = read.cards.iter().map(|c| c.key.clone()).collect();
         keys.sort();
         keys.dedup();

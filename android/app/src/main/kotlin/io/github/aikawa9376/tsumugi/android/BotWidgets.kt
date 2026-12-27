@@ -114,6 +114,7 @@ internal object BotWidgets {
         views.setTextViewText(R.id.widget_project, config.projectName)
         val (label, color) = when (cache.state) {
             WidgetState.Working -> "Working" to R.color.widget_working
+            WidgetState.Background -> "In background" to R.color.widget_working
             WidgetState.Waiting -> "Waiting" to R.color.widget_attention
             WidgetState.Idle -> "Idle" to R.color.widget_idle
             WidgetState.Error -> "Error" to R.color.widget_error

@@ -254,7 +254,7 @@ internal class BotSpeaker private constructor(
             val session = read.chat?.let { SessionKey(config.machine, it.session) }
             return store.consumeAutoRead(
                 id, config, started, System.currentTimeMillis(), read.reply,
-                working = tone == StatusTone.Working,
+                working = read.chat?.inTurn == true,
                 call = audio.mode == AudioManager.MODE_IN_CALL || audio.mode == AudioManager.MODE_IN_COMMUNICATION,
                 visible = session != null && app.visibleSession == session,
                 quiet = audio.ringerMode != AudioManager.RINGER_MODE_NORMAL ||

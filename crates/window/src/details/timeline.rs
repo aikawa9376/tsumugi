@@ -116,9 +116,9 @@ fn indent(depth: usize) -> usize {
 
 /// A standing's word, in the tone of its state.
 #[component]
-fn StandingChip(standing: Standing) -> Element {
+fn StandingChip(standing: Standing, word: &'static str) -> Element {
     rsx! {
-        span { class: "state-badge {standing_tone(standing)}", "{standing.word()}" }
+        span { class: "state-badge {standing_tone(standing)}", "{word}" }
     }
 }
 
@@ -221,7 +221,7 @@ fn NodeRow(card: NodeCard, at: usize, selected: bool, now_ms: u64) -> Element {
                 } else {
                     span { class: "list-row-name timeline-tree-title", "{card.title}" }
                 }
-                StandingChip { standing: card.standing }
+                StandingChip { standing: card.standing, word: card.word }
             }
             if let Some(progress) = card.progress {
                 ShareBar { progress, label:card.label }

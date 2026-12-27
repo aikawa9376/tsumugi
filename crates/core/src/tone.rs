@@ -46,12 +46,18 @@ pub fn local_issue(issue: &LocalIssue) -> Tone {
     }
 }
 
+/// How a session or a task is worded once its turn ended and work it started
+/// goes on behind it, where one at work is said to be running.
+pub const IN_BACKGROUND: &str = "in background";
+
 /// The live mark leaves the issue's stored state intact for actions and filters.
 pub struct IssueStatus {
     pub state: LocalIssueState,
     pub label: &'static str,
     pub tone: Tone,
     pub pulse: bool,
+    /// Its session's turn ended and work it started goes on behind it.
+    pub behind: bool,
     pub since: Option<u64>,
 }
 
@@ -65,6 +71,7 @@ pub fn issue_status(
         label: issue.standing(),
         tone: local_issue(issue),
         pulse: false,
+        behind: false,
         since: None,
     };
     if matches!(issue.state, Starting | Running)
@@ -82,7 +89,12 @@ pub fn issue_status(
                 status.label = Starting.word();
             } else {
                 status.state = Running;
-                status.label = Running.word();
+                status.behind = matches!(session.state, tsumugi_model::State::Background);
+                status.label = if status.behind {
+                    IN_BACKGROUND
+                } else {
+                    Running.word()
+                };
                 status.pulse = true;
                 status.since = session.working_since_ms;
             }

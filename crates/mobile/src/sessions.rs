@@ -1004,7 +1004,14 @@ pub(crate) fn detail(
             .sessions
             .get(id)
             .and_then(|read| read.rollup.as_ref())
-            .map(rollup::rollup),
+            .map(|read| {
+                rollup::rollup(read, |id| {
+                    work.tree
+                        .sessions()
+                        .iter()
+                        .any(|s| s.id == id && s.state == State::Background)
+                })
+            }),
         effort: stats.and_then(|stats| stats.effort.clone()),
         model: stats
             .and_then(|stats| stats.model.as_deref())

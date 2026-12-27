@@ -74,6 +74,7 @@ pub(super) fn project_rows(
                    counts: Vec<(&'static str, usize)>| {
         let tone = match counts.first().map(|x| x.0) {
             Some("running" | "chatting") => "state-glyph run",
+            Some("background") => "state-glyph behind",
             Some("waiting" | "dirty") => "state-glyph wait",
             Some("failed") => "state-glyph fail",
             Some("done" | "synced") => "state-glyph done",
@@ -96,7 +97,7 @@ pub(super) fn project_rows(
         Group::ProjectSessions => {
             for s in w.sessions().iter().filter(|s| belongs(p, w, s)) {
                 let state = match s.state.word() {
-                    "working" | "background" => "running",
+                    "working" => "running",
                     other => other,
                 };
                 add(

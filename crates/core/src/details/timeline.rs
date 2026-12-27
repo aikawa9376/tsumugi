@@ -267,6 +267,8 @@ pub struct NodeCard {
     pub kind: Kind,
     pub title: String,
     pub standing: Standing,
+    /// Its standing as it is read out.
+    pub word: &'static str,
     pub label: String,
     pub current: Option<String>,
     pub open: bool,
@@ -349,6 +351,19 @@ pub fn below_entries(rollup: &Rollup, toggled: &HashSet<String>) -> Vec<Entry> {
     out
 }
 
+/// Says of each running node whose session `behind` names that its work goes
+/// on in the background. The host's rollup knows only that it runs.
+pub fn say_behind(entries: &mut [Entry], behind: impl Fn(&str) -> bool) {
+    for entry in entries {
+        if let Entry::Below(Below::Node(card)) = entry
+            && card.standing == Standing::Running
+            && card.session.as_deref().is_some_and(&behind)
+        {
+            card.word = crate::tone::IN_BACKGROUND;
+        }
+    }
+}
+
 fn list(
     nodes: &[Node],
     cut: u32,
@@ -368,6 +383,7 @@ fn list(
             kind: node.kind,
             title: node.title.clone(),
             standing: node.standing,
+            word: node.standing.word(),
             label: display.progress.label(),
             current: display.progress.current,
             open: display.open,
@@ -594,6 +610,25 @@ mod tests {
                 _ => None,
             })
             .unwrap()
+    }
+
+    #[test]
+    fn a_running_node_whose_session_is_in_the_background_says_so() {
+        let listed = |id: &str, standing| Node {
+            session: Some(id.into()),
+            ..node(id, standing, Vec::new())
+        };
+        let mut entries = below_entries(
+            &rollup(vec![
+                listed("a", Standing::Running),
+                listed("b", Standing::Running),
+                listed("c", Standing::Blocked),
+            ]),
+            &HashSet::new(),
+        );
+        say_behind(&mut entries, |id| id != "b");
+        let words = ["A", "B", "C"].map(|title| card_of(&entries, title).word);
+        assert_eq!(words, ["in background", "running", "blocked"]);
     }
 
     #[test]

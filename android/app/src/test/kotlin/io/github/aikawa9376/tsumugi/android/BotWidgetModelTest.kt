@@ -179,7 +179,18 @@ class BotWidgetModelTest {
     }
 
     @Test
-    fun the_five_states_follow_the_tones_of_the_session_badge() {
+    fun a_turn_that_ends_with_work_behind_it_says_so_and_asks_for_its_reply() {
+        store.configure(1, config("a"))
+        store.take("m", listOf(chat("a")), now = 1)
+        val ended = store.take("m", listOf(chat("a", "background")), now = 2)
+        assertEquals(WidgetState.Background, store.cache(1)?.state)
+        assertEquals(listOf(WidgetChange(1, needsReply = true)), ended)
+        assertTrue(chat("a").inTurn)
+        assertFalse(chat("a", "background").inTurn)
+    }
+
+    @Test
+    fun the_other_states_follow_the_tones_of_the_session_badge() {
         assertEquals(WidgetState.Working, widgetState(StatusTone.Working))
         assertEquals(WidgetState.Waiting, widgetState(StatusTone.Attention))
         assertEquals(WidgetState.Idle, widgetState(StatusTone.Done))

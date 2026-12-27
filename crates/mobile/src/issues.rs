@@ -1749,6 +1749,10 @@ mod tests {
         let live = entry(&work, &task);
         assert!(live.pulse);
         assert_eq!(live.working_since_ms, Some(123));
+        assert_eq!(live.label, "Running");
+        work.tree.listed.as_mut().unwrap().tree.workspaces[0].worktrees[0].sessions[0].state =
+            State::Background;
+        assert_eq!(entry(&work, &task).label, "In background");
         task.state = LocalIssueState::Waiting;
         assert!(!entry(&work, &task).pulse);
         task.state = LocalIssueState::Running;

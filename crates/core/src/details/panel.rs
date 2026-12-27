@@ -19,8 +19,8 @@ use super::{
     Below, BranchCard, Compared, Component, CutLine, DetailsLayout, DetailsTab, Drill, Entry, Fact,
     Gauge, Group, Listing, NodeCard, OperationCard, PastRow, Placed, Related, Shot, Source,
     StepLine, Subject, Surface, TaskDetail, TreeCard, View, about, below_entries, context_gauge,
-    file_link, grouped, newest_first, node_by_key, related, running, shown_gauges, task_detail,
-    timeline_entries, tree_at,
+    file_link, grouped, newest_first, node_by_key, related, running, say_behind, shown_gauges,
+    task_detail, timeline_entries, tree_at,
 };
 use crate::content::{Opening, Showing, Tab};
 use crate::effect::Effect;

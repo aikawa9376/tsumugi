@@ -27,6 +27,14 @@ private fun waitingFor(asks: String): String = when (asks) {
     else -> "Waiting for ${asks.removePrefix("waiting for ")}"
 }
 
+/** Its turn ended, so what it said stands, and only work it started goes on. */
+internal val SessionEntry.inBackground
+    get() = state == "background" && sessionStatus(this).tone == StatusTone.Working
+
+/** A turn goes on: what it said last may not be its answer yet. */
+internal val SessionEntry.inTurn
+    get() = sessionStatus(this).tone == StatusTone.Working && !inBackground
+
 internal fun sessionStatus(session: SessionEntry): SessionStatusInfo {
     // Only what the user must answer or reply to is called out; a session that waits on other
     // sessions or reported is idle.

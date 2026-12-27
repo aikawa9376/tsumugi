@@ -596,6 +596,9 @@ same word wherever it shows. The words of states are lowercase.
   that is idle or hibernated, a task not started, a schedule paused, a pull
   request that is a draft.
 
+An issue at work and a running node of a rollup say **in background** while
+their session's turn has ended and work it started goes on behind it.
+
 A priority that is high is drawn in the attention tone, as the tree draws it,
 not in red. Other specs name the states they show and link here for how each is
 drawn.

@@ -323,6 +323,7 @@ fn issue_glyph(status: &tsumugi_core::tone::IssueStatus) -> Glyph {
     let icon = match state {
         State::Open => Icon::Circle,
         State::Queued => Icon::Clock,
+        State::Starting | State::Running if status.behind => Icon::Dots,
         State::Starting | State::Running => Icon::Loader,
         State::Waiting => Icon::Bell,
         State::Done => Icon::Check,
@@ -332,6 +333,8 @@ fn issue_glyph(status: &tsumugi_core::tone::IssueStatus) -> Glyph {
     (
         if !status.pulse && matches!(state, State::Queued | State::Starting | State::Running) {
             "state-glyph pending"
+        } else if status.behind {
+            "state-glyph behind"
         } else {
             glyph_class(tsumugi_core::tone::local_issue_state(state))
         },
@@ -1948,6 +1951,7 @@ mod tests {
             label: "running",
             tone: tsumugi_core::standing::Tone::Working,
             pulse: true,
+            behind: false,
             since: None,
         };
         assert_eq!(

@@ -82,6 +82,7 @@ pub(crate) fn pull_stage_word(stage: PullStage) -> &'static str {
 pub(crate) fn session_state(state: &State) -> (&'static str, MobileStatusTone) {
     match state {
         State::Done => ("idle", MobileStatusTone::Idle),
+        State::Background => (tone::IN_BACKGROUND, MobileStatusTone::Working),
         other => {
             let standing = standing::of_state(other);
             (standing.word, standing.tone.into())
@@ -112,11 +113,8 @@ fn rows(rows: impl IntoIterator<Item = (&'static str, u32, Tone)>) -> Vec<Status
 pub fn session_count_rows(counts: SessionCounts) -> Vec<StatusCount> {
     rows([
         ("Waiting on you", counts.waiting, Tone::Attention),
-        (
-            "Working",
-            counts.working + counts.background + counts.starting,
-            Tone::Working,
-        ),
+        ("Working", counts.working + counts.starting, Tone::Working),
+        ("In background", counts.background, Tone::Working),
         ("Failed", counts.failed, Tone::Error),
         ("Idle", counts.idle, Tone::Idle),
         ("Asleep", counts.resting, Tone::Idle),
@@ -271,7 +269,7 @@ mod tests {
         );
         assert_eq!(
             session_state(&State::Background),
-            ("background", MobileStatusTone::Working)
+            ("in background", MobileStatusTone::Working)
         );
         assert_eq!(
             session_state(&State::Waiting(Wait::Input)),
@@ -284,7 +282,8 @@ mod tests {
     }
 
     #[test]
-    fn the_session_rows_read_waiting_working_failed_idle_then_asleep_and_leave_out_zero() {
+    fn the_session_rows_read_waiting_working_background_failed_idle_then_asleep_and_leave_out_zero()
+    {
         let rows = session_count_rows(SessionCounts {
             starting: 1,
             working: 2,
@@ -298,7 +297,8 @@ mod tests {
             rows,
             [
                 row("Waiting on you", 3, MobileStatusTone::Attention),
-                row("Working", 4, MobileStatusTone::Working),
+                row("Working", 3, MobileStatusTone::Working),
+                row("In background", 1, MobileStatusTone::Working),
                 row("Failed", 5, MobileStatusTone::Error),
                 row("Idle", 4, MobileStatusTone::Idle),
                 row("Asleep", 6, MobileStatusTone::Idle),

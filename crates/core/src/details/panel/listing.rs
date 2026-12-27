@@ -274,6 +274,12 @@ fn rows_of(details: &Details, work: Option<Work<'_>>, placed: &Placed, alone: bo
                 .and_then(|r| r.rollup.as_ref())
                 .map(|rollup| below_entries(rollup, &toggled_nodes(details)))
                 .unwrap_or_default();
+            say_behind(&mut entries, |id| {
+                work.is_some_and(|w| {
+                    let mut sessions = w.work().tree.tree().sessions();
+                    sessions.any(|(_, s)| s.id == id && s.state == tsumugi_model::State::Background)
+                })
+            });
             entries.extend(timeline_entries(
                 &timeline_of(read),
                 &toggled_trees(details),

@@ -96,10 +96,10 @@ internal class BotLink(context: Context, private val machine: String) {
         var initial = true
         views.filterNotNull().map { view ->
             val chat = view.sessions.widgetChat(config)
-            Triple(view.generation, chat?.let { sessionStatus(it).tone }, chat?.lastAgent)
-        }.distinctUntilChanged().collect { (_, tone, _) ->
+            Triple(view.generation, chat?.let(::widgetState), chat?.lastAgent)
+        }.distinctUntilChanged().collect { (_, state, _) ->
             // Until the turn is seen, the chat can change and still hold the reply before it.
-            if (tone == StatusTone.Working) initial = false else ready(initial)
+            if (state == WidgetState.Working) initial = false else ready(initial)
         }
     }
 
