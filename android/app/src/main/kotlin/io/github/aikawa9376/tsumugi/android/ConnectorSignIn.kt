@@ -187,7 +187,7 @@ internal class ConnectorSignInFlow(
             }
             is RedirectCheck.Ready -> {
                 running?.cancel()
-                scope.launch { finish(checked.url, fromPaste = true) }
+                scope.launch { finish(checked.url, fromPaste = true) }.also { running = it }
             }
         }
     }

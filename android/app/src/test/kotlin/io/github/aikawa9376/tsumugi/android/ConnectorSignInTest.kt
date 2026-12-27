@@ -14,6 +14,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -48,6 +49,7 @@ private class Calls {
     var keepOutcome: ConnectorLoginOutcome = ConnectorLoginOutcome.Done
     var startResult: Result<ConnectorLoginStart> = Result.success(started)
     var finishOutcome: ConnectorLoginOutcome = ConnectorLoginOutcome.Done
+    var finishGate: CompletableDeferred<Unit>? = null
     var browserWorks = true
     var listener: RedirectListener? = null
     var heard: String? = null
@@ -58,7 +60,7 @@ private class Calls {
         steps = SignInSteps(
             keepClient = { id, secret -> this.kept += id to secret; keepOutcome },
             start = { starts += 1; startResult },
-            finish = { finished += it; finishOutcome },
+            finish = { finished += it; finishGate?.await(); finishOutcome },
         ),
         rules = SignInRules(
             guide = { id, label -> ConnectorGuide(label, null, "http://localhost:47293/callback", id) },
@@ -271,6 +273,27 @@ class ConnectorSignInTest {
         flow.edit { it.copy(pasted = "http://localhost:47293/callback?code=d") }
         flow.paste()!!.join()
         assertEquals(1, calls.signed)
+    }
+
+    @Test
+    fun cancellingAPasteKeepsItsLateFailureOutOfTheNextLogin() = runBlocking {
+        val gate = CompletableDeferred<Unit>()
+        val calls = Calls().apply {
+            finishGate = gate
+            finishOutcome = ConnectorLoginOutcome.Failed("old failure")
+        }
+        val flow = calls.flow(this, kept = true)
+        flow.start()!!.join()
+        flow.edit { it.copy(pasted = "http://localhost:47293/callback?code=c") }
+        val paste = flow.paste()!!
+        yield()
+        assertEquals(SignInStage.Finishing, flow.state.value.stage)
+        flow.cancel()
+        flow.start()!!.join()
+        gate.complete(Unit)
+        paste.join()
+        assertNull(flow.state.value.error)
+        assertTrue(paste.isCancelled)
     }
 
     @Test
