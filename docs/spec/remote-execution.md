@@ -74,16 +74,15 @@ and local console input preferences are this computer's, for every machine,
 and stay editable while a machine cannot be reached; work settings cannot be
 saved locally in their place.
 
-This computer keeps the work machines it paired with in `machines.toml`
+This computer keeps its environments, including local ones, in `environments.toml`
 beside its `settings.toml`. It has `version = 1`, a `revision` that grows with
-every save and is checked before one, and `[[machines]]` entries:
+every save and is checked before one, and `[[environments]]` entries:
 
 - `id`: a stable identifier, independent of the name.
 - `name`: a nonempty name, at most 256 bytes.
 - `target`: a table in the [execution target format](#execution-configuration).
 
-Unknown versions, invalid entries and duplicate IDs are refused. This
-computer itself is never listed there.
+Unknown versions, invalid entries and duplicate IDs are refused.
 
 ## Execution configuration
 
@@ -114,6 +113,8 @@ The connection state remains visible, including how old the displayed work
 is during a disconnect, on the rows of each machine's repositories. A connection that
 keeps failing is reported in the status line once, naming its machine. Reconnection preserves the terminal host's identity;
 a replacement terminal host requires opening a new connection explicitly.
+If the window cannot read the host's work or answers, it reports the
+incompatibility and stops reconnecting automatically.
 
 Prompts are sent from an open session or draft. Before sending, the window
 retains the full draft durably and stops editing the prompt of that
@@ -288,7 +289,8 @@ An old ID cannot be reused to apply that change again. An unknown outcome
 requires checking the work before initiating another change. A remote CLI
 command that loses its answer reports uncertainty and does not retry it.
 
-The window shows retained operations that need attention. Checking an
+The window reports failures discovered after reconnecting before removing
+the corresponding operations. It shows retained operations that need attention. Checking an
 outcome only queries it. A known failure can restore its draft; a confirmed
 send can clear its matching draft. An unknown outcome requires explicitly
 checking the work and choosing whether the prompt was sent or should be
