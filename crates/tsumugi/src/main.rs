@@ -150,6 +150,7 @@ fn main() {
                     | Command::Schedule(_)
                     | Command::Gate(_)
                     | Command::Cleanup(_)
+                    | Command::Worktree(_)
                     | Command::Terminal(_)
                     | Command::Ports(_)
                     | Command::Browser(_)

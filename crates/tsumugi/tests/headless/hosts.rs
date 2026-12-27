@@ -318,6 +318,7 @@ fn a_paired_target_or_invalid_execution_file_never_runs_native_client_commands_l
         std::fs::write(state.join("execution.toml"), config).unwrap();
         for args in [
             vec!["terminal", "list", "--json"],
+            vec!["worktree", "merge", "--check"],
             vec!["session", "list"],
             vec!["daemon", "stop"],
             vec!["host", "stop"],
