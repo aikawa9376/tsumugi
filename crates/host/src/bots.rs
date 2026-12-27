@@ -602,7 +602,7 @@ pub(crate) async fn side_chat(
         watched,
         &root,
         &settings,
-        &context.profile,
+        (&context.profile, bot.model.as_deref()),
         None,
         |_| false,
         until,

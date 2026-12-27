@@ -109,6 +109,16 @@ impl Readings {
         reading
     }
 
+    /// The limits of `account` as last read, while they are current; asks for nothing.
+    pub(crate) fn last(&self, account: &Account, now: Instant) -> Option<Vec<Limit>> {
+        self.with(|accounts| {
+            let (at, limits) = accounts.as_ref()?.get(account)?.read.as_ref()?;
+            (now.saturating_duration_since(*at) < CURRENT)
+                .then(|| limits.clone())
+                .flatten()
+        })
+    }
+
     /// The accounts starts wait on, or did a moment ago, at `now`.
     pub(crate) fn wanted(&self, now: Instant) -> Vec<Account> {
         self.with(|accounts| {
@@ -155,6 +165,10 @@ pub(crate) struct Shortage {
     pub profile: ProfileId,
     pub label: String,
     pub agent: Agent,
+    /// The model the start asked for, whose limits it is judged again by;
+    /// none for the profile's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
     pub window: Window,
     #[serde(default)]
     pub reservation: Option<String>,
@@ -404,25 +418,32 @@ pub(crate) enum Verdict {
     },
 }
 
-/// Of the limits `guard` keeps some of, the one that is short at `now_ms`;
-/// with both short, the one that resets later, as the start waits for it.
+/// Of the limits `guard` keeps some of, those a start with `model` draws on,
+/// the one that is short at `now_ms`; with both short, the one that resets
+/// later, as the start waits for it.
+#[allow(clippy::too_many_arguments)]
 fn shortage(
     guard: &UsageGuardSettings,
     profile: &AgentProfile,
+    model: Option<&str>,
     limits: &[Limit],
     reserved: f64,
     running: usize,
     typical: Option<&str>,
     now_ms: u64,
 ) -> Option<Shortage> {
+    let (session, week) = tsumugi_agents::adapter(profile.agent())
+        .usage_windows(model.unwrap_or_else(|| profile.options.model()));
     limits
         .iter()
         .filter(|limit| limit.resets_ms.is_none_or(|at| at > now_ms))
         .filter_map(|limit| {
-            let keep = match limit.window {
-                Window::Session => guard.session_min_left_pct_for(profile.agent()),
-                Window::Week => guard.week_min_left_pct_for(profile.agent()),
-                Window::WeekOf(_) | Window::Other(_) => 0,
+            let keep = if limit.window == session {
+                guard.session_min_left_pct_for(profile.agent())
+            } else if limit.window == week {
+                guard.week_min_left_pct_for(profile.agent())
+            } else {
+                0
             };
             let left = (100.0 - limit.percent).clamp(0.0, 100.0);
             let reservation = (limit.window == Window::Session && reserved > 0.).then(|| {
@@ -443,6 +464,7 @@ fn shortage(
                 profile: profile.id.clone(),
                 label: profile.label().to_owned(),
                 agent: profile.agent(),
+                model: model.map(str::to_owned),
                 window: limit.window.clone(),
                 // Rounded down, so what is below the threshold reads so.
                 left: left as u8,
@@ -460,12 +482,12 @@ fn account(profile: &AgentProfile) -> Account {
     }
 }
 
-/// What becomes of a start from the profile `id`, by what `read` knows of
-/// each profile's account. The fallback has to be of another account, one
+/// What becomes of a start from the profile `id` with `model`, the profile's
+/// own when none is named, by what `read` knows of each profile's account. The fallback has to be of another account, one
 /// `runs` takes and one that is not short itself.
 fn judge(
     settings: &Settings,
-    id: &ProfileId,
+    (id, model): (&ProfileId, Option<&str>),
     tier: Option<Tier>,
     runs: impl Fn(Agent) -> bool,
     mut read: impl FnMut(&AgentProfile, Option<&Alternative>) -> Reading,
@@ -476,6 +498,7 @@ fn judge(
         return Verdict::Go;
     };
     let profile = profile.as_ref();
+    let model = model.filter(|model| !model.is_empty());
     let (limits, reserved, running, typical) = match read(profile, None) {
         Reading::Reserved(l, p, n, t) => (l, p, n, t),
         Reading::Known(limits) => (limits, 0., 0, None),
@@ -485,6 +508,7 @@ fn judge(
     let Some(short) = shortage(
         guard,
         profile,
+        model,
         &limits,
         reserved,
         running,
@@ -526,8 +550,12 @@ fn judge(
         }
         seen.insert(id.clone());
         let deficit = match read(other, Some(&to)) {
-            Reading::Known(l) => shortage(guard, other, &l, 0., 0, None, now_ms),
-            Reading::Reserved(l, p, n, _) => shortage(guard, other, &l, p, n, None, now_ms),
+            Reading::Known(l) => {
+                shortage(guard, other, to.model.as_deref(), &l, 0., 0, None, now_ms)
+            }
+            Reading::Reserved(l, p, n, _) => {
+                shortage(guard, other, to.model.as_deref(), &l, p, n, None, now_ms)
+            }
             Reading::Unknown => None,
             Reading::Unread => return Verdict::Unread,
         };
@@ -590,7 +618,7 @@ impl Review {
 
     pub(crate) async fn verdict(
         &mut self,
-        id: &ProfileId,
+        (id, model): (&ProfileId, Option<&str>),
         tier: Option<Tier>,
         runs: impl Fn(Agent) -> bool + Send + 'static,
     ) -> Verdict {
@@ -599,9 +627,9 @@ impl Review {
             since: self.since,
             reports: std::mem::take(&mut self.reports),
         };
-        let id = id.clone();
+        let (id, model) = (id.clone(), model.map(str::to_owned));
         let (reports, verdict) = crate::environment::spawn_blocking(move || {
-            let verdict = review.evaluate(&id, tier, runs);
+            let verdict = review.evaluate((&id, model.as_deref()), tier, runs);
             (review.reports, verdict)
         })
         .await
@@ -612,14 +640,14 @@ impl Review {
 
     fn evaluate(
         &mut self,
-        id: &ProfileId,
+        start: (&ProfileId, Option<&str>),
         tier: Option<Tier>,
         runs: impl Fn(Agent) -> bool,
     ) -> Verdict {
         let now = Instant::now();
         judge(
             &self.inputs.settings,
-            id,
+            start,
             tier,
             runs,
             |profile, to| {
@@ -718,14 +746,14 @@ pub(crate) async fn settled(
     watched: &Watched,
     root: &Path,
     settings: &Settings,
-    id: &ProfileId,
+    start: (&ProfileId, Option<&str>),
     tier: Option<Tier>,
     runs: fn(Agent) -> bool,
     until: Instant,
 ) -> Verdict {
     let mut review = Review::new(watched, root, settings);
     loop {
-        match review.verdict(id, tier, runs).await {
+        match review.verdict(start, tier, runs).await {
             Verdict::Unread if Instant::now() < until => {
                 tokio::time::sleep(Duration::from_millis(200)).await;
                 review.reports = Reports::default();
@@ -796,13 +824,13 @@ pub(crate) async fn clear_queue(
             let named = crate::local_issues::profile_id(&launch).ok()?;
             crate::programs::starting(settings, None, named.as_ref())
                 .ok()
-                .map(|context| context.profile)
+                .map(|context| (context.profile, launch.model))
         });
         let read_only = issue.project.is_some();
-        let verdict = if let Some(profile) = profile {
+        let verdict = if let Some((profile, model)) = profile {
             review
                 .get_or_insert_with(|| Review::new(watched, root, settings))
-                .verdict(&profile, None, move |agent| {
+                .verdict((&profile, model.as_deref()), None, move |agent| {
                     !(read_only && agent == Agent::Generic)
                 })
                 .await

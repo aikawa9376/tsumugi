@@ -149,6 +149,10 @@ impl AgentAdapter for Antigravity {
         Box::pin(async move { models::probe(start, &dir, timeout).await })
     }
 
+    fn usage_windows(&self, model: &str) -> (crate::usage::Window, crate::usage::Window) {
+        usage::windows(model)
+    }
+
     fn usage(&self, context: AgentContext, home: PathBuf) -> Probe<crate::usage::Limit> {
         let start = self.launch(&context, vec!["usage".into(), "--json".into()], Vec::new());
         Box::pin(async move { usage::probe(start, &home, crate::usage::PROBE_TIMEOUT).await })
