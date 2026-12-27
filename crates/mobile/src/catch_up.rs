@@ -71,12 +71,34 @@ pub enum CatchUpPullFreshness {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct PreviousReply {
+    pub bot: String,
+    pub at_ms: u64,
+    pub text: String,
+    pub heading: String,
+    pub code: String,
+}
+
+impl From<catch_up::PreviousReply> for PreviousReply {
+    fn from(reply: catch_up::PreviousReply) -> Self {
+        Self {
+            heading: reply.heading().into(),
+            bot: reply.bot,
+            at_ms: reply.at_ms,
+            text: reply.text,
+            code: reply.code.to_string(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct CatchUpGroup {
     pub project: Option<String>,
     pub name: String,
     pub questions: Vec<CatchUpQuestion>,
     /// The unread reports of scheduled runs, the newest first.
     pub reports: Vec<crate::reports::ReportEntry>,
+    pub previous_replies: Vec<PreviousReply>,
     pub events: Vec<CatchUpEvent>,
     /// The pending lesson candidates, the oldest first, offered until they
     /// are settled.
@@ -134,6 +156,7 @@ impl From<catch_up::Snapshot> for CatchUpSnapshot {
                         .collect(),
                     lessons: group.lessons.into_iter().map(Into::into).collect(),
                     reports: group.reports.into_iter().map(Into::into).collect(),
+                    previous_replies: group.previous_replies.into_iter().map(Into::into).collect(),
                     events: group.events.into_iter().map(CatchUpEvent::from).collect(),
                 })
                 .collect(),
@@ -236,6 +259,42 @@ mod tests {
     use tsumugi_model::github::{PullKey, PullStage};
 
     use super::*;
+
+    #[test]
+    fn previous_replies_keep_the_heading_time_and_ended_chat() {
+        let snapshot = CatchUpSnapshot::from(catch_up::Snapshot {
+            checkpoint: 0,
+            through: 1,
+            coverage_started_at_ms: 1,
+            acknowledged_at_ms: None,
+            snapshot_at_ms: None,
+            lost_through: None,
+            projects: vec![catch_up::Group {
+                project: None,
+                questions: vec![],
+                lessons: vec![],
+                reports: vec![],
+                events: vec![],
+                previous_replies: vec![catch_up::PreviousReply {
+                    bot: "Planner".into(),
+                    at_ms: 42,
+                    text: "**Done**".into(),
+                    tidy: true,
+                    code: "f9vu".parse().unwrap(),
+                }],
+            }],
+        });
+        assert_eq!(
+            snapshot.groups[0].previous_replies,
+            [PreviousReply {
+                bot: "Planner".into(),
+                at_ms: 42,
+                text: "**Done**".into(),
+                heading: "Before the tidy".into(),
+                code: "f9vu".into(),
+            }]
+        );
+    }
 
     fn event(kind: EventKind) -> Event {
         Event {

@@ -4,6 +4,8 @@ import io.github.aikawa9376.tsumugi.core.BotAddress
 import io.github.aikawa9376.tsumugi.core.BotEntry
 import io.github.aikawa9376.tsumugi.core.BotFields
 import io.github.aikawa9376.tsumugi.core.BotProject
+import io.github.aikawa9376.tsumugi.core.BotReplyOutcome
+import io.github.aikawa9376.tsumugi.core.PreviousReply
 import io.github.aikawa9376.tsumugi.core.Standing
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -51,6 +53,46 @@ class BotWidgetModelTest {
 
     private val values = MapValues()
     private val store = WidgetStore(values)
+
+    @Test
+    fun a_previous_reply_is_display_only_even_with_all_enabled_and_talk_waiting() {
+        val a = config("a")
+        store.configure(1, a)
+        store.read(1, a, null, "cached", 1)
+        store.toggleAutoRead(1)
+        assertEquals(AutoReadMode.All, store.toggleAutoRead(1))
+        assertTrue(store.armAutoRead(1, a, 2, null))
+        val previous = PreviousReply("A", 10uL, "**Done**", "Before the switch", "f9vu")
+        val read = BotReplyOutcome.Read(null, null, previous)
+        store.read(1, a, read, 3)
+        val cache = requireNotNull(WidgetStore(values).cache(1))
+        assertEquals("Before the switch\nDone", widgetLines(cache, "none") { emptyList() }.single().text)
+        assertNull(cache.reply)
+        assertNull(cache.markdown)
+        assertEquals(AutoRead.Wait, store.consumeAutoRead(1, a, 3, 4, read.reply, false, false, false))
+        assertEquals(2L, store.cache(1)?.pendingAutoReadAtMs)
+        assertEquals("cached", store.cache(1)?.known)
+        store.read(1, a, BotReplyOutcome.Read(null, "New", previous), 5)
+        val fresh = requireNotNull(store.cache(1))
+        assertEquals("New", widgetLines(fresh, "none") { emptyList() }.single().text)
+        assertEquals("New", fresh.markdown)
+    }
+
+    @Test
+    fun switching_or_closing_an_idle_chat_refreshes_once_even_without_a_preview() {
+        val a = config("a")
+        store.configure(1, a)
+        val first = chat("a", "idle", "old")
+        store.take("m", listOf(first), 1)
+        val next = listOf(chat("a", "idle").copy(session = "next"))
+        assertTrue(store.take("m", next, 2).single().needsReply)
+        assertNull(store.cache(1)?.markdown)
+        assertTrue(store.take("m", next, 3).isEmpty())
+        store.read(1, a, next.single(), "Said", 4)
+        assertTrue(store.take("m", emptyList(), 5).single().needsReply)
+        assertEquals("Said", store.cache(1)?.reply)
+        assertTrue(store.take("m", emptyList(), 6).isEmpty())
+    }
 
     @Test
     fun each_widget_is_updated_on_its_own_by_the_sessions_of_its_machine() {

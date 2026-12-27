@@ -13,10 +13,23 @@ pub enum BotReplyOutcome {
         /// None while no Home Chat is listed.
         chat: Option<SessionEntry>,
         reply: Option<String>,
+        previous: Option<crate::catch_up::PreviousReply>,
     },
     Failed {
         why: String,
     },
+}
+
+impl From<tsumugi_protocol::BotLatestReply> for BotReplyOutcome {
+    fn from(read: tsumugi_protocol::BotLatestReply) -> Self {
+        Self::Read {
+            chat: read
+                .chat
+                .and_then(|chat| sessions::notification_sessions(&[chat]).pop()),
+            reply: read.reply,
+            previous: read.previous.map(Into::into),
+        }
+    }
 }
 
 #[uniffi::export]
@@ -40,12 +53,7 @@ impl Phone {
             || watch.is_route(&generation, &route),
         ));
         match read {
-            Ok(read) => BotReplyOutcome::Read {
-                chat: read
-                    .chat
-                    .and_then(|chat| sessions::notification_sessions(&[chat]).pop()),
-                reply: read.reply,
-            },
+            Ok(read) => read.into(),
             Err(why) => failed(why),
         }
     }
@@ -74,5 +82,36 @@ impl Phone {
         ));
         mark_bridge(&mut outcome, &route);
         outcome.into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_previous_reply_is_never_the_widgets_current_reply() {
+        let shown = BotReplyOutcome::from(tsumugi_protocol::BotLatestReply {
+            chat: None,
+            reply: None,
+            previous: Some(tsumugi_model::catch_up::PreviousReply {
+                bot: "Planner".into(),
+                at_ms: 42,
+                text: "Done".into(),
+                tidy: false,
+                code: "f9vu".parse().unwrap(),
+            }),
+        });
+        let BotReplyOutcome::Read {
+            reply,
+            previous: Some(old),
+            ..
+        } = shown
+        else {
+            panic!("expected a previous reply")
+        };
+        assert_eq!(reply, None);
+        assert_eq!(old.heading, "Before the switch");
+        assert_eq!(old.text, "Done");
     }
 }

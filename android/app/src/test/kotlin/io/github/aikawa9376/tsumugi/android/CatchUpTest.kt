@@ -15,6 +15,7 @@ import io.github.aikawa9376.tsumugi.core.MobileStatusTone
 import io.github.aikawa9376.tsumugi.core.ReportEntry
 import io.github.aikawa9376.tsumugi.core.HeldStartEntry
 import io.github.aikawa9376.tsumugi.core.PendingQuestion
+import io.github.aikawa9376.tsumugi.core.PreviousReply
 import io.github.aikawa9376.tsumugi.core.Prompt
 import io.github.aikawa9376.tsumugi.core.PullFeedbackSummary
 import io.github.aikawa9376.tsumugi.core.PullRequest
@@ -34,7 +35,7 @@ class CatchUpTest {
     private val report = ReportEntry(4uL, 6uL, "Morning brief", "Planner", 20uL, true, "abcd", null)
     private val snapshot = CatchUpSnapshot(
         2uL, 7uL, 1uL, 2uL, 20uL, null, null,
-        listOf(CatchUpGroup(null, "Other work", listOf(question), listOf(report), listOf(event))),
+        listOf(CatchUpGroup(null, "Other work", listOf(question), listOf(report), emptyList(), listOf(event))),
     )
     private val ready = CatchUpState().beginRead(source).read(snapshot, 100)
 
@@ -68,6 +69,21 @@ class CatchUpTest {
         assertEquals(false, empty.showAcknowledgment(empty.confirmation(source)))
         assertEquals(true, ready.showAcknowledgment(ready.confirmation(source)))
         assertEquals(true, pending.showAcknowledgment(pending.confirmation(source)))
+    }
+
+    @Test fun previousRepliesAloneKeepTheGroupAndCountQuietlyUntilAcknowledged() {
+        val old = PreviousReply("Planner", 15uL, "**Done**", "Before the tidy", "f9vu")
+        val group = CatchUpGroup("p", "Project", emptyList(), emptyList(), listOf(old), emptyList())
+        val review = ready.copy(snapshot = snapshot.copy(groups = listOf(group)))
+        val shown = review.items(source, Screen(), emptyList())
+        assertEquals(listOf(group), shown.groups)
+        assertEquals(1, shown.previousReplies)
+        assertEquals(0, shown.reports)
+        assertEquals(CatchUpBadge(1, false), shown.badge)
+        assertEquals(CatchUpDestination.Ended("f9vu"), old.destination())
+        val after = review.beginAck(source, 7uL).acknowledged(7uL, 8uL).items(source, Screen(), emptyList())
+        assertEquals(emptyList<CatchUpGroup>(), after.groups)
+        assertNull(after.badge)
     }
 
     @Test fun confirmationUsesOnlyTheDisplayedBoundaryAndPreservesQuestions() {

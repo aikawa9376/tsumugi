@@ -104,7 +104,8 @@ internal class BotSpeaker private constructor(
             return
         }
         // The snapshot just after sending may still describe the previous idle turn.
-        if (initial && read is BotReplyOutcome.Read && read.reply == store.cache(id)?.pendingBaseline &&
+        if (initial && read is BotReplyOutcome.Read && read.previous == null &&
+            read.reply == store.cache(id)?.pendingBaseline &&
             read.chat?.let { sessionStatus(it).tone } != StatusTone.Error
         ) return
         BotWidgets.show(app, listOf(id), config, started, read)
@@ -253,6 +254,7 @@ internal class BotSpeaker private constructor(
             context: Context, store: WidgetStore, id: Int, config: WidgetConfig, started: Long, read: BotReplyOutcome.Read,
         ): AutoRead {
             val app = context.applicationContext as TsumugiApplication
+            if (read.reply == null && read.previous != null) queued.remove(id)
             val audio = app.getSystemService(AudioManager::class.java)
             val notices = app.getSystemService(NotificationManager::class.java)
             val tone = read.chat?.let { sessionStatus(it).tone }

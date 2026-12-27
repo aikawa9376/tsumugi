@@ -62,8 +62,8 @@ private fun MarkdownBlock.line(limit: Int): WidgetLine {
 
 internal fun widgetLines(cache: WidgetCache, fallback: String, parse: (String) -> List<MarkdownBlock>): List<WidgetLine> {
     fun single(text: String) = listOf(WidgetLine(listOf(plain(text.take(REPLY_MOST)))))
-    val reply = cache.reply ?: return single(fallback)
-    val source = cache.markdown?.takeIf { it.isNotBlank() } ?: return single(reply)
+    val reply = cache.reply ?: cache.previous?.let(::widgetReply) ?: return single(fallback)
+    val source = (cache.markdown ?: cache.previous)?.takeIf { it.isNotBlank() } ?: return single(reply)
     val blocks = parse(source.take(REPLY_MOST))
     if (blocks.isEmpty()) return single(reply)
     var left = REPLY_MOST
