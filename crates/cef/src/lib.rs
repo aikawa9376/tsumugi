@@ -6,6 +6,8 @@
 //! connects and says it is ready. A window's pages end with its connection.
 
 mod runtime;
+#[cfg(target_os="linux")]
+pub mod pictures;
 
 use std::io::{self, BufRead, Write};
 use std::path::PathBuf;
