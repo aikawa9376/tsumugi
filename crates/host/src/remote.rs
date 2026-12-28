@@ -354,31 +354,114 @@ mod tests {
         assert_eq!(instance(dir.path()).unwrap(), values[0]);
     }
 
+    fn socket_base() -> tempfile::TempDir {
+        tempfile::Builder::new()
+            .prefix("tsumugi-r-")
+            .tempdir_in(tsumugi_sys::local::temp_dir())
+            .unwrap()
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn startup_removes_only_dead_generations_of_its_instance() {
+        use std::os::unix::{
+            fs::symlink,
+            net::{UnixListener, UnixStream},
+        };
+        let base = socket_base();
+        let dir = base.path().join("remote");
+        let target = base.path().join("term");
+        let listener = UnixListener::bind(&target).unwrap();
+        let terminal =
+            Publication::create_in(&dir, base.path(), "terminal", Some(&target)).unwrap();
+        let folder = terminal.socket().parent().unwrap().to_owned();
+        let other = base.path().join(random().unwrap());
+        std::fs::create_dir(&other).unwrap();
+        let link = |parent: &Path, to: &Path| {
+            let name = parent.join(format!("{}.sock", random().unwrap()));
+            symlink(to, &name).unwrap();
+            name
+        };
+        let missing = base.path().join("missing");
+        let foreign = link(&other, &missing);
+        let broken = link(&folder, &missing);
+        let refused = folder.join(format!("{}.sock", random().unwrap()));
+        drop(UnixListener::bind(&refused).unwrap());
+        let stale = link(&folder, &refused);
+        let file = folder.join(format!("{}.sock", random().unwrap()));
+        std::fs::write(&file, "keep").unwrap();
+        let uncertain = link(&folder, &file);
+        let work = Publication::claim_in(&dir, base.path(), "work", None, CLAIM_AGAIN).await;
+        assert!(foreign.is_symlink());
+        assert!(!broken.is_symlink());
+        assert!(!stale.is_symlink());
+        assert!(!refused.exists());
+        assert!(file.exists() && uncertain.is_symlink());
+        drop(work);
+        let _connection = UnixStream::connect(terminal.socket()).unwrap();
+        drop(listener);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn concurrent_publishers_recreate_a_folder_lost_before_link_or_bind() {
+        use std::os::unix::net::{UnixListener, UnixStream};
+        let base = socket_base();
+        let dir = base.path().join("remote");
+        let target = base.path().join("term");
+        let _listener = UnixListener::bind(&target).unwrap();
+        let work = Publication::create_in(&dir, base.path(), "work", None).unwrap();
+        let folder = work.socket().parent().unwrap().to_owned();
+        let mut attempts = 0;
+        with_socket_dir(&folder, || {
+            attempts += 1;
+            if attempts == 1 {
+                std::fs::remove_dir(&folder)?;
+            }
+            std::os::unix::fs::symlink(&target, folder.join("link"))
+        })
+        .unwrap();
+        std::fs::remove_file(folder.join("link")).unwrap();
+        let terminal =
+            Publication::create_in(&dir, base.path(), "terminal", Some(&target)).unwrap();
+        drop(terminal);
+        assert!(!folder.exists());
+        let _work_listener = work.bind().unwrap();
+        let terminal =
+            Publication::create_in(&dir, base.path(), "terminal", Some(&target)).unwrap();
+        drop(terminal);
+        let _connection = UnixStream::connect(work.socket()).unwrap();
+        drop(work);
+        assert!(!folder.exists());
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_failed_terminal_publication_removes_its_generation_link() {
-        let state = tempfile::tempdir().unwrap();
+        let state = socket_base();
         let dir = state.path().join("remote");
         let socket = state.path().join("terminal.sock");
-        let first = Publication::create_in(&dir, "terminal", Some(&socket)).unwrap();
+        let first = Publication::create_in(&dir, state.path(), "terminal", Some(&socket)).unwrap();
         let sockets = first.socket().parent().unwrap().to_owned();
         drop(first);
         std::fs::create_dir(dir.join("terminal.json")).unwrap();
 
-        assert!(Publication::create_in(&dir, "terminal", Some(&socket)).is_err());
-        assert!(std::fs::read_dir(&sockets).unwrap().next().is_none());
-        std::fs::remove_dir(sockets).unwrap();
+        assert!(Publication::create_in(&dir, state.path(), "terminal", Some(&socket)).is_err());
+        assert!(!sockets.exists());
     }
 
     #[tokio::test]
     #[cfg_attr(windows, ignore = "serves as a work machine, which runs Unix")]
     async fn a_host_publishes_itself_once_the_one_before_it_lets_go() {
-        let state = tempfile::tempdir().unwrap();
+        let state = socket_base();
         let dir = state.path().join("remote");
-        let before = Publication::create_in(&dir, "work", None).unwrap();
+        let before = Publication::create_in(&dir, state.path(), "work", None).unwrap();
         let claiming = tokio::spawn({
             let dir = dir.clone();
-            async move { Publication::claim_in(&dir, "work", None, Duration::from_millis(10)).await }
+            let base = state.path().to_owned();
+            async move {
+                Publication::claim_in(&dir, &base, "work", None, Duration::from_millis(10)).await
+            }
         });
         tokio::time::sleep(Duration::from_millis(50)).await;
         assert!(!claiming.is_finished());

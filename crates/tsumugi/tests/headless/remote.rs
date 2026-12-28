@@ -179,7 +179,12 @@ fn remote_work_host_replacement_preserves_terminal_generation_and_invalidates_th
     assert_eq!(first["terminal"], second["terminal"]);
     assert_ne!(first["work"]["generation"], second["work"]["generation"]);
     let old = first["work"]["socket"].as_str().unwrap();
-    assert!(std::os::unix::net::UnixStream::connect(old).is_err());
+    assert!(Path::new(old).starts_with(hosts.0.path()));
+    assert!(!Path::new(old).exists());
+    assert!(
+        std::os::unix::net::UnixStream::connect(second["terminal"]["socket"].as_str().unwrap())
+            .is_ok()
+    );
     let listed = isolated(hosts.0.path())
         .env("TSUMUGI_REMOTE", "1")
         .args(["terminal", "list", "--json"])
