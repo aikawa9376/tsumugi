@@ -399,7 +399,10 @@ impl Store {
         let Some(hash) = hash else { return };
         // Hold the writer until unlink so another bot cannot adopt the file
         // between the last-reference check and removal.
-        let Ok(tx) = self.connection.transaction() else {
+        let Ok(tx) = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+        else {
             return;
         };
         if matches!(picture_used(&tx, &hash), Ok(false))

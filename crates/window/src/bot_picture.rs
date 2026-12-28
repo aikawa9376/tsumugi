@@ -30,6 +30,11 @@ impl Cache {
         }
     }
 
+    /// Leaves `key` to be asked for again, as once the link is back.
+    fn give_up(&mut self, key: &Key) {
+        self.0.remove(key);
+    }
+
     fn url(&self, key: &Key) -> Option<Arc<str>> {
         self.0.get(key).cloned().flatten()
     }
@@ -136,11 +141,10 @@ fn Chosen(environment: EnvironmentId, hash: String, symbol: String) -> Element {
             },
         );
         app.keep(async move {
-            let url = match read.await {
-                Answer::Picture { url } => url.map(Arc::from),
-                _ => None,
-            };
-            cache.write().finish(&key, url);
+            match read.await {
+                Answer::Picture { url } => cache.write().finish(&key, url.map(Arc::from)),
+                _ => cache.write().give_up(&key),
+            }
         });
     }));
     let url = cache.read().url(&key);
@@ -228,6 +232,8 @@ mod tests {
         cache.finish(&next, None);
         assert!(cache.url(&next).is_none());
         assert_eq!(cache.url(&old).as_deref(), Some("first"));
+        cache.give_up(&next);
+        assert!(cache.begin(&next));
     }
 
     #[test]
