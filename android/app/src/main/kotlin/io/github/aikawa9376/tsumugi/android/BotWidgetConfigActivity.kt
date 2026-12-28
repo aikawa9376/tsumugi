@@ -183,16 +183,30 @@ class BotWidgetConfigActivity : ComponentActivity() {
                 "Bot",
                 listed.flatMap { project -> project.bots.map { project to it } },
                 { (project, bot) -> "${bot.name} · ${project.name}" },
+                leading = { (_, bot) -> BotPictureIcon(machine.key, bot.id, bot.picture) },
             ) { (project, bot) -> onChoose(project, bot.id, bot.name, sessions) }
         }
     }
 
     @androidx.compose.runtime.Composable
-    private fun <T> Choices(title: String, choices: List<T>, label: (T) -> String, onChoose: (T) -> Unit) {
+    private fun <T> Choices(
+        title: String,
+        choices: List<T>,
+        label: (T) -> String,
+        leading: (@androidx.compose.runtime.Composable (T) -> Unit)? = null,
+        onChoose: (T) -> Unit,
+    ) {
         Text(title, style = MaterialTheme.typography.titleMedium)
         LazyColumn {
             items(choices) { choice ->
-                Text(label(choice), Modifier.fillMaxWidth().clickable { onChoose(choice) }.padding(vertical = 16.dp))
+                Row(
+                    Modifier.fillMaxWidth().clickable { onChoose(choice) }.padding(vertical = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    leading?.invoke(choice)
+                    Text(label(choice))
+                }
             }
         }
     }

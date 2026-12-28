@@ -10,6 +10,7 @@ internal data class SessionAlert(
     val agent: String,
     val question: Prompt.Question?,
     val update: Boolean,
+    val botId: String?,
 )
 
 /** What a notification is about, which the user switches on or off. */
@@ -84,7 +85,7 @@ internal class NotificationTransitions(private val machine: String) {
                 entry.prompt is Prompt.Reply,
             )
             if (announce || update) {
-                alerts += SessionAlert(target, entry.name, statusOf(entry), entry.agentKey, question, update)
+                alerts += SessionAlert(target, entry.name, statusOf(entry), entry.agentKey, question, update, entry.botId)
             }
         }
         this.host = host
