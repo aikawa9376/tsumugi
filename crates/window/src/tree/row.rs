@@ -17,7 +17,7 @@ use super::signals::{use_row_content, use_row_focus};
 use super::summary::{WorkSummary, summarize};
 use crate::bridge::AppCtx;
 use crate::bulk_issues::RowSelection;
-use crate::completion::Completions;
+use crate::completion::MachineCompletions;
 use crate::components::{
     AgentIcon, AgentNamed, DraftMark, FileLook, FileRow, Hue, IconButton, ListRow, RowSlot,
     SessionMark, SlotMark, TerminalMark, glyph, glyph_class, runs_of, session_mark, standing_glyph,
@@ -466,7 +466,7 @@ fn session_meta(tree: &Tree, session: &tsumugi_model::Session, nested: bool) -> 
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) struct RowContext {
     pub(crate) structure: ReadSignal<tree::TreeView>,
-    pub(crate) completions: ReadSignal<Completions>,
+    pub(crate) completions: ReadSignal<MachineCompletions>,
     pub(crate) drafted: ReadSignal<HashSet<Tab>>,
 }
 
@@ -621,14 +621,14 @@ pub(crate) fn TreeRow(
             summarize(
                 &project_tree(t, projects, issues, id),
                 tree::replies(keeper),
-                &context.completions.read(),
+                context.completions.read().on(it.environment()),
                 &it,
             )
         }
         _ => summarize(
             view.narrowed(it.environment()),
             tree::replies(work),
-            &context.completions.read(),
+            context.completions.read().on(it.environment()),
             &it,
         ),
     };
@@ -1014,9 +1014,14 @@ pub(crate) fn TreeRow(
     let standing_mark = match sown {
         Item::Session(_, id) => nav::find(t, id)
             .and_then(|(_, s)| standing_glyph(&tsumugi_core::standing::of(s, tree::replies(work)))),
-        Item::Terminal(_, id) => t
-            .terminal(*id)
-            .and_then(|(_, _, s)| context.completions.read().terminal_state(s).and_then(glyph)),
+        Item::Terminal(_, id) => t.terminal(*id).and_then(|(_, _, s)| {
+            context
+                .completions
+                .read()
+                .on(it.environment())
+                .terminal_state(s)
+                .and_then(glyph)
+        }),
         _ => None,
     };
     let glyph_class: Option<(&'static str, Icon, String)> = standing_mark
@@ -1064,7 +1069,8 @@ pub(crate) fn TreeRow(
     // What finished or was marked unread, or holds what did, is drawn bold
     // until it is seen.
     let unread = {
-        let marks = context.completions.read();
+        let all = context.completions.read();
+        let marks = all.on(it.environment());
         match sown {
             Item::Session(_, id) => nav::find(t, id).is_some_and(|(_, s)| marks.unread(s)),
             Item::Terminal(_, id) => t.terminal(*id).is_some_and(|(_, _, s)| {

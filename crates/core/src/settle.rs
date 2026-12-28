@@ -246,8 +246,16 @@ fn tree_switched(state: &mut ViewState, _: &mut Vec<Effect>) {
 /// A finished session the user sees is no longer marked finished.
 fn tree_completions(state: &mut ViewState, _: &mut Vec<Effect>) {
     let shown = state.content.active().cloned();
-    let work = state.hosts.work(state.hosts.environment_of(shown.as_ref()));
-    tree::see_completions(&mut state.tree, shown.as_ref(), state.chrome.focused, work);
+    state.tree.completions.retain_hosts(&state.hosts);
+    for (environment, host) in state.hosts.each() {
+        tree::see_completions(
+            &mut state.tree,
+            environment,
+            shown.as_ref(),
+            state.chrome.focused,
+            host.work.as_ref(),
+        );
+    }
 }
 
 /// Every state each host lists is taken in, to tell which changed last.

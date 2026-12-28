@@ -648,7 +648,7 @@ fn apply(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
                 Vec::new()
             }
         }
-        Msg::SessionMarkUnread { environment: _, id } => crate::unread::mark(state, &id),
+        Msg::SessionMarkUnread { environment, id } => crate::unread::mark(state, &environment, &id),
         Msg::NotificationsMute { environment, path } => {
             crate::notices::mute::toggle(state, &environment, &path)
         }

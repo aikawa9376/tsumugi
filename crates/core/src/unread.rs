@@ -59,8 +59,9 @@ pub(crate) fn place_of(
 
 /// Mark `id` unread: a finished session shows its check again, and any
 /// session stays unread until it is shown anew.
-pub(crate) fn mark(state: &mut ViewState, id: &str) -> Vec<Effect> {
-    state.tree.completions = state.tree.completions.marked_unread(id);
+pub(crate) fn mark(state: &mut ViewState, environment: &EnvironmentId, id: &str) -> Vec<Effect> {
+    let marks = &mut state.tree.completions;
+    marks.set(environment, marks.on(environment).marked_unread(id));
     Vec::new()
 }
 
@@ -83,7 +84,31 @@ mod tests {
         let state = run.state();
         let tree = state.hosts.own().work.as_ref().unwrap().tree.tree();
         let (_, _, s) = tree.find(id).unwrap();
-        state.tree.completions.unread(s)
+        state.tree.completions.on(&crate::testing::here()).unread(s)
+    }
+
+    #[test]
+    fn unread_marks_survive_switching_machines_and_count_equal_ids_separately() {
+        use crate::testing::{shows_there, there};
+        let run = shows_there(
+            Scenario::new().event(listing([session("a").cwd("/r")])),
+            [session("b").cwd("/r"), session("a").cwd("/r")],
+        )
+        .send(show_in(session_tab("a"), "/r"))
+        .send(mark("a"))
+        .send(Msg::Show {
+            thing: crate::content::Tab::Session(there(), "b".into()),
+            place: Some(crate::tree::Place::at(&there(), "/r")),
+            how: None,
+        });
+        assert_eq!(run.state().tree.completions.unread_count(), 1);
+        let run = run.send(Msg::SessionMarkUnread {
+            environment: there(),
+            id: "a".into(),
+        });
+        assert_eq!(run.state().tree.completions.unread_count(), 2);
+        let run = run.send(show_in(session_tab("a"), "/r"));
+        assert_eq!(run.state().tree.completions.unread_count(), 1);
     }
 
     #[test]

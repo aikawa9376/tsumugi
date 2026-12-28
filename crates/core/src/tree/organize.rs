@@ -388,7 +388,7 @@ pub(crate) fn go_round(state: &mut ViewState, forward: bool) -> Vec<Effect> {
             for s in &node.sessions {
                 let mut need = if crate::standing::of(s, replies).needs_you() {
                     Need::Waiting
-                } else if view.completions.unread(s) {
+                } else if view.completions.on(environment).unread(s) {
                     Need::Unread
                 } else {
                     Need::Nothing

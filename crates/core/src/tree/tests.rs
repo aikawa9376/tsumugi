@@ -89,7 +89,11 @@ fn a_finished_session_is_seen_once_shown_while_the_user_is_in_the_window() {
     let unread = |run: &Scenario, id: &str| -> bool {
         let tree = listed(run.state().hosts.own().work.as_ref()).clone();
         let (_, s) = nav::find(&tree, id).unwrap();
-        run.state().tree.completions.unread(s)
+        run.state()
+            .tree
+            .completions
+            .on(&crate::testing::here())
+            .unread(s)
     };
     let listed_done = Scenario::new().event(testing::replying(
         listing([done("a"), done("b")]),

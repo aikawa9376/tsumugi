@@ -1169,7 +1169,7 @@ fn marking_unread_acts_on_the_session_the_console_shows_and_needs_one() {
     let state = run.state();
     let tree = state.hosts.own().work.as_ref().unwrap().tree.tree();
     let (_, _, a) = tree.find("a").unwrap();
-    assert!(state.tree.completions.unread(a));
+    assert!(state.tree.completions.on(&crate::testing::here()).unread(a));
     let run = Scenario::new().event(listing()).send(perform(
         Action::SessionMarkUnread,
         None,
