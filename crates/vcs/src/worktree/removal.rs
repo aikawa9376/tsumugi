@@ -71,13 +71,21 @@ async fn find(path: &Path) -> Result<(Listed, PathBuf)> {
     Ok((found, main))
 }
 
-async fn count(dir: &Path, args: &[&str]) -> usize {
-    let args: Vec<&std::ffi::OsStr> = args.iter().map(|a| a.as_ref()).collect();
+async fn count(dir: &Path, args: &[&str]) -> Result<usize> {
+    let mut args: Vec<&std::ffi::OsStr> = args.iter().map(|a| a.as_ref()).collect();
+    args.push("--".as_ref());
     command(dir, "git", &args)
-        .await
-        .ok()
-        .and_then(|out| out.trim().parse().ok())
-        .unwrap_or(0)
+        .await?
+        .trim()
+        .parse()
+        .map_err(|_| "git did not report a commit count".into())
+}
+
+/// Whether `revision` names a commit in `dir`; a branch without one, as a
+/// new orphan's, does not.
+async fn resolves(dir: &Path, revision: &str) -> bool {
+    let args = ["rev-parse", "--verify", "--quiet", revision].map(AsRef::as_ref);
+    command(dir, "git", &args).await.is_ok()
 }
 
 /// How the worktree at `path` stands, as far as deleting it can lose work.
@@ -99,33 +107,26 @@ pub async fn standing(path: &Path) -> Result<WorktreeStanding> {
     let Some(branch) = &found.branch else {
         return Ok(standing);
     };
-    let upstream = format!("{branch}@{{upstream}}");
-    let tracks = command(
-        &found.path,
-        "git",
-        &[
-            "rev-parse".as_ref(),
-            "--verify".as_ref(),
-            "--quiet".as_ref(),
-            upstream.as_ref(),
-        ],
-    )
-    .await
-    .is_ok();
+    let reference = format!("refs/heads/{branch}");
+    if !resolves(&found.path, &reference).await {
+        return Ok(standing);
+    }
+    let upstream = "@{upstream}";
+    let tracks = resolves(&found.path, upstream).await;
     let remotes = !command(&found.path, "git", &["remote".as_ref()])
         .await
         .unwrap_or_default()
         .trim()
         .is_empty();
-    let range = format!("{upstream}..{branch}");
+    let range = format!("{upstream}..{reference}");
     standing.unpushed = if tracks {
-        count(&found.path, &["rev-list", "--count", &range]).await
+        count(&found.path, &["rev-list", "--count", &range]).await?
     } else if remotes {
         count(
             &found.path,
-            &["rev-list", "--count", branch, "--not", "--remotes"],
+            &["rev-list", "--count", &reference, "--not", "--remotes"],
         )
-        .await
+        .await?
     } else {
         0
     };
@@ -134,9 +135,11 @@ pub async fn standing(path: &Path) -> Result<WorktreeStanding> {
     standing.unmerged = if is_main {
         0
     } else if tracks {
-        count(&found.path, &["rev-list", "--count", &range]).await
+        standing.unpushed
+    } else if resolves(&main, "HEAD").await {
+        count(&main, &["rev-list", "--count", &reference, "--not", "HEAD"]).await?
     } else {
-        count(&main, &["rev-list", "--count", branch, "--not", "HEAD"]).await
+        count(&main, &["rev-list", "--count", &reference]).await?
     };
     Ok(standing)
 }
@@ -192,24 +195,18 @@ pub async fn facts(path: &Path) -> Result<Facts> {
     .await
     .ok()
     .and_then(|out| out.trim().parse().ok());
-    let base = command(
-        &main,
-        "git",
-        &[
-            "rev-parse".as_ref(),
-            "--verify".as_ref(),
-            "--quiet".as_ref(),
-            "refs/remotes/origin/HEAD".as_ref(),
-        ],
-    )
-    .await
-    .map_or_else(
-        |_| "HEAD".to_string(),
-        |_| "refs/remotes/origin/HEAD".into(),
-    );
-    let merged = match &found.branch {
-        Some(branch) => count(&main, &["rev-list", "--count", branch, "--not", &base]).await == 0,
-        None => false,
+    let origin = "refs/remotes/origin/HEAD";
+    let base = if resolves(&main, origin).await {
+        origin
+    } else {
+        "HEAD"
+    };
+    let reference = found.branch.as_ref().map(|b| format!("refs/heads/{b}"));
+    let merged = match &reference {
+        Some(branch) if resolves(&main, branch).await && resolves(&main, base).await => {
+            count(&main, &["rev-list", "--count", branch, "--not", base]).await? == 0
+        }
+        _ => false,
     };
     Ok(Facts {
         merged,
@@ -260,4 +257,43 @@ pub async fn delete(path: &Path, force: bool, fate: BranchFate) -> Result<Worktr
             why: String::from_utf8_lossy(&tried.stderr).trim().to_string(),
         }),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn cleanup_counts_the_branch_even_when_a_tag_and_file_share_its_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let main = dir.path().join("main");
+        std::fs::create_dir(&main).unwrap();
+        let git = |dir: &Path, args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .current_dir(dir)
+                .args(["-c", "user.name=a", "-c", "user.email=a@b"])
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{out:?}");
+        };
+        git(&main, &["init", "-q", "-b", "main"]);
+        std::fs::write(main.join("topic"), "base").unwrap();
+        git(&main, &["add", "."]);
+        git(&main, &["commit", "-qm", "base"]);
+        let made = crate::worktree::create(&main, "topic", None).await.unwrap();
+        git(&main, &["tag", "topic"]);
+        git(&made.path, &["commit", "--allow-empty", "-qm", "mine"]);
+        assert_eq!(standing(&made.path).await.unwrap().unmerged, 1);
+        assert!(!facts(&made.path).await.unwrap().merged);
+        assert!(
+            count(&main, &["rev-list", "--count", "missing"])
+                .await
+                .is_err()
+        );
+        // One branch without a commit must not fail the listing of them all.
+        git(&made.path, &["checkout", "-q", "--orphan", "empty"]);
+        assert_eq!(standing(&made.path).await.unwrap().unmerged, 0);
+        assert!(!facts(&made.path).await.unwrap().merged);
+    }
 }
