@@ -14,6 +14,7 @@ use crate::delegation::{Code, Error, Session};
 use crate::watch::Watched;
 
 pub(crate) mod chat;
+pub(crate) mod drawing;
 mod external;
 pub(crate) mod slack;
 pub(crate) mod tidy;
@@ -220,6 +221,7 @@ pub(crate) async fn edit(
 pub(crate) async fn delete(watched: &Watched, id: String) -> crate::delegation::Result<Bot> {
     let bot = known(id.clone()).await?;
     with_store(&root(), move |store| store.delete_bot(&id)).await?;
+    drawing::forget(&bot.id).await;
     chat::forget_replies(&bot);
     remove_home(&crate::projects::projects_root(), &bot);
     watched.slack.stop(&bot.id).await;
