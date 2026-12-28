@@ -142,27 +142,31 @@ fn drawing_thread(line: &str) -> Option<uuid::Uuid> {
 }
 
 fn drawing_problem(message: &str) -> String {
-    let message = message.to_ascii_lowercase();
+    let message = message.to_ascii_lowercase().replace('_', " ");
     let mentions = |words: &[&str]| words.iter().any(|word| message.contains(word));
     if mentions(&[
         "quota",
         "limit reached",
         "usage limit",
         "rate limit",
-        "429",
+        " 429",
         "credits",
     ]) {
         "Codex reached its usage limit. Try later or choose another profile."
     } else if mentions(&[
-        "401",
+        "401 unauthorized",
+        "status 401",
         "unauthorized",
         "log in",
         "login",
         "sign in",
         "authentication",
         "api key",
+        "not logged in",
     ]) {
         "Sign in to this Codex profile on the work host."
+    } else if mentions(&["command not found", "no such file or directory", "not recognized as"]) {
+        "Cannot find Codex on the work host."
     } else if mentions(&[
         "disabled",
         "unavailable",
@@ -222,7 +226,16 @@ pub async fn draw(
         .or_else(|| context.variable("CODEX_HOME"))
         .or_else(|| std::env::home_dir().map(|home| home.join(".codex")))
         .ok_or("Cannot locate the Codex profile")?;
-    let images = dir.join(home).join("generated_images");
+    let home = dir.join(home);
+    // Ignoring user config also hides the user's explicit feature opt-out.
+    let disabled = std::fs::read_to_string(home.join("config.toml")).ok()
+        .and_then(|text| text.parse::<toml::Table>().ok())
+        .and_then(|config| config.get("features")?.get("image_generation")?.as_bool())
+        == Some(false);
+    if disabled {
+        return Err("Image generation is disabled for this Codex profile.".into());
+    }
+    let images = home.join("generated_images");
     let args = [
         "exec",
         "--json",
