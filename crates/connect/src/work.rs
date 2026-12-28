@@ -426,6 +426,15 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn bot_picture_checks_the_mutation_connection_before_journaling() {
+        refuses_before_journaling(
+            Ask::SetBotPicture { id: "bot".into(), data: None },
+            "Update the work host to change bot pictures",
+        )
+        .await;
+    }
+
+    #[tokio::test]
     async fn dismiss_reply_wait_checks_the_mutation_connection_before_journaling() {
         refuses_before_journaling(
             Ask::DismissReplyWait {
