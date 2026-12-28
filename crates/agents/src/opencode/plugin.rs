@@ -279,10 +279,10 @@ const ctx = {
 const stop = await definition.setup(ctx);
 const now = () => { try { return readFileSync(told, "utf8"); } catch { return ""; } };
 const seen = [];
-for (const [tool, input] of JSON.parse(tools)) {
+for (const [tool, input, omitInput] of JSON.parse(tools)) {
     await hooks["execute.before"]({ tool, input });
     seen.push(now());
-    await hooks["execute.after"]({ tool, input, status: "completed", result: {} });
+    await hooks["execute.after"]({ tool, input: omitInput ? undefined : input, status: "completed", result: {} });
     seen.push(now());
 }
 release();
@@ -383,7 +383,13 @@ process.exit(0);
         let harness = dir.path().join("tools.mjs");
         std::fs::write(&harness, TOOLS).unwrap();
         let todos = serde_json::json!({"todos": [{"content": "a", "status": "pending", "priority": "high"}]});
-        let tools = serde_json::json!([["todowrite", todos], ["read", {"path": "a"}]]);
+        let done = serde_json::json!({"todos": [{"content": "a", "status": "completed", "priority": "high"}]});
+        // The second call supplies its input only before the tool runs.
+        let tools = serde_json::json!([
+            ["todowrite", todos],
+            ["read", {"path": "a"}],
+            ["todowrite", done, true],
+        ]);
         let out = std::process::Command::new("node")
             .arg(&harness)
             .arg(&script)
@@ -406,7 +412,10 @@ process.exit(0);
             .collect();
         assert_eq!(
             said,
-            [serde_json::json!({"tool": "todowrite", "input": todos})]
+            [
+                serde_json::json!({"tool": "todowrite", "input": todos}),
+                serde_json::json!({"tool": "todowrite", "input": done}),
+            ]
         );
     }
 

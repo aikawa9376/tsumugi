@@ -124,7 +124,8 @@ async function follow(ctx, state) {
 	});
 	await ctx.tool.hook("execute.after", async (event) => {
 		if (event.tool === "todowrite") {
-			const input = event.input ?? planned.shift();
+			const before = planned.shift();
+			const input = event.input ?? before;
 			// A todo list a subagent keeps, or one that failed, is not the plan.
 			const mine = !event.sessionID || !state.session || event.sessionID === state.session;
 			const failed = event.status === "error" || event.status === "failed";
