@@ -202,7 +202,8 @@ function listen() {
 	const send = (message) => child.stdin.write(`${JSON.stringify(message)}\n`);
 	child.on("error", () => {});
 	child.stdin.on("error", () => {});
-	child.on("exit", () => {
+	// A failed spawn closes the pipes without emitting an exit event.
+	child.once("close", () => {
 		shared.listener = undefined;
 		setTimeout(() => shared.listener ?? listen(), AGAIN_MS).unref();
 	});

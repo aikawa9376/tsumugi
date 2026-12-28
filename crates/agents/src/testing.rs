@@ -5,6 +5,70 @@ use std::path::{Path, PathBuf};
 
 use crate::Started;
 
+#[test]
+fn channel_listeners_retry_when_the_program_cannot_start() {
+    let harness = r#"
+import childProcess from "node:child_process";
+import { syncBuiltinESMExports } from "node:module";
+import assert from "node:assert/strict";
+const spawn = childProcess.spawn;
+let starts = 0, closed;
+childProcess.spawn = (...args) => {
+    starts++;
+    const child = spawn(...args);
+    closed = new Promise(resolve => child.once("close", resolve));
+    return child;
+};
+syncBuiltinESMExports();
+const { default: plugin } = await import("./listener.mjs");
+const retries = [];
+globalThis.setTimeout = run => {
+    retries.push(run);
+    return { unref() {} };
+};
+let stop;
+if (plugin.setup) {
+    stop = await plugin.setup({
+        shell: { hook: async () => {} },
+        event: { subscribe: () => [] },
+    });
+} else {
+    const handlers = {};
+    plugin({ registerMcpServer() {}, on: (name, run) => handlers[name] = run });
+    await handlers.session_start({}, { sessionManager: { getSessionId: () => "one" } });
+}
+await closed;
+assert.equal(retries.length, 1);
+retries.shift()();
+assert.equal(starts, 2);
+await closed;
+stop?.();
+"#;
+    for script in [
+        include_str!("../pi/tsumugi.ts"),
+        include_str!("../opencode/tsumugi.js"),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("listener.mjs"),
+            script.replace("@TSUMUGI@", "./missing"),
+        )
+        .unwrap();
+        let out = std::process::Command::new("node")
+            .args(["--input-type=module", "-e", harness])
+            .current_dir(dir.path())
+            .env("TSUMUGI_DELEGATION_TOKEN", "secret")
+            .env("TSUMUGI_DELEGATION_ROOT", dir.path())
+            .output()
+            .expect("node");
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+}
+
 /// A stand-in program named `name` that runs `body`, a shell script, in a
 /// directory of its own: the directory, gone once dropped, and the
 /// program's path.
