@@ -242,6 +242,7 @@ pub struct Row {
 pub struct Timeline {
     tasks: Vec<Task>,
     revisions: Vec<Revision>,
+    completed_at: std::collections::BTreeMap<String, u64>,
 }
 
 impl Timeline {
@@ -343,10 +344,12 @@ impl Timeline {
                 (index, Some(from), before, description, note)
             }
             Op::Remove { id } => {
-                at.ok_or("no such task")?;
+                let index = at.ok_or("no such task")?;
+                let top = self.top_of(&self.tasks[index]).id.clone();
                 let gone = self.subtree(id);
                 self.tasks.retain(|t| !gone.contains(&t.id));
                 self.revisions.retain(|r| !gone.contains(&r.task));
+                self.track_completion(top, at_ms);
                 return Ok(());
             }
         };
@@ -364,7 +367,16 @@ impl Timeline {
             before,
             after: self.shares_of(&task.id).completed,
         });
+        self.track_completion(self.top_of(task).id.clone(), at_ms);
         Ok(())
+    }
+
+    fn track_completion(&mut self, top: String, at_ms: u64) {
+        if self.status_of(&top) == Some(Status::Completed) {
+            self.completed_at.entry(top).or_insert(at_ms);
+        } else {
+            self.completed_at.remove(&top);
+        }
     }
 
     pub fn tasks(&self) -> &[Task] {
@@ -517,8 +529,6 @@ impl Timeline {
             top.status == Status::Completed,
             leaves.iter().map(|task| Self::effective_status(task)),
         );
-        let ids = self.subtree(&top.id);
-        let of_tree = || self.revisions.iter().filter(|r| ids.contains(&r.task));
         Tree {
             id: top.id.clone(),
             title: top.title.clone(),
@@ -526,12 +536,12 @@ impl Timeline {
             shares: self.shares_of(&top.id),
             leaves_done: done,
             leaves: leaves.len(),
-            started_ms: of_tree()
+            started_ms: self
+                .revisions
+                .iter()
                 .find(|r| r.task == top.id && r.from.is_none())
                 .map_or(0, |r| r.at_ms),
-            ended_ms: (status == Status::Completed)
-                .then(|| of_tree().map(|r| r.at_ms).max())
-                .flatten(),
+            ended_ms: self.completed_at.get(&top.id).copied(),
         }
     }
 
@@ -1101,6 +1111,25 @@ mod tests {
         let all = t.overall().unwrap();
         assert!((all.completed - 0.5).abs() < 1e-9);
         assert!((all.pending - 0.5).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_note_after_completion_does_not_extend_the_tree_time() {
+        let mut note = set("a", Status::Completed);
+        if let Op::Update { note, status, .. } = &mut note {
+            *note = Some("checked".into());
+            *status = None;
+        }
+        let mut t = Timeline::replay(&[
+            at(1, vec![add("goal", None, 1.0), add("a", Some("goal"), 1.0)]),
+            at(5, vec![set("a", Status::Completed)]),
+            at(9, vec![note]),
+        ]);
+        assert_eq!(t.trees()[0].elapsed_ms(20), 4);
+        t.apply(&at(10, vec![add("b", Some("goal"), 1.0)]));
+        assert_eq!(t.trees()[0].ended_ms, None);
+        t.apply(&at(12, vec![Op::Remove { id: "b".into() }]));
+        assert_eq!(t.trees()[0].ended_ms, Some(12));
     }
 
     #[test]
