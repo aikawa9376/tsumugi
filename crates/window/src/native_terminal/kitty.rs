@@ -1,5 +1,5 @@
 //! A private kitty process presents the host's screen without owning its input.
-use crate::native_layer::Layer;
+use crate::native_layer::{Layer, uncovered};
 use gtk::glib::translate::ToGlibPtr;
 use gtk::prelude::*;
 use std::ffi::{CStr, CString, c_char, c_int, c_uint, c_ulong, c_void};
@@ -255,27 +255,6 @@ fn display_dpi(display: &gtk::gdk::Display) -> f64 {
         (!resources.is_null()).then(|| CStr::from_ptr(resources).to_string_lossy().into_owned())
     };
     resources.as_deref().and_then(xft_dpi).unwrap_or(96.0)
-}
-
-fn uncovered([width, height]: [f64; 2], cover: Option<[f64; 4]>) -> gtk::cairo::Region {
-    let region = gtk::cairo::Region::create_rectangle(&gtk::cairo::RectangleInt::new(
-        0,
-        0,
-        width.ceil() as i32,
-        height.ceil() as i32,
-    ));
-    if let Some([x, y, w, h]) = cover {
-        let (left, top) = (x.floor() as i32, y.floor() as i32);
-        region
-            .subtract_rectangle(&gtk::cairo::RectangleInt::new(
-                left,
-                top,
-                (x + w).ceil() as i32 - left,
-                (y + h).ceil() as i32 - top,
-            ))
-            .expect("valid console cover");
-    }
-    region
 }
 
 /// kitty's command line up to the program it runs: the user's own

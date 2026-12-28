@@ -8,6 +8,27 @@ use std::rc::Rc;
 
 pub(crate) mod gpu;
 
+pub(crate) fn uncovered([width, height]: [f64; 2], cover: Option<[f64; 4]>) -> gtk::cairo::Region {
+    let region = gtk::cairo::Region::create_rectangle(&gtk::cairo::RectangleInt::new(
+        0,
+        0,
+        width.ceil() as i32,
+        height.ceil() as i32,
+    ));
+    if let Some([x, y, w, h]) = cover {
+        let (left, top) = (x.floor() as i32, y.floor() as i32);
+        region
+            .subtract_rectangle(&gtk::cairo::RectangleInt::new(
+                left,
+                top,
+                (x + w).ceil() as i32 - left,
+                (y + h).ceil() as i32 - top,
+            ))
+            .expect("valid console cover");
+    }
+    region
+}
+
 pub(crate) struct Child {
     pub(crate) widget: gtk::Box,
     bounds: Rc<Cell<[i32; 4]>>,
