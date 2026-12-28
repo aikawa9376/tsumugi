@@ -602,7 +602,9 @@ pub(crate) fn check_direct(version: Version, ask: &Ask) -> Result<(), String> {
             Err("Update Tsumugi on the work machine to manage Secrets and Variables".into())
         };
     }
-    let needed = if matches!(ask, Ask::ReadBotSlack { .. } | Ask::ChangeBotSlack { .. }) {
+    let needed = if matches!(ask, Ask::ReadBotPicture { .. } | Ask::SetBotPicture { .. }) {
+        tsumugi_protocol::BOT_PICTURES
+    } else if matches!(ask, Ask::ReadBotSlack { .. } | Ask::ChangeBotSlack { .. }) {
         tsumugi_protocol::BOT_SLACK
     } else if matches!(ask, Ask::ReadBotChat { .. }) {
         tsumugi_protocol::BOT_HOME_CHAT
@@ -656,6 +658,9 @@ pub(crate) async fn change_bot(
         let (mut work, epoch, hello) = open_mutation_hello(remote, identity).await?;
         if work.version < tsumugi_protocol::BOT_EDIT_CHECKED {
             return Err(not_sent("Update Tsumugi on the work machine to edit bots"));
+        }
+        if matches!(ask, Ask::SetBotPicture { .. }) {
+            check_direct(work.version, &ask).map_err(not_sent)?;
         }
         if matches!(ask, Ask::SetBotCrossProjectRead { .. })
             && !hello.supports_bot_cross_project_read(work.version)
@@ -764,7 +769,7 @@ pub async fn usage_profiles(
 }
 
 /// The bytes of a `data:` URL the work host made of an image, with its kind.
-pub(super) fn from_data_url(url: &str) -> Option<Vec<u8>> {
+pub(crate) fn from_data_url(url: &str) -> Option<Vec<u8>> {
     let (head, data) = url.strip_prefix("data:")?.split_once(',')?;
     if !head.ends_with(";base64") {
         return None;

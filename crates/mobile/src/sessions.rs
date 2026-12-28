@@ -42,9 +42,32 @@ pub struct BotEntry {
     /// The schedules that give it work; its nightly tidy is not among them.
     #[uniffi(default = [])]
     pub schedules: Vec<crate::bots::schedules::BotSchedule>,
+    /// Absent on a host too old to take pictures.
+    #[uniffi(default = None)]
+    pub picture: Option<BotPicture>,
 }
 
-pub fn bot_projects(work: &WorkSnapshot) -> Vec<BotProject> {
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct BotPicture {
+    pub symbol: String,
+    pub light: u32,
+    pub dark: u32,
+    pub hash: Option<String>,
+}
+
+impl From<&tsumugi_model::bot::Bot> for BotPicture {
+    fn from(bot: &tsumugi_model::bot::Bot) -> Self {
+        let auto = tsumugi_model::bot::automatic_picture(&bot.id, bot.role.as_deref(), &bot.name);
+        Self {
+            symbol: auto.symbol.to_owned(),
+            light: auto.colour.light,
+            dark: auto.colour.dark,
+            hash: bot.picture.clone(),
+        }
+    }
+}
+
+pub fn bot_projects(work: &WorkSnapshot, pictures: bool) -> Vec<BotProject> {
     work.tree
         .projects
         .iter()
@@ -59,6 +82,7 @@ pub fn bot_projects(work: &WorkSnapshot) -> Vec<BotProject> {
                     id: bot.id.clone(),
                     name: bot.name.clone(),
                     fields: BotFields::from(bot),
+                    picture: pictures.then(|| BotPicture::from(bot)),
                     cross_project_read: bot.cross_project_read,
                     mcp_servers: bot.mcp_servers.clone(),
                     triggers: crate::bots::triggers(project, &bot.id),
@@ -264,6 +288,8 @@ pub struct SessionEntry {
     pub project_id: Option<String>,
     pub project_name: Option<String>,
     pub project_archived: bool,
+    #[uniffi(default = None)]
+    pub bot_id: Option<String>,
 }
 
 /// The model `id` as the model is called: a Claude model by its family and
@@ -418,6 +444,11 @@ pub(crate) fn sessions_with_questions(
             // reports, and not into the one that opened it.
             let opener = listed.tree.reports_to(session);
             let project = work.tree.project_of(session);
+            let bot = tsumugi_model::bot::running_as(
+                &work.tree.projects,
+                &work.tree.local_issues,
+                session,
+            );
             SessionEntry {
                 session: session.id.clone(),
                 name: session.name.clone(),
@@ -452,12 +483,11 @@ pub(crate) fn sessions_with_questions(
                 effort: session
                     .launch_effort(conversation_stats(work, session))
                     .map(str::to_owned),
-                bot: tsumugi_model::bot::running_as(
-                    &work.tree.projects,
-                    &work.tree.local_issues,
-                    session,
-                )
-                .map(|bot| bot.name.clone()),
+                bot: bot.map(|bot| bot.name.clone()),
+                bot_id: session
+                    .home_chat
+                    .clone()
+                    .or_else(|| bot.map(|bot| bot.id.clone())),
                 home_chat: home_chat(work, session),
                 project_id: project.map(|p| p.id.clone()),
                 project_name: project.map(|p| p.name.clone()),
@@ -553,6 +583,7 @@ pub fn notification_sessions(states: &[SessionState]) -> Vec<SessionEntry> {
                 model: None,
                 effort: None,
                 bot: None,
+                bot_id: entry.home_chat.as_ref().map(|chat| chat.bot.clone()),
                 home_chat: entry.home_chat.as_ref().map(|chat| BotAddress {
                     project: chat.project.clone(),
                     bot: chat.bot.clone(),
@@ -1138,7 +1169,7 @@ mod tests {
                 ];
             })
             .build();
-        let projects = bot_projects(&work);
+        let projects = bot_projects(&work, true);
         assert_eq!(projects.len(), 2);
         assert_eq!(projects[0].name, "API");
         assert_eq!(projects[0].bots[0].name, "Reviewer");
@@ -1187,7 +1218,7 @@ mod tests {
             .build();
         home.bots[0].cross_project_read = true;
         work.tree.projects = vec![home];
-        let told: Vec<bool> = bot_projects(&work)[0]
+        let told: Vec<bool> = bot_projects(&work, true)[0]
             .bots
             .iter()
             .map(|bot| bot.cross_project_read)
@@ -1228,19 +1259,30 @@ mod tests {
     fn bot_pictures_keep_the_desktop_symbol_and_colours_even_with_a_custom_hash() {
         let mut work = snapshot().build();
         let mut project = tsumugi_model::testing::project("p", "Project")
-            .bot("a", "Review", "/a").bot("b", "👩‍💻 Dev", "/b").build();
+            .bot("a", "Review", "/a")
+            .bot("b", "👩‍💻 Dev", "/b")
+            .build();
         project.bots[0].role = Some("reviewer".into());
         project.bots[0].picture = Some("abc".into());
         work.tree.projects.push(project);
         let listed = bot_projects(&work, true);
         for (entry, bot) in listed[0].bots.iter().zip(&work.tree.projects[0].bots) {
-            let auto = tsumugi_model::bot::automatic_picture(&bot.id, bot.role.as_deref(), &bot.name);
+            let auto =
+                tsumugi_model::bot::automatic_picture(&bot.id, bot.role.as_deref(), &bot.name);
             let picture = entry.picture.as_ref().unwrap();
             assert_eq!(picture.symbol, auto.symbol);
-            assert_eq!((picture.light, picture.dark), (auto.colour.light, auto.colour.dark));
+            assert_eq!(
+                (picture.light, picture.dark),
+                (auto.colour.light, auto.colour.dark)
+            );
             assert_eq!(picture.hash, bot.picture);
         }
-        assert!(bot_projects(&work, false)[0].bots.iter().all(|bot| bot.picture.is_none()));
+        assert!(
+            bot_projects(&work, false)[0]
+                .bots
+                .iter()
+                .all(|bot| bot.picture.is_none())
+        );
     }
 
     #[test]
@@ -1257,7 +1299,7 @@ mod tests {
         let work = snapshot()
             .with(|work| work.tree.projects = vec![project])
             .build();
-        let bots = &bot_projects(&work)[0].bots;
+        let bots = &bot_projects(&work, true)[0].bots;
         let reviewer = tsumugi_model::bot::role("reviewer").unwrap();
         assert_eq!(bots[0].role.as_deref(), Some(reviewer.name));
         assert_eq!(bots[1].role, None);
@@ -1641,7 +1683,14 @@ mod tests {
             let entry = entries.iter().find(|entry| entry.session == id).unwrap();
             entry.bot.as_deref()
         };
-        let id = |name: &str| entries.iter().find(|s| s.session == name).unwrap().bot_id.as_deref();
+        let id = |name: &str| {
+            entries
+                .iter()
+                .find(|s| s.session == name)
+                .unwrap()
+                .bot_id
+                .as_deref()
+        };
         assert_eq!(id("leader"), Some("a"));
         assert_eq!(id("worker"), None);
         assert_eq!(id("home"), Some("b"));
