@@ -599,8 +599,9 @@ that plan is followed onto the timeline as one tree of its items, with their
 statuses, as the agent writes it. Claude Code and OpenCode are followed as each
 call ends; Codex and Antigravity as their turn ends or their next model call
 begins, from their transcripts. A list the agent writes whole replaces the
-tree, and an unchanged list changes nothing; a tool that creates, changes or
-deletes one item changes that task. An item the agent cancelled or deleted is
+tree. Moving an item in that list keeps its history and the time the plan
+has taken. An unchanged list changes nothing. A tool that creates, changes
+or deletes one item changes that task. An item the agent cancelled or deleted is
 not shown, and a plan a subagent keeps is not the session's. Pi has no plan tool
 of its own and records only through Tsumugi's. Once a session records
 with Tsumugi's own tool, only that is shown: the tree followed so far is
