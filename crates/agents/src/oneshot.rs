@@ -374,6 +374,20 @@ exit 1
         assert!(draw(&context, dir.path(), "go", 100).await.unwrap_err().contains("disabled"));
     }
 
+    #[cfg(unix)]
+    #[tokio::test(start_paused = true)]
+    async fn bot_picture_times_out_after_five_minutes() {
+        let (_home, fake) = program("draw", "exec sleep 600");
+        let mut context = AgentContext::builtin(Agent::Codex);
+        context.launch.command = vec![fake.display().to_string()];
+        let dir = tempfile::tempdir().unwrap();
+        context.launch.env.insert("CODEX_HOME".into(), dir.path().display().to_string());
+        let start = tokio::time::Instant::now();
+        let error = draw(&context, dir.path(), "go", 100).await.unwrap_err();
+        assert!(error.contains("timed out"));
+        assert_eq!(start.elapsed(), Duration::from_secs(300));
+    }
+
     #[test]
     fn bot_picture_rejects_non_thread_paths_and_explains_failures() {
         assert!(drawing_thread(r#"{"type":"thread.started","thread_id":"../other"}"#).is_none());

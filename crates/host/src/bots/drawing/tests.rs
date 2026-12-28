@@ -1,5 +1,14 @@
 use super::*;
 
+#[test]
+fn bot_drawing_belongs_to_the_work_environment() {
+    let mut drawings = HashMap::new();
+    let a = drawing_slot(&mut drawings, "/a".into(), "bot");
+    let b = drawing_slot(&mut drawings, "/b".into(), "bot");
+    assert!(!Arc::ptr_eq(&a, &b));
+    assert!(Arc::ptr_eq(&a, &drawing_slot(&mut drawings, "/a".into(), "bot")));
+}
+
 #[tokio::test]
 async fn bot_drawing_rejects_duplicate_runs_and_stale_decisions() {
     let mut slot = Slot::default();
