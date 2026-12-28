@@ -156,6 +156,7 @@ class BotWidgetConfigActivity : ComponentActivity() {
                         if (!shown) return@post
                         sessions = view.sessions
                         projects = view.projects
+                        watch?.let { app.botPictures.take(machine.key, view.generation, view.projects, it) }
                     }
                 }
             }
