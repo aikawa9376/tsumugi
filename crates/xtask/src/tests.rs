@@ -288,6 +288,21 @@ fn the_gate_keeps_incremental_locally_and_disables_it_on_ci_unless_set() {
 }
 
 #[test]
+#[cfg(unix)]
+fn optional_tools_need_an_execute_bit_on_path() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let root = Scratch::new("path").unwrap();
+    let tool = root.0.join("sccache");
+    let path = Some(root.0.as_os_str());
+    std::fs::write(&tool, "#!/bin/sh\n").unwrap();
+    std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o644)).unwrap();
+    assert!(!on_path("sccache", path));
+    std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(on_path("sccache", path));
+}
+
+#[test]
 fn nextest_is_skipped_only_for_incompatible_arguments() {
     assert!(nextest_compatible(&[]));
     assert!(nextest_compatible(&["-p".into(), "tsumugi-core".into()]));

@@ -270,7 +270,17 @@ fn on_path(program: &str, path: Option<&OsStr>) -> bool {
     };
     std::env::split_paths(path).any(|dir| {
         let candidate = dir.join(program);
-        candidate.is_file() || (cfg!(windows) && dir.join(format!("{program}.exe")).is_file())
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            candidate
+                .metadata()
+                .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+        }
+        #[cfg(not(unix))]
+        {
+            candidate.is_file() || (cfg!(windows) && dir.join(format!("{program}.exe")).is_file())
+        }
     })
 }
 
