@@ -7,6 +7,7 @@ import io.github.aikawa9376.tsumugi.core.BotChoices
 import io.github.aikawa9376.tsumugi.core.BotEditOutcome
 import io.github.aikawa9376.tsumugi.core.BotEntry
 import io.github.aikawa9376.tsumugi.core.BotFields
+import io.github.aikawa9376.tsumugi.core.BotPicture
 import io.github.aikawa9376.tsumugi.core.BotProject
 import io.github.aikawa9376.tsumugi.core.BotSchedule
 import io.github.aikawa9376.tsumugi.core.BotScheduleDraft
@@ -23,6 +24,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BotEditingTest {
+    @Test
+    fun pictureControlsFollowTheAddressAndStayHiddenOnOlderHosts() {
+        val picture = BotPicture("★", 1u, 2u, null)
+        val old = BotEntry("a", "Ops", null, bot())
+        val projects = listOf(BotProject("p", "P", listOf(old, old.copy(id = "b", picture = picture))))
+        assertEquals(null, editorPicture(projects, BotAddress("p", "a")))
+        assertEquals(null, editorPicture(projects, BotAddress("other", "b")))
+        assertEquals(picture, editorPicture(projects, BotAddress("p", "b")))
+    }
+
     @Test
     fun slackRecheckStaysVisibleUntilRead() {
         val view = BotSlackView(null, null, false, "", false, false, emptyList(), emptyList(), null, false, "")
