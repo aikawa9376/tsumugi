@@ -53,6 +53,8 @@ pub struct BotPicture {
     pub light: u32,
     pub dark: u32,
     pub hash: Option<String>,
+    #[uniffi(default = false)]
+    pub can_draw: bool,
 }
 
 impl From<&tsumugi_model::bot::Bot> for BotPicture {
@@ -63,11 +65,12 @@ impl From<&tsumugi_model::bot::Bot> for BotPicture {
             light: auto.colour.light,
             dark: auto.colour.dark,
             hash: bot.picture.clone(),
+            can_draw: false,
         }
     }
 }
 
-pub fn bot_projects(work: &WorkSnapshot, pictures: bool) -> Vec<BotProject> {
+pub fn bot_projects(work: &WorkSnapshot, version: tsumugi_protocol::Version) -> Vec<BotProject> {
     work.tree
         .projects
         .iter()
@@ -82,7 +85,10 @@ pub fn bot_projects(work: &WorkSnapshot, pictures: bool) -> Vec<BotProject> {
                     id: bot.id.clone(),
                     name: bot.name.clone(),
                     fields: BotFields::from(bot),
-                    picture: pictures.then(|| BotPicture::from(bot)),
+                    picture: (version >= tsumugi_protocol::BOT_PICTURES).then(|| BotPicture {
+                        can_draw: version >= tsumugi_protocol::BOT_DRAWING,
+                        ..BotPicture::from(bot)
+                    }),
                     cross_project_read: bot.cross_project_read,
                     mcp_servers: bot.mcp_servers.clone(),
                     triggers: crate::bots::triggers(project, &bot.id),
@@ -1169,7 +1175,7 @@ mod tests {
                 ];
             })
             .build();
-        let projects = bot_projects(&work, true);
+        let projects = bot_projects(&work, tsumugi_protocol::BOT_PICTURES);
         assert_eq!(projects.len(), 2);
         assert_eq!(projects[0].name, "API");
         assert_eq!(projects[0].bots[0].name, "Reviewer");
@@ -1218,7 +1224,7 @@ mod tests {
             .build();
         home.bots[0].cross_project_read = true;
         work.tree.projects = vec![home];
-        let told: Vec<bool> = bot_projects(&work, true)[0]
+        let told: Vec<bool> = bot_projects(&work, tsumugi_protocol::BOT_PICTURES)[0]
             .bots
             .iter()
             .map(|bot| bot.cross_project_read)
@@ -1265,7 +1271,14 @@ mod tests {
         project.bots[0].role = Some("reviewer".into());
         project.bots[0].picture = Some("abc".into());
         work.tree.projects.push(project);
-        let listed = bot_projects(&work, true);
+        for version in [97, 98, 99] {
+            let projects = bot_projects(&work, tsumugi_protocol::Version(version));
+            assert_eq!(
+                projects[0].bots[0].picture.as_ref().unwrap().can_draw,
+                version >= 99
+            );
+        }
+        let listed = bot_projects(&work, tsumugi_protocol::BOT_PICTURES);
         for (entry, bot) in listed[0].bots.iter().zip(&work.tree.projects[0].bots) {
             let auto =
                 tsumugi_model::bot::automatic_picture(&bot.id, bot.role.as_deref(), &bot.name);
@@ -1278,7 +1291,7 @@ mod tests {
             assert_eq!(picture.hash, bot.picture);
         }
         assert!(
-            bot_projects(&work, false)[0]
+            bot_projects(&work, tsumugi_protocol::Version(96))[0]
                 .bots
                 .iter()
                 .all(|bot| bot.picture.is_none())
@@ -1299,7 +1312,7 @@ mod tests {
         let work = snapshot()
             .with(|work| work.tree.projects = vec![project])
             .build();
-        let bots = &bot_projects(&work, true)[0].bots;
+        let bots = &bot_projects(&work, tsumugi_protocol::BOT_PICTURES)[0].bots;
         let reviewer = tsumugi_model::bot::role("reviewer").unwrap();
         assert_eq!(bots[0].role.as_deref(), Some(reviewer.name));
         assert_eq!(bots[1].role, None);

@@ -163,7 +163,7 @@ fn trigger_rests() -> Vec<EditorChoice> {
         .collect()
 }
 
-fn choice(id: String, label: String) -> EditorChoice {
+pub(crate) fn choice(id: String, label: String) -> EditorChoice {
     EditorChoice {
         id,
         label,
@@ -227,8 +227,25 @@ impl BotChoices {
     }
 }
 
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct BotDrawing {
+    pub profiles: Vec<EditorChoice>,
+    pub run: Option<String>,
+    pub png: Option<Vec<u8>>,
+    pub error: Option<String>,
+}
+
 #[derive(Debug, Clone, uniffi::Enum)]
 pub enum BotAction {
+    DrawPicture {
+        profile: String,
+        hint: String,
+        previous: Option<String>,
+    },
+    FinishDrawing {
+        run: String,
+        adopt: bool,
+    },
     Picture {
         png: Option<Vec<u8>>,
     },
@@ -286,6 +303,17 @@ impl BotAction {
     pub(crate) fn ask(self, target: &BotAddress) -> Result<Ask, String> {
         let id = target.bot.clone();
         Ok(match self {
+            Self::DrawPicture {
+                profile,
+                hint,
+                previous,
+            } => Ask::DrawBotPicture {
+                id,
+                profile,
+                hint,
+                previous,
+            },
+            Self::FinishDrawing { run, adopt } => Ask::FinishBotDrawing { id, run, adopt },
             Self::Picture { png } => Ask::SetBotPicture {
                 id,
                 data: png.map(|bytes| {
@@ -570,6 +598,30 @@ mod tests {
             Ok(Ask::SetTrigger { trigger: kept })
         );
         assert!(action(&shown[1], "soon").ask(&address("a")).is_err());
+    }
+
+    #[test]
+    fn bot_drawing_actions_and_reads_require_99() {
+        use tsumugi_protocol::Version;
+        for ask in [
+            BotAction::DrawPicture {
+                profile: "c".into(),
+                hint: "blue".into(),
+                previous: None,
+            }
+            .ask(&address("a"))
+            .unwrap(),
+            BotAction::FinishDrawing {
+                run: "r".into(),
+                adopt: true,
+            }
+            .ask(&address("a"))
+            .unwrap(),
+            Ask::ReadBotDrawing { id: "a".into() },
+        ] {
+            assert!(crate::link::check_direct(Version(98), &ask).is_err());
+            assert!(crate::link::check_direct(Version(99), &ask).is_ok());
+        }
     }
 
     #[test]

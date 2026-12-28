@@ -1,5 +1,10 @@
 package io.github.aikawa9376.tsumugi.android
 
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.graphics.asImageBitmap
+import io.github.aikawa9376.tsumugi.core.BotDrawing
 import android.graphics.ImageDecoder
 import android.view.View
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -138,6 +143,7 @@ internal data class BotSwitch(
 }
 
 internal class BotEditorActions(
+    val drawing: suspend (BotEditorSource) -> Result<BotDrawing>,
     val choices: suspend (BotEditorSource) -> Result<BotChoices>,
     val slack: suspend (BotEditorSource) -> Result<BotSlackView?>,
     val changeSlack: suspend (BotEditorSource, SlackAction, String, String) -> Result<SlackOutcome>,
@@ -310,7 +316,10 @@ internal fun BotEditor(
                             reload += 1
                         }
                     }
-                    is BotEditOutcome.Failed -> problem = result.why
+                    is BotEditOutcome.Failed -> {
+                        problem = result.why
+                        if (action is BotAction.DrawPicture || action is BotAction.FinishDrawing) reload += 1
+                    }
                     is BotEditOutcome.Unknown -> {
                         problem = "The change may have been saved. ${result.why}"
                         reload += 1
@@ -410,6 +419,9 @@ internal fun BotEditor(
                     TextButton(onClick = { update(BotAction.Picture(null)) }, enabled = enabled && picture.hash != null) {
                         Text("Use automatic")
                     }
+                }
+                if (picture.canDraw && source != null) {
+                    DrawingControls(source, actions, enabled, reload, update)
                 }
             }
             Text(target.projectName, style = MaterialTheme.typography.bodyMedium)
@@ -892,3 +904,85 @@ private fun SlackToken(field: TextFieldState, label: String, enabled: Boolean) {
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
     )
 }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DrawingControls(
+    source: BotEditorSource,
+    actions: BotEditorActions,
+    enabled: Boolean,
+    reload: Int,
+    update: (BotAction) -> Unit,
+) {
+    var drawing by remember(source) { mutableStateOf<BotDrawing?>(null) }
+    var problem by remember(source) { mutableStateOf<String?>(null) }
+    var chosen by remember(source) { mutableStateOf<String?>(null) }
+    val hint = remember(source) { TextFieldState() }
+    ForegroundPolling(source, reload) {
+        while (true) {
+            val state = actions.drawing(source).fold(
+                onSuccess = {
+                    problem = null
+                    it
+                },
+                onFailure = {
+                    problem = it.message ?: "Cannot read the picture request."
+                    null
+                },
+            )
+            drawing = state
+            if (state != null && !state.drawingNow()) break
+            delay(if (state == null) 5_000 else 2_000)
+        }
+    }
+    problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    val state = drawing ?: return
+    val run = state.run
+    val profile = state.profiles.firstOrNull { it.id == chosen } ?: state.profiles.firstOrNull()
+    if (state.drawingNow()) {
+        Text("Codex is drawing…")
+        LinearProgressIndicator(Modifier.fillMaxWidth())
+    } else {
+        state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        state.png?.let { png ->
+            val preview = remember(png) { BitmapFactory.decodeByteArray(png, 0, png.size)?.asImageBitmap() }
+            if (preview != null && run != null) {
+                Image(preview, "Candidate picture", Modifier.size(112.dp))
+                TextButton(onClick = { update(BotAction.FinishDrawing(run, true)) }, enabled = enabled) {
+                    Text("Use this")
+                }
+            } else {
+                Text("Cannot show the preview.", color = MaterialTheme.colorScheme.error)
+            }
+        }
+        if (profile == null) {
+            Text("No Codex profile on the work host.")
+        } else {
+            if (state.profiles.size > 1) {
+                EditorChoiceField("Codex profile", profile.id, state.profiles, enabled) { chosen = it }
+            }
+            OutlinedTextField(
+                state = hint,
+                label = { Text("Picture hint (optional)") },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = enabled,
+                lineLimits = TextFieldLineLimits.SingleLine,
+            )
+        }
+    }
+    Row {
+        if (!state.drawingNow() && profile != null) {
+            TextButton(
+                onClick = { update(BotAction.DrawPicture(profile.id, hint.text.toString(), run)) },
+                enabled = enabled,
+            ) { Text(if (run == null) "Create with AI" else "Try again") }
+        }
+        if (run != null) {
+            TextButton(onClick = { update(BotAction.FinishDrawing(run, false)) }, enabled = enabled) {
+                Text("Cancel")
+            }
+        }
+    }
+}
+
+private fun BotDrawing.drawingNow() = run != null && png == null && error == null

@@ -258,6 +258,7 @@ pub const REPLY_WAIT_DISMISS: Version = Version(95);
 pub const ONCE_SCHEDULE: Version = Version(96);
 /// The first host that takes SetBotPicture and ReadBotPicture.
 pub const BOT_PICTURES: Version = Version(97);
+pub const BOT_DRAWING: Version = Version(99);
 
 /// An older host ignores the request to end and may reopen the chat.
 pub const TIDY_AND_END: Version = Version(84);
@@ -332,6 +333,7 @@ pub const SPOKEN: &[Version] = &[
     REPLY_WAIT_DISMISS,
     ONCE_SCHEDULE,
     BOT_PICTURES,
+    BOT_DRAWING,
 ];
 
 /// The version two peers work in: the newest both speak, or none.

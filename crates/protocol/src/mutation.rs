@@ -75,6 +75,7 @@ impl Ask {
                 | Self::ReadReviewCommentHistory { .. }
                 | Self::ReadPullRequestComments { .. }
                 | Self::Written { .. }
+                | Self::ReadBotDrawing { .. }
                 | Self::ReadBotPicture { .. }
                 | Self::Picture { .. }
                 | Self::DiffPicture { .. }

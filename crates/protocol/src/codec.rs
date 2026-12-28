@@ -981,6 +981,38 @@ mod tests {
     }
 
     #[test]
+    fn bot_drawing_is_read_only_until_an_explicit_action_at_version_99() {
+        use crate::{Answer, Ask, BOT_DRAWING, SPOKEN, Version};
+        assert_eq!(BOT_DRAWING, Version(99));
+        assert!(SPOKEN.contains(&BOT_DRAWING));
+        let read = Ask::ReadBotDrawing { id: "b".into() };
+        assert!(!read.mutates());
+        round_trips(read);
+        for ask in [
+            Ask::DrawBotPicture {
+                id: "b".into(),
+                profile: "c".into(),
+                hint: "blue".into(),
+                previous: None,
+            },
+            Ask::FinishBotDrawing {
+                id: "b".into(),
+                run: "r".into(),
+                adopt: false,
+            },
+        ] {
+            assert!(ask.mutates());
+            round_trips(ask);
+        }
+        round_trips(Answer::BotDrawing {
+            profiles: vec![("c".into(), "Codex".into())],
+            run: Some("r".into()),
+            png: Some("AA==".into()),
+            error: None,
+        });
+    }
+
+    #[test]
     fn bot_picture_reads_and_changes_round_trip() {
         use crate::{Answer, Ask, BOT_PICTURES, SPOKEN, Version};
         assert_eq!(BOT_PICTURES, Version(97));

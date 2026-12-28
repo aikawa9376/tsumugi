@@ -602,7 +602,12 @@ pub(crate) fn check_direct(version: Version, ask: &Ask) -> Result<(), String> {
             Err("Update Tsumugi on the work machine to manage Secrets and Variables".into())
         };
     }
-    let needed = if matches!(ask, Ask::ReadBotPicture { .. } | Ask::SetBotPicture { .. }) {
+    let needed = if matches!(
+        ask,
+        Ask::ReadBotDrawing { .. } | Ask::DrawBotPicture { .. } | Ask::FinishBotDrawing { .. }
+    ) {
+        tsumugi_protocol::BOT_DRAWING
+    } else if matches!(ask, Ask::ReadBotPicture { .. } | Ask::SetBotPicture { .. }) {
         tsumugi_protocol::BOT_PICTURES
     } else if matches!(ask, Ask::ReadBotSlack { .. } | Ask::ChangeBotSlack { .. }) {
         tsumugi_protocol::BOT_SLACK
@@ -659,7 +664,10 @@ pub(crate) async fn change_bot(
         if work.version < tsumugi_protocol::BOT_EDIT_CHECKED {
             return Err(not_sent("Update Tsumugi on the work machine to edit bots"));
         }
-        if matches!(ask, Ask::SetBotPicture { .. }) {
+        if matches!(
+            ask,
+            Ask::SetBotPicture { .. } | Ask::DrawBotPicture { .. } | Ask::FinishBotDrawing { .. }
+        ) {
             check_direct(work.version, &ask).map_err(not_sent)?;
         }
         if matches!(ask, Ask::SetBotCrossProjectRead { .. })

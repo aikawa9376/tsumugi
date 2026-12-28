@@ -64,6 +64,18 @@ deleted. The original file can be moved or removed. A failed import leaves
 the previous picture in place. If the chosen picture cannot be read, the
 automatic picture stands in for it.
 
+On desktop and Android, Create with AI asks a Codex profile of your
+choice to draw one candidate, only on request. The brief uses the saved
+name, description, role and Purpose from the soul, plus an optional hint.
+It leaves out memory and conversations. This runs privately outside the
+project, without a session, history entry or notification.
+
+You can cancel while Codex works or return to the editor later, even from
+another device on the same host. The host keeps the candidate until you
+use it, try again or cancel. Only Use this changes the picture, with the
+same crop and metadata removal as a file. If generation fails, the editor
+shows why and lets you retry.
+
 ## What a bot is told
 
 Every session started as a bot is told first its soul, then the first lines

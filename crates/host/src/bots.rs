@@ -14,6 +14,7 @@ use crate::delegation::{Code, Error, Session};
 use crate::watch::Watched;
 
 pub(crate) mod chat;
+pub(crate) mod drawing;
 mod external;
 pub(crate) mod slack;
 pub(crate) mod tidy;
@@ -220,6 +221,7 @@ pub(crate) async fn edit(
 pub(crate) async fn delete(watched: &Watched, id: String) -> crate::delegation::Result<Bot> {
     let bot = known(id.clone()).await?;
     with_store(&root(), move |store| store.delete_bot(&id)).await?;
+    drawing::forget(&bot.id).await;
     chat::forget_replies(&bot);
     remove_home(&crate::projects::projects_root(), &bot);
     watched.slack.stop(&bot.id).await;
@@ -970,6 +972,31 @@ mod tests {
             cross_project_read: false,
             home: home.to_path_buf(),
         }
+    }
+
+    #[test]
+    fn bot_picture_brief_uses_only_identity_purpose_and_hint() {
+        let mut bot = bot(Path::new("/private"));
+        bot.role = Some("writer".into());
+        let brief = drawing::brief(
+            &bot,
+            "secret\n## Purpose\r\nCheck patches\ncarefully\n## Persona\nsecret",
+            "青いロボット",
+        );
+        for word in [
+            "Reviewer",
+            "Reviews",
+            "writer",
+            "Check patches",
+            "carefully",
+            "青いロボット",
+            "no text",
+            "no company logos",
+        ] {
+            assert!(brief.contains(word), "{brief}");
+        }
+        assert!(!brief.contains("secret") && !brief.contains("/private"));
+        assert!(!drawing::brief(&bot, "## Other\nsecret", "").contains("secret"));
     }
 
     fn record(cwd: &str, started_ms: u64, ended: bool, conversation: Option<&str>) -> Session {
