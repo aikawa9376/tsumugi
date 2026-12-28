@@ -32,10 +32,36 @@ pub const DATA: &str = "tsumugi-data";
 /// Names a page for as long as its connection lasts. The window chooses it.
 pub type PageId = u64;
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum Input {
+    Mouse {
+        at: [i32; 2],
+        modifiers: u32,
+        action: Mouse,
+    },
+    Key {
+        up: bool,
+        modifiers: u32,
+        native: i32,
+        code: i32,
+        text: String,
+    },
+}
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum Mouse {
+    Move { leave: bool },
+    Click { button: u32, up: bool, count: i32 },
+    Wheel([i32; 2]),
+}
+
 /// What the window asks.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "ask", rename_all = "snake_case")]
 pub enum Ask {
+    Input {
+        page: PageId,
+        event: Input,
+    },
     Release {
         page: PageId,
         frame: u64,

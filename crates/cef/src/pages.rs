@@ -197,7 +197,8 @@ pub fn asked(link: &Arc<Link>, ask: Ask) {
         Ask::Open { .. } => return open(link, ask),
         // Answers, which the link has passed on.
         Ask::Navigate { .. } | Ask::Popup { .. } | Ask::Download { .. } => return,
-        Ask::Load { page, .. }
+        Ask::Input { page, .. }
+        | Ask::Load { page, .. }
         | Ask::Reload { page, .. }
         | Ask::Back { page }
         | Ask::Forward { page }
@@ -322,6 +323,7 @@ fn act(own: &Own, browser: &Browser, ask: Ask) {
     // The window knows nothing of the document a page is prepared on.
     let nowhere = own.with(|page| page.blank.is_some()) == Some(true);
     match ask {
+        Ask::Input { event, .. } => paint::input(&host, event),
         Ask::Run { .. } if nowhere => {}
         Ask::Evaluate { call, .. } if nowhere => own.evaluated(call, None),
         Ask::Load { url, .. } => frame.load_url(Some(&CefString::from(url.as_str()))),

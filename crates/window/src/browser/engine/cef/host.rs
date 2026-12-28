@@ -12,6 +12,7 @@ use gtk::prelude::*;
 use tsumugi_cef::{Ask, PageId};
 
 use super::link::Link;
+mod input;
 
 #[link(name = "gdk-3")]
 unsafe extern "C" {
@@ -379,6 +380,7 @@ impl Host {
     fn windowless(area: gtk::DrawingArea) -> Self {
         let surfaces = Rc::new(RefCell::new(Surfaces::default()));
         let keys = Rc::new(Keys::default());
+        input::listen(&area, &keys);
         let layers = surfaces.clone();
         area.connect_unmap(move |_| {
             for layer in layers.borrow().children.iter().flatten() {

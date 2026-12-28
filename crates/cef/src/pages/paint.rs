@@ -127,3 +127,64 @@ wrap_render_handler! {
 pub(super) fn handler(own: Own) -> RenderHandler {
     Paint::new(own)
 }
+
+pub(super) fn input(host: &BrowserHost, event: tsumugi_cef::Input) {
+    use tsumugi_cef::{Input, Mouse};
+    match event {
+        Input::Mouse {
+            at: [x, y],
+            modifiers,
+            action,
+        } => {
+            let mouse = MouseEvent { x, y, modifiers };
+            match action {
+                Mouse::Move { leave } => host.send_mouse_move_event(Some(&mouse), leave.into()),
+                Mouse::Wheel([dx, dy]) => host.send_mouse_wheel_event(Some(&mouse), dx, dy),
+                Mouse::Click { button, up, count } => {
+                    let button = match button {
+                        1 => MouseButtonType::LEFT,
+                        2 => MouseButtonType::MIDDLE,
+                        3 => MouseButtonType::RIGHT,
+                        8 => MouseButtonType::BACK,
+                        9 => MouseButtonType::FORWARD,
+                        _ => return,
+                    };
+                    host.send_mouse_click_event(Some(&mouse), button, up.into(), count);
+                }
+            }
+        }
+        Input::Key {
+            up,
+            modifiers,
+            native,
+            code,
+            text,
+        } => {
+            let ch = text.encode_utf16().next().unwrap_or_default();
+            let mut event = KeyEvent {
+                type_: if up {
+                    KeyEventType::KEYUP
+                } else {
+                    KeyEventType::RAWKEYDOWN
+                },
+                modifiers,
+                windows_key_code: code,
+                native_key_code: native,
+                character: ch,
+                unmodified_character: ch,
+                is_system_key: ((modifiers & 8) != 0).into(),
+                ..Default::default()
+            };
+            host.send_key_event(Some(&event));
+            if !up && modifiers & (4 | 8 | 128) == 0 {
+                event.type_ = KeyEventType::CHAR;
+                for unit in text.encode_utf16() {
+                    event.character = unit;
+                    event.unmodified_character = unit;
+                    event.windows_key_code = unit.into();
+                    host.send_key_event(Some(&event));
+                }
+            }
+        }
+    }
+}
