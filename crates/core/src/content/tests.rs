@@ -735,10 +735,7 @@ fn the_session_last_shown_in_a_workspace_is_remembered() {
         .send(show(session_tab("a")))
         .send(show(session_tab("b")));
     assert_eq!(
-        run.state()
-            .content
-            .last_shown
-            .get(std::path::Path::new("/r")),
+        run.state().content.last_shown[&here()].get(std::path::Path::new("/r")),
         Some(&"b".to_string())
     );
 }
@@ -2896,4 +2893,19 @@ fn selecting_a_session_tab_gives_the_prompt_normal_keys() {
     assert!(!run.last_effects().contains(&Effect::StartWriting));
     let up = run.send(Msg::Window(Action::WindowUp));
     assert_eq!(up.state().content.focus, Area::Console);
+}
+
+#[test]
+fn workspace_next_remembers_the_same_root_on_each_machine_separately() {
+    let run = Scenario::new().event(snapshot().listed(listed().outside_git().sessions([
+        session("a").cwd("/r"),
+        session("b").cwd("/r"),
+        session("c").cwd("/other"),
+    ])));
+    let run = shows_there(run, [session("remote").cwd("/r")])
+        .send(show(session_tab("b")))
+        .send(show(Tab::Session(there(), "remote".into())))
+        .send(show(session_tab("c")))
+        .send(Msg::Window(Action::WorkspaceNext));
+    assert_eq!(active(&run), Some(session_tab("b")));
 }

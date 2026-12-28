@@ -54,9 +54,9 @@ pub struct ContentView {
     pub focus: Area,
     /// Where the keys were before where they are now.
     pub came_from: Option<Spot>,
-    /// The session last shown in each workspace, by its root, which the
+    /// The session last shown in each workspace, by machine and root, which the
     /// next workspace's session goes back to.
-    pub last_shown: HashMap<PathBuf, String>,
+    pub last_shown: HashMap<EnvironmentId, HashMap<PathBuf, String>>,
     /// A border between windows being dragged.
     pub drag: Option<WindowDrag>,
     /// A window being dragged with the mouse, to move it.
@@ -739,7 +739,7 @@ pub(crate) fn follow_place(view: &mut ContentView, work: Option<&WorkSnapshot>) 
 
 /// The session shown is remembered as its workspace's last.
 pub(crate) fn remember_shown(view: &mut ContentView, work: Option<&WorkSnapshot>) {
-    let Some(Tab::Session(_, id)) = view.active() else {
+    let Some(Tab::Session(environment, id)) = view.active() else {
         return;
     };
     let Some(root) = crate::tree::listed(work)
@@ -748,9 +748,17 @@ pub(crate) fn remember_shown(view: &mut ContentView, work: Option<&WorkSnapshot>
     else {
         return;
     };
-    if view.last_shown.get(&root) != Some(id) {
-        let id = id.clone();
-        view.last_shown.insert(root, id);
+    if view
+        .last_shown
+        .get(environment)
+        .and_then(|last| last.get(&root))
+        != Some(id)
+    {
+        let (environment, id) = (environment.clone(), id.clone());
+        view.last_shown
+            .entry(environment)
+            .or_default()
+            .insert(root, id);
     }
 }
 
