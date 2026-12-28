@@ -8,7 +8,7 @@ use std::time::SystemTime;
 
 use image::{DynamicImage, RgbaImage};
 use tsumugi_agents::claude::links::ImageFile;
-use tsumugi_term::picture::{THUMB_WIDTH, data_url, png, thumb};
+use tsumugi_term::picture::{THUMB_HEIGHT, THUMB_WIDTH, data_url, png, thumb};
 
 /// The largest file shown as it is; a larger one is shown made smaller.
 const WHOLE_FILE: u64 = 24 * 1024 * 1024;
@@ -92,6 +92,107 @@ fn decode(path: &Path, bytes: &[u8], side: u32) -> Option<DynamicImage> {
     )?))
 }
 
+// Skip compressed payloads by length. A frame marker can also occur in
+// comments, colour tables or the compressed pixels themselves.
+fn animated(bytes: &[u8]) -> bool {
+    match bytes {
+        [b'G', b'I', b'F', ..] => gif_animation(bytes).unwrap_or(false),
+        [b'R', b'I', b'F', b'F', ..] => webp_animation(bytes).unwrap_or(false),
+        _ => false,
+    }
+}
+
+fn gif_animation(mut bytes: &[u8]) -> Option<bool> {
+    fn skip_palette(bytes: &[u8], flags: u8) -> Option<&[u8]> {
+        let len = if flags & 0x80 == 0 {
+            0
+        } else {
+            6 << (flags & 7)
+        };
+        bytes.get(len..)
+    }
+
+    let (header, rest) = bytes.split_first_chunk::<13>()?;
+    bytes = skip_palette(rest, header[10])?;
+    let mut seen = false;
+    loop {
+        let (&tag, rest) = bytes.split_first()?;
+        bytes = match tag {
+            0x21 => rest.get(1..)?,
+            0x2c => {
+                let (descriptor, rest) = rest.split_first_chunk::<9>()?;
+                skip_palette(rest, descriptor[8])?.get(1..)?
+            }
+            _ => return Some(false),
+        };
+        loop {
+            let (&len, rest) = bytes.split_first()?;
+            bytes = rest.get(usize::from(len)..)?;
+            if len == 0 {
+                break;
+            }
+        }
+        if tag == 0x2c {
+            if seen {
+                return Some(true);
+            }
+            seen = true;
+        }
+    }
+}
+
+fn webp_animation(bytes: &[u8]) -> Option<bool> {
+    let (len, rest) = bytes.get(4..)?.split_first_chunk::<4>()?;
+    let mut chunks = rest
+        .get(..u32::from_le_bytes(*len) as usize)?
+        .strip_prefix(b"WEBP")?;
+    let mut seen = false;
+    while !chunks.is_empty() {
+        let (tag, rest) = chunks.split_first_chunk::<4>()?;
+        let (len, rest) = rest.split_first_chunk::<4>()?;
+        let len = u32::from_le_bytes(*len) as usize;
+        chunks = rest.get(len..)?.get(len % 2..)?;
+        if tag == b"ANMF" && len >= 16 {
+            if seen {
+                return Some(true);
+            }
+            seen = true;
+        }
+    }
+    Some(false)
+}
+
+// The phone crops previews to a square. Keep the play button in the
+// centre so it also survives a crop of a wide picture.
+fn play_thumb(image: &DynamicImage) -> Option<Arc<str>> {
+    let (w, h) = (image.width(), image.height());
+    let small = if w > THUMB_WIDTH || h > THUMB_HEIGHT || w.min(h) < 40 {
+        image.thumbnail(THUMB_WIDTH, THUMB_HEIGHT).into_rgba8()
+    } else {
+        image.to_rgba8()
+    };
+    let (w, h) = (small.width(), small.height());
+    let mut preview = RgbaImage::new(w.max(40), h.max(40));
+    let (cx, cy) = (preview.width() / 2, preview.height() / 2);
+    image::imageops::overlay(
+        &mut preview,
+        &small,
+        i64::from(cx - w / 2),
+        i64::from(cy - h / 2),
+    );
+    for y in cy - 10..cy + 10 {
+        for x in cx - 10..cx + 10 {
+            let dy = y.abs_diff(cy);
+            if x.abs_diff(cx).pow(2) + dy.pow(2) < 100 {
+                let triangle = x >= cx - 3 && x + dy * 3 / 2 <= cx + 5;
+                let pixel = if triangle { 255 } else { 32 };
+                preview.put_pixel(x, y, image::Rgba([pixel, pixel, pixel, 255]));
+            }
+        }
+    }
+    thumb(&DynamicImage::ImageRgba8(preview))
+}
+
 /// A small copy of the image file at `path`. One that cannot be decoded
 /// here, as HEIC, is left to the window to show when it is small enough.
 pub fn file_thumb(path: &Path) -> Option<Arc<str>> {
@@ -101,7 +202,9 @@ pub fn file_thumb(path: &Path) -> Option<Arc<str>> {
     }
     let bytes = std::fs::read(path).ok()?;
     match decode(path, &bytes, THUMB_WIDTH) {
+        Some(image) if bytes.len() as u64 <= WHOLE_FILE && animated(&bytes) => play_thumb(&image),
         Some(image) => thumb(&image),
+        None if animated(&bytes) => None,
         None if len <= 1024 * 1024 => Some(data_url(mime(path), &bytes)),
         None => None,
     }
@@ -235,5 +338,101 @@ mod tests {
                 .unwrap()
                 .starts_with("data:image/heic;base64,")
         );
+    }
+
+    #[test]
+    fn only_multi_frame_gifs_get_a_play_mark_and_open_with_all_frames() {
+        let dir = scratch("animation");
+        let path = dir.join("movie.gif");
+        let mut gif = Vec::new();
+        let still =
+            DynamicImage::ImageRgba8(RgbaImage::from_pixel(60, 40, image::Rgba([255, 0, 0, 255])));
+        let frame = || image::Frame::new(still.to_rgba8());
+        {
+            let mut encoder = image::codecs::gif::GifEncoder::new(&mut gif);
+            encoder.encode_frame(frame()).unwrap();
+        }
+        std::fs::write(&path, &gif).unwrap();
+        assert_eq!(file_thumb(&path), thumb(&still));
+        gif.clear();
+        {
+            let mut encoder = image::codecs::gif::GifEncoder::new(&mut gif);
+            encoder.encode_frame(frame()).unwrap();
+            encoder
+                .encode_frame(image::Frame::new(RgbaImage::new(60, 40)))
+                .unwrap();
+        }
+        std::fs::write(&path, &gif).unwrap();
+        let preview = file_thumb(&path).unwrap();
+        assert_eq!(small_size(&preview), (60, 40));
+        assert_ne!(Some(preview), thumb(&still));
+        assert_eq!(file_shown(&path).unwrap(), data_url("image/gif", &gif));
+        let path = dir.join("still.png");
+        still.save(&path).unwrap();
+        assert_eq!(file_thumb(&path), thumb(&still));
+    }
+
+    #[test]
+    fn a_small_animated_webp_keeps_its_picture_visible_around_the_mark() {
+        let dir = scratch("webp");
+        let path = dir.join("tiny.webp");
+        let mut body =
+            b"WEBPVP8X\x0a\0\0\0\x02\0\0\0\0\0\0\0\0\0ANIM\x06\0\0\0\0\0\0\0\0\0".to_vec();
+        for colour in [[255, 0, 0], [0, 0, 255]] {
+            let mut frame = Vec::new();
+            image::codecs::webp::WebPEncoder::new_lossless(&mut frame)
+                .encode(&colour, 1, 1, image::ExtendedColorType::Rgb8)
+                .unwrap();
+            let pixels = &frame[12..];
+            body.extend_from_slice(b"ANMF");
+            body.extend_from_slice(&(16 + pixels.len() as u32).to_le_bytes());
+            body.extend_from_slice(&[0; 12]);
+            body.extend_from_slice(&[100, 0, 0, 0]);
+            body.extend_from_slice(pixels);
+        }
+        let mut webp = b"RIFF".to_vec();
+        webp.extend_from_slice(&(body.len() as u32).to_le_bytes());
+        webp.extend_from_slice(&body);
+        std::fs::write(&path, &webp).unwrap();
+        let preview = file_thumb(&path).unwrap();
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(preview.strip_prefix("data:image/png;base64,").unwrap())
+            .unwrap();
+        let small = image::load_from_memory(&bytes).unwrap().to_rgba8();
+        assert_eq!(small.get_pixel(0, 0).0, [255, 0, 0, 255]);
+        assert_eq!(
+            small.get_pixel(small.width() / 2, small.height() / 2).0,
+            [255; 4]
+        );
+        assert_eq!(file_shown(&path).unwrap(), data_url("image/webp", &webp));
+    }
+
+    #[test]
+    fn frame_markers_inside_gif_comments_are_not_frames() {
+        let mut gif = b"GIF89a\x01\0\x01\0\0\0\0".to_vec();
+        let frame = b",\0\0\0\0\x01\0\x01\0\0\x02\x02D\x01\0";
+        gif.extend_from_slice(frame);
+        gif.extend_from_slice(&[0x21, 0xfe, frame.len() as u8]);
+        gif.extend_from_slice(frame);
+        gif.extend_from_slice(b"\0;");
+        assert!(!animated(&gif));
+        gif.pop();
+        gif.extend_from_slice(frame);
+        gif.push(b';');
+        assert!(animated(&gif));
+    }
+
+    #[test]
+    fn webp_counts_frame_chunks_and_skips_padding_and_embedded_tags() {
+        let mut body = b"WEBPJUNK\x05\0\0\0ANMF!\0".to_vec();
+        for frames in 1..=2 {
+            body.extend_from_slice(b"ANMF\x10\0\0\0");
+            body.extend_from_slice(&[0; 16]);
+            let mut webp = b"RIFF".to_vec();
+            webp.extend_from_slice(&(body.len() as u32).to_le_bytes());
+            webp.extend_from_slice(&body);
+            assert_eq!(animated(&webp), frames == 2);
+            assert!(!animated(&webp[..webp.len() - 1]));
+        }
     }
 }
