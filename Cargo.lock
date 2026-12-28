@@ -6785,6 +6785,7 @@ dependencies = [
 name = "tsumugi-core"
 version = "0.0.0"
 dependencies = [
+ "jiff",
  "nucleo-matcher",
  "regex",
  "schemars",

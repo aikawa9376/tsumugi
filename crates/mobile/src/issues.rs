@@ -173,11 +173,16 @@ pub struct IssueCounts {
     pub failed: u32,
     /// Closed or cancelled.
     pub closed: u32,
+    pub idle: u32,
 }
 
 impl IssueCounts {
-    fn add(&mut self, state: LocalIssueState) {
-        let count = match state {
+    fn add(&mut self, status: tone::IssueStatus) {
+        if status.idle() {
+            self.idle += 1;
+            return;
+        }
+        let count = match status.state {
             LocalIssueState::Open => &mut self.open,
             LocalIssueState::Queued => &mut self.queued,
             LocalIssueState::Starting | LocalIssueState::Running => &mut self.running,
@@ -643,7 +648,7 @@ fn entry(work: &WorkSnapshot, issue: &LocalIssue) -> IssueEntry {
             .map(|(member, why)| format!("{} ({why})", member.alias))
             .collect(),
         standing: issue.standing().into(),
-        label: capitalized(status.label),
+        label: capitalized(&status.display()),
         tone: status.tone.into(),
         pulse: status.pulse,
         working_since_ms: status.since,
@@ -911,7 +916,7 @@ fn overview(work: &WorkSnapshot) -> Overview {
             .filter(|issue| !issue.hidden && issue.project.as_deref() == Some(&project.id));
         let mut active = Vec::new();
         for task in tasks {
-            counts.add(task.state);
+            counts.add(tone::issue_status(task, Some(work)));
             if matches!(
                 task.state,
                 LocalIssueState::Starting | LocalIssueState::Running | LocalIssueState::Waiting
@@ -942,7 +947,7 @@ fn overview(work: &WorkSnapshot) -> Overview {
         .iter()
         .filter(|issue| !issue.hidden && issue.project.is_none())
     {
-        overview.issues.add(issue.state);
+        overview.issues.add(tone::issue_status(issue, Some(work)));
     }
     overview
 }
@@ -1613,7 +1618,10 @@ mod tests {
         task.session = Some("lead".into());
         let mut work = work(Vec::new(), &[]);
         let lead: tsumugi_model::Session = session("lead").state(State::Idle).into();
-        let account = tsumugi_protocol::Account { agent: lead.agent, home: lead.home.clone() };
+        let account = tsumugi_protocol::Account {
+            agent: lead.agent,
+            home: lead.home.clone(),
+        };
         work.tree.listed.as_mut().unwrap().tree.workspaces[0].worktrees[0].sessions = vec![lead];
         let mut limit = Limit {
             window: Window::Session,
@@ -1621,7 +1629,9 @@ mod tests {
             resets_ms: Some(1),
             severity: Severity::Critical,
         };
-        work.details.usage.insert(account.clone(), vec![limit.clone()]);
+        work.details
+            .usage
+            .insert(account.clone(), vec![limit.clone()]);
         assert_eq!(entry(&work, &task).label, "Idle");
         limit.resets_ms = Some(tsumugi_model::time::now_ms() + 3_600_000);
         work.details.usage.insert(account.clone(), vec![limit]);
@@ -1653,12 +1663,18 @@ mod tests {
             let shown = overview(&work);
             let project = &shown.projects[0];
             for counts in [&project.tasks, &shown.issues] {
-                assert_eq!((counts.idle, counts.running, counts.waiting), (idle, running, waiting));
+                assert_eq!(
+                    (counts.idle, counts.running, counts.waiting),
+                    (idle, running, waiting)
+                );
             }
             assert_eq!(project.active[0].label, label);
             assert_eq!(project.active[0].pulse, running == 1);
             assert_eq!(project.detail.tasks.rows[0].detail, label);
-            assert_eq!(project.detail.tasks.summary.contains("1 running"), running == 1);
+            assert_eq!(
+                project.detail.tasks.summary.contains("1 running"),
+                running == 1
+            );
         }
     }
 

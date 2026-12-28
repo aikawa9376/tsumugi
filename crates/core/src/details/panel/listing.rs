@@ -203,7 +203,7 @@ fn rows_of(details: &Details, work: Option<Work<'_>>, placed: &Placed, alone: bo
             let group = group_of(c).unwrap();
             let rows = crate::details::overview::project_rows(
                 project,
-                &w.work().tree,
+                w.work(),
                 group,
                 &details.shown.environment,
             );

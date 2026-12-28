@@ -494,12 +494,7 @@ fn a_project_without_repositories_lists_no_repositories_in_its_overview() {
         let mut work = snapshot().build();
         work.tree.projects = vec![project];
         let project = work.tree.projects[0].clone();
-        crate::details::overview::project_rows(
-            &project,
-            &work.tree,
-            Group::ProjectRepositories,
-            &here(),
-        )
+        crate::details::overview::project_rows(&project, &work, Group::ProjectRepositories, &here())
     };
     let none = crate::details::grouped(
         Group::ProjectRepositories,

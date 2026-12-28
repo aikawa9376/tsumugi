@@ -10,6 +10,7 @@ publish = false
 [dependencies]
 tsumugi-model.workspace = true
 tsumugi-protocol.workspace = true
+jiff.workspace = true
 nucleo-matcher.workspace = true
 regex.workspace = true
 schemars.workspace = true
