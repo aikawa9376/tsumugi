@@ -641,7 +641,7 @@ pub(crate) fn sight(state: &ViewState, environment: &EnvironmentId) -> Sight {
                     .work(e)
                     .and_then(|w| w.details.repository(worktree, &Spot::Files(rev.clone())))
                     .and_then(|r| match &r.listing {
-                        Ok(tsumugi_model::repository::Listing::Files(files)) => Some(files.clone()),
+                        Ok(tsumugi_model::repository::Listing::Files(files)) => Some(&files[..]),
                         _ => None,
                     })
                     .unwrap_or_default();
