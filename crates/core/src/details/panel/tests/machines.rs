@@ -286,7 +286,9 @@ fn a_generated_commit_cannot_be_sent_as_a_pull_request_on_the_other_machine() {
 #[test]
 fn only_the_described_machine_supplies_profiles() {
     let run = remote(CHANGES)
-        .event(crate::config::testing::configured("[[panel.session.tabs]]\ntitle='Profiles'\ncomponents=['profiles']"))
+        .with_state(with_recipes(
+            "[[panel.session.tabs]]\ntitle='Profiles'\ncomponents=['profiles']",
+        ))
         .send(Msg::DetailsTab(0));
     assert!(crate::settle::sight(run.state(), &there()).agents);
     assert!(!crate::settle::sight(run.state(), &here()).agents);
@@ -297,9 +299,16 @@ fn a_remote_diff_disappears_when_its_machine_reports_it_empty() {
     let run = remote(CHANGES).send(Msg::DetailsKey(Key::Open));
     let spot = Spot::Diff(Rev::WorkingCopy, change_of(" M", "remote.rs"));
     assert_eq!(run.state().details.drill.spot(), Some(spot.clone()));
-    let run = run.event_from(there(), patch(2).change(DetailsChange::Repository {
-        worktree: "/w".into(),
-        read: RepositoryRead { spot, listing: Ok(Read::Diff(vec![])), revision: None },
-    }));
+    let run = run.event_from(
+        there(),
+        patch(2).change(DetailsChange::Repository {
+            worktree: "/w".into(),
+            read: RepositoryRead {
+                spot,
+                listing: Ok(Read::Diff(vec![])),
+                revision: None,
+            },
+        }),
+    );
     assert!(run.state().details.drill.spot().is_none());
 }

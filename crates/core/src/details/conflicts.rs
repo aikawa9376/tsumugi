@@ -32,7 +32,7 @@ pub(crate) fn open_diff(state: &mut ViewState, neovim: bool) -> Vec<Effect> {
     let Some(worktree) = state.details.shown.worktree.clone() else {
         return Vec::new();
     };
-    let environment = crate::content::shown_environment(state);
+    let environment = state.details.shown.environment.clone();
     let spot = diff_at_cursor(&state.details, state.hosts.whole(&environment));
     step(
         state,

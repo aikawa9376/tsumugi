@@ -280,6 +280,9 @@ fn each_request_goes_to_the_link_of_its_environment_and_one_to_none_is_dropped()
     let mut links = Links::new(EnvironmentId::new("here"), Recording::default());
     links.add(EnvironmentId::new("there"), Recording::default);
     let mut local = Vec::new();
+    let gone = EnvironmentId::new("gone");
+    links.add(gone.clone(), Recording::default);
+    links.remove(&gone);
     run(
         vec![
             Effect::Host {
@@ -289,6 +292,14 @@ fn each_request_goes_to_the_link_of_its_environment_and_one_to_none_is_dropped()
             Effect::Host {
                 environment: EnvironmentId::new("here"),
                 request: Request::Snapshot,
+            },
+            Effect::Reveal {
+                environment: gone.clone(),
+                path: "/w/a.rs".into(),
+            },
+            Effect::Open {
+                environment: gone,
+                target: "/w/a.rs".into(),
             },
             Effect::Host {
                 environment: EnvironmentId::new("nowhere"),

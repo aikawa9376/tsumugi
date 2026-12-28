@@ -212,7 +212,7 @@ impl PromptNeovim {
                     let answer = tokio::time::timeout(
                         std::time::Duration::from_secs(2),
                         app.ask_in(
-                            &app.shown_environment(),
+                            &app.content_environment(),
                             tsumugi_protocol::Ask::PathEntries { root, typed },
                         ),
                     )

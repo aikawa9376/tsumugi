@@ -169,9 +169,10 @@ pub(crate) fn begin_commit_from(
             "Open a session or a draft to write the commit message in its prompt".into(),
         )];
     }
-    let last = crate::details::working_copy(&state.details, state.hosts.whole(&environment))
+    let last = crate::details::working_copy_at(&worktree, state.hosts.whole(&environment))
         .and_then(|view| view.revision)
         .map(|revision| revision.description);
+    state.prompt.pulling = None;
     state.prompt.basing = None;
     state.prompt.branching = None;
     state.prompt.committing = Some(Committing {
