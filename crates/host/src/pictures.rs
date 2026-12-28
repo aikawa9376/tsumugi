@@ -8,7 +8,7 @@ use std::time::SystemTime;
 
 use image::{DynamicImage, RgbaImage};
 use tsumugi_agents::claude::links::ImageFile;
-use tsumugi_term::picture::{THUMB_WIDTH, data_url, png, thumb};
+use tsumugi_term::picture::{THUMB_HEIGHT, THUMB_WIDTH, data_url, png, thumb};
 
 /// The largest file shown as it is; a larger one is shown made smaller.
 const WHOLE_FILE: u64 = 24 * 1024 * 1024;
@@ -92,6 +92,117 @@ fn decode(path: &Path, bytes: &[u8], side: u32) -> Option<DynamicImage> {
     )?))
 }
 
+// Skip compressed payloads by length. A frame marker can also occur in
+// comments, colour tables or the compressed pixels themselves.
+fn animated(bytes: &[u8]) -> bool {
+    match bytes {
+        [b'G', b'I', b'F', ..] => gif_animation(bytes).unwrap_or(false),
+        [b'R', b'I', b'F', b'F', ..] => webp_animation(bytes).unwrap_or(false),
+        _ => false,
+    }
+}
+
+fn gif_animation(mut bytes: &[u8]) -> Option<bool> {
+    fn skip_palette(bytes: &[u8], flags: u8) -> Option<&[u8]> {
+        let len = if flags & 0x80 == 0 {
+            0
+        } else {
+            6 << (flags & 7)
+        };
+        bytes.get(len..)
+    }
+
+    let (header, rest) = bytes.split_first_chunk::<13>()?;
+    bytes = skip_palette(rest, header[10])?;
+    let mut seen = false;
+    loop {
+        let (&tag, rest) = bytes.split_first()?;
+        bytes = match tag {
+            0x21 => rest.get(1..)?,
+            0x2c => {
+                let (descriptor, rest) = rest.split_first_chunk::<9>()?;
+                skip_palette(rest, descriptor[8])?.get(1..)?
+            }
+            _ => return Some(false),
+        };
+        loop {
+            let (&len, rest) = bytes.split_first()?;
+            bytes = rest.get(usize::from(len)..)?;
+            if len == 0 {
+                break;
+            }
+        }
+        if tag == 0x2c {
+            if seen {
+                return Some(true);
+            }
+            seen = true;
+        }
+    }
+}
+
+fn webp_animation(bytes: &[u8]) -> Option<bool> {
+    let (len, rest) = bytes.get(4..)?.split_first_chunk::<4>()?;
+    let mut chunks = rest
+        .get(..u32::from_le_bytes(*len) as usize)?
+        .strip_prefix(b"WEBP")?;
+    let mut seen = false;
+    while !chunks.is_empty() {
+        let (tag, rest) = chunks.split_first_chunk::<4>()?;
+        let (len, rest) = rest.split_first_chunk::<4>()?;
+        let len = u32::from_le_bytes(*len) as usize;
+        chunks = rest.get(len..)?.get(len % 2..)?;
+        if tag == b"ANMF" && len >= 16 {
+            if seen {
+                return Some(true);
+            }
+            seen = true;
+        }
+    }
+    Some(false)
+}
+
+// The phone crops previews to a square. Keep the play button in the
+// centre so it also survives a crop of a wide picture.
+fn play_thumb(image: &DynamicImage) -> Option<Arc<str>> {
+    let mut small = if image.width() > THUMB_WIDTH || image.height() > THUMB_HEIGHT {
+        image.thumbnail(THUMB_WIDTH, THUMB_HEIGHT).into_rgba8()
+    } else {
+        image.to_rgba8()
+    };
+    let (w, h) = small.dimensions();
+    let r = 10;
+    if w < 2 * r || h < 2 * r {
+        let mut padded = RgbaImage::new(w.max(2 * r), h.max(2 * r));
+        image::imageops::overlay(
+            &mut padded,
+            &small,
+            i64::from(r.saturating_sub(w / 2)),
+            i64::from(r.saturating_sub(h / 2)),
+        );
+        small = padded;
+    }
+    let (cx, cy) = (small.width() / 2, small.height() / 2);
+    for y in 0..2 * r {
+        for x in 0..2 * r {
+            let dy = y.abs_diff(r);
+            if x.abs_diff(r).pow(2) + dy.pow(2) < r * r {
+                let pixel = if x >= 7 && x + dy * 3 / 2 <= 15 {
+                    255
+                } else {
+                    32
+                };
+                small.put_pixel(
+                    cx - r + x,
+                    cy - r + y,
+                    image::Rgba([pixel, pixel, pixel, 255]),
+                );
+            }
+        }
+    }
+    thumb(&DynamicImage::ImageRgba8(small))
+}
+
 /// A small copy of the image file at `path`. One that cannot be decoded
 /// here, as HEIC, is left to the window to show when it is small enough.
 pub fn file_thumb(path: &Path) -> Option<Arc<str>> {
@@ -101,7 +212,9 @@ pub fn file_thumb(path: &Path) -> Option<Arc<str>> {
     }
     let bytes = std::fs::read(path).ok()?;
     match decode(path, &bytes, THUMB_WIDTH) {
+        Some(image) if bytes.len() as u64 <= WHOLE_FILE && animated(&bytes) => play_thumb(&image),
         Some(image) => thumb(&image),
+        None if animated(&bytes) => None,
         None if len <= 1024 * 1024 => Some(data_url(mime(path), &bytes)),
         None => None,
     }
