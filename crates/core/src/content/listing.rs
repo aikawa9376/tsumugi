@@ -216,7 +216,11 @@ fn listed_at(hosts: &Hosts, tab: &Tab) -> Option<Place> {
 /// `environment`'s listing looked at anew, when it or the sessions live
 /// here changed since it last was.
 fn listed_in(state: &mut ViewState, environment: &EnvironmentId) -> Vec<Effect> {
-    let Some(work) = state.hosts.work(environment) else {
+    let Some((revision, work)) = state
+        .hosts
+        .get(environment)
+        .and_then(|h| h.versioned_work())
+    else {
         return Vec::new();
     };
     let Some(now) = work.tree.listed.as_deref() else {
@@ -272,10 +276,10 @@ fn listed_in(state: &mut ViewState, environment: &EnvironmentId) -> Vec<Effect> 
         .filter(|(e, _)| e == environment)
         .map(|(_, id)| id.clone())
         .collect();
-    let key = (work.seq, live.clone());
+    let key = (revision, live.clone());
     let looked = view.looked.get(environment);
     let seen = looked.is_some();
-    let anew = looked.is_none_or(|(seq, ..)| *seq != work.seq);
+    let anew = looked.is_none_or(|(was, ..)| *was != revision);
     if looked == Some(&key) {
         return Vec::new();
     }

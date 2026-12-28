@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use tsumugi_model::files::Entry;
 use tsumugi_model::github::{LinkedPull, Listing, Repository};
 use tsumugi_model::{EnvironmentId, InboxItem, State, TerminalSession, Tree, WorkspaceNode, inbox};
-use tsumugi_protocol::{Request, Seq, TreeSight, TreeWork, WorkSnapshot};
+use tsumugi_protocol::{Request, TreeSight, TreeWork, WorkSnapshot};
 
 use crate::attention::Changes;
 use crate::chrome::status_line::{self, StatusLine};
@@ -122,7 +122,7 @@ struct Built {
 /// at, the filter, the folds, whether hidden files are listed, and the
 /// browser pages with the worktrees listed for them alone.
 type BuiltFrom = (
-    Vec<(EnvironmentId, Option<Seq>)>,
+    Vec<(EnvironmentId, Option<crate::host::Revision>)>,
     String,
     Folds,
     bool,
@@ -924,7 +924,7 @@ pub(crate) fn build(
     let from = (
         hosts
             .each()
-            .map(|(e, h)| (e.clone(), h.work.as_ref().map(|w| w.seq)))
+            .map(|(e, h)| (e.clone(), h.versioned_work().map(|(revision, _)| revision)))
             .collect(),
         view.filter.clone(),
         view.folds.clone(),

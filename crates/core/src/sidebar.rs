@@ -117,7 +117,7 @@ pub struct Sidebar {
 }
 
 type BuiltFrom = (
-    Vec<(EnvironmentId, Option<tsumugi_protocol::Seq>)>,
+    Vec<(EnvironmentId, Option<crate::host::Revision>)>,
     String,
     BTreeSet<NodeKey>,
 );
@@ -147,7 +147,7 @@ impl Sidebar {
         let from = (
             hosts
                 .each()
-                .map(|(e, h)| (e.clone(), h.work.as_ref().map(|w| w.seq)))
+                .map(|(e, h)| (e.clone(), h.versioned_work().map(|(revision, _)| revision)))
                 .collect(),
             self.filter.clone(),
             self.collapsed.clone(),

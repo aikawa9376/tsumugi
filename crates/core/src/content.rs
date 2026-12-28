@@ -20,7 +20,7 @@ use std::path::PathBuf;
 
 use tsumugi_model::profile::{AgentProfile, ProfileId};
 use tsumugi_model::{Agent, EnvironmentId, TerminalProgram, Tree};
-use tsumugi_protocol::{Seq, WorkSnapshot};
+use tsumugi_protocol::WorkSnapshot;
 
 use crate::chrome::panels::layout::Layout;
 use crate::effect::Effect;
@@ -81,7 +81,7 @@ pub struct ContentView {
     /// listing is.
     looked_at: BTreeMap<EnvironmentId, Tree>,
     /// What each environment's listing was last looked at with.
-    looked: BTreeMap<EnvironmentId, (Seq, BTreeSet<String>)>,
+    looked: BTreeMap<EnvironmentId, (crate::host::Revision, BTreeSet<String>)>,
     /// The names of the sessions shown that their listing no longer lists
     /// but that stay live here, to say they ended once they stop being live.
     unlisted: BTreeMap<(EnvironmentId, String), String>,

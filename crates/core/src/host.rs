@@ -34,6 +34,8 @@ pub struct Host {
     pub work: Option<WorkSnapshot>,
     /// A snapshot was asked for and has not come yet.
     resyncing: bool,
+    // A restarted host can reuse the last sequence number.
+    snapshots: u64,
     /// What the host was last asked to keep read.
     pub(crate) watched: Sight,
     /// What the environment is called, once the window is told.
@@ -46,7 +48,13 @@ pub struct Host {
     latest_pull_comments: BTreeMap<tsumugi_model::github::PullKey, u64>,
 }
 
+pub(crate) type Revision = (u64, tsumugi_protocol::Seq);
+
 impl Host {
+    pub(crate) fn versioned_work(&self) -> Option<(Revision, &WorkSnapshot)> {
+        self.work.as_ref().map(|w| ((self.snapshots, w.seq), w))
+    }
+
     /// What the host was last asked to keep read.
     pub fn watched(&self) -> &Sight {
         &self.watched
@@ -57,6 +65,7 @@ impl Host {
         let Host {
             link,
             work,
+            snapshots,
             resyncing,
             watched,
             name,
@@ -67,6 +76,7 @@ impl Host {
         Host {
             link: link.clone(),
             work: work.as_ref().map(WorkSnapshot::without_details),
+            snapshots: *snapshots,
             resyncing: *resyncing,
             watched: watched.clone(),
             name: name.clone(),
@@ -82,6 +92,7 @@ impl Host {
         let Host {
             link,
             work,
+            snapshots,
             resyncing,
             watched,
             name,
@@ -90,6 +101,7 @@ impl Host {
             latest_pull_comments,
         } = self;
         *link == held.link
+            && *snapshots == held.snapshots
             && match (work, &held.work) {
                 (Some(work), Some(held)) => work.same_but_details(held),
                 (None, None) => true,
@@ -393,6 +405,7 @@ fn receive(environment: &EnvironmentId, host: &mut Host, event: Event) -> Vec<Ef
         }
         Event::Refused { versions } => host.link = Link::Refused { versions },
         Event::Snapshot(snapshot) => {
+            host.snapshots += 1;
             host.work = Some(*snapshot);
             host.resyncing = false;
             host.failed = None;
