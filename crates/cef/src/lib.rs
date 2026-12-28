@@ -5,9 +5,9 @@
 //! listens on it and starts the program with its address; the program
 //! connects and says it is ready. A window's pages end with its connection.
 
-mod runtime;
-#[cfg(target_os="linux")]
+#[cfg(target_os = "linux")]
 pub mod pictures;
+mod runtime;
 
 use std::io::{self, BufRead, Write};
 use std::path::PathBuf;
@@ -18,7 +18,7 @@ pub use runtime::{PROGRAM, Runtime, find};
 
 /// Raised with every change to the messages: a program of another build is
 /// refused rather than misunderstood.
-pub const PROTOCOL: u32 = 3;
+pub const PROTOCOL: u32 = 4;
 
 /// The option naming the socket to connect to.
 pub const CONNECT: &str = "tsumugi-connect";
@@ -36,6 +36,14 @@ pub type PageId = u64;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "ask", rename_all = "snake_case")]
 pub enum Ask {
+    Release {
+        page: PageId,
+        frame: u64,
+    },
+    Scale {
+        page: PageId,
+        scale: i32,
+    },
     /// Draw a new page in the X11 window `parent`, `size` device pixels large.
     Open {
         page: PageId,
@@ -155,9 +163,16 @@ pub struct Place {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "tell", rename_all = "snake_case")]
 pub enum Tell {
+    Picture {
+        page: PageId,
+        frame: u64,
+        size: [i32; 2],
+        popup: bool,
+    },
     /// Chromium runs. Told once, before anything else.
     Ready {
         protocol: u32,
+        wayland: bool,
     },
     /// The page is at `url`.
     Address {
@@ -304,7 +319,10 @@ mod tests {
     #[test]
     fn messages_are_found_however_the_socket_cuts_them() {
         let told = [
-            Tell::Ready { protocol: PROTOCOL },
+            Tell::Ready {
+                protocol: PROTOCOL,
+                wayland: true,
+            },
             Tell::Title {
                 page: 1,
                 title: "つむぎ".into(),
