@@ -422,6 +422,22 @@ fn publish_readings<'a, I: Iterator<Item = (&'a EnvironmentId, &'a DetailsWork)>
     }
 }
 
+fn ask_link<L, F: std::future::Future<Output = Answer>, A: FnOnce(&L) -> F>(
+    links: &Links<L>,
+    environment: &EnvironmentId,
+    ask: A,
+) -> impl std::future::Future<Output = Answer> + use<L, F, A> {
+    let answer = links.get(environment).map(ask);
+    async move {
+        match answer {
+            Some(answer) => answer.await,
+            None => Answer::Failed {
+                text: "The work machine is no longer connected".into(),
+            },
+        }
+    }
+}
+
 impl AppCtx {
     /// `msg` applied to the view state, the slices it changed shown, and
     /// what it asks carried out. Called from handlers and tasks, never while
@@ -671,7 +687,7 @@ impl AppCtx {
         environment: &EnvironmentId,
         ask: Ask,
     ) -> impl std::future::Future<Output = Answer> + use<> {
-        self.link_of(environment).ask(ask)
+        ask_link(&self.links.peek(), environment, |link| link.ask(ask))
     }
 
     /// Tell `environment`'s host what the view state does not hold.
@@ -685,7 +701,9 @@ impl AppCtx {
         ask: Ask,
         prompt: tsumugi_connect::journal::PromptContext,
     ) -> impl std::future::Future<Output = Answer> + use<> {
-        self.link_of(environment).ask_with_prompt(ask, Some(prompt))
+        ask_link(&self.links.peek(), environment, |link| {
+            link.ask_with_prompt(ask, Some(prompt))
+        })
     }
 
     /// Hand the effects whose state still lives in `App` to `run`: the
@@ -787,10 +805,12 @@ impl AppCtx {
         self.hosts.peek().environment_of(active.as_ref()).clone()
     }
 
-    /// The environment of what the middle shows, read so a component or an
-    /// effect follows it: the details panel and the prompt read from its
-    /// host.
+    /// The machine described by Details, including a sidebar preview with no tab.
     pub(crate) fn shown_environment(&self) -> EnvironmentId {
+        self.details.read().shown.environment.clone()
+    }
+
+    pub(crate) fn content_environment(&self) -> EnvironmentId {
         tsumugi_core::content::shown_environment_of(&self.content.read(), &self.hosts.read())
     }
 

@@ -15,6 +15,8 @@ While the keys are in Tree or Agents, the panel follows the cursor too, once it 
 a row no window shows it tells of the worktree that row is in, of a task or
 a local issue's row the folder it was worked in. Moving into Details keeps
 that selection until you focus the console or prompt or switch content tabs.
+Actions in Details apply to the worktree on the machine the panel describes.
+A confirmation or prompt keeps that target even if the selection moves.
 
 The panel is made of [components](#components), each one piece of what it can
 tell. They are arranged into tabs, and into a foot shown under every tab, once
@@ -269,6 +271,11 @@ unfolds them; one alone in its tab lists them without it.
 - a change in the checks, or a read that follows a failed one, brings back the first spacing
 
 ## Changes
+
+Git lists files even when a name contains invalid UTF-8. Tsumugi shows
+replacement characters for those bytes and refuses to stage, unstage or
+discard a file by that displayed name, including any other file with the
+same spelling.
 
 A row of **changes** says what is staged of its file and what is not, in two
 letters as Git does: the index's, then the worktree's. With the keys in the

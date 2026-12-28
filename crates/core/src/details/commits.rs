@@ -64,7 +64,7 @@ fn refusal(verb: &str, commit: &Commit, operation: Option<Operation>) -> Option<
 
 /// `key`, one of the keys of the log's commits, pressed in the panel.
 pub(crate) fn press(state: &mut ViewState, key: Key) -> Vec<Effect> {
-    let environment = crate::content::shown_environment(state);
+    let environment = state.details.shown.environment.clone();
     let work = state.hosts.whole(&environment);
     let Some(commit) = selected_commit(&state.details, work) else {
         return vec![Effect::Notice("Select a commit in the log first".into())];

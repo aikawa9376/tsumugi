@@ -1,6 +1,7 @@
 mod changes;
 mod history;
 mod layout;
+mod machines;
 mod navigation;
 mod resources;
 mod sessions;

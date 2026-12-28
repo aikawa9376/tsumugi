@@ -534,6 +534,15 @@ pub(crate) fn close_menu(state: &mut ViewState) -> Vec<Effect> {
 /// Run what a menu entry names on what the menu was opened on, as its key
 /// would with that row selected, that tab shown or that link selected.
 pub(crate) fn run_menu(state: &mut ViewState, target: Target, action: Action) -> Vec<Effect> {
+    if target.in_details()
+        && state
+            .overlays
+            .menu
+            .as_ref()
+            .is_none_or(|menu| menu.target != target)
+    {
+        return Vec::new();
+    }
     state.overlays.menu = None;
     let mut effects = menu_panel(&target)
         .map(|panel| crate::sidebar::switch(state, panel))
@@ -590,7 +599,7 @@ pub(crate) fn ask(state: &mut ViewState, ask: Ask) -> Vec<Effect> {
 /// Ask to discard the change the details panel's cursor is on; a file in
 /// conflict is told it cannot be.
 pub(crate) fn ask_discard(state: &mut ViewState) -> Vec<Effect> {
-    let environment = crate::content::shown_environment(state);
+    let environment = state.details.shown.environment.clone();
     let work = state.hosts.whole(&environment);
     let Some(change) = crate::details::selected_change(&state.details, work) else {
         return Vec::new();
@@ -618,7 +627,7 @@ pub(crate) fn ask_abort(state: &mut ViewState) -> Vec<Effect> {
     let Some(worktree) = state.details.shown.worktree.clone() else {
         return Vec::new();
     };
-    let environment = crate::content::shown_environment(state);
+    let environment = state.details.shown.environment.clone();
     let work = state.hosts.whole(&environment);
     let Some(operation) =
         crate::details::branch(&state.details, work).and_then(|branch| branch.operation)

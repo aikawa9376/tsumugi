@@ -301,6 +301,17 @@ fn details_shown(state: &mut ViewState, _: &mut Vec<Effect>) {
         _ => state.details.sidebar_tab = None,
     }
     let (showing, nothing_of) = details_showing(state);
+    let menu_target = state
+        .overlays
+        .menu
+        .as_ref()
+        .filter(|m| m.target.in_details())
+        .map(|_| {
+            (
+                state.details.shown.environment.clone(),
+                state.details.shown.worktree.clone(),
+            )
+        });
     let bot = if state.details.sidebar_tab.is_some()
         && showing.tab.is_none()
         && let Some(row) = crate::sidebar::selected(state)
@@ -342,6 +353,11 @@ fn details_shown(state: &mut ViewState, _: &mut Vec<Effect>) {
         && state.details.shown.environment != environment
     {
         state.details.shown.environment = environment;
+    }
+    if let Some((environment, path)) = menu_target
+        && (environment != state.details.shown.environment || path != state.details.shown.worktree)
+    {
+        state.overlays.menu = None;
     }
 }
 
@@ -436,15 +452,19 @@ fn details_told(state: &mut ViewState, _: &mut Vec<Effect>) {
 /// The details panel shows the account usage of the agent the focused
 /// window's prompt goes to, while that agent has usage limits.
 fn details_usage(state: &mut ViewState, _: &mut Vec<Effect>) {
-    let tab = state.content.active().cloned();
+    let environment = &state.details.shown.environment;
+    let tab = state
+        .content
+        .active()
+        .filter(|t| t.environment() == environment)
+        .cloned();
     let agent = content::agent_of(state, tab.as_ref());
     let account = tsumugi_protocol::Account {
         agent,
         home: content::home_of(state, tab.as_ref()),
     };
-    let environment = content::shown_environment(state);
-    let work = state.hosts.work(&environment);
-    let settings = state.hosts.settings(&environment, &state.config.settings);
+    let work = state.hosts.work(environment);
+    let settings = state.hosts.settings(environment, &state.config.settings);
     let profile_id = content::profile_of(state, tab.as_ref());
     let usage_limits = settings
         .find_profile(&profile_id)
@@ -500,7 +520,7 @@ fn details_about(state: &mut ViewState, _: &mut Vec<Effect>) {
 /// What the host read again for the spot the details panel shows moves its
 /// selection along, or steps back from a row opened that is gone.
 fn details_refreshed(state: &mut ViewState, _: &mut Vec<Effect>) {
-    let work = state.hosts.whole(&content::shown_environment(state));
+    let work = state.hosts.whole(&state.details.shown.environment);
     details::refresh(&mut state.details, work);
 }
 
@@ -509,7 +529,7 @@ fn details_refreshed(state: &mut ViewState, _: &mut Vec<Effect>) {
 fn details_gone(state: &mut ViewState, _: &mut Vec<Effect>) {
     let work = state
         .hosts
-        .work(&content::shown_environment(state))
+        .work(&state.details.shown.environment)
         .map(|w| &w.details);
     details::forget_gone(&mut state.details, work);
 }
@@ -555,11 +575,7 @@ fn content_conversation_tails(state: &mut ViewState, _: &mut Vec<Effect>) {
         });
 }
 
-/// Each environment's host keeps read what the tree shows of it, what the
-/// picker offers from it, and the terminals shown of it; the host of the
-/// environment shown in the middle keeps read what the details panel and
-/// the prompt show too, and the worktree in the middle. Each is asked once
-/// each time what it keeps read changes.
+/// Ask each host once when what the window needs from it changes.
 fn watched(state: &mut ViewState, effects: &mut Vec<Effect>) {
     let environments: Vec<_> = state.hosts.each().map(|(e, _)| e.clone()).collect();
     let sights: Vec<_> = environments
@@ -662,10 +678,8 @@ pub(crate) fn sight(state: &ViewState, environment: &EnvironmentId) -> Sight {
             }
         }
     }
-    // The profiles listed are of the machine shown.
-    let profiled = shown;
     let mut sight = Sight {
-        agents: profiled && details::lists_profiles(&state.details),
+        agents: described && details::lists_profiles(&state.details),
         task_usage: state
             .overlays
             .local_issues

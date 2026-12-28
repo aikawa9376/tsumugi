@@ -108,7 +108,7 @@ pub(crate) fn begin_from(
     written: Option<String>,
 ) -> Vec<Effect> {
     let work = state.hosts.whole(&environment);
-    if let Some((_, number)) = crate::details::branch_pull(&state.details, work.map(|w| w.work())) {
+    if let Some((_, number)) = crate::details::pull_at(&worktree, work.map(|w| w.work())) {
         return vec![Effect::Notice(format!(
             "This branch has pull request #{number} open already"
         ))];
@@ -118,7 +118,7 @@ pub(crate) fn begin_from(
             "Open a session or a draft to write the pull request in its prompt".into(),
         )];
     }
-    let last = crate::details::working_copy(&state.details, work)
+    let last = crate::details::working_copy_at(&worktree, work)
         .and_then(|view| view.revision)
         .map(|revision| revision.description)
         .unwrap_or_default();
