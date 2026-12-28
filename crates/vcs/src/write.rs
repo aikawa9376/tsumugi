@@ -631,34 +631,75 @@ mod tests {
         assert_eq!(listed(root, name).await.path, name);
         let invalid = root.join(std::ffi::OsStr::from_bytes(b"bad\xff.txt"));
         std::fs::write(&invalid, "other").unwrap();
-        let error = changes(root).await.unwrap_err();
-        assert!(error.to_string().contains("UTF-8"));
-        assert!(crate::git::files(root).await.is_err());
-        assert!(crate::git::base_files(root, "HEAD").await.is_err());
+        write(root, "other", "safe");
+        let rows = changes(root).await.unwrap();
+        assert_eq!(rows.iter().filter(|c| c.path == name).count(), 2);
+        assert!(rows.iter().any(|c| c.path == "other"));
+        assert!(crate::git::files(root).await.unwrap().iter().any(|p| p == "other"));
+        assert!(crate::git::base_files(root, "HEAD").await.unwrap().iter().any(|c| c.path == "other"));
+        for error in [discard(root, &rows).await.unwrap_err(), stage(root, &rows).await.unwrap_err()] {
+            assert!(error.to_string().contains("its name is not valid UTF-8"));
+        }
+        assert_eq!(std::fs::read_to_string(&invalid).unwrap(), "other");
+        assert_eq!(std::fs::read_to_string(root.join(name)).unwrap(), "keep");
+        assert_eq!(std::fs::read_to_string(root.join("other")).unwrap(), "safe");
+        assert_eq!(changes(root).await.unwrap(), rows);
+        discard(root, &[listed(root, "other").await]).await.unwrap();
         std::fs::remove_file(invalid).unwrap();
+        stage(root, &[listed(root, name).await]).await.unwrap();
+        unstage(root, &[listed(root, name).await]).await.unwrap();
         discard(root, &[listed(root, name).await]).await.unwrap();
         assert!(!root.join(name).exists());
     }
 
     #[cfg(unix)]
     #[tokio::test]
-    async fn a_non_utf8_rename_source_cannot_become_an_actionable_change() {
+    async fn a_non_utf8_rename_source_is_listed_but_cannot_be_written() {
         use std::os::unix::ffi::OsStrExt;
         let dir = repo();
         let root = dir.path();
         let old = root.join(std::ffi::OsStr::from_bytes(b"old\xff"));
         std::fs::write(&old, "content").unwrap();
-        committed(root, &[]);
+        committed(root, &[("ordinary", "original")]);
         std::fs::rename(old, root.join("new")).unwrap();
-        git_in(root, &["add", "--all"]);
-        assert!(changes(root).await.is_err());
+        write(root, "ordinary", "modified");
+        stage_all(root).await.unwrap();
+        let renamed = listed(root, "new").await;
+        assert_eq!(renamed.from.as_deref(), Some("old\u{fffd}"));
+        let rows = [renamed];
+        for error in [unstage(root, &rows).await.unwrap_err(), discard(root, &rows).await.unwrap_err()] {
+            assert!(error.to_string().contains("its name is not valid UTF-8"));
+        }
+        assert!(root.join("new").exists());
         git_in(root, &["commit", "-q", "-m", "rename"]);
-        assert!(crate::git::commit_files(root, "HEAD").await.is_err());
-        assert!(crate::git::since_files(root, "HEAD^").await.is_err());
-        assert!(matches!(
-            crate::branch::compare(root, Some("HEAD^")).await.status,
-            tsumugi_model::repository::Compared::Failed(_)
-        ));
+        for files in [
+            crate::git::commit_files(root, "HEAD").await.unwrap(),
+            crate::git::since_files(root, "HEAD^").await.unwrap(),
+            crate::branch::compare(root, Some("HEAD^")).await.files,
+        ] {
+            assert!(files.iter().any(|c| c.path == "ordinary"));
+            assert!(files.iter().any(|c| c.from.as_deref() == Some("old\u{fffd}")));
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_non_utf8_twin_blocks_a_hunk_but_not_an_unrelated_replacement_character() {
+        use std::os::unix::ffi::OsStrExt;
+        let dir = repo();
+        let root = dir.path();
+        let name = "a\u{fffd}.txt";
+        committed(root, &[(name, "one\ntwo\nthree\n")]);
+        let invalid = root.join(std::ffi::OsStr::from_bytes(b"a\xff.txt"));
+        std::fs::write(&invalid, "other").unwrap();
+        let patch = SOME_LINES.replace("a.txt", name);
+        let error = apply_patch(root, &patch, false, false).await.unwrap_err();
+        assert!(error.to_string().contains("its name is not valid UTF-8"));
+        assert_eq!(std::fs::read_to_string(root.join(name)).unwrap(), "one\ntwo\nthree\n");
+        write(root, "different\u{fffd}", "unrelated");
+        discard(root, &[listed(root, "different\u{fffd}").await]).await.unwrap();
+        std::fs::remove_file(invalid).unwrap();
+        apply_patch(root, &patch, false, false).await.unwrap();
     }
 
     #[tokio::test]
