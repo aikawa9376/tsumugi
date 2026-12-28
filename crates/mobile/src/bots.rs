@@ -229,6 +229,9 @@ impl BotChoices {
 
 #[derive(Debug, Clone, uniffi::Enum)]
 pub enum BotAction {
+    Picture {
+        png: Option<Vec<u8>>,
+    },
     Save {
         was: Box<BotFields>,
         fields: BotFields,
@@ -283,6 +286,13 @@ impl BotAction {
     pub(crate) fn ask(self, target: &BotAddress) -> Result<Ask, String> {
         let id = target.bot.clone();
         Ok(match self {
+            Self::Picture { png } => Ask::SetBotPicture {
+                id,
+                data: png.map(|bytes| {
+                    use base64::Engine;
+                    base64::engine::general_purpose::STANDARD.encode(bytes)
+                }),
+            },
             Self::Save { was, fields } => Ask::EditBot {
                 id,
                 name: fields.name,
@@ -560,6 +570,25 @@ mod tests {
             Ok(Ask::SetTrigger { trigger: kept })
         );
         assert!(action(&shown[1], "soon").ask(&address("a")).is_err());
+    }
+
+    #[test]
+    fn bot_picture_reads_and_changes_require_version_97_and_reset_sends_no_image() {
+        use tsumugi_protocol::{BOT_PICTURES, Version};
+        for png in [None, Some(vec![1, 2, 3])] {
+            let ask = BotAction::Picture { png: png.clone() }
+                .ask(&address("a"))
+                .unwrap();
+            let Ask::SetBotPicture { id, data } = &ask else {
+                panic!()
+            };
+            assert_eq!(id, "a");
+            assert_eq!(data.as_deref(), png.map(|_| "AQID"));
+            for request in [&ask, &Ask::ReadBotPicture { hash: "abc".into() }] {
+                assert!(crate::link::check_direct(Version(96), request).is_err());
+                assert!(crate::link::check_direct(BOT_PICTURES, request).is_ok());
+            }
+        }
     }
 
     #[test]

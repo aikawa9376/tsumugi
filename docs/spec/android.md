@@ -556,6 +556,17 @@ Home Chat. With a running chat, you can let the bot switch to a new one as
 configured or choose **Tidy & end** to leave it closed. The editor shows when
 the last completed tidy ended and what happened to memory and the Home Chat.
 
+### Bot pictures
+
+The [same picture as on the desktop](bots.md#pictures) identifies a bot in
+the list, at the top of a conversation, on the widget, in reply notifications
+and when talking by voice. Offline, the phone shows the saved picture when
+available and the automatic one otherwise.
+
+On work machines that support pictures, **Choose image…** in **Edit Bot**
+changes the picture immediately. Android shares only the photo you choose.
+**Use automatic** restores the automatic picture.
+
 ### Bot schedules
 
 The editor lists the schedules that wake the bot or queue its tasks

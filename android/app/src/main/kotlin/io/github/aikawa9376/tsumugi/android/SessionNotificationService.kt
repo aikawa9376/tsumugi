@@ -391,6 +391,7 @@ class SessionNotificationService : Service() {
         val builder = sessionAlertBuilder(alert.target, alert.name, machine)
             .setContentText(alert.status)
             .setOnlyAlertOnce(alert.update)
+        alert.botId?.let { bot -> botIcon(alert.target.machine, bot)?.let { builder.setLargeIcon(it) } }
         alert.question?.let { question ->
             val body = question.questions.joinToString("\n\n") { it.text }
             val token = UUID.randomUUID().toString()

@@ -94,6 +94,7 @@ internal fun OverviewScreen(
     selected?.let { project ->
         ProjectDetailScreen(
             project, onOpenSession, onOpenIssue,
+            machine = screen.machine,
             secretSource = screen.secretSource(project.id, secretActions.supported),
             secretActions = secretActions,
             onBot = { onProjectBot(project.id, it) },

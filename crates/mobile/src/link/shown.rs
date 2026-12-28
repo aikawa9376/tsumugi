@@ -4,6 +4,7 @@ use super::*;
 #[derive(Debug, Default)]
 pub struct Shown {
     pub(crate) review_supported: bool,
+    pub(crate) bot_pictures: bool,
     pub(crate) bot_edit_supported: bool,
     pub(crate) connector_login_supported: bool,
     pub(crate) slack_supported: bool,

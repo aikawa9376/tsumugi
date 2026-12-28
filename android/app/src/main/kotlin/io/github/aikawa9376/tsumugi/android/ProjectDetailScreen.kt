@@ -28,6 +28,7 @@ internal fun ProjectDetailScreen(
     project: ProjectStatus,
     onSession: (String) -> Unit,
     onTask: (String) -> Unit,
+    machine: String?,
     onBot: (String) -> Unit,
     onReport: (ULong) -> Unit,
     canOpenBot: Boolean,
@@ -64,7 +65,9 @@ internal fun ProjectDetailScreen(
                     if (showsRepositories(detail)) {
                         section("Repositories", Kind.Repo, detail.repositories, expanded, toggle)
                     }
-                    section("Bots", Kind.Bot, detail.bots, expanded, toggle, onBot.takeIf { canOpenBot })
+                    section("Bots", Kind.Bot, detail.bots, expanded, toggle, onBot.takeIf { canOpenBot }) { id ->
+                        BotPictureIcon(machine, id)
+                    }
                     section("Pinned resources", null, detail.resources, expanded, toggle)
                     if (secrets != null) projectSecrets(secrets, expanded, toggle)
                 }
@@ -83,6 +86,7 @@ private fun LazyListScope.section(
     expanded: List<String>,
     toggle: (String) -> Unit,
     open: ((String) -> Unit)? = null,
+    leading: (@Composable (String) -> Unit)? = null,
 ) {
     heading(name, section.summary.takeIf { name !in expanded || section.rows.isEmpty() }, name in expanded, toggle) {
         if (kind == null) WorkspaceIcon(R.drawable.ic_paperclip, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -90,15 +94,15 @@ private fun LazyListScope.section(
     }
     if (name in expanded) items(section.rows, key = { "$name/${it.id}" }) { row ->
         val action = if (open == null) Modifier else Modifier.clickable { open(row.id) }
-        Column(
-            Modifier.fillMaxWidth().then(action).padding(start = IconIndent, top = 8.dp, bottom = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text(row.title, style = MaterialTheme.typography.titleSmall)
-            if (name == "Sessions" || name == "Tasks") {
-                StatusBadge(row.detail, row.tone.toStatusTone())
-            } else if (row.detail.isNotEmpty()) {
-                Text(row.detail, style = MaterialTheme.typography.bodyMedium)
+        Box(Modifier.fillMaxWidth().then(action).padding(vertical = 8.dp)) {
+            leading?.invoke(row.id)
+            Column(Modifier.padding(start = IconIndent), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(row.title, style = MaterialTheme.typography.titleSmall)
+                if (name == "Sessions" || name == "Tasks") {
+                    StatusBadge(row.detail, row.tone.toStatusTone())
+                } else if (row.detail.isNotEmpty()) {
+                    Text(row.detail, style = MaterialTheme.typography.bodyMedium)
+                }
             }
         }
     }

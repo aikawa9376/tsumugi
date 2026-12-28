@@ -1,0 +1,53 @@
+package io.github.aikawa9376.tsumugi.android
+
+import io.github.aikawa9376.tsumugi.core.BotPicture
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class BotPicturesTest {
+    @get:Rule val folder = TemporaryFolder()
+    private val first = "a".repeat(64)
+    private val next = "b".repeat(64)
+
+    @Test fun sharedPicturesSurviveRestartAndDisappearWhenNoBotNamesThem() {
+        val root = folder.newFolder()
+        val files = PictureFiles(root)
+        val calls = mutableListOf<String>()
+        fun read(hash: String) = byteArrayOf(1).also { calls.add(hash) }
+        files.sync("one", "g", listOf(first, first), ::read)
+        files.sync("one", "g", listOf(first), ::read)
+        files.sync("two", "g", listOf(first), ::read)
+        val restarted = PictureFiles(root)
+        restarted.sync("one", "new", listOf(first)) { error("already saved") }
+        restarted.sync("one", "new", listOf(next), ::read)
+        assertEquals(listOf(first, first, next), calls)
+        assertTrue(restarted.file("two", first).exists())
+        assertTrue(!restarted.file("one", first).exists())
+        restarted.sync("one", "new", emptyList(), ::read)
+        assertTrue(!restarted.file("one", next).exists())
+    }
+
+    @Test fun aFailedReadWaitsForReconnectAndStorageIsBounded() {
+        val files = PictureFiles(folder.newFolder(), limit = 3)
+        files.sync("m", "old", listOf(first)) { null }
+        files.sync("m", "old", listOf(first)) { error("no polling") }
+        files.sync("m", "new", listOf(first)) { byteArrayOf(1, 2) }
+        assertTrue(files.file("m", first).exists())
+        files.sync("m", "new", listOf(first, next)) { byteArrayOf(3, 4) }
+        assertTrue(files.file("m", first).length() + files.file("m", next).length() <= 3)
+    }
+
+    @Test fun widgetAndNotificationUseTheSameSmallSquareAndSuppliedThemeColours() {
+        val picture = BotPicture("👩‍💻", 0x010203u, 0x040506u, null)
+        assertEquals(0xff010203.toInt(), picture.ink(false))
+        assertEquals(0xff040506.toInt(), picture.ink(true))
+        assertTrue(PICTURE_PX in 1..128)
+        assertTrue(PICTURE_PX * PICTURE_PX * 4 <= 65536)
+        assertEquals(PictureCrop(512, 256, 128, 0), pictureCrop(4000, 2000))
+        assertEquals(PictureCrop(256, 512, 0, 128), pictureCrop(2000, 4000))
+        assertEquals(PictureCrop(256, 256, 0, 0), pictureCrop(20, 20))
+    }
+}

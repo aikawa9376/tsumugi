@@ -452,7 +452,8 @@ impl Phone {
                                         })
                                     });
                                     let sessions = shown.entries();
-                                    let projects = sessions::bot_projects(shown.work());
+                                    let projects =
+                                        sessions::bot_projects(shown.work(), shown.bot_pictures);
                                     let held_starts = held::entries(shown.work());
                                     let mut board = shown.take_board();
                                     let history = shown.selected_session().map(|session| {
