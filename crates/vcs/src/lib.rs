@@ -127,20 +127,11 @@ async fn run_output_with_limit(
     command: &mut Command,
     limit: Duration,
 ) -> Result<String, Error> {
-    let bytes = read_bytes(program, command, limit).await?;
-    Ok(String::from_utf8_lossy(&bytes).into_owned())
-}
-
-async fn read_bytes(
-    program: &str,
-    command: &mut Command,
-    limit: Duration,
-) -> Result<Vec<u8>, Error> {
     if program == "git" {
         // A cancelled status must not leave an index lock behind.
         command.env("GIT_OPTIONAL_LOCKS", "0");
     }
-    checked_stdout(program, run_bounded(program, command, limit).await?)
+    stdout(program, run_bounded(program, command, limit).await?)
 }
 
 async fn run_write(program: &str, args: &[&str], cwd: Option<&Path>) -> Result<String, Error> {
@@ -183,17 +174,13 @@ async fn run_local_write(args: &[&str]) -> Result<String, Error> {
 }
 
 fn stdout(program: &str, out: Output) -> Result<String, Error> {
-    Ok(String::from_utf8_lossy(&checked_stdout(program, out)?).into_owned())
-}
-
-fn checked_stdout(program: &str, out: Output) -> Result<Vec<u8>, Error> {
     if !out.status.success() {
         return Err(Error::Failed {
             program: program.into(),
             stderr: String::from_utf8_lossy(&out.stderr).trim().to_string(),
         });
     }
-    Ok(out.stdout)
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
 /// How long a git command that only reads is given: past it the answer is
