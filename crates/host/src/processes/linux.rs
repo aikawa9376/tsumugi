@@ -140,6 +140,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn root_search_skips_stable_processes_but_checks_new_reused_and_missing_pids() {
+        let [stable, new, reused, gone, failed] = [1, 2, 3, 4, 5].map(Pid::from_u32);
+        let previous = HashMap::from([(stable, 11), (reused, 33), (gone, 44)]);
+        let current = HashMap::from([(stable, 11), (new, 22), (reused, 34), (failed, 55)]);
+        let known = [stable, reused, gone, failed].into_iter();
+        assert_eq!(
+            changed(&previous, &current, known),
+            HashSet::from([new, reused, gone, failed])
+        );
+    }
+
+    #[test]
     fn all_threads_contribute_children_and_a_missing_list_keeps_known_processes() {
         let dir = tempfile::tempdir().unwrap();
         for (thread, children) in [("1/task/1", "2 3"), ("1/task/4", "5"), ("5/task/5", "6 1")] {
