@@ -23,12 +23,46 @@ pub const COMPOSE_WAIT: Duration = Duration::from_secs(5);
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Sending {
     /// Taken from the prompt, which has not answered yet.
-    Taking { tab: Option<Tab>, purpose: Purpose },
+    Taking {
+        tab: Option<Tab>,
+        purpose: Purpose,
+        launch: Option<Box<Launch>>,
+    },
     /// Taken, and asked of the host how it is typed, by the request
     /// numbered `asked`.
-    Composing { asked: u64, taken: Taken },
+    Composing {
+        asked: u64,
+        taken: Taken,
+        launch: Option<Box<Launch>>,
+    },
     /// Handed to the window to send, and put back should it fail.
     Handed(Taken),
+}
+
+// A draft can close and lose its options while the editor or host answers.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Launch {
+    agent: Agent,
+    profile: tsumugi_model::profile::ProfileId,
+    options: DraftOptions,
+    claim: Option<tsumugi_protocol::PullRequestCommentsDraftClaim>,
+}
+
+impl Launch {
+    fn for_draft(state: &ViewState, tab: Option<&Tab>) -> Option<Box<Self>> {
+        let drafts = &state.content.drafts;
+        let options = match tab {
+            Some(draft @ Tab::Draft { .. }) => drafts.options.get(draft),
+            None => drafts.next.get(&state.hosts.environment),
+            Some(_) => return None,
+        };
+        Some(Box::new(Self {
+            agent: crate::content::agent_of(state, tab),
+            profile: crate::content::profile_of(state, tab),
+            options: options.cloned().unwrap_or_default(),
+            claim: tab.and_then(|draft| drafts.claims.get(draft).cloned()),
+        }))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -69,7 +103,7 @@ impl super::PromptView {
     }
 
     pub fn still_taking(&self, active: Option<&Tab>) -> bool {
-        matches!(&self.sending, Some(Sending::Taking { tab, purpose })
+        matches!(&self.sending, Some(Sending::Taking { tab, purpose, .. })
             if tab.as_ref() == active && *purpose == self.purpose(active))
     }
 }
@@ -127,7 +161,12 @@ pub(crate) fn send(state: &mut ViewState) -> Vec<Effect> {
     }
     let tab = state.content.active().cloned();
     let purpose = state.prompt.purpose(tab.as_ref());
-    state.prompt.sending = Some(Sending::Taking { tab, purpose });
+    let launch = Launch::for_draft(state, tab.as_ref());
+    state.prompt.sending = Some(Sending::Taking {
+        tab,
+        purpose,
+        launch,
+    });
     vec![Effect::TakePrompt]
 }
 
@@ -142,23 +181,26 @@ pub(crate) fn nothing_taken(state: &mut ViewState) -> Vec<Effect> {
 /// word to the user why: the Enter that ends a prompt would pick the choice
 /// in front, usually Yes. The prompt waits for it to be answered, and the
 /// keys go where the answer is given.
-pub(crate) fn taken(state: &mut ViewState, taken: Taken) -> Vec<Effect> {
+pub(crate) fn taken(state: &mut ViewState, mut taken: Taken) -> Vec<Effect> {
     let purpose = state.prompt.purpose(taken.tab.as_ref());
-    if let Some(Sending::Taking {
+    let launch = if let Some(Sending::Taking {
         tab,
         purpose: original,
-    }) = &state.prompt.sending
+        launch,
+    }) = state.prompt.sending.take()
     {
         // Sending with nothing open creates a scratch draft before delivery.
         let scratch = tab.is_none() && matches!(taken.tab, Some(Tab::Draft { .. }));
         // A message goes to the tab it was written for, though another be
         // shown by now; what is asked of the prompt is for the tab shown.
         let left = purpose != Purpose::Message && state.content.active() != taken.tab.as_ref();
-        if (!scratch && *tab != taken.tab) || left || *original != purpose {
-            state.prompt.sending = None;
+        if (!scratch && tab != taken.tab) || left || original != purpose {
             return vec![restore(taken)];
         }
-    }
+        launch
+    } else {
+        Launch::for_draft(state, taken.tab.as_ref())
+    };
     match purpose {
         Purpose::GitHub(_) => return super::github_write::taken(state, taken),
         Purpose::Pull(pulling) => return super::pull_request::taken(state, pulling, taken),
@@ -189,6 +231,9 @@ pub(crate) fn taken(state: &mut ViewState, taken: Taken) -> Vec<Effect> {
     }
     state.prompt.asked += 1;
     let asked = state.prompt.asked;
+    if let Some(launch) = &launch {
+        taken.agent = launch.agent;
+    }
     let request = Request::Compose {
         asked,
         agent: taken.agent,
@@ -196,7 +241,11 @@ pub(crate) fn taken(state: &mut ViewState, taken: Taken) -> Vec<Effect> {
         images: taken.pictures(),
     };
     let environment = state.hosts.environment_of(taken.tab.as_ref()).clone();
-    state.prompt.sending = Some(Sending::Composing { asked, taken });
+    state.prompt.sending = Some(Sending::Composing {
+        asked,
+        taken,
+        launch,
+    });
     vec![
         Effect::Host {
             environment,
@@ -213,7 +262,7 @@ pub(crate) fn taken(state: &mut ViewState, taken: Taken) -> Vec<Effect> {
 /// for, a session's input or a new session from its draft. What cannot go
 /// is put back, with a word to the user why.
 pub(crate) fn composed(state: &mut ViewState) -> Vec<Effect> {
-    let Some(Sending::Composing { asked, taken }) = &state.prompt.sending else {
+    let Some(Sending::Composing { asked, taken, .. }) = &state.prompt.sending else {
         return Vec::new();
     };
     let Some(composed) = state
@@ -225,7 +274,7 @@ pub(crate) fn composed(state: &mut ViewState) -> Vec<Effect> {
     else {
         return Vec::new();
     };
-    let Some(Sending::Composing { taken, .. }) = state.prompt.sending.take() else {
+    let Some(Sending::Composing { taken, launch, .. }) = state.prompt.sending.take() else {
         return Vec::new();
     };
     go(
@@ -236,6 +285,7 @@ pub(crate) fn composed(state: &mut ViewState) -> Vec<Effect> {
             typing: composed.typing,
             ..taken
         },
+        launch,
     )
 }
 
@@ -243,7 +293,9 @@ pub(crate) fn composed(state: &mut ViewState) -> Vec<Effect> {
 /// its way: it is put back, with a word why.
 pub(crate) fn lapsed(state: &mut ViewState, asked: u64) -> Vec<Effect> {
     match state.prompt.sending.take() {
-        Some(Sending::Composing { asked: was, taken }) if was == asked => refuse(
+        Some(Sending::Composing {
+            asked: was, taken, ..
+        }) if was == asked => refuse(
             state,
             "The work host did not answer; your message waits here",
             taken,
@@ -273,7 +325,7 @@ pub fn waits(hosts: &crate::host::Hosts, tab: Option<&Tab>) -> bool {
     }
 }
 
-fn go(state: &mut ViewState, taken: Taken) -> Vec<Effect> {
+fn go(state: &mut ViewState, taken: Taken, launch: Option<Box<Launch>>) -> Vec<Effect> {
     let has_images = !taken.images.is_empty();
     match taken.tab.clone() {
         _ if has_images && taken.shell => {
@@ -320,15 +372,12 @@ fn go(state: &mut ViewState, taken: Taken) -> Vec<Effect> {
             let listed = tree::listed(state.hosts.work(draft.environment()));
             let names: Vec<&str> = listed.sessions().map(|(_, s)| s.name.as_str()).collect();
             let name = fresh_name(&label, &names);
-            let options = state
-                .content
-                .drafts
-                .options
-                .get(&draft)
-                .cloned()
-                .unwrap_or_default();
-            let profile = crate::content::profile_of(state, Some(&draft));
-            let claim = state.content.drafts.claims.get(&draft).cloned();
+            let Launch {
+                options,
+                profile,
+                claim,
+                ..
+            } = *launch.expect("a draft carries its launch options");
             state.prompt.sending = Some(Sending::Handed(taken.clone()));
             vec![Effect::StartDraft(Box::new(Start {
                 draft,
@@ -450,6 +499,51 @@ mod tests {
             .send(Msg::PromptTaken(Box::new(message.clone())));
         assert!(run.state().prompt.is_sending());
         assert!(!run.last_effects().contains(&restore(message)));
+    }
+
+    #[test]
+    fn closing_a_draft_during_send_cannot_reset_its_permissions() {
+        use crate::actions::Action;
+        use tsumugi_model::AgentPermissions;
+
+        for close_before_take in [true, false] {
+            let draft = Tab::draft(crate::testing::here(), "/r");
+            let mut run = Scenario::new()
+                .event(listing([session("a")]))
+                .send(show(draft.clone()))
+                .send(Msg::DraftOptions {
+                    tab: Some(draft.clone()),
+                    options: DraftOptions {
+                        permissions: AgentPermissions::ReadOnly,
+                        ..Default::default()
+                    },
+                })
+                .send(Msg::PromptSend);
+            if close_before_take {
+                run = run.send(Msg::Window(Action::TabClose));
+            }
+            run = run.send(Msg::PromptTaken(Box::new(Taken {
+                tab: Some(draft),
+                text: "review".into(),
+                ..Default::default()
+            })));
+            if !close_before_take {
+                run = run.send(Msg::Window(Action::TabClose));
+            }
+            assert!(run.state().content.drafts.options.is_empty());
+            let run = run.tell(PromptChange::Composed {
+                composed: Composed {
+                    asked: 1,
+                    shell: false,
+                    image_missing: false,
+                    typing: Vec::new(),
+                },
+            });
+            assert!(run.last_effects().iter().any(|effect| matches!(
+                effect, Effect::StartDraft(start)
+                    if start.options.permissions == AgentPermissions::ReadOnly
+            )));
+        }
     }
 
     #[test]
