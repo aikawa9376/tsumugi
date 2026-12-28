@@ -134,6 +134,7 @@ mod tests {
     fn an_open_task_counts_from_when_it_started_running() {
         use tsumugi_model::timeline::{Entry as Call, Op, Timeline};
         let timeline = Timeline::replay(&[Call {
+            order: None,
             at_ms: 42,
             ops: vec![Op::Add {
                 id: "a".into(),

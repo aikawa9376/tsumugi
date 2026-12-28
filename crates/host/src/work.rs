@@ -1831,6 +1831,7 @@ fn a_second_window_gets_the_unchanged_timeline_and_rollup_immediately() {
         DetailsChange::Timeline {
             session: "a".into(),
             entries: vec![tsumugi_model::timeline::Entry {
+                order: None,
                 at_ms: 1,
                 ops: vec![],
             }],

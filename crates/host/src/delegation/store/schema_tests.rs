@@ -829,3 +829,25 @@ fn dismissed_reply_waits_survive_reopening_and_leave_with_the_session() {
     store.forget_reply_wait("a").unwrap();
     assert_eq!(store.dismissed_reply_wait("a", "chat").unwrap(), None);
 }
+
+#[test]
+fn schema_55_keeps_existing_timeline_entries_without_an_order() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state.sqlite3");
+    let store = Store::open(&path).unwrap();
+    store
+        .connection
+        .execute_batch(
+            "ALTER TABLE timeline DROP COLUMN step_order;
+             INSERT INTO timeline (code, at_ms, ops) VALUES ('abcd', 7, '[]');
+             PRAGMA user_version = 55;",
+        )
+        .unwrap();
+    drop(store);
+    let store = Store::open(&path).unwrap();
+    assert_eq!(schema(&store.connection).unwrap(), SCHEMA_VERSION);
+    let entries = store.timeline_of(&"abcd".parse().unwrap()).unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].at_ms, 7);
+    assert_eq!(entries[0].order, None);
+}

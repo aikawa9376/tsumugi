@@ -1007,6 +1007,7 @@ pub(crate) async fn record_move(
     use tsumugi_model::timeline::{Entry, Op, Status};
     let text = moved.says();
     let entry = Entry {
+        order: None,
         at_ms: tsumugi_model::time::now_ms(),
         ops: vec![Op::Add {
             id: tsumugi_model::timeline::mirror::MOVED.into(),

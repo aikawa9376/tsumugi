@@ -356,6 +356,7 @@ mod tests {
         worker.progress = Some(130);
         worker.started_ms = Some(1_000);
         worker.entries = vec![Entry {
+            order: None,
             at_ms: 5,
             ops: vec![Op::Add {
                 id: "plan".into(),

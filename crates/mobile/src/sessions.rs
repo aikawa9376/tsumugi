@@ -2135,6 +2135,7 @@ mod tests {
                     ..Default::default()
                 }),
                 timeline: Some(vec![Entry {
+                    order: None,
                     at_ms: 42,
                     ops: vec![
                         add("plan", None, 1.0, 0.0),

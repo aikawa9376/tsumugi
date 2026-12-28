@@ -211,6 +211,7 @@ mod tests {
         };
         let session = EndedSession {
             timeline: vec![Entry {
+                order: None,
                 at_ms: 1,
                 ops: vec![
                     add("plan", None, Status::InProgress),

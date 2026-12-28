@@ -56,6 +56,7 @@ fn live(state: State) -> Live {
 fn recorded(id: &str, op: Op) -> Entry {
     let _ = id;
     Entry {
+        order: None,
         at_ms: 5,
         ops: vec![op],
     }
@@ -383,6 +384,7 @@ fn a_node_s_share_is_that_of_its_agent_s_tasks_and_a_done_node_s_is_whole() {
     w.journals.insert(
         key,
         vec![Entry {
+            order: None,
             at_ms: 1,
             ops: vec![add("a", Status::Completed), add("b", Status::Pending)],
         }],

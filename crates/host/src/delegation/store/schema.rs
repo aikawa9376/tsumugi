@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) const SCHEMA_VERSION: i64 = 55;
+pub(super) const SCHEMA_VERSION: i64 = 56;
 
 /// The tables as the first schema made them; a new database is made by it
 /// and then by every step in `MIGRATIONS`, so it ends as one carried forward.
@@ -423,6 +423,16 @@ pub(super) fn migrate(connection: &mut Connection) -> Result<()> {
             transaction.execute_batch(triggers::SCHEMA)?;
         } else if version == 47 {
             transaction.execute_batch(lessons::SCHEMA)?;
+        } else if version == 55 {
+            let needs_order = transaction.query_row(
+                "SELECT EXISTS(SELECT 1 FROM pragma_table_info('timeline') WHERE name='ops')
+                    AND NOT EXISTS(SELECT 1 FROM pragma_table_info('timeline') WHERE name='step_order')",
+                [],
+                |row| row.get::<_, bool>(0),
+            )?;
+            if needs_order {
+                transaction.execute_batch("ALTER TABLE timeline ADD COLUMN step_order TEXT;")?;
+            }
         } else if version == 54 {
             reports::migrate_awaited(&transaction)?;
         } else if version == 53 {

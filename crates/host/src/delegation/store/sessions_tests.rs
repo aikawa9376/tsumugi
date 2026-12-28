@@ -768,6 +768,7 @@ fn a_session_is_found_by_its_code_as_the_record_that_stands_for_it_now() {
 
 fn entry(at_ms: u64, id: &str) -> Entry {
     Entry {
+        order: None,
         at_ms,
         ops: vec![tsumugi_model::timeline::Op::Remove { id: id.into() }],
     }

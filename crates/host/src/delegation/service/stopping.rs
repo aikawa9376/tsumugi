@@ -489,6 +489,7 @@ mod tests {
     fn record(context: &Context, session: &Session, at_ms: u64, status: Status) {
         use tsumugi_model::timeline::Op;
         let entry = Entry {
+            order: None,
             at_ms,
             ops: vec![Op::Add {
                 id: format!("t{at_ms}"),
@@ -868,6 +869,7 @@ mod tests {
             .record_timeline(
                 &caller.code,
                 &Entry {
+                    order: None,
                     at_ms: 11,
                     ops: vec![Op::Remove { id: "t10".into() }],
                 },

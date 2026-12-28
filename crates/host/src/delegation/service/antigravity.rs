@@ -648,6 +648,7 @@ mod tests {
             .record_timeline(
                 &session.code,
                 &tsumugi_model::timeline::Entry {
+                    order: None,
                     at_ms: 1,
                     ops: vec![tsumugi_model::timeline::Op::Add {
                         id: "a".into(),

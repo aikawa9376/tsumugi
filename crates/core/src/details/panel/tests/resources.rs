@@ -84,6 +84,7 @@ fn a_task_opened_that_is_removed_meanwhile_is_gone_back_from() {
     assert_eq!(opened.state().details.drill.task(), Some("c"));
     let mut entries = working().timeline.unwrap();
     entries.push(tsumugi_model::timeline::Entry {
+        order: None,
         at_ms: 2,
         ops: serde_json::from_value(serde_json::json!([{"op": "remove", "id": "c"}])).unwrap(),
     });

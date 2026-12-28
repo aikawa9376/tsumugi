@@ -163,11 +163,17 @@ impl Store {
     /// Adds `entry` to the journal of the session with `code`.
     pub fn record_timeline(&mut self, code: &SessionCode, entry: &Entry) -> Result<()> {
         self.connection.execute(
-            "INSERT INTO timeline (code, at_ms, ops) VALUES (?1, ?2, ?3)",
+            "INSERT INTO timeline (code, at_ms, ops, step_order) VALUES (?1, ?2, ?3, ?4)",
             params![
                 code.as_str(),
                 entry.at_ms as i64,
                 serde_json::to_string(&entry.ops).map_err(Error::storage)?,
+                entry
+                    .order
+                    .as_ref()
+                    .map(serde_json::to_string)
+                    .transpose()
+                    .map_err(Error::storage)?,
             ],
         )?;
         Ok(())
@@ -177,15 +183,24 @@ impl Store {
     pub fn timeline_of(&self, code: &SessionCode) -> Result<Vec<Entry>> {
         let mut statement = self
             .connection
-            .prepare("SELECT at_ms, ops FROM timeline WHERE code = ?1 ORDER BY seq")?;
+            .prepare("SELECT at_ms, ops, step_order FROM timeline WHERE code = ?1 ORDER BY seq")?;
         let rows = statement.query_map([code.as_str()], |row| {
-            Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, Option<String>>(2)?,
+            ))
         })?;
         rows.map(|row| {
-            let (at_ms, ops) = row?;
+            let (at_ms, ops, order) = row?;
             Ok(Entry {
                 at_ms: at_ms as u64,
                 ops: serde_json::from_str(&ops).map_err(Error::storage)?,
+                order: order
+                    .as_deref()
+                    .map(serde_json::from_str)
+                    .transpose()
+                    .map_err(Error::storage)?,
             })
         })
         .collect()

@@ -1233,6 +1233,7 @@ async fn followed(context: &Context, session: &Session, ops: Value) {
             store.record_timeline(
                 &code,
                 &tsumugi_model::timeline::Entry {
+                    order: None,
                     at_ms: crate::delegation::now_ms(),
                     ops,
                 },

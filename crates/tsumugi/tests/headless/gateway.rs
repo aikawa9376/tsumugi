@@ -537,6 +537,7 @@ fn the_android_core_browses_reads_and_sends_images_to_a_session_through_the_pair
         Store::open(&database(&journal)).unwrap().record_timeline(
             session.code.as_ref().unwrap(),
             &Entry {
+                order: None,
                 at_ms: 42,
                 ops: vec![Op::Add {
                     id: "build".into(),

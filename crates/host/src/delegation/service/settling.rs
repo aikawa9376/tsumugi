@@ -94,6 +94,7 @@ pub(super) fn settle(
     store.record_timeline(
         code,
         &Entry {
+            order: None,
             at_ms: crate::delegation::now_ms(),
             ops,
         },
@@ -118,12 +119,20 @@ mod tests {
     }
 
     fn timeline(ops: Vec<Op>) -> Timeline {
-        Timeline::replay(&[Entry { at_ms: 1, ops }])
+        Timeline::replay(&[Entry {
+            order: None,
+            at_ms: 1,
+            ops,
+        }])
     }
 
     fn settled(mut timeline: Timeline, outcome: &str) -> Timeline {
         let ops = settle_ops(&timeline, outcome, "Summary");
-        timeline.apply(&Entry { at_ms: 2, ops });
+        timeline.apply(&Entry {
+            order: None,
+            at_ms: 2,
+            ops,
+        });
         timeline
     }
 

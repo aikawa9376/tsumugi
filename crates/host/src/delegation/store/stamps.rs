@@ -289,6 +289,7 @@ mod tests {
             .record_timeline(
                 &code,
                 &tsumugi_model::timeline::Entry {
+                    order: None,
                     at_ms: 1,
                     ops: Vec::new(),
                 },

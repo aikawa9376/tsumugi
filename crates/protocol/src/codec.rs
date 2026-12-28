@@ -814,6 +814,7 @@ mod tests {
                 at_ms: 2,
             }),
             timeline: vec![tsumugi_model::timeline::Entry {
+                order: None,
                 at_ms: 1,
                 ops: Vec::new(),
             }],
@@ -2111,6 +2112,7 @@ mod tests {
                 details(DetailsChange::Timeline {
                     session: "s".into(),
                     entries: vec![tsumugi_model::timeline::Entry {
+                        order: None,
                         at_ms: 1,
                         ops: vec![tsumugi_model::timeline::Op::Update {
                             id: "step".into(),

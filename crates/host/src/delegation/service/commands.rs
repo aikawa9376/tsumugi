@@ -913,6 +913,7 @@ pub(super) async fn record_timeline(
                 );
             }
             let entry = Entry {
+                order: None,
                 at_ms: crate::delegation::now_ms(),
                 ops,
             };

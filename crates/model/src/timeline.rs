@@ -143,6 +143,9 @@ pub struct Entry {
     /// When it was made, in milliseconds since the Unix epoch.
     pub at_ms: u64,
     pub ops: Vec<Op>,
+    /// Sibling ids in display order after these operations.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order: Option<Vec<String>>,
 }
 
 /// One change an operation made to a task.
@@ -272,7 +275,30 @@ impl Timeline {
                 latest = Some(note);
             }
         }
+        if let Some(order) = &entry.order {
+            self.reorder(order);
+        }
         (refused, latest)
+    }
+
+    fn reorder(&mut self, order: &[String]) {
+        let Some(parent) = order.iter().find_map(|id| self.task(id)?.parent.clone()) else {
+            return;
+        };
+        let mut steps: Vec<_> = self.children(Some(&parent)).cloned().collect();
+        steps.sort_by_cached_key(|step| {
+            order
+                .iter()
+                .position(|id| *id == step.id)
+                .unwrap_or(usize::MAX)
+        });
+        let slots = self
+            .tasks
+            .iter_mut()
+            .filter(|task| task.parent.as_ref() == Some(&parent));
+        for (slot, step) in slots.zip(steps) {
+            *slot = step;
+        }
     }
 
     fn apply_op(&mut self, at_ms: u64, op: &Op) -> Result<(), String> {
@@ -387,7 +413,7 @@ impl Timeline {
         self.tasks.iter().find(|t| t.id == id)
     }
 
-    /// The steps of `parent`, or the tops of the trees, in the order added.
+    /// The steps of `parent`, or the tops of the trees, in display order.
     pub fn children<'a>(&'a self, parent: Option<&'a str>) -> impl Iterator<Item = &'a Task> {
         self.tasks
             .iter()
@@ -596,7 +622,7 @@ impl Timeline {
     }
 
     /// The task in progress in the tree of `top`: the deepest one, the last
-    /// added among those as deep.
+    /// shown among those as deep.
     pub fn working(&self, top: &str) -> Option<&Task> {
         let rows = self.rows(top);
         let deepest =
@@ -721,6 +747,45 @@ mod tests {
     use super::*;
 
     #[test]
+    fn timeline_order_is_optional_for_old_and_new_readers() {
+        #[derive(serde::Deserialize)]
+        struct OldEntry {
+            at_ms: u64,
+            ops: Vec<Op>,
+        }
+        let old = r#"{"at_ms":7,"ops":[]}"#;
+        let mut entry: Entry = serde_json::from_str(old).unwrap();
+        assert_eq!(entry.order, None);
+        assert_eq!(serde_json::to_string(&entry).unwrap(), old);
+        entry.order = Some(vec!["b".into(), "a".into()]);
+        let wire = serde_json::to_string(&entry).unwrap();
+        assert!(wire.contains(r#""order":["b","a"]"#));
+        let read: OldEntry = serde_json::from_str(&wire).unwrap();
+        assert_eq!(read.at_ms, 7);
+        assert!(read.ops.is_empty());
+        assert_eq!(serde_json::from_str::<Entry>(&wire).unwrap(), entry);
+    }
+
+    #[test]
+    fn a_partial_order_skips_unknown_steps_and_keeps_unlisted_siblings_in_order() {
+        let mut t = timeline(vec![
+            add("goal", None, 1.0),
+            add("a", Some("goal"), 1.0),
+            add("b", Some("goal"), 1.0),
+            add("c", Some("goal"), 1.0),
+        ]);
+        let entry: Entry =
+            serde_json::from_str(r#"{"at_ms":2,"ops":[],"order":["missing","c","c"]}"#).unwrap();
+        assert!(t.apply(&entry).is_empty());
+        assert_eq!(
+            t.children(Some("goal"))
+                .map(|t| t.id.as_str())
+                .collect::<Vec<_>>(),
+            ["c", "a", "b"]
+        );
+    }
+
+    #[test]
     fn the_latest_note_of_a_call_is_the_last_one_a_change_sets_that_says_something() {
         let note = |id: &str, note: Option<&str>| Op::Update {
             id: id.into(),
@@ -731,7 +796,11 @@ mod tests {
             description: None,
             note: note.map(Into::into),
         };
-        let entry = |ops| Entry { at_ms: 1, ops };
+        let entry = |ops| Entry {
+            order: None,
+            at_ms: 1,
+            ops,
+        };
         assert_eq!(entry(vec![]).latest_note(), None);
         assert_eq!(
             entry(vec![
@@ -779,7 +848,11 @@ mod tests {
     }
 
     fn at(at_ms: u64, ops: Vec<Op>) -> Entry {
-        Entry { at_ms, ops }
+        Entry {
+            order: None,
+            at_ms,
+            ops,
+        }
     }
 
     fn timeline(ops: Vec<Op>) -> Timeline {

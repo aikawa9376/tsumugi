@@ -7,7 +7,7 @@ use std::sync::{LazyLock, Mutex};
 
 use serde_json::Value;
 use tsumugi_agents::ConversationReader;
-use tsumugi_model::timeline::{Entry, Timeline, mirror};
+use tsumugi_model::timeline::{Timeline, mirror};
 use tsumugi_model::{Agent, SessionId};
 
 use super::Context;
@@ -132,17 +132,15 @@ async fn apply(context: &Context, caller: &Session, change: mirror::Change) -> R
             if mirror::explicit(&entries) {
                 return Ok(());
             }
-            let ops = mirror::ops(&Timeline::replay(&entries), &change);
-            if ops.is_empty() {
+            let entry = mirror::entry(
+                &Timeline::replay(&entries),
+                &change,
+                crate::delegation::now_ms(),
+            );
+            if entry.ops.is_empty() && entry.order.is_none() {
                 return Ok(());
             }
-            store.record_timeline(
-                &code,
-                &Entry {
-                    at_ms: crate::delegation::now_ms(),
-                    ops,
-                },
-            )
+            store.record_timeline(&code, &entry)
         })
         .await
 }
@@ -150,7 +148,7 @@ async fn apply(context: &Context, caller: &Session, change: mirror::Change) -> R
 #[cfg(test)]
 mod tests {
     use serde_json::json;
-    use tsumugi_model::timeline::mirror::TOP;
+    use tsumugi_model::timeline::{Entry, mirror::TOP};
 
     use super::super::fixtures::conversation_watch;
     use super::*;
@@ -221,6 +219,22 @@ mod tests {
         let timeline = Timeline::replay(&journal(&context, &caller));
         assert_eq!(timeline.children(None).count(), 1);
         assert_eq!(timeline.children(Some(TOP)).count(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_reordered_plan_is_journaled_once_even_without_operations() {
+        let (_dir, context, caller, _) = conversation_watch("plan");
+        for (a, b) in [("a", "b"), ("b", "a"), ("b", "a")] {
+            follow(&context, &caller, todos(&[(a, "pending"), (b, "pending")]))
+                .await
+                .unwrap();
+        }
+        let entries = journal(&context, &caller);
+        assert_eq!(entries.len(), 2);
+        assert!(entries[0].order.is_none());
+        assert!(entries[1].ops.is_empty());
+        assert!(entries[1].order.is_some());
+        assert_eq!(Timeline::replay(&entries).rows(TOP)[0].task.title, "b");
     }
 
     #[tokio::test]

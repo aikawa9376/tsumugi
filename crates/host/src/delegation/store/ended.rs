@@ -253,6 +253,7 @@ mod tests {
             .unwrap();
         let of = code(&store, worker);
         let entry = Entry {
+            order: None,
             at_ms: 7,
             ops: Vec::new(),
         };

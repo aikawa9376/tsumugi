@@ -181,6 +181,7 @@ fn ports_run(ports: Vec<tsumugi_model::Port>) -> Scenario {
 
 fn journal(ops: serde_json::Value) -> Vec<tsumugi_model::timeline::Entry> {
     vec![tsumugi_model::timeline::Entry {
+        order: None,
         at_ms: 1,
         ops: serde_json::from_value(ops).unwrap(),
     }]

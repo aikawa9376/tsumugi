@@ -183,7 +183,7 @@ fn made_key(output: &Value) -> Option<String> {
 
 /// The changes that bring `timeline`'s mirror to what `change` says; none
 /// when it already does.
-pub fn ops(timeline: &Timeline, change: &Change) -> Vec<Op> {
+pub fn entry(timeline: &Timeline, change: &Change, at_ms: u64) -> Entry {
     let top = || Op::Add {
         id: TOP.into(),
         parent: None,
@@ -206,18 +206,23 @@ pub fn ops(timeline: &Timeline, change: &Change) -> Vec<Op> {
     };
     let has_top = timeline.task(TOP).is_some();
     let steps: Vec<&Task> = timeline.children(Some(TOP)).collect();
-    let mut ops = Vec::new();
+    let mut entry = Entry {
+        at_ms,
+        ops: Vec::new(),
+        order: None,
+    };
+    let ops = &mut entry.ops;
     match change {
         Change::List(items) => {
             let items: Vec<&Item> = items.iter().filter(|i| i.status.is_some()).collect();
             if items.is_empty() {
-                return if has_top {
-                    vec![Op::Remove { id: TOP.into() }]
-                } else {
-                    Vec::new()
-                };
+                if has_top {
+                    ops.push(Op::Remove { id: TOP.into() });
+                }
+                return entry;
             }
             let mut next = next_number(timeline);
+            let mut order = Vec::with_capacity(items.len());
             let mut taken = vec![false; steps.len()];
             let (mut updates, mut adds) = (Vec::new(), Vec::new());
             for item in items {
@@ -228,6 +233,7 @@ pub fn ops(timeline: &Timeline, change: &Change) -> Vec<Op> {
                 match same {
                     Some((at, step)) => {
                         taken[at] = true;
+                        order.push(step.id.clone());
                         if Some(step.status) != item.status {
                             updates.push(Op::Update {
                                 id: step.id.clone(),
@@ -241,13 +247,24 @@ pub fn ops(timeline: &Timeline, change: &Change) -> Vec<Op> {
                         }
                     }
                     None => {
-                        adds.push(add(format!("{PREFIX}{next}"), item));
+                        let id = format!("{PREFIX}{next}");
+                        order.push(id.clone());
+                        adds.push(add(id, item));
                         next += 1;
                     }
                 }
             }
             if !has_top {
                 ops.push(top());
+            }
+            let natural = steps
+                .iter()
+                .zip(&taken)
+                .filter(|(_, kept)| **kept)
+                .map(|(step, _)| step.id.as_str())
+                .chain(adds.iter().map(Op::id));
+            if !natural.eq(order.iter().map(String::as_str)) {
+                entry.order = Some(order);
             }
             for (step, taken) in steps.iter().zip(taken) {
                 if !taken {
@@ -261,7 +278,7 @@ pub fn ops(timeline: &Timeline, change: &Change) -> Vec<Op> {
         }
         Change::Made { key, item } => {
             if item.status.is_none() {
-                return ops;
+                return entry;
             }
             let id = match key {
                 Some(key) => format!("{PREFIX}t{key}"),
@@ -294,7 +311,7 @@ pub fn ops(timeline: &Timeline, change: &Change) -> Vec<Op> {
             gone,
         } => {
             let Some(step) = timeline.task(&format!("{PREFIX}t{key}")) else {
-                return ops;
+                return entry;
             };
             if *gone {
                 ops.push(Op::Remove {
@@ -309,7 +326,7 @@ pub fn ops(timeline: &Timeline, change: &Change) -> Vec<Op> {
             }
         }
     }
-    ops
+    entry
 }
 
 /// The change that sets `step`'s title and status, when either differs.
@@ -361,6 +378,7 @@ mod tests {
     fn being_moved_to_another_profile_is_no_plan() {
         let mut timeline = Timeline::default();
         let entry = |id: &str| Entry {
+            order: None,
             at_ms: 1,
             ops: vec![Op::Add {
                 id: id.into(),
@@ -384,10 +402,7 @@ mod tests {
     fn mirrored(changes: &[Change]) -> Timeline {
         let mut timeline = Timeline::default();
         for (at, change) in changes.iter().enumerate() {
-            timeline.apply(&Entry {
-                at_ms: at as u64 + 1,
-                ops: ops(&timeline, change),
-            });
+            timeline.apply(&entry(&timeline, change, at as u64 + 1));
         }
         timeline
     }
@@ -418,13 +433,61 @@ mod tests {
     }
 
     #[test]
+    fn moving_completed_steps_preserves_their_history_and_the_tree_clock() {
+        let list =
+            |a, b| Change::List(vec![item(a, Status::Completed), item(b, Status::Completed)]);
+        let mut t = mirrored(&[list("a", "b")]);
+        let before = t.trees();
+        let a = t.children(Some(TOP)).next().unwrap().id.clone();
+        let history: Vec<_> = t.history(&a).cloned().collect();
+        let change = list("b", "a");
+        let moved = entry(&t, &change, 9);
+        assert!(moved.ops.is_empty());
+        assert!(moved.order.is_some());
+        t.apply(&moved);
+        assert_eq!(t.rows(TOP)[0].task.title, "b");
+        assert_eq!(t.history(&a).cloned().collect::<Vec<_>>(), history);
+        assert_eq!(t.trees(), before);
+        assert_eq!(entry(&t, &change, 10).order, None);
+    }
+
+    #[test]
+    fn moving_steps_applies_after_removals_additions_and_status_changes() {
+        let first = Change::List(vec![
+            item("a", Status::Pending),
+            item("b", Status::Pending),
+            item("c", Status::Pending),
+        ]);
+        let next = Change::List(vec![
+            item("c", Status::Completed),
+            item("d", Status::Pending),
+            item("a", Status::Pending),
+        ]);
+        let t = mirrored(&[first, next]);
+        assert_eq!(
+            steps(&t),
+            [
+                ("c".to_string(), Status::Completed),
+                ("d".to_string(), Status::Pending),
+                ("a".to_string(), Status::Pending),
+            ]
+        );
+        let natural = Change::List(vec![
+            item("d", Status::Pending),
+            item("a", Status::Pending),
+            item("e", Status::Pending),
+        ]);
+        assert_eq!(entry(&t, &natural, 3).order, None);
+    }
+
+    #[test]
     fn the_same_list_written_again_adds_nothing_and_an_item_still_in_it_keeps_its_history() {
         let first = Change::List(vec![
             item("a", Status::InProgress),
             item("b", Status::Pending),
         ]);
         let timeline = mirrored(std::slice::from_ref(&first));
-        assert_eq!(ops(&timeline, &first), []);
+        assert_eq!(entry(&timeline, &first, 2).ops, []);
         let second = Change::List(vec![
             item("a", Status::Completed),
             item("b", Status::Pending),
@@ -463,7 +526,7 @@ mod tests {
             Change::List(vec![]),
         ]);
         assert!(timeline.tasks().is_empty());
-        assert_eq!(ops(&timeline, &Change::List(vec![])), []);
+        assert_eq!(entry(&timeline, &Change::List(vec![]), 2).ops, []);
     }
 
     #[test]
@@ -482,9 +545,9 @@ mod tests {
         };
         let timeline = {
             let mut t = timeline;
-            let ops = ops(&t, &change);
-            assert_eq!(ops.len(), 1);
-            t.apply(&Entry { at_ms: 9, ops });
+            let update = entry(&t, &change, 9);
+            assert_eq!(update.ops.len(), 1);
+            t.apply(&update);
             t
         };
         assert_eq!(
@@ -501,19 +564,11 @@ mod tests {
             gone: true,
         };
         let mut timeline = timeline;
-        let removed = ops(&timeline, &delete("1"));
-        timeline.apply(&Entry {
-            at_ms: 10,
-            ops: removed,
-        });
+        timeline.apply(&entry(&timeline, &delete("1"), 10));
         assert_eq!(steps(&timeline).len(), 1);
         // The last one gone takes the tree with it, and a task not known is let be.
-        assert_eq!(ops(&timeline, &delete("7")), []);
-        let removed = ops(&timeline, &delete("2"));
-        timeline.apply(&Entry {
-            at_ms: 11,
-            ops: removed,
-        });
+        assert_eq!(entry(&timeline, &delete("7"), 11).ops, []);
+        timeline.apply(&entry(&timeline, &delete("2"), 11));
         assert!(timeline.tasks().is_empty());
     }
 
@@ -622,11 +677,13 @@ mod tests {
     #[test]
     fn only_a_call_naming_a_task_of_the_agent_s_own_is_explicit() {
         let mirror = Entry {
+            order: None,
             at_ms: 1,
             ops: vec![Op::Remove { id: TOP.into() }],
         };
         assert!(!explicit(std::slice::from_ref(&mirror)));
         let own = Entry {
+            order: None,
             at_ms: 2,
             ops: vec![Op::Remove { id: "goal".into() }],
         };

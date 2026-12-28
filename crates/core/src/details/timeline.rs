@@ -530,7 +530,11 @@ mod tests {
     }
 
     fn timeline(ops: Vec<Op>) -> Timeline {
-        Timeline::replay(&[Call { at_ms: 1_000, ops }])
+        Timeline::replay(&[Call {
+            order: None,
+            at_ms: 1_000,
+            ops,
+        }])
     }
 
     fn keys(entries: &[Entry]) -> Vec<String> {
@@ -757,6 +761,7 @@ mod tests {
             vec![node("kid", Standing::Running, Vec::new())],
         );
         parent.entries = vec![Call {
+            order: None,
             at_ms: 1_000,
             ops: vec![
                 add("goal", None, Status::Pending),
@@ -927,6 +932,7 @@ mod tests {
             add("a2", Some("a"), Status::Pending),
         ]);
         t.apply(&Call {
+            order: None,
             at_ms: 2_000,
             ops: vec![Op::Update {
                 id: "a".into(),
