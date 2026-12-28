@@ -982,14 +982,17 @@ mod tests {
 
     #[test]
     fn bot_picture_reads_and_changes_round_trip() {
-        use crate::{Ask, Answer, BOT_PICTURES, SPOKEN, Version};
+        use crate::{Answer, Ask, BOT_PICTURES, SPOKEN, Version};
         assert_eq!(BOT_PICTURES, Version(97));
         assert!(SPOKEN.contains(&BOT_PICTURES));
         let read = Ask::ReadBotPicture { hash: "abc".into() };
         assert!(!read.mutates());
         round_trips(read);
         for data in [Some("AA==".to_string()), None] {
-            let set = Ask::SetBotPicture { id: "b".into(), data: data.clone() };
+            let set = Ask::SetBotPicture {
+                id: "b".into(),
+                data: data.clone(),
+            };
             assert!(set.mutates());
             round_trips(set);
             round_trips(Answer::Picture { url: data });

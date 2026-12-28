@@ -554,6 +554,7 @@ mod tests {
             effort: Some("high".into()),
             connectors: Vec::new(),
             mcp_servers: Vec::new(),
+            picture: None,
             cross_project_read: false,
             home: PathBuf::new(),
         };
@@ -616,6 +617,7 @@ mod tests {
             effort: None,
             connectors: Vec::new(),
             mcp_servers: Vec::new(),
+            picture: None,
             cross_project_read: false,
             home: "/data/projects/p1/bots/b1".into(),
         };

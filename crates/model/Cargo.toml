@@ -18,4 +18,5 @@ serde_json.workspace = true
 schemars.workspace = true
 shell-words.workspace = true
 thiserror.workspace = true
+unicode-segmentation.workspace = true
 uuid = { workspace = true, features = ["serde"] }

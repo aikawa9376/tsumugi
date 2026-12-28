@@ -646,6 +646,7 @@ mod tests {
             role: None,
             connectors: Vec::new(),
             mcp_servers: Vec::new(),
+            picture: None,
             cross_project_read: false,
             home: home.to_path_buf(),
         }

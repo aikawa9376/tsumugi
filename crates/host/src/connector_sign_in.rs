@@ -130,6 +130,7 @@ mod tests {
             effort: None,
             connectors: connectors.iter().map(|c| c.to_string()).collect(),
             mcp_servers: Vec::new(),
+            picture: None,
             cross_project_read: false,
             home: std::path::PathBuf::new(),
         }

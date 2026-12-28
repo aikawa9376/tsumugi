@@ -814,6 +814,18 @@ pub(crate) fn connectors(bot: &Bot) -> Option<crate::execution::BotConnectors> {
     })
 }
 
+pub(crate) async fn set_picture(
+    watched: &Watched,
+    id: String,
+    data: Option<String>,
+) -> crate::delegation::Result<()> {
+    with_store(&root(), move |store| {
+        store.set_bot_picture(&id, data.as_deref())
+    })
+    .await?;
+    published(watched).await
+}
+
 /// Turn the connector `connector` on or off for the bot of `id`.
 pub(crate) async fn set_connector(
     watched: &Watched,
@@ -947,6 +959,7 @@ mod tests {
             effort: None,
             connectors: Vec::new(),
             mcp_servers: Vec::new(),
+            picture: None,
             cross_project_read: false,
             home: home.to_path_buf(),
         }

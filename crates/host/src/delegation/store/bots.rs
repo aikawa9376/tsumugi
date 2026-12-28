@@ -24,7 +24,7 @@ pub struct BotChange {
 
 /// The columns [`read`] takes a bot from, in its order.
 const COLUMNS: &str =
-    "id, project, name, description, profile, model, role, effort, cross_project_read";
+    "id, project, name, description, profile, model, role, effort, cross_project_read, picture";
 
 pub(super) const ALL_CONNECTORS: &str = "SELECT connector, bot FROM bot_connectors";
 pub(super) const ALL_SERVERS: &str = "SELECT server, bot FROM bot_mcp_servers ORDER BY server";
@@ -335,13 +335,93 @@ impl Store {
         self.bot(id)
     }
 
+    pub(crate) fn set_bot_picture(&mut self, id: &str, data: Option<&str>) -> Result<()> {
+        use base64::Engine;
+        use std::io::Write;
+        use tsumugi_sys::fs::DirBuilderExt;
+        use tsumugi_term::picture::{BOT_PICTURE_LIMIT, bot_picture};
+        let bytes = data
+            .map(|data| {
+                if data.len() > BOT_PICTURE_LIMIT.div_ceil(3) * 4 {
+                    return Err(Error::new(
+                        Code::Invalid,
+                        "Image too large (maximum 10 MiB)",
+                    ));
+                }
+                let raw = base64::engine::general_purpose::STANDARD
+                    .decode(data)
+                    .map_err(|_| Error::new(Code::Invalid, "Invalid picture encoding"))?;
+                bot_picture(&raw).map_err(|why| Error::new(Code::Invalid, why))
+            })
+            .transpose()?;
+        let next = bytes.as_deref().map(picture_hash);
+        let tx = self.connection.transaction()?;
+        let previous: Option<String> = tx
+            .query_row("SELECT picture FROM bots WHERE id=?1", [id], |row| {
+                row.get(0)
+            })
+            .optional()?
+            .ok_or_else(|| Error::new(Code::NotFound, format!("No bot has the id {id}")))?;
+        tx.execute("UPDATE bots SET picture=?2 WHERE id=?1", params![id, next])?;
+        if let (Some(hash), Some(bytes)) = (&next, bytes) {
+            std::fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(&self.picture_dir)
+                .map_err(Error::storage)?;
+            let mut file =
+                tempfile::NamedTempFile::new_in(&self.picture_dir).map_err(Error::storage)?;
+            file.write_all(&bytes).map_err(Error::storage)?;
+            file.persist(self.picture_dir.join(hash))
+                .map_err(Error::storage)?;
+        }
+        if let Err(error) = tx.commit() {
+            self.forget_picture(next);
+            return Err(error.into());
+        }
+        self.forget_picture(previous);
+        Ok(())
+    }
+
+    pub(crate) fn bot_picture(&self, hash: &str) -> Result<Option<String>> {
+        use std::io::Read;
+        if !picture_used(&self.connection, hash)? {
+            return Ok(None);
+        }
+        let mut bytes = Vec::new();
+        let Ok(file) = std::fs::File::open(self.picture_dir.join(hash)) else {
+            return Ok(None);
+        };
+        if file.take(1024 * 1024).read_to_end(&mut bytes).is_err() || picture_hash(&bytes) != hash {
+            return Ok(None);
+        }
+        Ok(Some(
+            tsumugi_term::picture::data_url("image/png", &bytes).to_string(),
+        ))
+    }
+
+    fn forget_picture(&mut self, hash: Option<String>) {
+        let Some(hash) = hash else { return };
+        // Hold the writer until unlink so another bot cannot adopt the file
+        // between the last-reference check and removal.
+        let Ok(tx) = self.connection.transaction() else {
+            return;
+        };
+        if matches!(picture_used(&tx, &hash), Ok(false))
+            && valid_hash(&hash)
+            && let Err(error) = std::fs::remove_file(self.picture_dir.join(hash))
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            tracing::warn!(%error, "cannot remove unused bot picture");
+        }
+    }
+
     /// Keep the bot of `id` no more, handing back what it was. The tasks it
     /// led keep its id.
     pub fn delete_bot(&mut self, id: &str) -> Result<Bot> {
+        let transaction =
+            rusqlite::Transaction::new_unchecked(&self.connection, TransactionBehavior::Immediate)?;
         let kept = self.bot(id)?;
-        let transaction = self
-            .connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
         transaction.execute(
             "DELETE FROM schedules WHERE json_extract(target, '$.bot') = ?1",
             [id],
@@ -352,8 +432,27 @@ impl Store {
         transaction.execute("DELETE FROM event_triggers WHERE bot = ?1", [id])?;
         transaction.execute("DELETE FROM bots WHERE id = ?1", [id])?;
         transaction.commit()?;
+        self.forget_picture(kept.picture.clone());
         Ok(kept)
     }
+}
+
+fn picture_hash(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    crate::mcp_servers::hex(&Sha256::digest(bytes))
+}
+
+fn valid_hash(hash: &str) -> bool {
+    hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn picture_used(db: &Connection, hash: &str) -> Result<bool> {
+    Ok(valid_hash(hash)
+        && db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM bots WHERE picture=?1)",
+            [hash],
+            |row| row.get::<_, bool>(0),
+        )?)
 }
 
 pub(super) fn set_task_bot(
@@ -440,6 +539,7 @@ fn read(row: &rusqlite::Row<'_>) -> rusqlite::Result<Bot> {
         effort: row.get(7)?,
         connectors: Vec::new(),
         mcp_servers: Vec::new(),
+        picture: row.get(9)?,
         cross_project_read: row.get(8)?,
         home: Default::default(),
     })
@@ -462,9 +562,15 @@ mod tests {
         let (dir, mut store) = store();
         project(&mut store, "p");
         let old = store.create_bot("b", "p", "山田", "", None, None).unwrap();
-        store.connection.execute_batch("ALTER TABLE bots DROP COLUMN picture; PRAGMA user_version=56;").unwrap();
+        store
+            .connection
+            .execute_batch("ALTER TABLE bots DROP COLUMN picture; PRAGMA user_version=56;")
+            .unwrap();
         let copy = dir.path().join("copy.db");
-        store.connection.execute("VACUUM INTO ?1", [copy.to_str().unwrap()]).unwrap();
+        store
+            .connection
+            .execute("VACUUM INTO ?1", [copy.to_str().unwrap()])
+            .unwrap();
         let migrated = Store::open(&copy).unwrap();
         assert_eq!(migrated.bot("b").unwrap(), old);
         assert_eq!(super::super::schema(&store.connection).unwrap(), 56);
@@ -488,7 +594,15 @@ mod tests {
         assert!(store.bot_picture(&hash).unwrap().is_some());
         assert!(store.bot_picture("../state.sqlite3").unwrap().is_none());
         assert!(store.set_bot_picture("a", Some("bad!")).is_err());
-        store.change_bot("a", BotChange { name: Some("new".into()), ..Default::default() }).unwrap();
+        store
+            .change_bot(
+                "a",
+                BotChange {
+                    name: Some("new".into()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
         assert_eq!(store.bot("a").unwrap().picture.as_ref(), Some(&hash));
         store.set_bot_picture("a", None).unwrap();
         assert!(store.bot("a").unwrap().picture.is_none());

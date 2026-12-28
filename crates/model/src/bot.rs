@@ -77,6 +77,9 @@ pub struct Bot {
     /// without one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub role: Option<String>,
+    /// SHA-256 of the host's square PNG. Absent for an automatic picture.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picture: Option<String>,
     /// The agent profile its sessions start from; the default when none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profile: Option<String>,
@@ -102,6 +105,75 @@ pub struct Bot {
     /// filled in by the work host that keeps it.
     #[serde(default, skip_serializing_if = "crate::bot::no_home")]
     pub home: PathBuf,
+}
+
+/// A theme hue and its fallback RGB values when no theme is available.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PictureColour {
+    pub slot: &'static str,
+    pub light: u32,
+    pub dark: u32,
+}
+
+const PALETTE: [PictureColour; 6] = [
+    PictureColour {
+        slot: "project",
+        light: 0x905b2f,
+        dark: 0xcea379,
+    },
+    PictureColour {
+        slot: "repo",
+        light: 0x327054,
+        dark: 0x85af9b,
+    },
+    PictureColour {
+        slot: "session",
+        light: 0x3866a2,
+        dark: 0x779cce,
+    },
+    PictureColour {
+        slot: "bot",
+        light: 0x7551a7,
+        dark: 0x9d7fce,
+    },
+    PictureColour {
+        slot: "issue",
+        light: 0x80651c,
+        dark: 0xd1bb7b,
+    },
+    PictureColour {
+        slot: "port",
+        light: 0x216e71,
+        dark: 0x6bc6c8,
+    },
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AutomaticPicture<'a> {
+    pub colour: PictureColour,
+    pub symbol: &'a str,
+}
+
+/// Hash only the permanent id. Resolving collisions by project order would
+/// recolour surviving bots when one leaves. Keep the arithmetic platform independent.
+pub fn automatic_picture<'a>(id: &str, role: Option<&str>, name: &'a str) -> AutomaticPicture<'a> {
+    use unicode_segmentation::UnicodeSegmentation;
+    let hash = id.bytes().fold(2166136261u32, |h, b| {
+        (h ^ u32::from(b)).wrapping_mul(16777619)
+    });
+    let colour = PALETTE[hash as usize % PALETTE.len()];
+    let symbol = match role {
+        Some("lead") => "★",
+        Some("builder") => "⚒︎",
+        Some("reviewer") => "✓",
+        Some("researcher") => "⌕",
+        Some("writer") => "✎",
+        Some("ops") => "⚙︎",
+        Some("triage") => "⚑",
+        Some("concierge") => "✦",
+        _ => name.trim().graphemes(true).next().unwrap_or("?"),
+    };
+    AutomaticPicture { colour, symbol }
 }
 
 fn no_home(home: &Path) -> bool {
@@ -429,6 +501,7 @@ mod tests {
             effort: None,
             connectors: Vec::new(),
             mcp_servers: Vec::new(),
+            picture: None,
             cross_project_read: false,
             home: "/data/projects/p1/bots/b1".into(),
         }
@@ -437,17 +510,25 @@ mod tests {
     #[test]
     fn bot_picture_uses_a_whole_initial_or_the_role_and_keeps_its_colour() {
         let colour = automatic_picture("b1", None, "旧名").colour;
-        for (name, initial) in [("山田", "山"), ("がく", "が"), ("👩🏽‍💻 Dev", "👩🏽‍💻"), ("🇯🇵 JP", "🇯🇵")] {
+        for (name, initial) in [
+            ("山田", "山"),
+            ("がく", "が"),
+            ("👩🏽‍💻 Dev", "👩🏽‍💻"),
+            ("🇯🇵 JP", "🇯🇵"),
+        ] {
             let p = automatic_picture("b1", None, name);
             assert_eq!(p.symbol, initial);
             assert_eq!(p.colour, colour);
         }
-        let symbols: std::collections::HashSet<_> = roles().iter().map(|role| {
-            let picture = automatic_picture("b1", Some(role.id), "山田");
-            assert_eq!(picture.colour, colour);
-            assert_ne!(picture.symbol, "山");
-            picture.symbol
-        }).collect();
+        let symbols: std::collections::HashSet<_> = roles()
+            .iter()
+            .map(|role| {
+                let picture = automatic_picture("b1", Some(role.id), "山田");
+                assert_eq!(picture.colour, colour);
+                assert_ne!(picture.symbol, "山");
+                picture.symbol
+            })
+            .collect();
         assert_eq!(symbols.len(), roles().len());
         assert_ne!(colour, automatic_picture("b2", None, "旧名").colour);
     }

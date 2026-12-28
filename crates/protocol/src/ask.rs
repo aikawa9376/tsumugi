@@ -402,6 +402,15 @@ pub enum Ask {
         id: String,
         on: bool,
     },
+    /// Base64 image bytes, or null to restore the automatic picture.
+    SetBotPicture {
+        id: String,
+        data: Option<String>,
+    },
+    /// Answered with Picture, by the hash in Bot.picture.
+    ReadBotPicture {
+        hash: String,
+    },
     /// Keep `trigger` as what its event starts in its project, in place of
     /// the one kept for that event. A host that advertises
     /// [`crate::EVENT_TRIGGERS`] is asked.
