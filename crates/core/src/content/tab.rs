@@ -171,8 +171,11 @@ pub struct DraftOptions {
 impl DraftOptions {
     /// The options chosen with nothing open, used up by the draft they were
     /// chosen for, or else the defaults.
-    pub fn for_new_draft(next: &mut Option<Self>) -> Self {
-        next.take().unwrap_or_default()
+    pub fn for_new_draft(
+        next: &mut std::collections::HashMap<EnvironmentId, Self>,
+        environment: &EnvironmentId,
+    ) -> Self {
+        next.remove(environment).unwrap_or_default()
     }
 }
 
@@ -614,11 +617,11 @@ mod tests {
             effort: Some("high".into()),
             permissions: AgentPermissions::ReadOnly,
         };
-        let mut next = Some(chosen.clone());
-        assert_eq!(DraftOptions::for_new_draft(&mut next), chosen);
-        assert_eq!(next, None);
+        let mut next = [(here(), chosen.clone())].into();
+        assert_eq!(DraftOptions::for_new_draft(&mut next, &here()), chosen);
+        assert!(next.is_empty());
         assert_eq!(
-            DraftOptions::for_new_draft(&mut next),
+            DraftOptions::for_new_draft(&mut next, &here()),
             DraftOptions::default()
         );
     }

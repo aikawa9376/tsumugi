@@ -11,6 +11,7 @@ use tsumugi_protocol::{
 use crate::chrome::status_line;
 use crate::content::Tab;
 use crate::effect::Effect;
+use crate::settings::Settings;
 use crate::state::ViewState;
 use crate::tree::{self, Place, nav};
 
@@ -36,6 +37,7 @@ pub struct Host {
     resyncing: bool,
     // A restarted host can reuse the last sequence number.
     snapshots: u64,
+    pub(crate) settings: std::sync::Arc<Settings>,
     /// What the host was last asked to keep read.
     pub(crate) watched: Sight,
     /// What the environment is called, once the window is told.
@@ -65,6 +67,7 @@ impl Host {
         let Host {
             link,
             work,
+            settings,
             snapshots,
             resyncing,
             watched,
@@ -76,6 +79,7 @@ impl Host {
         Host {
             link: link.clone(),
             work: work.as_ref().map(WorkSnapshot::without_details),
+            settings: settings.clone(),
             snapshots: *snapshots,
             resyncing: *resyncing,
             watched: watched.clone(),
@@ -92,6 +96,7 @@ impl Host {
         let Host {
             link,
             work,
+            settings,
             snapshots,
             resyncing,
             watched,
@@ -102,6 +107,7 @@ impl Host {
         } = self;
         *link == held.link
             && *snapshots == held.snapshots
+            && *settings == held.settings
             && match (work, &held.work) {
                 (Some(work), Some(held)) => work.same_but_details(held),
                 (None, None) => true,
@@ -187,6 +193,22 @@ impl Hosts {
 
     pub fn get(&self, environment: &EnvironmentId) -> Option<&Host> {
         self.each.get(environment)
+    }
+
+    /// Keep the window's overrides for its own environment only.
+    pub fn settings<'a>(
+        &'a self,
+        environment: &EnvironmentId,
+        local: &'a Settings,
+    ) -> &'a Settings {
+        if environment == &self.environment {
+            local
+        } else {
+            static DEFAULT: std::sync::LazyLock<Settings> =
+                std::sync::LazyLock::new(Settings::default);
+            self.get(environment)
+                .map_or(&*DEFAULT, |host| host.settings.as_ref())
+        }
     }
 
     /// The work of `environment`'s host, none before its first snapshot or
@@ -406,6 +428,9 @@ fn receive(environment: &EnvironmentId, host: &mut Host, event: Event) -> Vec<Ef
         Event::Refused { versions } => host.link = Link::Refused { versions },
         Event::Snapshot(snapshot) => {
             host.snapshots += 1;
+            host.settings = crate::config::Config::of_work(&snapshot.config)
+                .settings
+                .into();
             host.work = Some(*snapshot);
             host.resyncing = false;
             host.failed = None;
@@ -615,7 +640,9 @@ fn patched(environment: &EnvironmentId, host: &mut Host, patch: WorkPatch) -> Ve
         return Vec::new();
     };
     if patch.seq == work.seq.next() {
-        apply(work, patch);
+        if apply(work, patch) {
+            host.settings = crate::config::Config::of_work(&work.config).settings.into();
+        }
         return Vec::new();
     }
     if patch.seq <= work.seq || host.resyncing {
@@ -628,11 +655,15 @@ fn patched(environment: &EnvironmentId, host: &mut Host, patch: WorkPatch) -> Ve
     }]
 }
 
-fn apply(work: &mut WorkSnapshot, patch: WorkPatch) {
+/// Whether the patch changed the host configuration.
+fn apply(work: &mut WorkSnapshot, patch: WorkPatch) -> bool {
+    let mut changed = false;
     for change in patch.changes {
-        work.apply(change);
+        let config = matches!(change, tsumugi_protocol::Change::Config(_));
+        changed |= work.apply(change) && config;
     }
     work.seq = patch.seq;
+    changed
 }
 
 #[cfg(test)]

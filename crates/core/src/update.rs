@@ -417,9 +417,10 @@ fn apply(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
             then,
         } => picker::cloned(state, environment, dir, then),
         Msg::DraftProfile { tab, profile } => {
+            let environment = state.hosts.environment_of(tab.as_ref()).clone();
             let found = state
-                .config
-                .settings
+                .hosts
+                .settings(&environment, &state.config.settings)
                 .find_profile(&profile)
                 .map(std::borrow::Cow::into_owned);
             let Some(chosen) = found else {
@@ -433,16 +434,24 @@ fn apply(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
             let from = content::agent_of(state, tab.as_ref());
             let catalog = state
                 .hosts
-                .work(state.hosts.environment_of(tab.as_ref()))
+                .work(&environment)
                 .map(|work| work.profile_models.clone())
                 .unwrap_or_default();
-            match content::choose_profile(&mut state.content, tab, &chosen, from, &catalog) {
+            match content::choose_profile(
+                &mut state.content,
+                &environment,
+                tab,
+                &chosen,
+                from,
+                &catalog,
+            ) {
                 Some(told) => status_line::notice(&mut state.chrome.status, told),
                 None => Vec::new(),
             }
         }
         Msg::DraftOptions { tab, options } => {
-            content::choose_options(&mut state.content, tab, options)
+            let environment = state.hosts.environment_of(tab.as_ref()).clone();
+            content::choose_options(&mut state.content, &environment, tab, options)
         }
         Msg::PanesLive(live) => content::tell_live(&mut state.content, live),
 

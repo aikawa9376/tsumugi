@@ -841,7 +841,7 @@ fn a_draft_takes_the_options_chosen_with_nothing_open() {
         run.state().content.drafts.options.get(&draft),
         Some(&chosen)
     );
-    assert_eq!(run.state().content.drafts.next, None);
+    assert!(run.state().content.drafts.next.is_empty());
     assert_eq!(run.state().content.focus, Area::Prompt);
     assert!(run.last_effects().contains(&Effect::StartWriting));
     assert_eq!(run.state().content.place, place("/w"));

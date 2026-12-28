@@ -431,10 +431,13 @@ fn session_draft(
     prompt: String,
 ) -> Vec<Effect> {
     if resolved.profile.is_some() {
-        state.content.drafts.next = Some(DraftOptions {
-            profile: resolved.profile,
-            ..DraftOptions::default()
-        });
+        state.content.drafts.next.insert(
+            environment.clone(),
+            DraftOptions {
+                profile: resolved.profile,
+                ..DraftOptions::default()
+            },
+        );
     }
     crate::content::draft_written(state, environment, worktree, prompt)
 }

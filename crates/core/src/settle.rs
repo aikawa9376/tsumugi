@@ -452,19 +452,8 @@ fn details_usage(state: &mut ViewState, _: &mut Vec<Effect>) {
     };
     let environment = content::shown_environment(state);
     let work = state.hosts.work(&environment);
-    let remote;
-    let settings = if environment == state.hosts.environment {
-        &state.config.settings
-    } else if let Some(w) = work {
-        remote = config::Config::of_work(&w.config).settings;
-        &remote
-    } else {
-        &state.config.settings
-    };
-    let profile_id = state
-        .content
-        .drafts
-        .profile_of(tree::listed(work), tab.as_ref(), settings);
+    let settings = state.hosts.settings(&environment, &state.config.settings);
+    let profile_id = content::profile_of(state, tab.as_ref());
     let usage_limits = settings
         .find_profile(&profile_id)
         .filter(|p| p.agent() == agent && p.home == account.home)
