@@ -21,6 +21,12 @@ class NotificationTransitionsTest {
     private val reported = session("done", Prompt.Message)
 
     @Test
+    fun a_reply_keeps_the_bot_id_for_its_large_icon() {
+        listing(working)
+        assertEquals("bot", listing(reply.copy(botId = "bot")).single().botId)
+    }
+
+    @Test
     fun dismissing_a_reply_clears_its_notification_without_announcing_another_turn() {
         listing(working)
         listing(reply)
