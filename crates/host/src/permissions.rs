@@ -234,6 +234,7 @@ pub struct Dialog {
     /// Each row's number as the dialog draws it and its words.
     pub rows: Vec<(u8, String)>,
     above: Vec<String>,
+    clipped: bool,
 }
 
 impl Dialog {
@@ -296,6 +297,7 @@ pub fn dialog(lines: &[String]) -> Option<Dialog> {
         let mut rows: Vec<(u8, String)> = Vec::new();
         let mut last = at;
         let mut next = at;
+        let mut clipped = false;
         while next < lines.len() {
             let expected = u8::try_from(rows.len() + 1).unwrap_or(u8::MAX);
             match row(&lines[next]) {
@@ -304,6 +306,10 @@ pub fn dialog(lines: &[String]) -> Option<Dialog> {
                     last = next;
                 }
                 Some(_) => break,
+                None if unframed(&lines[next]).starts_with('↑') => {
+                    clipped = true;
+                    break;
+                }
                 // The words of a row that wrap go on below it.
                 None if next - last <= 2 && !unframed(&lines[next]).is_empty() => {
                     if let Some((_, words)) = rows.last_mut() {
@@ -326,6 +332,7 @@ pub fn dialog(lines: &[String]) -> Option<Dialog> {
             let from = asks.saturating_sub(60);
             found = Some(Dialog {
                 rows,
+                clipped,
                 above: lines[from..=asks]
                     .iter()
                     .map(|line| line.to_string())
@@ -367,12 +374,36 @@ fn anchor(pending: &Pending) -> String {
     squeezed(named).chars().take(ANCHOR).collect()
 }
 
+/// Only the first run of framed lines belongs to the clipped command.
+/// Claude frames its warning separately below the command's separator.
+fn matches_end(above: &[String], command: &str) -> bool {
+    let mut visible = String::new();
+    for line in above.iter().filter(|line| !line.trim().is_empty()) {
+        let Some(content) = line.trim_start().strip_prefix(FRAME) else {
+            break;
+        };
+        visible.push_str(content);
+    }
+    let end = squeezed(&visible);
+    end.chars().count() >= ANCHOR && squeezed(command).ends_with(&end)
+}
+
 /// The dialog `lines` show if it is the one `pending` is about and allows as
 /// its first row does.
 pub fn confirm(lines: &[String], pending: &Pending) -> Option<Dialog> {
     let dialog = dialog(lines)?;
-    let shown = squeezed(&dialog.above.join("\n"));
-    (shown.contains(&anchor(pending)) && dialog.allows(1) && dialog.refuses()).then_some(dialog)
+    if !dialog.allows(1) || !dialog.refuses() {
+        return None;
+    }
+    let matches = if dialog.clipped {
+        pending.tool == "Bash"
+            && tsumugi_agents::adapter(tsumugi_model::Agent::Claude).screen_state(lines)
+                == Some(State::Waiting(Wait::Permission))
+            && matches_end(&dialog.above, &pending.target)
+    } else {
+        squeezed(&dialog.above.join("\n")).contains(&anchor(pending))
+    };
+    matches.then_some(dialog)
 }
 
 /// What a phone is sent of the request `pending` the screen `dialog` shows.

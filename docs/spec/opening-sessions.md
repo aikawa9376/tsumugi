@@ -553,7 +553,8 @@ Tsumugi watches each session it starts until its agent is ready. When the
 agent waits on a dialog — trust, permissions, a model change, or any dialog
 Tsumugi cannot name — the session shows it as waiting on you; so it does when
 it neither becomes ready nor shows a dialog for long enough to count as
-stalled. Tsumugi never answers trust or permission questions for the user.
+stalled. A Claude Code permission prompt still shows as waiting for permission
+when the command runs off the top of the console. Tsumugi never answers trust or permission questions for the user.
 
 Before launching a session, Tsumugi marks its folder as trusted if it is a
 [project](projects.md) task folder, a worktree in one, a [bot](bots.md) home,
@@ -733,6 +734,7 @@ run as the same user and set out to impersonate a session.
 - a report that changed after a hook, a prompt, or a tool the agent uses ends what the hook told
 - a turn a hook ended is read past by the screen and the transcript as a turn a report ended
 - a dialog a hook told of shows its session as waiting on a permission until the screen shows none
+- a clipped Claude Code permission prompt keeps the session waiting for permission while a quoted prompt does not
 - the hook of a permission dialog is answered at once, never held for the user
 - a request for input a notification told of shows its session as waiting for input
 - a failure a hook told of shows its session as failed through the report that the turn ended, until a turn is reported again

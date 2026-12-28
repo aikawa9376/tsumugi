@@ -134,4 +134,39 @@ mod tests {
         assert!(!dialog_open(Agent::Claude, &claude_screen("input")));
         assert!(!dialog_open(Agent::Codex, &claude_screen("input")));
     }
+
+    #[test]
+    fn a_clipped_permission_keeps_the_hook_waiting_until_the_input_returns() {
+        use crate::hooked::{Tells, Told};
+        use std::time::Instant;
+        use tsumugi_model::{State, Wait};
+
+        let lines = claude_screen("claude-clipped-permission");
+        let adapter = tsumugi_agents::adapter(Agent::Claude);
+        let seen = adapter.screen_state(&lines);
+        let waiting = State::Waiting(Wait::Permission);
+        assert!(dialog_open(Agent::Claude, &lines));
+        assert_eq!(seen.as_ref(), Some(&waiting));
+        let mut tells = Tells::default();
+        let start = Instant::now();
+        tells.tell("s", Told::Permission, start);
+        let later = start + Duration::from_secs(30);
+        assert_eq!(
+            tells
+                .adjust("s", &State::Working, seen.as_ref(), later)
+                .unwrap()
+                .state,
+            waiting
+        );
+
+        let quoted = [lines, vec!["❯ ready".into(), "─".repeat(40)]].concat();
+        assert!(!dialog_open(Agent::Claude, &quoted));
+        let idle = adapter.screen_state(&quoted);
+        assert_eq!(idle, Some(State::Idle));
+        assert!(
+            tells
+                .adjust("s", &State::Working, idle.as_ref(), later)
+                .is_none()
+        );
+    }
 }

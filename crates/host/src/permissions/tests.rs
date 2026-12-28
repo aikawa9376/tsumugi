@@ -330,3 +330,45 @@ fn only_a_shell_command_is_judged_dangerous() {
     assert!(bash("rm -rf /").dangerous);
     assert!(!told("Write", json!({"file_path": "rm -rf /"})).dangerous);
 }
+
+const CLIPPED: &str = include_str!("../../../agents/tests/screens/claude-clipped-permission.txt");
+const END: &str = r#"echo "進捗"
+grep -lzx "HOME=$U/home" /proc/[0-9]*/environ 2>/dev/null | wc -l"#;
+
+#[test]
+fn a_clipped_command_shows_the_hook_input_and_accepts_allow_once_and_deny() {
+    let command = format!("{}{}", "echo hidden\n".repeat(90), END);
+    let pending = bash(&command);
+    let lines = screen(CLIPPED);
+    let shown = confirm(&lines, &pending).unwrap();
+    assert_eq!(shown.rows, [(1, "Yes".into()), (2, "No".into())]);
+    let sent = request(&pending, &shown);
+    assert_eq!(sent.target, command);
+    assert!(!sent.offers_session);
+    for (answer, key) in [
+        (PermissionAnswer::Allow, "1"),
+        (PermissionAnswer::Deny, "Escape"),
+    ] {
+        let checked = confirm(&lines, &pending).unwrap();
+        assert_eq!(
+            typing(answer, &pending, &checked).unwrap(),
+            vec![Typing::Key { name: key.into() }]
+        );
+    }
+}
+
+#[test]
+fn a_clipped_command_needs_a_distinctive_matching_end_even_if_its_first_line_is_visible() {
+    let pending = bash(END);
+    for changed in [
+        CLIPPED.replace("wc -l", "wc -c"),
+        CLIPPED.replace("grep -lzx", "grep -lx"),
+        CLIPPED.replace("wc -l", "wc -l; echo other"),
+    ] {
+        assert!(confirm(&screen(&changed), &pending).is_none());
+    }
+    let short = format!("  │ wc -l\n{}", &CLIPPED[CLIPPED.find('╌').unwrap()..]);
+    assert!(confirm(&screen(&short), &pending).is_none());
+    let quoted = format!("{CLIPPED}❯ ready\n──────────────────────────");
+    assert!(confirm(&screen(&quoted), &pending).is_none());
+}
