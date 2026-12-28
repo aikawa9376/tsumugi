@@ -256,6 +256,8 @@ pub const REPLY_WAIT_DISMISS: Version = Version(95);
 /// The first version whose schedules can be one-time. A host leaves those out
 /// of what it sends an older peer, which cannot read their cadence.
 pub const ONCE_SCHEDULE: Version = Version(96);
+/// The first host that takes SetBotPicture and ReadBotPicture.
+pub const BOT_PICTURES: Version = Version(97);
 
 /// An older host ignores the request to end and may reopen the chat.
 pub const TIDY_AND_END: Version = Version(84);
@@ -329,6 +331,7 @@ pub const SPOKEN: &[Version] = &[
     AGENT_USAGE_GUARD,
     REPLY_WAIT_DISMISS,
     ONCE_SCHEDULE,
+    BOT_PICTURES,
 ];
 
 /// The version two peers work in: the newest both speak, or none.

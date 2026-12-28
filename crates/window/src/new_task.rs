@@ -186,7 +186,7 @@ fn Sheet(asked: NewTask) -> Element {
                     crate::attach::FormAttachments { input: Input::NewTask, environment: asked.environment.clone(), paths: asked.attached.clone(), disabled: busy() }
                     if asked.start {
                         div { class: "new-task-roles",
-                            {bot_field("new-task-bot", &bots, as_bot(), EventHandler::new(move |bot| as_bot.set(bot)), busy())}
+                            {bot_field("new-task-bot", &asked.environment, &bots, as_bot(), EventHandler::new(move |bot| as_bot.set(bot)), busy())}
                             {leader_fields}
                             {worker_fields}
                         }
@@ -209,6 +209,7 @@ fn Sheet(asked: NewTask) -> Element {
 /// Leader's are left at Default.
 pub(crate) fn bot_field(
     id: &str,
+    environment: &tsumugi_model::EnvironmentId,
     bots: &[tsumugi_model::bot::Bot],
     picked: Option<String>,
     onpick: EventHandler<Option<String>>,
@@ -217,21 +218,77 @@ pub(crate) fn bot_field(
     if bots.is_empty() {
         return rsx! {};
     }
-    let chosen = picked.unwrap_or_default();
     rsx! {
         div { class: "new-task-bot",
-        label { r#for: "{id}", "As bot" }
-        select { id: "{id}", class: "form-field", disabled: busy, value: "{chosen}",
-            title: "The bot the leader is: it starts from the bot's soul and memory, and keeps what it learned there",
-            onchange: move |e| {
-                let value = e.value();
-                onpick.call((!value.is_empty()).then_some(value));
-            },
-            option { value: "", selected: chosen.is_empty(), "No bot" }
-            for bot in bots {
-                option { key: "{bot.id}", value: "{bot.id}", selected: bot.id == chosen, "{bot.name}" }
-            }
+            label { r#for: "{id}", "As bot" }
+            BotPicker { id: id.to_string(), environment: environment.clone(), bots: bots.to_vec(), picked, onpick, busy }
         }
+    }
+}
+
+#[component]
+fn BotPicker(
+    id: String,
+    environment: tsumugi_model::EnvironmentId,
+    bots: Vec<tsumugi_model::bot::Bot>,
+    picked: Option<String>,
+    onpick: EventHandler<Option<String>>,
+    busy: bool,
+) -> Element {
+    let mut open = use_signal(|| false);
+    let chosen = bots
+        .iter()
+        .position(|b| Some(&b.id) == picked.as_ref())
+        .map_or(0, |i| i + 1);
+    let mut cursor = use_signal(|| chosen);
+    let len = bots.len();
+    let ids = bots.iter().map(|b| b.id.clone()).collect::<Vec<_>>();
+    let pick = EventHandler::new(move |at: usize| {
+        open.set(false);
+        onpick.call(at.checked_sub(1).and_then(|i| ids.get(i).cloned()));
+    });
+    let label = |at: usize| match at.checked_sub(1).and_then(|i| bots.get(i)) {
+        Some(bot) => {
+            rsx! { {crate::bot_picture::picture(&environment, bot, 16)} span { class: "model-picker-name", "{bot.name}" } }
+        }
+        None => rsx! { span { class: "model-picker-name", "No bot" } },
+    };
+    rsx! {
+        div { class: "model-picker bot-picker",
+            button { id, r#type: "button", class: "form-field", disabled: busy,
+                aria_haspopup: "listbox", aria_expanded: open(),
+                title: "The bot the leader starts as",
+                onclick: move |_| { cursor.set(chosen); open.toggle(); },
+                onblur: move |_| open.set(false),
+                onkeydown: move |event: KeyboardEvent| {
+                    let Some(key) = crate::keys::of_field(&event) else { return };
+                    match key.key.as_str() {
+                        "ArrowUp" | "ArrowDown" => {
+                            let at = if open() { cursor().min(len) } else { chosen };
+                            cursor.set(if key.key == "ArrowUp" { at.saturating_sub(1) } else { (at+1).min(len) });
+                            open.set(true);
+                        }
+                        "Enter" | " " if open() => pick.call(cursor().min(len)),
+                        "Escape" if open() => open.set(false),
+                        _ => return,
+                    }
+                    event.prevent_default();
+                    event.stop_propagation();
+                },
+                {label(chosen)}
+            }
+            if open() {
+                div { class: "model-picker-list", role: "listbox",
+                    for at in 0..=len {
+                        div { key: "{at}", role: "option", aria_selected: at == chosen,
+                            class: if cursor() == at { "model-picker-row on" } else { "model-picker-row" },
+                            onmousedown: move |e| e.prevent_default(),
+                            onclick: move |_| pick.call(at),
+                            {label(at)}
+                        }
+                    }
+                }
+            }
         }
     }
 }

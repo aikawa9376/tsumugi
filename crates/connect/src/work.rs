@@ -132,6 +132,9 @@ impl Work {
             .try_acquire()
             .map_err(|_| "too many remote requests are pending".to_string())?;
         let (mut link, version) = self.connection().await?;
+        if matches!(ask, Ask::ReadBotPicture { .. }) && version < tsumugi_protocol::BOT_PICTURES {
+            return Err("Update the work host to read bot pictures".into());
+        }
         if matches!(ask, Ask::ReadCatchUp) && !link.hello.supports_catch_up(version) {
             return Err("The work host does not support Catch Up".into());
         }
@@ -172,6 +175,11 @@ impl Work {
             .try_acquire()
             .map_err(|_| "too many remote changes are pending".to_string())?;
         let (mut link, version) = self.connection().await?;
+        if matches!(&request, Request::Ask { ask, .. } if matches!(ask.as_ref(), Ask::SetBotPicture { .. }))
+            && version < tsumugi_protocol::BOT_PICTURES
+        {
+            return Err("Update the work host to change bot pictures".into());
+        }
         if matches!(&request, Request::Ask { ask, .. } if matches!(ask.as_ref(), Ask::AcknowledgeCatchUp { .. }))
             && !link.hello.supports_catch_up(version)
         {
@@ -421,6 +429,18 @@ mod tests {
                 end_chat: true,
             },
             "Update the work host to use Tidy & end",
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn bot_picture_checks_the_mutation_connection_before_journaling() {
+        refuses_before_journaling(
+            Ask::SetBotPicture {
+                id: "bot".into(),
+                data: None,
+            },
+            "Update the work host to change bot pictures",
         )
         .await;
     }

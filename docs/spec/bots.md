@@ -50,6 +50,20 @@ Editing a bot can change its name, description, role, Agent, Model and
 Effort. The Agent, Model and Effort can each be restored to Default. An edit to the role leaves
 the bot's soul and memory files intact.
 
+## Pictures
+
+A bot has a picture from the start. Its theme colour follows its identity
+across renames and changes to the project. It shows the role's symbol or,
+without a role, the first character of its name, including a whole emoji.
+Tsumugi makes this picture locally without asking an agent.
+
+In the desktop editor, choosing a PNG, JPEG or WebP changes the picture
+immediately. The work host keeps a small square crop from the centre,
+without metadata, until it is replaced, reset to automatic or the bot is
+deleted. The original file can be moved or removed. A failed import leaves
+the previous picture in place. If the chosen picture cannot be read, the
+automatic picture stands in for it.
+
 ## What a bot is told
 
 Every session started as a bot is told first its soul, then the first lines

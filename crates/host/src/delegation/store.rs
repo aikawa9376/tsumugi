@@ -81,6 +81,7 @@ mod workers;
 pub struct Store {
     reservations: std::collections::HashMap<MessageId, std::time::Instant>,
     connection: Connection,
+    picture_dir: PathBuf,
     file: DatabaseFile,
     sessions_cache: ReadCache<Arc<[Session]>>,
     running_dirs_cache: ReadCache<Arc<RunningSessionDirs>>,
@@ -114,6 +115,7 @@ impl Store {
         Ok(Self {
             reservations: Default::default(),
             connection,
+            picture_dir: path.with_file_name("bot-pictures"),
             file,
             sessions_cache: Default::default(),
             running_dirs_cache: Default::default(),

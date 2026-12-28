@@ -1212,6 +1212,7 @@ mod tests {
             effort: None,
             connectors: Vec::new(),
             mcp_servers: Vec::new(),
+            picture: None,
             cross_project_read: false,
             home: Default::default(),
         };

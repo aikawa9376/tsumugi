@@ -981,6 +981,26 @@ mod tests {
     }
 
     #[test]
+    fn bot_picture_reads_and_changes_round_trip() {
+        use crate::{Answer, Ask, BOT_PICTURES, SPOKEN, Version};
+        assert_eq!(BOT_PICTURES, Version(97));
+        assert!(SPOKEN.contains(&BOT_PICTURES));
+        let read = Ask::ReadBotPicture { hash: "abc".into() };
+        assert!(!read.mutates());
+        round_trips(read);
+        for data in [Some("AA==".to_string()), None] {
+            let set = Ask::SetBotPicture {
+                id: "b".into(),
+                data: data.clone(),
+            };
+            assert!(set.mutates());
+            round_trips(set);
+            round_trips(Answer::Picture { url: data });
+        }
+        round_trips(Answer::Done);
+    }
+
+    #[test]
     fn bot_schedule_targets_round_trip_at_version_42() {
         use crate::{Ask, BOT_SCHEDULE, REVIEW_MOBILE};
         use tsumugi_model::{BotScheduleMode, Cadence, NewSchedule, ScheduleTarget};

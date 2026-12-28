@@ -26,6 +26,7 @@ pub struct Line {
     pub place: Option<String>,
     pub badge: String,
     pub mark: Mark,
+    pub bot: Option<Box<BotOffer>>,
 }
 
 /// What a row is marked as.
@@ -557,6 +558,7 @@ pub fn labelled_lines(
                 Choice::Scratch => (
                     None,
                     Line {
+                        bot: None,
                         heading: None,
                         name: SCRATCH.into(),
                         place: None,
@@ -567,6 +569,7 @@ pub fn labelled_lines(
                 Choice::Session(s) => (
                     Some("Sessions"),
                     Line {
+                        bot: None,
                         heading: None,
                         name: s.name.clone(),
                         place: Some(match label(&s.environment) {
@@ -580,6 +583,7 @@ pub fn labelled_lines(
                 Choice::Directory(d) => (
                     Some("Start in"),
                     Line {
+                        bot: None,
                         heading: None,
                         name: short(&d.path, home),
                         place: label(&d.environment),
@@ -590,6 +594,7 @@ pub fn labelled_lines(
                 Choice::Clone(c) => (
                     Some("Clone with ghq"),
                     Line {
+                        bot: None,
                         heading: None,
                         name: c.target.path.clone(),
                         place: label(&c.environment),
@@ -600,6 +605,7 @@ pub fn labelled_lines(
                 Choice::Owner(owner) => (
                     Some("GitHub owners"),
                     Line {
+                        bot: None,
                         heading: None,
                         name: owner.clone(),
                         place: None,
@@ -610,6 +616,7 @@ pub fn labelled_lines(
                 Choice::GitHubHelp => (
                     None,
                     Line {
+                        bot: None,
                         heading: None,
                         name: GITHUB_HELP.into(),
                         place: None,
@@ -620,6 +627,7 @@ pub fn labelled_lines(
                 Choice::Pair => (
                     None,
                     Line {
+                        bot: None,
                         heading: None,
                         name: PAIR.into(),
                         place: None,
@@ -630,6 +638,7 @@ pub fn labelled_lines(
                 Choice::Project(p) => (
                     Some("Projects"),
                     Line {
+                        bot: None,
                         heading: None,
                         name: p.name.clone(),
                         place: None,
@@ -641,6 +650,7 @@ pub fn labelled_lines(
                     Some(PickerSource::Bots.heading()),
                     match b.file_name() {
                         None => Line {
+                            bot: Some(Box::new(b.clone())),
                             heading: None,
                             name: b.bot.name.clone(),
                             place: Some(b.project.clone()),
@@ -648,6 +658,7 @@ pub fn labelled_lines(
                             mark: Mark::Bot,
                         },
                         Some(file) => Line {
+                            bot: None,
                             heading: None,
                             name: file.into(),
                             place: Some(format!("{} · {}", b.bot.name, b.project)),
@@ -659,6 +670,7 @@ pub fn labelled_lines(
                 Choice::Worktree(w) => (
                     Some(PickerSource::Worktrees.heading()),
                     Line {
+                        bot: None,
                         heading: None,
                         name: w.name.clone(),
                         place: Some(match label(&w.environment) {
@@ -672,6 +684,7 @@ pub fn labelled_lines(
                 Choice::NewWorktree(n) => (
                     Some(PickerSource::Worktrees.heading()),
                     Line {
+                        bot: None,
                         heading: None,
                         name: format!("Create worktree {}", n.name),
                         place: Some(n.project.clone()),
@@ -682,6 +695,7 @@ pub fn labelled_lines(
                 Choice::Resource(r) => (
                     Some(PickerSource::Resources.heading()),
                     Line {
+                        bot: None,
                         heading: None,
                         name: r.resource.title(),
                         place: Some(match label(&r.environment) {
@@ -701,6 +715,7 @@ pub fn labelled_lines(
                     (
                         Some(PickerSource::Files.heading()),
                         Line {
+                            bot: None,
                             heading: None,
                             name,
                             place: Some(dir).filter(|d| !d.is_empty()),
@@ -712,6 +727,7 @@ pub fn labelled_lines(
                 Choice::Action(a) => (
                     Some(PickerSource::Actions.heading()),
                     Line {
+                        bot: None,
                         heading: None,
                         name: a.label.clone(),
                         place: Some(a.name.into()),
@@ -722,6 +738,7 @@ pub fn labelled_lines(
                 Choice::Branch(b) => (
                     Some(PickerSource::Branches.heading()),
                     Line {
+                        bot: None,
                         heading: None,
                         name: b.point.name(),
                         place: Some(b.subject.clone()).filter(|s| !s.is_empty()),
@@ -738,6 +755,7 @@ pub fn labelled_lines(
                     (
                         Some(PickerSource::Conversations.heading()),
                         Line {
+                            bot: None,
                             heading: None,
                             name: c.found.turn.text.clone(),
                             place: Some(match label(&c.environment) {

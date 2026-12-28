@@ -274,12 +274,20 @@ pub(crate) fn ConversationScreen(
             _ => false,
         }
     }))();
+    let bot = use_memo(use_reactive((&tab,), move |(tab,)| {
+        let hosts = app.hosts.read();
+        crate::bot_picture::of_tab(hosts.work(tab.environment()), &tab).cloned()
+    }))();
     rsx! {
         div { class: "conversation-screen",
             style { {viewers::CSS} }
             div { class: "conversation-heading",
                 span { "Conversation" }
-                span { class: "conversation-hint", "You and the assistant" }
+                if let Some(bot) = &bot {
+                    span { class: "conversation-hint", {crate::bot_picture::picture(tab.environment(), bot, 16)} " {bot.name}" }
+                } else {
+                    span { class: "conversation-hint", "You and the assistant" }
+                }
                 button {
                     onclick: move |_| app.dispatch(Msg::SessionConversation { tab: tab.clone(), shown: false }),
                     if answering { "Answer in console" } else { "Console" }
