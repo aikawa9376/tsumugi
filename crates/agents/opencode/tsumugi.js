@@ -200,6 +200,7 @@ let heard = 0;
  * as received once it has written it here.
  */
 function listen(ctx, state) {
+	if (state.stopped) return;
 	const child = spawn(TSUMUGI, ["mcp", "--channel"], { stdio: ["pipe", "pipe", "ignore"] });
 	state.listener = child;
 	const send = (message) => child.stdin.write(`${JSON.stringify(message)}\n`);

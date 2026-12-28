@@ -244,6 +244,56 @@ exec sleep 30"#,
         );
     }
 
+    #[test]
+    fn a_stopped_plugin_does_not_restart_its_channel() {
+        let dir = tempfile::tempdir().unwrap();
+        let script = dir.path().join("index.mjs");
+        std::fs::write(&script, plugin(Path::new("tsumugi"))).unwrap();
+        let harness = r#"
+import childProcess from "node:child_process";
+import { syncBuiltinESMExports } from "node:module";
+import { PassThrough } from "node:stream";
+import { EventEmitter } from "node:events";
+import assert from "node:assert/strict";
+let child, starts = 0;
+childProcess.spawn = () => {
+    starts++;
+    child = Object.assign(new EventEmitter(), {
+        stdin: new PassThrough(), stdout: new PassThrough(), kill() {},
+    });
+    return child;
+};
+syncBuiltinESMExports();
+const { default: definition } = await import("./index.mjs");
+let retry;
+globalThis.setTimeout = (run) => {
+    retry = run;
+    return { unref() {} };
+};
+const stop = await definition.setup({
+    shell: { hook: async () => {} },
+    event: { subscribe: () => [] },
+});
+child.emit("exit", 1);
+child.emit("close", 1);
+await stop();
+retry();
+assert.equal(starts, 1);
+"#;
+        let out = std::process::Command::new("node")
+            .args(["--input-type=module", "-e", harness])
+            .current_dir(dir.path())
+            .env("TSUMUGI_DELEGATION_TOKEN", "secret")
+            .env("TSUMUGI_DELEGATION_ROOT", dir.path())
+            .output()
+            .expect("node");
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
     /// A stand-in for OpenCode's server that runs the tools given as JSON on
     /// its command line, each through the plugin's hooks around it as
     /// OpenCode runs them, and prints after each hook what tsumugi was told
