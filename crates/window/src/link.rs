@@ -931,6 +931,21 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn dropping_the_last_link_stops_retries_when_the_host_is_unreachable() {
+        let dir = short_dir();
+        let blocked = dir.path().join("file");
+        std::fs::write(&blocked, "").unwrap();
+        let (link, mut events, _) =
+            Link::open(to(&blocked.join("h.sock")), dir.path().join("felis.sock"), None);
+        assert!(matches!(told(&mut events).await, Event::Told(Told::Failure { .. })));
+        drop(link);
+        assert!(tokio::time::timeout(Duration::from_secs(2), events.recv())
+            .await
+            .unwrap()
+            .is_none());
+    }
+
+    #[tokio::test]
     async fn unreadable_work_or_answers_end_the_link_but_future_events_are_skipped() {
         for kind in ["snapshot", "patch", "answer"] {
             let dir = short_dir();
