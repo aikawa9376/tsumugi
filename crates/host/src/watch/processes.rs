@@ -10,7 +10,7 @@ use tsumugi_protocol::{DetailsChange, TreeChange};
 
 use super::Watched;
 use crate::ports::web::Verdicts;
-use crate::processes::{Process, Sampler, Target};
+use crate::processes::{Process, Reader, Target};
 use crate::work::{Seen, every_port};
 
 const PROCESSES_EVERY: Duration = Duration::from_secs(2);
@@ -59,7 +59,7 @@ impl Deadlines {
 
 #[derive(Default)]
 struct Sample {
-    sampler: Sampler,
+    sampler: Reader,
     rows: Vec<Vec<Process>>,
     busy: BTreeMap<String, bool>,
 }
@@ -164,7 +164,7 @@ pub(super) async fn watch(mut watched: Watched) {
             if let Ok((next, changes, ports, unchanged)) =
                 crate::environment::spawn_blocking(move || {
                     let unchanged = read_processes && {
-                        let (rows, busy) = next.sampler.sample_with_shells(&targets, &shells);
+                        let (rows, busy) = next.sampler.observe(&targets, &shells);
                         let same = next.unchanged(&rows, &busy);
                         next.rows = rows;
                         next.busy = busy;

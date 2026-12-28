@@ -6785,6 +6785,7 @@ dependencies = [
 name = "tsumugi-core"
 version = "0.0.0"
 dependencies = [
+ "jiff",
  "nucleo-matcher",
  "regex",
  "schemars",
@@ -6810,6 +6811,7 @@ dependencies = [
  "image",
  "jiff",
  "libc",
+ "libloading 0.9.1",
  "percent-encoding",
  "pulldown-cmark",
  "regex",

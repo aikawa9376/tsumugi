@@ -844,9 +844,9 @@ impl Store {
             };
             if let Some(leader) = again
                 && self.connection.execute(
-                    "UPDATE local_issues SET state = 'running', session = ?2, error = NULL, worked = 0
+                    "UPDATE local_issues SET state = 'running', session = ?2, error = NULL, worked = worked AND ?3
                      WHERE id = ?1 AND EXISTS (SELECT 1 FROM sessions WHERE id = ?2)",
-                    params![issue.id, leader.to_string()],
+                    params![issue.id, leader.to_string(), issue.project.is_some()],
                 )? == 1
             {
                 current = LocalIssueState::Running;
@@ -1145,7 +1145,7 @@ pub(super) fn followed(
             }
             _ => LocalIssueState::Running,
         },
-        Some(State::Idle) if leads_a_task && worked => LocalIssueState::Running,
+        Some(State::Idle | State::Starting) if leads_a_task && worked => LocalIssueState::Running,
         Some(State::Done) => LocalIssueState::Done,
         Some(State::Idle) if worked => LocalIssueState::Done,
         Some(State::Idle | State::Starting) => LocalIssueState::Starting,
@@ -2056,6 +2056,45 @@ mod tests {
                 .build()])
             .unwrap();
         (task, id)
+    }
+
+    #[test]
+    fn a_worked_task_stays_started_when_its_leader_returns_idle_after_a_usage_failure() {
+        use tsumugi_model::State as Live;
+        let (_directory, mut store) = prepared("state.sqlite3");
+        let (task, id) = worked_task(&mut store);
+        let mut lead = tsumugi_model::testing::session("lead")
+            .delegation(id)
+            .build();
+        lead.cwd = task.dir;
+        lead.status_message = Some("Usage limit reached".into());
+        for (live, expected) in [
+            (Live::Failed, State::Failed),
+            (Live::Waiting(tsumugi_model::Wait::Input), State::Waiting),
+            (Live::Idle, State::Running),
+        ] {
+            lead.state = live;
+            store
+                .follow_local_issues(std::slice::from_ref(&lead))
+                .unwrap();
+            assert_eq!(store.local_issue_named(&task.id).unwrap().1.state, expected);
+        }
+        lead.state = Live::Failed;
+        store
+            .follow_local_issues(std::slice::from_ref(&lead))
+            .unwrap();
+        lead.delegation = Some(
+            store
+                .register(super::super::tests::new(None, "back"))
+                .unwrap()
+                .0,
+        );
+        lead.state = Live::Idle;
+        store.follow_local_issues(&[lead]).unwrap();
+        assert_eq!(
+            store.local_issue_named(&task.id).unwrap().1.state,
+            State::Running
+        );
     }
 
     #[test]

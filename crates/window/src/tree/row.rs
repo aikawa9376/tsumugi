@@ -225,6 +225,7 @@ fn task_look(
         return (Some(SYNCED), tip, None);
     }
     let status = tsumugi_core::tone::issue_status(task, work);
+    let tip = tip.or_else(|| status.idle().then(|| status.display()));
     (Some(issue_glyph(&status)), tip, status.since)
 }
 
@@ -318,6 +319,9 @@ fn number_tag(item: &Item, tasks: &[LocalIssue]) -> Option<String> {
 /// The status mark used by task and issue rows: the icon of the state, in the
 /// tone core gives it.
 fn issue_glyph(status: &tsumugi_core::tone::IssueStatus) -> Glyph {
+    if status.idle() {
+        return ("state-glyph idle", Icon::Circle, status.label);
+    }
     let state = status.state;
     use tsumugi_model::LocalIssueState as State;
     let icon = match state {
@@ -435,7 +439,7 @@ pub(crate) fn short_dir(path: &Path) -> String {
 
 /// What a row of work to keep an eye on says beside its name and under it.
 struct Card {
-    word: &'static str,
+    word: String,
     tone: &'static str,
     agent: Option<AgentNamed>,
     meta: String,
@@ -961,6 +965,7 @@ pub(crate) fn TreeRow(
                 issue.map(|issue| {
                     let status = tsumugi_core::tone::issue_status(issue, work);
                     since = status.since;
+                    task_tip = status.idle().then(|| status.display());
                     issue_glyph(&status)
                 }),
             )
@@ -1173,7 +1178,7 @@ pub(crate) fn TreeRow(
                     .as_ref()
                     .and_then(|id| nav::find(tree::listed(keeper), id));
                 Card {
-                    word: status.label,
+                    word: status.display(),
                     tone: status.tone.class(),
                     agent: session.map(|(_, s)| AgentNamed::of(settings, s)),
                     meta: session.map_or_else(
@@ -1186,7 +1191,7 @@ pub(crate) fn TreeRow(
         (_, Item::Session(_, id)) => nav::find(t, id).and_then(|(_, s)| {
             let standing = tsumugi_core::standing::of(s, tree::replies(work));
             standing.needs_watching().then(|| Card {
-                word: standing.word,
+                word: standing.word.into(),
                 tone: standing.tone.class(),
                 agent: Some(AgentNamed::of(settings, s)),
                 meta: session_meta(t, s, view.active_only()),
@@ -1959,6 +1964,7 @@ mod tests {
         let status = tsumugi_core::tone::IssueStatus {
             state: tsumugi_model::LocalIssueState::Running,
             label: "running",
+            reset: None,
             tone: tsumugi_core::standing::Tone::Working,
             pulse: true,
             behind: false,
@@ -1967,6 +1973,16 @@ mod tests {
         assert_eq!(
             issue_glyph(&status),
             ("state-glyph run", Icon::Loader, "running")
+        );
+        let idle = tsumugi_core::tone::IssueStatus {
+            label: "idle",
+            tone: tsumugi_core::standing::Tone::Idle,
+            pulse: false,
+            ..status
+        };
+        assert_eq!(
+            issue_glyph(&idle),
+            ("state-glyph idle", Icon::Circle, "idle")
         );
     }
 

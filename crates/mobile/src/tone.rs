@@ -129,6 +129,7 @@ pub fn issue_count_rows(counts: IssueCounts) -> Vec<StatusCount> {
     rows([
         ("Running", counts.running, tone::local_issue_state(Running)),
         ("Waiting", counts.waiting, tone::local_issue_state(Waiting)),
+        ("Idle", counts.idle, Tone::Idle),
         ("Queued", counts.queued, tone::local_issue_state(Queued)),
         ("Failed", counts.failed, tone::local_issue_state(Failed)),
         ("Open", counts.open, tone::local_issue_state(Open)),
@@ -319,12 +320,14 @@ mod tests {
             done: 5,
             failed: 6,
             closed: 7,
+            idle: 8,
         });
         assert_eq!(
             rows,
             [
                 row("Running", 3, MobileStatusTone::Working),
                 row("Waiting", 4, MobileStatusTone::Attention),
+                row("Idle", 8, MobileStatusTone::Idle),
                 row("Queued", 2, MobileStatusTone::Working),
                 row("Failed", 6, MobileStatusTone::Error),
                 row("Open", 1, MobileStatusTone::Idle),

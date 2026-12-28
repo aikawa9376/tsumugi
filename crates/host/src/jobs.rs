@@ -125,13 +125,10 @@ async fn authorize(job: &mut Request) -> Result<Option<Target>, String> {
             }
             // The user may have started a command since the last periodic sample.
             let target = Target::from(&terminal);
-            let idle = crate::environment::spawn_blocking(move || {
-                let (_, busy) = crate::processes::Sampler::default()
-                    .sample_with_shells(&[], std::slice::from_ref(&target));
-                busy.get(&target.id) == Some(&false)
-            })
-            .await
-            .map_err(|e| e.to_string())?;
+            let idle =
+                crate::environment::spawn_blocking(move || crate::processes::idle_now(&target))
+                    .await
+                    .map_err(|e| e.to_string())?;
             if !idle {
                 return Err("Cannot verify that the shell is idle. It was left running.".into());
             }
