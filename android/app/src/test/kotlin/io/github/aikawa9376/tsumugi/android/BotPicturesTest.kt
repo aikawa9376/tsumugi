@@ -12,6 +12,10 @@ class BotPicturesTest {
     private val first = "a".repeat(64)
     private val next = "b".repeat(64)
 
+    @Test fun smallSymbolsMatchDesktopAtTheDisplayedSize() {
+        assertEquals(listOf(12, 15, 14, 16, 24), listOf(16, 20, 21, 24, 36).map(::botSymbolDp))
+    }
+
     @Test fun sharedPicturesSurviveRestartAndDisappearWhenNoBotNamesThem() {
         val root = folder.newFolder()
         val files = PictureFiles(root)
