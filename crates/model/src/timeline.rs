@@ -489,12 +489,17 @@ impl Timeline {
     }
 
     fn split(&self, parent: &str, share: f64, into: &mut Shares) {
-        let total: f64 = self.children(Some(parent)).map(|t| t.weight).sum();
-        if total <= 0.0 {
-            return;
-        }
+        let (total, count) = self
+            .children(Some(parent))
+            .fold((0.0, 0.0), |(total, count), task| {
+                (total + task.weight, count + 1.0)
+            });
         for task in self.children(Some(parent)) {
-            let part = share * task.weight / total;
+            let part = if total == 0.0 {
+                share / count
+            } else {
+                share * task.weight / total
+            };
             if task.status != Status::Completed && self.has_children(&task.id) {
                 self.split(&task.id, part, into);
             } else {
@@ -859,6 +864,21 @@ mod tests {
 
         assert_eq!(timeline.status_of("goal"), Some(Status::Completed));
         assert_eq!(timeline.trees()[0].status, Status::Completed);
+    }
+
+    #[test]
+    fn zero_weight_steps_share_equally_only_when_all_are_zero() {
+        let mut t = timeline(vec![
+            add("goal", None, 1.0),
+            add("a", Some("goal"), 0.0),
+            add("b", Some("goal"), 0.0),
+            set("a", Status::Completed),
+        ]);
+        assert!(close(t.shares_of("goal").completed, 0.5));
+        t.apply(&at(2, vec![set("b", Status::Completed)]));
+        assert!(close(t.shares_of("goal").completed, 1.0));
+        t.apply(&at(3, vec![add("c", Some("goal"), 1.0)]));
+        assert!(close(t.shares_of("goal").completed, 0.0));
     }
 
     #[test]
