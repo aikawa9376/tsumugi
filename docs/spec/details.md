@@ -272,8 +272,10 @@ unfolds them; one alone in its tab lists them without it.
 
 ## Changes
 
-Git file lists with a path outside UTF-8 report a read error. No file in
-such a list can be selected for an operation.
+Git lists files even when a name contains invalid UTF-8. Tsumugi shows
+replacement characters for those bytes and refuses to stage, unstage or
+discard a file by that displayed name, including any other file with the
+same spelling.
 
 A row of **changes** says what is staged of its file and what is not, in two
 letters as Git does: the index's, then the worktree's. With the keys in the
