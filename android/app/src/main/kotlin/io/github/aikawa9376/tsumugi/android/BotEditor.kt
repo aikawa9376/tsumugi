@@ -265,6 +265,7 @@ internal fun BotEditor(
     var schedulesBusy by remember(source) { mutableStateOf(false) }
     var slackBusy by remember(source) { mutableStateOf(false) }
     var preparing by remember(target) { mutableStateOf(false) }
+    var chosen by remember(target) { mutableStateOf<ByteArray?>(null) }
     val blocked = preparing || botEditorBusy(busy, switching.sending, schedulesBusy, slackBusy)
     val enabled = source != null && choices?.editable == true && !blocked
     val close = {
@@ -387,12 +388,17 @@ internal fun BotEditor(
                                 runCatching { prepareBotPicture(ImageDecoder.createSource(resolver, uri)) }.getOrNull()
                             }
                             preparing = false
-                            when {
-                                png == null -> problem = "Cannot read this picture. Choose another image."
-                                !enabled -> problem = "Reconnect before choosing a picture."
-                                else -> update(BotAction.Picture(png))
-                            }
+                            chosen = png
+                            if (png == null) problem = "Cannot read this picture. Choose another image."
                         }
+                    }
+                }
+                // The connection can be down on the way back from the picker.
+                LaunchedEffect(chosen, enabled) {
+                    val png = chosen
+                    if (png != null && enabled) {
+                        chosen = null
+                        update(BotAction.Picture(png))
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {

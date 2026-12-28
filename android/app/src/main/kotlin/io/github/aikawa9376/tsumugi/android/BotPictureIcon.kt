@@ -55,7 +55,8 @@ private fun BotPicture.render(path: String?, darkTheme: Boolean): Bitmap {
     } else {
         paint.textAlign = Paint.Align.CENTER
         paint.typeface = Typeface.create(Typeface.DEFAULT, 600, false)
-        paint.textSize = side * 2 / 3
+        // Drawn at 20dp, where the desktop gives the symbol as much.
+        paint.textSize = side * 3 / 4
         val width = paint.measureText(symbol)
         if (width > side * 0.9f) paint.textSize *= side * 0.9f / width
         canvas.drawText(symbol, side / 2, (side - paint.ascent() - paint.descent()) / 2, paint)
