@@ -159,6 +159,27 @@ pub async fn discard(path: &Path, changes: &[Change]) -> Result<(), Error> {
             restored.push(change);
         }
     }
+    // Restore would overwrite a file recreated at a staged deletion or
+    // rename source, even though that file has a separate row of its own.
+    for old in renamed
+        .iter()
+        .filter_map(|c| c.from.as_deref())
+        .chain(
+            restored
+                .iter()
+                .filter(|c| c.status.starts_with('D'))
+                .map(|c| c.path.as_str()),
+        )
+    {
+        if untracked.iter().any(|c| c.path == old) {
+            continue;
+        }
+        match std::fs::symlink_metadata(path.join(old)) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(fail(format!("cannot check {old}: {error}"))),
+            Ok(_) => return Err(fail(format!("restoring {old} would overwrite a new file"))),
+        }
+    }
     // A rename gives up the new file and takes the old one back.
     let gone: Vec<&Change> = added.iter().chain(&renamed).copied().collect();
     let back: Vec<&Change> = restored.iter().chain(&renamed).copied().collect();
@@ -737,6 +758,21 @@ mod tests {
         assert!(!dir.path().join("new one.txt").exists());
         assert!(!dir.path().join("staged.txt").exists());
         assert!(dir.path().join("kept.txt").exists());
+    }
+
+    #[tokio::test]
+    async fn discarding_a_rename_keeps_a_new_file_at_the_old_path() {
+        let dir = repo();
+        committed(dir.path(), &[("old.txt", "original\n")]);
+        git_in(dir.path(), &["mv", "old.txt", "new.txt"]);
+        let renamed = listed(dir.path(), "new.txt").await;
+        write(dir.path(), "old.txt", "independent work\n");
+        assert!(discard(dir.path(), &[renamed]).await.is_err());
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("old.txt")).unwrap(),
+            "independent work\n"
+        );
+        assert!(dir.path().join("new.txt").exists());
     }
 
     #[tokio::test]
