@@ -208,6 +208,16 @@ pub(crate) async fn git_long_read(path: &Path, args: &[&str]) -> Result<String, 
     crate::run_with_limit("git", &git_args(path, args)?, None, crate::WRITE_LIMIT).await
 }
 
+// A lossy path can name a different file when passed back to Git.
+pub(crate) async fn git_paths(path: &Path, args: &[&str]) -> Result<String, Error> {
+    let mut command = crate::command("git", &git_args(path, args)?, None);
+    let bytes = crate::read_bytes("git", &mut command, crate::WRITE_LIMIT).await?;
+    String::from_utf8(bytes).map_err(|_| Error::Failed {
+        program: "git".into(),
+        stderr: "Cannot list files because a path is not valid UTF-8".into(),
+    })
+}
+
 pub(crate) async fn git_write(path: &Path, args: &[&str]) -> Result<String, Error> {
     crate::run_local_write(&git_args(path, args)?).await
 }
@@ -224,7 +234,7 @@ fn nul_paths(out: &str) -> Vec<String> {
 /// The files changed in a worktree, staged or not, and every untracked one,
 /// each file of an untracked directory too.
 pub async fn changes(path: &Path) -> Result<Vec<Change>, Error> {
-    let out = git_long_read(
+    let out = git_paths(
         path,
         &["status", "--porcelain", "-z", "--untracked-files=all"],
     )
@@ -241,7 +251,7 @@ pub async fn history(path: &Path, n: usize) -> Result<Vec<Commit>, Error> {
 
 /// The files commit `rev` changed.
 pub async fn commit_files(path: &Path, rev: &str) -> Result<Vec<Change>, Error> {
-    let out = git_long_read(
+    let out = git_paths(
         path,
         &[
             "-c",
@@ -332,7 +342,7 @@ pub async fn base_diff(
 /// every untracked one.
 pub async fn base_files(path: &Path, since: &str) -> Result<Vec<Change>, Error> {
     let mut files = compared_files(path, &[since]).await?;
-    let untracked = git_long_read(
+    let untracked = git_paths(
         path,
         &[
             "-c",
@@ -462,7 +472,7 @@ async fn compared_files(path: &Path, revs: &[&str]) -> Result<Vec<Change>, Error
     ];
     args.extend(revs);
     args.push("--");
-    let out = git_long_read(path, &args).await?;
+    let out = git_paths(path, &args).await?;
     Ok(parse_name_status(&out))
 }
 
@@ -581,7 +591,7 @@ pub const FILES: usize = 5000;
 
 /// The files of a worktree git tracks or would track, at most [`FILES`].
 pub async fn files(path: &Path) -> Result<Vec<String>, Error> {
-    let out = git_long_read(
+    let out = git_paths(
         path,
         &[
             "ls-files",
@@ -598,7 +608,7 @@ pub async fn files(path: &Path) -> Result<Vec<String>, Error> {
 /// The paths in a worktree git ignores, relative to it; a directory ignored
 /// whole is named once, with a trailing `/`.
 pub async fn ignored(path: &Path) -> Result<Vec<String>, Error> {
-    let out = git_long_read(
+    let out = git_paths(
         path,
         &[
             "-c",

@@ -8,7 +8,7 @@ use tsumugi_model::StartPoint;
 use tsumugi_model::repository::{Branch, Compared, Comparison, Head, Operation, Rev, Standing};
 
 use crate::Error;
-use crate::git::{UNQUOTED, git_long_read, git_read, git_write, parse_name_status};
+use crate::git::{UNQUOTED, git_long_read, git_paths, git_read, git_write, parse_name_status};
 
 /// The refs tried as the base, in order, when none was chosen and the remote
 /// does not say which branch is its default.
@@ -293,7 +293,7 @@ async fn counts(path: &Path, base: &str) -> Result<(usize, usize), Error> {
 
 async fn read(path: &Path, base: &str, merge_base: &str) -> Result<Comparison, Error> {
     let (ahead, behind) = counts(path, base).await?;
-    let files = git_long_read(
+    let files = git_paths(
         path,
         &[
             "-c",
