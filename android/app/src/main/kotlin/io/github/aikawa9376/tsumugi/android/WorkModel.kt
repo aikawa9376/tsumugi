@@ -1086,6 +1086,9 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     )
 
     internal val botEditorActions = BotEditorActions(
+        drawing = { source ->
+            readBotEditor(source) { phone.readBotDrawing(it, source.generation, source.key.address) }
+        },
         choices = { source ->
             readBotEditor(source) { phone.botChoices(it, source.generation) }
         },
