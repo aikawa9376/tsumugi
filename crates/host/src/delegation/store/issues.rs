@@ -2059,6 +2059,31 @@ mod tests {
     }
 
     #[test]
+    fn a_worked_task_stays_started_when_its_leader_returns_idle_after_a_usage_failure() {
+        use tsumugi_model::State as Live;
+        let (_directory, mut store) = prepared("state.sqlite3");
+        let (task, id) = worked_task(&mut store);
+        let mut lead = tsumugi_model::testing::session("lead").delegation(id).build();
+        lead.cwd = task.dir;
+        lead.status_message = Some("Usage limit reached".into());
+        for (live, expected) in [
+            (Live::Failed, State::Failed),
+            (Live::Waiting(tsumugi_model::Wait::Input), State::Waiting),
+            (Live::Idle, State::Running),
+        ] {
+            lead.state = live;
+            store.follow_local_issues(std::slice::from_ref(&lead)).unwrap();
+            assert_eq!(store.local_issue_named(&task.id).unwrap().1.state, expected);
+        }
+        lead.state = Live::Failed;
+        store.follow_local_issues(std::slice::from_ref(&lead)).unwrap();
+        lead.delegation = Some(store.register(super::super::tests::new(None, "back")).unwrap().0);
+        lead.state = Live::Idle;
+        store.follow_local_issues(&[lead]).unwrap();
+        assert_eq!(store.local_issue_named(&task.id).unwrap().1.state, State::Running);
+    }
+
+    #[test]
     fn a_listed_exit_fails_a_worked_task_until_its_leader_restarts() {
         let (_directory, mut store) = prepared("state.sqlite3");
         let (task, id) = worked_task(&mut store);

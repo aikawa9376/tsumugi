@@ -1607,6 +1607,62 @@ mod tests {
     }
 
     #[test]
+    fn an_idle_issue_shows_only_its_own_accounts_unexpired_usage_reset() {
+        use tsumugi_model::usage::{Limit, Severity, Window};
+        let mut task = issue("i", "/", None, LocalIssueState::Running);
+        task.session = Some("lead".into());
+        let mut work = work(Vec::new(), &[]);
+        let lead: tsumugi_model::Session = session("lead").state(State::Idle).into();
+        let account = tsumugi_protocol::Account { agent: lead.agent, home: lead.home.clone() };
+        work.tree.listed.as_mut().unwrap().tree.workspaces[0].worktrees[0].sessions = vec![lead];
+        let mut limit = Limit {
+            window: Window::Session,
+            percent: 100.0,
+            resets_ms: Some(1),
+            severity: Severity::Critical,
+        };
+        work.details.usage.insert(account.clone(), vec![limit.clone()]);
+        assert_eq!(entry(&work, &task).label, "Idle");
+        limit.resets_ms = Some(tsumugi_model::time::now_ms() + 3_600_000);
+        work.details.usage.insert(account.clone(), vec![limit]);
+        let shown = entry(&work, &task);
+        assert!(shown.label.starts_with("Idle · usage resets "));
+        assert_eq!(shown.tone, MobileStatusTone::Idle);
+        assert!(!shown.pulse);
+        assert_eq!(shown.state, "running");
+        work.details.unavailable.insert(account);
+        assert_eq!(entry(&work, &task).label, "Idle");
+    }
+
+    #[test]
+    fn issue_counts_follow_the_live_row_in_overview_and_project_details() {
+        let mut task = issue("i", "/", Some("api"), LocalIssueState::Starting);
+        task.session = Some("lead".into());
+        let mut plain = task.clone();
+        plain.id = "plain".into();
+        plain.project = None;
+        let mut work = work(vec![task, plain], &[]);
+        for (state, label, idle, running, waiting) in [
+            (State::Idle, "Idle", 1, 0, 0),
+            (State::Working, "Running", 0, 1, 0),
+            (State::Background, "In background", 0, 1, 0),
+            (State::Waiting(Wait::Input), "Waiting", 0, 0, 1),
+        ] {
+            work.tree.listed.as_mut().unwrap().tree.workspaces[0].worktrees[0].sessions =
+                vec![session("lead").state(state).into()];
+            let shown = overview(&work);
+            let project = &shown.projects[0];
+            for counts in [&project.tasks, &shown.issues] {
+                assert_eq!((counts.idle, counts.running, counts.waiting), (idle, running, waiting));
+            }
+            assert_eq!(project.active[0].label, label);
+            assert_eq!(project.active[0].pulse, running == 1);
+            assert_eq!(project.detail.tasks.rows[0].detail, label);
+            assert_eq!(project.detail.tasks.summary.contains("1 running"), running == 1);
+        }
+    }
+
+    #[test]
     fn running_issues_follow_the_session_until_the_issue_waits() {
         let mut work = work(Vec::new(), &[]);
         let mut task = issue("i", "/", None, LocalIssueState::Running);
@@ -1635,7 +1691,7 @@ mod tests {
         work.tree.replies = Some(["lead".to_owned()].into_iter().collect());
         assert_eq!(entry(&work, &task).label, "Waiting");
         work.tree.replies = Some(Default::default());
-        assert_eq!(entry(&work, &task).label, "Running");
+        assert_eq!(entry(&work, &task).label, "Idle");
         task.state = LocalIssueState::Done;
         assert_eq!(entry(&work, &task).label, "Done");
     }
@@ -1843,7 +1899,8 @@ mod tests {
                 waiting: 1,
                 done: 1,
                 failed: 1,
-                closed: 2
+                closed: 2,
+                idle: 0,
             }
         );
         let active: Vec<_> = overview.projects[0]

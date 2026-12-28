@@ -319,12 +319,14 @@ mod tests {
             done: 5,
             failed: 6,
             closed: 7,
+            idle: 8,
         });
         assert_eq!(
             rows,
             [
                 row("Running", 3, MobileStatusTone::Working),
                 row("Waiting", 4, MobileStatusTone::Attention),
+                row("Idle", 8, MobileStatusTone::Idle),
                 row("Queued", 2, MobileStatusTone::Working),
                 row("Failed", 6, MobileStatusTone::Error),
                 row("Open", 1, MobileStatusTone::Idle),
