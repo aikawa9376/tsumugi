@@ -211,3 +211,9 @@ pub(super) fn listen(area: &gtk::DrawingArea, keys: &Rc<Keys>) {
         Stop
     });
 }
+
+#[test]
+fn ime_offsets_count_surrogate_pairs_twice(){
+ assert_eq!(caret("あ𠮷い",2),3);
+ assert_eq!(caret("あ",-1),0);
+}
