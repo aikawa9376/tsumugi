@@ -37,6 +37,37 @@ fn paths(changes: &[&Change]) -> Vec<String> {
     found
 }
 
+/// The names of `names` that hold a replacement character, which can be
+/// literal or stand for invalid bytes.
+fn suspect<'a>(names: impl Iterator<Item = &'a str>) -> Vec<&'a str> {
+    names
+        .filter(|name| name.contains(char::REPLACEMENT_CHARACTER))
+        .collect()
+}
+
+/// Refuse a suspect name that is not a file's own: only the raw status can
+/// tell whether that spelling is safe to give back to Git.
+async fn check_names(path: &Path, suspect: Vec<&str>) -> Result<(), Error> {
+    if suspect.is_empty() {
+        return Ok(());
+    }
+    let lossy = crate::git::lossy_names(path).await?;
+    match suspect.into_iter().find(|name| lossy.contains(*name)) {
+        Some(name) => Err(fail(format!(
+            "Cannot change {name} because its name is not valid UTF-8"
+        ))),
+        None => Ok(()),
+    }
+}
+
+async fn check_changes(path: &Path, changes: &[Change]) -> Result<(), Error> {
+    let names = changes
+        .iter()
+        .flat_map(|change| [Some(change.path.as_str()), change.from.as_deref()])
+        .flatten();
+    check_names(path, suspect(names)).await
+}
+
 fn refuse_conflicts(changes: &[Change], what: &str) -> Result<(), Error> {
     match changes.iter().find(|c| c.is_conflicted()) {
         Some(c) => Err(Error::Failed {
@@ -74,6 +105,7 @@ async fn born(path: &Path) -> bool {
 /// file it deleted is deleted there, and a file in conflict is marked
 /// resolved as it stands.
 pub async fn stage(path: &Path, changes: &[Change]) -> Result<(), Error> {
+    check_changes(path, changes).await?;
     // Only a rename on the worktree side still needs its source staged.
     let files: Vec<_> = changes
         .iter()
@@ -102,6 +134,14 @@ pub async fn apply_patch(
     index: bool,
     reverse: bool,
 ) -> Result<(), Error> {
+    let names = patch
+        .lines()
+        .take_while(|line| !line.starts_with("@@ "))
+        .filter_map(|line| {
+            line.strip_prefix("--- a/")
+                .or_else(|| line.strip_prefix("+++ b/"))
+        });
+    check_names(path, suspect(names)).await?;
     let file = tempfile::NamedTempFile::new().map_err(|source| Error::Spawn {
         program: "git".into(),
         source,
@@ -135,6 +175,7 @@ pub async fn stage_all(path: &Path) -> Result<(), Error> {
 /// Take every change of `changes` out of the index, leaving the worktree as
 /// it is. A file in conflict has no staged side to take out.
 pub async fn unstage(path: &Path, changes: &[Change]) -> Result<(), Error> {
+    check_changes(path, changes).await?;
     refuse_conflicts(changes, "unstage")?;
     let all: Vec<&Change> = changes.iter().collect();
     let files = paths(&all);
@@ -155,6 +196,7 @@ pub async fn unstage(path: &Path, changes: &[Change]) -> Result<(), Error> {
 /// to the last commit, and a file that commit does not have is deleted. What
 /// this loses cannot be had back, so whoever asks has asked the user first.
 pub async fn discard(path: &Path, changes: &[Change]) -> Result<(), Error> {
+    check_changes(path, changes).await?;
     refuse_conflicts(changes, "discard")?;
     let (mut untracked, mut added, mut renamed, mut restored) = (vec![], vec![], vec![], vec![]);
     for change in changes {
@@ -617,6 +659,118 @@ mod tests {
             .into_iter()
             .find(|c| c.path == path)
             .unwrap_or_else(|| panic!("{path} is not listed"))
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn non_utf8_names_cannot_be_discarded_as_their_lossy_spelling() {
+        use std::os::unix::ffi::OsStrExt;
+        let dir = repo();
+        let root = dir.path();
+        committed(root, &[("tracked", "base")]);
+        let name = "bad\u{fffd}.txt";
+        write(root, name, "keep");
+        assert_eq!(listed(root, name).await.path, name);
+        let invalid = root.join(std::ffi::OsStr::from_bytes(b"bad\xff.txt"));
+        std::fs::write(&invalid, "other").unwrap();
+        write(root, "other", "safe");
+        let rows = changes(root).await.unwrap();
+        assert_eq!(rows.iter().filter(|c| c.path == name).count(), 2);
+        assert!(rows.iter().any(|c| c.path == "other"));
+        assert!(
+            crate::git::files(root)
+                .await
+                .unwrap()
+                .iter()
+                .any(|p| p == "other")
+        );
+        assert!(
+            crate::git::base_files(root, "HEAD")
+                .await
+                .unwrap()
+                .iter()
+                .any(|c| c.path == "other")
+        );
+        let row = rows.iter().find(|c| c.path == name).unwrap();
+        for error in [
+            discard(root, std::slice::from_ref(row)).await.unwrap_err(),
+            discard(root, &rows).await.unwrap_err(),
+            stage(root, &rows).await.unwrap_err(),
+        ] {
+            assert!(error.to_string().contains("its name is not valid UTF-8"));
+        }
+        assert_eq!(std::fs::read_to_string(&invalid).unwrap(), "other");
+        assert_eq!(std::fs::read_to_string(root.join(name)).unwrap(), "keep");
+        assert_eq!(std::fs::read_to_string(root.join("other")).unwrap(), "safe");
+        assert_eq!(changes(root).await.unwrap(), rows);
+        discard(root, &[listed(root, "other").await]).await.unwrap();
+        std::fs::remove_file(invalid).unwrap();
+        stage(root, &[listed(root, name).await]).await.unwrap();
+        unstage(root, &[listed(root, name).await]).await.unwrap();
+        discard(root, &[listed(root, name).await]).await.unwrap();
+        assert!(!root.join(name).exists());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_non_utf8_rename_source_is_listed_but_cannot_be_written() {
+        use std::os::unix::ffi::OsStrExt;
+        let dir = repo();
+        let root = dir.path();
+        let old = root.join(std::ffi::OsStr::from_bytes(b"old\xff"));
+        std::fs::write(&old, "content").unwrap();
+        committed(root, &[("ordinary", "original")]);
+        std::fs::rename(old, root.join("new")).unwrap();
+        write(root, "ordinary", "modified");
+        stage_all(root).await.unwrap();
+        let renamed = listed(root, "new").await;
+        assert_eq!(renamed.from.as_deref(), Some("old\u{fffd}"));
+        let rows = [renamed];
+        for error in [
+            unstage(root, &rows).await.unwrap_err(),
+            discard(root, &rows).await.unwrap_err(),
+        ] {
+            assert!(error.to_string().contains("its name is not valid UTF-8"));
+        }
+        assert!(root.join("new").exists());
+        git_in(root, &["commit", "-q", "-m", "rename"]);
+        for files in [
+            crate::git::commit_files(root, "HEAD").await.unwrap(),
+            crate::git::since_files(root, "HEAD^").await.unwrap(),
+            crate::branch::compare(root, Some("HEAD^")).await.files,
+        ] {
+            assert!(files.iter().any(|c| c.path == "ordinary"));
+            assert!(
+                files
+                    .iter()
+                    .any(|c| c.from.as_deref() == Some("old\u{fffd}"))
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_non_utf8_twin_blocks_a_hunk_but_not_an_unrelated_replacement_character() {
+        use std::os::unix::ffi::OsStrExt;
+        let dir = repo();
+        let root = dir.path();
+        let name = "a\u{fffd}.txt";
+        committed(root, &[(name, "one\ntwo\nthree\n")]);
+        let invalid = root.join(std::ffi::OsStr::from_bytes(b"a\xff.txt"));
+        std::fs::write(&invalid, "other").unwrap();
+        let patch = SOME_LINES.replace("a.txt", name);
+        let error = apply_patch(root, &patch, false, false).await.unwrap_err();
+        assert!(error.to_string().contains("its name is not valid UTF-8"));
+        assert_eq!(
+            std::fs::read_to_string(root.join(name)).unwrap(),
+            "one\ntwo\nthree\n"
+        );
+        write(root, "different\u{fffd}", "unrelated");
+        discard(root, &[listed(root, "different\u{fffd}").await])
+            .await
+            .unwrap();
+        std::fs::remove_file(invalid).unwrap();
+        apply_patch(root, &patch, false, false).await.unwrap();
     }
 
     #[tokio::test]

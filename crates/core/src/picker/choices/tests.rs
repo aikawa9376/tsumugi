@@ -337,6 +337,7 @@ fn a_row_draws_a_directory_by_its_short_path_a_session_by_its_name_and_place_and
         lines(&found, Path::new(HOME)),
         [
             Line {
+                bot: None,
                 heading: None,
                 name: SCRATCH.into(),
                 place: None,
@@ -344,6 +345,7 @@ fn a_row_draws_a_directory_by_its_short_path_a_session_by_its_name_and_place_and
                 mark: Mark::Scratch,
             },
             Line {
+                bot: None,
                 heading: Some("Sessions"),
                 name: "add tokens".into(),
                 place: Some("api › oauth".into()),
@@ -351,6 +353,7 @@ fn a_row_draws_a_directory_by_its_short_path_a_session_by_its_name_and_place_and
                 mark: Mark::Session,
             },
             Line {
+                bot: None,
                 heading: Some("Start in"),
                 name: "~/src/x".into(),
                 place: None,
@@ -406,6 +409,7 @@ fn a_clone_row_draws_the_repository_s_place_under_a_heading_of_its_own() {
     assert_eq!(
         lines(&found, Path::new(HOME)),
         [Line {
+            bot: None,
             heading: Some("Clone with ghq"),
             name: "github.com/o/r".into(),
             place: None,
@@ -422,6 +426,7 @@ fn an_owner_row_draws_the_owner_and_the_help_row_what_to_type() {
         lines(&found, Path::new(HOME)),
         [
             Line {
+                bot: None,
                 heading: Some("GitHub owners"),
                 name: "o".into(),
                 place: None,
@@ -429,6 +434,7 @@ fn an_owner_row_draws_the_owner_and_the_help_row_what_to_type() {
                 mark: Mark::Owner,
             },
             Line {
+                bot: None,
                 heading: None,
                 name: GITHUB_HELP.into(),
                 place: None,

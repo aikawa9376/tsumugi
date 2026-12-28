@@ -61,6 +61,20 @@ pub enum Reach {
     Machine { retryable: bool },
 }
 
+impl Target {
+    pub(crate) fn in_details(&self) -> bool {
+        matches!(
+            self,
+            Self::Link { .. }
+                | Self::Pinned { .. }
+                | Self::Commit { .. }
+                | Self::Change { .. }
+                | Self::Panel
+                | Self::Code
+        )
+    }
+}
+
 /// `action` as a right-click menu offers it, by what its row in the table
 /// of actions calls it there.
 fn offer(action: Action) -> (Action, &'static str) {

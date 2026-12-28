@@ -170,17 +170,18 @@ fn DetailsSide(focused: bool, shown: bool) -> Element {
     let panel = if shown {
         // Read, so the last input shown follows a pane started.
         let _ = (ui.local.attached)();
-        // The middle's worktree, which the panel describes even with no window
-        // open in it.
-        let current = app.content.read().place.clone();
-        let active = app.content.read().active().cloned();
+        let current = app.details.read().shown.worktree.clone();
+        let environment = app.shown_environment();
+        let active = app
+            .content
+            .read()
+            .active()
+            .filter(|tab| tab.environment() == &environment)
+            .cloned();
         let outside_git = {
-            let environment = app.shown_environment();
             let hosts = app.hosts.read();
             let tree = tsumugi_core::tree::listed(hosts.work(&environment));
-            let workspace = current
-                .as_ref()
-                .and_then(|p| tree.workspace_of(&p.worktree));
+            let workspace = current.as_ref().and_then(|p| tree.workspace_of(p));
             workspace.is_some_and(|w| !w.git)
         };
         let live_input_ms = active.as_ref().and_then(|tab| {
@@ -208,16 +209,18 @@ fn DetailsSide(focused: bool, shown: bool) -> Element {
                 .unwrap_or_default();
             (tab_keys, back_keys)
         };
+        let kill_in = environment.clone();
         let panel = rsx! {
                 details::DetailsPanel {
-                        worktree: current.as_ref().map(|p| p.worktree.clone()),
+                        key: "{environment:?}",
+                        worktree: current,
                         kind: if outside_git { details::Worktree::OutsideGit } else { details::Worktree::Repository },
                         live_input_ms,
                         agent,
                         tab_keys,
                         back_keys,
                         on_kill: move |(session, process): (Session, Process)| {
-                            if let Some(ask) = Ask::kill_process(&app.shown_environment(), Some(&session), Some(&Entry::Process(process))) {
+                            if let Some(ask) = Ask::kill_process(&kill_in, Some(&session), Some(&Entry::Process(process))) {
                                 app.dispatch(Msg::Confirm(Box::new(ask)));
                             }
                         },

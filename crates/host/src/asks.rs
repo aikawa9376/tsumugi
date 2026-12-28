@@ -278,12 +278,10 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
             .await
             .map(|exists| Answer::BotHomeChat { exists })
             .map_err(|error| error.message),
-        Ask::ReadBotPicture { hash } => {
-            delegation::with_store(&delegation::root(), move |store| store.bot_picture(&hash))
-                .await
-                .map(|url| Answer::Picture { url })
-                .map_err(|error| error.message)
-        }
+        Ask::ReadBotPicture { hash } => crate::bots::picture(hash)
+            .await
+            .map(|url| Answer::Picture { url })
+            .map_err(|error| error.message),
         Ask::SetBotPicture { id, data } => crate::bots::set_picture(watched, id, data)
             .await
             .map(|()| Answer::Done)

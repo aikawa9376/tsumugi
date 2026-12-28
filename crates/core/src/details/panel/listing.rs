@@ -467,10 +467,13 @@ pub fn entry_listing(details: &Details, work: Option<Work<'_>>) -> Option<Listin
 /// The change the worktree shown is on: what was read of the working copy's
 /// files, while it was.
 pub fn working_copy(details: &Details, work: Option<Work<'_>>) -> Option<View> {
-    let worktree = details.shown.worktree.as_ref()?;
+    working_copy_at(details.shown.worktree.as_deref()?, work)
+}
+
+pub(crate) fn working_copy_at(worktree: &Path, work: Option<Work<'_>>) -> Option<View> {
     let spot = Spot::Files(Rev::WorkingCopy);
     let read = work?.details.repository(worktree, &spot)?;
-    Some(View::of(worktree.clone(), read.clone()))
+    Some(View::of(worktree.to_path_buf(), read.clone()))
 }
 
 /// What was read of the log of the worktree shown, while it was.

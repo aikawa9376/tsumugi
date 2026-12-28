@@ -10,13 +10,55 @@ pub(crate) struct NativeSize(Signal<Option<(Tab, Size)>>);
 
 /// Subscribes to the native size, independently of the page font's metrics.
 pub(crate) fn size_for(tab: &Tab) -> Option<Size> {
-    try_consume_context::<NativeSize>().and_then(|size| {
-        size.0
-            .read()
-            .as_ref()
-            .filter(|(shown, _)| shown == tab)
-            .map(|(_, size)| *size)
+    let size = try_consume_context::<NativeSize>()?;
+    display_size(size.0.read().as_ref(), tab, || false)
+}
+
+fn display_size(
+    shown: Option<&(Tab, Size)>,
+    tab: &Tab,
+    switching: impl FnOnce() -> bool,
+) -> Option<Size> {
+    let (current, size) = shown?;
+    (current == tab || switching()).then_some(*size)
+}
+
+/// The overlay stays up while the page measures its next console. Its cell
+/// metrics can place the caret meanwhile, but must never resize the new PTY.
+pub(crate) fn paint_size(
+    app: crate::bridge::AppCtx,
+    hub: &crate::console::Hub,
+    tab: &Tab,
+    pane: &tsumugi_term::Pane,
+) -> Option<Size> {
+    let size = try_consume_context::<NativeSize>()?;
+    display_size(size.0.read().as_ref(), tab, || {
+        eligible(app, hub, Some(tab), Some(pane))
     })
+}
+
+fn eligible(
+    app: crate::bridge::AppCtx,
+    hub: &crate::console::Hub,
+    tab: Option<&Tab>,
+    pane: Option<&tsumugi_term::Pane>,
+) -> bool {
+    #[cfg(unix)]
+    if tab.is_some_and(|t| hub.gui(t).is_some()) {
+        return false;
+    }
+    #[cfg(not(unix))]
+    let _ = hub;
+    presents(
+        app.config.peek().settings.console.renderer,
+        tab,
+        app.content.peek().reading_conversation(),
+    ) && pane.is_some_and(|p| p.pictures().is_empty() && !p.exited())
+        && !app.console.peek().reading
+        && app.held().is_empty()
+        && app.content.peek().drag.is_none()
+        && app.content.peek().moving.is_none()
+        && app.chrome.peek().panels.drag.is_none()
 }
 
 #[cfg(target_os = "linux")]
@@ -69,7 +111,6 @@ pub(crate) fn choose_backend() {
     }
 }
 
-#[cfg(any(target_os = "linux", test))]
 fn presents(
     renderer: tsumugi_core::settings::TerminalRenderer,
     tab: Option<&Tab>,
@@ -220,6 +261,22 @@ fn frame(screen: &tsumugi_term::Screen, focused: bool) -> String {
 mod tests {
     use super::*;
     use tsumugi_term::{Cursor, CursorShape, Line, Palette, Run, Screen, Style};
+
+    #[test]
+    fn only_paint_can_borrow_the_visible_display_during_a_switch() {
+        let env = tsumugi_model::EnvironmentId::unbound();
+        let first = Tab::Session(env.clone(), "one".into());
+        let next = Tab::Session(env, "two".into());
+        let size = Size::new(80, 24);
+        let shown = Some((first.clone(), size));
+        assert_eq!(display_size(None, &next, || true), None);
+        assert_eq!(
+            display_size(shown.as_ref(), &first, || unreachable!()),
+            Some(size)
+        );
+        assert_eq!(display_size(shown.as_ref(), &next, || false), None);
+        assert_eq!(display_size(shown.as_ref(), &next, || true), Some(size));
+    }
 
     #[test]
     fn a_window_drawing_with_kitty_opens_through_x11_when_an_x_server_is_there() {

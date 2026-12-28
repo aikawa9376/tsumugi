@@ -645,6 +645,23 @@ pub(super) fn run(
                     "no link to the environment; the request is dropped"
                 ),
             },
+            Effect::Open {
+                ref environment, ..
+            }
+            | Effect::Reveal {
+                ref environment, ..
+            }
+            | Effect::OpenPort {
+                ref environment, ..
+            }
+            | Effect::Viewer {
+                ref environment, ..
+            } if !links.shows(environment) => {
+                tracing::warn!(
+                    ?environment,
+                    "no link to the environment, dropping the local action"
+                );
+            }
             effect => local(effect),
         }
     }

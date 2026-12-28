@@ -587,28 +587,28 @@ fn apply(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
             None => Vec::new(),
         },
         Msg::DetailsKey(key) => {
-            let environment = content::shown_environment(state);
+            let environment = state.details.shown.environment.clone();
             details::press(&mut state.details, state.hosts.whole(&environment), key)
         }
         Msg::DetailsClick(at) => {
-            let environment = content::shown_environment(state);
+            let environment = state.details.shown.environment.clone();
             details::click(&mut state.details, state.hosts.whole(&environment), at)
         }
         Msg::DetailsOpenRow(at) => {
-            let environment = content::shown_environment(state);
+            let environment = state.details.shown.environment.clone();
             details::open_row(&mut state.details, state.hosts.whole(&environment), at)
         }
         Msg::DetailsJump(at) => {
-            let environment = content::shown_environment(state);
+            let environment = state.details.shown.environment.clone();
             details::jump_to(&mut state.details, state.hosts.whole(&environment), at)
         }
         Msg::DetailsSelect(at) => {
-            let environment = content::shown_environment(state);
+            let environment = state.details.shown.environment.clone();
             details::select(&mut state.details, state.hosts.whole(&environment), at)
         }
         Msg::DetailsBack => details::back(&mut state.details),
         Msg::DetailsReadAgain => vec![Effect::Host {
-            environment: content::shown_environment(state),
+            environment: state.details.shown.environment.clone(),
             request: Request::ReadAgain,
         }],
         Msg::CommandsWanted => vec![Effect::Host {

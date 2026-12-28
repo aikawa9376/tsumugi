@@ -170,10 +170,10 @@ pub(crate) fn DetailsPanel(
         return last.borrow().clone().unwrap_or_else(|| rsx! {});
     }
     let details = app.details.read().clone();
-    let environment = app.shown_environment();
+    let environment = details.shown.environment.clone();
     let hosts = app.hosts.read();
     let readings = app.readings.read();
-    let work = hosts.joined(&environment, &readings);
+    let work = details.shown.joined(&hosts, &readings);
     let tabs = details.shown.surface().tabs;
     let now = details.drill.tab().min(tabs.len().saturating_sub(1));
     let opened_repository = details.drill.spot().is_some();

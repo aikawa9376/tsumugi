@@ -906,7 +906,7 @@ into a heading or a workspace goes to its first row, as in a directory.
 
 In the tree, tabs and agents panel, running work breathes: the dot fades and
 returns with a ripple around it, unless you prefer reduced motion. It moves in
-four steps a second, and stands still while another window has the keys, as
+two steps a second, and stands still while another window has the keys, as
 each step paints the whole window where WebKit has no GPU. Waiting
 sessions keep their amber and do not pulse. Session rows show how long the
 current work has run when known.

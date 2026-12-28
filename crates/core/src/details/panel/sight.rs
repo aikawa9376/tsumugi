@@ -29,12 +29,15 @@ pub fn pulls_wanted(details: &Details, work: Option<&WorkSnapshot>) -> Option<Pa
 /// The pull request open for the branch the worktree shown has checked out,
 /// as last read: the root of its repository and its number.
 pub fn branch_pull(details: &Details, work: Option<&WorkSnapshot>) -> Option<(PathBuf, u64)> {
-    let worktree = details.shown.worktree.as_ref()?;
+    pull_at(details.shown.worktree.as_deref()?, work)
+}
+
+pub(crate) fn pull_at(worktree: &Path, work: Option<&WorkSnapshot>) -> Option<(PathBuf, u64)> {
     let workspace = crate::tree::listed(work).workspace_of(worktree)?;
     let branch = workspace
         .worktrees
         .iter()
-        .find(|w| &w.worktree.path == worktree)?
+        .find(|w| w.worktree.path == worktree)?
         .worktree
         .branch
         .as_ref()?;

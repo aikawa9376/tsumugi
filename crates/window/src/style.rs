@@ -86,6 +86,14 @@ fn running_dots_breathe_and_ripple_together_unless_reduced_motion() {
 }
 
 #[test]
+fn all_work_marks_share_two_ticks_per_second() {
+    assert!(CSS.contains("--dur-ripple: 2000ms"));
+    assert!(CSS.contains("--tick-half: steps(2, end)"));
+    assert!(CSS.contains("--tick-whole: steps(4, end)"));
+    assert!(CSS.contains("--tick-spin: steps(4, end)"));
+}
+
+#[test]
 fn what_plays_without_end_moves_in_steps() {
     let endless: Vec<_> = CSS
         .split([';', '{', '}'])

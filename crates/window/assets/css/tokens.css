@@ -126,10 +126,10 @@
   /* What plays without end moves in steps, not on every frame: where WebKit
      has no GPU, each frame of even one dot is painted by the processor and
      copied to the whole window. Halves and wholes of a ripple share ticks,
-     four a second. */
-  --tick-half: steps(4, end);
-  --tick-whole: steps(8, end);
-  --tick-spin: steps(8, end);
+     two a second. */
+  --tick-half: steps(2, end);
+  --tick-whole: steps(4, end);
+  --tick-spin: steps(4, end);
   --dur-fast: 100ms;
   --dur-base: 160ms;
   --dur-panel: 210ms;
