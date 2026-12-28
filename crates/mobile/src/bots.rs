@@ -237,8 +237,15 @@ pub struct BotDrawing {
 
 #[derive(Debug, Clone, uniffi::Enum)]
 pub enum BotAction {
-    DrawPicture { profile: String, hint: String, previous: Option<String> },
-    FinishDrawing { run: String, adopt: bool },
+    DrawPicture {
+        profile: String,
+        hint: String,
+        previous: Option<String>,
+    },
+    FinishDrawing {
+        run: String,
+        adopt: bool,
+    },
     Picture {
         png: Option<Vec<u8>>,
     },
@@ -296,7 +303,16 @@ impl BotAction {
     pub(crate) fn ask(self, target: &BotAddress) -> Result<Ask, String> {
         let id = target.bot.clone();
         Ok(match self {
-            Self::DrawPicture { profile, hint, previous } => Ask::DrawBotPicture { id, profile, hint, previous },
+            Self::DrawPicture {
+                profile,
+                hint,
+                previous,
+            } => Ask::DrawBotPicture {
+                id,
+                profile,
+                hint,
+                previous,
+            },
             Self::FinishDrawing { run, adopt } => Ask::FinishBotDrawing { id, run, adopt },
             Self::Picture { png } => Ask::SetBotPicture {
                 id,
@@ -588,8 +604,19 @@ mod tests {
     fn bot_drawing_actions_and_reads_require_99() {
         use tsumugi_protocol::Version;
         for ask in [
-            BotAction::DrawPicture { profile: "c".into(), hint: "blue".into(), previous: None }.ask(&address("a")).unwrap(),
-            BotAction::FinishDrawing { run: "r".into(), adopt: true }.ask(&address("a")).unwrap(),
+            BotAction::DrawPicture {
+                profile: "c".into(),
+                hint: "blue".into(),
+                previous: None,
+            }
+            .ask(&address("a"))
+            .unwrap(),
+            BotAction::FinishDrawing {
+                run: "r".into(),
+                adopt: true,
+            }
+            .ask(&address("a"))
+            .unwrap(),
             Ask::ReadBotDrawing { id: "a".into() },
         ] {
             assert!(crate::link::check_direct(Version(98), &ask).is_err());

@@ -402,7 +402,9 @@ pub enum Ask {
         id: String,
         on: bool,
     },
-    ReadBotDrawing { id: String },
+    ReadBotDrawing {
+        id: String,
+    },
     DrawBotPicture {
         id: String,
         profile: String,

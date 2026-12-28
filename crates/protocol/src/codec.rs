@@ -989,13 +989,27 @@ mod tests {
         assert!(!read.mutates());
         round_trips(read);
         for ask in [
-            Ask::DrawBotPicture { id: "b".into(), profile: "c".into(), hint: "blue".into(), previous: None },
-            Ask::FinishBotDrawing { id: "b".into(), run: "r".into(), adopt: false },
+            Ask::DrawBotPicture {
+                id: "b".into(),
+                profile: "c".into(),
+                hint: "blue".into(),
+                previous: None,
+            },
+            Ask::FinishBotDrawing {
+                id: "b".into(),
+                run: "r".into(),
+                adopt: false,
+            },
         ] {
             assert!(ask.mutates());
             round_trips(ask);
         }
-        round_trips(Answer::BotDrawing { profiles: vec![("c".into(), "Codex".into())], run: Some("r".into()), png: Some("AA==".into()), error: None });
+        round_trips(Answer::BotDrawing {
+            profiles: vec![("c".into(), "Codex".into())],
+            run: Some("r".into()),
+            png: Some("AA==".into()),
+            error: None,
+        });
     }
 
     #[test]

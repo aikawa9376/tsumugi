@@ -144,15 +144,37 @@ fn drawing_thread(line: &str) -> Option<uuid::Uuid> {
 fn drawing_problem(message: &str) -> String {
     let message = message.to_ascii_lowercase();
     let mentions = |words: &[&str]| words.iter().any(|word| message.contains(word));
-    if mentions(&["quota", "limit reached", "usage limit", "rate limit", "429", "credits"]) {
+    if mentions(&[
+        "quota",
+        "limit reached",
+        "usage limit",
+        "rate limit",
+        "429",
+        "credits",
+    ]) {
         "Codex reached its usage limit. Try later or choose another profile."
-    } else if mentions(&["401", "unauthorized", "log in", "login", "sign in", "authentication", "api key"]) {
+    } else if mentions(&[
+        "401",
+        "unauthorized",
+        "log in",
+        "login",
+        "sign in",
+        "authentication",
+        "api key",
+    ]) {
         "Sign in to this Codex profile on the work host."
-    } else if mentions(&["disabled", "unavailable", "not available", "not enabled", "not supported"]) {
+    } else if mentions(&[
+        "disabled",
+        "unavailable",
+        "not available",
+        "not enabled",
+        "not supported",
+    ]) {
         "Image generation is disabled or unavailable for this Codex profile."
     } else {
         "Codex returned no image. Check that this profile supports image generation."
-    }.into()
+    }
+    .into()
 }
 
 struct OutputFolder(std::path::PathBuf);
@@ -174,31 +196,67 @@ impl OutputFolder {
                 && entry.file_type().is_ok_and(|kind| kind.is_file())
         })?;
         let mut bytes = Vec::new();
-        std::fs::File::open(file.path()).ok()?.take(limit as u64 + 1).read_to_end(&mut bytes).ok()?;
+        std::fs::File::open(file.path())
+            .ok()?
+            .take(limit as u64 + 1)
+            .read_to_end(&mut bytes)
+            .ok()?;
         Some(bytes)
     }
 }
 
 /// A single private Codex request. Its JSON events omit the saved path.
-pub async fn draw(context: &AgentContext, dir: &Path, prompt: &str, limit: usize) -> Result<Vec<u8>, String> {
+pub async fn draw(
+    context: &AgentContext,
+    dir: &Path,
+    prompt: &str,
+    limit: usize,
+) -> Result<Vec<u8>, String> {
     use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
     if context.agent() != Agent::Codex || prompt.len() > MAX_PROMPT {
         return Err("Choose Codex and shorten the picture description.".into());
     }
-    let home = context.home.clone().or_else(|| context.variable("CODEX_HOME"))
+    let home = context
+        .home
+        .clone()
+        .or_else(|| context.variable("CODEX_HOME"))
         .or_else(|| std::env::home_dir().map(|home| home.join(".codex")))
         .ok_or("Cannot locate the Codex profile")?;
     let images = dir.join(home).join("generated_images");
-    let args = ["exec", "--json", "--ephemeral", "--skip-git-repo-check", "--ignore-user-config",
-        "--ignore-rules", "--no-read-memories", "--no-subagents", "-s", "read-only",
-        "-m", "gpt-6-luna", "--effort", "low", "-"];
-    let (program, args, env) = launch_in(context, args.into_iter().map(String::from).collect(), vec![]);
+    let args = [
+        "exec",
+        "--json",
+        "--ephemeral",
+        "--skip-git-repo-check",
+        "--ignore-user-config",
+        "--ignore-rules",
+        "--no-read-memories",
+        "--no-subagents",
+        "-s",
+        "read-only",
+        "-m",
+        "gpt-6-luna",
+        "--effort",
+        "low",
+        "-",
+    ];
+    let (program, args, env) = launch_in(
+        context,
+        args.into_iter().map(String::from).collect(),
+        vec![],
+    );
     crate::count_agent(&program, &args);
     let mut folder = None;
     let mut child = tokio::process::Command::new(program)
-        .args(args).envs(env).current_dir(dir)
-        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
-        .kill_on_drop(true).spawn().map_err(|e| format!("Cannot start Codex on the work host: {e}"))?;
+        .args(args)
+        .envs(env)
+        .current_dir(dir)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|e| format!("Cannot start Codex on the work host: {e}"))?;
     let mut input = child.stdin.take().unwrap();
     let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
     let mut stderr = child.stderr.take().unwrap();
@@ -212,7 +270,9 @@ pub async fn draw(context: &AgentContext, dir: &Path, prompt: &str, limit: usize
         let read = async {
             if let Some(line) = lines.next_line().await? {
                 folder = drawing_thread(&line).map(|id| OutputFolder(images.join(id.to_string())));
-                if folder.is_none() { diagnostics.push_str(&line); }
+                if folder.is_none() {
+                    diagnostics.push_str(&line);
+                }
             }
             while let Some(line) = lines.next_line().await? {
                 if diagnostics.len() < 65536 {
@@ -221,14 +281,18 @@ pub async fn draw(context: &AgentContext, dir: &Path, prompt: &str, limit: usize
             }
             Ok::<_, std::io::Error>(())
         };
-        let (_, status, output, _) = tokio::join!(send, child.wait(), read, stderr.read_to_end(&mut errors));
+        let (_, status, output, _) =
+            tokio::join!(send, child.wait(), read, stderr.read_to_end(&mut errors));
         output?;
         status
     };
-    let status = tokio::time::timeout(TIMEOUT, run).await
+    let status = tokio::time::timeout(TIMEOUT, run)
+        .await
         .map_err(|_| "Codex timed out after five minutes.")?
         .map_err(|e| format!("Cannot read the Codex response: {e}"))?;
-    if status.success() && let Some(bytes) = folder.as_ref().and_then(|f| f.png(limit)) {
+    if status.success()
+        && let Some(bytes) = folder.as_ref().and_then(|f| f.png(limit))
+    {
         return Ok(bytes);
     }
     diagnostics.push_str(&String::from_utf8_lossy(&errors));
@@ -243,7 +307,9 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn bot_picture_uses_stdin_and_removes_only_its_own_output() {
-        let (home, fake) = program("draw", r#"
+        let (home, fake) = program(
+            "draw",
+            r#"
 set -eu
 test -z "$(ls -A)"
 case " $* " in *" --ephemeral "*) ;; *) exit 1;; esac
@@ -252,16 +318,26 @@ echo '{"type":"thread.started","thread_id":"01234567-1234-1234-1234-123456789abc
 out="$CODEX_HOME/generated_images/01234567-1234-1234-1234-123456789abc"
 mkdir "$out"
 printf pixels > "$out/a.png"
-"#);
+"#,
+        );
         let images = home.path().join("generated_images");
         std::fs::create_dir_all(images.join("other")).unwrap();
         let mut context = AgentContext::builtin(Agent::Codex);
         context.launch.command = vec![fake.display().to_string()];
-        context.launch.env.insert("CODEX_HOME".into(), home.path().display().to_string());
+        context
+            .launch
+            .env
+            .insert("CODEX_HOME".into(), home.path().display().to_string());
         let hint = "$(exit 3)";
         let dir = tempfile::tempdir().unwrap();
-        assert_eq!(draw(&context, dir.path(), hint, 100).await.unwrap(), b"pixels");
-        assert_eq!(std::fs::read_to_string(home.path().join("input")).unwrap(), hint);
+        assert_eq!(
+            draw(&context, dir.path(), hint, 100).await.unwrap(),
+            b"pixels"
+        );
+        assert_eq!(
+            std::fs::read_to_string(home.path().join("input")).unwrap(),
+            hint
+        );
         assert_eq!(std::fs::read_dir(images).unwrap().count(), 1);
         assert!(home.path().join("generated_images/other").is_dir());
     }

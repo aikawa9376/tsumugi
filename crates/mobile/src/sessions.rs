@@ -1273,7 +1273,10 @@ mod tests {
         work.tree.projects.push(project);
         for version in [97, 98, 99] {
             let projects = bot_projects(&work, tsumugi_protocol::Version(version));
-            assert_eq!(projects[0].bots[0].picture.as_ref().unwrap().can_draw, version >= 99);
+            assert_eq!(
+                projects[0].bots[0].picture.as_ref().unwrap().can_draw,
+                version >= 99
+            );
         }
         let listed = bot_projects(&work, tsumugi_protocol::BOT_PICTURES);
         for (entry, bot) in listed[0].bots.iter().zip(&work.tree.projects[0].bots) {

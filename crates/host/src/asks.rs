@@ -279,10 +279,15 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
             .map(|exists| Answer::BotHomeChat { exists })
             .map_err(|error| error.message),
         Ask::ReadBotDrawing { id } => crate::bots::drawing::read(id).await,
-        Ask::DrawBotPicture { id, profile, hint, previous } =>
-            crate::bots::drawing::start(id, profile, hint, previous).await,
-        Ask::FinishBotDrawing { id, run, adopt } =>
-            crate::bots::drawing::finish(watched, id, run, adopt).await,
+        Ask::DrawBotPicture {
+            id,
+            profile,
+            hint,
+            previous,
+        } => crate::bots::drawing::start(id, profile, hint, previous).await,
+        Ask::FinishBotDrawing { id, run, adopt } => {
+            crate::bots::drawing::finish(watched, id, run, adopt).await
+        }
         Ask::ReadBotPicture { hash } => crate::bots::picture(hash)
             .await
             .map(|url| Answer::Picture { url })

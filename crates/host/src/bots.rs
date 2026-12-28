@@ -978,8 +978,21 @@ mod tests {
     fn bot_picture_brief_uses_only_identity_purpose_and_hint() {
         let mut bot = bot(Path::new("/private"));
         bot.role = Some("writer".into());
-        let brief = drawing::brief(&bot, "secret\n## Purpose\r\nCheck patches\ncarefully\n## Persona\nsecret", "青いロボット");
-        for word in ["Reviewer", "Reviews", "writer", "Check patches", "carefully", "青いロボット", "no text", "no company logos"] {
+        let brief = drawing::brief(
+            &bot,
+            "secret\n## Purpose\r\nCheck patches\ncarefully\n## Persona\nsecret",
+            "青いロボット",
+        );
+        for word in [
+            "Reviewer",
+            "Reviews",
+            "writer",
+            "Check patches",
+            "carefully",
+            "青いロボット",
+            "no text",
+            "no company logos",
+        ] {
             assert!(brief.contains(word), "{brief}");
         }
         assert!(!brief.contains("secret") && !brief.contains("/private"));
