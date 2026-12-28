@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Preview abandoned remote links and old empty folders. Review before --remove."""
+"""Preview abandoned remote links, old dead sockets and old empty folders. Review before --remove."""
 
 import argparse
 import errno
@@ -48,7 +48,9 @@ def clean(root, remove=False):
                 if not re.fullmatch(r"[0-9a-f]{32}\.sock", link.name):
                     continue
                 original = link.lstat()
-                if not stat.S_ISLNK(original.st_mode) or not stale(link):
+                # A socket refuses connections between bind and listen too.
+                old = stat.S_ISSOCK(original.st_mode) and original.st_mtime < cutoff
+                if not (stat.S_ISLNK(original.st_mode) or old) or not stale(link):
                     continue
                 if remove:
                     if not os.path.samestat(original, link.lstat()) or not stale(link):

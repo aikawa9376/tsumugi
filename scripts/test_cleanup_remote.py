@@ -26,6 +26,11 @@ class Cleanup(unittest.TestCase):
             refused.symlink_to(root / "closed")
             with socket.socket(socket.AF_UNIX) as closed:
                 closed.bind(str(refused.readlink()))
+            dead, recent = [instance / (c * 32 + ".sock") for c in "ef"]
+            for path in (dead, recent):
+                with socket.socket(socket.AF_UNIX) as closed:
+                    closed.bind(str(path))
+            os.utime(dead, (1, 1))
             uncertain.symlink_to(root / "file")
             uncertain.readlink().touch()
             live.symlink_to(root / "open")
@@ -35,12 +40,12 @@ class Cleanup(unittest.TestCase):
                 output = io.StringIO()
                 with contextlib.redirect_stdout(output):
                     cleanup_remote.clean(root)
-                for path in (old, missing, refused):
+                for path in (old, missing, refused, dead):
                     self.assertIn(str(path), output.getvalue())
                     self.assertTrue(os.path.lexists(path))
                 with contextlib.redirect_stdout(io.StringIO()):
                     cleanup_remote.clean(root, remove=True)
-                for path in (old, missing, refused):
+                for path in (old, missing, refused, dead):
                     self.assertFalse(os.path.lexists(path))
-                for path in (new, live, uncertain, root / "closed"):
+                for path in (new, live, uncertain, recent, root / "closed"):
                     self.assertTrue(path.exists())
