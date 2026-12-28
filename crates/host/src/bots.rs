@@ -972,6 +972,18 @@ mod tests {
         }
     }
 
+    #[test]
+    fn bot_picture_brief_uses_only_identity_purpose_and_hint() {
+        let mut bot = bot(Path::new("/private"));
+        bot.role = Some("writer".into());
+        let brief = drawing::brief(&bot, "secret\n## Purpose\r\nCheck patches\ncarefully\n## Persona\nsecret", "青いロボット");
+        for word in ["Reviewer", "Reviews", "writer", "Check patches", "carefully", "青いロボット", "no text", "no company logos"] {
+            assert!(brief.contains(word), "{brief}");
+        }
+        assert!(!brief.contains("secret") && !brief.contains("/private"));
+        assert!(!drawing::brief(&bot, "## Other\nsecret", "").contains("secret"));
+    }
+
     fn record(cwd: &str, started_ms: u64, ended: bool, conversation: Option<&str>) -> Session {
         let mut record = crate::testing::record("Reviewer")
             .cwd(cwd)

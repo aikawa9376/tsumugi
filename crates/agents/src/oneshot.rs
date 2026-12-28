@@ -138,6 +138,41 @@ mod tests {
     use super::*;
     use crate::testing::{program, started};
 
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn bot_picture_uses_stdin_and_removes_only_its_own_output() {
+        let (home, fake) = program("draw", r#"
+set -eu
+test -z "$(ls -A)"
+case " $* " in *" --ephemeral "*) ;; *) exit 1;; esac
+cat > "$CODEX_HOME/input"
+echo '{"type":"thread.started","thread_id":"01234567-1234-1234-1234-123456789abc"}'
+out="$CODEX_HOME/generated_images/01234567-1234-1234-1234-123456789abc"
+mkdir "$out"
+printf pixels > "$out/a.png"
+"#);
+        let images = home.path().join("generated_images");
+        std::fs::create_dir_all(images.join("other")).unwrap();
+        let mut context = AgentContext::builtin(Agent::Codex);
+        context.launch.command = vec![fake.display().to_string()];
+        context.launch.env.insert("CODEX_HOME".into(), home.path().display().to_string());
+        let hint = "$(exit 3)";
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(draw(&context, dir.path(), hint, 100).await.unwrap(), b"pixels");
+        assert_eq!(std::fs::read_to_string(home.path().join("input")).unwrap(), hint);
+        assert_eq!(std::fs::read_dir(images).unwrap().count(), 1);
+        assert!(home.path().join("generated_images/other").is_dir());
+    }
+
+    #[test]
+    fn bot_picture_rejects_non_thread_paths_and_explains_failures() {
+        assert!(drawing_thread(r#"{"type":"thread.started","thread_id":"../other"}"#).is_none());
+        assert!(drawing_problem("usage limit reached").contains("limit"));
+        assert!(drawing_problem("image generation disabled").contains("disabled"));
+        assert!(drawing_problem("401 Unauthorized").contains("Sign in"));
+        assert!(drawing_problem("").contains("no image"));
+    }
+
     #[test]
     fn a_model_is_named_to_an_agent_that_takes_one_and_left_out_when_empty() {
         assert_eq!(model_args(Agent::Claude, " haiku "), ["--model", "haiku"]);

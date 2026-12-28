@@ -27,6 +27,8 @@ class BotEditingTest {
     @Test
     fun pictureControlsFollowTheAddressAndStayHiddenOnOlderHosts() {
         val picture = BotPicture("★", 1u, 2u, null)
+        assertFalse(picture.canDraw)
+        assertTrue(picture.copy(canDraw = true).canDraw)
         val old = BotEntry("a", "Ops", null, bot())
         val projects = listOf(BotProject("p", "P", listOf(old, old.copy(id = "b", picture = picture))))
         assertEquals(null, editorPicture(projects, BotAddress("p", "a")))

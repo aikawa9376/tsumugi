@@ -1265,6 +1265,10 @@ mod tests {
         project.bots[0].role = Some("reviewer".into());
         project.bots[0].picture = Some("abc".into());
         work.tree.projects.push(project);
+        for version in [97, 98, 99] {
+            let projects = bot_projects(&work, tsumugi_protocol::Version(version));
+            assert_eq!(projects[0].bots[0].picture.as_ref().unwrap().can_draw, version >= 99);
+        }
         let listed = bot_projects(&work, true);
         for (entry, bot) in listed[0].bots.iter().zip(&work.tree.projects[0].bots) {
             let auto =

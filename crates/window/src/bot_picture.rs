@@ -201,6 +201,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn bot_drawing_requires_a_connected_version_99_host() {
+        assert!(!can_draw(None));
+        for (version, expected) in [(98, false), (99, true)] {
+            assert_eq!(can_draw(Some(&Link::Ready { version: tsumugi_protocol::Version(version) })), expected);
+        }
+    }
+
+    #[test]
     fn bot_picture_gives_a_small_symbol_more_of_the_room() {
         assert_eq!([16, 20, 24, 36].map(symbol_size), [12, 15, 16, 24]);
     }

@@ -573,6 +573,19 @@ mod tests {
     }
 
     #[test]
+    fn bot_drawing_actions_and_reads_require_99() {
+        use tsumugi_protocol::Version;
+        for ask in [
+            BotAction::DrawPicture { profile: "c".into(), hint: "blue".into(), previous: None }.ask(&address("a")).unwrap(),
+            BotAction::FinishDrawing { run: "r".into(), adopt: true }.ask(&address("a")).unwrap(),
+            Ask::ReadBotDrawing { id: "a".into() },
+        ] {
+            assert!(crate::link::check_direct(Version(98), &ask).is_err());
+            assert!(crate::link::check_direct(Version(99), &ask).is_ok());
+        }
+    }
+
+    #[test]
     fn bot_picture_reads_and_changes_require_version_97_and_reset_sends_no_image() {
         use tsumugi_protocol::{BOT_PICTURES, Version};
         for png in [None, Some(vec![1, 2, 3])] {
