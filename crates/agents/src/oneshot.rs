@@ -165,7 +165,11 @@ fn drawing_problem(message: &str) -> String {
         "not logged in",
     ]) {
         "Sign in to this Codex profile on the work host."
-    } else if mentions(&["command not found", "no such file or directory", "not recognized as"]) {
+    } else if mentions(&[
+        "command not found",
+        "no such file or directory",
+        "not recognized as",
+    ]) {
         "Cannot find Codex on the work host."
     } else if mentions(&[
         "disabled",
@@ -228,7 +232,8 @@ pub async fn draw(
         .ok_or("Cannot locate the Codex profile")?;
     let home = dir.join(home);
     // Ignoring user config also hides the user's explicit feature opt-out.
-    let disabled = std::fs::read_to_string(home.join("config.toml")).ok()
+    let disabled = std::fs::read_to_string(home.join("config.toml"))
+        .ok()
         .and_then(|text| text.parse::<toml::Table>().ok())
         .and_then(|config| config.get("features")?.get("image_generation")?.as_bool())
         == Some(false);
@@ -358,20 +363,35 @@ printf pixels > "$out/a.png"
     #[cfg(unix)]
     #[tokio::test]
     async fn bot_picture_respects_a_disabled_profile_and_private_failures() {
-        let (home, fake) = program("draw", r#"
+        let (home, fake) = program(
+            "draw",
+            r#"
 cat >/dev/null
 echo '{"type":"thread.started","thread_id":"01234567-1234-1234-1234-123456789abc"}'
 echo '{"type":"error","message":"Private details: usage_limit_reached"}'
 exit 1
-"#);
+"#,
+        );
         let mut context = AgentContext::builtin(Agent::Codex);
         context.launch.command = vec![fake.display().to_string()];
-        context.launch.env.insert("CODEX_HOME".into(), home.path().display().to_string());
+        context
+            .launch
+            .env
+            .insert("CODEX_HOME".into(), home.path().display().to_string());
         let dir = tempfile::tempdir().unwrap();
         let error = draw(&context, dir.path(), "go", 100).await.unwrap_err();
         assert!(error.contains("limit") && !error.contains("Private"));
-        std::fs::write(home.path().join("config.toml"), "[features]\nimage_generation = false\n").unwrap();
-        assert!(draw(&context, dir.path(), "go", 100).await.unwrap_err().contains("disabled"));
+        std::fs::write(
+            home.path().join("config.toml"),
+            "[features]\nimage_generation = false\n",
+        )
+        .unwrap();
+        assert!(
+            draw(&context, dir.path(), "go", 100)
+                .await
+                .unwrap_err()
+                .contains("disabled")
+        );
     }
 
     #[cfg(unix)]
@@ -381,11 +401,14 @@ exit 1
         let mut context = AgentContext::builtin(Agent::Codex);
         context.launch.command = vec![fake.display().to_string()];
         let dir = tempfile::tempdir().unwrap();
-        context.launch.env.insert("CODEX_HOME".into(), dir.path().display().to_string());
+        context
+            .launch
+            .env
+            .insert("CODEX_HOME".into(), dir.path().display().to_string());
         let start = tokio::time::Instant::now();
         let error = draw(&context, dir.path(), "go", 100).await.unwrap_err();
         assert!(error.contains("timed out"));
-        assert_eq!(start.elapsed(), Duration::from_secs(300));
+        assert_eq!(start.elapsed().as_secs(), 300);
     }
 
     #[test]

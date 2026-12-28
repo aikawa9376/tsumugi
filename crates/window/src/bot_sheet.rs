@@ -512,7 +512,7 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
                         }
                         if drawing {
                             span { "AI picture" }
-                            crate::bot_picture::DrawingControls { environment: environment.clone(), id: bot.id.clone(), busy }
+                            crate::bot_picture::DrawingControls { environment: environment.clone(), id: bot.id.clone(), busy: busy() }
                         }
                     }
                     label { r#for: "bot-name", "Name" }

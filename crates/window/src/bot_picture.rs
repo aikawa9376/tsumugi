@@ -67,13 +67,10 @@ pub(crate) fn can_draw(link: Option<&Link>) -> bool {
 }
 
 #[component]
-pub(crate) fn DrawingControls(
-    environment: EnvironmentId,
-    id: String,
-    mut busy: Signal<bool>,
-) -> Element {
+pub(crate) fn DrawingControls(environment: EnvironmentId, id: String, busy: bool) -> Element {
     use crate::components::Button;
     let app = use_context::<AppCtx>();
+    let mut saving = use_signal(|| false);
     let mut hint = use_signal(String::new);
     let mut profile = use_signal(String::new);
     let mut error = use_signal(String::new);
@@ -111,11 +108,11 @@ pub(crate) fn DrawingControls(
         }
     });
     let change = use_callback(move |ask: Ask| {
-        if busy() {
+        if busy || saving() {
             return;
         }
         poll.cancel();
-        busy.set(true);
+        saving.set(true);
         error.set(String::new());
         let answer = app.ask_in(&environment, ask);
         spawn(async move {
@@ -124,7 +121,7 @@ pub(crate) fn DrawingControls(
                 Answer::Unconfirmed { text } => error.set(text),
                 other => error.set(crate::link::refusal(other)),
             }
-            busy.set(false);
+            saving.set(false);
             poll.restart();
         });
     });
@@ -148,6 +145,7 @@ pub(crate) fn DrawingControls(
         .map(|(key, _)| key.clone())
         .unwrap_or_default();
     let working = run.is_some() && png.is_none() && problem.is_none();
+    let disabled = busy || saving();
     let retry = run.is_some();
     let draw = Ask::DrawBotPicture {
         id: id.clone(),
@@ -181,13 +179,13 @@ pub(crate) fn DrawingControls(
             } else {
                 if let Some(data) = png {
                     img { src: "data:image/png;base64,{data}", width: "112", height: "112", alt: "Candidate picture" }
-                    Button { disabled: busy(), onclick: accept, "Use this" }
+                    Button { disabled: disabled, onclick: accept, "Use this" }
                 }
                 if profiles.is_empty() {
                     span { class: "adding-error", "No Codex profile on the work host." }
                 } else {
                     if profiles.len() > 1 {
-                        select { class: "form-field", aria_label: "Codex profile", disabled: busy(), value: "{chosen}",
+                        select { class: "form-field", aria_label: "Codex profile", disabled: disabled, value: "{chosen}",
                             onkeydown: field_key, onchange: move |event| profile.set(event.value()),
                             for (key, label) in profiles {
                                 option { value: "{key}", "{label}" }
@@ -195,13 +193,13 @@ pub(crate) fn DrawingControls(
                         }
                     }
                     input { class: "form-field", aria_label: "Picture hint", placeholder: "Picture hint (optional)",
-                        value: "{hint}", disabled: busy(), onkeydown: field_key, oninput: move |event| hint.set(event.value()) }
-                    Button { disabled: busy(), onclick: move |_| change.call(draw.clone()),
+                        value: "{hint}", disabled: disabled, onkeydown: field_key, oninput: move |event| hint.set(event.value()) }
+                    Button { disabled: disabled, onclick: move |_| change.call(draw.clone()),
                         if retry { "Try again" } else { "Create with AI" }
                     }
                 }
             }
-            if retry { Button { disabled: busy(), onclick: cancel, "Cancel" } }
+            if retry { Button { disabled: disabled, onclick: cancel, "Cancel" } }
         }
     }
 }

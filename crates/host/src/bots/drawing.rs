@@ -2,6 +2,7 @@
 use crate::watch::Watched;
 use base64::Engine;
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::{Arc, LazyLock, Mutex};
 use tokio::task::AbortHandle;
 use tsumugi_model::{Agent, SessionId, bot::Bot};
@@ -107,22 +108,23 @@ impl Slot {
 }
 
 type Shared = Arc<tokio::sync::Mutex<Slot>>;
-static DRAWINGS: LazyLock<Mutex<HashMap<String, Shared>>> = LazyLock::new(Default::default);
+type Drawings = HashMap<(PathBuf, String), Shared>;
+static DRAWINGS: LazyLock<Mutex<Drawings>> = LazyLock::new(Default::default);
+
+fn drawing_slot(drawings: &mut Drawings, root: PathBuf, id: &str) -> Shared {
+    drawings.entry((root, id.into())).or_default().clone()
+}
 
 fn slot(id: &str) -> Shared {
-    DRAWINGS
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .entry(id.into())
-        .or_default()
-        .clone()
+    let mut drawings = DRAWINGS.lock().unwrap_or_else(|e| e.into_inner());
+    drawing_slot(&mut drawings, super::root(), id)
 }
 
 pub(super) async fn forget(id: &str) {
     let slot = DRAWINGS
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .remove(id);
+        .remove(&(super::root(), id.into()));
     if let Some(slot) = slot {
         slot.lock().await.stop();
     }
