@@ -225,7 +225,7 @@ pub fn ConsoleScreen(
         };
     };
     let native = active_view
-        .then(|| crate::native_terminal::size_for(&tab))
+        .then(|| crate::native_terminal::paint_size(app, &hub, &tab, &pane))
         .flatten();
     #[cfg(unix)]
     let gui = hub.gui(&tab);

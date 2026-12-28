@@ -500,20 +500,7 @@ async fn follow(
         let pane = tab
             .as_ref()
             .and_then(|t| ui.hub.panes.borrow().get(t).cloned());
-        let active = super::presents(
-            renderer,
-            tab.as_ref(),
-            app.content.peek().reading_conversation(),
-        ) && !failed
-            && pane
-                .as_ref()
-                .is_some_and(|p| p.pictures().is_empty() && !p.exited())
-            && tab.as_ref().is_none_or(|t| ui.hub.gui(t).is_none())
-            && !app.console.peek().reading
-            && app.held().is_empty()
-            && app.content.peek().drag.is_none()
-            && app.content.peek().moving.is_none()
-            && app.chrome.peek().panels.drag.is_none();
+        let active = !failed && super::eligible(app, &ui.hub, tab.as_ref(), pane.as_deref());
         if !active {
             if let Some(native) = &native {
                 if native.widget().is_visible() {
