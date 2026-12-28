@@ -130,6 +130,29 @@ fn opening_the_turn_snapshots_heading_focuses_the_list() {
 }
 
 #[test]
+fn the_same_path_on_another_machine_keeps_neither_session_nor_commit() {
+    use crate::testing::there;
+    let mut details = Details::default();
+    follow(
+        &mut details,
+        &Showing {
+            tab: Some(Tab::Session(there(), "work".into())),
+            place: Some(Place::at(&there(), "/w")),
+        },
+    );
+    assert!(details.drill.open(&Listing::Log(three_commits())));
+    follow(
+        &mut details,
+        &Showing {
+            tab: Some(Tab::Viewer(here(), "/w/photo.png".into())),
+            place: Some(Place::at(&here(), "/w")),
+        },
+    );
+    assert_eq!(details.shown.session, None);
+    assert_eq!(details.drill.commit(), None);
+}
+
+#[test]
 fn a_new_worktree_takes_the_panel_back_to_its_sheet_s_top() {
     let log = RepositoryRead {
         spot: Spot::Log,

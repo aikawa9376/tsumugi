@@ -417,27 +417,26 @@ pub(crate) fn retarget(details: &mut Details, change: impl FnOnce(&mut Shown)) {
 /// back to its tab's top.
 pub(crate) fn follow(details: &mut Details, showing: &Showing) {
     let worktree = showing.place.as_ref().map(|p| p.worktree.clone());
-    // A file or an image opened from the panel leaves it on the session
-    // it came from, so the next one can be picked.
-    let session = match &showing.tab {
-        Some(Tab::Session(_, id) | Tab::Drawn { session: id, .. }) => Some(id.clone()),
-        Some(Tab::Viewer(_, _)) if worktree == details.shown.worktree => {
-            details.shown.session.clone()
-        }
-        _ => None,
-    };
-    if worktree != details.shown.worktree {
-        details.drill = Drill::new(details.drill.tab());
-        details.shown.worktree = worktree;
-    }
     let environment = match (&showing.tab, &showing.place) {
         (Some(tab), _) => Some(tab.environment()),
         (None, place) => place.as_ref().map(|p| &p.environment),
     };
-    if let Some(environment) = environment
-        && environment != &details.shown.environment
-    {
-        details.shown.environment = environment.clone();
+    let moved = worktree != details.shown.worktree
+        || environment.is_some_and(|e| e != &details.shown.environment);
+    // A file or an image opened from the panel leaves it on the session
+    // it came from, so the next one can be picked.
+    let session = match &showing.tab {
+        Some(Tab::Session(_, id) | Tab::Drawn { session: id, .. }) => Some(id.clone()),
+        Some(Tab::Viewer(_, _)) if !moved => details.shown.session.clone(),
+        _ => None,
+    };
+    if moved {
+        details.drill = Drill::new(details.drill.tab());
+        details.refreshed = None;
+        details.shown.worktree = worktree;
+        if let Some(environment) = environment {
+            details.shown.environment = environment.clone();
+        }
     }
     if session != details.shown.session {
         details.shown.session = session;
