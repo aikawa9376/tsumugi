@@ -380,13 +380,10 @@ fn listed_in(state: &mut ViewState, environment: &EnvironmentId) -> Vec<Effect> 
     // A stopped terminal may have no attached pane to report its exit. A
     // command's kept program never exits, so auto-close uses its recorded
     // status once; opening its output again leaves it open.
-    let close_successful_commands = if *environment == state.hosts.environment {
-        state.config.settings.close_successful_commands
-    } else {
-        crate::config::Config::of_work(&work.config)
-            .settings
-            .close_successful_commands
-    };
+    let close_successful_commands = state
+        .hosts
+        .settings(environment, &state.config.settings)
+        .close_successful_commands;
     let succeeded: Vec<u128> = kept_shells
         .iter()
         .filter(|t| {

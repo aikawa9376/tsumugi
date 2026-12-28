@@ -7,7 +7,6 @@ use tsumugi_model::EnvironmentId;
 use tsumugi_model::usage::Limit;
 use tsumugi_protocol::Account;
 
-use crate::config::Config;
 use crate::details::gauges;
 use crate::effect::Effect;
 use crate::state::ViewState;
@@ -48,10 +47,13 @@ fn crossed(before: &BTreeSet<Warned>, now: &BTreeMap<Warned, u32>) -> Vec<(Warne
 /// settings say. What stood over it when this window first heard from the
 /// host is not news.
 pub(crate) fn heard(state: &mut ViewState, environment: &EnvironmentId) -> Vec<Effect> {
-    let Some(work) = state.hosts.work(environment) else {
+    let Some(host) = state.hosts.get(environment) else {
         return Vec::new();
     };
-    let profiles = Config::of_work(&work.config).settings.profiles;
+    let Some(work) = &host.work else {
+        return Vec::new();
+    };
+    let profiles = &host.settings.profiles;
     let polled = |account: &Account| {
         let mut of = profiles
             .iter()
