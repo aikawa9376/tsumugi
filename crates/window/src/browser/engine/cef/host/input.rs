@@ -113,7 +113,38 @@ impl Keys {
     }
 }
 
-pub(super) fn listen(area: &gtk::DrawingArea, keys: &Rc<Keys>) {
+pub(super) fn listen(area: &gtk::DrawingArea, keys: &Rc<Keys>) -> gtk::IMMulticontext {
+    let im = gtk::IMMulticontext::new();
+    im.set_client_window(area.window().as_ref());
+    let context = im.clone();
+    area.connect_unrealize(move |_| context.set_client_window(None));
+    let context = im.clone();
+    area.connect_realize(move |area| context.set_client_window(area.window().as_ref()));
+    let target = keys.clone();
+    im.connect_preedit_changed(move |im| {
+        let (text, _, position) = im.preedit_string();
+        target.input(Input::Preedit {
+            caret: caret(&text, position),
+            text: text.to_string(),
+        });
+    });
+    let target = keys.clone();
+    let committed = Rc::new(Cell::new(None));
+    let sent = committed.clone();
+    let filtering = Rc::new(RefCell::new(None::<String>));
+    let current = filtering.clone();
+
+    im.connect_commit(move |_, text| {
+        // The simple GTK context commits ordinary keys synchronously. Let
+        // Chromium see those as keys so page shortcuts still fire.
+        if current.borrow().as_deref() == Some(text) {
+            sent.set(Some(true));
+            return;
+        }
+        sent.set(Some(false));
+        current.borrow_mut().take();
+        target.input(Input::Commit(text.into()));
+    });
     area.add_events(
         EventMask::BUTTON_PRESS_MASK
             | EventMask::BUTTON_RELEASE_MASK
@@ -126,12 +157,17 @@ pub(super) fn listen(area: &gtk::DrawingArea, keys: &Rc<Keys>) {
             | EventMask::KEY_RELEASE_MASK,
     );
     let target = keys.clone();
+    let context = im.clone();
     area.connect_focus_in_event(move |_, _| {
         target.give(true);
+        context.focus_in();
         gtk::glib::Propagation::Proceed
     });
     let target = keys.clone();
+    let context = im.clone();
     area.connect_focus_out_event(move |_, _| {
+        context.reset();
+        context.focus_out();
         target.give(false);
         gtk::glib::Propagation::Proceed
     });
@@ -165,10 +201,14 @@ pub(super) fn listen(area: &gtk::DrawingArea, keys: &Rc<Keys>) {
             area.connect_button_press_event(button);
         }
         let target = keys.clone();
+        let context = im.clone();
+        let current = filtering.clone();
+
+        let sent = committed.clone();
         let key = move |_: &gtk::DrawingArea, e: &gtk::gdk::EventKey| {
             let symbol = e.keyval();
             let code = virtual_key(*symbol);
-            let text = match code {
+            let text: String = match code {
                 13 => "\r".into(),
                 _ => symbol
                     .to_unicode()
@@ -176,6 +216,15 @@ pub(super) fn listen(area: &gtk::DrawingArea, keys: &Rc<Keys>) {
                     .map(|c| c.to_string())
                     .unwrap_or_default(),
             };
+            if !up && !text.is_empty() && context.preedit_string().0.is_empty() {
+                current.replace(Some(text.clone()));
+            }
+            sent.set(None);
+            let filtered = context.filter_keypress(e);
+            current.take();
+            if !sent.take().unwrap_or(!filtered) {
+                return Stop;
+            }
             target.input(Input::Key {
                 up,
                 modifiers: modifiers(e.state()),
@@ -210,10 +259,18 @@ pub(super) fn listen(area: &gtk::DrawingArea, keys: &Rc<Keys>) {
         );
         Stop
     });
+    im
+}
+
+fn caret(text: &str, position: i32) -> u32 {
+    text.chars()
+        .take(position.max(0) as usize)
+        .map(char::len_utf16)
+        .sum::<usize>() as u32
 }
 
 #[test]
-fn ime_offsets_count_surrogate_pairs_twice(){
- assert_eq!(caret("あ𠮷い",2),3);
- assert_eq!(caret("あ",-1),0);
+fn ime_offsets_count_surrogate_pairs_twice() {
+    assert_eq!(caret("あ𠮷い", 2), 3);
+    assert_eq!(caret("あ", -1), 0);
 }

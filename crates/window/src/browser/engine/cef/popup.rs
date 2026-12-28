@@ -141,6 +141,7 @@ impl Popup {
                 self.title.replace(title);
                 self.name();
             }
+            Tell::Surface { event, .. } => self.host.event(event),
             Tell::Focused { .. } => self.host.focused(),
             // Nothing is left to show or to hand back.
             Tell::Terminated { .. } => {

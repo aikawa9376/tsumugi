@@ -92,6 +92,7 @@ union Event {
 }
 
 pub(super) struct Host {
+    im: Option<gtk::IMMulticontext>,
     surfaces: Rc<RefCell<Surfaces>>,
     area: gtk::DrawingArea,
     window: u64,
@@ -213,6 +214,7 @@ impl Host {
                 (top, handler)
             });
         Ok(Self {
+            im: None,
             surfaces: Default::default(),
             area,
             window,
@@ -380,7 +382,7 @@ impl Host {
     fn windowless(area: gtk::DrawingArea) -> Self {
         let surfaces = Rc::new(RefCell::new(Surfaces::default()));
         let keys = Rc::new(Keys::default());
-        input::listen(&area, &keys);
+        let im = input::listen(&area, &keys);
         let layers = surfaces.clone();
         area.connect_unmap(move |_| {
             for layer in layers.borrow().children.iter().flatten() {
@@ -413,6 +415,7 @@ impl Host {
             area,
             surfaces,
             keys,
+            im: Some(im),
             window: 0,
             around: None,
         }
@@ -486,4 +489,17 @@ fn position(area: &gtk::DrawingArea, layer: &mut Child, [x, y]: [i32; 2]) -> Opt
         parent.queue_draw()
     }
     Some(())
+}
+
+impl Host {
+    pub fn event(&self, event: tsumugi_cef::Surface) {
+        use tsumugi_cef::Surface;
+        match event {
+            Surface::Caret([x, y, w, h]) => {
+                if let Some(im) = &self.im {
+                    im.set_cursor_location(&gtk::gdk::Rectangle::new(x, y, w, h))
+                }
+            }
+        }
+    }
 }

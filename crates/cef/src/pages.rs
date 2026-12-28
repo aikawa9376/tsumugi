@@ -480,6 +480,12 @@ pub struct Own {
 }
 
 impl Own {
+    fn surface(&self, event: tsumugi_cef::Surface) {
+        self.link.tell(&Tell::Surface {
+            page: self.page,
+            event,
+        })
+    }
     fn key(&self) -> Key {
         (self.link.id, self.page)
     }

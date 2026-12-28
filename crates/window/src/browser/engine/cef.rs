@@ -189,6 +189,11 @@ impl Page {
                     done(result);
                 }
             }
+            Tell::Surface { event, .. } => {
+                if let Some((_, host)) = &*self.place.borrow() {
+                    host.event(event)
+                }
+            }
             Tell::Focused { .. } => {
                 if let Some((_, host)) = &*self.place.borrow() {
                     host.focused();

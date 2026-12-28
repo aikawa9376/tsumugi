@@ -34,6 +34,11 @@ pub type PageId = u64;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Input {
+    Preedit {
+        text: String,
+        caret: u32,
+    },
+    Commit(String),
     Mouse {
         at: [i32; 2],
         modifiers: u32,
@@ -185,10 +190,19 @@ pub struct Place {
     pub size: [i32; 2],
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Surface {
+    Caret([i32; 4]),
+}
+
 /// What the program tells.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "tell", rename_all = "snake_case")]
 pub enum Tell {
+    Surface {
+        page: PageId,
+        event: Surface,
+    },
     Picture {
         page: PageId,
         frame: u64,

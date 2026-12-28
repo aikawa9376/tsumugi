@@ -346,7 +346,8 @@ impl Link {
                 }
                 return;
             }
-            Tell::Address { page, .. }
+            Tell::Surface { page, .. }
+            | Tell::Address { page, .. }
             | Tell::Title { page, .. }
             | Tell::Navigating { page, .. }
             | Tell::Popup { page, .. }

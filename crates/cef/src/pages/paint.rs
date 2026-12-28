@@ -105,6 +105,14 @@ wrap_render_handler! {
                 1
             }).unwrap_or(0)
         }
+        fn on_ime_composition_range_changed(&self,_browser:Option<&mut Browser>,selected:Option<&Range>,bounds:Option<&[Rect]>){
+            let bounds=bounds.unwrap_or_default();
+            let pos=selected.map_or(0,|r|r.to as usize);
+            if let Some(r)=bounds.get(pos).or_else(||bounds.last()){
+                let x=if pos>=bounds.len(){r.x+r.width}else{r.x};
+                self.own.surface(tsumugi_cef::Surface::Caret([x,r.y,1,r.height]));
+            }
+        }
         fn on_paint(&self,_browser:Option<&mut Browser>,kind:PaintElementType,_dirty:Option<&[Rect]>,buffer:*const u8,width:i32,height:i32){
             let size=[width,height];
             let Some(len)=pictures::bytes(size) else{return};
@@ -131,6 +139,31 @@ pub(super) fn handler(own: Own) -> RenderHandler {
 pub(super) fn input(host: &BrowserHost, event: tsumugi_cef::Input) {
     use tsumugi_cef::{Input, Mouse};
     match event {
+        Input::Commit(text) => host.ime_commit_text(Some(&CefString::from(text.as_str())), None, 0),
+        Input::Preedit { text, caret } => {
+            if text.is_empty() {
+                host.ime_cancel_composition();
+                return;
+            }
+            let line = CompositionUnderline {
+                range: Range {
+                    from: 0,
+                    to: text.encode_utf16().count() as u32,
+                },
+                color: 0xff000000,
+                style: CompositionUnderlineStyle::SOLID,
+                ..Default::default()
+            };
+            host.ime_set_composition(
+                Some(&CefString::from(text.as_str())),
+                Some(&[line]),
+                None,
+                Some(&Range {
+                    from: caret,
+                    to: caret,
+                }),
+            );
+        }
         Input::Mouse {
             at: [x, y],
             modifiers,
