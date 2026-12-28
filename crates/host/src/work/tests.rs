@@ -2964,3 +2964,6 @@ fn a_second_window_gets_task_usage_without_waiting_for_a_change() {
     );
     assert!(host.handle(B, watch_task()).is_empty());
 }
+
+#[cfg(target_os = "linux")]
+mod memory;
