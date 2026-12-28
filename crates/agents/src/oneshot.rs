@@ -286,14 +286,13 @@ pub async fn draw(
             drop(input);
         };
         let read = async {
-            if let Some(line) = lines.next_line().await? {
-                folder = drawing_thread(&line).map(|id| OutputFolder(images.join(id.to_string())));
-                if folder.is_none() {
-                    diagnostics.push_str(&line);
-                }
-            }
             while let Some(line) = lines.next_line().await? {
-                if diagnostics.len() < 65536 {
+                // The profile's own launch may print before Codex does.
+                if folder.is_none()
+                    && let Some(id) = drawing_thread(&line)
+                {
+                    folder = Some(OutputFolder(images.join(id.to_string())));
+                } else if diagnostics.len() < 65536 {
                     diagnostics.push_str(&line);
                 }
             }
@@ -332,6 +331,7 @@ set -eu
 test -z "$(ls -A)"
 case " $* " in *" --ephemeral "*) ;; *) exit 1;; esac
 cat > "$CODEX_HOME/input"
+echo 'a word from the shell'
 echo '{"type":"thread.started","thread_id":"01234567-1234-1234-1234-123456789abc"}'
 out="$CODEX_HOME/generated_images/01234567-1234-1234-1234-123456789abc"
 mkdir "$out"
