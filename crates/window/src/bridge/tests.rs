@@ -520,3 +520,13 @@ fn matching_appearance_is_checked_again_only_after_a_change_or_reconnection() {
     written.forget_check(&id);
     assert!(written.needs_check(&id, &changed, &next));
 }
+
+#[tokio::test]
+async fn a_git_ask_cannot_fall_back_to_the_same_path_after_unlinking() {
+    let there = EnvironmentId::new("there");
+    let mut links = Links::new(EnvironmentId::new("here"), "/w");
+    links.add(there.clone(), || "/w");
+    links.remove(&there);
+    let answer = ask_link(&links, &there, |_| std::future::ready(Answer::Done)).await;
+    assert!(matches!(answer, Answer::Failed { .. }));
+}
