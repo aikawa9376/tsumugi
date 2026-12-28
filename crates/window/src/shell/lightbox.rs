@@ -202,3 +202,19 @@ fn LightboxImage(thing: Tab, name: String) -> Element {
 fn path_reading(thing: &Tab, unread: bool) -> bool {
     matches!(thing, Tab::Viewer(..)) && unread
 }
+
+#[test]
+fn the_lightbox_asks_the_machine_that_owns_the_file_for_the_whole_picture() {
+    let environment = tsumugi_model::EnvironmentId::new("remote");
+    let tab = Tab::Viewer(environment.clone(), "/work/movie.gif".into());
+    assert_eq!(
+        file_request(&tab),
+        Some((
+            environment,
+            tsumugi_protocol::Ask::Picture {
+                path: "/work/movie.gif".into(),
+                whole: true,
+            }
+        ))
+    );
+}

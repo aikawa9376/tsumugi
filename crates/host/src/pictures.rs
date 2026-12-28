@@ -242,4 +242,65 @@ mod tests {
                 .starts_with("data:image/heic;base64,")
         );
     }
+
+    #[test]
+    fn only_multi_frame_gifs_get_a_play_mark_and_open_with_all_frames() {
+        let dir = scratch("animation");
+        let path = dir.join("movie.gif");
+        let mut gif = Vec::new();
+        let still =
+            DynamicImage::ImageRgba8(RgbaImage::from_pixel(60, 40, image::Rgba([255, 0, 0, 255])));
+        let frame = || image::Frame::new(still.to_rgba8());
+        {
+            let mut encoder = image::codecs::gif::GifEncoder::new(&mut gif);
+            encoder.encode_frame(frame()).unwrap();
+        }
+        std::fs::write(&path, &gif).unwrap();
+        assert_eq!(file_thumb(&path), thumb(&still));
+        gif.clear();
+        {
+            let mut encoder = image::codecs::gif::GifEncoder::new(&mut gif);
+            encoder.encode_frame(frame()).unwrap();
+            encoder
+                .encode_frame(image::Frame::new(RgbaImage::new(60, 40)))
+                .unwrap();
+        }
+        std::fs::write(&path, &gif).unwrap();
+        let preview = file_thumb(&path).unwrap();
+        assert_eq!(small_size(&preview), (60, 40));
+        assert_ne!(Some(preview), thumb(&still));
+        assert_eq!(file_shown(&path).unwrap(), data_url("image/gif", &gif));
+        let path = dir.join("still.png");
+        still.save(&path).unwrap();
+        assert_eq!(file_thumb(&path), thumb(&still));
+    }
+
+    #[test]
+    fn frame_markers_inside_gif_comments_are_not_frames() {
+        let mut gif = b"GIF89a\x01\0\x01\0\0\0\0".to_vec();
+        let frame = b",\0\0\0\0\x01\0\x01\0\0\x02\x02D\x01\0";
+        gif.extend_from_slice(frame);
+        gif.extend_from_slice(&[0x21, 0xfe, frame.len() as u8]);
+        gif.extend_from_slice(frame);
+        gif.extend_from_slice(b"\0;");
+        assert!(!animated(&gif));
+        gif.pop();
+        gif.extend_from_slice(frame);
+        gif.push(b';');
+        assert!(animated(&gif));
+    }
+
+    #[test]
+    fn webp_counts_frame_chunks_and_skips_padding_and_embedded_tags() {
+        let mut body = b"WEBPJUNK\x05\0\0\0ANMF!\0".to_vec();
+        for frames in 1..=2 {
+            body.extend_from_slice(b"ANMF\x10\0\0\0");
+            body.extend_from_slice(&[0; 16]);
+            let mut webp = b"RIFF".to_vec();
+            webp.extend_from_slice(&(body.len() as u32).to_le_bytes());
+            webp.extend_from_slice(&body);
+            assert_eq!(animated(&webp), frames == 2);
+            assert!(!animated(&webp[..webp.len() - 1]));
+        }
+    }
 }
