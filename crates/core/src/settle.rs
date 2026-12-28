@@ -41,8 +41,7 @@ const RULES: &[Rule] = &[
     tree_kept,
     tree_switched,
     sidebar_rows,
-    tree_completions,
-    tree_changes,
+    tree_attention,
     board_synced,
     tree_filter_left,
     overlay_rename,
@@ -243,30 +242,23 @@ fn tree_switched(state: &mut ViewState, _: &mut Vec<Effect>) {
     tree::follow_switch(&mut state.tree, &showing, work);
 }
 
-/// A finished session the user sees is no longer marked finished.
-fn tree_completions(state: &mut ViewState, _: &mut Vec<Effect>) {
+/// Update unread marks and the order in which session states changed.
+fn tree_attention(state: &mut ViewState, _: &mut Vec<Effect>) {
     let shown = state.content.active().cloned();
     state.tree.completions.retain_hosts(&state.hosts);
     for (environment, host) in state.hosts.each() {
+        // A restarting host can send a snapshot before it has listed sessions.
+        let Some(work) = host.work.as_ref().filter(|work| work.tree.listed.is_some()) else {
+            continue;
+        };
         tree::see_completions(
             &mut state.tree,
             environment,
             shown.as_ref(),
             state.chrome.focused,
-            host.work.as_ref(),
+            Some(work),
         );
-    }
-}
-
-/// Every state each host lists is taken in, to tell which changed last.
-fn tree_changes(state: &mut ViewState, _: &mut Vec<Effect>) {
-    for (environment, host) in state.hosts.each() {
-        if host.work.is_some() {
-            state
-                .tree
-                .changes
-                .see(environment, tree::listed(host.work.as_ref()));
-        }
+        state.tree.changes.see(environment, work.tree.tree());
     }
 }
 
@@ -888,6 +880,24 @@ mod tests {
     use crate::scenario::Scenario;
     use crate::testing::{here, listed, snapshot};
     use crate::tree::Place;
+
+    #[test]
+    fn a_host_without_its_first_listing_preserves_unread_marks_and_change_order() {
+        use crate::testing::listing;
+        let sessions = || listing([session("a").cwd("/r")]);
+        let run = Scenario::new()
+            .event(sessions())
+            .send(Msg::SessionMarkUnread {
+                environment: here(),
+                id: "a".into(),
+            })
+            .event(snapshot())
+            .event(sessions());
+        assert_eq!(run.state().tree.completions.unread_count(), 1);
+        assert_eq!(run.state().tree.changes.last(&here(), "a"), 0);
+        let gone = run.event(snapshot().listed(listed()));
+        assert_eq!(gone.state().tree.completions.unread_count(), 0);
+    }
 
     #[test]
     fn about_follows_the_profile_name_on_the_sessions_machine() {
