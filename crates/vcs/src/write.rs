@@ -171,16 +171,12 @@ pub async fn discard(path: &Path, changes: &[Change]) -> Result<(), Error> {
     }
     // Restore would overwrite a file recreated at a staged deletion or
     // rename source, even though that file has a separate row of its own.
-    for old in renamed
-        .iter()
-        .filter_map(|c| c.from.as_deref())
-        .chain(
-            restored
-                .iter()
-                .filter(|c| c.status.starts_with('D'))
-                .map(|c| c.path.as_str()),
-        )
-    {
+    for old in renamed.iter().filter_map(|c| c.from.as_deref()).chain(
+        restored
+            .iter()
+            .filter(|c| c.status.starts_with('D'))
+            .map(|c| c.path.as_str()),
+    ) {
         if untracked.iter().any(|c| c.path == old) {
             continue;
         }
@@ -416,10 +412,14 @@ async fn apply(path: &Path, verb: &'static str, commit: &str) -> Result<String, 
     if parents.split_whitespace().count() > 1 {
         return Err(fail(format!("cannot {verb} a merge commit from here")));
     }
-    let Err(Error::Failed { stderr, .. }) = tell(path, &[verb, "--no-edit", commit]).await else {
-        return git_read(path, &["rev-parse", "--short", "HEAD"])
-            .await
-            .map(|head| format!("{verb} done, now at {}", head.trim()));
+    let stderr = match tell(path, &[verb, "--no-edit", commit]).await {
+        Ok(_) => {
+            return git_read(path, &["rev-parse", "--short", "HEAD"])
+                .await
+                .map(|head| format!("{verb} done, now at {}", head.trim()));
+        }
+        Err(Error::Failed { stderr, .. }) => stderr,
+        Err(error) => return Err(error),
     };
     let began = branch::operation(path)
         .await
@@ -691,7 +691,11 @@ mod tests {
         let renamed = listed(dir.path(), "new.txt").await;
         assert_eq!(renamed.status, "RM");
         stage(dir.path(), &[renamed]).await.unwrap();
-        assert!(statuses(dir.path()).await.contains(&status("??", "old.txt")));
+        assert!(
+            statuses(dir.path())
+                .await
+                .contains(&status("??", "old.txt"))
+        );
         assert_eq!(
             git_read(dir.path(), &["show", ":new.txt"]).await.unwrap(),
             "edited\n"
