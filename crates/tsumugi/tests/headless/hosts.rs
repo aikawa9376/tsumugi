@@ -7,6 +7,22 @@ use std::time::Duration;
 
 use crate::isolated::{Hosts, Service, answering_terminal, isolated, listening};
 
+#[test]
+fn unwinding_a_test_stops_both_detached_hosts() {
+    let hosts = Hosts::new();
+    hosts.run(&["terminal", "list", "--json"]);
+    let pids = ["work.sock", "term.sock"]
+        .map(|socket| tsumugi_term::listening(&hosts.0.path().join(socket)).unwrap());
+    let failed = std::panic::catch_unwind(move || {
+        let _hosts = hosts;
+        panic!("test interrupted");
+    });
+    assert!(failed.is_err());
+    for pid in pids {
+        assert!(!tsumugi_sys::process::alive(pid), "host {pid} survived");
+    }
+}
+
 #[tokio::test]
 async fn codex_turns_follow_osc7501_without_a_recognizable_screen() {
     use tsumugi_host::sessions;
