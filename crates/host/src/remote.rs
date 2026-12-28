@@ -506,7 +506,41 @@ mod tests {
 
     #[cfg(unix)]
     #[tokio::test]
-    async fn concurrent_publishers_recreate_a_folder_lost_before_link_or_bind() {
+    async fn simultaneous_work_and_terminal_publications_survive_either_drop_order() {
+        use std::os::unix::net::{UnixListener, UnixStream};
+        for work_first in [false, true] {
+            let base = socket_base();
+            let dir = base.path().join("remote");
+            let target = base.path().join("term");
+            let _listener = UnixListener::bind(&target).unwrap();
+            let start = std::sync::Barrier::new(2);
+            let (work, terminal) = std::thread::scope(|scope| {
+                let terminal = scope.spawn(|| {
+                    start.wait();
+                    Publication::create_in(&dir, base.path(), "terminal", Some(&target)).unwrap()
+                });
+                start.wait();
+                let work = Publication::create_in(&dir, base.path(), "work", None).unwrap();
+                (work, terminal.join().unwrap())
+            });
+            let _work_listener = work.bind().unwrap();
+            assert_eq!(work.endpoint().instance, terminal.endpoint().instance);
+            let folder = work.socket().parent().unwrap().to_owned();
+            let (first, last) = if work_first {
+                (work, terminal)
+            } else {
+                (terminal, work)
+            };
+            drop(first);
+            let _connection = UnixStream::connect(last.socket()).unwrap();
+            drop(last);
+            assert!(!folder.exists());
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn publishers_recreate_a_folder_lost_before_link_or_bind() {
         use std::os::unix::net::{UnixListener, UnixStream};
         let base = socket_base();
         let dir = base.path().join("remote");
