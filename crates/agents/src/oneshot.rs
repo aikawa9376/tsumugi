@@ -342,6 +342,25 @@ printf pixels > "$out/a.png"
         assert!(home.path().join("generated_images/other").is_dir());
     }
 
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn bot_picture_respects_a_disabled_profile_and_private_failures() {
+        let (home, fake) = program("draw", r#"
+cat >/dev/null
+echo '{"type":"thread.started","thread_id":"01234567-1234-1234-1234-123456789abc"}'
+echo '{"type":"error","message":"Private details: usage_limit_reached"}'
+exit 1
+"#);
+        let mut context = AgentContext::builtin(Agent::Codex);
+        context.launch.command = vec![fake.display().to_string()];
+        context.launch.env.insert("CODEX_HOME".into(), home.path().display().to_string());
+        let dir = tempfile::tempdir().unwrap();
+        let error = draw(&context, dir.path(), "go", 100).await.unwrap_err();
+        assert!(error.contains("limit") && !error.contains("Private"));
+        std::fs::write(home.path().join("config.toml"), "[features]\nimage_generation = false\n").unwrap();
+        assert!(draw(&context, dir.path(), "go", 100).await.unwrap_err().contains("disabled"));
+    }
+
     #[test]
     fn bot_picture_rejects_non_thread_paths_and_explains_failures() {
         assert!(drawing_thread(r#"{"type":"thread.started","thread_id":"../other"}"#).is_none());
