@@ -18,12 +18,11 @@ have it.
 ## Decision
 
 On Linux a program of its own, started by the window, runs Chromium through
-CEF and draws each page in an X11 window inside Tsumugi's. The window and that
+CEF and draws each page inside Tsumugi's. The window and that
 program exchange messages over a socket.
 
 The program lives with the CEF it was built against, apart from Tsumugi. Where
-the two are missing, cannot start, or cannot be embedded because the window is
-not an X11 one, pages are drawn by WebKitGTK as before, unless the settings
+the two are missing or unavailable, pages are drawn by WebKitGTK as before, unless the settings
 name Chromium: then the page says what is missing.
 
 Windows that share website data share one such program, since Chromium lets one
@@ -51,10 +50,6 @@ process at a time use a data directory.
   browser is started again on the next load.
 - The window answers what Chromium asks before a navigation across processes,
   and Chromium waits for the answer.
-- Keys reach a page through X11's input focus, which the window hands to the
-  page and takes back.
-- A window opened on Wayland browses with WebKitGTK even where CEF is
-  installed.
 - Website data is not shared between the two engines: a user signs in again
   when the engine changes.
 - CEF has to be installed, and brought up to date for Chromium's security
