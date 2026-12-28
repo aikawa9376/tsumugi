@@ -118,9 +118,23 @@ fn remote_send(shown: Option<&Tab>) -> RemoteSend {
     }
 }
 
-fn enter_target((tab, text, images): &crate::prompts::Taken) -> Option<&Tab> {
-    let tab = tab.as_ref()?;
-    (images.is_empty() && passes_enter(Some(tab), text).is_some()).then_some(tab)
+#[derive(Debug, PartialEq)]
+enum PromptInput<'a> {
+    Take,
+    Enter(&'a Tab),
+    Empty,
+}
+
+fn prompt_input((tab, text, images): &crate::prompts::Taken, basing: bool) -> PromptInput<'_> {
+    if basing || !text.trim().is_empty() || !images.is_empty() {
+        PromptInput::Take
+    } else if let Some(tab) = tab
+        && passes_enter(Some(tab), text).is_some()
+    {
+        PromptInput::Enter(tab)
+    } else {
+        PromptInput::Empty
+    }
 }
 
 fn side_chat_ask(session: &str, taken: &Taken) -> Option<Ask> {
@@ -197,6 +211,7 @@ impl Ui {
         // What is shown as the user sends: another tab may be by the time the
         // prompt is taken, and its text was not asked to be sent.
         let mut sent_in = app.active();
+        let basing = app.prompt.peek().basing.is_some();
         spawn(async move {
             let environment = app.hosts.peek().environment_of(sent_in.as_ref()).clone();
             let remote = app.remote_status_of(&environment);
@@ -248,20 +263,22 @@ impl Ui {
                 app.dispatch(Msg::PromptRetained);
                 return;
             }
-            // Sent empty, the key itself goes to the session, as it would
-            // in Claude Code's own input.
-            if let Some(tab) = taken.as_ref().and_then(enter_target) {
+            let Some(taken) = taken else {
+                app.dispatch(Msg::PromptEmpty);
+                return;
+            };
+            let input = prompt_input(&taken, basing);
+            if let PromptInput::Enter(tab) = input {
                 let size = ui.local.console_size_for(tab);
                 if let Some(p) = pane_for(app, &ui.hub, tab, size).await {
                     p.key(&Key::new("Enter").ctrl());
                 }
             }
-            let Some((shown, text, images)) =
-                taken.filter(|(_, text, images)| !text.trim().is_empty() || !images.is_empty())
-            else {
+            if input != PromptInput::Take {
                 app.dispatch(Msg::PromptEmpty);
                 return;
-            };
+            }
+            let (shown, text, images) = taken;
             let nv = ui.consoles.nvim.peek().clone();
             if let Some(nv) = nv {
                 let _ = nv.stop_writing().await;
@@ -584,15 +601,26 @@ mod tests {
     }
 
     #[test]
+    fn an_empty_base_is_taken_without_passing_enter() {
+        for tab in [
+            Tab::Session(EnvironmentId::unbound(), "s".into()),
+            Tab::draft(EnvironmentId::unbound(), "/w"),
+        ] {
+            let taken = (Some(tab), String::new(), Vec::new());
+            assert_eq!(prompt_input(&taken, true), PromptInput::Take);
+        }
+    }
+
+    #[test]
     fn empty_enter_stays_in_the_environment_of_the_taken_prompt() {
         let tab = Tab::Session(EnvironmentId::new("other"), "s".into());
         let mut taken = (Some(tab.clone()), " \n".into(), Vec::new());
-        assert_eq!(enter_target(&taken), Some(&tab));
+        assert_eq!(prompt_input(&taken, false), PromptInput::Enter(&tab));
         taken.2.push("photo.png".into());
-        assert_eq!(enter_target(&taken), None);
+        assert_eq!(prompt_input(&taken, false), PromptInput::Take);
         taken.2.clear();
         taken.1 = "send".into();
-        assert_eq!(enter_target(&taken), None);
+        assert_eq!(prompt_input(&taken, false), PromptInput::Take);
     }
 
     #[test]
