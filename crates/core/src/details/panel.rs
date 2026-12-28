@@ -430,9 +430,11 @@ pub(crate) fn follow(details: &mut Details, showing: &Showing) {
         Some(Tab::Viewer(_, _)) if !moved => details.shown.session.clone(),
         _ => None,
     };
-    if moved {
+    if moved || (session != details.shown.session && details.drill.shows_row()) {
         details.drill = Drill::new(details.drill.tab());
         details.refreshed = None;
+    }
+    if moved {
         details.shown.worktree = worktree;
         if let Some(environment) = environment {
             details.shown.environment = environment.clone();

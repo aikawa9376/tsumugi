@@ -153,6 +153,28 @@ fn the_same_path_on_another_machine_keeps_neither_session_nor_commit() {
 }
 
 #[test]
+fn switching_sessions_in_one_worktree_leaves_the_previous_prompt_row() {
+    let mut details = Details::default();
+    let session = |id: &str| Showing {
+        tab: Some(Tab::Session(here(), id.into())),
+        place: Some(Place::at(&here(), "/w")),
+    };
+    follow(&mut details, &session("a"));
+    let prompt = crate::details::PromptRow::new(tsumugi_model::links::Prompt {
+        turn: 1,
+        text: "first".into(),
+        at_ms: None,
+    });
+    assert!(
+        details
+            .drill
+            .open(&Listing::Entries(vec![Entry::Prompt(prompt)]))
+    );
+    follow(&mut details, &session("b"));
+    assert!(!details.drill.shows_row());
+}
+
+#[test]
 fn a_new_worktree_takes_the_panel_back_to_its_sheet_s_top() {
     let log = RepositoryRead {
         spot: Spot::Log,
