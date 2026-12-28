@@ -546,10 +546,10 @@ fn lessons_memo(
     owner: &Path,
     data: &Path,
 ) -> crate::delegation::Result<(PathBuf, bool)> {
-    let found = store
-        .resources(Some(owner))?
-        .into_iter()
-        .find(|r| r.is_memo() && r.label.as_deref() == Some(MEMO_TITLE));
+    let found = store.resources(Some(owner))?.into_iter().find(|r| {
+        r.label.as_deref() == Some(MEMO_TITLE)
+            && Path::new(&r.target) == tsumugi_model::memo_path(data, &r.id)
+    });
     if let Some(memo) = found {
         return Ok((PathBuf::from(memo.target), false));
     }

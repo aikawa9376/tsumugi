@@ -82,9 +82,9 @@ async fn new_memo(
 
 /// Remove the file of the memo kept at `target` when it is one under `data`;
 /// any other target is left as it is.
-pub(crate) fn forget_memo_file(data: &Path, target: &str) {
+pub(crate) fn forget_memo_file(data: &Path, id: &str, target: &str) {
     let path = Path::new(target);
-    if tsumugi_model::is_memo_path(path) && path.parent() == Some(&tsumugi_model::memo_dir(data)) {
+    if path == tsumugi_model::memo_path(data, id) {
         let _ = std::fs::remove_file(path);
     }
 }
@@ -133,18 +133,17 @@ pub(crate) async fn describe(
 /// Keep the resource of `id` no more; a memo's file goes with it.
 pub(crate) async fn drop(watched: &Watched, id: String) -> Result<Answer, String> {
     let removed = with_store(&root(), move |store| {
-        let target = store
+        let resource = store
             .resources(None)?
             .into_iter()
-            .find(|resource| resource.id == id)
-            .map(|resource| resource.target);
+            .find(|resource| resource.id == id);
         store.remove_resource(&id)?;
-        Ok(target)
+        Ok(resource)
     })
     .await
     .map_err(|e| e.to_string())?;
-    if let Some(target) = removed {
-        forget_memo_file(&crate::paths::data_dir(), &target);
+    if let Some(resource) = removed {
+        forget_memo_file(&crate::paths::data_dir(), &resource.id, &resource.target);
     }
     publish(watched).await?;
     Ok(Answer::Done)
@@ -270,8 +269,8 @@ mod tests {
         let outside = dir.path().join("b.memo.md");
         std::fs::write(&outside, "kept").unwrap();
 
-        forget_memo_file(data.path(), &memo.target);
-        forget_memo_file(data.path(), &outside.to_string_lossy());
+        forget_memo_file(data.path(), &memo.id, &memo.target);
+        forget_memo_file(data.path(), &memo.id, &outside.to_string_lossy());
 
         assert!(!Path::new(&memo.target).exists());
         assert!(outside.exists());

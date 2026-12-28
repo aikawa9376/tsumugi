@@ -670,3 +670,25 @@ async fn a_gate_failure_after_the_wait_expires_is_kept_for_both_cli_and_session_
         assert_eq!(recovered.commit, "c1");
     }
 }
+
+#[test]
+fn lessons_do_not_reuse_a_reference_to_another_projects_memo() {
+    let (kept, mut store, ..) = kept();
+    let data = kept.dir.path();
+    let other = data.join("other");
+    let (original, _) = lessons_memo(&mut store, &data.join("first"), data).unwrap();
+    let reference = store
+        .add_resource(NewResource {
+            id: SessionId::new().to_string(),
+            project: other.clone(),
+            target: original.to_string_lossy().into_owned(),
+            label: Some(MEMO_TITLE.into()),
+            note: None,
+        })
+        .unwrap();
+    let (own, made) = lessons_memo(&mut store, &other, data).unwrap();
+    assert!(made);
+    assert_ne!(own, original);
+    crate::resources::forget_memo_file(data, &reference.id, &reference.target);
+    assert!(original.exists());
+}

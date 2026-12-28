@@ -772,20 +772,23 @@ pub(super) async fn remove_resource(
     context: &Context,
     asked: protocol::RemoveResource,
 ) -> Result<Value> {
-    let target = context
+    let resource = context
         .call(move |store| {
-            let target = store
+            let resource = store
                 .resources(None)?
                 .into_iter()
-                .find(|resource| resource.id == asked.id)
-                .map(|resource| resource.target);
+                .find(|resource| resource.id == asked.id);
             store.remove_resource(&asked.id)?;
-            Ok(target)
+            Ok(resource)
         })
         .await?;
     // A memo's file is the project's own data, which goes with it.
-    if let Some(target) = target {
-        crate::resources::forget_memo_file(&crate::paths::data_dir(), &target);
+    if let Some(resource) = resource {
+        crate::resources::forget_memo_file(
+            &crate::paths::data_dir(),
+            &resource.id,
+            &resource.target,
+        );
     }
     answer(serde_json::json!({"removed": true}))
 }
