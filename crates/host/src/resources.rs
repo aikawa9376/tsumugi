@@ -44,12 +44,18 @@ pub(crate) async fn keep_memo(
 ) -> Result<Answer, String> {
     let data = crate::paths::data_dir();
     let new = new_memo(dir, title, note, &data).await?;
-    let path = PathBuf::from(&new.target);
-    with_store(&root(), move |store| store.add_resource(new))
-        .await
-        .map_err(|e| e.to_string())?;
+    let path = register_memo(&root(), new).await?;
     publish(watched).await?;
     Ok(Answer::Kept { path })
+}
+
+async fn register_memo(root: &Path, new: NewResource) -> Result<PathBuf, String> {
+    let path = PathBuf::from(&new.target);
+    if let Err(error) = with_store(root, move |store| store.add_resource(new)).await {
+        let _ = std::fs::remove_file(&path);
+        return Err(error.to_string());
+    }
+    Ok(path)
 }
 
 /// The memo `title` of the project holding `dir`, already a file under `data`
@@ -66,6 +72,10 @@ async fn new_memo(
     }
     let mut new = new_resource(dir, "memo", Some(title.to_owned()), note).await?;
     let path = tsumugi_model::memo_path(data, &new.id);
+    new.target = path.to_string_lossy().into_owned();
+    if let Some(reason) = tsumugi_model::refuse(&new) {
+        return Err(reason.to_owned());
+    }
     {
         let (path, text) = (path.clone(), format!("# {title}\n\n"));
         crate::environment::spawn_blocking(move || {
@@ -76,7 +86,6 @@ async fn new_memo(
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())?;
     }
-    new.target = path.to_string_lossy().into_owned();
     Ok(new)
 }
 
@@ -259,6 +268,31 @@ mod tests {
 
         assert!(new_memo(dir.path(), "  ", None, data.path()).await.is_err());
         assert!(!tsumugi_model::memo_dir(data.path()).exists());
+    }
+
+    #[tokio::test]
+    async fn an_oversized_memo_title_leaves_no_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let title = "x".repeat(257);
+        assert!(
+            new_memo(dir.path(), &title, None, data.path())
+                .await
+                .is_err()
+        );
+        assert!(!tsumugi_model::memo_dir(data.path()).exists());
+    }
+
+    #[tokio::test]
+    async fn a_failed_memo_registration_removes_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let new = new_memo(dir.path(), "Title", None, data.path())
+            .await
+            .unwrap();
+        let path = PathBuf::from(&new.target);
+        assert!(register_memo(&path, new).await.is_err());
+        assert!(!path.exists());
     }
 
     #[tokio::test]
