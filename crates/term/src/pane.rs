@@ -1070,6 +1070,33 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn grid_frames_consume_damage_once_and_notice_cursor_and_colour_changes() {
+        let (pane, _queue) = queued_pane();
+        let first = pane.take_grid(None).unwrap();
+        assert!(pane.take_grid(Some(&first)).is_none());
+        let apply = |msg| assert!(pane.state.lock().unwrap().grid(&msg));
+        apply(GridMsg::CursorState {
+            row: 2, col: 7, visible: true, style: Default::default(), blink: false,
+        });
+        let moved = pane.take_grid(Some(&first)).unwrap();
+        assert_eq!(moved.screen.cursor().col, 7);
+        assert_eq!(moved.screen.damage().dirty_rows().count(), 0);
+        apply(GridMsg::ThemeColor {
+            channel: ThemeChannel::Background,
+            action: felis_protocol::messages::ThemeAction::Set { rgb: (1, 2, 3) },
+        });
+        let coloured = pane.take_grid(Some(&moved)).unwrap();
+        assert_eq!(coloured.palette.background, Rgb::new(1, 2, 3));
+        assert!(pane.take_grid(Some(&coloured)).is_none());
+        pane.resize(Size::new(50, 10));
+        let resized = pane.take_grid(Some(&coloured)).unwrap();
+        assert_eq!(resized.screen.cols(), 50);
+        assert!(resized.screen.damage().is_dirty(9));
+        assert!(pane.take_grid(Some(&resized)).is_none());
+        assert!(pane.take_grid(None).is_some(), "switching back needs a frame");
+    }
+
+    #[tokio::test]
     async fn a_click_with_one_queue_slot_left_sends_both_press_and_release() {
         let (mut pane, mut queue) = queued_pane();
         pane.slots = Some(Arc::new(tokio::sync::Semaphore::new(1)));
