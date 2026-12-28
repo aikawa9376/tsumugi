@@ -259,14 +259,6 @@ fn apply(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
         Msg::ContentOpened { kept, scratch } => content::opened(&mut state.content, kept, scratch),
         Msg::Focus(area) => {
             crate::floating::blur(state);
-            // The message being written for a commit is given up with the prompt.
-            if area != crate::content::Area::Prompt {
-                state.prompt.committing = None;
-                state.prompt.pulling = None;
-                state.prompt.basing = None;
-                state.prompt.branching = None;
-                state.prompt.writing = None;
-            }
             content::focus(&mut state.content, area)
         }
         Msg::Show { thing, place, how } => {

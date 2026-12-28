@@ -484,6 +484,44 @@ mod tests {
     }
 
     #[test]
+    fn splitting_away_from_a_commit_does_not_commit_the_new_drafts_prompt() {
+        let mut state = ViewState::default();
+        step(&mut state, show(session_tab("a")));
+        crate::prompt::begin_commit(&mut state, crate::testing::here(), "/w".into(), false);
+        step(&mut state, Msg::Window(crate::actions::Action::WindowSplit));
+        assert!(matches!(state.content.active(), Some(Tab::Draft { .. })));
+        assert_eq!(state.content.focus, Area::Prompt);
+        assert!(state.prompt.committing.is_none());
+    }
+
+    #[test]
+    fn creating_the_scratch_draft_during_send_keeps_the_commit() {
+        let mut state = ViewState::default();
+        crate::prompt::begin_commit(&mut state, crate::testing::here(), "/w".into(), false);
+        step(&mut state, Msg::PromptSend);
+        step(
+            &mut state,
+            Msg::Draft {
+                worktree: "/scratch".into(),
+                write: false,
+            },
+        );
+        let message = Taken {
+            tab: state.content.active().cloned(),
+            text: "fix".into(),
+            ..Default::default()
+        };
+        let effects = step(&mut state, Msg::PromptTaken(Box::new(message)));
+        assert!(effects.iter().any(|effect| matches!(
+            effect,
+            Effect::Git {
+                op: tsumugi_protocol::GitOp::Commit { .. },
+                ..
+            }
+        )));
+    }
+
+    #[test]
     fn a_message_goes_to_its_tab_though_another_is_shown_before_it_is_taken() {
         let tab = session_tab("a");
         let message = Taken {

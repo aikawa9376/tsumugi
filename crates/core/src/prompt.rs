@@ -350,6 +350,18 @@ pub(crate) fn follow_shown(state: &mut ViewState) -> Vec<Effect> {
     queue::keep_waiting(&mut state.prompt.queues, &state.hosts);
     let now = state.content.active().cloned();
     let view = &mut state.prompt;
+    // Window keys can leave a prompt without a Focus message. Sending with
+    // nothing open moves that same prompt into a new scratch draft.
+    let scratch = view.shown_for.is_none()
+        && matches!(now, Some(Tab::Draft { .. }))
+        && matches!(view.sending, Some(send::Sending::Taking { tab: None, .. }));
+    if state.content.focus != Area::Prompt || (view.shown_for != now && !scratch) {
+        view.committing = None;
+        view.pulling = None;
+        view.basing = None;
+        view.branching = None;
+        view.writing = None;
+    }
     if view.shown_for == now {
         return Vec::new();
     }
