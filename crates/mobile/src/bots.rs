@@ -163,7 +163,7 @@ fn trigger_rests() -> Vec<EditorChoice> {
         .collect()
 }
 
-fn choice(id: String, label: String) -> EditorChoice {
+pub(crate) fn choice(id: String, label: String) -> EditorChoice {
     EditorChoice {
         id,
         label,
@@ -227,8 +227,18 @@ impl BotChoices {
     }
 }
 
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct BotDrawing {
+    pub profiles: Vec<EditorChoice>,
+    pub run: Option<String>,
+    pub png: Option<Vec<u8>>,
+    pub error: Option<String>,
+}
+
 #[derive(Debug, Clone, uniffi::Enum)]
 pub enum BotAction {
+    DrawPicture { profile: String, hint: String, previous: Option<String> },
+    FinishDrawing { run: String, adopt: bool },
     Picture {
         png: Option<Vec<u8>>,
     },
@@ -286,6 +296,8 @@ impl BotAction {
     pub(crate) fn ask(self, target: &BotAddress) -> Result<Ask, String> {
         let id = target.bot.clone();
         Ok(match self {
+            Self::DrawPicture { profile, hint, previous } => Ask::DrawBotPicture { id, profile, hint, previous },
+            Self::FinishDrawing { run, adopt } => Ask::FinishBotDrawing { id, run, adopt },
             Self::Picture { png } => Ask::SetBotPicture {
                 id,
                 data: png.map(|bytes| {

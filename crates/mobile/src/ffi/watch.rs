@@ -453,7 +453,7 @@ impl Phone {
                                     });
                                     let sessions = shown.entries();
                                     let projects =
-                                        sessions::bot_projects(shown.work(), shown.bot_pictures);
+                                        sessions::bot_projects(shown.work(), shown.picture_version.unwrap_or(tsumugi_protocol::Version(0)));
                                     let held_starts = held::entries(shown.work());
                                     let mut board = shown.take_board();
                                     let history = shown.selected_session().map(|session| {

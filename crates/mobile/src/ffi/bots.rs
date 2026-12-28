@@ -282,6 +282,26 @@ impl Phone {
         ))
     }
 
+    pub fn read_bot_drawing(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+        target: BotAddress,
+    ) -> Result<bots::BotDrawing, PhoneError> {
+        use base64::Engine;
+        let ask = Ask::ReadBotDrawing { id: target.bot.clone() };
+        match self.read_bot(&watch, &generation, &target, ask)? {
+            Answer::BotDrawing { profiles, run, png, error } => Ok(bots::BotDrawing {
+                profiles: profiles.into_iter().map(|(id, label)| bots::choice(id, label)).collect(),
+                run,
+                png: png.map(|data| base64::engine::general_purpose::STANDARD.decode(data))
+                    .transpose().map_err(|_| failed("Invalid picture preview"))?,
+                error,
+            }),
+            other => Err(failed(bots::read_failed(other))),
+        }
+    }
+
     pub fn read_bot_picture(
         &self,
         watch: Arc<WorkWatch>,
