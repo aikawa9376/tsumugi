@@ -493,7 +493,7 @@ async fn follow(
             Woke::Gpu(Ok(())) | Woke::Tick | Woke::Drawn | Woke::State => {}
         }
         let app = ui.app;
-        let renderer = app.config.peek().settings.console.renderer;
+        let renderer = super::gpu::renderer(app.config.peek().settings.console.renderer);
         if last_renderer != Some(renderer) {
             native = None;
             gpu = None;

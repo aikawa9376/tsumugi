@@ -241,6 +241,18 @@ impl Host {
         if !self.widget.is_mapped() {
             return Ok(None);
         }
+        if (
+            self.widget.allocated_width(),
+            self.widget.allocated_height(),
+        ) != (w, h)
+        {
+            // GTK can leave the request for a later layout that may not come
+            // while the page is busy, and the console waits for its size.
+            let origin = self.layer.fixed.allocation();
+            let _ = self.widget.preferred_size();
+            self.widget
+                .size_allocate(&gtk::Allocation::new(origin.x() + x, origin.y() + y, w, h));
+        }
         let window = self.widget.window().ok_or("Missing GPU anchor window")?;
         let top = window.toplevel();
         let scale = self.widget.scale_factor().max(1);
@@ -274,6 +286,8 @@ impl Host {
             if self.shaped != Some(shape) {
                 window.shape_combine_region(Some(&uncovered(shape.0, cover)), 0, 0);
                 self.shaped = Some(shape);
+                // The renderer must not present before the server knows the size.
+                window.display().flush();
             }
         }
         if self.obscured.get()

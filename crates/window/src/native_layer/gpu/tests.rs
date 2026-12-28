@@ -18,11 +18,14 @@ fn a_quiet_display_starts_immediately_and_bursts_wait_for_the_next_refresh() {
 
 #[test]
 fn losing_a_surface_returns_to_the_page_and_temporary_failures_are_bounded() {
-    assert!(!retry(&SurfaceError::Lost, 0));
-    assert!(!retry(&SurfaceError::OutOfMemory, 0));
-    assert!(!retry(&SurfaceError::Other("validation".into()), 0));
+    assert!(!retry(&SurfaceError::Lost, Duration::ZERO));
+    assert!(!retry(&SurfaceError::OutOfMemory, Duration::ZERO));
+    assert!(!retry(
+        &SurfaceError::Other("validation".into()),
+        Duration::ZERO
+    ));
     for error in [SurfaceError::Timeout, SurfaceError::Outdated] {
-        assert!(retry(&error, 0));
-        assert!(!retry(&error, 3));
+        assert!(retry(&error, Duration::from_millis(300)));
+        assert!(!retry(&error, SETTLE));
     }
 }

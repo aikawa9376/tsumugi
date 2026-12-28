@@ -22,18 +22,31 @@ use crate::native_layer::{
 #[cfg(test)]
 mod tests;
 
-fn enabled(setting: Option<&str>, renderer: TerminalRenderer, tab: Option<&Tab>) -> bool {
-    setting == Some("1")
-        && renderer == TerminalRenderer::Builtin
-        && matches!(tab, Some(Tab::Session(..) | Tab::Terminal(..)))
+/// The display a window started with `setting` uses for a console set to
+/// `renderer`: the GPU layer stands in for all of them, so one window can be
+/// compared with another without changing the settings they share.
+fn chosen(setting: Option<&str>, renderer: TerminalRenderer) -> TerminalRenderer {
+    if setting == Some("1") {
+        TerminalRenderer::Builtin
+    } else {
+        renderer
+    }
 }
 
-pub(super) fn requested(renderer: TerminalRenderer, tab: Option<&Tab>) -> bool {
-    enabled(
-        std::env::var("TSUMUGI_BUILTIN_GPU").ok().as_deref(),
-        renderer,
-        tab,
-    )
+fn setting() -> Option<String> {
+    std::env::var("TSUMUGI_BUILTIN_GPU").ok()
+}
+
+pub(super) fn renderer(renderer: TerminalRenderer) -> TerminalRenderer {
+    chosen(setting().as_deref(), renderer)
+}
+
+fn enabled(setting: Option<&str>, tab: Option<&Tab>) -> bool {
+    setting == Some("1") && matches!(tab, Some(Tab::Session(..) | Tab::Terminal(..)))
+}
+
+pub(super) fn requested(tab: Option<&Tab>) -> bool {
+    enabled(setting().as_deref(), tab)
 }
 
 fn grid_size([w, h]: [u32; 2], cell: CellMetrics, scale: f64) -> Size {

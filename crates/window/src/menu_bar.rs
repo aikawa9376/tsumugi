@@ -344,12 +344,25 @@ pub(crate) fn hide_native_bar() {
     #[cfg(target_os = "linux")]
     {
         use dioxus::desktop::tao::platform::unix::WindowExtUnix;
+        use gtk::glib::object::ObjectExt;
+        use gtk::prelude::{ContainerExt, WidgetExt};
         let desktop = dioxus::desktop::window();
         BAR.with(|stored| {
             if let Some(bar) = stored.borrow().as_ref() {
                 let _ = bar.hide_for_gtk_window(desktop.gtk_window());
             }
         });
+        // tao shows everything in the window when it shows the window, which
+        // can come after this.
+        for child in desktop
+            .default_vbox()
+            .into_iter()
+            .flat_map(|b| b.children())
+        {
+            if child.is::<gtk::MenuBar>() {
+                child.set_no_show_all(true);
+            }
+        }
     }
 }
 

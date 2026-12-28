@@ -132,8 +132,12 @@ impl FrameClock {
     }
 }
 
-fn retry(error: &SurfaceError, attempts: u8) -> bool {
-    attempts < 3 && matches!(error, SurfaceError::Outdated | SurfaceError::Timeout)
+/// How long a surface may refuse frames before the page draws again. The
+/// server learns a new size some frames after the renderer.
+const SETTLE: Duration = Duration::from_secs(2);
+
+fn retry(error: &SurfaceError, refused_for: Duration) -> bool {
+    refused_for < SETTLE && matches!(error, SurfaceError::Outdated | SurfaceError::Timeout)
 }
 
 struct Device {
@@ -195,6 +199,7 @@ async fn run(
     let mut view: Option<View> = None;
     let mut clock = FrameClock::default();
     let mut attempts = 0;
+    let mut refused: Option<Instant> = None;
     let mut first = true;
     loop {
         mail.wake.notified().await;
@@ -210,6 +215,7 @@ async fn run(
                 view = Some(next);
                 first = true;
                 attempts = 0;
+                refused = None;
             }
             None => {}
         }
@@ -231,13 +237,14 @@ async fn run(
         }
         let renderer = &mut device.renderer;
         let started = Instant::now();
-        let result = (view.paint)(renderer, first || attempts > 0);
+        let result = (view.paint)(renderer, first || attempts > 0 || refused.is_some());
         if matches!(result, Ok(false)) {
             continue;
         }
         clock.submitted(started);
         match result {
             Ok(_) => {
+                refused = None;
                 if first {
                     let _ = events.send(Event::Presented(view.serial, renderer.cell_metrics()));
                     first = false;
@@ -252,11 +259,15 @@ async fn run(
                     attempts = 0;
                 }
             }
-            Err(error) if retry(&error, attempts) => {
+            Err(error)
+                if retry(
+                    &error,
+                    started.duration_since(*refused.get_or_insert(started)),
+                ) =>
+            {
                 if matches!(error, SurfaceError::Outdated) {
                     renderer.reconfigure_surface();
                 }
-                attempts += 1;
                 mail.wake.notify_one();
             }
             Err(error) => return Err(error.to_string()),

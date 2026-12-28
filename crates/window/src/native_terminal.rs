@@ -52,7 +52,10 @@ fn eligible(
     let renderer = app.config.peek().settings.console.renderer;
     let conversation = app.content.peek().reading_conversation();
     #[cfg(target_os = "linux")]
-    let on_gpu = !conversation && gpu::requested(renderer, tab);
+    let (renderer, on_gpu) = (
+        gpu::renderer(renderer),
+        !conversation && gpu::requested(tab),
+    );
     #[cfg(not(target_os = "linux"))]
     let on_gpu = false;
     (on_gpu || presents(renderer, tab, conversation))
