@@ -401,7 +401,9 @@ mod tests {
             .decode(preview.strip_prefix("data:image/png;base64,").unwrap())
             .unwrap();
         let small = image::load_from_memory(&bytes).unwrap().to_rgba8();
-        assert_eq!(small.get_pixel(0, 0).0, [255, 0, 0, 255]);
+        // Enlarging rounds a colour by one at most.
+        let [r, g, b, a] = small.get_pixel(0, 0).0;
+        assert!(r >= 254 && g <= 1 && b <= 1 && a == 255, "{r} {g} {b} {a}");
         assert_eq!(
             small.get_pixel(small.width() / 2, small.height() / 2).0,
             [255; 4]

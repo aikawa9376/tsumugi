@@ -773,6 +773,19 @@ mod tests {
                 Some((true, true, Some("other".into()))),
             ]
         );
+        sampler.sample_all(std::slice::from_ref(&target));
+        assert!(
+            sampler
+                .owners
+                .keys()
+                .all(|(pid, _)| pid.as_u32() != pids[0])
+        );
+        // A reading follows the known trees alone; the rest is forgotten at
+        // the next census.
+        #[cfg(target_os = "linux")]
+        {
+            sampler.schedule = Default::default();
+        }
         sampler.sample_all(&[target]);
         assert!(
             sampler
