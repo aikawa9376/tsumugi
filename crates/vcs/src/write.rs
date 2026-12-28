@@ -619,6 +619,48 @@ mod tests {
             .unwrap_or_else(|| panic!("{path} is not listed"))
     }
 
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn non_utf8_names_cannot_be_discarded_as_their_lossy_spelling() {
+        use std::os::unix::ffi::OsStrExt;
+        let dir = repo();
+        let root = dir.path();
+        committed(root, &[("tracked", "base")]);
+        let name = "bad\u{fffd}.txt";
+        write(root, name, "keep");
+        assert_eq!(listed(root, name).await.path, name);
+        let invalid = root.join(std::ffi::OsStr::from_bytes(b"bad\xff.txt"));
+        std::fs::write(&invalid, "other").unwrap();
+        let error = changes(root).await.unwrap_err();
+        assert!(error.to_string().contains("UTF-8"));
+        assert!(crate::git::files(root).await.is_err());
+        assert!(crate::git::base_files(root, "HEAD").await.is_err());
+        std::fs::remove_file(invalid).unwrap();
+        discard(root, &[listed(root, name).await]).await.unwrap();
+        assert!(!root.join(name).exists());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_non_utf8_rename_source_cannot_become_an_actionable_change() {
+        use std::os::unix::ffi::OsStrExt;
+        let dir = repo();
+        let root = dir.path();
+        let old = root.join(std::ffi::OsStr::from_bytes(b"old\xff"));
+        std::fs::write(&old, "content").unwrap();
+        committed(root, &[]);
+        std::fs::rename(old, root.join("new")).unwrap();
+        git_in(root, &["add", "--all"]);
+        assert!(changes(root).await.is_err());
+        git_in(root, &["commit", "-q", "-m", "rename"]);
+        assert!(crate::git::commit_files(root, "HEAD").await.is_err());
+        assert!(crate::git::since_files(root, "HEAD^").await.is_err());
+        assert!(matches!(
+            crate::branch::compare(root, Some("HEAD^")).await.status,
+            tsumugi_model::repository::Compared::Failed(_)
+        ));
+    }
+
     #[tokio::test]
     async fn staging_and_unstaging_move_a_change_in_and_out_of_the_index() {
         let dir = repo();
