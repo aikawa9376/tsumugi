@@ -148,18 +148,12 @@ mod tests {
     use crate::testing::append;
     use serde_json::json;
 
-    fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("tsumugi-links-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir.join("talk.jsonl")
-    }
-
     const NOWHERE: &dyn Fn(&Path) -> bool = &|_| false;
 
     #[test]
     fn conversation_metrics_follow_complete_appends_and_reset_with_the_transcript() {
-        let path = scratch("metrics");
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("talk.jsonl");
         let first = json!({"type":"assistant","message":{"id":"m1","usage":{"input_tokens":10,"output_tokens":2}}}).to_string();
         std::fs::write(&path, format!("{first}\n")).unwrap();
         let mut transcript = Transcript::new(&path, "/w", "/home/me");
@@ -187,7 +181,8 @@ mod tests {
 
     #[test]
     fn a_transcript_is_read_on_from_where_it_was_left_a_partial_line_awaiting_its_end() {
-        let path = scratch("appended");
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("talk.jsonl");
         append(&path, &format!("{}\n", said("https://a.dev")));
         let mut t = Transcript::new(&path, "/w", "/home/me");
         assert!(t.read(NOWHERE));
@@ -203,7 +198,8 @@ mod tests {
 
     #[test]
     fn a_transcript_that_shrank_or_was_replaced_is_read_again_from_its_start() {
-        let path = scratch("replaced");
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("talk.jsonl");
         append(
             &path,
             &format!("{}\n{}\n", said("https://a.dev"), said("https://b.dev")),
@@ -221,7 +217,8 @@ mod tests {
     #[test]
     fn a_transcript_lists_the_subagents_it_runs_with_their_steps() {
         use crate::claude::subagents::{Standing, Step};
-        let path = scratch("agents");
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("talk.jsonl");
         let own = path.with_extension("").join("subagents");
         std::fs::create_dir_all(&own).unwrap();
         append(
