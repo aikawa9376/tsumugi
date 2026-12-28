@@ -805,9 +805,8 @@ impl AppCtx {
     /// follows it.
     pub(crate) fn agent_of(&self, tab: Option<&Tab>) -> tsumugi_model::Agent {
         let hosts = self.hosts.read();
-        let tree = tsumugi_core::tree::listed(hosts.work(hosts.environment_of(tab)));
         let settings = &self.config.read().settings;
-        self.content.read().drafts.agent_of(tree, tab, settings)
+        self.content.read().drafts.agent_of(&hosts, tab, settings)
     }
 }
 

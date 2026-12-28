@@ -371,7 +371,7 @@ fn a_muted_workspace_is_not_told_of_while_its_rows_stand_as_they_do() {
     let state = run.state();
     let tree = state.hosts.own().work.as_ref().unwrap().tree.tree();
     let (_, _, s) = tree.find("a").unwrap();
-    assert!(state.tree.completions.unread(s));
+    assert!(state.tree.completions.on(&crate::testing::here()).unread(s));
     assert_eq!(
         state.hosts.own().work.as_ref().unwrap().tree.notices.len(),
         1

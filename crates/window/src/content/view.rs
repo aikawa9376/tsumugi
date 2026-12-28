@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use crate::shell::Ui;
 use crate::themes;
 use dioxus::prelude::*;
-use tsumugi_core::completion::Completions;
+use tsumugi_core::completion::MachineCompletions;
 use tsumugi_core::msg::Msg;
 use tsumugi_core::tree as tree_view;
 
@@ -34,7 +34,7 @@ pub(crate) fn ContentPanel(
     viewer_command: ReadSignal<Option<(WindowId, viewers::Command)>>,
     /// The images the consoles drew, which a drawn image's window shows.
     gallery: ReadSignal<Gallery>,
-    completions: ReadSignal<Completions>,
+    completions: ReadSignal<MachineCompletions>,
     drafted: ReadSignal<HashSet<Tab>>,
     boxes: Signal<HashMap<WindowId, (f64, f64)>>,
     frame: Signal<u64>,

@@ -246,8 +246,16 @@ fn tree_switched(state: &mut ViewState, _: &mut Vec<Effect>) {
 /// A finished session the user sees is no longer marked finished.
 fn tree_completions(state: &mut ViewState, _: &mut Vec<Effect>) {
     let shown = state.content.active().cloned();
-    let work = state.hosts.work(state.hosts.environment_of(shown.as_ref()));
-    tree::see_completions(&mut state.tree, shown.as_ref(), state.chrome.focused, work);
+    state.tree.completions.retain_hosts(&state.hosts);
+    for (environment, host) in state.hosts.each() {
+        tree::see_completions(
+            &mut state.tree,
+            environment,
+            shown.as_ref(),
+            state.chrome.focused,
+            host.work.as_ref(),
+        );
+    }
 }
 
 /// Every state each host lists is taken in, to tell which changed last.
@@ -444,19 +452,8 @@ fn details_usage(state: &mut ViewState, _: &mut Vec<Effect>) {
     };
     let environment = content::shown_environment(state);
     let work = state.hosts.work(&environment);
-    let remote;
-    let settings = if environment == state.hosts.environment {
-        &state.config.settings
-    } else if let Some(w) = work {
-        remote = config::Config::of_work(&w.config).settings;
-        &remote
-    } else {
-        &state.config.settings
-    };
-    let profile_id = state
-        .content
-        .drafts
-        .profile_of(tree::listed(work), tab.as_ref(), settings);
+    let settings = state.hosts.settings(&environment, &state.config.settings);
+    let profile_id = content::profile_of(state, tab.as_ref());
     let usage_limits = settings
         .find_profile(&profile_id)
         .filter(|p| p.agent() == agent && p.home == account.home)
@@ -483,8 +480,10 @@ fn details_about(state: &mut ViewState, _: &mut Vec<Effect>) {
             let workspace = worktree
                 .and_then(|w| tree::listed(work.map(|w| w.work())).workspace_of(w))
                 .map(|w| w.root.as_path());
-            let mut facts =
-                details::about_facts(s, &stats, &state.config.settings, workspace, worktree);
+            let settings = state
+                .hosts
+                .settings(&d.shown.environment, &state.config.settings);
+            let mut facts = details::about_facts(s, &stats, settings, workspace, worktree);
             let tasks = tree::listed_issues(work.map(|w| w.work()));
             let task = worktree.and_then(|w| {
                 tasks
@@ -889,6 +888,50 @@ mod tests {
     use crate::scenario::Scenario;
     use crate::testing::{here, listed, snapshot};
     use crate::tree::Place;
+
+    #[test]
+    fn about_follows_the_profile_name_on_the_sessions_machine() {
+        use crate::config::testing::settings_file;
+        use crate::testing::{listing, show, there};
+        let config = |name: &str| {
+            format!(
+                "profile = \"work\"\n[[profiles]]\nid = \"work\"\nagent = \"claude\"\nname = \"{name}\""
+            )
+        };
+        let run = Scenario::new()
+            .event(configured(&config("Local")))
+            .send(Msg::EnvironmentOpened {
+                environment: there(),
+                name: "There".into(),
+            })
+            .event_from(
+                there(),
+                listing([session("a")
+                    .cwd("/r")
+                    .agent(Agent::Claude)
+                    .profile("work", None)
+                    .profile_name("Original")])
+                .with(|w| w.config.settings = Some(settings_file(&config("Remote")))),
+            )
+            .send(show(Tab::Session(there(), "a".into())))
+            .send(Msg::Focus(crate::content::Area::Console));
+        let named = |run: &Scenario, name: &str| {
+            run.state()
+                .details
+                .shown
+                .about
+                .iter()
+                .any(|fact| fact.label == "Agent setup" && fact.value.contains(name))
+        };
+        assert!(named(&run, "Remote"));
+        let run = run.tell_from(
+            there(),
+            tsumugi_protocol::ConfigChange::Settings {
+                file: settings_file(&config("Renamed")),
+            },
+        );
+        assert!(named(&run, "Renamed"));
+    }
 
     #[test]
     fn about_names_the_task_on_the_sessions_own_machine() {

@@ -216,7 +216,11 @@ fn listed_at(hosts: &Hosts, tab: &Tab) -> Option<Place> {
 /// `environment`'s listing looked at anew, when it or the sessions live
 /// here changed since it last was.
 fn listed_in(state: &mut ViewState, environment: &EnvironmentId) -> Vec<Effect> {
-    let Some(work) = state.hosts.work(environment) else {
+    let Some((revision, work)) = state
+        .hosts
+        .get(environment)
+        .and_then(|h| h.versioned_work())
+    else {
         return Vec::new();
     };
     let Some(now) = work.tree.listed.as_deref() else {
@@ -272,10 +276,10 @@ fn listed_in(state: &mut ViewState, environment: &EnvironmentId) -> Vec<Effect> 
         .filter(|(e, _)| e == environment)
         .map(|(_, id)| id.clone())
         .collect();
-    let key = (work.seq, live.clone());
+    let key = (revision, live.clone());
     let looked = view.looked.get(environment);
     let seen = looked.is_some();
-    let anew = looked.is_none_or(|(seq, ..)| *seq != work.seq);
+    let anew = looked.is_none_or(|(was, ..)| *was != revision);
     if looked == Some(&key) {
         return Vec::new();
     }
@@ -376,13 +380,10 @@ fn listed_in(state: &mut ViewState, environment: &EnvironmentId) -> Vec<Effect> 
     // A stopped terminal may have no attached pane to report its exit. A
     // command's kept program never exits, so auto-close uses its recorded
     // status once; opening its output again leaves it open.
-    let close_successful_commands = if *environment == state.hosts.environment {
-        state.config.settings.close_successful_commands
-    } else {
-        crate::config::Config::of_work(&work.config)
-            .settings
-            .close_successful_commands
-    };
+    let close_successful_commands = state
+        .hosts
+        .settings(environment, &state.config.settings)
+        .close_successful_commands;
     let succeeded: Vec<u128> = kept_shells
         .iter()
         .filter(|t| {

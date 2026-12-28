@@ -552,6 +552,62 @@ mod sending {
     }
 
     #[test]
+    fn a_remote_draft_completes_selects_and_starts_with_its_hosts_profiles() {
+        use crate::config::testing::{configured, settings_file};
+        use crate::testing::there;
+        let draft = Tab::draft(there(), "/r/a");
+        let run = composing(false, false)
+            .event(configured(
+                "profile = \"local\"\n[[profiles]]\nid = \"local\"\nagent = \"claude\"",
+            ))
+            .send(Msg::EnvironmentOpened {
+                environment: there(),
+                name: "There".into(),
+            })
+            .event_from(
+                there(),
+                listed(State::Idle).with(|w| {
+                    w.config.settings = Some(settings_file(
+                        r#"profile = "remote"
+[[profiles]]
+id = "remote"
+agent = "codex"
+home = "/login"
+[[profiles]]
+id = "other"
+agent = "claude"
+"#,
+                    ));
+                }),
+            )
+            .send(show(draft.clone()));
+        let sight = crate::prompt::commands_sight(run.state()).unwrap();
+        assert_eq!(sight.agent, Agent::Codex);
+        assert_eq!(sight.home, Some("/login".into()));
+        assert_eq!(
+            crate::content::profile_of(run.state(), Some(&draft)).as_str(),
+            "remote"
+        );
+        let run = run.send(Msg::DraftProfile {
+            tab: Some(draft.clone()),
+            profile: "other".parse().unwrap(),
+        });
+        assert_eq!(
+            crate::content::agent_of(run.state(), Some(&draft)),
+            Agent::Claude
+        );
+        let run = run
+            .send(Msg::PromptSend)
+            .send(Msg::PromptTaken(Box::new(written(draft, "test"))));
+        let effects = sends(&run);
+        let Some(Effect::StartDraft(start)) = effects.last() else {
+            panic!("{effects:?}")
+        };
+        assert_eq!(start.profile.as_str(), "other");
+        assert_eq!(start.taken.agent, Agent::Claude);
+    }
+
+    #[test]
     fn a_draft_starts_a_session_named_by_its_prompt_or_the_name_above_it() {
         let draft = Tab::draft(here(), "/r/a");
         // (written, the name, whether it was given, the prompt it starts with)

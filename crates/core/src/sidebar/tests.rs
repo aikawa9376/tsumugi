@@ -1091,3 +1091,16 @@ fn a_headings_menus_stay_in_agents_until_something_is_chosen() {
         assert_eq!(chosen.state().tree.selected, Some(project.clone()));
     }
 }
+
+#[test]
+fn a_restarted_hosts_first_listing_replaces_tabs_tree_and_agents() {
+    use crate::testing::{session_tab, show_in};
+    let run = Scenario::new()
+        .event(listing([session("old").cwd("/r")]))
+        .send(show_in(session_tab("old"), "/r"))
+        .event(listing([session("new").cwd("/r")]));
+    let state = run.state();
+    assert_ne!(state.content.active(), Some(&session_tab("old")));
+    assert!(state.tree.narrowed(&here()).find("new").is_some());
+    assert!(agents(&state.sidebar).iter().any(|r| r.key == key("new")));
+}

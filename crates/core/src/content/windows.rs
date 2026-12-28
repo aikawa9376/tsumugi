@@ -287,7 +287,11 @@ pub(crate) fn act(state: &mut ViewState, action: Action) -> Vec<Effect> {
                 tree::listed(state.hosts.work(&environment)),
                 state.content.active(),
                 state.content.place.as_ref(),
-                &state.content.last_shown,
+                state
+                    .content
+                    .last_shown
+                    .get(&environment)
+                    .unwrap_or(&Default::default()),
                 action == Action::WorkspaceNext,
             );
             match next {

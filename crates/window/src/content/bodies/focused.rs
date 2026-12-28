@@ -53,8 +53,8 @@ pub(crate) fn FocusedBody(
     let tree = tree_view::listed(work);
     let (current_profile, offered) = {
         let config = app.config.read();
-        let settings = &config.settings;
         let environment = hosts.environment_of(active_tab.as_ref());
+        let settings = hosts.settings(environment, &config.settings);
         let logins = app.logins.read();
         let offered: Vec<ProfileChoice> = tsumugi_core::profiles::offered(settings)
             .iter()
@@ -73,7 +73,7 @@ pub(crate) fn FocusedBody(
         (
             content
                 .drafts
-                .profile_of(tree, active_tab.as_ref(), settings),
+                .profile_of(&hosts, active_tab.as_ref(), &config.settings),
             offered,
         )
     };
@@ -144,7 +144,12 @@ pub(crate) fn FocusedBody(
         .as_ref()
         .and_then(|tab| content.drafts.options.get(tab).cloned())
         .unwrap_or_default();
-    let next_options = content.drafts.next.clone().unwrap_or_default();
+    let next_options = content
+        .drafts
+        .next
+        .get(&hosts.environment)
+        .cloned()
+        .unwrap_or_default();
     drop((content, hosts));
     let prompt_shown = shows_prompt(active_tab.as_ref());
     let composer_room = if prompt_shown {

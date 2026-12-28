@@ -7,7 +7,7 @@ use tsumugi_model::conversation::Role;
 use tsumugi_model::{Agent, EnvironmentId, Session};
 
 use crate::actions::Action;
-use crate::completion::Completions;
+use crate::completion::MachineCompletions;
 use crate::content::{Opening, Tab};
 use crate::effect::Effect;
 use crate::host::{Hosts, Readings};
@@ -247,7 +247,7 @@ impl BoardView {
         &self,
         hosts: &Hosts,
         readings: Option<&Readings>,
-        completions: &Completions,
+        completions: &MachineCompletions,
     ) -> Vec<Card> {
         let mut cards = Vec::new();
         for (environment, host) in hosts.each() {
@@ -270,7 +270,7 @@ impl BoardView {
                         } else {
                             self.now_ms.saturating_sub(since)
                         };
-                        let unread = completions.unread(session);
+                        let unread = completions.on(environment).unread(session);
                         let standing = standing::of(session, replies);
                         let facts = &work.tree;
                         let path = &worktree.worktree.path;
@@ -342,7 +342,7 @@ impl BoardView {
         &self,
         hosts: &Hosts,
         readings: Option<&Readings>,
-        completions: &Completions,
+        completions: &MachineCompletions,
     ) -> Vec<Card> {
         let all = self.all(hosts, readings, completions);
         let families = if self.group && !self.tasks {
@@ -379,7 +379,7 @@ impl BoardView {
 
     /// The lanes the board shows, the idle one only on request and only
     /// those a state filter names, each with its cards.
-    pub fn lanes(&self, hosts: &Hosts, completions: &Completions) -> Vec<LaneCards> {
+    pub fn lanes(&self, hosts: &Hosts, completions: &MachineCompletions) -> Vec<LaneCards> {
         self.lanes_with(hosts, None, completions)
     }
 
@@ -387,7 +387,7 @@ impl BoardView {
         &self,
         hosts: &Hosts,
         readings: Option<&Readings>,
-        completions: &Completions,
+        completions: &MachineCompletions,
     ) -> Vec<LaneCards> {
         let cards = self.cards(hosts, readings, completions);
         self.columns()
@@ -409,7 +409,7 @@ impl BoardView {
 
     /// The projects of the sessions the board holds, with how many cards
     /// each has, before any filter.
-    pub fn projects(&self, hosts: &Hosts, completions: &Completions) -> Vec<Project> {
+    pub fn projects(&self, hosts: &Hosts, completions: &MachineCompletions) -> Vec<Project> {
         let mut counts: BTreeMap<String, usize> = BTreeMap::new();
         for card in self.all(hosts, None, completions) {
             *counts.entry(card.project).or_default() += 1;
@@ -422,7 +422,7 @@ impl BoardView {
 
     /// Take in the states the hosts list: one seen to change counts from
     /// now, and the cursor stays on its card, or near where it was.
-    pub(crate) fn sync(&mut self, hosts: &Hosts, completions: &Completions) {
+    pub(crate) fn sync(&mut self, hosts: &Hosts, completions: &MachineCompletions) {
         let now = (self.now_ms > 0).then_some(self.now_ms);
         let mut listed = BTreeSet::new();
         for (environment, host) in hosts.each() {

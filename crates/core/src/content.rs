@@ -20,7 +20,7 @@ use std::path::PathBuf;
 
 use tsumugi_model::profile::{AgentProfile, ProfileId};
 use tsumugi_model::{Agent, EnvironmentId, TerminalProgram, Tree};
-use tsumugi_protocol::{Seq, WorkSnapshot};
+use tsumugi_protocol::WorkSnapshot;
 
 use crate::chrome::panels::layout::Layout;
 use crate::effect::Effect;
@@ -54,9 +54,9 @@ pub struct ContentView {
     pub focus: Area,
     /// Where the keys were before where they are now.
     pub came_from: Option<Spot>,
-    /// The session last shown in each workspace, by its root, which the
+    /// The session last shown in each workspace, by machine and root, which the
     /// next workspace's session goes back to.
-    pub last_shown: HashMap<PathBuf, String>,
+    pub last_shown: HashMap<EnvironmentId, HashMap<PathBuf, String>>,
     /// A border between windows being dragged.
     pub drag: Option<WindowDrag>,
     /// A window being dragged with the mouse, to move it.
@@ -81,7 +81,7 @@ pub struct ContentView {
     /// listing is.
     looked_at: BTreeMap<EnvironmentId, Tree>,
     /// What each environment's listing was last looked at with.
-    looked: BTreeMap<EnvironmentId, (Seq, BTreeSet<String>)>,
+    looked: BTreeMap<EnvironmentId, (crate::host::Revision, BTreeSet<String>)>,
     /// The names of the sessions shown that their listing no longer lists
     /// but that stay live here, to say they ended once they stop being live.
     unlisted: BTreeMap<(EnvironmentId, String), String>,
@@ -134,45 +134,51 @@ impl Default for ContentView {
 }
 
 /// The options chosen for each draft shown, those chosen with nothing open
-/// for the next draft, and the profile last chosen.
+/// for the next draft, and the profile last chosen on each machine.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Drafts {
     pub options: HashMap<Tab, DraftOptions>,
     pub(crate) claims: HashMap<Tab, tsumugi_protocol::PullRequestCommentsDraftClaim>,
-    pub next: Option<DraftOptions>,
-    pub last_profile: Option<ProfileId>,
+    pub next: HashMap<EnvironmentId, DraftOptions>,
+    last_profile: HashMap<EnvironmentId, ProfileId>,
 }
 
 impl Drafts {
-    /// The agent the prompt written for `tab` goes to, as `settings` say: a
+    /// The agent the prompt written for `tab` goes to, as its host says: a
     /// session's own, else that of the profile it would start from.
     pub fn agent_of(
         &self,
-        tree: &Tree,
+        hosts: &crate::host::Hosts,
         tab: Option<&Tab>,
-        settings: &crate::settings::Settings,
+        local: &crate::settings::Settings,
     ) -> Agent {
+        let environment = hosts.environment_of(tab);
+        let settings = hosts.settings(environment, local);
+        let tree = crate::tree::listed(hosts.work(environment));
         if let Some(Tab::Session(_, id)) = tab
             && let Some((_, session)) = crate::tree::nav::find(tree, id)
         {
             return session.agent;
         }
-        let profile = self.profile_of(tree, tab, settings);
+        let profile = self.profile_of(hosts, tab, local);
         settings
             .find_profile(&profile)
             .map_or_else(|| settings.default_agent(), |p| p.agent())
     }
 
-    /// The profile the prompt written for `tab` goes to, as `settings` say: a
+    /// The profile the prompt written for `tab` goes to, as its host says: a
     /// session's own; for a draft, or with nothing open, the one chosen for
     /// it, else the one last chosen, while a session can start from either,
     /// else the default profile.
     pub fn profile_of(
         &self,
-        tree: &Tree,
+        hosts: &crate::host::Hosts,
         tab: Option<&Tab>,
-        settings: &crate::settings::Settings,
+        local: &crate::settings::Settings,
     ) -> ProfileId {
+        let environment = hosts.environment_of(tab);
+        let settings = hosts.settings(environment, local);
+        let tree = crate::tree::listed(hosts.work(environment));
         if let Some(Tab::Session(_, id)) = tab
             && let Some((_, session)) = crate::tree::nav::find(tree, id)
         {
@@ -180,11 +186,11 @@ impl Drafts {
         }
         let chosen = match tab {
             Some(draft @ Tab::Draft { .. }) => self.options.get(draft),
-            None => self.next.as_ref(),
+            None => self.next.get(environment),
             Some(_) => None,
         }
         .and_then(|options| options.profile.clone())
-        .or_else(|| self.last_profile.clone());
+        .or_else(|| self.last_profile.get(environment).cloned());
         draft::profile_for(settings, chosen.as_ref())
     }
 }
@@ -223,20 +229,18 @@ pub fn focused_environment(state: &crate::state::ViewState) -> EnvironmentId {
 
 /// The agent the prompt of `tab` goes to; see [`Drafts::agent_of`].
 pub fn agent_of(state: &crate::state::ViewState, tab: Option<&Tab>) -> Agent {
-    let tree = crate::tree::listed(state.hosts.work(state.hosts.environment_of(tab)));
     state
         .content
         .drafts
-        .agent_of(tree, tab, &state.config.settings)
+        .agent_of(&state.hosts, tab, &state.config.settings)
 }
 
 /// The profile the prompt of `tab` goes to; see [`Drafts::profile_of`].
 pub fn profile_of(state: &crate::state::ViewState, tab: Option<&Tab>) -> ProfileId {
-    let tree = crate::tree::listed(state.hosts.work(state.hosts.environment_of(tab)));
     state
         .content
         .drafts
-        .profile_of(tree, tab, &state.config.settings)
+        .profile_of(&state.hosts, tab, &state.config.settings)
 }
 
 /// The folder of the login the prompt of `tab` goes to, none for its agent's
@@ -250,8 +254,8 @@ pub fn home_of(state: &crate::state::ViewState, tab: Option<&Tab>) -> Option<std
         return session.home.clone();
     }
     state
-        .config
-        .settings
+        .hosts
+        .settings(state.hosts.environment_of(tab), &state.config.settings)
         .find_profile(&profile_of(state, tab))
         .and_then(|p| p.home.clone())
 }
@@ -388,7 +392,7 @@ pub(crate) fn draft_at(
     let draft = Tab::draft(environment, worktree);
     view.drafts.options.insert(
         draft.clone(),
-        DraftOptions::for_new_draft(&mut view.drafts.next),
+        DraftOptions::for_new_draft(&mut view.drafts.next, draft.environment()),
     );
     draft
 }
@@ -579,10 +583,10 @@ pub(crate) fn drag_end(view: &mut ContentView) -> Vec<Effect> {
 }
 
 /// The options chosen for the draft `tab`, or for the next draft with none.
-fn options_of(view: &ContentView, tab: Option<&Tab>) -> DraftOptions {
+fn options_of(view: &ContentView, environment: &EnvironmentId, tab: Option<&Tab>) -> DraftOptions {
     match tab {
         Some(tab) => view.drafts.options.get(tab).cloned(),
-        None => view.drafts.next.clone(),
+        None => view.drafts.next.get(environment).cloned(),
     }
     .unwrap_or_default()
 }
@@ -594,6 +598,7 @@ fn options_of(view: &ContentView, tab: Option<&Tab>) -> DraftOptions {
 /// model kept, is dropped too.
 pub(crate) fn choose_profile(
     view: &mut ContentView,
+    environment: &EnvironmentId,
     tab: Option<Tab>,
     profile: &AgentProfile,
     from: Agent,
@@ -604,7 +609,7 @@ pub(crate) fn choose_profile(
     }
     let agent = profile.agent();
     let (mut options, told) = draft::carried(
-        &options_of(view, tab.as_ref()),
+        &options_of(view, environment, tab.as_ref()),
         from,
         agent,
         profile.label(),
@@ -617,19 +622,23 @@ pub(crate) fn choose_profile(
     );
     choose_options(
         view,
+        environment,
         tab,
         DraftOptions {
             profile: Some(profile.id.clone()),
             ..options
         },
     );
-    view.drafts.last_profile = Some(profile.id.clone());
+    view.drafts
+        .last_profile
+        .insert(environment.clone(), profile.id.clone());
     told
 }
 
 /// The options chosen for the draft `tab`, or for the next draft with none.
 pub(crate) fn choose_options(
     view: &mut ContentView,
+    environment: &EnvironmentId,
     tab: Option<Tab>,
     options: DraftOptions,
 ) -> Vec<Effect> {
@@ -637,7 +646,9 @@ pub(crate) fn choose_options(
         Some(tab) => {
             view.drafts.options.insert(tab, options);
         }
-        None => view.drafts.next = Some(options),
+        None => {
+            view.drafts.next.insert(environment.clone(), options);
+        }
     }
     Vec::new()
 }
@@ -728,7 +739,7 @@ pub(crate) fn follow_place(view: &mut ContentView, work: Option<&WorkSnapshot>) 
 
 /// The session shown is remembered as its workspace's last.
 pub(crate) fn remember_shown(view: &mut ContentView, work: Option<&WorkSnapshot>) {
-    let Some(Tab::Session(_, id)) = view.active() else {
+    let Some(Tab::Session(environment, id)) = view.active() else {
         return;
     };
     let Some(root) = crate::tree::listed(work)
@@ -737,9 +748,17 @@ pub(crate) fn remember_shown(view: &mut ContentView, work: Option<&WorkSnapshot>
     else {
         return;
     };
-    if view.last_shown.get(&root) != Some(id) {
-        let id = id.clone();
-        view.last_shown.insert(root, id);
+    if view
+        .last_shown
+        .get(environment)
+        .and_then(|last| last.get(&root))
+        != Some(id)
+    {
+        let (environment, id) = (environment.clone(), id.clone());
+        view.last_shown
+            .entry(environment)
+            .or_default()
+            .insert(root, id);
     }
 }
 

@@ -735,10 +735,7 @@ fn the_session_last_shown_in_a_workspace_is_remembered() {
         .send(show(session_tab("a")))
         .send(show(session_tab("b")));
     assert_eq!(
-        run.state()
-            .content
-            .last_shown
-            .get(std::path::Path::new("/r")),
+        run.state().content.last_shown[&here()].get(std::path::Path::new("/r")),
         Some(&"b".to_string())
     );
 }
@@ -841,7 +838,7 @@ fn a_draft_takes_the_options_chosen_with_nothing_open() {
         run.state().content.drafts.options.get(&draft),
         Some(&chosen)
     );
-    assert_eq!(run.state().content.drafts.next, None);
+    assert!(run.state().content.drafts.next.is_empty());
     assert_eq!(run.state().content.focus, Area::Prompt);
     assert!(run.last_effects().contains(&Effect::StartWriting));
     assert_eq!(run.state().content.place, place("/w"));
@@ -2896,4 +2893,19 @@ fn selecting_a_session_tab_gives_the_prompt_normal_keys() {
     assert!(!run.last_effects().contains(&Effect::StartWriting));
     let up = run.send(Msg::Window(Action::WindowUp));
     assert_eq!(up.state().content.focus, Area::Console);
+}
+
+#[test]
+fn workspace_next_remembers_the_same_root_on_each_machine_separately() {
+    let run = Scenario::new().event(snapshot().listed(listed().outside_git().sessions([
+        session("a").cwd("/r"),
+        session("b").cwd("/r"),
+        session("c").cwd("/other"),
+    ])));
+    let run = shows_there(run, [session("remote").cwd("/r")])
+        .send(show(session_tab("b")))
+        .send(show(Tab::Session(there(), "remote".into())))
+        .send(show(session_tab("c")))
+        .send(Msg::Window(Action::WorkspaceNext));
+    assert_eq!(active(&run), Some(session_tab("b")));
 }

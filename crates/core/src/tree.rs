@@ -21,11 +21,11 @@ use std::path::{Path, PathBuf};
 use tsumugi_model::files::Entry;
 use tsumugi_model::github::{LinkedPull, Listing, Repository};
 use tsumugi_model::{EnvironmentId, InboxItem, State, TerminalSession, Tree, WorkspaceNode, inbox};
-use tsumugi_protocol::{Request, Seq, TreeSight, TreeWork, WorkSnapshot};
+use tsumugi_protocol::{Request, TreeSight, TreeWork, WorkSnapshot};
 
 use crate::attention::Changes;
 use crate::chrome::status_line::{self, StatusLine};
-use crate::completion::{Completions, Viewed};
+use crate::completion::{MachineCompletions, Viewed};
 use crate::content::{BrowserId, Showing, Tab};
 use crate::effect::Effect;
 use crate::host::Hosts;
@@ -48,7 +48,7 @@ pub struct TreeView {
     /// How the user arranged the rows: pins, order and what is left out.
     pub organize: Organize,
     /// The sessions finished that the user has seen since.
-    pub completions: Completions,
+    pub completions: MachineCompletions,
     /// When the window saw each session's state last change.
     pub changes: Changes,
     /// The session going round the sessions last reached, with what it
@@ -122,7 +122,7 @@ struct Built {
 /// at, the filter, the folds, whether hidden files are listed, and the
 /// browser pages with the worktrees listed for them alone.
 type BuiltFrom = (
-    Vec<(EnvironmentId, Option<Seq>)>,
+    Vec<(EnvironmentId, Option<crate::host::Revision>)>,
     String,
     Folds,
     bool,
@@ -924,7 +924,7 @@ pub(crate) fn build(
     let from = (
         hosts
             .each()
-            .map(|(e, h)| (e.clone(), h.work.as_ref().map(|w| w.seq)))
+            .map(|(e, h)| (e.clone(), h.versioned_work().map(|(revision, _)| revision)))
             .collect(),
         view.filter.clone(),
         view.folds.clone(),
@@ -1464,21 +1464,21 @@ pub(crate) fn leave_filter(view: &mut TreeView, left: bool) -> Vec<Effect> {
 /// while the user is in the window.
 pub(crate) fn see_completions(
     view: &mut TreeView,
+    environment: &EnvironmentId,
     shown: Option<&Tab>,
     focused: bool,
     work: Option<&WorkSnapshot>,
 ) {
     let shown = match (shown, focused) {
-        (Some(Tab::Session(_, id)), true) => Some(Viewed::Session(id.as_str())),
-        (Some(Tab::Terminal(_, id)), true) => Some(Viewed::Terminal(*id)),
+        (Some(Tab::Session(e, id)), true) if e == environment => Some(Viewed::Session(id.as_str())),
+        (Some(Tab::Terminal(e, id)), true) if e == environment => Some(Viewed::Terminal(*id)),
         _ => None,
     };
     let next = view
         .completions
+        .on(environment)
         .updated_judging(listed(work), replies(work), shown);
-    if next != view.completions {
-        view.completions = next;
-    }
+    view.completions.set(environment, next);
 }
 
 /// What the host of `environment` keeps read for the tree.

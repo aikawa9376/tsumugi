@@ -1,11 +1,37 @@
 //! What needs the user and the window has not shown yet, separate from
 //! reported state.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
+use tsumugi_model::EnvironmentId;
 
 use tsumugi_model::{Session, State, TerminalSession, Tree};
 
 use crate::standing::Replies;
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MachineCompletions(BTreeMap<EnvironmentId, Completions>);
+
+impl MachineCompletions {
+    pub fn on(&self, environment: &EnvironmentId) -> &Completions {
+        static EMPTY: std::sync::LazyLock<Completions> =
+            std::sync::LazyLock::new(Completions::default);
+        self.0.get(environment).unwrap_or(&EMPTY)
+    }
+
+    pub(crate) fn set(&mut self, environment: &EnvironmentId, marks: Completions) {
+        if self.on(environment) != &marks {
+            self.0.insert(environment.clone(), marks);
+        }
+    }
+
+    pub(crate) fn retain_hosts(&mut self, hosts: &crate::host::Hosts) {
+        self.0.retain(|e, _| hosts.get(e).is_some());
+    }
+
+    pub fn unread_count(&self) -> usize {
+        self.0.values().map(Completions::unread_count).sum()
+    }
+}
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Completions {
