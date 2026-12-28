@@ -29,11 +29,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 internal const val PICTURE_PX = 128
+internal const val BOT_ICON_DP = 20
+
+internal fun botSymbolDp(sizeDp: Int): Int =
+    if (sizeDp <= 20) sizeDp * 3 / 4 else sizeDp * 2 / 3
 
 internal fun BotPicture.ink(darkTheme: Boolean): Int =
     (if (darkTheme) dark else light).toInt() or 0xff000000.toInt()
 
-private fun BotPicture.render(path: String?, darkTheme: Boolean): Bitmap {
+private fun BotPicture.render(path: String?, darkTheme: Boolean, sizeDp: Int = BOT_ICON_DP): Bitmap {
     val side = PICTURE_PX.toFloat()
     val radius = side / 5
     val image = Bitmap.createBitmap(PICTURE_PX, PICTURE_PX, Bitmap.Config.ARGB_8888)
@@ -55,7 +59,7 @@ private fun BotPicture.render(path: String?, darkTheme: Boolean): Bitmap {
     } else {
         paint.textAlign = Paint.Align.CENTER
         paint.typeface = Typeface.create(Typeface.DEFAULT, 600, false)
-        paint.textSize = side * 2 / 3
+        paint.textSize = side * botSymbolDp(sizeDp) / sizeDp
         val width = paint.measureText(symbol)
         if (width > side * 0.9f) paint.textSize *= side * 0.9f / width
         canvas.drawText(symbol, side / 2, (side - paint.ascent() - paint.descent()) / 2, paint)
@@ -63,11 +67,15 @@ private fun BotPicture.render(path: String?, darkTheme: Boolean): Bitmap {
     return image
 }
 
-internal fun Context.botIcon(machine: String, bot: String): Bitmap? {
+internal fun Context.botIcon(
+    machine: String,
+    bot: String,
+    sizeDp: Int = (resources.getDimension(android.R.dimen.notification_large_icon_width) / resources.displayMetrics.density).toInt(),
+): Bitmap? {
     val pictures = (applicationContext as? TsumugiApplication)?.botPictures ?: return null
     val picture = pictures.picture(machine, bot) ?: return null
     val dark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-    return picture.render(pictures.path(machine, picture), dark)
+    return picture.render(pictures.path(machine, picture), dark, sizeDp)
 }
 
 @Composable
@@ -85,5 +93,5 @@ internal fun BotPictureIcon(machine: String?, bot: String, supplied: BotPicture?
             image = withContext(Dispatchers.IO) { picture.render(path, dark).asImageBitmap() }
         }
     }
-    Image(image, contentDescription = null, modifier = Modifier.size(20.dp))
+    Image(image, contentDescription = null, modifier = Modifier.size(BOT_ICON_DP.dp))
 }
