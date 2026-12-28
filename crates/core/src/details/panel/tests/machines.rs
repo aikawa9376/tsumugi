@@ -312,3 +312,46 @@ fn a_remote_diff_disappears_when_its_machine_reports_it_empty() {
     );
     assert!(run.state().details.drill.spot().is_none());
 }
+
+#[test]
+fn the_drawn_rows_never_borrow_the_other_machines_readings() {
+    let run = remote(CHANGES);
+    let state = run.state();
+    let hosts = state.hosts.without_details();
+    let mut readings = state.hosts.readings();
+    let details = &state.details;
+    let drawn = |readings: &crate::host::Readings| {
+        parts(details, details.shown.joined(&hosts, readings))
+            .into_iter()
+            .flat_map(|part| part.rows)
+            .filter_map(|entry| match entry {
+                Entry::Changed(change) => Some(change.path),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(drawn(&readings), ["remote.rs"]);
+    readings.remove(&there());
+    assert!(drawn(&readings).is_empty());
+}
+
+#[test]
+fn a_file_clicked_inside_a_commit_uses_the_remote_listing() {
+    let rev = Rev::Commit(commit_of("b", "remote.rs", &[]).id);
+    let change = change_of("M", "inside.rs");
+    let run = remote(LOG)
+        .send(Msg::DetailsKey(Key::Open))
+        .event_from(
+            there(),
+            patch(2).change(DetailsChange::Repository {
+                worktree: "/w".into(),
+                read: RepositoryRead {
+                    spot: Spot::Files(rev.clone()),
+                    listing: Ok(Read::Files(vec![change.clone()])),
+                    revision: None,
+                },
+            }),
+        )
+        .send(Msg::DetailsOpenRow(0));
+    assert_eq!(run.state().details.drill.spot(), Some(Spot::Diff(rev, change)));
+}
