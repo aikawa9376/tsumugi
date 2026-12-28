@@ -1,6 +1,8 @@
 //! Share discovery between the periodic watcher and on-demand port listings.
 //! The shell close check always refreshes, even directly after a reading.
 
+use std::collections::HashMap;
+use std::os::unix::fs::DirEntryExt;
 use std::path::Path;
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
@@ -16,6 +18,8 @@ const FIND_ROOT: Duration = Duration::from_secs(10);
 #[derive(Default)]
 pub(super) struct Schedule {
     full: Option<Instant>,
+    searched: Option<Instant>,
+    inodes: HashMap<Pid, u64>,
     last: Option<Instant>,
     targets: Vec<Target>,
     selected: Option<HashSet<Pid>>,
@@ -40,6 +44,39 @@ impl Schedule {
     pub(super) fn includes(&self, pid: Pid) -> bool {
         self.selected.as_ref().is_none_or(|set| set.contains(&pid))
     }
+}
+
+// The directory entry identifies a PID incarnation without opening status
+// and stat for every unrelated process. Retry omitted or failed entries.
+fn census() -> std::io::Result<HashMap<Pid, u64>> {
+    let mut entries = HashMap::new();
+    for entry in std::fs::read_dir("/proc")? {
+        let entry = entry?;
+        if let Ok(pid) = entry.file_name().to_string_lossy().parse::<u32>() {
+            entries.insert(Pid::from_u32(pid), entry.ino());
+        }
+    }
+    Ok(entries)
+}
+
+fn changed(
+    previous: &HashMap<Pid, u64>,
+    current: &HashMap<Pid, u64>,
+    known: impl Iterator<Item = Pid>,
+) -> HashSet<Pid> {
+    let mut refresh: HashSet<_> = current.keys().copied().collect();
+    for pid in known {
+        match current.get(&pid) {
+            Some(inode) if previous.get(&pid) == Some(inode) => {
+                refresh.remove(&pid);
+            }
+            None => {
+                refresh.insert(pid);
+            }
+            _ => {}
+        }
+    }
+    refresh
 }
 
 fn descendants(root: &Path, roots: impl IntoIterator<Item = u32>) -> HashSet<Pid> {
@@ -91,32 +128,69 @@ impl Sampler {
         let find_root = unknown
             && self
                 .schedule
-                .full
+                .searched
                 .is_some_and(|at| now.duration_since(at) >= FIND_ROOT);
-        if self.schedule.full_due(now) || find_root {
-            self.schedule.selected = None;
-            self.scan(ProcessRefreshKind::nothing());
-            self.schedule.full = Some(now);
+        let full = self.schedule.full_due(now);
+        let caller = if full {
+            "discovery"
+        } else if find_root {
+            "find_root"
         } else {
-            // Keep previous descendants until the next census even when a
-            // thread exits or the kernel lacks the children file.
-            self.schedule.selected = None;
+            "descendants"
+        };
+        self.schedule.selected = None;
+        let mut selected = if full || find_root {
+            self.schedule.searched = Some(now);
+            match census() {
+                Ok(current) => {
+                    let known = self.system.processes().keys().copied();
+                    let refresh = if full {
+                        self.schedule.full = Some(now);
+                        current.keys().copied().chain(known).collect()
+                    } else {
+                        changed(&self.schedule.inodes, &current, known)
+                    };
+                    self.schedule.inodes = current;
+                    refresh
+                }
+                Err(_) => {
+                    self.schedule.inodes.clear();
+                    self.scan(ProcessRefreshKind::nothing());
+                    self.schedule.full = Some(now);
+                    self.schedule.record(now, targets);
+                    tracing::debug!(caller = "fallback", processes = self.system.processes().len(), elapsed = ?now.elapsed(), "process discovery");
+                    return;
+                }
+            }
+        } else {
+            HashSet::new()
+        };
+        if !full {
+            // A known child can exit or change parent even when its PID
+            // directory survives. Follow every thread between censuses.
             roots.extend(
                 self.groups(targets)
                     .into_iter()
                     .flatten()
                     .map(|(pid, _)| pid.as_u32()),
             );
-            let selected = descendants(Path::new("/proc"), roots);
-            let pids: Vec<_> = selected.iter().copied().collect();
-            self.schedule.selected = Some(selected);
-            self.system.refresh_processes_specifics(
-                ProcessesToUpdate::Some(&pids),
-                true,
-                ProcessRefreshKind::nothing().without_tasks(),
-            );
-            self.refresh_owners();
+            if find_root {
+                selected.extend(roots.into_iter().map(Pid::from_u32));
+            } else {
+                selected = descendants(Path::new("/proc"), roots);
+            }
         }
+        let pids: Vec<_> = selected.iter().copied().collect();
+        if !full && !find_root {
+            self.schedule.selected = Some(selected);
+        }
+        let processes = self.system.refresh_processes_specifics(
+            ProcessesToUpdate::Some(&pids),
+            true,
+            ProcessRefreshKind::nothing().without_tasks(),
+        );
+        self.refresh_owners();
+        tracing::debug!(caller, processes, requested = pids.len(), elapsed = ?now.elapsed(), "process discovery");
         self.schedule.record(now, targets);
     }
 }
@@ -138,6 +212,18 @@ pub(super) fn reusable(sampler: &Sampler, targets: &[Target]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn root_search_skips_stable_processes_but_checks_new_reused_and_missing_pids() {
+        let [stable, new, reused, gone, failed] = [1, 2, 3, 4, 5].map(Pid::from_u32);
+        let previous = HashMap::from([(stable, 11), (reused, 33), (gone, 44)]);
+        let current = HashMap::from([(stable, 11), (new, 22), (reused, 34), (failed, 55)]);
+        let known = [stable, reused, gone, failed].into_iter();
+        assert_eq!(
+            changed(&previous, &current, known),
+            HashSet::from([new, reused, gone, failed])
+        );
+    }
 
     #[test]
     fn all_threads_contribute_children_and_a_missing_list_keeps_known_processes() {
