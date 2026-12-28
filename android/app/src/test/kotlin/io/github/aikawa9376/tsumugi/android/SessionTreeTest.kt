@@ -1,5 +1,6 @@
 package io.github.aikawa9376.tsumugi.android
 
+import io.github.aikawa9376.tsumugi.core.BotAddress
 import io.github.aikawa9376.tsumugi.core.Prompt
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -17,6 +18,27 @@ class SessionTreeTest {
         val tree = SessionTree(listOf(lead, worker, helper))
         assertEquals(listOf("worker"), tree.folded(lead).map { it.session })
         assertEquals(listOf("helper"), tree.folded(worker).map { it.session })
+    }
+
+    @Test
+    fun a_home_chat_another_session_woke_is_folded_only_while_it_works() {
+        val chat = testSession("chat", parent = lead, name = "Planner").copy(homeChat = BotAddress("p", "b"))
+        for (state in listOf("starting", "working", "background")) {
+            val works = listOf(lead, chat.copy(state = state))
+            assertEquals(listOf("lead"), sessionSections(works).second.map { it.session })
+            assertEquals(listOf("chat"), SessionTree(works).folded(lead).map { it.session })
+        }
+        for (state in listOf("done", "idle", "failed", "exited")) {
+            val rests = chat.copy(state = state)
+            val tree = SessionTree(listOf(lead, rests))
+            assertEquals(listOf("lead", "chat"), tree.roots().map { it.session })
+            assertEquals(emptyList<String>(), tree.folded(lead).map { it.session })
+            assertEquals(null, tree.backTarget(rests))
+        }
+        assertEquals(SessionStatusInfo("Idle", StatusTone.Idle), sessionStatus(chat.copy(state = "done")))
+        // A worker stays with who opened it.
+        val done = worker.copy(state = "done")
+        assertEquals(listOf("worker"), SessionTree(listOf(lead, done)).folded(lead).map { it.session })
     }
 
     @Test

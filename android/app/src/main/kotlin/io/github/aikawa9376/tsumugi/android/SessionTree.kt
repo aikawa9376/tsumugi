@@ -22,8 +22,13 @@ internal class SessionTree(sessions: List<SessionEntry>) {
     private val byId = sessions.associateBy { it.session }
     private val byOpener by lazy { all.groupBy { opener(it)?.session } }
 
-    /** The listed session that opened [session], unless that would make it its own opener. */
+    /**
+     * The listed session that opened [session], unless that would make it its own opener. A bot's
+     * Home Chat outlives what it was asked and is the user's to talk to, so it has an opener only
+     * while it works.
+     */
     fun opener(session: SessionEntry): SessionEntry? {
+        if (session.homeChat != null && sessionStatus(session).tone != StatusTone.Working) return null
         val opener = session.parent?.let(byId::get) ?: return null
         var next: SessionEntry? = opener
         val seen = mutableSetOf(session.session)

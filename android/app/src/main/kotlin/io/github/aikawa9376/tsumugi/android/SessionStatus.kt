@@ -63,7 +63,8 @@ internal fun sessionStatus(session: SessionEntry): SessionStatusInfo {
                 else -> SessionStatusInfo("Waiting on $lead", StatusTone.Idle)
             }
             // A turn that ended with a report waits for no one.
-            "done" -> when (lead) {
+            // A bot's Home Chat has then done what it was woken for.
+            "done" -> when (lead.takeIf { session.homeChat == null }) {
                 null -> SessionStatusInfo(requester?.let { "Requested by $it" } ?: "Idle", StatusTone.Idle)
                 else -> SessionStatusInfo("Reporting to $lead", StatusTone.Idle)
             }
