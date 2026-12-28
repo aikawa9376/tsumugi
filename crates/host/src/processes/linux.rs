@@ -7,7 +7,9 @@ use std::time::{Duration, Instant};
 
 use super::{HashSet, Pid, ProcessRefreshKind, ProcessesToUpdate, Sampler, Target};
 
-const REUSE: Duration = Duration::from_secs(2);
+// Below the watcher's own two seconds, or a tick a moment early would
+// read the old sample again.
+const REUSE: Duration = Duration::from_millis(1500);
 const DISCOVER: Duration = Duration::from_secs(60);
 const FIND_ROOT: Duration = Duration::from_secs(10);
 
