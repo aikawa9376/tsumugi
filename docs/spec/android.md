@@ -267,8 +267,10 @@ Claude Code questions it reports through the conversation.
 
 A permission dialog that Claude Code opens is shown the same way: the tool it
 asks to run and the command, file or address it is to act on, in full, with
-what else the call is given, and **Allow once** and **Deny** under it. Where
-the dialog offers to allow the same for the rest of the session, **Allow for
+what else the call is given, and **Allow once** and **Deny** under it. Even when
+the start of a command has scrolled off the console, you can review and answer
+the request if the work machine can identify it from the visible end of the
+command. Where the dialog offers to allow the same for the rest of the session, **Allow for
 this session** is there too, except for a request the work machine judges
 dangerous, such as a command that deletes recursively, force-pushes, resets a
 repository to discard its changes, or writes to a disk. Allowing a dangerous
@@ -1369,6 +1371,8 @@ calls out requests for your reply without pulsing.
 - a worker's turn ending or failing notifies only as a worker's report, and its question or permission request as any question
 - a session failing notifies once
 - a session waiting on a permission shows the request and the answers it offers, and one that waits on a dialog it was not told of shows that it is answered at a window
+- a long command identified by its visible end shows the command from the hook and accepts Allow once and Deny
+- a different or insufficient command ending leaves the request at the window
 - a permission request offers to allow for the session only where the dialog does, and never for a dangerous one
 - a dangerous request is sent only after a second confirmation
 - an answer to a permission request is sent once, and a second tap while it is sent is held
