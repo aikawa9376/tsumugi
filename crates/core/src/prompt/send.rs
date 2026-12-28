@@ -23,12 +23,55 @@ pub const COMPOSE_WAIT: Duration = Duration::from_secs(5);
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Sending {
     /// Taken from the prompt, which has not answered yet.
-    Taking,
+    Taking { tab: Option<Tab>, purpose: Purpose },
     /// Taken, and asked of the host how it is typed, by the request
     /// numbered `asked`.
     Composing { asked: u64, taken: Taken },
     /// Handed to the window to send, and put back should it fail.
     Handed(Taken),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Purpose {
+    Message,
+    GitHub(Option<super::github_write::Aim>),
+    Pull(super::pull_request::Pulling),
+    Base(super::base::Basing),
+    Branch(super::branch::Branching),
+    Commit(super::Committing),
+}
+
+impl super::PromptView {
+    fn purpose(&self, tab: Option<&Tab>) -> Purpose {
+        if matches!(tab, Some(Tab::GitHub { .. })) {
+            Purpose::GitHub(self.writing.clone())
+        } else if let Some(pulling) = &self.pulling {
+            Purpose::Pull(pulling.clone())
+        } else if let Some(basing) = &self.basing {
+            Purpose::Base(basing.clone())
+        } else if let Some(branching) = &self.branching {
+            Purpose::Branch(branching.clone())
+        } else if let Some(commit) = &self.committing {
+            Purpose::Commit(commit.clone())
+        } else {
+            Purpose::Message
+        }
+    }
+
+    pub fn taking_base(&self) -> bool {
+        matches!(
+            self.sending,
+            Some(Sending::Taking {
+                purpose: Purpose::Base(_),
+                ..
+            })
+        )
+    }
+
+    pub fn still_taking(&self, active: Option<&Tab>) -> bool {
+        matches!(&self.sending, Some(Sending::Taking { tab, purpose })
+            if tab.as_ref() == active && *purpose == self.purpose(active))
+    }
 }
 
 /// What was taken from the prompt, as the window found it and the host
@@ -82,7 +125,9 @@ pub(crate) fn send(state: &mut ViewState) -> Vec<Effect> {
     if state.prompt.is_sending() || !shows_prompt(state.content.active()) {
         return Vec::new();
     }
-    state.prompt.sending = Some(Sending::Taking);
+    let tab = state.content.active().cloned();
+    let purpose = state.prompt.purpose(tab.as_ref());
+    state.prompt.sending = Some(Sending::Taking { tab, purpose });
     vec![Effect::TakePrompt]
 }
 
@@ -98,29 +143,40 @@ pub(crate) fn nothing_taken(state: &mut ViewState) -> Vec<Effect> {
 /// in front, usually Yes. The prompt waits for it to be answered, and the
 /// keys go where the answer is given.
 pub(crate) fn taken(state: &mut ViewState, taken: Taken) -> Vec<Effect> {
-    if matches!(taken.tab, Some(Tab::GitHub { .. })) {
-        return super::github_write::taken(state, taken);
+    let purpose = state.prompt.purpose(taken.tab.as_ref());
+    if let Some(Sending::Taking {
+        tab,
+        purpose: original,
+    }) = &state.prompt.sending
+    {
+        // Sending with nothing open creates a scratch draft before delivery.
+        let scratch = tab.is_none() && matches!(taken.tab, Some(Tab::Draft { .. }));
+        if (!scratch && *tab != taken.tab)
+            || state.content.active() != taken.tab.as_ref()
+            || *original != purpose
+        {
+            state.prompt.sending = None;
+            return vec![restore(taken)];
+        }
     }
-    if let Some(pulling) = state.prompt.pulling.clone() {
-        return super::pull_request::taken(state, pulling, taken);
-    }
-    if let Some(basing) = state.prompt.basing.clone() {
-        return super::base::taken(state, basing, taken);
-    }
-    if let Some(branching) = state.prompt.branching.clone() {
-        return super::branch::taken(state, branching, taken);
-    }
-    if let Some(commit) = state.prompt.committing.clone() {
-        state.prompt.sending = Some(Sending::Handed(taken.clone()));
-        return vec![Effect::Git {
-            environment: commit.environment,
-            worktree: commit.worktree,
-            op: tsumugi_protocol::GitOp::Commit {
-                message: taken.text,
-                amend: commit.amend,
-            },
-            prompt: true,
-        }];
+    match purpose {
+        Purpose::GitHub(_) => return super::github_write::taken(state, taken),
+        Purpose::Pull(pulling) => return super::pull_request::taken(state, pulling, taken),
+        Purpose::Base(basing) => return super::base::taken(state, basing, taken),
+        Purpose::Branch(branching) => return super::branch::taken(state, branching, taken),
+        Purpose::Message => {}
+        Purpose::Commit(commit) => {
+            state.prompt.sending = Some(Sending::Handed(taken.clone()));
+            return vec![Effect::Git {
+                environment: commit.environment,
+                worktree: commit.worktree,
+                op: tsumugi_protocol::GitOp::Commit {
+                    message: taken.text,
+                    amend: commit.amend,
+                },
+                prompt: true,
+            }];
+        }
     }
     if waits(state, &taken) {
         let mut effects = step(state, Msg::Focus(Area::Console));
@@ -358,6 +414,42 @@ mod tests {
     use crate::testing::{listing, session, session_tab, show};
     use tsumugi_model::{State, Wait};
     use tsumugi_protocol::{Composed, PromptChange};
+
+    #[test]
+    fn leaving_a_commit_while_taking_its_message_never_composes_it_for_the_session() {
+        let mut state = ViewState::default();
+        let tab = session_tab("a");
+        step(&mut state, show(tab.clone()));
+        crate::prompt::begin_commit(&mut state, tab.environment().clone(), "/w".into(), false);
+        assert!(step(&mut state, Msg::PromptSend).contains(&Effect::TakePrompt));
+        step(&mut state, Msg::Focus(Area::Sidebar));
+        let message = Taken {
+            tab: Some(tab),
+            text: "private commit".into(),
+            images: vec!["a.png".into()],
+            ..Default::default()
+        };
+        let effects = step(&mut state, Msg::PromptTaken(Box::new(message.clone())));
+        assert!(effects.contains(&restore(message)));
+        assert!(!state.prompt.is_sending());
+    }
+
+    #[test]
+    fn changing_tabs_while_taking_a_prompt_restores_the_original_draft() {
+        let tab = session_tab("a");
+        let message = Taken {
+            tab: Some(tab.clone()),
+            text: "hello".into(),
+            ..Default::default()
+        };
+        let run = Scenario::new()
+            .event(listing([session("a"), session("b")]))
+            .send(show(tab))
+            .send(Msg::PromptSend)
+            .send(show(session_tab("b")))
+            .send(Msg::PromptTaken(Box::new(message.clone())));
+        assert!(run.last_effects().contains(&restore(message)));
+    }
 
     #[test]
     fn a_permission_request_during_composition_does_not_receive_enter() {

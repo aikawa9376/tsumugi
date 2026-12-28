@@ -204,18 +204,17 @@ impl Ui {
     }
 
     /// Take what is written from the prompt to send. Taken now, so what is
-    /// typed while it is sent stays for the next prompt; it goes to the tab
-    /// it was written for, though another be shown by now.
+    /// typed while it is sent stays for the next prompt. If the tab changes
+    /// during the take, the draft stays with its original tab.
     pub(crate) fn take_prompt(&self) {
         let (app, ui) = (self.app, self.clone());
         // What is shown as the user sends: another tab may be by the time the
         // prompt is taken, and its text was not asked to be sent.
         let mut sent_in = app.active();
-        let basing = app.prompt.peek().basing.is_some();
+        let basing = app.prompt.peek().taking_base();
         spawn(async move {
             let environment = app.hosts.peek().environment_of(sent_in.as_ref()).clone();
             let remote = app.remote_status_of(&environment);
-            let only_it = remote.is_some();
             if let Some(status) = remote {
                 let refused = if !status.writable || !*app.drafts_ready.peek() {
                     Some("Wait until the work machine is connected to send the prompt")
@@ -248,29 +247,27 @@ impl Ui {
             }
             let (give, given) = oneshot::channel();
             let take = Op::Take {
-                only: only_it.then_some(sent_in),
+                only: Some(sent_in),
                 reply: give,
             };
             let taken = match ui.consoles.prompts.send(take) {
                 Ok(()) => given.await.ok(),
                 Err(_) => None,
             };
-            if only_it && taken.is_none() {
+            let Some(taken) = taken else {
                 app.status(Some(
                     "Another prompt was shown before this one was sent; it stays with its session"
                         .into(),
                 ));
                 app.dispatch(Msg::PromptRetained);
                 return;
-            }
-            let Some(taken) = taken else {
-                app.dispatch(Msg::PromptEmpty);
-                return;
             };
             let input = prompt_input(&taken, basing);
             if let PromptInput::Enter(tab) = input {
                 let size = ui.local.console_size_for(tab);
-                if let Some(p) = pane_for(app, &ui.hub, tab, size).await {
+                if let Some(p) = pane_for(app, &ui.hub, tab, size).await
+                    && app.prompt.peek().still_taking(app.active().as_ref())
+                {
                     p.key(&Key::new("Enter").ctrl());
                 }
             }
@@ -286,6 +283,14 @@ impl Ui {
             // Sent with nothing open, a prompt starts a scratch session, as
             // a draft there would.
             let tab = match shown {
+                None if !app.prompt.peek().still_taking(app.active().as_ref()) => {
+                    app.dispatch(Msg::PromptTaken(Box::new(Taken {
+                        text,
+                        images,
+                        ..Default::default()
+                    })));
+                    return;
+                }
                 None => {
                     let scratch = app.config.peek().scratch.clone();
                     app.dispatch(Msg::Draft {
