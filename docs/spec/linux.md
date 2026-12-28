@@ -35,7 +35,7 @@ computer, independently of a remote work machine's settings.
 
 Chromium or WebKitGTK draws the pages of Tsumugi's browser, as the settings
 choose ([settings](reference/settings.md)). Chromium has to be installed for
-Tsumugi, as the README describes, and the window open through X11. Left to
+Tsumugi, as the README describes. Left to
 itself, Tsumugi takes Chromium where it can and WebKitGTK where it cannot; the
 settings window says why Chromium is not used. With Chromium chosen by name, a
 page that it cannot draw says why instead of opening in WebKitGTK. A page keeps
@@ -52,7 +52,9 @@ it blocked a request or a script. With WebKitGTK it is what the scripts of the
 page itself wrote and asked for.
 
 The two engines keep website data apart, so sites are signed in to in each.
-Windows open at the same time share the data either way.
+Chromium keeps sign-ins when switching between X11 and Wayland. While a
+Chromium profile directory is served on one display backend, windows on
+the other backend report Chromium unavailable for that data directory.
 
 Pages and the consoles that kitty or VTE draws
 ([settings](settings.md)) share a window. Whichever is opened first, opening,
