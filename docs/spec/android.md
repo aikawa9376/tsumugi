@@ -237,7 +237,8 @@ and below the line of the work that looked at them.
 Recently viewed thumbnails appear immediately when you scroll back.
 In your bubble they replace the `[Image #7]` words the agent wrote for them.
 Tapping one opens it over the whole screen, where pinching zooms and a double
-tap zooms in and out. Pictures show only from a work machine that sends them;
+tap zooms in and out. Animated GIF and WebP pictures play in this view.
+Pictures show only from a work machine that sends them;
 an older one leaves the words.
 
 A question with options that Claude Code, Codex, Antigravity or OpenCode asks

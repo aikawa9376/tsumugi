@@ -172,7 +172,9 @@ agent's interface is answered by switching back to the console.
 A [session's code](sessions.md#a-sessions-code) in what is said links to that
 session, and a [local issue's number](local-issues.md) to that issue.
 
-On desktop and phone, open a thumbnail to enlarge a picture. Your messages
+On desktop and phone, open a thumbnail to enlarge a picture. Thumbnails
+stay still. A play mark identifies animated GIF and WebP pictures that
+play when opened. Your messages
 show managed attachments. Agent replies show each available local image
 linked or embedded in Markdown once per message. Relative paths start in the
 session directory. Missing images leave the words in place. The pictures the
