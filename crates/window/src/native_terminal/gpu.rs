@@ -24,8 +24,9 @@ use crate::native_layer::{
 mod tests;
 
 /// The display a window started with `setting` uses for a console set to
-/// `renderer`: the GPU layer stands in for all of them, so one window can be
-/// compared with another without changing the settings they share.
+/// `renderer`. With `1` the built-in one stands in for all of them, so one
+/// window can be compared with another without changing the settings they
+/// share.
 fn chosen(setting: Option<&str>, renderer: TerminalRenderer) -> TerminalRenderer {
     if setting == Some("1") {
         TerminalRenderer::Builtin
@@ -42,12 +43,14 @@ pub(super) fn renderer(renderer: TerminalRenderer) -> TerminalRenderer {
     chosen(setting().as_deref(), renderer)
 }
 
-fn enabled(setting: Option<&str>, tab: Option<&Tab>) -> bool {
-    setting == Some("1") && matches!(tab, Some(Tab::Session(..) | Tab::Terminal(..)))
+fn enabled(setting: Option<&str>, renderer: TerminalRenderer, tab: Option<&Tab>) -> bool {
+    setting != Some("0")
+        && chosen(setting, renderer) == TerminalRenderer::Builtin
+        && matches!(tab, Some(Tab::Session(..) | Tab::Terminal(..)))
 }
 
-pub(super) fn requested(tab: Option<&Tab>) -> bool {
-    enabled(setting().as_deref(), tab)
+pub(super) fn requested(renderer: TerminalRenderer, tab: Option<&Tab>) -> bool {
+    enabled(setting().as_deref(), renderer, tab)
 }
 
 fn grid_size([w, h]: [u32; 2], cell: CellMetrics, scale: f64) -> Size {

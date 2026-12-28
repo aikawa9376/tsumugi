@@ -1,26 +1,26 @@
 use super::*;
 
 #[test]
-fn only_an_explicit_opt_in_draws_sessions_and_terminals_whatever_the_setting() {
+fn the_gpu_draws_built_in_sessions_and_terminals_unless_told_not_to() {
+    use TerminalRenderer::{Builtin, Kitty, Vte};
     let env = tsumugi_model::EnvironmentId::unbound();
     let session = Tab::Session(env.clone(), "a".into());
     let terminal = Tab::Terminal(env.clone(), 1);
     let draft = Tab::draft(env, "/repo");
     for tab in [&session, &terminal] {
-        for setting in [None, Some("0"), Some("true")] {
-            assert!(!enabled(setting, Some(tab)));
+        assert!(enabled(None, Builtin, Some(tab)));
+        assert!(!enabled(Some("0"), Builtin, Some(tab)));
+        for other in [Kitty, Vte] {
+            assert!(!enabled(None, other, Some(tab)));
+            assert!(enabled(Some("1"), other, Some(tab)));
         }
-        assert!(enabled(Some("1"), Some(tab)));
     }
-    assert!(!enabled(Some("1"), Some(&draft)));
-    assert!(!enabled(Some("1"), None));
-    for renderer in [
-        TerminalRenderer::Builtin,
-        TerminalRenderer::Kitty,
-        TerminalRenderer::Vte,
-    ] {
+    assert!(!enabled(None, Builtin, Some(&draft)));
+    assert!(!enabled(None, Builtin, None));
+    for renderer in [Builtin, Kitty, Vte] {
         assert_eq!(chosen(None, renderer), renderer);
-        assert_eq!(chosen(Some("1"), renderer), TerminalRenderer::Builtin);
+        assert_eq!(chosen(Some("0"), renderer), renderer);
+        assert_eq!(chosen(Some("1"), renderer), Builtin);
     }
 }
 

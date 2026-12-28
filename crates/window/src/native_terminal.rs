@@ -54,7 +54,7 @@ fn eligible(
     #[cfg(target_os = "linux")]
     let (renderer, on_gpu) = (
         gpu::renderer(renderer),
-        !conversation && gpu::requested(tab),
+        !conversation && gpu::requested(renderer, tab),
     );
     #[cfg(not(target_os = "linux"))]
     let on_gpu = false;

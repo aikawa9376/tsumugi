@@ -64,16 +64,18 @@ back. It also draws terminal images and,
 unless kitty draws consoles, file editors through Neovim's GUI. Conversation views, the prompt, the console reader
 and unfocused splits keep their existing displays.
 
-On Linux, starting the window with `TSUMUGI_BUILTIN_GPU=1` enables experimental
-GPU drawing for the focused session or terminal of that window, in place of
-the display selected.
-It works in X11 and Wayland windows. The page draws the console by default
-and takes over automatically if the GPU, device or surface is unavailable
-or lost, while the console shows an image, and while the reader is open. The
-GPU draws the text grid, the cursor, scrolling and what an input method
-composes in the console. A font that is not installed, Tsumugi's own
-included, and any weight but 400 are left to the page as well, since the
-renderer would draw another. Editors keep the display selected.
+On Linux the built-in display draws the focused session or terminal on the
+GPU, in X11 and Wayland windows alike: the text grid, the cursor, scrolling
+and what an input method composes in the console. The page draws the console
+instead while it shows an image, while the reader is open, and when the GPU,
+its device or its surface is unavailable or lost. A font that is not
+installed, Tsumugi's own included, and any weight but 400 are left to the
+page as well, since the renderer would draw another.
+
+Starting the window with `TSUMUGI_BUILTIN_GPU=0` leaves every console to the
+page. With `TSUMUGI_BUILTIN_GPU=1` that window draws sessions and terminals
+with the built-in display whatever display is selected, so that it can be
+compared with another; editors keep the display selected.
 
 A file editor drawn through Neovim's GUI follows changes to its colorscheme
 even while its tab is hidden. Where the editor leaves the foreground or
