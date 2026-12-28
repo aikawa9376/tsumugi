@@ -163,6 +163,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn bot_picture_follows_the_home_chat_tab_through_selection_reset_and_deletion() {
+        use tsumugi_model::testing::{project, session};
+        use tsumugi_protocol::testing::{listed, snapshot};
+        let mut chat = session("s").cwd("/other").build();
+        chat.home_chat = Some("b".into());
+        let environment = EnvironmentId::default();
+        let tab = Tab::Session(environment.clone(), "s".into());
+        let idle = Tab::BotHome { environment, project: "p".into(), bot: "b".into() };
+        let mut work = snapshot().listed(listed().session(chat)).build();
+        work.tree.projects.push(project("p","P").bot("b","桜","/bot").build());
+        for hash in [None, Some("first"), Some("replacement"), None] {
+            work.tree.projects[0].bots[0].picture = hash.map(str::to_owned);
+            let live = of_tab(Some(&work), &tab).unwrap();
+            assert_eq!(live.picture.as_deref(), hash);
+            assert_eq!(of_tab(Some(&work), &idle), Some(live));
+        }
+        work.tree.projects[0].bots.clear();
+        assert!(of_tab(Some(&work), &tab).is_none());
+    }
+
+    #[test]
     fn bot_picture_fetches_once_per_version_even_while_pending() {
         let mut cache = Cache::default();
         let env = EnvironmentId::new("work");

@@ -607,6 +607,10 @@ mod tests {
         store.set_bot_picture("a", None).unwrap();
         assert!(store.bot("a").unwrap().picture.is_none());
         assert!(file.exists());
+        std::fs::write(&file, b"corrupted").unwrap();
+        assert!(store.bot_picture(&hash).unwrap().is_none());
+        store.set_bot_picture("b", Some(&data)).unwrap();
+        assert!(store.bot_picture(&hash).unwrap().is_some());
         store.delete_bot("b").unwrap();
         assert!(!file.exists());
         assert!(store.bot_picture(&hash).unwrap().is_none());
