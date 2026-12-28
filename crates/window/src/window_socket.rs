@@ -308,10 +308,10 @@ mod tests {
     use std::os::unix::process::CommandExt;
     use tsumugi_sys::fs::MetadataExt;
 
-    fn temp_windows(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("tsumugi-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        dir.join("windows")
+    fn temp_windows() -> (tempfile::TempDir, PathBuf) {
+        let dir = tempfile::tempdir_in(tsumugi_sys::local::temp_dir()).unwrap();
+        let windows = dir.path().join("windows");
+        (dir, windows)
     }
 
     fn stale_socket(path: &Path) -> tokio::net::UnixSocket {
@@ -363,7 +363,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn a_request_crosses_the_socket_and_its_answer_comes_back() {
-        let windows = temp_windows("ask");
+        let (_dir, windows) = temp_windows();
         let mut asked = serve(claimed(&windows).listener).unwrap();
         let window = tokio::spawn(async move {
             let (req, reply) = asked.recv().await.unwrap();
@@ -381,7 +381,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn a_caller_that_says_nothing_holds_up_no_other() {
-        let windows = temp_windows("idle");
+        let (_dir, windows) = temp_windows();
         answering(claimed(&windows), Response::Shown);
         let _idle = UnixStream::connect(window_socket(&windows, 1)).unwrap();
         let socket = window_socket(&windows, 1);
@@ -394,18 +394,18 @@ mod tests {
 
     #[tokio::test]
     async fn a_number_left_by_a_window_gone_is_taken_again_but_a_live_one_is_not() {
-        let windows = temp_windows("stale");
+        let (_dir, windows) = temp_windows();
         drop(stale_socket(&window_socket(&windows, 1)));
         assert_eq!(claimed(&windows).number, 1);
 
-        let windows = temp_windows("live");
+        let (_dir, windows) = temp_windows();
         let _first = claimed(&windows);
         assert_eq!(claimed(&windows).number, 2);
     }
 
     #[tokio::test]
     async fn the_stale_fixture_can_be_replaced_while_a_child_inherits_its_descriptor() {
-        let windows = temp_windows("inherited-stale");
+        let (_dir, windows) = temp_windows();
         let first = stale_socket(&window_socket(&windows, 1));
         let replacement = while_a_child_is_before_exec(|| {
             drop(first);
@@ -416,7 +416,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_live_listener_inherited_by_a_child_is_not_unlinked() {
-        let windows = temp_windows("inherited-live");
+        let (_dir, windows) = temp_windows();
         let first = claimed(&windows);
         let path = window_socket(&windows, 1);
         let inode = std::fs::metadata(&path).unwrap().ino();
@@ -437,7 +437,7 @@ mod tests {
     async fn windows_opening_together_each_hold_a_number_of_their_own() {
         const WINDOWS: usize = 8;
         for round in 0..20 {
-            let windows = temp_windows(&format!("race-{round}"));
+            let (_dir, windows) = temp_windows();
             let start = std::sync::Arc::new(std::sync::Barrier::new(WINDOWS));
             let opening: Vec<_> = (0..WINDOWS)
                 .map(|_| {
@@ -466,7 +466,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn opening_again_brings_an_open_window_forward_and_a_new_window_opens_beside_it() {
-        let windows = temp_windows("again");
+        let (_dir, windows) = temp_windows();
         answering(claimed(&windows), Response::Shown);
         let w = windows.clone();
         let again = tokio::task::spawn_blocking(move || claim(&w, false))
@@ -484,7 +484,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn each_window_is_asked_in_turn_until_one_takes_what_is_offered() {
-        let windows = temp_windows("each");
+        let (_dir, windows) = temp_windows();
         answering(claimed(&windows), Response::Declined);
         answering(claimed(&windows), Response::Taken(2));
         let w = windows.clone();
@@ -504,7 +504,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_window_holding_the_lowest_number_open_is_the_first() {
-        let windows = temp_windows("first");
+        let (_dir, windows) = temp_windows();
         assert!(first_open(&windows, 1), "no window is open");
         let one = claimed(&windows);
         let two = claimed(&windows);
@@ -512,7 +512,7 @@ mod tests {
         assert!(!first_open(&windows, two.number));
 
         // A socket a window left behind holds no number.
-        let windows = temp_windows("first-gone");
+        let (_dir, windows) = temp_windows();
         let _gone = stale_socket(&window_socket(&windows, 1));
         let _two = UnixListener::bind(window_socket(&windows, 2)).unwrap();
         assert!(first_open(&windows, 2));
