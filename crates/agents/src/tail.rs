@@ -21,6 +21,10 @@ pub(crate) fn file_stamp(path: &Path) -> Option<u64> {
     Some(stamp.finish())
 }
 
+/// More lines than this at once are a transcript read from its start, whose
+/// passing copies are worth handing back to the system.
+const MANY: usize = 2048;
+
 /// How far a file has been read.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Tail {
@@ -95,11 +99,20 @@ impl Tail {
             return unended;
         }
         self.read_to += bytes.len() as u64;
-        self.rest.extend(bytes);
-        let Some(end) = self.rest.iter().rposition(|b| *b == b'\n') else {
+        // Only the unended line is kept, in room of its own: draining would
+        // keep room for the whole transcript for as long as it is followed.
+        let mut done = std::mem::take(&mut self.rest);
+        if done.is_empty() {
+            done = bytes;
+        } else {
+            done.extend(bytes);
+        }
+        let end = done.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
+        self.rest = done[end..].to_vec();
+        if end == 0 {
             return unended;
-        };
-        let done: Vec<u8> = self.rest.drain(..=end).collect();
+        }
+        done.truncate(end);
         Tailed::Lines {
             restarted,
             ended: true,
@@ -146,8 +159,12 @@ impl Tailed {
                 if restarted {
                     reader.restart();
                 }
-                for value in &values {
-                    reader.take(value);
+                let whole = values.len() > MANY;
+                for value in values {
+                    reader.take(&value);
+                }
+                if whole {
+                    tsumugi_sys::process::return_free_memory();
                 }
             }
         }
@@ -183,6 +200,23 @@ mod tests {
         fn take(&mut self, value: &Value) {
             self.taken.push(value.clone());
         }
+    }
+
+    #[test]
+    fn a_long_transcript_leaves_room_only_for_its_unended_line() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.jsonl");
+        std::fs::write(&path, format!("{}{{\"a\"", "{}\n".repeat(10_000))).unwrap();
+        let mut tail = Tail::default();
+        let Tailed::Lines { values, .. } = tail.read(&path) else {
+            panic!()
+        };
+        assert_eq!(values.len(), 10_000);
+        assert_eq!(tail.rest, b"{\"a\"");
+        assert!(tail.rest.capacity() < 64);
+        append(&path, ":1}\n");
+        assert_eq!(tail.read(&path), lines(false, true, &[json!({"a": 1})]));
+        assert!(tail.rest.is_empty());
     }
 
     #[test]

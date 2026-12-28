@@ -21,6 +21,16 @@ pub fn executable() -> std::io::Result<std::path::PathBuf> {
     Ok(path)
 }
 
+/// Hand memory freed by a large piece of work back to the system; glibc
+/// otherwise keeps it in the arena of the thread that did the work.
+pub fn return_free_memory() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    // SAFETY: malloc_trim takes any padding and locks each arena itself.
+    unsafe {
+        libc::malloc_trim(0);
+    }
+}
+
 /// Whether process `pid` still runs.
 #[cfg(unix)]
 pub fn alive(pid: u32) -> bool {
