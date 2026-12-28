@@ -57,7 +57,7 @@ pub(super) async fn clone(
 /// Where ghq keeps the repository at `path`, once the terminal `after` that
 /// cloned it has ended.
 pub(super) async fn cloned(path: &str, after: u128) -> Result<Answer, String> {
-    let target = CloneTarget::parse(path).ok_or("not a repository to clone")?;
+    let target = CloneTarget::from_path(path).ok_or("not a repository to clone")?;
     ended(after).await;
     Ok(Answer::Cloned {
         dir: tsumugi_vcs::ghq::kept(&target).await,

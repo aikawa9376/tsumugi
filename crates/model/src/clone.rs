@@ -44,12 +44,21 @@ impl CloneTarget {
             [host, _, _, ..] if host.contains('.') || addressed => parts.join("/"),
             _ => return None,
         };
-        let segments: Vec<&str> = path.split('/').collect();
-        if !segments.iter().all(|s| segment(s)) {
+        Self::checked(typed, path)
+    }
+
+    /// Validate the normalized path sent back after cloning, including
+    /// single-label hosts that only URLs can name in the input field.
+    pub fn from_path(path: &str) -> Option<Self> {
+        Self::checked(path, path.to_owned())
+    }
+
+    fn checked(typed: &str, path: String) -> Option<Self> {
+        if path.split('/').count() < 3 || !path.split('/').all(segment) {
             return None;
         }
         Some(Self {
-            typed: typed.to_string(),
+            typed: typed.to_owned(),
             path,
         })
     }
@@ -157,6 +166,17 @@ mod tests {
 
     fn path(typed: &str) -> Option<String> {
         CloneTarget::parse(typed).map(|t| t.path)
+    }
+
+    #[test]
+    fn a_dotless_host_survives_clone_completion() {
+        let target = CloneTarget::parse("ssh://git@intranet/o/r.git").unwrap();
+        assert!(CloneTarget::parse(&target.path).is_none());
+        let completed = CloneTarget::from_path(&target.path).unwrap();
+        assert_eq!(completed.path, "intranet/o/r");
+        for invalid in ["intranet/o", "intranet/../r", "intranet//r"] {
+            assert!(CloneTarget::from_path(invalid).is_none());
+        }
     }
 
     #[test]
