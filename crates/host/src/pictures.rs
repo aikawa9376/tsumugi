@@ -165,42 +165,32 @@ fn webp_animation(bytes: &[u8]) -> Option<bool> {
 // The phone crops previews to a square. Keep the play button in the
 // centre so it also survives a crop of a wide picture.
 fn play_thumb(image: &DynamicImage) -> Option<Arc<str>> {
-    let mut small = if image.width() > THUMB_WIDTH || image.height() > THUMB_HEIGHT {
+    let (w, h) = (image.width(), image.height());
+    let small = if w > THUMB_WIDTH || h > THUMB_HEIGHT || w.min(h) < 40 {
         image.thumbnail(THUMB_WIDTH, THUMB_HEIGHT).into_rgba8()
     } else {
         image.to_rgba8()
     };
-    let (w, h) = small.dimensions();
-    let r = 10;
-    if w < 2 * r || h < 2 * r {
-        let mut padded = RgbaImage::new(w.max(2 * r), h.max(2 * r));
-        image::imageops::overlay(
-            &mut padded,
-            &small,
-            i64::from(r.saturating_sub(w / 2)),
-            i64::from(r.saturating_sub(h / 2)),
-        );
-        small = padded;
-    }
-    let (cx, cy) = (small.width() / 2, small.height() / 2);
-    for y in 0..2 * r {
-        for x in 0..2 * r {
-            let dy = y.abs_diff(r);
-            if x.abs_diff(r).pow(2) + dy.pow(2) < r * r {
-                let pixel = if x >= 7 && x + dy * 3 / 2 <= 15 {
-                    255
-                } else {
-                    32
-                };
-                small.put_pixel(
-                    cx - r + x,
-                    cy - r + y,
-                    image::Rgba([pixel, pixel, pixel, 255]),
-                );
+    let (w, h) = (small.width(), small.height());
+    let mut preview = RgbaImage::new(w.max(40), h.max(40));
+    let (cx, cy) = (preview.width() / 2, preview.height() / 2);
+    image::imageops::overlay(
+        &mut preview,
+        &small,
+        i64::from(cx - w / 2),
+        i64::from(cy - h / 2),
+    );
+    for y in cy - 10..cy + 10 {
+        for x in cx - 10..cx + 10 {
+            let dy = y.abs_diff(cy);
+            if x.abs_diff(cx).pow(2) + dy.pow(2) < 100 {
+                let triangle = x >= cx - 3 && x + dy * 3 / 2 <= cx + 5;
+                let pixel = if triangle { 255 } else { 32 };
+                preview.put_pixel(x, y, image::Rgba([pixel, pixel, pixel, 255]));
             }
         }
     }
-    thumb(&DynamicImage::ImageRgba8(small))
+    thumb(&DynamicImage::ImageRgba8(preview))
 }
 
 /// A small copy of the image file at `path`. One that cannot be decoded
