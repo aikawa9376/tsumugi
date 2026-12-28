@@ -458,6 +458,49 @@ mod tests {
     }
 
     #[test]
+    fn bot_picture_migrates_on_a_copy_of_schema_56() {
+        let (dir, mut store) = store();
+        project(&mut store, "p");
+        let old = store.create_bot("b", "p", "山田", "", None, None).unwrap();
+        store.connection.execute_batch("ALTER TABLE bots DROP COLUMN picture; PRAGMA user_version=56;").unwrap();
+        let copy = dir.path().join("copy.db");
+        store.connection.execute("VACUUM INTO ?1", [copy.to_str().unwrap()]).unwrap();
+        let migrated = Store::open(&copy).unwrap();
+        assert_eq!(migrated.bot("b").unwrap(), old);
+        assert_eq!(super::super::schema(&store.connection).unwrap(), 56);
+        assert_eq!(super::super::schema(&migrated.connection).unwrap(), 57);
+    }
+
+    #[test]
+    fn bot_picture_survives_edits_and_is_removed_with_its_last_owner() {
+        use base64::Engine;
+        let (_dir, mut store) = store();
+        project(&mut store, "p");
+        let bytes = tsumugi_term::picture::png(&image::DynamicImage::new_rgb8(10, 20)).unwrap();
+        let data = base64::engine::general_purpose::STANDARD.encode(bytes);
+        for id in ["a", "b"] {
+            store.create_bot(id, "p", id, "", None, None).unwrap();
+            store.set_bot_picture(id, Some(&data)).unwrap();
+        }
+        let hash = store.bot("a").unwrap().picture.unwrap();
+        let file = store.picture_dir.join(&hash);
+        assert!(file.is_file());
+        assert!(store.bot_picture(&hash).unwrap().is_some());
+        assert!(store.bot_picture("../state.sqlite3").unwrap().is_none());
+        assert!(store.set_bot_picture("a", Some("bad!")).is_err());
+        store.change_bot("a", BotChange { name: Some("new".into()), ..Default::default() }).unwrap();
+        assert_eq!(store.bot("a").unwrap().picture.as_ref(), Some(&hash));
+        store.set_bot_picture("a", None).unwrap();
+        assert!(store.bot("a").unwrap().picture.is_none());
+        assert!(file.exists());
+        store.delete_bot("b").unwrap();
+        assert!(!file.exists());
+        assert!(store.bot_picture(&hash).unwrap().is_none());
+        assert!(store.set_bot_picture("b", Some(&data)).is_err());
+        assert!(!file.exists());
+    }
+
+    #[test]
     fn a_bot_is_kept_in_its_project_with_its_launch() {
         let (_dir, mut store) = store();
         project(&mut store, "p1");

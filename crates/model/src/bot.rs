@@ -435,6 +435,35 @@ mod tests {
     }
 
     #[test]
+    fn bot_picture_uses_a_whole_initial_or_the_role_and_keeps_its_colour() {
+        let colour = automatic_picture("b1", None, "旧名").colour;
+        for (name, initial) in [("山田", "山"), ("がく", "が"), ("👩🏽‍💻 Dev", "👩🏽‍💻"), ("🇯🇵 JP", "🇯🇵")] {
+            let p = automatic_picture("b1", None, name);
+            assert_eq!(p.symbol, initial);
+            assert_eq!(p.colour, colour);
+        }
+        let symbols: std::collections::HashSet<_> = roles().iter().map(|role| {
+            let picture = automatic_picture("b1", Some(role.id), "山田");
+            assert_eq!(picture.colour, colour);
+            assert_ne!(picture.symbol, "山");
+            picture.symbol
+        }).collect();
+        assert_eq!(symbols.len(), roles().len());
+        assert_ne!(colour, automatic_picture("b2", None, "旧名").colour);
+    }
+
+    #[test]
+    fn bot_picture_is_optional_on_the_wire_and_only_names_the_content() {
+        let mut bot: Bot = serde_json::from_str(r#"{"id":"b","project":"p","name":"X"}"#).unwrap();
+        assert_eq!(bot.picture, None);
+        assert!(serde_json::to_value(&bot).unwrap().get("picture").is_none());
+        bot.picture = Some("hash".into());
+        let sent = serde_json::to_value(&bot).unwrap();
+        assert_eq!(sent["picture"], "hash");
+        assert_eq!(serde_json::from_value::<Bot>(sent).unwrap(), bot);
+    }
+
+    #[test]
     fn a_bot_from_before_the_setting_reads_its_own_project_alone_and_is_sent_without_it() {
         let old = r#"{"id":"b1","project":"p1","name":"Reviewer"}"#;
         let mut bot: Bot = serde_json::from_str(old).unwrap();
