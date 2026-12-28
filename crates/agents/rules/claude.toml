@@ -15,6 +15,13 @@ prompt = '^[❯>!]'
 input_top = { regex = '^(?:─{20,}|─{19,} (?:[^─]* )?─+)\s*$', next = "prompt" }
 # Every dialog lets Escape leave it: "Esc to cancel", "esc to clear" and the like.
 key_hint = '(?i)esc to '
+# A tall Bash dialog loses its upper rule. Require the entire footer in
+# sequence at the bottom so a question quoted in a reply cannot take the keys.
+proceed = { regex = '^\s*Do you want to proceed\?\s*$', next = "allow_once" }
+allow_once = { regex = '^\s*❯?\s*1\.\s+Yes\s*$', next = "deny" }
+deny = { regex = '^\s*❯?\s*2\.\s+No\s*$', next = "more_lines" }
+more_lines = { regex = '^\s*↑\s+[0-9]+ more lines?\s*$', next = "amend" }
+amend = { regex = '(?i)^\s*tab to amend .*esc to ', next = "rule" }
 # A glyph, then a word with an ellipsis and how long it has been at it, as
 # in `✻ Running… (3s · esc to interrupt)`.
 spinner = '^[^\p{Alphabetic}\p{N}\s] .*… \(\d'
@@ -49,13 +56,21 @@ near_input = { within = "above_input", tail_non_empty = 3 }
 input_on = { after = "input" }
 prompt_row = { within = "input_on", head = 1 }
 recent = { tail = 24 }
+footer = { tail_non_empty = 6 }
 
 [conditions]
+clipped_permission = { absent = "input", in = "footer", has = "proceed" }
 dialog = { any = [
   { in = "dialog_above_input", has = "key_hint" },
   { absent = "input", in = "below_lowest_rule", has = "key_hint" },
   { absent = "input", in = "between_lowest_rules", has = "key_hint" },
 ] }
+
+[[rules]]
+id = "clipped_permission"
+state = "waiting-permission"
+dialog = true
+when = { holds = "clipped_permission" }
 
 [[rules]]
 id = "dialog_open"
@@ -87,6 +102,11 @@ shows = "prompt_row"
 id = "input_box_ready"
 startup = "ready"
 when = { present = "input", not = { any = [{ holds = "dialog" }, { in = "input_on", has = "decision" }] } }
+
+[[startup]]
+id = "clipped_permission"
+startup = "awaiting-permission"
+when = { holds = "clipped_permission" }
 
 [[startup]]
 id = "trust_asked"
