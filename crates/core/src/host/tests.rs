@@ -147,10 +147,10 @@ fn the_answer_to_hello_decides_the_link_of_the_host_that_answered() {
         ),
         (
             Event::Welcome {
-                version: Version(99),
+                version: Version(u32::MAX),
             },
             Link::Refused {
-                versions: vec![Version(99)],
+                versions: vec![Version(u32::MAX)],
             },
         ),
         (

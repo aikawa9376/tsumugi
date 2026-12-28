@@ -627,6 +627,7 @@ mod tests {
             .prefix("tsumugi-r-test-")
             .tempdir_in(tsumugi_sys::local::temp_dir())
             .unwrap();
+        tsumugi_sys::fs::set_mode(base.path(), 0o700).unwrap();
         server.serve_in(hello, served, &remote, base.path()).await;
     }
 

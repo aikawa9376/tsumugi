@@ -457,10 +457,12 @@ mod tests {
     }
 
     fn socket_base() -> tempfile::TempDir {
-        tempfile::Builder::new()
+        let base = tempfile::Builder::new()
             .prefix("tsumugi-r-test-")
             .tempdir_in(tsumugi_sys::local::temp_dir())
-            .unwrap()
+            .unwrap();
+        tsumugi_sys::fs::set_mode(base.path(), 0o700).unwrap();
+        base
     }
 
     #[cfg(unix)]

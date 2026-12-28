@@ -663,7 +663,7 @@ fn the_host_answers_hello_by_the_versions_both_speak() {
             ],
         ),
         (
-            hello(&[99]),
+            hello(&[u32::MAX]),
             vec![Event::Refused {
                 versions: SPOKEN.to_vec(),
             }],
