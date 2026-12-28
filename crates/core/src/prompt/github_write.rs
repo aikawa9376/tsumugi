@@ -802,6 +802,28 @@ mod tests {
         }
 
         #[test]
+        fn leaving_a_reply_while_taking_it_does_not_post_a_comment() {
+            let mut state = shown(Listing::Pulls);
+            begin(
+                &mut state,
+                Aim::Reply {
+                    thread: Some("thread".into()),
+                    quote: String::new(),
+                },
+            );
+            let reply = taken(&state, "reply");
+            assert!(step(&mut state, Msg::PromptSend).contains(&Effect::TakePrompt));
+            step(&mut state, Msg::Focus(Area::Sidebar));
+            let effects = step(&mut state, Msg::PromptTaken(Box::new(reply)));
+            assert!(writes(&effects).is_empty());
+            assert!(
+                effects
+                    .iter()
+                    .any(|e| matches!(e, Effect::PromptRestore { text, .. } if text == "reply"))
+            );
+        }
+
+        #[test]
         fn leaving_the_prompt_gives_the_aim_up_without_writing_anything() {
             let mut state = shown(Listing::Pulls);
             begin(&mut state, Aim::Review);

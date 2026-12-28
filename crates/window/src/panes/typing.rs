@@ -12,7 +12,7 @@ use tsumugi_core::console::route::passes_enter;
 use tsumugi_core::content::Tab;
 use tsumugi_core::msg::Msg;
 use tsumugi_core::prompt::queue::goes_to_host_queue;
-use tsumugi_core::prompt::send::Taken;
+use tsumugi_core::prompt::send::{Taken, waits};
 use tsumugi_core::prompt::tab::{PromptTab, TabGoes};
 use tsumugi_model::{Agent, Key};
 use tsumugi_nvim::notation;
@@ -36,17 +36,14 @@ async fn repainted(pane: &Pane, before: &Screen) {
     }
 }
 
-/// Type `typing` into `pane`, step by step.
-async fn type_into(pane: &Pane, typing: &[Typing]) {
-    for step in typing {
-        match step {
-            Typing::Text { text } => pane.type_text(text),
-            Typing::Paste { text } => pane.paste(text),
-            Typing::Key { name } => {
-                pane.key(&Key::new(name));
-            }
-            Typing::Pause { ms } => tokio::time::sleep(Duration::from_millis(*ms)).await,
+async fn type_step(pane: &Pane, step: &Typing) {
+    match step {
+        Typing::Text { text } => pane.type_text(text),
+        Typing::Paste { text } => pane.paste(text),
+        Typing::Key { name } => {
+            pane.key(&Key::new(name));
         }
+        Typing::Pause { ms } => tokio::time::sleep(Duration::from_millis(*ms)).await,
     }
 }
 
@@ -63,30 +60,54 @@ fn prompt_steps(taken: &Taken) -> (Vec<&[Typing]>, &[Typing]) {
     tsumugi_core::prompt::chips::image_steps(taken.agent, taken.shell, pictures, &taken.typing)
 }
 
-/// Type a prompt into `pane`, waiting after each image Claude Code is given
-/// until it shows the image's chip: an Enter pressed before that sends the
-/// prompt without it, and the image joins the next prompt.
-async fn type_prompt_into(pane: &Pane, taken: &Taken) {
-    use tsumugi_core::prompt::chips::newest_image_number;
-    let shown = || newest_image_number(&pane.screen().text());
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Interrupted {
+    Untouched,
+    Partial,
+}
+
+/// A dialog can take over during any pause, including the wait for an
+/// image chip. Check again before each key, especially the final Enter.
+async fn type_prompt_into(
+    taken: &Taken,
+    blocked: impl Fn() -> bool,
+    shown: impl Fn() -> Option<u32>,
+    mut type_step: impl AsyncFnMut(&Typing),
+) -> Result<(), Interrupted> {
     let (pastes, rest) = prompt_steps(taken);
     let mut taken_in = if pastes.is_empty() { None } else { shown() };
-    for paste in pastes {
-        type_into(pane, paste).await;
+    let mut progress = Interrupted::Untouched;
+    let images = pastes.len();
+    for (i, steps) in pastes.into_iter().chain([rest]).enumerate() {
+        for step in steps {
+            if blocked() {
+                return Err(progress);
+            }
+            type_step(step).await;
+            if !matches!(step, Typing::Pause { .. }) {
+                progress = Interrupted::Partial;
+            }
+        }
+        if i == images {
+            break;
+        }
         let until = tokio::time::Instant::now() + CHIP_WAIT;
         loop {
+            if blocked() {
+                return Err(progress);
+            }
             let now = shown();
             if now > taken_in {
                 taken_in = now;
                 break;
             }
-            if tokio::time::Instant::now() >= until || pane.exited() {
+            if tokio::time::Instant::now() >= until {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
     }
-    type_into(pane, rest).await;
+    Ok(())
 }
 
 /// Why the host did not take what was asked of it; none when it did.
@@ -118,9 +139,23 @@ fn remote_send(shown: Option<&Tab>) -> RemoteSend {
     }
 }
 
-fn enter_target((tab, text, images): &crate::prompts::Taken) -> Option<&Tab> {
-    let tab = tab.as_ref()?;
-    (images.is_empty() && passes_enter(Some(tab), text).is_some()).then_some(tab)
+#[derive(Debug, PartialEq)]
+enum PromptInput<'a> {
+    Take,
+    Enter(&'a Tab),
+    Empty,
+}
+
+fn prompt_input((tab, text, images): &crate::prompts::Taken, basing: bool) -> PromptInput<'_> {
+    if basing || !text.trim().is_empty() || !images.is_empty() {
+        PromptInput::Take
+    } else if let Some(tab) = tab
+        && passes_enter(Some(tab), text).is_some()
+    {
+        PromptInput::Enter(tab)
+    } else {
+        PromptInput::Empty
+    }
 }
 
 fn side_chat_ask(session: &str, taken: &Taken) -> Option<Ask> {
@@ -191,16 +226,16 @@ impl Ui {
 
     /// Take what is written from the prompt to send. Taken now, so what is
     /// typed while it is sent stays for the next prompt; it goes to the tab
-    /// it was written for, though another be shown by now.
+    /// it was written for, though another be shown once it is taken.
     pub(crate) fn take_prompt(&self) {
         let (app, ui) = (self.app, self.clone());
         // What is shown as the user sends: another tab may be by the time the
         // prompt is taken, and its text was not asked to be sent.
         let mut sent_in = app.active();
+        let basing = app.prompt.peek().taking_base();
         spawn(async move {
             let environment = app.hosts.peek().environment_of(sent_in.as_ref()).clone();
             let remote = app.remote_status_of(&environment);
-            let only_it = remote.is_some();
             if let Some(status) = remote {
                 let refused = if !status.writable || !*app.drafts_ready.peek() {
                     Some("Wait until the work machine is connected to send the prompt")
@@ -233,35 +268,36 @@ impl Ui {
             }
             let (give, given) = oneshot::channel();
             let take = Op::Take {
-                only: only_it.then_some(sent_in),
+                only: Some(sent_in),
                 reply: give,
             };
             let taken = match ui.consoles.prompts.send(take) {
                 Ok(()) => given.await.ok(),
                 Err(_) => None,
             };
-            if only_it && taken.is_none() {
+            let Some(taken) = taken else {
                 app.status(Some(
                     "Another prompt was shown before this one was sent; it stays with its session"
                         .into(),
                 ));
                 app.dispatch(Msg::PromptRetained);
                 return;
-            }
-            // Sent empty, the key itself goes to the session, as it would
-            // in Claude Code's own input.
-            if let Some(tab) = taken.as_ref().and_then(enter_target) {
+            };
+            let input = prompt_input(&taken, basing);
+            if let PromptInput::Enter(tab) = input {
                 let size = ui.local.console_size_for(tab);
-                if let Some(p) = pane_for(app, &ui.hub, tab, size).await {
+                if let Some(p) = pane_for(app, &ui.hub, tab, size).await
+                    && app.prompt.peek().still_taking(app.active().as_ref())
+                    && !waits(&app.hosts.peek(), Some(tab))
+                {
                     p.key(&Key::new("Enter").ctrl());
                 }
             }
-            let Some((shown, text, images)) =
-                taken.filter(|(_, text, images)| !text.trim().is_empty() || !images.is_empty())
-            else {
+            if input != PromptInput::Take {
                 app.dispatch(Msg::PromptEmpty);
                 return;
-            };
+            }
+            let (shown, text, images) = taken;
             let nv = ui.consoles.nvim.peek().clone();
             if let Some(nv) = nv {
                 let _ = nv.stop_writing().await;
@@ -269,6 +305,14 @@ impl Ui {
             // Sent with nothing open, a prompt starts a scratch session, as
             // a draft there would.
             let tab = match shown {
+                None if !app.prompt.peek().still_taking(app.active().as_ref()) => {
+                    app.dispatch(Msg::PromptTaken(Box::new(Taken {
+                        text,
+                        images,
+                        ..Default::default()
+                    })));
+                    return;
+                }
                 None => {
                     let scratch = app.config.peek().scratch.clone();
                     app.dispatch(Msg::Draft {
@@ -425,21 +469,35 @@ impl Ui {
             let size = ui.local.console_size_for(&tab);
             let sent = match pane_for(app, &ui.hub, &tab, size).await {
                 Some(p) => {
+                    use tsumugi_core::prompt::chips::newest_image_number;
+                    let blocked = || p.exited() || waits(&app.hosts.peek(), Some(&tab));
                     // Claude Code turns on bracketed paste once it is ready
                     // for input.
                     for _ in 0..ATTACH_WAIT_STEPS {
-                        if p.bracketed_paste() || p.exited() {
+                        if p.bracketed_paste() || blocked() {
                             break;
                         }
                         tokio::time::sleep(Duration::from_millis(50)).await;
                     }
-                    if p.exited() {
-                        app.status(Some("The session ended before it took the prompt".into()));
-                        false
-                    } else {
-                        type_prompt_into(&p, &taken).await;
-                        true
+                    let result = type_prompt_into(
+                        &taken,
+                        blocked,
+                        || newest_image_number(&p.screen().text()),
+                        async |step: &Typing| type_step(&p, step).await,
+                    )
+                    .await;
+                    if let Err(progress) = result {
+                        let why = if p.exited() {
+                            "The session ended before it took the prompt"
+                        } else if progress == Interrupted::Partial {
+                            app.dispatch(Msg::InputMayHold(tab.clone()));
+                            "Part of the prompt may be in the session. Check its input before resending"
+                        } else {
+                            "Answer the session first; your message waits with it"
+                        };
+                        app.status(Some(why.into()));
                     }
+                    result.is_ok()
                 }
                 None => {
                     app.status(Some("This session cannot be reached from here".into()));
@@ -470,7 +528,9 @@ impl Ui {
         spawn(async move {
             let size = ui.local.console_size_for(&tab);
             if let Some(p) = pane_for(app, &ui.hub, &tab, size).await {
-                type_into(&p, &typing).await;
+                for step in &typing {
+                    type_step(&p, step).await;
+                }
             }
         });
     }
@@ -550,6 +610,67 @@ mod tests {
     use super::*;
     use tsumugi_model::EnvironmentId;
 
+    #[tokio::test]
+    async fn a_dialog_after_attachment_or_before_enter_stops_the_prompt() {
+        let taken = Taken {
+            typing: vec![
+                Typing::Paste {
+                    text: "private".into(),
+                },
+                Typing::Pause { ms: 40 },
+                Typing::Key {
+                    name: "Enter".into(),
+                },
+            ],
+            ..Default::default()
+        };
+        for (after, expected) in [(0, Interrupted::Untouched), (2, Interrupted::Partial)] {
+            let count = std::cell::Cell::new(0);
+            let result = type_prompt_into(
+                &taken,
+                || count.get() == after,
+                || None,
+                async |step: &Typing| {
+                    assert!(!matches!(step, Typing::Key { .. }));
+                    count.set(count.get() + 1);
+                },
+            )
+            .await;
+            assert_eq!(result, Err(expected));
+            assert_eq!(count.get(), after);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_dialog_while_waiting_for_an_image_stops_the_remaining_keys() {
+        let taken = Taken {
+            agent: Agent::Claude,
+            images: vec!["photo.png".into()],
+            typing: vec![
+                Typing::Paste {
+                    text: "photo.png".into(),
+                },
+                Typing::Pause { ms: 80 },
+                Typing::Key {
+                    name: "Enter".into(),
+                },
+            ],
+            ..Default::default()
+        };
+        let screen = std::cell::Cell::new(0);
+        let result = type_prompt_into(
+            &taken,
+            || screen.get() >= 2,
+            || {
+                screen.set(screen.get() + 1);
+                Some(screen.get())
+            },
+            async |step: &Typing| assert!(!matches!(step, Typing::Key { .. })),
+        )
+        .await;
+        assert_eq!(result, Err(Interrupted::Partial));
+    }
+
     #[test]
     fn only_pictures_require_a_chip_before_the_message() {
         let mut taken = Taken {
@@ -584,15 +705,26 @@ mod tests {
     }
 
     #[test]
+    fn an_empty_base_is_taken_without_passing_enter() {
+        for tab in [
+            Tab::Session(EnvironmentId::unbound(), "s".into()),
+            Tab::draft(EnvironmentId::unbound(), "/w"),
+        ] {
+            let taken = (Some(tab), String::new(), Vec::new());
+            assert_eq!(prompt_input(&taken, true), PromptInput::Take);
+        }
+    }
+
+    #[test]
     fn empty_enter_stays_in_the_environment_of_the_taken_prompt() {
         let tab = Tab::Session(EnvironmentId::new("other"), "s".into());
         let mut taken = (Some(tab.clone()), " \n".into(), Vec::new());
-        assert_eq!(enter_target(&taken), Some(&tab));
+        assert_eq!(prompt_input(&taken, false), PromptInput::Enter(&tab));
         taken.2.push("photo.png".into());
-        assert_eq!(enter_target(&taken), None);
+        assert_eq!(prompt_input(&taken, false), PromptInput::Take);
         taken.2.clear();
         taken.1 = "send".into();
-        assert_eq!(enter_target(&taken), None);
+        assert_eq!(prompt_input(&taken, false), PromptInput::Take);
     }
 
     #[test]
