@@ -1,5 +1,8 @@
 //! Whole-machine usage, sampled away from the UI thread.
 
+#[cfg(target_os = "linux")]
+mod linux;
+
 use crate::settings::UsageSettings;
 
 pub use tsumugi_protocol::SystemUsage as Snapshot;
@@ -70,6 +73,8 @@ fn hardware_note(model: &str, count: usize, unit: &str) -> String {
 pub struct Sampler {
     system: sysinfo::System,
     cpu_ready: bool,
+    #[cfg(target_os = "linux")]
+    gpu: linux::Gpu,
 }
 
 impl Sampler {
@@ -109,7 +114,17 @@ impl Sampler {
         } else {
             String::new()
         };
+        #[cfg(target_os = "linux")]
+        let gpu = if settings.gpu {
+            self.gpu.usage()
+        } else {
+            GpuSample::default()
+        };
         Snapshot {
+            #[cfg(target_os = "linux")]
+            gpu: gpu.used,
+            #[cfg(target_os = "linux")]
+            gpu_note: gpu.note,
             cpu,
             memory,
             storage,
@@ -204,6 +219,7 @@ fn gpu_sample(report: &str) -> GpuSample {
         .unwrap_or_default()
 }
 
+#[cfg(not(target_os = "linux"))]
 pub async fn gpu_usage() -> GpuSample {
     #[cfg(target_os = "macos")]
     {

@@ -7,7 +7,7 @@ use tsumugi_sys::spawned::{self, Kind};
 
 use super::{Seen, Watched};
 use crate::settings::UsageSettings;
-use crate::system_usage::{Sampler, gpu_usage};
+use crate::system_usage::Sampler;
 
 /// How often the machine is sampled while some window shows its usage.
 const SAMPLING: Duration = Duration::from_secs(2);
@@ -29,8 +29,9 @@ pub(super) async fn watch(mut watched: Watched) {
             match sampled {
                 Ok((next, mut usage)) => {
                     sampler = next;
+                    #[cfg(not(target_os = "linux"))]
                     if settings.gpu {
-                        let gpu = gpu_usage().await;
+                        let gpu = crate::system_usage::gpu_usage().await;
                         usage.gpu = gpu.used;
                         usage.gpu_note = gpu.note;
                     }

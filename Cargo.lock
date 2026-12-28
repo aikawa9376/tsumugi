@@ -6811,6 +6811,7 @@ dependencies = [
  "image",
  "jiff",
  "libc",
+ "libloading 0.9.1",
  "percent-encoding",
  "pulldown-cmark",
  "regex",
