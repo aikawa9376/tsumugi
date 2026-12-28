@@ -225,7 +225,9 @@ fn catch_up_tracks_one_normalized_pull_transition_and_reports_the_last_observati
         .unwrap();
     let now = tsumugi_model::time::now_ms() + 100;
     let started = std::time::Instant::now();
-    let attempt = |after| started + Duration::from_millis(after);
+    // Seconds apart: keeping a link stamps the real time, and a busy machine
+    // can take more than some milliseconds to get there.
+    let attempt = |after| started + Duration::from_secs(after);
     store
         .observe_linked_pull(&ready.key, Some(&ready), attempt(0), now + 1)
         .unwrap();
