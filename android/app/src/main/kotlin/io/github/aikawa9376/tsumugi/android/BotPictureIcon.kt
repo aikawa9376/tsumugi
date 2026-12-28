@@ -14,12 +14,19 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import io.github.aikawa9376.tsumugi.core.BotPicture
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 internal const val PICTURE_PX = 128
 
@@ -36,7 +43,9 @@ private fun BotPicture.render(path: String?, darkTheme: Boolean): Bitmap {
     paint.alpha = 36
     canvas.drawRoundRect(0f, 0f, side, side, radius, radius, paint)
     paint.alpha = 255
-    val photo = path?.let { BitmapFactory.decodeFile(it, BitmapFactory.Options().apply { inSampleSize = 2 }) }
+    val photo = path?.takeIf { File(it).isFile }?.let {
+        BitmapFactory.decodeFile(it, BitmapFactory.Options().apply { inSampleSize = 2 })
+    }
     if (photo != null) {
         paint.shader = BitmapShader(photo, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
             setLocalMatrix(Matrix().apply { setScale(side / photo.width, side / photo.height) })
@@ -67,8 +76,14 @@ internal fun BotPictureIcon(machine: String?, bot: String, supplied: BotPicture?
     val revision = machine?.let { pictures?.revision(it) }
     val picture = supplied ?: machine?.let { pictures?.picture(it, bot) } ?: return
     val dark = isSystemInDarkTheme()
-    val image = remember(machine, picture, revision, dark) {
-        picture.render(machine?.let { pictures?.path(it, picture) }, dark).asImageBitmap()
+    var image by remember(machine, picture, dark) {
+        mutableStateOf(picture.render(null, dark).asImageBitmap())
+    }
+    val path = machine?.let { pictures?.path(it, picture) }
+    if (path != null) {
+        LaunchedEffect(path, picture, dark, revision) {
+            image = withContext(Dispatchers.IO) { picture.render(path, dark).asImageBitmap() }
+        }
     }
     Image(image, contentDescription = null, modifier = Modifier.size(20.dp))
 }

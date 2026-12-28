@@ -1317,7 +1317,9 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                 val now = System.currentTimeMillis()
                 state.value.machine?.let { heard = it to now }
                 state.value.machine?.let {
-                    work.botPictures.take(it, generation, told.projects, watch)
+                    if (state.value.generation != generation || state.value.botProjects !== told.projects) {
+                        work.botPictures.take(it, generation, told.projects, watch)
+                    }
                     readForWidgets(watch, generation, widgetReads.take(work, it, sessions, widgetOwner, generation))
                 }
                 var autoRefreshMachine: String? = null

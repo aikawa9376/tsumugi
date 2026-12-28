@@ -30,18 +30,19 @@ internal class PictureFiles(private val root: File, private val limit: Long = 16
         return directory(machine).resolve(hash)
     }
 
-    fun sync(machine: String, generation: String, hashes: List<String>, read: (String) -> ByteArray?) {
+    fun sync(machine: String, generation: String, hashes: List<String>, read: (String) -> ByteArray?): Boolean {
         val keep = hashes.filterTo(mutableSetOf(), digest::matches)
         val dir = directory(machine)
         dir.listFiles()?.forEach { if (it.name !in keep) it.delete() }
         if (keep.isEmpty()) {
             attempts.remove(machine)
             dir.delete()
-            return
+            return false
         }
         val tried = attempts[machine]?.takeIf { it.first == generation }?.second
             ?: mutableSetOf<String>().also { attempts[machine] = generation to it }
         tried.retainAll(keep)
+        var written = false
         dir.mkdirs()
         val files = root.walk().filter { it.isFile }.sortedBy { it.lastModified() }.toMutableList()
         var size = files.sumOf { it.length() }
@@ -59,10 +60,12 @@ internal class PictureFiles(private val root: File, private val limit: Long = 16
             val temporary = dir.resolve("pending")
             temporary.writeBytes(bytes)
             if (temporary.renameTo(target)) {
+                written = true
                 files.add(target)
                 size += bytes.size
             } else temporary.delete()
         }
+        return written
     }
 }
 
@@ -102,7 +105,7 @@ internal class BotPictures(private val app: TsumugiApplication) {
             changed(machine)
         }
         scope.launch {
-            withContext(writer) {
+            val written = withContext(writer) {
                 runCatching {
                     files.sync(machine, generation, addresses.keys.toList()) { hash ->
                         runCatching {
@@ -113,9 +116,9 @@ internal class BotPictures(private val app: TsumugiApplication) {
                             bounds.outWidth == 256 && bounds.outHeight == 256
                         }
                     }
-                }
+                }.getOrDefault(false)
             }
-            if (addresses.isNotEmpty()) changed(machine)
+            if (written) changed(machine)
         }
     }
 
