@@ -342,7 +342,8 @@ mod tests {
 
     #[test]
     fn only_multi_frame_gifs_get_a_play_mark_and_open_with_all_frames() {
-        let dir = scratch("animation");
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
         let path = dir.join("movie.gif");
         let mut gif = Vec::new();
         let still =
@@ -374,7 +375,8 @@ mod tests {
 
     #[test]
     fn a_small_animated_webp_keeps_its_picture_visible_around_the_mark() {
-        let dir = scratch("webp");
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
         let path = dir.join("tiny.webp");
         let mut body =
             b"WEBPVP8X\x0a\0\0\0\x02\0\0\0\0\0\0\0\0\0ANIM\x06\0\0\0\0\0\0\0\0\0".to_vec();
