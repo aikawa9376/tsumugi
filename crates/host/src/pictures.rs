@@ -389,6 +389,41 @@ mod tests {
     }
 
     #[test]
+    fn a_small_animated_webp_keeps_its_picture_visible_around_the_mark() {
+        let dir = scratch("webp");
+        let path = dir.join("tiny.webp");
+        let mut body =
+            b"WEBPVP8X\x0a\0\0\0\x02\0\0\0\0\0\0\0\0\0ANIM\x06\0\0\0\0\0\0\0\0\0".to_vec();
+        for colour in [[255, 0, 0], [0, 0, 255]] {
+            let mut frame = Vec::new();
+            image::codecs::webp::WebPEncoder::new_lossless(&mut frame)
+                .encode(&colour, 1, 1, image::ExtendedColorType::Rgb8)
+                .unwrap();
+            let pixels = &frame[12..];
+            body.extend_from_slice(b"ANMF");
+            body.extend_from_slice(&(16 + pixels.len() as u32).to_le_bytes());
+            body.extend_from_slice(&[0; 12]);
+            body.extend_from_slice(&[100, 0, 0, 0]);
+            body.extend_from_slice(pixels);
+        }
+        let mut webp = b"RIFF".to_vec();
+        webp.extend_from_slice(&(body.len() as u32).to_le_bytes());
+        webp.extend_from_slice(&body);
+        std::fs::write(&path, &webp).unwrap();
+        let preview = file_thumb(&path).unwrap();
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(preview.strip_prefix("data:image/png;base64,").unwrap())
+            .unwrap();
+        let small = image::load_from_memory(&bytes).unwrap().to_rgba8();
+        assert_eq!(small.get_pixel(0, 0).0, [255, 0, 0, 255]);
+        assert_eq!(
+            small.get_pixel(small.width() / 2, small.height() / 2).0,
+            [255; 4]
+        );
+        assert_eq!(file_shown(&path).unwrap(), data_url("image/webp", &webp));
+    }
+
+    #[test]
     fn frame_markers_inside_gif_comments_are_not_frames() {
         let mut gif = b"GIF89a\x01\0\x01\0\0\0\0".to_vec();
         let frame = b",\0\0\0\0\x01\0\x01\0\0\x02\x02D\x01\0";
