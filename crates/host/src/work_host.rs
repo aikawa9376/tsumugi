@@ -112,15 +112,21 @@ impl WorkHostServer {
     /// their own, so that what they ask is known as asked remotely, once it
     /// could publish itself for them.
     pub async fn serve(&self, hello: Hello, served: Served) {
-        self.serve_in(hello, served, &crate::remote::root()).await;
+        self.serve_in(
+            hello,
+            served,
+            &crate::remote::root(),
+            &crate::remote::socket_base(),
+        )
+        .await;
     }
 
-    async fn serve_in(&self, hello: Hello, served: Served, remote_dir: &Path) {
+    async fn serve_in(&self, hello: Hello, served: Served, remote_dir: &Path, base: &Path) {
         let (stop, mut stopped) = tokio::sync::mpsc::channel::<()>(1);
         let permits = std::sync::Arc::new(tokio::sync::Semaphore::new(32));
         // Polled across connections, so a publication waiting for the record
         // is not begun again with every one.
-        let mut publishing = std::pin::pin!(published(remote_dir));
+        let mut publishing = std::pin::pin!(published(remote_dir, base));
         let for_paired: std::sync::OnceLock<(
             tsumugi_sys::local::Listener,
             crate::remote::Publication,
@@ -165,16 +171,18 @@ impl WorkHostServer {
 /// once both could be done.
 async fn published(
     remote_dir: &Path,
+    base: &Path,
 ) -> (tsumugi_sys::local::Listener, crate::remote::Publication) {
     loop {
         let published = crate::remote::Publication::claim_in(
             remote_dir,
+            base,
             "work",
             None,
             crate::remote::CLAIM_AGAIN,
         )
         .await;
-        match bind_private(published.socket()) {
+        match published.bind() {
             Ok(listener) => {
                 published.ours();
                 return (listener, published);
@@ -615,7 +623,11 @@ mod tests {
 
     async fn serve(server: &WorkHostServer, hello: Hello, served: Served) {
         let remote = server.socket.with_extension("remote");
-        server.serve_in(hello, served, &remote).await;
+        let base = tempfile::Builder::new()
+            .prefix("tsumugi-r-test-")
+            .tempdir_in(tsumugi_sys::local::temp_dir())
+            .unwrap();
+        server.serve_in(hello, served, &remote, base.path()).await;
     }
 
     #[tokio::test]

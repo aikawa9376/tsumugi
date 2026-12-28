@@ -132,6 +132,51 @@ pub fn info() -> std::io::Result<RemoteInfo> {
     Ok(info)
 }
 
+pub(crate) fn socket_base() -> PathBuf {
+    // Executable tests pass their own short, protocol-compatible directory
+    // only to the children they start.
+    if let Some(base) = std::env::var_os("TSUMUGI_TEST_REMOTE_DIR").map(PathBuf::from)
+        && base.parent() == Some(Path::new("/tmp"))
+        && base
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.starts_with("tsumugi-r-test-"))
+    {
+        return base;
+    }
+    PathBuf::from(format!("/tmp/tsumugi-r-{}", tsumugi_sys::euid()))
+}
+
+fn with_socket_dir<T>(
+    dir: &Path,
+    mut publish: impl FnMut() -> std::io::Result<T>,
+) -> std::io::Result<T> {
+    // The last other publication may disappear between mkdir and bind/link.
+    for attempt in 0..4 {
+        match tsumugi_sys::fs::private_dir(dir).and_then(|()| publish()) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound && attempt < 3 => continue,
+            result => return result,
+        }
+    }
+    unreachable!()
+}
+
+#[cfg(unix)]
+fn stale(path: &Path) -> bool {
+    use futures_util::FutureExt;
+    use std::io::ErrorKind;
+    use std::os::unix::fs::FileTypeExt;
+
+    match path.metadata() {
+        Err(e) => return e.kind() == ErrorKind::NotFound && path.is_symlink(),
+        Ok(m) if !m.file_type().is_socket() => return false,
+        Ok(_) => {}
+    }
+    // A busy listener must neither stall startup nor be mistaken for a dead one.
+    matches!(tokio::net::UnixStream::connect(path).now_or_never(),
+        Some(Err(e)) if matches!(e.kind(), ErrorKind::ConnectionRefused | ErrorKind::NotFound))
+}
+
 /// What a host published of itself for paired clients to find it by, taken
 /// back when the host ends.
 pub struct Publication {
@@ -154,19 +199,22 @@ impl Publication {
     /// it fails: a host started while an older one of its role still holds
     /// the record publishes once that one ends, rather than never.
     pub async fn claim(role: &str, socket: Option<&Path>, again: Duration) -> Self {
-        Self::claim_in(&root(), role, socket, again).await
+        Self::claim_in(&root(), &socket_base(), role, socket, again).await
     }
 
     pub(crate) async fn claim_in(
         dir: &Path,
+        base: &Path,
         role: &str,
         socket: Option<&Path>,
         again: Duration,
     ) -> Self {
         let mut told = false;
         loop {
-            match Self::create_in(dir, role, socket) {
+            match Self::create_in(dir, base, role, socket) {
                 Ok(published) => {
+                    #[cfg(unix)]
+                    published.clear_stale();
                     if told {
                         tracing::info!(role, "paired clients can find this host now");
                     }
@@ -185,10 +233,15 @@ impl Publication {
     /// Publish this process as the instance's host of `role`, reached at
     /// `socket`, or else at a socket of its own a new generation names.
     pub fn create(role: &str, socket: Option<&Path>) -> std::io::Result<Self> {
-        Self::create_in(&root(), role, socket)
+        Self::create_in(&root(), &socket_base(), role, socket)
     }
 
-    fn create_in(dir: &Path, role: &str, socket: Option<&Path>) -> std::io::Result<Self> {
+    fn create_in(
+        dir: &Path,
+        base: &Path,
+        role: &str,
+        socket: Option<&Path>,
+    ) -> std::io::Result<Self> {
         let dir = dir.to_path_buf();
         tsumugi_sys::fs::private_dir(&dir)?;
         let claim = OpenOptions::new()
@@ -204,11 +257,8 @@ impl Publication {
             .map_err(|e| invalid(format!("remote {role} host is already owned: {e}")))?;
         let identity = instance(&dir)?;
         let generation = random()?;
-        // /tmp keeps Unix socket paths within the platform's small limit.
-        let sockets = PathBuf::from(format!("/tmp/tsumugi-r-{}", tsumugi_sys::euid()));
-        tsumugi_sys::fs::private_dir(&sockets)?;
-        let sockets = sockets.join(&identity);
-        tsumugi_sys::fs::private_dir(&sockets)?;
+        tsumugi_sys::fs::private_dir(base)?;
+        let sockets = base.join(&identity);
         let generation_socket = sockets.join(format!("{generation}.sock"));
         if generation_socket.as_os_str().len() > 100 {
             return Err(invalid("remote generation socket path is too long"));
@@ -230,25 +280,76 @@ impl Publication {
         let bytes = serde_json::to_vec(&endpoint).map_err(invalid)?;
         // Paired clients know a host by a socket its generation names, so a
         // host listening where its windows reach it is linked there.
-        if let Some(socket) = socket {
+        with_socket_dir(&sockets, || {
+            let Some(socket) = socket else { return Ok(()) };
             #[cfg(unix)]
-            std::os::unix::fs::symlink(socket, &endpoint.socket)?;
+            {
+                std::os::unix::fs::symlink(socket, &endpoint.socket)
+            }
             #[cfg(not(unix))]
             return Err(invalid(format!(
                 "paired clients cannot reach {} here",
                 socket.display()
             )));
-        }
+        })
+        .inspect_err(|_| {
+            let _ = std::fs::remove_dir(&sockets);
+        })?;
         tsumugi_sys::fs::replace(&record, bytes, 0o600).inspect_err(|_| {
             if socket.is_some() {
                 let _ = std::fs::remove_file(&endpoint.socket);
             }
+            let _ = std::fs::remove_dir(&sockets);
         })?;
         Ok(Self {
             endpoint,
             record,
             _claim: claim,
         })
+    }
+
+    // A Unix socket can refuse connections between bind and listen. Keep
+    // that interval out of the other host's stale socket scan.
+    #[cfg(unix)]
+    fn publication_lock(&self) -> std::io::Result<File> {
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .custom_flags(tsumugi_sys::fs::O_NOFOLLOW)
+            .open(self.record.with_file_name("instance-id"))?;
+        file.try_lock().map_err(std::io::Error::other)?;
+        Ok(file)
+    }
+
+    pub(crate) fn bind(&self) -> std::io::Result<tsumugi_sys::local::Listener> {
+        #[cfg(unix)]
+        let _guard = self.publication_lock()?;
+        with_socket_dir(self.socket().parent().unwrap(), || {
+            crate::work_host::bind_private(self.socket())
+        })
+    }
+
+    #[cfg(unix)]
+    fn clear_stale(&self) {
+        let Ok(_guard) = self.publication_lock() else {
+            return;
+        };
+        let Ok(entries) = self.socket().parent().unwrap().read_dir() else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path != self.socket()
+                && entry
+                    .file_name()
+                    .to_str()
+                    .and_then(|s| s.strip_suffix(".sock"))
+                    .is_some_and(is_generation)
+                && stale(&path)
+            {
+                let _ = std::fs::remove_file(path);
+            }
+        }
     }
 
     /// This work host, published, as the one paired clients reach.
@@ -260,6 +361,7 @@ impl Publication {
 impl Drop for Publication {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.endpoint.socket);
+        let _ = std::fs::remove_dir(self.socket().parent().unwrap());
         let _ = std::fs::remove_file(&self.record);
     }
 }
@@ -356,7 +458,7 @@ mod tests {
 
     fn socket_base() -> tempfile::TempDir {
         tempfile::Builder::new()
-            .prefix("tsumugi-r-")
+            .prefix("tsumugi-r-test-")
             .tempdir_in(tsumugi_sys::local::temp_dir())
             .unwrap()
     }
