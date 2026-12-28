@@ -205,12 +205,13 @@ impl Screen {
     }
 }
 
-/// The colours a program set over the palette, with OSC 4, 10 and 11.
+/// The colours a program set over the palette, with OSC 4, 10, 11 and 12.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Overrides {
     pub indexed: HashMap<u8, Rgb>,
     pub foreground: Option<Rgb>,
     pub background: Option<Rgb>,
+    pub cursor: Option<Rgb>,
     /// The program turned the whole screen to reverse video.
     pub reverse: bool,
 }
@@ -437,6 +438,7 @@ pub(crate) mod tests {
             indexed: HashMap::from([(1, Rgb::new(0, 0, 255))]),
             foreground: Some(Rgb::new(1, 2, 3)),
             background: Some(Rgb::new(4, 5, 6)),
+            cursor: None,
             reverse: false,
         };
         let s = screen_of_lines(b"a\x1b[31mb", 4, &Palette::default(), &overrides);

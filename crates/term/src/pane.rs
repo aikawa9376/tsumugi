@@ -119,7 +119,19 @@ const WAITING: usize = 8;
 
 type Waker = Arc<dyn Fn() + Send + Sync>;
 
+/// A single consumer takes the shadow's accumulated damage. Keep GPU waits
+/// outside the pane lock, which also protects keyboard and mouse modes.
+pub struct GridFrame {
+    pub screen: felis_grid::ScreenBuffer,
+    pub palette: Palette,
+    pub indexed: HashMap<u8, Rgb>,
+    pub reverse: bool,
+    pub viewport: u32,
+    pub viewport_max: u32,
+}
+
 struct State {
+    grid_wake: std::sync::Weak<tokio::sync::Notify>,
     shadow: ShadowScreen,
     images: ImageShadow,
     layout: ImageLayout,
@@ -521,6 +533,57 @@ impl Pane {
         (grid.cols(), grid.rows())
     }
 
+    /// The native display has a separate wakeup so it need not wait for
+    /// bookkeeping or page redraws. A hidden display releases its interest.
+    pub fn watch_grid(&self, wake: Option<&Arc<tokio::sync::Notify>>) {
+        self.state.lock().unwrap().grid_wake = wake.map(Arc::downgrade).unwrap_or_default();
+    }
+
+    pub fn grid_watched(&self) -> bool {
+        self.state.lock().unwrap().grid_wake.strong_count() != 0
+    }
+
+    pub fn has_images(&self) -> bool {
+        !self.state.lock().unwrap().images.is_empty()
+    }
+
+    /// Pass no previous frame on a change of pane, size, font or focus.
+    pub fn take_grid(&self, previous: Option<&GridFrame>) -> Option<GridFrame> {
+        let mut s = self.state.lock().unwrap();
+        if s.shadow.is_rehydrating() {
+            return None;
+        }
+        let grid = s.shadow.screen();
+        let mut palette = s.palette.clone();
+        palette.foreground = s.overrides.foreground.unwrap_or(palette.foreground);
+        palette.background = s.overrides.background.unwrap_or(palette.background);
+        palette.cursor = s.overrides.cursor.unwrap_or(palette.cursor);
+        if let Some(old) = previous
+            && grid.damage().dirty_rows().next().is_none()
+            && grid.cursor() == old.screen.cursor()
+            && grid.cursor_style() == old.screen.cursor_style()
+            && s.shadow.viewport() == old.viewport
+            && s.shadow.viewport_max() == old.viewport_max
+            && palette == old.palette
+            && s.overrides.indexed == old.indexed
+            && s.overrides.reverse == old.reverse
+        {
+            return None;
+        }
+        // The client shadow holds only the visible grid. Preserve its tables
+        // and row damage together until submission, even through a resize.
+        let frame = GridFrame {
+            screen: grid.clone(),
+            palette,
+            indexed: s.overrides.indexed.clone(),
+            reverse: s.overrides.reverse,
+            viewport: s.shadow.viewport(),
+            viewport_max: s.shadow.viewport_max(),
+        };
+        s.shadow.clear_damage();
+        Some(frame)
+    }
+
     pub fn summary(&self) -> ScreenSummary {
         let s = self.state.lock().unwrap();
         let grid = s.shadow.screen();
@@ -756,7 +819,13 @@ impl Pane {
 
     /// Draw by `palette`, and tell the program of it.
     pub fn set_palette(&self, palette: &Palette) {
-        self.state.lock().unwrap().palette = palette.clone();
+        {
+            let mut s = self.state.lock().unwrap();
+            s.palette = palette.clone();
+            if let Some(wake) = s.grid_wake.upgrade() {
+                wake.notify_one();
+            }
+        }
         self.send_session(&theme(palette));
         self.send(InputMsg::ColorScheme {
             dark: dark(palette),
@@ -833,6 +902,9 @@ async fn serve(
         let mut s = reading.lock().unwrap();
         let ok = s.take(&mut conn.driver, &p);
         let drawn = !s.shadow.is_rehydrating();
+        if ok && drawn && let Some(wake) = s.grid_wake.upgrade() {
+            wake.notify_one();
+        }
         drop(s);
         if !ok {
             break;
@@ -848,6 +920,7 @@ async fn serve(
 impl State {
     fn new(dims: GridDims, palette: Palette, exited: bool, cell: (f32, f32)) -> Self {
         Self {
+            grid_wake: Default::default(),
             shadow: ShadowScreen::new(dims.rows, dims.cols),
             images: ImageShadow::new(),
             layout: ImageLayout::new(),
@@ -906,7 +979,7 @@ impl State {
             Some(RendererEffect::ThemeOverride { channel, rgb: c }) => match channel {
                 ThemeChannel::Foreground => self.overrides.foreground = c.map(rgb),
                 ThemeChannel::Background => self.overrides.background = c.map(rgb),
-                _ => {}
+                ThemeChannel::Cursor => self.overrides.cursor = c.map(rgb),
             },
             Some(RendererEffect::PaletteOverride { index, rgb: c }) => match c {
                 Some(c) => {
