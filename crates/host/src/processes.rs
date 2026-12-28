@@ -179,11 +179,13 @@ impl Sampler {
         let pids: HashSet<_> = groups.iter().flatten().map(|&(pid, _)| pid).collect();
         if !reuse && !pids.is_empty() {
             let pids: Vec<_> = pids.into_iter().collect();
-            self.system.refresh_processes_specifics(
+            let started = std::time::Instant::now();
+            let processes = self.system.refresh_processes_specifics(
                 ProcessesToUpdate::Some(&pids),
                 false,
                 command_details().with_cwd(UpdateKind::Always).with_memory(),
             );
+            tracing::debug!(caller = "details", processes, elapsed = ?started.elapsed(), "process sample");
         }
         // Count children before hiding agent runtimes from the process list.
         let busy = targets
