@@ -247,10 +247,8 @@ mod tests {
 
     #[test]
     fn a_conversation_going_on_counts_as_use_of_its_directory() {
-        let dir = std::env::temp_dir().join(format!("tsumugi-places-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let talk = dir.join("a.jsonl");
+        let dir = tempfile::tempdir().unwrap();
+        let talk = dir.path().join("a.jsonl");
         std::fs::write(&talk, "").unwrap();
         let later = SystemTime::now() + Duration::from_secs(3600);
         std::fs::File::options()
@@ -259,8 +257,7 @@ mod tests {
             .unwrap()
             .set_modified(later)
             .unwrap();
-        assert_eq!(last_written(&dir), Some(later));
-        assert_eq!(last_written(&dir.join("missing")), None);
-        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(last_written(dir.path()), Some(later));
+        assert_eq!(last_written(&dir.path().join("missing")), None);
     }
 }

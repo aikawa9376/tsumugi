@@ -171,14 +171,6 @@ mod tests {
         (image.width(), image.height())
     }
 
-    fn scratch(name: &str) -> std::path::PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("tsumugi-pictures-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
-    }
-
     fn file(path: &Path, at_ms: Option<u64>) -> ImageFile {
         ImageFile {
             path: path.to_string_lossy().into_owned(),
@@ -189,7 +181,8 @@ mod tests {
 
     #[test]
     fn an_image_file_gets_a_small_copy_and_one_gone_is_dropped() {
-        let dir = scratch("files");
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
         let png = dir.join("a.png");
         DynamicImage::ImageRgba8(RgbaImage::new(300, 300))
             .save(&png)
@@ -231,7 +224,8 @@ mod tests {
 
     #[test]
     fn a_file_not_decoded_here_is_shown_as_it_is_with_its_type() {
-        let dir = scratch("raw");
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
         let heic = dir.join("p.HEIC");
         std::fs::write(&heic, b"not decoded here").unwrap();
         let url = file_thumb(&heic).unwrap();

@@ -7,6 +7,22 @@ use std::time::Duration;
 
 use crate::isolated::{Hosts, Service, answering_terminal, isolated, listening};
 
+#[test]
+fn unwinding_a_test_stops_both_detached_hosts() {
+    let hosts = Hosts::new();
+    hosts.run(&["terminal", "list", "--json"]);
+    let pids = ["work.sock", "term.sock"]
+        .map(|socket| tsumugi_term::listening(&hosts.0.path().join(socket)).unwrap());
+    let failed = std::panic::catch_unwind(move || {
+        let _hosts = hosts;
+        panic!("test interrupted");
+    });
+    assert!(failed.is_err());
+    for pid in pids {
+        assert!(!tsumugi_sys::process::alive(pid), "host {pid} survived");
+    }
+}
+
 #[tokio::test]
 async fn codex_turns_follow_osc7501_without_a_recognizable_screen() {
     use tsumugi_host::sessions;
@@ -222,17 +238,15 @@ fn stopping_or_restarting_the_hosts_a_command_s_own_session_runs_in_is_refused_u
 
 #[test]
 fn a_work_host_a_command_starts_for_the_hosts_of_another_instance_serves_that_instance() {
-    struct Stopped<'a>(&'a Path);
+    struct Stopped<'a>(&'a Hosts);
     impl Drop for Stopped<'_> {
         fn drop(&mut self) {
-            for command in ["daemon", "host"] {
-                let _ = isolated(self.0)
-                    .env_remove("TSUMUGI_HOST")
-                    .env_remove("TSUMUGI_DAEMON")
-                    .env("TSUMUGI_INSTANCE", "headless-work")
-                    .args([command, "stop", "--force"])
-                    .output();
-            }
+            let hosts = self.0;
+            let state = hosts.0.path().join("state/tsumugi/instances/headless-work");
+            hosts.stop(
+                &state.join("host/host.sock"),
+                &state.join("felis/daemon.sock"),
+            );
         }
     }
     let hosts = Hosts::new();
@@ -249,7 +263,7 @@ fn a_work_host_a_command_starts_for_the_hosts_of_another_instance_serves_that_in
     }
     .save(&state)
     .unwrap();
-    let _stopped = Stopped(root);
+    let _stopped = Stopped(&hosts);
     let output = isolated(root)
         .env_remove("TSUMUGI_HOST")
         .env_remove("TSUMUGI_DAEMON")

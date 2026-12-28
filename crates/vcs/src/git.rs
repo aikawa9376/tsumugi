@@ -658,24 +658,24 @@ mod tests {
 
     #[tokio::test]
     async fn ignored_paths_name_a_directory_ignored_whole_once() {
-        let dir = std::env::temp_dir().join(format!("tsumugi-git-ignored-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let repo = repo();
+        let dir = repo.path();
         std::fs::create_dir_all(dir.join("target/debug")).unwrap();
-        git(&dir, &["init", "-q"]);
         std::fs::write(dir.join(".gitignore"), "target/\n*.log\n").unwrap();
         std::fs::write(dir.join("target/debug/a"), "x").unwrap();
         std::fs::write(dir.join("run.log"), "x").unwrap();
         std::fs::write(dir.join("kept.rs"), "x").unwrap();
-        let mut got = ignored(&dir).await.unwrap();
+        let mut got = ignored(dir).await.unwrap();
         got.sort();
         assert_eq!(got, ["run.log", "target/"]);
     }
 
     #[tokio::test]
     async fn revision_details_keep_the_whole_message_and_read_the_selected_commit() {
-        let dir = repo("revision-description");
+        let repo = repo();
+        let dir = repo.path();
         git(
-            &dir,
+            dir,
             &[
                 "commit",
                 "-q",
@@ -686,21 +686,21 @@ mod tests {
                 "Why this matters.\n\n日本語 and \"quotes\".",
             ],
         );
-        let first = revision(&dir, "HEAD").await.unwrap();
+        let first = revision(dir, "HEAD").await.unwrap();
         assert_eq!(
             first.description,
             "first subject\n\nWhy this matters.\n\n日本語 and \"quotes\"."
         );
         assert!(first.id.starts_with(&first.short));
         git(
-            &dir,
+            dir,
             &["commit", "-q", "--allow-empty", "-m", "second subject"],
         );
         assert_eq!(
-            revision(&dir, "HEAD").await.unwrap().description,
+            revision(dir, "HEAD").await.unwrap().description,
             "second subject"
         );
-        assert_eq!(revision(&dir, &first.id).await.unwrap(), first);
+        assert_eq!(revision(dir, &first.id).await.unwrap(), first);
     }
 
     #[test]
@@ -737,45 +737,29 @@ mod tests {
 
     #[tokio::test]
     async fn a_file_named_in_japanese_is_listed_by_its_name() {
-        let dir = std::env::temp_dir().join(format!("tsumugi-git-ja-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let ok = std::process::Command::new("git")
-            .args(["init", "-q"])
-            .current_dir(&dir)
-            .status()
-            .unwrap()
-            .success();
-        assert!(ok);
+        let repo = repo();
+        let dir = repo.path();
         // Quoted, as git does unless told otherwise.
         let ok = std::process::Command::new("git")
             .args(["config", "core.quotePath", "true"])
-            .current_dir(&dir)
+            .current_dir(dir)
             .status()
             .unwrap()
             .success();
         assert!(ok);
         std::fs::write(dir.join("日本語.md"), "x").unwrap();
-        assert_eq!(files(&dir).await.unwrap(), ["日本語.md"]);
-        assert_eq!(changes(&dir).await.unwrap()[0].path, "日本語.md");
+        assert_eq!(files(dir).await.unwrap(), ["日本語.md"]);
+        assert_eq!(changes(dir).await.unwrap()[0].path, "日本語.md");
     }
 
     #[tokio::test]
     #[cfg_attr(windows, ignore = "names a file as Windows cannot")]
     async fn a_file_name_git_would_quote_is_listed_as_it_is() {
-        let dir = std::env::temp_dir().join(format!("tsumugi-git-quote-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let ok = std::process::Command::new("git")
-            .args(["init", "-q"])
-            .current_dir(&dir)
-            .status()
-            .unwrap()
-            .success();
-        assert!(ok);
+        let repo = repo();
+        let dir = repo.path();
         std::fs::write(dir.join("a\"b\\c.md"), "x").unwrap();
-        assert_eq!(files(&dir).await.unwrap(), ["a\"b\\c.md"]);
-        assert_eq!(changes(&dir).await.unwrap()[0].path, "a\"b\\c.md");
+        assert_eq!(files(dir).await.unwrap(), ["a\"b\\c.md"]);
+        assert_eq!(changes(dir).await.unwrap()[0].path, "a\"b\\c.md");
     }
 
     fn change(status: &str, path: &str, from: Option<&str>) -> Change {
@@ -887,68 +871,69 @@ mod tests {
         assert!(ok, "git {args:?}");
     }
 
-    fn repo(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("tsumugi-git-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        git(&dir, &["init", "-q"]);
+    fn repo() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        git(dir.path(), &["init", "-q"]);
         dir
     }
 
     #[tokio::test]
     async fn a_file_s_diff_in_the_worktree_is_against_the_last_commit_or_whole_when_untracked() {
-        let dir = repo("file-diff");
+        let repo = repo();
+        let dir = repo.path();
         std::fs::write(dir.join("a.txt"), "old\n").unwrap();
-        git(&dir, &["add", "a.txt"]);
-        git(&dir, &["commit", "-q", "-m", "first"]);
+        git(dir, &["add", "a.txt"]);
+        git(dir, &["commit", "-q", "-m", "first"]);
         std::fs::write(dir.join("a.txt"), "new\n").unwrap();
         std::fs::create_dir_all(dir.join("sub")).unwrap();
         std::fs::write(dir.join("sub/b.txt"), "fresh\n").unwrap();
 
-        let listed = changes(&dir).await.unwrap();
+        let listed = changes(dir).await.unwrap();
         assert_eq!(
             listed,
             vec![change(" M", "a.txt", None), change("??", "sub/b.txt", None)]
         );
         let texts = |d: Vec<DiffLine>| d.into_iter().map(|d| d.text).collect::<Vec<_>>();
-        let a = texts(file_diff(&dir, None, &listed[0], DIFF_LINES).await.unwrap());
+        let a = texts(file_diff(dir, None, &listed[0], DIFF_LINES).await.unwrap());
         assert_eq!(a, ["a.txt", "@@ -1 +1 @@", "-old", "+new"]);
-        let b = texts(file_diff(&dir, None, &listed[1], DIFF_LINES).await.unwrap());
+        let b = texts(file_diff(dir, None, &listed[1], DIFF_LINES).await.unwrap());
         assert_eq!(b, ["sub/b.txt", "@@ -0,0 +1 @@", "+fresh"]);
     }
 
     #[tokio::test]
     async fn a_revision_compared_is_the_commit_it_names_and_anything_else_is_refused() {
-        let dir = repo("commit-id");
+        let repo = repo();
+        let dir = repo.path();
         std::fs::write(dir.join("a.txt"), "one\n").unwrap();
-        git(&dir, &["add", "."]);
-        git(&dir, &["commit", "-q", "-m", "first"]);
-        git(&dir, &["tag", "v1"]);
-        let id = commit_id(&dir, "v1").await.unwrap();
+        git(dir, &["add", "."]);
+        git(dir, &["commit", "-q", "-m", "first"]);
+        git(dir, &["tag", "v1"]);
+        let id = commit_id(dir, "v1").await.unwrap();
         assert_eq!(id.len(), 40);
-        assert_eq!(commit_id(&dir, "HEAD").await.unwrap(), id);
+        assert_eq!(commit_id(dir, "HEAD").await.unwrap(), id);
         for wrong in ["nothing-here", "--all", "HEAD:a.txt", ""] {
-            assert!(commit_id(&dir, wrong).await.is_err(), "{wrong:?}");
+            assert!(commit_id(dir, wrong).await.is_err(), "{wrong:?}");
         }
     }
 
     #[tokio::test]
     async fn a_file_shown_whole_keeps_every_unchanged_line() {
-        let dir = repo("whole");
+        let repo = repo();
+        let dir = repo.path();
         let text: String = (1..=20).map(|n| format!("{n}\n")).collect();
         std::fs::write(dir.join("a.txt"), &text).unwrap();
-        git(&dir, &["add", "."]);
-        git(&dir, &["commit", "-q", "-m", "first"]);
+        git(dir, &["add", "."]);
+        git(dir, &["commit", "-q", "-m", "first"]);
         std::fs::write(dir.join("a.txt"), text.replace("10\n", "ten\n")).unwrap();
         let a = change(" M", "a.txt", None);
-        let folded = file_diff(&dir, None, &a, DIFF_LINES).await.unwrap();
-        let whole = file_diff_with(&dir, None, &a, DIFF_LINES, true)
+        let folded = file_diff(dir, None, &a, DIFF_LINES).await.unwrap();
+        let whole = file_diff_with(dir, None, &a, DIFF_LINES, true)
             .await
             .unwrap();
         assert!(!folded.iter().any(|l| l.text == " 1"));
         assert!(whole.iter().any(|l| l.text == " 1"));
         assert!(whole.iter().any(|l| l.text == " 20"));
-        let compared = compared_diff_with(&dir, &["HEAD"], &a, DIFF_LINES, true)
+        let compared = compared_diff_with(dir, &["HEAD"], &a, DIFF_LINES, true)
             .await
             .unwrap();
         assert!(compared.iter().any(|l| l.text == " 20"));
@@ -956,21 +941,22 @@ mod tests {
 
     #[tokio::test]
     async fn a_commit_lists_what_it_changed_and_diffs_one_file_of_it() {
-        let dir = repo("commit-files");
+        let repo = repo();
+        let dir = repo.path();
         std::fs::write(dir.join("a.txt"), "one\n").unwrap();
         std::fs::write(dir.join("b.txt"), "two\n").unwrap();
-        git(&dir, &["add", "."]);
-        git(&dir, &["commit", "-q", "-m", "first"]);
+        git(dir, &["add", "."]);
+        git(dir, &["commit", "-q", "-m", "first"]);
 
-        let log = history(&dir, 10).await.unwrap();
+        let log = history(dir, 10).await.unwrap();
         assert_eq!(log.len(), 1);
         assert_eq!(log[0].subject, "first");
-        let files = commit_files(&dir, &log[0].id).await.unwrap();
+        let files = commit_files(dir, &log[0].id).await.unwrap();
         assert_eq!(
             files,
             vec![change("A", "a.txt", None), change("A", "b.txt", None)]
         );
-        let diff = file_diff(&dir, Some(&log[0].id), &files[1], DIFF_LINES)
+        let diff = file_diff(dir, Some(&log[0].id), &files[1], DIFF_LINES)
             .await
             .unwrap();
         let texts: Vec<_> = diff.into_iter().map(|d| d.text).collect();
@@ -979,16 +965,17 @@ mod tests {
 
     #[tokio::test]
     async fn a_branch_s_log_comes_children_first_with_a_merge_s_parents_in_order() {
-        let dir = repo("merge-log");
-        git(&dir, &["commit", "-q", "--allow-empty", "-m", "base"]);
-        git(&dir, &["branch", "side"]);
-        git(&dir, &["commit", "-q", "--allow-empty", "-m", "main"]);
-        git(&dir, &["switch", "-q", "side"]);
-        git(&dir, &["commit", "-q", "--allow-empty", "-m", "side"]);
-        git(&dir, &["switch", "-q", "-"]);
-        git(&dir, &["merge", "-q", "--no-ff", "-m", "merge", "side"]);
+        let repo = repo();
+        let dir = repo.path();
+        git(dir, &["commit", "-q", "--allow-empty", "-m", "base"]);
+        git(dir, &["branch", "side"]);
+        git(dir, &["commit", "-q", "--allow-empty", "-m", "main"]);
+        git(dir, &["switch", "-q", "side"]);
+        git(dir, &["commit", "-q", "--allow-empty", "-m", "side"]);
+        git(dir, &["switch", "-q", "-"]);
+        git(dir, &["merge", "-q", "--no-ff", "-m", "merge", "side"]);
 
-        let log = history(&dir, 10).await.unwrap();
+        let log = history(dir, 10).await.unwrap();
         let subjects: Vec<_> = log.iter().map(|c| c.subject.as_str()).collect();
         let at = |s: &str| subjects.iter().position(|x| *x == s).unwrap();
         let node = |s: &str| log[at(s)].node.clone();

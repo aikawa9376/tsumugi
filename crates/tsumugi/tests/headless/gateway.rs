@@ -6,7 +6,7 @@ use std::time::Duration;
 use crate::isolated::{Hosts, Service, isolated, remote_info};
 
 struct Gatewayed {
-    _services: Vec<Service>,
+    _services: [Service; 3],
     info: serde_json::Value,
     address: String,
     server: String,
@@ -77,7 +77,8 @@ fn gatewayed(hosts: &Hosts, advertise: bool) -> Gatewayed {
             )
         });
     Gatewayed {
-        _services: vec![_terminal, _work, _gateway],
+        // The gateway starts missing hosts, and the work host starts the daemon.
+        _services: [_gateway, _work, _terminal],
         info,
         address,
         server,

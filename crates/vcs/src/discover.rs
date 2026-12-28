@@ -229,13 +229,6 @@ mod tests {
     use super::*;
     use crate::git;
 
-    fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("tsumugi-vcs-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
-    }
-
     #[test]
     fn the_root_without_an_explicit_work_tree_depends_on_the_git_directory() {
         for (git_dir, root) in [
@@ -253,7 +246,8 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_folder_is_outside_git_unless_it_or_what_it_links_to_lies_in_a_worktree() {
-        let dir = scratch("outside");
+        let temp = crate::testing::outside_repository();
+        let dir = temp.path();
         let (plain, inner) = (dir.join("plain"), dir.join("repo/src"));
         std::fs::create_dir_all(&plain).unwrap();
         std::fs::create_dir_all(&inner).unwrap();
@@ -263,7 +257,6 @@ mod tests {
         assert!(!outside_git(&inner));
         assert!(!outside_git(&dir.join("link")));
         assert!(!outside_git(&dir.join("gone")), "left to git to tell");
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -290,8 +283,8 @@ mod tests {
     }
 
     /// A repository `app` holding `lib` as a submodule; the submodule's path.
-    fn submodule(name: &str) -> PathBuf {
-        let dir = tsumugi_sys::fs::canonicalize(scratch(name)).unwrap();
+    fn submodule(root: &Path) -> PathBuf {
+        let dir = tsumugi_sys::fs::canonicalize(root).unwrap();
         for repo in ["lib", "app"] {
             git(&dir, &["init", "-q", "-b", "trunk", repo]);
             git(
@@ -309,7 +302,8 @@ mod tests {
 
     #[tokio::test]
     async fn a_submodule_is_inspected_as_its_own_main_checkout() {
-        let sub = submodule("submodule");
+        let temp = tempfile::tempdir().unwrap();
+        let sub = submodule(temp.path());
         let w = inspect(&sub).await.unwrap();
         assert_eq!(tsumugi_sys::fs::canonicalize(&w.path).unwrap(), sub);
         assert_eq!(tsumugi_sys::fs::canonicalize(&w.repo).unwrap(), sub);
@@ -317,7 +311,8 @@ mod tests {
 
     #[tokio::test]
     async fn a_submodule_lists_its_checkout_rather_than_its_git_directory() {
-        let sub = submodule("submodule-list");
+        let temp = tempfile::tempdir().unwrap();
+        let sub = submodule(temp.path());
         let w = inspect(&sub).await.unwrap();
         let listed = git::worktrees(&w.repo).await.unwrap();
         assert_eq!(listed.len(), 1);
@@ -327,16 +322,17 @@ mod tests {
 
     #[tokio::test]
     async fn a_git_checkout_is_inspected_as_a_worktree_of_itself() {
-        let dir = scratch("git");
+        let temp = crate::testing::outside_repository();
+        let dir = temp.path();
         let ok = std::process::Command::new("git")
             .args(["init", "-q", "-b", "trunk"])
-            .current_dir(&dir)
+            .current_dir(dir)
             .status()
             .unwrap()
             .success();
         assert!(ok);
-        let w = inspect(&dir).await.unwrap();
-        let real = tsumugi_sys::fs::canonicalize(&dir).unwrap();
+        let w = inspect(dir).await.unwrap();
+        let real = tsumugi_sys::fs::canonicalize(dir).unwrap();
         assert_eq!(tsumugi_sys::fs::canonicalize(&w.path).unwrap(), real);
         assert_eq!(tsumugi_sys::fs::canonicalize(&w.repo).unwrap(), real);
         assert_eq!(w.branch.as_deref(), Some("trunk"));
@@ -344,7 +340,8 @@ mod tests {
 
     #[tokio::test]
     async fn a_directory_outside_git_is_not_a_worktree() {
-        let dir = scratch("nogit");
-        assert!(inspect(&dir).await.is_none());
+        let temp = crate::testing::outside_repository();
+        let dir = temp.path();
+        assert!(inspect(dir).await.is_none());
     }
 }

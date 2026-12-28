@@ -97,10 +97,8 @@ const T3: &str = "2026-10-19T14:20:00.648Z";
 
 #[test]
 fn a_transcript_tells_as_it_grows_whether_a_subagent_still_runs_behind_it() {
-    let dir = std::env::temp_dir().join(format!("tsumugi-behind-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("talk.jsonl");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("talk.jsonl");
     let mut behind = Behind::new(&path);
     assert!(!behind.running(), "no transcript yet");
     let line = |text: String| format!("{text}\n");
@@ -110,7 +108,6 @@ fn a_transcript_tells_as_it_grows_whether_a_subagent_still_runs_behind_it() {
     assert!(behind.running(), "read again with nothing new");
     crate::testing::append(&path, &line(told(&notice(None, "a7cd", "completed"), T2)));
     assert!(!behind.running());
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 fn question(call: &str, name: &str, at: &str) -> String {
@@ -127,10 +124,8 @@ fn answer(call: &str, at: &str) -> String {
 
 #[test]
 fn a_transcript_tells_as_it_grows_whether_a_question_still_waits_for_its_answer() {
-    let dir = std::env::temp_dir().join(format!("tsumugi-asking-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("talk.jsonl");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("talk.jsonl");
     let mut behind = Behind::new(&path);
     let line = |text: String| format!("{text}\n");
     assert!(!behind.follow().asking, "no transcript yet");
@@ -150,18 +145,14 @@ fn a_transcript_tells_as_it_grows_whether_a_question_still_waits_for_its_answer(
         !behind.follow().asking,
         "so does dismissing it, which is answered too"
     );
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
 fn a_tool_that_merely_resembles_a_question_asks_nothing() {
-    let dir = std::env::temp_dir().join(format!("tsumugi-asking-other-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("talk.jsonl");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("talk.jsonl");
     crate::testing::append(&path, &format!("{}\n", question("toolu_q", "Bash", T1)));
     assert!(!Behind::new(&path).follow().asking);
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
@@ -520,11 +511,11 @@ fn only_the_latest_steps_are_kept_each_cut_short() {
     assert!(last.ends_with('…'));
 }
 
-fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("tsumugi-subagents-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(dir.join("talk/subagents")).unwrap();
-    dir.join("talk.jsonl")
+fn scratch() -> (tempfile::TempDir, PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("talk/subagents")).unwrap();
+    let path = dir.path().join("talk.jsonl");
+    (dir, path)
 }
 
 fn feed(s: &mut Subagents, lines: &[String]) {
@@ -535,7 +526,7 @@ fn feed(s: &mut Subagents, lines: &[String]) {
 
 #[test]
 fn each_subagent_s_steps_are_read_from_its_own_transcript_as_it_grows() {
-    let path = scratch("steps");
+    let (_dir, path) = scratch();
     let own = path.with_extension("").join("subagents/agent-aaa.jsonl");
     std::fs::write(
         &own,
@@ -576,7 +567,7 @@ fn each_subagent_s_steps_are_read_from_its_own_transcript_as_it_grows() {
 
 #[test]
 fn only_the_end_of_a_long_subagent_transcript_is_read() {
-    let path = scratch("tail");
+    let (_dir, path) = scratch();
     let own = path.with_extension("").join("subagents/agent-aaa.jsonl");
     let early = sub_tool("Read", serde_json::json!({"file_path": "/w/early"}));
     let filler = sub_user(&"x".repeat(TAIL as usize));
