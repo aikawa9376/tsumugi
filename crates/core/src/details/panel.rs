@@ -66,6 +66,15 @@ pub struct Shown {
 }
 
 impl Shown {
+    /// The host and its readings for the rows drawn in Details.
+    pub fn joined<'a>(
+        &self,
+        hosts: &'a crate::host::Hosts,
+        readings: &'a crate::host::Readings,
+    ) -> Option<Work<'a>> {
+        hosts.joined(&self.environment, readings)
+    }
+
     pub fn bot<'a>(&self, work: &'a WorkSnapshot) -> Option<&'a tsumugi_model::bot::Bot> {
         let (project, id) = self.bot.as_ref()?;
         crate::tree::listed_bot(Some(work), project, id)

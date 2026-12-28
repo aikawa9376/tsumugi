@@ -353,5 +353,8 @@ fn a_file_clicked_inside_a_commit_uses_the_remote_listing() {
             }),
         )
         .send(Msg::DetailsOpenRow(0));
-    assert_eq!(run.state().details.drill.spot(), Some(Spot::Diff(rev, change)));
+    assert_eq!(
+        run.state().details.drill.spot(),
+        Some(Spot::Diff(rev, change))
+    );
 }
