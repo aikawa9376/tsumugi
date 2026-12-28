@@ -1,3 +1,138 @@
+//! Share discovery between the periodic watcher and on-demand port listings.
+//! The shell close check always refreshes, even directly after a reading.
+
+use std::path::Path;
+use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant};
+
+use super::{HashSet, Pid, ProcessRefreshKind, ProcessesToUpdate, Sampler, Target};
+
+const REUSE: Duration = Duration::from_secs(2);
+const DISCOVER: Duration = Duration::from_secs(60);
+const FIND_ROOT: Duration = Duration::from_secs(10);
+
+#[derive(Default)]
+pub(super) struct Schedule {
+    full: Option<Instant>,
+    last: Option<Instant>,
+    targets: Vec<Target>,
+    selected: Option<HashSet<Pid>>,
+}
+
+impl Schedule {
+    fn full_due(&self, now: Instant) -> bool {
+        self.full
+            .is_none_or(|at| now.duration_since(at) >= DISCOVER)
+    }
+
+    fn covers(&self, now: Instant, targets: &[Target]) -> bool {
+        self.last.is_some_and(|at| now.duration_since(at) < REUSE)
+            && targets.iter().all(|t| self.targets.contains(t))
+    }
+
+    fn record(&mut self, now: Instant, targets: &[Target]) {
+        self.last = Some(now);
+        self.targets = targets.to_vec();
+    }
+
+    pub(super) fn includes(&self, pid: Pid) -> bool {
+        self.selected.as_ref().is_none_or(|set| set.contains(&pid))
+    }
+}
+
+fn descendants(root: &Path, roots: impl IntoIterator<Item = u32>) -> HashSet<Pid> {
+    let mut stack: Vec<_> = roots.into_iter().collect();
+    let mut seen = HashSet::new();
+    while let Some(pid) = stack.pop() {
+        if !seen.insert(Pid::from_u32(pid)) {
+            continue;
+        }
+        let Ok(threads) = std::fs::read_dir(root.join(pid.to_string()).join("task")) else {
+            continue;
+        };
+        for thread in threads.flatten() {
+            if let Ok(children) = std::fs::read_to_string(thread.path().join("children")) {
+                stack.extend(
+                    children
+                        .split_ascii_whitespace()
+                        .filter_map(|s| s.parse::<u32>().ok()),
+                );
+            }
+        }
+    }
+    seen
+}
+
+impl Sampler {
+    pub(super) fn discover(&mut self, targets: &[Target]) {
+        let now = Instant::now();
+        let mut roots: HashSet<_> = targets.iter().filter_map(|t| t.pid).collect();
+        let wanted: HashSet<_> = targets
+            .iter()
+            .map(|t| t.id.as_str())
+            .filter(|id| !id.is_empty())
+            .collect();
+        let mut found = HashSet::new();
+        for (&(pid, _), owner) in &self.owners {
+            if let Some(id) = owner.as_deref()
+                && wanted.contains(id)
+            {
+                found.insert(id);
+                roots.insert(pid.as_u32());
+            }
+        }
+        // Terminals have no daemon PID. A newly opened shell can appear
+        // between two readings, before the usual detached-process scan.
+        let unknown = targets
+            .iter()
+            .any(|t| t.pid.is_none() && !found.contains(t.id.as_str()));
+        let find_root = unknown
+            && self
+                .schedule
+                .full
+                .is_some_and(|at| now.duration_since(at) >= FIND_ROOT);
+        if self.schedule.full_due(now) || find_root {
+            self.schedule.selected = None;
+            self.scan(ProcessRefreshKind::nothing());
+            self.schedule.full = Some(now);
+        } else {
+            // Keep previous descendants until the next census even when a
+            // thread exits or the kernel lacks the children file.
+            self.schedule.selected = None;
+            roots.extend(
+                self.groups(targets)
+                    .into_iter()
+                    .flatten()
+                    .map(|(pid, _)| pid.as_u32()),
+            );
+            let selected = descendants(Path::new("/proc"), roots);
+            let pids: Vec<_> = selected.iter().copied().collect();
+            self.schedule.selected = Some(selected);
+            self.system.refresh_processes_specifics(
+                ProcessesToUpdate::Some(&pids),
+                true,
+                ProcessRefreshKind::nothing().without_tasks(),
+            );
+            self.refresh_owners();
+        }
+        self.schedule.record(now, targets);
+    }
+}
+
+static SHARED: LazyLock<Mutex<Sampler>> = LazyLock::new(Default::default);
+
+pub(super) fn shared(fresh: bool) -> std::sync::MutexGuard<'static, Sampler> {
+    let mut sampler = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    if fresh {
+        sampler.schedule = Schedule::default();
+    }
+    sampler
+}
+
+pub(super) fn reusable(sampler: &Sampler, targets: &[Target]) -> bool {
+    sampler.schedule.covers(Instant::now(), targets)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -5,27 +140,36 @@ mod tests {
     #[test]
     fn all_threads_contribute_children_and_a_missing_list_keeps_known_processes() {
         let dir = tempfile::tempdir().unwrap();
-        for (thread, children) in [("1/task/1", "2 3"), ("1/task/4", "5"), ("5/task/5","6 1")] {
+        for (thread, children) in [("1/task/1", "2 3"), ("1/task/4", "5"), ("5/task/5", "6 1")] {
             let path = dir.path().join(thread);
             std::fs::create_dir_all(&path).unwrap();
             std::fs::write(path.join("children"), children).unwrap();
         }
-        assert_eq!(descendants(dir.path(), [1,7]), [1,2,3,5,6,7].map(Pid::from_u32).into_iter().collect());
+        assert_eq!(
+            descendants(dir.path(), [1, 7]),
+            [1, 2, 3, 5, 6, 7].map(Pid::from_u32).into_iter().collect()
+        );
     }
 
     #[test]
     fn only_recent_samples_cover_a_second_reader_and_discovery_is_periodic() {
         let now = Instant::now();
-        let a = Target {id:"a".into(), ..Default::default()};
-        let b = Target {id:"b".into(), ..Default::default()};
+        let a = Target {
+            id: "a".into(),
+            ..Default::default()
+        };
+        let b = Target {
+            id: "b".into(),
+            ..Default::default()
+        };
         let mut schedule = Schedule::default();
         assert!(schedule.full_due(now));
         schedule.full = Some(now);
-        schedule.record(now, &[a.clone(),b]);
+        schedule.record(now, &[a.clone(), b]);
         assert!(schedule.covers(now, std::slice::from_ref(&a)));
         assert!(!schedule.covers(now, &[Target::default()]));
-        assert!(!schedule.covers(now+REUSE, &[a]));
-        assert!(!schedule.full_due(now+REUSE));
-        assert!(schedule.full_due(now+DISCOVER));
+        assert!(!schedule.covers(now + REUSE, &[a]));
+        assert!(!schedule.full_due(now + REUSE));
+        assert!(schedule.full_due(now + DISCOVER));
     }
 }
