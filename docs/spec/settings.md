@@ -64,6 +64,14 @@ back. It also draws terminal images and,
 unless kitty draws consoles, file editors through Neovim's GUI. Conversation views, the prompt, the console reader
 and unfocused splits keep their existing displays.
 
+On Linux, starting the window with `TSUMUGI_BUILTIN_GPU=1` enables experimental
+GPU drawing for the focused session or terminal with `builtin` selected.
+It works in X11 and Wayland windows. The page draws the console by default
+and takes over automatically if the GPU, device or surface is unavailable
+or lost. The experiment covers the text grid and cursor. Use the default
+display for selection, links, images, input method composition and scrolling.
+The switch has no effect on kitty or VTE.
+
 A file editor drawn through Neovim's GUI follows changes to its colorscheme
 even while its tab is hidden. Where the editor leaves the foreground or
 background unset, it uses the window theme's colour.
