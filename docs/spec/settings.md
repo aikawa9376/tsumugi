@@ -71,7 +71,9 @@ It works in X11 and Wayland windows. The page draws the console by default
 and takes over automatically if the GPU, device or surface is unavailable
 or lost, while the console shows an image, and while the reader is open. The
 GPU draws the text grid, the cursor, scrolling and what an input method
-composes in the console. Editors keep the display selected.
+composes in the console. A font that is not installed, Tsumugi's own
+included, and any weight but 400 are left to the page as well, since the
+renderer would draw another. Editors keep the display selected.
 
 A file editor drawn through Neovim's GUI follows changes to its colorscheme
 even while its tab is hidden. Where the editor leaves the foreground or

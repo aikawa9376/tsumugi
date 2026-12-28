@@ -193,6 +193,7 @@ impl Console {
             } else {
                 font.0.clone()
             },
+            weight: font.2,
             font_px: (font.1 * f64::from(scale)) as f32,
             refresh_millihz,
         };

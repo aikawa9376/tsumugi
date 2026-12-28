@@ -458,6 +458,7 @@ async fn follow(
     let mut refocused = false;
     let mut busy_until = Instant::now();
     let mut gpu: Option<super::gpu::Console> = None;
+    let mut gpu_face = None;
     loop {
         let waiting = if grace.waiting() {
             // The grace is over at some moment nothing else announces.
@@ -505,6 +506,16 @@ async fn follow(
             failed = false;
             watch = None;
             said = None;
+        }
+        if renderer == TerminalRenderer::Builtin {
+            // A font the layer cannot draw may give way to one it can.
+            let config = app.config.peek();
+            let s = &config.settings;
+            let face = Some((s.font_family.clone(), s.font_weight));
+            if face != gpu_face {
+                gpu_face = face;
+                failed = false;
+            }
         }
         let tab = app.active();
         let pane = tab

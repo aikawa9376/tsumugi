@@ -29,3 +29,23 @@ fn losing_a_surface_returns_to_the_page_and_temporary_failures_are_bounded() {
         assert!(!retry(&error, SETTLE));
     }
 }
+
+#[test]
+fn a_font_the_renderer_would_replace_or_draw_at_another_weight_is_left_to_the_page() {
+    let installed = [InstalledFamily {
+        name: "Some Mono".into(),
+        monospace: true,
+        styles: Vec::new(),
+    }];
+    let format = |family: &str, weight| Format {
+        pixels: [100, 100],
+        family: family.into(),
+        weight,
+        font_px: 14.0,
+        refresh_millihz: 60_000,
+    };
+    assert_eq!(drawable(&format("Some Mono", 400), &installed), Ok(()));
+    assert_eq!(drawable(&format("some mono", 400), &installed), Ok(()));
+    assert!(drawable(&format("Other Mono", 400), &installed).is_err());
+    assert!(drawable(&format("Some Mono", 500), &installed).is_err());
+}

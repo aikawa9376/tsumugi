@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use felis_render_wgpu::{Renderer, RendererConfig, SurfaceError};
-use felis_shaping::CellMetrics;
+use felis_shaping::{CellMetrics, InstalledFamily};
 use tokio::sync::{Notify, mpsc};
 
 mod surface;
@@ -18,6 +18,7 @@ mod tests;
 pub(crate) struct Format {
     pub pixels: [u32; 2],
     pub family: String,
+    pub weight: u16,
     pub font_px: f32,
     pub refresh_millihz: i32,
 }
@@ -140,6 +141,29 @@ fn retry(error: &SurfaceError, refused_for: Duration) -> bool {
     refused_for < SETTLE && matches!(error, SurfaceError::Outdated | SurfaceError::Timeout)
 }
 
+/// The renderer finds only installed fonts, takes another in place of one it
+/// does not find, and draws text at the regular weight alone. The page has
+/// Tsumugi's own font and every weight.
+fn drawable(format: &Format, installed: &[InstalledFamily]) -> Result<(), String> {
+    // Fontconfig tells names apart by neither case nor blanks.
+    let plain = |name: &str| name.replace(' ', "").to_lowercase();
+    let wanted = plain(&format.family);
+    if !installed.iter().any(|f| plain(&f.name) == wanted) {
+        return Err(format!("the font {:?} is not installed", format.family));
+    }
+    if format.weight != 400 {
+        return Err(format!("the font weight {} is not regular", format.weight));
+    }
+    Ok(())
+}
+
+fn check_font(format: &Format) -> Result<(), String> {
+    drawable(
+        format,
+        &felis_shaping::installed_families().map_err(|e| e.to_string())?,
+    )
+}
+
 struct Device {
     renderer: Renderer,
     format: Format,
@@ -147,6 +171,7 @@ struct Device {
 
 impl Device {
     async fn open(target: Arc<Target>, format: &Format) -> Result<Self, String> {
+        check_font(format)?;
         let info = felis_render_wgpu::probe::probe_adapter()
             .await
             .ok_or("No GPU adapter")?;
@@ -165,6 +190,9 @@ impl Device {
     }
 
     fn configure(&mut self, format: &Format) -> Result<(), String> {
+        if (&self.format.family, self.format.weight) != (&format.family, format.weight) {
+            check_font(format)?;
+        }
         if self.format.family != format.family {
             let cfg = format.config();
             let _ = self
