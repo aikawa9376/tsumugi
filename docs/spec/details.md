@@ -458,7 +458,9 @@ anything.
 A work process is one the session started; the agent and its supporting
 runtimes are excluded from both the list and kill targets, while work
 processes launched through those runtimes remain available. Processes that
-cannot be associated with the session are omitted. Opening one shows its
+cannot be associated with the session are omitted. On Linux a process
+that detached from its parent, or one on a machine that cannot list
+children, may take longer to appear. Opening one shows its
 command, process ID, parent, memory and working directory. Killing one from
 its row or its details opens a confirmation dialog. Confirming verifies that
 it is still the same process belonging to the session. A zombie has already
