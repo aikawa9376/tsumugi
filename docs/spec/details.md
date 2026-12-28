@@ -529,7 +529,9 @@ of what is shown. A work machine samples only the meters some window shows
 of it, and nothing while no window has the details open. A meter that
 cannot be read is marked unavailable. The meters have distinct colors; high
 usage overrides those colors with a warning. Memory and storage include used
-and total capacity; CPU and GPU include hardware information when available.
+and total capacity. CPU and GPU include hardware information when available.
+The GPU meter shows the busiest readable device. On Linux it supports
+NVIDIA and AMD graphics and includes video memory usage when available.
 
 A limit that has passed 80% used is marked, in every list that shows it,
 and **Show usage left** in Settings chooses whether the limits show what is
