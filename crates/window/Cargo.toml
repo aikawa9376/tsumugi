@@ -40,6 +40,13 @@ ttf-parser = "0.25.1"
 [target.'cfg(target_os = "linux")'.dependencies]
 # GTK 0.19 uses a different GLib ABI crate; match Tao/Wry's GTK types.
 gtk = "0.18.2"
+felis-grid.workspace = true
+felis-protocol.workspace = true
+felis-render-core.workspace = true
+felis-render-wgpu.workspace = true
+felis-shaping.workspace = true
+raw-window-handle = "0.6.2"
+wayland-client = { version = "0.31.15", features = ["system"] }
 libc.workspace = true
 tsumugi-cef.workspace = true
 
