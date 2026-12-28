@@ -103,6 +103,15 @@ fn texts(content: &Value) -> Value {
     )
 }
 
+/// What a call returned: its texts and its pictures.
+fn returned(content: &Value) -> Value {
+    let mut parts = texts(content);
+    if let (Some(parts), Some(content)) = (parts.as_array_mut(), content.as_array()) {
+        parts.extend(content.iter().filter(|p| p["type"] == "image").cloned());
+    }
+    parts
+}
+
 impl Follow for Transcript {
     fn restart(&mut self) {
         self.found.clear();
@@ -172,7 +181,7 @@ impl Follow for Transcript {
                         "user",
                         json!([{"type":"tool_result", "tool_use_id":id,
                             "is_error":message["isError"] == true,
-                            "content":texts(&message["content"])}]),
+                            "content":returned(&message["content"])}]),
                     );
                 }
             }
@@ -186,6 +195,9 @@ impl ConversationReader for Transcript {
         self.path.as_deref().and_then(crate::tail::file_stamp)
     }
 
+    fn pictures(&mut self) -> crate::links::Pictures {
+        self.found.pictures()
+    }
     fn messages(&self) -> Vec<tsumugi_model::conversation::Message> {
         self.found.messages()
     }
@@ -384,6 +396,31 @@ mod tests {
             Kind::File(Touch::Edited)
         )));
         assert_eq!(reader.stats().tool_calls, 3);
+    }
+
+    #[test]
+    fn a_picture_a_call_returned_belongs_to_the_call() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut reader, path) = reader(dir.path(), dir.path(), "c9");
+        append(
+            &path,
+            &[
+                entry(json!({"role":"assistant", "content":[
+                    {"type":"toolCall", "id":"t1", "name":"read", "arguments":{"path":"a.png"}}]})),
+                entry(
+                    json!({"role":"toolResult", "toolCallId":"t1", "toolName":"read", "content":[
+                    {"type":"text", "text":"Read image file"},
+                    {"type":"image", "data":"AAAA", "mimeType":"image/png"}]}),
+                ),
+            ]
+            .concat(),
+        );
+        reader.read();
+        let tool = reader.messages()[0].tool.clone().unwrap();
+        assert_eq!(tool.output.as_deref(), Some("Read image file"));
+        let pictures = reader.pictures();
+        assert_eq!(pictures.by_message[0].0, 0);
+        assert_eq!(pictures.fresh.len(), 1);
     }
 
     #[test]

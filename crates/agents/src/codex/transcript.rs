@@ -572,6 +572,9 @@ impl ConversationReader for Transcript {
         crate::tail::file_stamp(self.lookup.path.as_deref()?)
     }
 
+    fn pictures(&mut self) -> crate::links::Pictures {
+        self.found.pictures()
+    }
     fn messages(&self) -> Vec<tsumugi_model::conversation::Message> {
         self.found.messages()
     }
@@ -877,6 +880,42 @@ mod tests {
             "event_msg",
             json!({"type":"item_completed", "item":item, "started_at_ms":1_000_u64}),
         )
+    }
+
+    #[test]
+    fn a_picture_a_call_returned_belongs_to_the_call() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut reader = rollout(
+            dir.path(),
+            &[
+                message("user", "Look"),
+                item(
+                    json!({"type":"McpToolCall", "id":"exec-1", "server":"web", "tool":"shot",
+                    "arguments":{}, "status":"completed", "result":{"content":[
+                        {"type":"text","text":"Taken"},
+                        {"type":"image","data":"AAAA","mimeType":"image/png"}]}}),
+                ),
+                record(
+                    "response_item",
+                    json!({"type":"function_call","name":"view_image","call_id":"c1",
+                    "arguments":"{\"path\":\"/w/a.png\"}"}),
+                ),
+                record(
+                    "response_item",
+                    json!({"type":"function_call_output","call_id":"c1","output":[
+                        {"type":"input_image","image_url":"data:image/jpeg;base64,BBBB"}]}),
+                ),
+            ],
+        );
+        reader.read();
+        let pictures = reader.pictures();
+        let places: Vec<_> = pictures
+            .by_message
+            .iter()
+            .map(|(at, n)| (*at, n.len()))
+            .collect();
+        assert_eq!(places, [(1, 1), (2, 1)]);
+        assert_eq!(pictures.fresh.len(), 2);
     }
 
     #[test]

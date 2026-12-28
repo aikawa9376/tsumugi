@@ -153,6 +153,28 @@ fn normalize_tool(raw_name: &str, raw_args: &Value, encoded_args: bool) -> (Stri
     (name, Value::Object(map))
 }
 
+/// The pictures a call returned, which Antigravity keeps as files beside the
+/// transcript.
+fn looked_at(media: &Value) -> impl Iterator<Item = Value> + '_ {
+    media
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|m| {
+            m["mime_type"]
+                .as_str()
+                .is_some_and(|t| t.starts_with("image/"))
+        })
+        .filter_map(|m| m["uri"].as_str())
+        // Written as an address or as a bare path.
+        .map(|uri| match uri.strip_prefix("file://") {
+            Some(path) => super::past::percent_decode(path),
+            None => uri.to_string(),
+        })
+        .filter(|path| path.starts_with('/') && Path::new(path).is_file())
+        .map(|path| json!({"type": "image", "path": path}))
+}
+
 /// The value of `from` under the name `to`, where Claude Code's shape has
 /// one; the agent's own name is no longer kept beside it.
 fn moved(map: &mut Map<String, Value>, from: &str, to: &str) {
@@ -297,8 +319,9 @@ impl Follow for Transcript {
                     if !failed && let Some(assignment) = assignment {
                         self.children.created(assignment, content, at_ms);
                     }
-                    self.found
-                        .returned(&id, &Value::String(content.to_string()), failed);
+                    let mut parts = vec![json!({"type": "text", "text": content})];
+                    parts.extend(looked_at(&record["media"]));
+                    self.found.returned(&id, &json!(parts), failed);
                 }
             }
             _ => {}
@@ -316,6 +339,9 @@ impl ConversationReader for Transcript {
         Some(hash.finish())
     }
 
+    fn pictures(&mut self) -> crate::links::Pictures {
+        self.found.pictures()
+    }
     fn messages(&self) -> Vec<tsumugi_model::conversation::Message> {
         self.found.messages()
     }
@@ -475,6 +501,46 @@ mod tests {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, lines.concat()).unwrap();
         path
+    }
+
+    #[test]
+    #[cfg_attr(windows, ignore = "written with Unix paths")]
+    fn a_picture_a_call_returned_belongs_to_the_call() {
+        let root = tempfile::tempdir().unwrap();
+        let shot = root.path().join("shot 1.jpg");
+        std::fs::write(&shot, "jpg").unwrap();
+        let bare = root.path().join("bare.png").display().to_string();
+        std::fs::write(&bare, "png").unwrap();
+        let media = |name: &str, mime: &str| {
+            let uri = format!("file://{}/{name}", root.path().display());
+            json!({"mime_type": mime, "uri": uri})
+        };
+        kept(
+            root.path(),
+            "c1",
+            &[
+                line(json!({"type": "PLANNER_RESPONSE", "tool_calls": [
+                    {"name": "generate_image", "args": {"Prompt": "\"a cat\""}}]})),
+                line(
+                    json!({"type": "GENERIC", "status": "DONE", "content": "Made", "media": [
+                    media("shot%201.jpg", "image/jpeg"),
+                    media("gone.jpg", "image/jpeg"),
+                    {"mime_type": "image/png", "uri": bare},
+                    media("shot%201.jpg", "video/mp4")]}),
+                ),
+            ],
+        );
+        let mut reader =
+            Transcript::open(root.path().into(), "c1".into(), root.path(), root.path());
+        reader.read();
+        let tool = reader.messages()[0].tool.clone().unwrap();
+        assert_eq!(tool.output.as_deref(), Some("Made"));
+        let pictures = reader.pictures();
+        assert_eq!(
+            pictures.by_message,
+            [(0, vec![shot.display().to_string(), bare])]
+        );
+        assert!(pictures.fresh.is_empty());
     }
 
     #[test]

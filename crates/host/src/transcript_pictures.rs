@@ -23,7 +23,8 @@ pub fn dir() -> PathBuf {
 
 /// Write the pictures not kept before into `dir`, then say where each
 /// message's are. A picture is named by what it is made of, so one already
-/// there is left as it is.
+/// there is left as it is. One named by a whole path is the agent's own file,
+/// told by that path.
 pub fn kept(dir: &Path, pictures: Pictures) -> Vec<MessagePictures> {
     for picture in &pictures.fresh {
         let _ = keep(dir, picture);
@@ -126,6 +127,7 @@ mod tests {
             by_message: vec![
                 (1, vec!["a.png".into(), "b.jpg".into()]),
                 (3, vec!["a.png".into()]),
+                (4, vec!["/agent/own.jpg".into()]),
             ],
             fresh: vec![
                 Picture {
@@ -143,7 +145,9 @@ mod tests {
             ],
         };
         let told = kept(dir.path(), pictures());
-        assert_eq!(told.len(), 2);
+        assert_eq!(told.len(), 3);
+        // One the agent keeps itself stays where it is.
+        assert_eq!(told[2].paths, [Path::new("/agent/own.jpg")]);
         assert_eq!(told[0].message, 1);
         assert_eq!(
             told[0].paths,

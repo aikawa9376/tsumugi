@@ -109,6 +109,9 @@ impl ConversationReader for Transcript {
         self.path.as_deref().and_then(crate::tail::file_stamp)
     }
 
+    fn pictures(&mut self) -> crate::links::Pictures {
+        self.found.pictures()
+    }
     fn messages(&self) -> Vec<tsumugi_model::conversation::Message> {
         self.found.messages()
     }

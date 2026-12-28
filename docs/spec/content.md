@@ -178,7 +178,9 @@ linked or embedded in Markdown once per message. Relative paths start in the
 session directory. Missing images leave the words in place. The pictures the
 agent looked at while it worked, such as an image file it read or a screenshot
 a tool returned, show in a row under the line that tells the work, folded or
-not.
+not. They come from what the calls returned, as Claude Code, Codex, Antigravity,
+OpenCode and Pi record it. Where a record holds no picture, as Cursor's never
+does, an image file the agent read is shown from its place.
 
 The host can discard old cached conversation images. Images embedded in the
 transcript are restored when the conversation is reopened.
@@ -189,6 +191,7 @@ transcript are restored when the conversation is reopened.
 - `assistant_markdown_previews_local_images_once`
 - `conversation_thumbnails_replace_broken_local_images`
 - `the_images_a_call_returned_are_kept_by_its_message`
+- `a_picture_a_call_returned_belongs_to_the_call`, for Codex, Antigravity, OpenCode and Pi
 - `an_image_a_call_looked_at_is_shown_once`
 - `the_pictures_work_looked_at_show_under_its_line_while_it_is_folded`
 - Open conversations keep their pictures during cache cleanup.

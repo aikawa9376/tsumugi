@@ -11,7 +11,7 @@ use std::time::{Duration, Instant, SystemTime};
 use serde_json::{Value, json};
 use tsumugi_model::ConversationStats;
 
-use crate::links::{Collector, Links, file_call, unlinked};
+use crate::links::{Collector, Links, Pictures, file_call, unlinked};
 use crate::{AgentContext, ConversationReader};
 
 /// The tools whose calls name no link of the conversation's own: what they
@@ -52,6 +52,7 @@ pub(super) struct Transcript {
     running: Option<Running>,
     links: Links,
     messages: Vec<tsumugi_model::conversation::Message>,
+    pictures: Pictures,
     turn_start: usize,
     stats: ConversationStats,
 }
@@ -74,6 +75,7 @@ impl Transcript {
             running: None,
             links: Links::default(),
             messages: Vec::new(),
+            pictures: Pictures::default(),
             turn_start: 0,
             stats: ConversationStats::default(),
         }
@@ -195,6 +197,7 @@ impl Transcript {
         }
         self.links = found.links();
         self.messages = found.messages();
+        self.pictures = found.pictures();
         self.turn_start = found.turn_start();
         self.stats = stats;
     }
@@ -217,14 +220,17 @@ impl Transcript {
         let state = &part["state"];
         let result = match state["status"].as_str() {
             Some("completed") => {
-                let texts: Vec<Value> = state["content"]
+                let parts: Vec<Value> = state["content"]
                     .as_array()
                     .into_iter()
                     .flatten()
-                    .filter(|c| c["type"] == "text")
-                    .map(|c| json!({"type":"text", "text":c["text"]}))
+                    .filter_map(|c| match c["type"].as_str()? {
+                        "text" => Some(json!({"type":"text", "text":c["text"]})),
+                        "file" => Some(json!({"type":"file", "uri":c["uri"]})),
+                        _ => None,
+                    })
                     .collect();
-                Some(json!({"type":"tool_result", "tool_use_id":id, "content":texts}))
+                Some(json!({"type":"tool_result", "tool_use_id":id, "content":parts}))
             }
             // A call that failed, as a question the user dismissed does.
             Some("error") => Some(json!({"type":"tool_result", "tool_use_id":id,
@@ -302,6 +308,13 @@ fn iso(ms: u64) -> String {
 }
 
 impl ConversationReader for Transcript {
+    fn pictures(&mut self) -> Pictures {
+        Pictures {
+            by_message: self.pictures.by_message.clone(),
+            fresh: std::mem::take(&mut self.pictures.fresh),
+        }
+    }
+
     fn messages(&self) -> Vec<tsumugi_model::conversation::Message> {
         self.messages.clone()
     }
@@ -404,6 +417,30 @@ mod tests {
             links = reader.read();
         }
         panic!("the export did not end");
+    }
+
+    #[test]
+    #[cfg_attr(windows, ignore = "written with Unix paths")]
+    fn a_picture_a_call_returned_belongs_to_the_call() {
+        let dir = tempfile::tempdir().unwrap();
+        let exported = json!({"messages":[
+            {"type":"assistant", "id":"m1", "time":{"created":1_792_859_012_100_u64}, "content":[
+                {"type":"tool", "id":"t1", "name":"shot", "state":{"status":"completed", "input":{},
+                    "content":[{"type":"text", "text":"Taken"},
+                        {"type":"file", "uri":"data:image/png;base64,AAAA", "mime":"image/png"},
+                        {"type":"file", "uri":"data:text/plain;base64,AAAA", "mime":"text/plain"}]}}]}
+        ]});
+        let (mut reader, _held, _) = reader(dir.path(), &exported);
+        settled(&mut reader);
+        let tool = reader.messages()[0].tool.clone().unwrap();
+        assert_eq!(tool.output.as_deref(), Some("Taken"));
+        let pictures = reader.pictures();
+        assert_eq!(
+            (pictures.by_message[0].0, pictures.by_message[0].1.len()),
+            (0, 1)
+        );
+        assert_eq!(pictures.fresh.len(), 1);
+        assert!(reader.pictures().fresh.is_empty());
     }
 
     #[test]

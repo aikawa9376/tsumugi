@@ -335,7 +335,16 @@ impl Conversation {
     /// The pictures among `parts` belong to the message at `at`.
     fn keep(&mut self, at: usize, parts: &[Value]) {
         let mut names = Vec::new();
-        for (mime, data) in parts.iter().filter_map(picture) {
+        for part in parts {
+            if part["type"] == "image"
+                && let Some(path) = part["path"].as_str()
+            {
+                names.push(path.to_string());
+                continue;
+            }
+            let Some((mime, data)) = picture(part) else {
+                continue;
+            };
             let name = picture_name(mime, data);
             if self.kept.insert(name.clone()) {
                 self.fresh.push(super::Picture {
@@ -418,7 +427,10 @@ impl Conversation {
         // long one is not cut.
         tool.output = Some(if asks(&tool.name) { text } else { kept(&text) });
         tool.failed = failed;
-        if let Value::Array(parts) = content {
+        // A result may be told twice, as Codex's are.
+        if let Value::Array(parts) = content
+            && !self.images.iter().any(|(kept, _)| *kept == at)
+        {
             self.keep(at, parts);
         }
     }
@@ -576,8 +588,8 @@ fn unwrapped(text: &str) -> String {
 /// The words of a tool's result, whatever shape it was recorded in.
 /// The name a picture is kept under: what it is made of, so the same picture
 /// is kept once, and the kind of file it is.
-/// The type and the base64 bytes of the picture `part` holds, as Claude Code,
-/// an MCP server or Codex writes one.
+/// The type and the base64 bytes of the picture `part` holds: as Claude Code
+/// writes one, an MCP server or Pi, Codex, or OpenCode.
 fn picture(part: &Value) -> Option<(&str, &str)> {
     let found = match part["type"].as_str()? {
         "image" if part["source"]["type"] == "base64" => (
@@ -589,6 +601,11 @@ fn picture(part: &Value) -> Option<(&str, &str)> {
             .as_str()?
             .strip_prefix("data:")?
             .split_once(";base64,")?,
+        "file" => part["uri"]
+            .as_str()?
+            .strip_prefix("data:")?
+            .split_once(";base64,")
+            .filter(|(mime, _)| mime.starts_with("image/"))?,
         _ => return None,
     };
     Some(found)

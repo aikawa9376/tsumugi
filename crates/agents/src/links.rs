@@ -75,7 +75,8 @@ pub struct Picture {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Pictures {
     /// The names each message's pictures are kept under, by the message's
-    /// place among the messages.
+    /// place among the messages. One the agent keeps as a file of its own is
+    /// named by its whole path.
     pub by_message: Vec<(usize, Vec<String>)>,
     /// The pictures not handed over before.
     pub fresh: Vec<Picture>,
