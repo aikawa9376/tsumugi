@@ -814,6 +814,13 @@ pub(crate) fn connectors(bot: &Bot) -> Option<crate::execution::BotConnectors> {
     })
 }
 
+/// The picture `hash` names as a data URL, none when no bot has it.
+pub(crate) async fn picture(hash: String) -> crate::delegation::Result<Option<String>> {
+    with_store(&root(), move |store| store.bot_picture(&hash)).await
+}
+
+/// Give the bot of `id` the picture of the base64 `data`, or its automatic
+/// one again.
 pub(crate) async fn set_picture(
     watched: &Watched,
     id: String,

@@ -37,36 +37,35 @@ fn paths(changes: &[&Change]) -> Vec<String> {
     found
 }
 
-// A replacement character can be literal or stand for invalid bytes. Only
-// the raw status can tell whether that spelling is safe to give back to Git.
-async fn check_names<'a>(path: &Path, names: impl Iterator<Item = &'a str>) -> Result<(), Error> {
-    let mut suspect = names
+/// The names of `names` that hold a replacement character, which can be
+/// literal or stand for invalid bytes.
+fn suspect<'a>(names: impl Iterator<Item = &'a str>) -> Vec<&'a str> {
+    names
         .filter(|name| name.contains(char::REPLACEMENT_CHARACTER))
-        .peekable();
-    if suspect.peek().is_none() {
+        .collect()
+}
+
+/// Refuse a suspect name that is not a file's own: only the raw status can
+/// tell whether that spelling is safe to give back to Git.
+async fn check_names(path: &Path, suspect: Vec<&str>) -> Result<(), Error> {
+    if suspect.is_empty() {
         return Ok(());
     }
     let lossy = crate::git::lossy_names(path).await?;
-    if let Some(name) = suspect.find(|name| lossy.contains(*name)) {
-        return Err(fail(format!(
+    match suspect.into_iter().find(|name| lossy.contains(*name)) {
+        Some(name) => Err(fail(format!(
             "Cannot change {name} because its name is not valid UTF-8"
-        )));
+        ))),
+        None => Ok(()),
     }
-    Ok(())
 }
 
 async fn check_changes(path: &Path, changes: &[Change]) -> Result<(), Error> {
-    check_names(
-        path,
-        changes.iter().flat_map(|change| {
-            change
-                .from
-                .as_deref()
-                .into_iter()
-                .chain([change.path.as_str()])
-        }),
-    )
-    .await
+    let names = changes
+        .iter()
+        .flat_map(|change| [Some(change.path.as_str()), change.from.as_deref()])
+        .flatten();
+    check_names(path, suspect(names)).await
 }
 
 fn refuse_conflicts(changes: &[Change], what: &str) -> Result<(), Error> {
@@ -142,7 +141,7 @@ pub async fn apply_patch(
             line.strip_prefix("--- a/")
                 .or_else(|| line.strip_prefix("+++ b/"))
         });
-    check_names(path, names).await?;
+    check_names(path, suspect(names)).await?;
     let file = tempfile::NamedTempFile::new().map_err(|source| Error::Spawn {
         program: "git".into(),
         source,
