@@ -1225,6 +1225,25 @@ mod tests {
     }
 
     #[test]
+    fn bot_pictures_keep_the_desktop_symbol_and_colours_even_with_a_custom_hash() {
+        let mut work = snapshot().build();
+        let mut project = tsumugi_model::testing::project("p", "Project")
+            .bot("a", "Review", "/a").bot("b", "👩‍💻 Dev", "/b").build();
+        project.bots[0].role = Some("reviewer".into());
+        project.bots[0].picture = Some("abc".into());
+        work.tree.projects.push(project);
+        let listed = bot_projects(&work, true);
+        for (entry, bot) in listed[0].bots.iter().zip(&work.tree.projects[0].bots) {
+            let auto = tsumugi_model::bot::automatic_picture(&bot.id, bot.role.as_deref(), &bot.name);
+            let picture = entry.picture.as_ref().unwrap();
+            assert_eq!(picture.symbol, auto.symbol);
+            assert_eq!((picture.light, picture.dark), (auto.colour.light, auto.colour.dark));
+            assert_eq!(picture.hash, bot.picture);
+        }
+        assert!(bot_projects(&work, false)[0].bots.iter().all(|bot| bot.picture.is_none()));
+    }
+
+    #[test]
     fn the_phone_lists_each_bot_s_role_by_its_name_and_none_for_a_bot_without_one_or_with_one_it_does_not_know()
      {
         use tsumugi_model::testing::project;
@@ -1622,6 +1641,10 @@ mod tests {
             let entry = entries.iter().find(|entry| entry.session == id).unwrap();
             entry.bot.as_deref()
         };
+        let id = |name: &str| entries.iter().find(|s| s.session == name).unwrap().bot_id.as_deref();
+        assert_eq!(id("leader"), Some("a"));
+        assert_eq!(id("worker"), None);
+        assert_eq!(id("home"), Some("b"));
         assert_eq!(bot("leader"), Some("Planner"));
         assert_eq!(bot("worker"), None);
         assert_eq!(bot("home"), Some("Reviewer"));
