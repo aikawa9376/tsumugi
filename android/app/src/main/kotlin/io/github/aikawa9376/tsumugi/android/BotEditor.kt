@@ -81,6 +81,9 @@ import kotlinx.coroutines.launch
 
 internal val LocalEditBot = staticCompositionLocalOf<((BotAddress) -> Unit)?> { null }
 
+internal fun editorPicture(projects: List<BotProject>, address: BotAddress) =
+    projects.firstOrNull { it.id == address.project }?.bots?.firstOrNull { it.id == address.bot }?.picture
+
 internal fun hasRunningChat(sessions: List<SessionEntry>, address: BotAddress): Boolean =
     sessions.any { it.homeChat == address && it.state != "sleeping" && it.state != "exited" }
 
@@ -373,8 +376,7 @@ internal fun BotEditor(
         ) {
             SectionHeading("Edit Bot")
             val address = target.key.address
-            val picture = screen.botProjects.firstOrNull { it.id == address.project }
-                ?.bots?.firstOrNull { it.id == address.bot }?.picture
+            val picture = editorPicture(screen.botProjects, address)
             if (picture != null) {
                 val resolver = LocalContext.current.contentResolver
                 val picker = rememberLauncherForActivityResult(PickVisualMedia()) { uri ->

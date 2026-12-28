@@ -25,7 +25,7 @@ internal fun prepareBotPicture(source: ImageDecoder.Source): ByteArray {
         decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
         decoder.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB))
         decoder.setTargetSize(width, height)
-        decoder.crop = Rect(left, top, left + SIDE, top + SIDE)
+        decoder.setCrop(Rect(left, top, left + SIDE, top + SIDE))
     }
     try {
         val output = ByteArrayOutputStream()
