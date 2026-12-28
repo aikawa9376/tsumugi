@@ -41,27 +41,48 @@ pub async fn revision(path: &Path, rev: &str) -> Result<Revision, Error> {
 
 const FIELD: char = '\u{1f}';
 
-/// Read `git status --porcelain -z`, where a rename or copy is followed by
-/// the path it came from.
+struct Status<'a> {
+    code: &'a str,
+    path: &'a [u8],
+    from: Option<&'a [u8]>,
+}
+
+/// A rename or copy in porcelain v1 is followed by its source without a status.
+fn status_entries(out: &[u8]) -> impl Iterator<Item = Status<'_>> {
+    let mut fields = out.split(|&b| b == 0);
+    std::iter::from_fn(move || {
+        while let Some(entry) = fields.next() {
+            let Some((prefix, path)) = entry.split_at_checked(3) else {
+                continue;
+            };
+            let Ok(code) = std::str::from_utf8(&prefix[..2]) else {
+                continue;
+            };
+            let from = if code.contains(['R', 'C']) {
+                fields.next()
+            } else {
+                None
+            };
+            return Some(Status { code, path, from });
+        }
+        None
+    })
+}
+
 pub fn parse_status(out: &str) -> Vec<Change> {
-    let mut fields = out.split('\0');
-    let mut found = Vec::new();
-    while let Some(entry) = fields.next() {
-        let (Some(status), Some(path)) = (entry.get(..2), entry.get(3..)) else {
-            continue;
-        };
-        let from = if status.contains(['R', 'C']) {
-            fields.next().map(str::to_string)
-        } else {
-            None
-        };
-        found.push(Change {
-            status: status.to_string(),
-            path: path.to_string(),
-            from,
-        });
-    }
-    found
+    status_changes(out.as_bytes())
+}
+
+fn status_changes(out: &[u8]) -> Vec<Change> {
+    status_entries(out)
+        .map(|entry| Change {
+            status: entry.code.into(),
+            path: String::from_utf8_lossy(entry.path).into_owned(),
+            from: entry
+                .from
+                .map(|raw| String::from_utf8_lossy(raw).into_owned()),
+        })
+        .collect()
 }
 
 /// Read `git show --name-status -z`: a status, then the path, or for a
@@ -224,12 +245,27 @@ fn nul_paths(out: &str) -> Vec<String> {
 /// The files changed in a worktree, staged or not, and every untracked one,
 /// each file of an untracked directory too.
 pub async fn changes(path: &Path) -> Result<Vec<Change>, Error> {
-    let out = git_long_read(
+    let out = status_bytes(path).await?;
+    Ok(status_changes(&out))
+}
+
+async fn status_bytes(path: &Path) -> Result<Vec<u8>, Error> {
+    let args = git_args(
         path,
         &["status", "--porcelain", "-z", "--untracked-files=all"],
-    )
-    .await?;
-    Ok(parse_status(&out))
+    )?;
+    let mut command = crate::command("git", &args, None);
+    crate::read_bytes("git", &mut command, crate::WRITE_LIMIT).await
+}
+
+pub(crate) async fn lossy_names(path: &Path) -> Result<std::collections::HashSet<String>, Error> {
+    let out = status_bytes(path).await?;
+    let names = status_entries(&out)
+        .flat_map(|entry| entry.from.into_iter().chain([entry.path]))
+        .filter(|raw| std::str::from_utf8(raw).is_err())
+        .map(|raw| String::from_utf8_lossy(raw).into_owned())
+        .collect();
+    Ok(names)
 }
 
 /// The last `n` commits of a worktree's branch, each before its parents.

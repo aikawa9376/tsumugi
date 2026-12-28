@@ -37,6 +37,38 @@ fn paths(changes: &[&Change]) -> Vec<String> {
     found
 }
 
+// A replacement character can be literal or stand for invalid bytes. Only
+// the raw status can tell whether that spelling is safe to give back to Git.
+async fn check_names<'a>(path: &Path, names: impl Iterator<Item = &'a str>) -> Result<(), Error> {
+    let mut suspect = names
+        .filter(|name| name.contains(char::REPLACEMENT_CHARACTER))
+        .peekable();
+    if suspect.peek().is_none() {
+        return Ok(());
+    }
+    let lossy = crate::git::lossy_names(path).await?;
+    if let Some(name) = suspect.find(|name| lossy.contains(*name)) {
+        return Err(fail(format!(
+            "Cannot change {name} because its name is not valid UTF-8"
+        )));
+    }
+    Ok(())
+}
+
+async fn check_changes(path: &Path, changes: &[Change]) -> Result<(), Error> {
+    check_names(
+        path,
+        changes.iter().flat_map(|change| {
+            change
+                .from
+                .as_deref()
+                .into_iter()
+                .chain([change.path.as_str()])
+        }),
+    )
+    .await
+}
+
 fn refuse_conflicts(changes: &[Change], what: &str) -> Result<(), Error> {
     match changes.iter().find(|c| c.is_conflicted()) {
         Some(c) => Err(Error::Failed {
@@ -74,6 +106,7 @@ async fn born(path: &Path) -> bool {
 /// file it deleted is deleted there, and a file in conflict is marked
 /// resolved as it stands.
 pub async fn stage(path: &Path, changes: &[Change]) -> Result<(), Error> {
+    check_changes(path, changes).await?;
     // Only a rename on the worktree side still needs its source staged.
     let files: Vec<_> = changes
         .iter()
@@ -102,6 +135,14 @@ pub async fn apply_patch(
     index: bool,
     reverse: bool,
 ) -> Result<(), Error> {
+    let names = patch
+        .lines()
+        .take_while(|line| !line.starts_with("@@ "))
+        .filter_map(|line| {
+            line.strip_prefix("--- a/")
+                .or_else(|| line.strip_prefix("+++ b/"))
+        });
+    check_names(path, names).await?;
     let file = tempfile::NamedTempFile::new().map_err(|source| Error::Spawn {
         program: "git".into(),
         source,
@@ -135,6 +176,7 @@ pub async fn stage_all(path: &Path) -> Result<(), Error> {
 /// Take every change of `changes` out of the index, leaving the worktree as
 /// it is. A file in conflict has no staged side to take out.
 pub async fn unstage(path: &Path, changes: &[Change]) -> Result<(), Error> {
+    check_changes(path, changes).await?;
     refuse_conflicts(changes, "unstage")?;
     let all: Vec<&Change> = changes.iter().collect();
     let files = paths(&all);
@@ -155,6 +197,7 @@ pub async fn unstage(path: &Path, changes: &[Change]) -> Result<(), Error> {
 /// to the last commit, and a file that commit does not have is deleted. What
 /// this loses cannot be had back, so whoever asks has asked the user first.
 pub async fn discard(path: &Path, changes: &[Change]) -> Result<(), Error> {
+    check_changes(path, changes).await?;
     refuse_conflicts(changes, "discard")?;
     let (mut untracked, mut added, mut renamed, mut restored) = (vec![], vec![], vec![], vec![]);
     for change in changes {
@@ -635,9 +678,26 @@ mod tests {
         let rows = changes(root).await.unwrap();
         assert_eq!(rows.iter().filter(|c| c.path == name).count(), 2);
         assert!(rows.iter().any(|c| c.path == "other"));
-        assert!(crate::git::files(root).await.unwrap().iter().any(|p| p == "other"));
-        assert!(crate::git::base_files(root, "HEAD").await.unwrap().iter().any(|c| c.path == "other"));
-        for error in [discard(root, &rows).await.unwrap_err(), stage(root, &rows).await.unwrap_err()] {
+        assert!(
+            crate::git::files(root)
+                .await
+                .unwrap()
+                .iter()
+                .any(|p| p == "other")
+        );
+        assert!(
+            crate::git::base_files(root, "HEAD")
+                .await
+                .unwrap()
+                .iter()
+                .any(|c| c.path == "other")
+        );
+        let row = rows.iter().find(|c| c.path == name).unwrap();
+        for error in [
+            discard(root, std::slice::from_ref(row)).await.unwrap_err(),
+            discard(root, &rows).await.unwrap_err(),
+            stage(root, &rows).await.unwrap_err(),
+        ] {
             assert!(error.to_string().contains("its name is not valid UTF-8"));
         }
         assert_eq!(std::fs::read_to_string(&invalid).unwrap(), "other");
@@ -667,7 +727,10 @@ mod tests {
         let renamed = listed(root, "new").await;
         assert_eq!(renamed.from.as_deref(), Some("old\u{fffd}"));
         let rows = [renamed];
-        for error in [unstage(root, &rows).await.unwrap_err(), discard(root, &rows).await.unwrap_err()] {
+        for error in [
+            unstage(root, &rows).await.unwrap_err(),
+            discard(root, &rows).await.unwrap_err(),
+        ] {
             assert!(error.to_string().contains("its name is not valid UTF-8"));
         }
         assert!(root.join("new").exists());
@@ -678,7 +741,11 @@ mod tests {
             crate::branch::compare(root, Some("HEAD^")).await.files,
         ] {
             assert!(files.iter().any(|c| c.path == "ordinary"));
-            assert!(files.iter().any(|c| c.from.as_deref() == Some("old\u{fffd}")));
+            assert!(
+                files
+                    .iter()
+                    .any(|c| c.from.as_deref() == Some("old\u{fffd}"))
+            );
         }
     }
 
@@ -695,9 +762,14 @@ mod tests {
         let patch = SOME_LINES.replace("a.txt", name);
         let error = apply_patch(root, &patch, false, false).await.unwrap_err();
         assert!(error.to_string().contains("its name is not valid UTF-8"));
-        assert_eq!(std::fs::read_to_string(root.join(name)).unwrap(), "one\ntwo\nthree\n");
+        assert_eq!(
+            std::fs::read_to_string(root.join(name)).unwrap(),
+            "one\ntwo\nthree\n"
+        );
         write(root, "different\u{fffd}", "unrelated");
-        discard(root, &[listed(root, "different\u{fffd}").await]).await.unwrap();
+        discard(root, &[listed(root, "different\u{fffd}").await])
+            .await
+            .unwrap();
         std::fs::remove_file(invalid).unwrap();
         apply_patch(root, &patch, false, false).await.unwrap();
     }
