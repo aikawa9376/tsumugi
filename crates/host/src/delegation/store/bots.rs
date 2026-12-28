@@ -338,7 +338,6 @@ impl Store {
     pub(crate) fn set_bot_picture(&mut self, id: &str, data: Option<&str>) -> Result<()> {
         use base64::Engine;
         use std::io::Write;
-        use tsumugi_sys::fs::DirBuilderExt;
         use tsumugi_term::picture::{BOT_PICTURE_LIMIT, bot_picture};
         let bytes = data
             .map(|data| {
@@ -364,11 +363,7 @@ impl Store {
             .ok_or_else(|| Error::new(Code::NotFound, format!("No bot has the id {id}")))?;
         tx.execute("UPDATE bots SET picture=?2 WHERE id=?1", params![id, next])?;
         if let (Some(hash), Some(bytes)) = (&next, bytes) {
-            std::fs::DirBuilder::new()
-                .recursive(true)
-                .mode(0o700)
-                .create(&self.picture_dir)
-                .map_err(Error::storage)?;
+            crate::pasted::create_dir(&self.picture_dir).map_err(Error::storage)?;
             let mut file =
                 tempfile::NamedTempFile::new_in(&self.picture_dir).map_err(Error::storage)?;
             file.write_all(&bytes).map_err(Error::storage)?;

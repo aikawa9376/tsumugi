@@ -25,7 +25,7 @@ use tsumugi_core::overlay::context_menu::Target;
 struct TabRow {
     tab: Tab,
     name: String,
-    bot: Option<tsumugi_model::bot::Bot>,
+    bot: Option<crate::bot_picture::Picture>,
     code: Option<tsumugi_model::SessionCode>,
     state: Option<standing::Standing>,
     mark: Option<(Icon, &'static str)>,
@@ -83,7 +83,7 @@ fn tab_rows(
             TabRow {
                 shell,
                 conversation: view.conversation(&shows),
-                bot: crate::bot_picture::of_tab(work, &shows).cloned(),
+                bot: crate::bot_picture::of_tab(work, &shows).map(crate::bot_picture::Picture::of),
                 tab: shows,
                 name,
                 code,
@@ -177,7 +177,7 @@ pub(super) fn TabsBar(drafted: ReadSignal<HashSet<Tab>>, onclose: EventHandler<T
                     oncontextmenu: menu_opener(app, target),
                     span { class: "tab-number", "{number}" }
                     if let Some(runs) = shell { TerminalMark { runs } }
-                    else if let Some(bot) = &bot { {crate::bot_picture::picture(tab.environment(), bot, 15)} }
+                    else if let Some(bot) = &bot { {bot.render(tab.environment(), 15)} }
                     else { PlaceMark { icon: kind_icon(&tab), size: 13, hue: kind_hue(&tab) } }
                     if let Some((g, icon, tip)) = glyph_class {
                         StateGlyph { class: g, icon, size: 13, title: tip }

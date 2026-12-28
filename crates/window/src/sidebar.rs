@@ -330,12 +330,7 @@ fn AgentRow(row: Row) -> Element {
             let session = session.as_ref()?;
             let hosts = app.hosts.read();
             let work = hosts.work(&environment);
-            tsumugi_model::bot::running_as(
-                tsumugi_core::tree::listed_projects(work),
-                tsumugi_core::tree::listed_issues(work),
-                session,
-            )
-            .cloned()
+            crate::bot_picture::of_session(work, session).map(crate::bot_picture::Picture::of)
         },
     ));
     let state_word = row.standing.as_ref().map_or("idle", |s| s.word);
@@ -405,7 +400,7 @@ fn AgentRow(row: Row) -> Element {
             div { class: "row-card-head",
                 RowSlot { mark }
                 if let Some(bot) = bot.read().as_ref() {
-                    {crate::bot_picture::picture(&row.key.environment, bot, 16)}
+                    {bot.render(&row.key.environment, 16)}
                 }
                 span { class: "row-card-name agent-name",
                     if let Some(session) = &row.session {

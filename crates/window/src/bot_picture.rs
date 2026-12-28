@@ -57,33 +57,62 @@ pub(crate) fn supported(link: Option<&Link>) -> bool {
     matches!(link, Some(Link::Ready { version }) if *version >= BOT_PICTURES)
 }
 
+pub(crate) fn of_session<'a>(
+    work: Option<&'a WorkSnapshot>,
+    session: &tsumugi_model::Session,
+) -> Option<&'a Bot> {
+    let projects = tree::listed_projects(work);
+    if let Some(id) = &session.home_chat {
+        return projects.iter().flat_map(|p| &p.bots).find(|b| b.id == *id);
+    }
+    tsumugi_model::bot::running_as(projects, tree::listed_issues(work), session)
+}
+
 pub(crate) fn of_tab<'a>(work: Option<&'a WorkSnapshot>, tab: &Tab) -> Option<&'a Bot> {
     match tab {
         Tab::BotHome { project, bot, .. } => tree::listed_bot(work, project, bot),
         Tab::Session(_, id) => {
             let (_, session) = crate::nav::find(tree::listed(work), id)?;
-            tsumugi_model::bot::running_as(
-                tree::listed_projects(work),
-                tree::listed_issues(work),
-                session,
-            )
+            of_session(work, session)
         }
         _ => None,
     }
 }
 
 pub(crate) fn picture(environment: &EnvironmentId, bot: &Bot, size: u16) -> Element {
-    let auto = automatic_picture(&bot.id, bot.role.as_deref(), &bot.name);
-    let slot = auto.colour.slot;
-    let style = format!(
-        "width:{size}px;height:{size}px;font-size:{}px;color:var(--hue-{slot});background:var(--hue-{slot}-tint)",
-        (size * 2 / 3).max(10)
-    );
-    rsx! {
-        span { class: "bot-picture", style, aria_hidden: "true",
-            if let Some(hash) = &bot.picture {
-                Chosen { key: "{environment}:{hash}", environment: environment.clone(), hash: hash.clone(), symbol: auto.symbol.to_string() }
-            } else { "{auto.symbol}" }
+    Picture::of(bot).render(environment, size)
+}
+
+/// Only changes visible in the picture should invalidate the tab strip.
+#[derive(Clone, PartialEq)]
+pub(crate) struct Picture {
+    slot: &'static str,
+    symbol: String,
+    hash: Option<String>,
+}
+
+impl Picture {
+    pub(crate) fn of(bot: &Bot) -> Self {
+        let auto = automatic_picture(&bot.id, bot.role.as_deref(), &bot.name);
+        Self {
+            slot: auto.colour.slot,
+            symbol: auto.symbol.to_owned(),
+            hash: bot.picture.clone(),
+        }
+    }
+
+    pub(crate) fn render(&self, environment: &EnvironmentId, size: u16) -> Element {
+        let slot = self.slot;
+        let style = format!(
+            "width:{size}px;height:{size}px;font-size:{}px;color:var(--hue-{slot});background:var(--hue-{slot}-tint)",
+            (size * 2 / 3).max(10)
+        );
+        rsx! {
+            span { class: "bot-picture", style, aria_hidden: "true",
+                if let Some(hash) = &self.hash {
+                    Chosen { key: "{environment}:{hash}", environment: environment.clone(), hash: hash.clone(), symbol: self.symbol.clone() }
+                } else { "{self.symbol}" }
+            }
         }
     }
 }
@@ -93,32 +122,27 @@ fn Chosen(environment: EnvironmentId, hash: String, symbol: String) -> Element {
     let app = use_context::<AppCtx>();
     let mut cache = app.bot_pictures;
     let key = (environment, hash);
-    let ready = use_memo({
-        let environment = key.0.clone();
-        move || supported(app.hosts.read().get(&environment).map(|host| &host.link))
-    });
-    use_effect({
-        let key = key.clone();
-        move || {
-            if !ready() || !cache.write().begin(&key) {
-                return;
-            }
-            let key = key.clone();
-            let read = app.ask_in(
-                &key.0,
-                Ask::ReadBotPicture {
-                    hash: key.1.clone(),
-                },
-            );
-            dioxus::core::spawn_forever(async move {
-                let url = match read.await {
-                    Answer::Picture { url } => url.map(Arc::from),
-                    _ => None,
-                };
-                cache.write().finish(&key, url);
-            });
+    let ready = use_memo(use_reactive((&key.0,), move |(environment,)| {
+        supported(app.hosts.read().get(&environment).map(|host| &host.link))
+    }));
+    use_effect(use_reactive((&key,), move |(key,)| {
+        if !ready() || !cache.write().begin(&key) {
+            return;
         }
-    });
+        let read = app.ask_in(
+            &key.0,
+            Ask::ReadBotPicture {
+                hash: key.1.clone(),
+            },
+        );
+        app.keep(async move {
+            let url = match read.await {
+                Answer::Picture { url } => url.map(Arc::from),
+                _ => None,
+            };
+            cache.write().finish(&key, url);
+        });
+    }));
     let url = cache.read().url(&key);
     rsx! {
         if let Some(url) = url {
@@ -170,9 +194,15 @@ mod tests {
         chat.home_chat = Some("b".into());
         let environment = EnvironmentId::default();
         let tab = Tab::Session(environment.clone(), "s".into());
-        let idle = Tab::BotHome { environment, project: "p".into(), bot: "b".into() };
+        let idle = Tab::BotHome {
+            environment,
+            project: "p".into(),
+            bot: "b".into(),
+        };
         let mut work = snapshot().listed(listed().session(chat)).build();
-        work.tree.projects.push(project("p","P").bot("b","桜","/bot").build());
+        work.tree
+            .projects
+            .push(project("p", "P").bot("b", "桜", "/bot").build());
         for hash in [None, Some("first"), Some("replacement"), None] {
             work.tree.projects[0].bots[0].picture = hash.map(str::to_owned);
             let live = of_tab(Some(&work), &tab).unwrap();

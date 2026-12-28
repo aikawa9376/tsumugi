@@ -243,11 +243,10 @@ fn BotPicker(
     let mut cursor = use_signal(|| chosen);
     let len = bots.len();
     let ids = bots.iter().map(|b| b.id.clone()).collect::<Vec<_>>();
-    let pick = move |at: usize| {
+    let pick = EventHandler::new(move |at: usize| {
         open.set(false);
         onpick.call(at.checked_sub(1).and_then(|i| ids.get(i).cloned()));
-    };
-    let key_pick = pick.clone();
+    });
     let label = |at: usize| match at.checked_sub(1).and_then(|i| bots.get(i)) {
         Some(bot) => {
             rsx! { {crate::bot_picture::picture(&environment, bot, 16)} span { class: "model-picker-name", "{bot.name}" } }
@@ -269,7 +268,7 @@ fn BotPicker(
                             cursor.set(if key.key == "ArrowUp" { at.saturating_sub(1) } else { (at+1).min(len) });
                             open.set(true);
                         }
-                        "Enter" | " " if open() => key_pick(cursor().min(len)),
+                        "Enter" | " " if open() => pick.call(cursor().min(len)),
                         "Escape" if open() => open.set(false),
                         _ => return,
                     }
@@ -284,7 +283,7 @@ fn BotPicker(
                         div { key: "{at}", role: "option", aria_selected: at == chosen,
                             class: if cursor() == at { "model-picker-row on" } else { "model-picker-row" },
                             onmousedown: move |e| e.prevent_default(),
-                            onclick: {let pick = pick.clone(); move |_| pick(at)},
+                            onclick: move |_| pick.call(at),
                             {label(at)}
                         }
                     }
