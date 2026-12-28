@@ -62,6 +62,150 @@ pub(crate) fn supported(link: Option<&Link>) -> bool {
     matches!(link, Some(Link::Ready { version }) if *version >= BOT_PICTURES)
 }
 
+pub(crate) fn can_draw(link: Option<&Link>) -> bool {
+    matches!(link, Some(Link::Ready { version }) if *version >= tsumugi_protocol::BOT_DRAWING)
+}
+
+#[component]
+pub(crate) fn DrawingControls(
+    environment: EnvironmentId,
+    id: String,
+    mut busy: Signal<bool>,
+) -> Element {
+    use crate::components::Button;
+    let app = use_context::<AppCtx>();
+    let mut hint = use_signal(String::new);
+    let mut profile = use_signal(String::new);
+    let mut error = use_signal(String::new);
+    let mut state = use_signal(|| None::<Answer>);
+    let mut poll = use_future({
+        let environment = environment.clone();
+        let id = id.clone();
+        move || {
+            let environment = environment.clone();
+            let id = id.clone();
+            async move {
+                loop {
+                    let answer = app
+                        .ask_in(&environment, Ask::ReadBotDrawing { id: id.clone() })
+                        .await;
+                    let wait = match &answer {
+                        Answer::BotDrawing {
+                            run, png, error, ..
+                        } => {
+                            let working = run.is_some() && png.is_none() && error.is_none();
+                            state.set(Some(answer));
+                            if !working {
+                                return;
+                            }
+                            2
+                        }
+                        _ => {
+                            state.set(Some(answer));
+                            5
+                        }
+                    };
+                    tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
+                }
+            }
+        }
+    });
+    let change = use_callback(move |ask: Ask| {
+        if busy() {
+            return;
+        }
+        poll.cancel();
+        busy.set(true);
+        error.set(String::new());
+        let answer = app.ask_in(&environment, ask);
+        spawn(async move {
+            match answer.await {
+                Answer::Done => {}
+                Answer::Unconfirmed { text } => error.set(text),
+                other => error.set(crate::link::refusal(other)),
+            }
+            busy.set(false);
+            poll.restart();
+        });
+    });
+    let Some(answer) = state() else {
+        return rsx! { span { "Checking picture…" } };
+    };
+    let Answer::BotDrawing {
+        profiles,
+        run,
+        png,
+        error: problem,
+    } = answer
+    else {
+        let message = crate::link::refusal(answer);
+        return rsx! { span { class: "adding-error", "{message}" } };
+    };
+    let chosen = profiles
+        .iter()
+        .find(|(key, _)| *key == profile())
+        .or_else(|| profiles.first())
+        .map(|(key, _)| key.clone())
+        .unwrap_or_default();
+    let working = run.is_some() && png.is_none() && problem.is_none();
+    let retry = run.is_some();
+    let draw = Ask::DrawBotPicture {
+        id: id.clone(),
+        profile: chosen.clone(),
+        hint: hint(),
+        previous: run.clone(),
+    };
+    let finish = |adopt| {
+        let ask = Ask::FinishBotDrawing {
+            id: id.clone(),
+            run: run.clone().unwrap_or_default(),
+            adopt,
+        };
+        move |_| change.call(ask.clone())
+    };
+    let accept = finish(true);
+    let cancel = finish(false);
+    let field_key = move |event: Event<KeyboardData>| {
+        event.stop_propagation();
+        if crate::keys::of_field(&event).is_some_and(|key| key.key == "Escape") {
+            app.dispatch(tsumugi_core::msg::Msg::BotSheetClose);
+        }
+    };
+    rsx! {
+        div { class: "bot-picture-controls",
+            if !error().is_empty() { span { class: "adding-error", "{error}" } }
+            if let Some(why) = problem { span { class: "adding-error", "{why}" } }
+            if working {
+                progress {}
+                span { "Codex is drawing…" }
+            } else {
+                if let Some(data) = png {
+                    img { src: "data:image/png;base64,{data}", width: "112", height: "112", alt: "Candidate picture" }
+                    Button { disabled: busy(), onclick: accept, "Use this" }
+                }
+                if profiles.is_empty() {
+                    span { class: "adding-error", "No Codex profile on the work host." }
+                } else {
+                    if profiles.len() > 1 {
+                        select { class: "form-field", aria_label: "Codex profile", disabled: busy(), value: "{chosen}",
+                            onkeydown: field_key, onchange: move |event| profile.set(event.value()),
+                            for (key, label) in profiles {
+                                option { value: "{key}", "{label}" }
+                            }
+                        }
+                    }
+                    input { class: "form-field", aria_label: "Picture hint", placeholder: "Picture hint (optional)",
+                        value: "{hint}", disabled: busy(), onkeydown: field_key, oninput: move |event| hint.set(event.value()) }
+                    Button { disabled: busy(), onclick: move |_| change.call(draw.clone()),
+                        if retry { "Try again" } else { "Create with AI" }
+                    }
+                }
+            }
+            if retry { Button { disabled: busy(), onclick: cancel, "Cancel" } }
+        }
+    }
+}
+
 pub(crate) fn of_session<'a>(
     work: Option<&'a WorkSnapshot>,
     session: &tsumugi_model::Session,
@@ -204,7 +348,12 @@ mod tests {
     fn bot_drawing_requires_a_connected_version_99_host() {
         assert!(!can_draw(None));
         for (version, expected) in [(98, false), (99, true)] {
-            assert_eq!(can_draw(Some(&Link::Ready { version: tsumugi_protocol::Version(version) })), expected);
+            assert_eq!(
+                can_draw(Some(&Link::Ready {
+                    version: tsumugi_protocol::Version(version)
+                })),
+                expected
+            );
         }
     }
 

@@ -216,6 +216,7 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
         }
     };
     let pictures = crate::bot_picture::supported(hosts.get(&environment).map(|host| &host.link));
+    let drawing = crate::bot_picture::can_draw(hosts.get(&environment).map(|host| &host.link));
     let choose_picture = {
         let ask = ask.clone();
         move |_| {
@@ -508,6 +509,10 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
                                 Button { disabled: busy(), onclick: choose_picture, "Choose image…" }
                                 Button { disabled: busy() || bot.picture.is_none(), onclick: automatic, "Use automatic" }
                             }
+                        }
+                        if drawing {
+                            span { "AI picture" }
+                            crate::bot_picture::DrawingControls { environment: environment.clone(), id: bot.id.clone(), busy }
                         }
                     }
                     label { r#for: "bot-name", "Name" }
