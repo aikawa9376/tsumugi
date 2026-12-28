@@ -79,6 +79,10 @@ pub(crate) fn use_hub(app: AppCtx, local: Local) -> Hub {
 /// The longest a console's redraws are held back: one frame.
 pub(crate) const FRAME: Duration = Duration::from_millis(16);
 
+/// How often the page follows a console the GPU layer draws by itself: for
+/// where the caret is, and for what the host is told of the screen.
+const CALM: Duration = Duration::from_millis(200);
+
 /// The tabs woken for the next redraw. A wakeup after a quiet frame is
 /// answered at once, so a key's echo is not held back; wakeups that follow
 /// within a frame of the last redraw wait out the rest of it and come
@@ -86,12 +90,18 @@ pub(crate) const FRAME: Duration = Duration::from_millis(16);
 async fn next_wakeups(
     woken: &mut mpsc::UnboundedReceiver<Tab>,
     drawn_at: &mut Option<tokio::time::Instant>,
+    elsewhere: impl Fn(&Tab) -> bool,
 ) -> Option<Vec<Tab>> {
-    let first = woken.recv().await?;
+    let mut woke = vec![woken.recv().await?];
     if let Some(at) = *drawn_at {
-        tokio::time::sleep_until(at + FRAME).await;
+        loop {
+            let calm = woke.iter().all(&elsewhere);
+            tokio::select! {
+                () = tokio::time::sleep_until(at + if calm { CALM } else { FRAME }) => break,
+                Some(tab) = woken.recv() => if !woke.contains(&tab) { woke.push(tab) },
+            }
+        }
     }
-    let mut woke = vec![first];
     while let Ok(t) = woken.try_recv() {
         if !woke.contains(&t) {
             woke.push(t);
@@ -145,7 +155,11 @@ async fn redraw_woken(
     mut woken: mpsc::UnboundedReceiver<Tab>,
 ) {
     let mut drawn_at = None;
-    while let Some(woke) = next_wakeups(&mut woken, &mut drawn_at).await {
+    while let Some(woke) = next_wakeups(&mut woken, &mut drawn_at, |tab| {
+        panes.borrow().get(tab).is_some_and(|p| p.grid_watched())
+    })
+    .await
+    {
         for tab in &woke {
             if let Tab::Session(environment, id) = tab {
                 let drawn = panes
@@ -264,13 +278,17 @@ mod tests {
         let mut drawn_at = None;
         wake.send(tab(1)).unwrap();
         let start = Instant::now();
-        let woke = next_wakeups(&mut woken, &mut drawn_at).await.unwrap();
+        let woke = next_wakeups(&mut woken, &mut drawn_at, |_| false)
+            .await
+            .unwrap();
         assert_eq!(woke, vec![tab(1)]);
         assert_eq!(start.elapsed(), Duration::ZERO);
         tokio::time::sleep(FRAME * 3).await;
         wake.send(tab(1)).unwrap();
         let start = Instant::now();
-        next_wakeups(&mut woken, &mut drawn_at).await.unwrap();
+        next_wakeups(&mut woken, &mut drawn_at, |_| false)
+            .await
+            .unwrap();
         assert_eq!(start.elapsed(), Duration::ZERO);
     }
 
@@ -279,14 +297,38 @@ mod tests {
         let (wake, mut woken) = mpsc::unbounded_channel();
         let mut drawn_at = None;
         wake.send(tab(1)).unwrap();
-        next_wakeups(&mut woken, &mut drawn_at).await.unwrap();
+        next_wakeups(&mut woken, &mut drawn_at, |_| false)
+            .await
+            .unwrap();
         let drawn = Instant::now();
         tokio::time::sleep(Duration::from_millis(4)).await;
         wake.send(tab(1)).unwrap();
         wake.send(tab(2)).unwrap();
-        let woke = next_wakeups(&mut woken, &mut drawn_at).await.unwrap();
+        let woke = next_wakeups(&mut woken, &mut drawn_at, |_| false)
+            .await
+            .unwrap();
         assert_eq!(woke, vec![tab(1), tab(2)]);
         assert_eq!(drawn.elapsed(), FRAME);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_console_drawn_elsewhere_moves_the_page_rarely_until_another_one_wakes() {
+        let (wake, mut woken) = mpsc::unbounded_channel();
+        let start = Instant::now();
+        let mut drawn_at = Some(start);
+        wake.send(tab(1)).unwrap();
+        next_wakeups(&mut woken, &mut drawn_at, |t| *t == tab(1))
+            .await
+            .unwrap();
+        assert_eq!(start.elapsed(), CALM);
+        let start = Instant::now();
+        wake.send(tab(1)).unwrap();
+        wake.send(tab(2)).unwrap();
+        let woke = next_wakeups(&mut woken, &mut drawn_at, |t| *t == tab(1))
+            .await
+            .unwrap();
+        assert_eq!(woke, vec![tab(1), tab(2)]);
+        assert_eq!(start.elapsed(), FRAME);
     }
 
     #[tokio::test(start_paused = true)]
@@ -295,7 +337,9 @@ mod tests {
         for id in [2, 1, 2, 2, 1] {
             wake.send(tab(id)).unwrap();
         }
-        let woke = next_wakeups(&mut woken, &mut None).await.unwrap();
+        let woke = next_wakeups(&mut woken, &mut None, |_| false)
+            .await
+            .unwrap();
         assert_eq!(woke, vec![tab(2), tab(1)]);
     }
 
@@ -303,6 +347,10 @@ mod tests {
     async fn a_closed_channel_ends_the_redraws() {
         let (wake, mut woken) = mpsc::unbounded_channel::<Tab>();
         drop(wake);
-        assert!(next_wakeups(&mut woken, &mut None).await.is_none());
+        assert!(
+            next_wakeups(&mut woken, &mut None, |_| false)
+                .await
+                .is_none()
+        );
     }
 }

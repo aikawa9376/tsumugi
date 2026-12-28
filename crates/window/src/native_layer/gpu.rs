@@ -94,7 +94,10 @@ impl Worker {
                 let _ = events.send(Event::Failed(error));
             })
             .map_err(|e| e.to_string())?;
-        Ok(Self { inbox, thread: Some(thread) })
+        Ok(Self {
+            inbox,
+            thread: Some(thread),
+        })
     }
 }
 
@@ -113,9 +116,15 @@ struct FrameClock(Option<Instant>);
 
 impl FrameClock {
     fn delay(&self, now: Instant, refresh_millihz: i32) -> Duration {
-        let hz = if refresh_millihz > 0 { refresh_millihz } else { 60_000 };
+        let hz = if refresh_millihz > 0 {
+            refresh_millihz
+        } else {
+            60_000
+        };
         let interval = Duration::from_secs_f64(1000.0 / f64::from(hz));
-        self.0.map_or(Duration::ZERO, |at| (at + interval).saturating_duration_since(now))
+        self.0.map_or(Duration::ZERO, |at| {
+            (at + interval).saturating_duration_since(now)
+        })
     }
 
     fn submitted(&mut self, now: Instant) {
@@ -134,24 +143,36 @@ struct Device {
 
 impl Device {
     async fn open(target: Arc<Target>, format: &Format) -> Result<Self, String> {
-        let info = felis_render_wgpu::probe::probe_adapter().await.ok_or("No GPU adapter")?;
+        let info = felis_render_wgpu::probe::probe_adapter()
+            .await
+            .ok_or("No GPU adapter")?;
         if info.device_type == "cpu" {
             return Err("Only a software adapter is available".into());
         }
         tracing::info!(adapter = %info.name, backend = %info.backend, "opening GPU layer");
         let [w, h] = format.pixels;
         let renderer = Renderer::new_with_config(target, w, h, format.config(), None)
-            .await.map_err(|e| e.to_string())?;
-        Ok(Self { renderer, format: format.clone() })
+            .await
+            .map_err(|e| e.to_string())?;
+        Ok(Self {
+            renderer,
+            format: format.clone(),
+        })
     }
 
     fn configure(&mut self, format: &Format) -> Result<(), String> {
         if self.format.family != format.family {
             let cfg = format.config();
-            let _ = self.renderer.reload_font(
-                cfg.font_family.as_deref(), cfg.font_size_physical_px,
-                &cfg.font_features, &cfg.font_fallbacks, &cfg.style_faces(),
-            ).map_err(|e| e.to_string())?;
+            let _ = self
+                .renderer
+                .reload_font(
+                    cfg.font_family.as_deref(),
+                    cfg.font_size_physical_px,
+                    &cfg.font_features,
+                    &cfg.font_fallbacks,
+                    &cfg.style_faces(),
+                )
+                .map_err(|e| e.to_string())?;
         } else if self.format.font_px != format.font_px {
             let _ = self.renderer.reload_font_size(format.font_px);
         }
@@ -164,7 +185,11 @@ impl Device {
     }
 }
 
-async fn run(target: Target, mail: &Mailbox, events: &mpsc::UnboundedSender<Event>) -> Result<(), String> {
+async fn run(
+    target: Target,
+    mail: &Mailbox,
+    events: &mpsc::UnboundedSender<Event>,
+) -> Result<(), String> {
     let target = Arc::new(target);
     let mut device: Option<Device> = None;
     let mut view: Option<View> = None;

@@ -21,7 +21,11 @@ fn only_an_explicit_opt_in_enables_builtin_sessions_and_terminals() {
 
 #[test]
 fn a_scaled_grid_reports_css_cells_and_fits_only_whole_physical_cells() {
-    let metrics = CellMetrics { width: 17, height: 39, ascent: 30 };
+    let metrics = CellMetrics {
+        width: 17,
+        height: 39,
+        ascent: 30,
+    };
     let size = grid_size([1376, 944], metrics, 2.5);
     assert_eq!((size.cols, size.rows), (80, 24));
     assert_eq!((size.cell_width, size.cell_height), (6.8, 15.6));

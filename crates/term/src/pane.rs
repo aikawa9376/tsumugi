@@ -902,7 +902,10 @@ async fn serve(
         let mut s = reading.lock().unwrap();
         let ok = s.take(&mut conn.driver, &p);
         let drawn = !s.shadow.is_rehydrating();
-        if ok && drawn && let Some(wake) = s.grid_wake.upgrade() {
+        if ok
+            && drawn
+            && let Some(wake) = s.grid_wake.upgrade()
+        {
             wake.notify_one();
         }
         drop(s);
@@ -1149,7 +1152,11 @@ mod tests {
         assert!(pane.take_grid(Some(&first)).is_none());
         let apply = |msg| assert!(pane.state.lock().unwrap().grid(&msg));
         apply(GridMsg::CursorState {
-            row: 2, col: 7, visible: true, style: Default::default(), blink: false,
+            row: 2,
+            col: 7,
+            visible: true,
+            style: Default::default(),
+            blink: false,
         });
         let moved = pane.take_grid(Some(&first)).unwrap();
         assert_eq!(moved.screen.cursor().col, 7);
@@ -1166,7 +1173,10 @@ mod tests {
         assert_eq!(resized.screen.cols(), 50);
         assert!(resized.screen.damage().is_dirty(9));
         assert!(pane.take_grid(Some(&resized)).is_none());
-        assert!(pane.take_grid(None).is_some(), "switching back needs a frame");
+        assert!(
+            pane.take_grid(None).is_some(),
+            "switching back needs a frame"
+        );
     }
 
     #[tokio::test]

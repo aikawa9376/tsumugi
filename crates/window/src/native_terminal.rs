@@ -49,11 +49,14 @@ fn eligible(
     }
     #[cfg(not(unix))]
     let _ = hub;
-    presents(
-        app.config.peek().settings.console.renderer,
-        tab,
-        app.content.peek().reading_conversation(),
-    ) && pane.is_some_and(|p| p.pictures().is_empty() && !p.exited())
+    let renderer = app.config.peek().settings.console.renderer;
+    let conversation = app.content.peek().reading_conversation();
+    #[cfg(target_os = "linux")]
+    let on_gpu = !conversation && gpu::requested(renderer, tab);
+    #[cfg(not(target_os = "linux"))]
+    let on_gpu = false;
+    (on_gpu || presents(renderer, tab, conversation))
+        && pane.is_some_and(|p| p.pictures().is_empty() && !p.exited())
         && !app.console.peek().reading
         && app.held().is_empty()
         && app.content.peek().drag.is_none()
@@ -61,6 +64,8 @@ fn eligible(
         && app.chrome.peek().panels.drag.is_none()
 }
 
+#[cfg(target_os = "linux")]
+mod gpu;
 #[cfg(target_os = "linux")]
 mod kitty;
 #[cfg(target_os = "linux")]

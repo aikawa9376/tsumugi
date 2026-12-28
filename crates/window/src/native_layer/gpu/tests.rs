@@ -10,7 +10,10 @@ fn a_quiet_display_starts_immediately_and_bursts_wait_for_the_next_refresh() {
     let later = start + Duration::from_millis(4);
     assert_eq!(clock.delay(later, 100_000), Duration::from_millis(6));
     assert_eq!(clock.delay(later, 0), clock.delay(later, 60_000));
-    assert_eq!(clock.delay(start + Duration::from_secs(1), 60_000), Duration::ZERO);
+    assert_eq!(
+        clock.delay(start + Duration::from_secs(1), 60_000),
+        Duration::ZERO
+    );
 }
 
 #[test]

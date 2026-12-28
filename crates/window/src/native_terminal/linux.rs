@@ -325,6 +325,8 @@ enum Woke {
     State,
     /// The page's script spoke, or ended.
     Message(Option<Message>),
+    /// The GPU layer showed its first frame of a view, or gave up.
+    Gpu(Result<(), String>),
 }
 
 use super::{GRACE, Grace, Message, Reading};
@@ -455,6 +457,7 @@ async fn follow(
     let mut grace = Grace::default();
     let mut refocused = false;
     let mut busy_until = Instant::now();
+    let mut gpu: Option<super::gpu::Console> = None;
     loop {
         let waiting = if grace.waiting() {
             // The grace is over at some moment nothing else announces.
@@ -471,6 +474,7 @@ async fn follow(
             () = ui.hub.drawn.notified() => Woke::Drawn,
             () = changed.notified() => Woke::State,
             said = message(&mut watch) => Woke::Message(said),
+            told = super::gpu::next(&mut gpu) => Woke::Gpu(told),
         };
         match woke {
             Woke::Message(Some(Message::Layout { rect, cover })) => said = Some((rect, cover)),
@@ -481,12 +485,18 @@ async fn follow(
                 said = None;
                 watch_retry = Instant::now() + IDLE;
             }
-            Woke::Tick | Woke::Drawn | Woke::State => {}
+            Woke::Gpu(Err(error)) => {
+                tracing::warn!(%error, "the page draws the console again");
+                gpu = None;
+                failed = true;
+            }
+            Woke::Gpu(Ok(())) | Woke::Tick | Woke::Drawn | Woke::State => {}
         }
         let app = ui.app;
         let renderer = app.config.peek().settings.console.renderer;
         if last_renderer != Some(renderer) {
             native = None;
+            gpu = None;
             last_frame = None;
             shown = Shown::default();
             last_font = None;
@@ -507,6 +517,9 @@ async fn follow(
                     tracing::debug!("native terminal display hidden");
                 }
                 native.widget().hide();
+            }
+            if let Some(gpu) = &mut gpu {
+                gpu.hide();
             }
             if shown_size.peek().is_some() {
                 shown_size.set(None);
@@ -543,6 +556,9 @@ async fn follow(
                     }
                     display.widget().hide();
                 }
+                if let Some(gpu) = &mut gpu {
+                    gpu.hide();
+                }
                 if shown_size.peek().is_some() {
                     shown_size.set(None);
                 }
@@ -556,6 +572,52 @@ async fn follow(
             let s = &config.settings;
             (s.font_family.clone(), s.font_size * zoom, s.font_weight)
         };
+        if renderer == TerminalRenderer::Builtin {
+            let console = match &mut gpu {
+                Some(console) => console,
+                slot @ None => {
+                    let made = Layer::of(&desktop)
+                        .and_then(|layer| super::gpu::Console::new(layer, changed.clone()));
+                    match made {
+                        Ok(console) => slot.insert(console),
+                        Err(error) => {
+                            tracing::warn!(%error, "the page draws the console");
+                            failed = true;
+                            continue;
+                        }
+                    }
+                }
+            };
+            let focused = app.focus() == Area::Console;
+            match console.follow(pane.clone(), Reading { rect, cover }, zoom, &font, focused) {
+                Ok(Some(size)) => {
+                    if pane.dims() != (size.cols, size.rows) {
+                        pane.resize(size);
+                    }
+                    let next_size = tab.map(|t| (t, size));
+                    if *shown_size.peek() != next_size {
+                        shown_size.set(next_size);
+                    }
+                }
+                // A view on its way leaves the last one up; a hidden layer
+                // leaves the console to the page.
+                Ok(None) if console.showing() => {}
+                Ok(None) => {
+                    if shown_size.peek().is_some() {
+                        shown_size.set(None);
+                    }
+                }
+                Err(error) => {
+                    tracing::warn!(%error, "the page draws the console again");
+                    gpu = None;
+                    failed = true;
+                    if shown_size.peek().is_some() {
+                        shown_size.set(None);
+                    }
+                }
+            }
+            continue;
+        }
         // kitty takes its font only as it starts.
         if matches!(native, Some(Display::Kitty(_))) && last_font.as_ref() != Some(&font) {
             native = None;

@@ -23,7 +23,11 @@ unsafe extern "C" {
 }
 
 pub(super) enum Target {
-    X11 { display: NonNull<c_void>, screen: c_int, xid: c_ulong },
+    X11 {
+        display: NonNull<c_void>,
+        screen: c_int,
+        xid: c_ulong,
+    },
     Wayland {
         display: NonNull<c_void>,
         pointer: NonNull<c_void>,
@@ -47,20 +51,31 @@ impl Target {
         window.set_pass_through(true);
         // SAFETY: the caller checked the backend and the child is realized.
         unsafe {
-            let display = NonNull::new(gdk_x11_display_get_xdisplay(window.display().to_glib_none().0))
-                .ok_or("Missing X11 display")?;
+            let display = NonNull::new(gdk_x11_display_get_xdisplay(
+                window.display().to_glib_none().0,
+            ))
+            .ok_or("Missing X11 display")?;
             let screen = gdk_x11_screen_get_screen_number(window.screen().to_glib_none().0);
             let xid = gdk_x11_window_get_xid(window.to_glib_none().0);
             if xid == 0 {
                 return Err("Missing X11 child".into());
             }
             window.display().flush();
-            Ok(Self::X11 { display, screen, xid })
+            Ok(Self::X11 {
+                display,
+                screen,
+                xid,
+            })
         }
     }
 
     pub(super) fn unmap(&self) {
-        if let Self::Wayland { surface, connection, .. } = self {
+        if let Self::Wayland {
+            surface,
+            connection,
+            ..
+        } = self
+        {
             // Serialize detachment with presentation so a late frame cannot
             // put the child back over a menu.
             surface.attach(None, 0, 0);
@@ -73,7 +88,9 @@ impl Target {
 impl HasDisplayHandle for Target {
     fn display_handle(&self) -> Result<DisplayHandle<'_>, HandleError> {
         let raw = match self {
-            Self::X11 { display, screen, .. } => XlibDisplayHandle::new(Some(*display), *screen).into(),
+            Self::X11 {
+                display, screen, ..
+            } => XlibDisplayHandle::new(Some(*display), *screen).into(),
             Self::Wayland { display, .. } => WaylandDisplayHandle::new(*display).into(),
         };
         // SAFETY: the worker is retired before the GTK display.
@@ -103,13 +120,18 @@ pub(crate) struct Host {
     x11: bool,
     obscured: Rc<Cell<bool>>,
     bounds: Option<[i32; 4]>,
-    cover: Option<[f64; 4]>,
+    /// The size and banner the X11 child was last cut to.
+    shaped: Option<([f64; 2], Option<[f64; 4]>)>,
     running: Rc<RefCell<Option<Running>>>,
     events: mpsc::UnboundedSender<Event>,
 }
 
 impl Host {
-    pub(crate) fn new(layer: Layer, changed: Rc<Notify>, events: mpsc::UnboundedSender<Event>) -> Result<Self, String> {
+    pub(crate) fn new(
+        layer: Layer,
+        changed: Rc<Notify>,
+        events: mpsc::UnboundedSender<Event>,
+    ) -> Result<Self, String> {
         let x11 = match layer.fixed.display().type_().name() {
             "GdkX11Display" => true,
             "GdkWaylandDisplay" => false,
@@ -163,7 +185,20 @@ impl Host {
             move |_| changed.notify_one()
         });
         widget.connect_scale_factor_notify(move |_| changed.notify_one());
-        Ok(Self { layer, widget, x11, obscured, bounds: None, cover: None, running, events })
+        Ok(Self {
+            layer,
+            widget,
+            x11,
+            obscured,
+            bounds: None,
+            shaped: None,
+            running,
+            events,
+        })
+    }
+
+    pub(crate) fn visible(&self) -> bool {
+        self.widget.is_visible()
     }
 
     pub(crate) fn hide(&self) {
@@ -184,12 +219,20 @@ impl Host {
         self.x11 || cover.is_none()
     }
 
-    pub(crate) fn place(&mut self, rect: [f64; 4], cover: Option<[f64; 4]>) -> Result<Option<([u32; 2], i32, i32)>, String> {
+    pub(crate) fn place(
+        &mut self,
+        rect: [f64; 4],
+        cover: Option<[f64; 4]>,
+    ) -> Result<Option<([u32; 2], i32, i32)>, String> {
         let [x, y, w, h] = rect;
-        let bounds = [x.round() as i32, y.round() as i32, w.floor() as i32, h.floor() as i32];
+        let bounds = [
+            x.round() as i32,
+            y.round() as i32,
+            w.floor() as i32,
+            h.floor() as i32,
+        ];
         let [x, y, w, h] = bounds;
-        let moved = self.bounds != Some(bounds);
-        if moved {
+        if self.bounds != Some(bounds) {
             self.bounds = Some(bounds);
             self.layer.fixed.move_(&self.widget, x, y);
             self.widget.set_size_request(w, h);
@@ -209,31 +252,62 @@ impl Host {
                 let (child, target) = wayland::Child::new(&top)?;
                 (target, Some(child))
             };
-            *running = Some(Running { worker: Worker::start(target, self.events.clone())?, child });
+            *running = Some(Running {
+                worker: Worker::start(target, self.events.clone())?,
+                child,
+            });
         }
         if let Some(child) = &mut running.as_mut().unwrap().child {
             let parent = self.widget.toplevel().ok_or("Missing GPU parent")?;
-            let (left, top) = self.layer.fixed.translate_coordinates(&parent, x, y)
+            let (left, top) = self
+                .layer
+                .fixed
+                .translate_coordinates(&parent, x, y)
                 .ok_or("Cannot locate GPU child")?;
             if child.place(left, top, scale)? {
                 parent.queue_draw();
             }
-        } else if moved || self.cover != cover {
-            window.shape_combine_region(Some(&uncovered([rect[2], rect[3]], cover)), 0, 0);
-            self.cover = cover;
+        } else {
+            // Not when the widget is asked to move: it may not be mapped yet,
+            // and the cut would then stay the last console's.
+            let shape = ([rect[2], rect[3]], cover);
+            if self.shaped != Some(shape) {
+                window.shape_combine_region(Some(&uncovered(shape.0, cover)), 0, 0);
+                self.shaped = Some(shape);
+            }
         }
-        if self.obscured.get() || !top.is_viewable() || top.state().contains(gtk::gdk::WindowState::ICONIFIED)
-            || self.widget.allocated_width() != w || self.widget.allocated_height() != h {
+        if self.obscured.get()
+            || !top.is_viewable()
+            || top.state().contains(gtk::gdk::WindowState::ICONIFIED)
+            || self.widget.allocated_width() != w
+            || self.widget.allocated_height() != h
+        {
+            tracing::debug!(
+                obscured = self.obscured.get(), viewable = top.is_viewable(), state = ?top.state(),
+                allocated = ?(self.widget.allocated_width(), self.widget.allocated_height()), wanted = ?(w, h),
+                "GPU layer waits"
+            );
             return Ok(None);
         }
-        let rate = top.display().monitor_at_window(&top).map_or(0, |m| m.refresh_rate());
-        Ok(Some(([(w * scale) as u32, (h * scale) as u32], scale, rate)))
+        let rate = top
+            .display()
+            .monitor_at_window(&top)
+            .map_or(0, |m| m.refresh_rate());
+        Ok(Some((
+            [(w * scale) as u32, (h * scale) as u32],
+            scale,
+            rate,
+        )))
     }
 
     pub(crate) fn show(&self, serial: u64, format: Format, paint: Paint) -> Arc<Notify> {
         let running = self.running.borrow();
         let inbox = &running.as_ref().expect("placed GPU child").worker.inbox;
-        inbox.replace(Command::Show(View { serial, format, paint }));
+        inbox.replace(Command::Show(View {
+            serial,
+            format,
+            paint,
+        }));
         inbox.wake.clone()
     }
 }
