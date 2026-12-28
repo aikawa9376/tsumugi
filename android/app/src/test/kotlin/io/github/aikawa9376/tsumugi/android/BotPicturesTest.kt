@@ -46,7 +46,8 @@ class BotPicturesTest {
         assertEquals(0xff040506.toInt(), picture.ink(true))
         assertTrue(PICTURE_PX in 1..128)
         assertTrue(PICTURE_PX * PICTURE_PX * 4 <= 65536)
-        assertEquals(Triple(512, 256, 128), pictureCrop(4000, 2000))
-        assertEquals(Triple(256, 512, 128), pictureCrop(2000, 4000))
+        assertEquals(PictureCrop(512, 256, 128, 0), pictureCrop(4000, 2000))
+        assertEquals(PictureCrop(256, 512, 0, 128), pictureCrop(2000, 4000))
+        assertEquals(PictureCrop(256, 256, 0, 0), pictureCrop(20, 20))
     }
 }
