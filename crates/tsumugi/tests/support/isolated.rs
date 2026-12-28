@@ -32,6 +32,7 @@ pub fn isolated(dir: &Path) -> Command {
         }
     }
     command
+        .env("TSUMUGI_TEST_REMOTE_DIR", dir)
         .env("ZDOTDIR", dir.join("zsh"))
         .env("XDG_STATE_HOME", dir.join("state"))
         .env("XDG_DATA_HOME", dir.join("data"))
@@ -47,7 +48,7 @@ pub struct Hosts(pub tempfile::TempDir);
 impl Hosts {
     pub fn new() -> Self {
         let dir = tempfile::Builder::new()
-            .prefix("tsumugi-h-")
+            .prefix("tsumugi-r-test-")
             .tempdir_in(tsumugi_sys::local::temp_dir())
             .unwrap();
         tsumugi_sys::fs::set_mode(dir.path(), 0o700).unwrap();

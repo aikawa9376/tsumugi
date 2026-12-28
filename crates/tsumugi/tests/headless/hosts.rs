@@ -13,11 +13,13 @@ fn unwinding_a_test_stops_both_detached_hosts() {
     hosts.run(&["terminal", "list", "--json"]);
     let pids = ["work.sock", "term.sock"]
         .map(|socket| tsumugi_term::listening(&hosts.0.path().join(socket)).unwrap());
+    let base = hosts.0.path().to_owned();
     let failed = std::panic::catch_unwind(move || {
         let _hosts = hosts;
         panic!("test interrupted");
     });
     assert!(failed.is_err());
+    assert!(!base.exists());
     for pid in pids {
         assert!(!tsumugi_sys::process::alive(pid), "host {pid} survived");
     }

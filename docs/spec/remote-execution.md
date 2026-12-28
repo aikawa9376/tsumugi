@@ -12,6 +12,11 @@ sessions running; replacing the terminal host ends its sessions, and a paired
 client never replaces either. What a paired client asks is held to the rules
 of remote changes below; what a window or command at the machine asks is not.
 
+When a host stops, it removes its published socket and leaves no empty
+instance folder behind. At startup it clears stale sockets and links only
+for its own instance, preserving live connections and any endpoints whose
+status is uncertain.
+
 `tsumugi remote enable` registers an instance's gateway as the user's service,
 a launchd agent on macOS and a systemd user unit on Linux, so it keeps running
 without a terminal and starts again with the machine; `--listen` and
