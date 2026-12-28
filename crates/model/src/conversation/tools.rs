@@ -516,7 +516,19 @@ pub fn plan(tool: &Tool) -> Option<Vec<(Step, String)>> {
 /// Whether a call's line says all it was given: an input of one field,
 /// which the line names.
 pub fn said_by_its_line(tool: &Tool) -> bool {
-    parsed(tool).is_some_and(|input| input.as_object().is_some_and(|m| m.len() <= 1))
+    let Some(input) = parsed(tool) else {
+        return false;
+    };
+    input.as_object().is_some_and(|fields| match fields.len() {
+        0 => true,
+        1 if matches!(Kind::of(&tool.name), Kind::Read | Kind::Edit)
+            && file_path(&input).is_some() =>
+        {
+            true
+        }
+        1 => fields.values().next().and_then(Value::as_str) == Some(tool.summary.as_str()),
+        _ => false,
+    })
 }
 
 /// The command a call ran, whole, when its input names one.
@@ -652,6 +664,25 @@ mod agent_tests {
 
     fn diff(name: &str, input: Value) -> (usize, usize) {
         counts(&edit(&call(name, input)).expect("an edit"))
+    }
+
+    #[test]
+    fn a_single_argument_is_hidden_only_when_the_line_has_it_whole() {
+        let mut tool = call(
+            "mcp__tsumugi__timeline_tasks",
+            json!({"ops":[{"op":"remove","id":"a"}]}),
+        );
+        tool.summary = tool.name.clone();
+        assert!(!said_by_its_line(&tool));
+
+        let mut search = call("Grep", json!({"pattern":"first\nsecond"}));
+        search.summary = "first".into();
+        assert!(!said_by_its_line(&search));
+        search.input = json!({"pattern":"first"}).to_string();
+        assert!(said_by_its_line(&search));
+
+        let read = call("Read", json!({"file_path":"/r/a.rs"}));
+        assert!(said_by_its_line(&read));
     }
 
     #[test]
