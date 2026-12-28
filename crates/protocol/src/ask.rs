@@ -402,6 +402,18 @@ pub enum Ask {
         id: String,
         on: bool,
     },
+    ReadBotDrawing { id: String },
+    DrawBotPicture {
+        id: String,
+        profile: String,
+        hint: String,
+        previous: Option<String>,
+    },
+    FinishBotDrawing {
+        id: String,
+        run: String,
+        adopt: bool,
+    },
     /// Base64 image bytes, or null to restore the automatic picture.
     SetBotPicture {
         id: String,
@@ -1379,6 +1391,13 @@ pub struct BotLatestReply {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Answer {
+    /// A run without a base64 PNG or an error is still drawing.
+    BotDrawing {
+        profiles: Vec<(String, String)>,
+        run: Option<String>,
+        png: Option<String>,
+        error: Option<String>,
+    },
     BotLatestReply(Box<BotLatestReply>),
     /// The entries after a list, save or delete. Only Variables include values.
     ProjectSecrets {
