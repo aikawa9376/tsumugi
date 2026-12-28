@@ -1317,6 +1317,9 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                 val now = System.currentTimeMillis()
                 state.value.machine?.let { heard = it to now }
                 state.value.machine?.let {
+                    if (state.value.generation != generation || state.value.botProjects !== told.projects) {
+                        work.botPictures.take(it, generation, told.projects, watch)
+                    }
                     readForWidgets(watch, generation, widgetReads.take(work, it, sessions, widgetOwner, generation))
                 }
                 var autoRefreshMachine: String? = null
@@ -2286,6 +2289,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
             }
             if (state.value.machines.none { it.key == key }) {
                 draftFields.forget(key)
+                work.botPictures.forget(key)
                 state.update { it.copy(drafts = it.drafts.without(key), issueDrafts = it.issueDrafts.without(key)) }
             }
         }

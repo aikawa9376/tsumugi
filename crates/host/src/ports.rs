@@ -7,7 +7,7 @@ use serde::Serialize;
 
 use tsumugi_model::{Port, Process};
 
-use crate::processes::{Sampler, Target};
+use crate::processes::{Reader, Target};
 use crate::sessions::Kept;
 
 pub(crate) mod web;
@@ -194,7 +194,7 @@ pub async fn listed(dir: Option<PathBuf>) -> Result<Vec<Listing>, String> {
     });
     crate::environment::spawn_blocking(move || {
         let targets: Vec<_> = chosen.iter().map(|o| o.target.clone()).collect();
-        let processes = Sampler::default().sample_all(&targets);
+        let (processes, _) = Reader::default().observe(&targets, &[]);
         let ports = for_groups(&processes);
         chosen
             .into_iter()

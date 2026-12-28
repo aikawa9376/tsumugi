@@ -23,6 +23,9 @@ empties the form. New Task keeps its own words for each project in the same
 way.
 
 A session started for an issue is named on its tab by the issue's title.
+Issue rows and counts follow the session between turns. An idle leader
+leaves the task active but idle, even after returning from a failure.
+When its account is out of usage, the row shows the reset time if known.
 
 Every local issue has a number, the one `tsumugi issue list` prints and the
 agents' tools take ([from the command line](#from-the-command-line)), so the

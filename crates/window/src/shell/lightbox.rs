@@ -1,7 +1,6 @@
 //! The lightbox: a session's images, one at a time, over the window. It
 //! only draws and passes on what the mouse does; the view state holds it.
 
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use dioxus::prelude::*;
@@ -9,8 +8,8 @@ use tsumugi_core::actions::Action;
 use tsumugi_core::content::Tab;
 use tsumugi_core::msg::Msg;
 use tsumugi_core::overlay::lightbox::Lightbox as Shown;
-use tsumugi_core::viewers::media_type;
-use tsumugi_term::picture::data_url;
+use tsumugi_model::EnvironmentId;
+use tsumugi_protocol::{Answer, Ask};
 
 use super::ui::Ui;
 use crate::components::IconButton;
@@ -147,28 +146,35 @@ fn LightboxOf(shown: Shown) -> Element {
     }
 }
 
+fn file_request(thing: &Tab) -> Option<(EnvironmentId, Ask)> {
+    let Tab::Viewer(environment, path) = thing else {
+        return None;
+    };
+    Some((
+        environment.clone(),
+        Ask::Picture {
+            path: path.clone(),
+            whole: true,
+        },
+    ))
+}
+
 /// The picture of `thing`: the copy the window keeps of an image a console
 /// drew, or an image file read whole.
 #[component]
 fn LightboxImage(thing: Tab, name: String) -> Element {
     let ui = use_context::<Ui>();
     let gallery = ui.local.gallery;
-    let path = match &thing {
-        Tab::Viewer(_, path) => Some(path.clone()),
-        _ => None,
-    };
+    let app = ui.app;
+    let request = file_request(&thing);
     let file = use_resource(move || {
-        let path = path.clone();
+        let request = request.clone();
         async move {
-            let path: PathBuf = path?;
-            tokio::task::spawn_blocking(move || {
-                std::fs::read(&path)
-                    .ok()
-                    .map(|bytes| data_url(media_type(&path), &bytes))
-            })
-            .await
-            .ok()
-            .flatten()
+            let (environment, ask) = request?;
+            match app.ask_in(&environment, ask).await {
+                Answer::Picture { url } => url.map(Arc::<str>::from),
+                _ => None,
+            }
         }
     });
     let src: Option<Arc<str>> = match &thing {
@@ -201,4 +207,20 @@ fn LightboxImage(thing: Tab, name: String) -> Element {
 /// Whether the file `thing` shows is still being read.
 fn path_reading(thing: &Tab, unread: bool) -> bool {
     matches!(thing, Tab::Viewer(..)) && unread
+}
+
+#[test]
+fn the_lightbox_asks_the_machine_that_owns_the_file_for_the_whole_picture() {
+    let environment = tsumugi_model::EnvironmentId::new("remote");
+    let tab = Tab::Viewer(environment.clone(), "/work/movie.gif".into());
+    assert_eq!(
+        file_request(&tab),
+        Some((
+            environment,
+            tsumugi_protocol::Ask::Picture {
+                path: "/work/movie.gif".into(),
+                whole: true,
+            }
+        ))
+    );
 }

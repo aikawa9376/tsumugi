@@ -88,6 +88,16 @@ pub(crate) fn picture(environment: &EnvironmentId, bot: &Bot, size: u16) -> Elem
     Picture::of(bot).render(environment, size)
 }
 
+/// The type size of a picture's symbol: a small picture gives it more of the
+/// room, as the strokes of a kanji run together at 10px.
+fn symbol_size(picture: u16) -> u16 {
+    if picture <= 20 {
+        picture * 3 / 4
+    } else {
+        picture * 2 / 3
+    }
+}
+
 /// Only changes visible in the picture should invalidate the tab strip.
 #[derive(Clone, PartialEq)]
 pub(crate) struct Picture {
@@ -110,7 +120,7 @@ impl Picture {
         let slot = self.slot;
         let style = format!(
             "width:{size}px;height:{size}px;font-size:{}px;color:var(--hue-{slot});background:var(--hue-{slot}-tint)",
-            (size * 2 / 3).max(10)
+            symbol_size(size)
         );
         rsx! {
             span { class: "bot-picture", style, aria_hidden: "true",
@@ -189,6 +199,11 @@ pub(crate) async fn choose() -> Result<Option<String>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bot_picture_gives_a_small_symbol_more_of_the_room() {
+        assert_eq!([16, 20, 24, 36].map(symbol_size), [12, 15, 16, 24]);
+    }
 
     #[test]
     fn bot_picture_follows_the_home_chat_tab_through_selection_reset_and_deletion() {

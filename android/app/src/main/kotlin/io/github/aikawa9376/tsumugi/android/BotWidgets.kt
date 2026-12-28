@@ -120,6 +120,10 @@ internal object BotWidgets {
         val cache = store(context).cache(id) ?: return
         val views = RemoteViews(context.packageName, R.layout.widget_bot)
         val config = cache.config
+        val icon = context.botIcon(config.machine, config.bot, BOT_ICON_DP)
+        views.setViewVisibility(R.id.widget_picture, if (icon == null) View.GONE else View.VISIBLE)
+        if (icon != null) views.setImageViewBitmap(R.id.widget_picture, icon)
+        views.setOnClickPendingIntent(R.id.widget_picture, openBot(context, id, config))
         views.setTextViewText(R.id.widget_bot, config.botName)
         views.setTextViewText(R.id.widget_project, config.projectName)
         val (label, color) = when (cache.state) {

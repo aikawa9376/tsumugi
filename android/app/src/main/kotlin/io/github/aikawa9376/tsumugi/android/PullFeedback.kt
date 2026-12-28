@@ -220,6 +220,7 @@ internal fun PullFeedbackSheet(
     }
     if (choosingBot && supported && projects.isNotEmpty()) {
         BotChooser(
+            machine = screen.machine,
             projects = projects,
             connected = live && !busy,
             onDismiss = { choosingBot = false },

@@ -15,6 +15,8 @@ interface TailcatLibrary : Library {
 }
 
 class TsumugiApplication : Application() {
+    internal val botPictures by lazy { BotPictures(this) }
+
     /** The service owns these watches. Notification actions look them up on the main thread. */
     internal val notificationWatches = mutableMapOf<String, WorkWatch>()
 

@@ -473,7 +473,7 @@ impl Keep {
     /// Keep the window linked to the host until the window closes.
     async fn run(mut self) {
         let mut shown = Shown::default();
-        loop {
+        while !self.asked.is_closed() {
             let connection = match self.connect().await {
                 Ok(connection) => connection,
                 Err(text) => {
@@ -928,6 +928,29 @@ mod tests {
             .await
             .expect("nothing was told")
             .unwrap()
+    }
+
+    #[tokio::test]
+    async fn dropping_the_last_link_stops_retries_when_the_host_is_unreachable() {
+        let dir = short_dir();
+        let blocked = dir.path().join("file");
+        std::fs::write(&blocked, "").unwrap();
+        let (link, mut events, _) = Link::open(
+            to(&blocked.join("h.sock")),
+            dir.path().join("felis.sock"),
+            None,
+        );
+        assert!(matches!(
+            told(&mut events).await,
+            Event::Told(Told::Failure { .. })
+        ));
+        drop(link);
+        assert!(
+            tokio::time::timeout(Duration::from_secs(2), events.recv())
+                .await
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[tokio::test]

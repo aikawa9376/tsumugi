@@ -1,6 +1,10 @@
 package io.github.aikawa9376.tsumugi.android
 
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
+import android.graphics.drawable.AnimatedImageDrawable
+import android.graphics.drawable.Drawable
+import android.widget.ImageView
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -39,8 +43,11 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import java.io.IOException
+import java.nio.ByteBuffer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -128,6 +135,17 @@ private suspend fun decodeFitting(bytes: ByteArray?, maxEdge: Int): ImageBitmap?
     }
 }
 
+internal fun decodeWhole(bytes: ByteArray): Drawable? {
+    if (bytes.isEmpty()) return null
+    return try {
+        ImageDecoder.decodeDrawable(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, info, _ ->
+            decoder.setTargetSampleSize(sampleSizeFor(info.size.width, info.size.height, 2048))
+        }
+    } catch (_: IOException) {
+        null
+    }
+}
+
 /** The pictures a message carried, as thumbnails that open full screen when tapped. */
 @Composable
 internal fun MessagePictures(paths: List<String>) {
@@ -159,20 +177,17 @@ private fun PictureViewer(path: String, loader: PictureLoader, onClose: () -> Un
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             var failed by remember { mutableStateOf(false) }
-            val picture by produceState<ImageBitmap?>(null, path) {
+            val picture by produceState<Drawable?>(null, loader, path) {
                 val bytes = loader.whole(path)
-                failed = bytes == null
-                value = decodeFitting(bytes, 2048)
+                value = withContext(Dispatchers.Default) { bytes?.let(::decodeWhole) }
+                failed = value == null
             }
             var scale by remember { mutableFloatStateOf(1f) }
             var offset by remember { mutableStateOf(Offset.Zero) }
             var view by remember { mutableStateOf(Size.Zero) }
             val shown = picture
             if (shown != null) {
-                Image(
-                    shown,
-                    contentDescription = "Picture",
-                    contentScale = ContentScale.Fit,
+                Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .onSizeChanged { view = it.toSize() }
@@ -189,7 +204,29 @@ private fun PictureViewer(path: String, loader: PictureLoader, onClose: () -> Un
                             })
                         }
                         .graphicsLayer(scaleX = scale, scaleY = scale, translationX = offset.x, translationY = offset.y),
-                )
+                ) {
+                    AndroidView(
+                        modifier = Modifier.fillMaxSize(),
+                        factory = { context ->
+                            ImageView(context).apply {
+                                contentDescription = "Picture"
+                                scaleType = ImageView.ScaleType.FIT_CENTER
+                            }
+                        },
+                        update = { image ->
+                            if (image.drawable !== shown) {
+                                (image.drawable as? AnimatedImageDrawable)?.stop()
+                                image.setImageDrawable(shown)
+                                (shown as? AnimatedImageDrawable)?.start()
+                            }
+                        },
+                        onReset = null,
+                        onRelease = { image ->
+                            (image.drawable as? AnimatedImageDrawable)?.stop()
+                            image.setImageDrawable(null)
+                        },
+                    )
+                }
             } else if (failed) {
                 Text("This picture could not be loaded", color = Color.White, modifier = Modifier.align(Alignment.Center))
             } else {

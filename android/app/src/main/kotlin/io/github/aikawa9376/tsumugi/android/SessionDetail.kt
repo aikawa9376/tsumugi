@@ -236,7 +236,7 @@ internal fun SessionPane(
                 ) {
                     if (showTitle) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.weight(1f)) { SessionTitle(session, detail?.model) }
+                            Box(Modifier.weight(1f)) { SessionTitle(session, detail?.model, selection.machine) }
                             SessionDetailsButton(session, detail?.model, detail?.effort, detail?.consumption)
                         }
                     }

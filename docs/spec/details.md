@@ -458,7 +458,9 @@ anything.
 A work process is one the session started; the agent and its supporting
 runtimes are excluded from both the list and kill targets, while work
 processes launched through those runtimes remain available. Processes that
-cannot be associated with the session are omitted. Opening one shows its
+cannot be associated with the session are omitted. On Linux a process
+that detached from its parent, or one on a machine that cannot list
+children, may take longer to appear. Opening one shows its
 command, process ID, parent, memory and working directory. Killing one from
 its row or its details opens a confirmation dialog. Confirming verifies that
 it is still the same process belonging to the session. A zombie has already
@@ -529,7 +531,9 @@ of what is shown. A work machine samples only the meters some window shows
 of it, and nothing while no window has the details open. A meter that
 cannot be read is marked unavailable. The meters have distinct colors; high
 usage overrides those colors with a warning. Memory and storage include used
-and total capacity; CPU and GPU include hardware information when available.
+and total capacity. CPU and GPU include hardware information when available.
+The GPU meter shows the busiest readable device. On Linux it supports
+NVIDIA and AMD graphics and includes video memory usage when available.
 
 A limit that has passed 80% used is marked, in every list that shows it,
 and **Show usage left** in Settings chooses whether the limits show what is

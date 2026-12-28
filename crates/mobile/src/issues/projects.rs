@@ -96,12 +96,12 @@ pub(super) fn detail(work: &WorkSnapshot, p: &Project) -> ProjectDetail {
         _ => 3,
     });
     for t in issues {
-        tasks.count(t.state.word(), 1);
         let status = tone::issue_status(t, Some(work));
+        tasks.count(status.count_word(), 1);
         tasks.rows.push(ProjectRow {
             id: t.id.clone(),
             title: format!("#{} {}", t.number, t.title),
-            detail: capitalized(status.label),
+            detail: capitalized(&status.display()),
             tone: status.tone.into(),
         });
     }

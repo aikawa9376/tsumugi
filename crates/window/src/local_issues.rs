@@ -461,7 +461,7 @@ fn IssueRow(
     let original_title = issue.title.clone();
     let original_body = issue.body.clone();
     let status = tsumugi_core::tone::issue_status(&issue, app.hosts.read().work(&environment));
-    let state = status.label;
+    let state = status.display();
     let tone = status.tone.class();
     let priority_tone = tsumugi_core::tone::priority(issue.priority).class();
     let pulls =

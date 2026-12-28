@@ -34,6 +34,11 @@ internal fun Context.speechNotification(id: Int, title: String, waiting: Boolean
     return Notification.Builder(this, CHANNEL)
         .setSmallIcon(R.drawable.tsumugi_mark)
         .setContentTitle(title)
+        .apply {
+            BotWidgets.store(this@speechNotification).cache(id)?.config?.let { config ->
+                this@speechNotification.botIcon(config.machine, config.bot)?.let { setLargeIcon(it) }
+            }
+        }
         .setVisibility(Notification.VISIBILITY_PRIVATE)
         .setOngoing(true)
         .addAction(Notification.Action.Builder(null, action, BotWidgetProvider.stopping(this, id)).build())
@@ -136,6 +141,7 @@ internal class BotSpeaker private constructor(
             .setSmallIcon(R.drawable.tsumugi_mark)
             .setContentTitle("New reply from ${config.botName}")
             .setContentText("Tap to listen")
+            .apply { app.botIcon(config.machine, config.bot)?.let { setLargeIcon(it) } }
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setContentIntent(BotSpeechService.playing(app, id))
             .setAutoCancel(true)

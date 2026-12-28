@@ -273,6 +273,7 @@ internal fun WorkScreen(
     if (editBot == null && (choosingBot || asking != null)) {
         val about = asking
         BotChooser(
+            machine = screen.machine,
             projects = if (about == null) screen.botProjects else botsFor(about.group, screen.botProjects),
             connected = screen.standing == Standing.Live,
             listState = if (about == null) botListState else null,
@@ -574,7 +575,7 @@ private fun WorkContent(
                     )
                 } else if (detailsOnly) {
                     TopAppBar(
-                        title = { SessionTitle(selected, liveDetail?.model) },
+                        title = { SessionTitle(selected, liveDetail?.model, machine.key) },
                         actions = { selected?.let { SessionDetailsButton(it, liveDetail?.model, liveDetail?.effort, liveDetail?.consumption) } },
                         navigationIcon = {
                             IconButton(onClick = { open(null) }) {
@@ -727,6 +728,7 @@ private fun UpdateLine(screen: Screen, onDownload: () -> Unit, onInstall: () -> 
 
 @Composable
 internal fun BotChooser(
+    machine: String?,
     projects: List<BotProject>,
     connected: Boolean,
     onDismiss: () -> Unit,
@@ -768,7 +770,10 @@ internal fun BotChooser(
                                 shape = MaterialTheme.shapes.small,
                             ) {
                                 ListItem(
-                                    leadingContent = { KindIcon(Kind.Bot, 20.dp, enabled = connected) },
+                                    leadingContent = {
+                                        if (bot.picture == null) KindIcon(Kind.Bot, 20.dp, enabled = connected)
+                                        else BotPictureIcon(machine, bot.id, bot.picture)
+                                    },
                                     supportingContent = if (onEdit == null) {
                                         bot.role?.let { role -> @Composable { Text(role) } }
                                     } else {
@@ -1100,15 +1105,18 @@ internal fun NameWithStatus(
 }
 
 @Composable
-internal fun SessionTitle(session: SessionEntry?, liveModel: String? = null) {
+internal fun SessionTitle(session: SessionEntry?, liveModel: String? = null, machine: String? = null) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         if (session == null) {
             Text("Session", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
         } else {
-            Text(
-                session.name, Modifier.semantics { heading() },
-                style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                session.botId?.let { BotPictureIcon(machine, it) }
+                Text(
+                    session.name, Modifier.semantics { heading() },
+                    style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
             // The status, in its colour as words, leads the second line, and the line scrolls sideways when it is longer than the header.
             SessionContext(session, liveModel, scrolls = true) {
                 SessionStatusWords(session)

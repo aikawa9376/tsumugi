@@ -13,6 +13,40 @@ pub use tsumugi_model::Process;
 
 type ProcessKey = (Pid, u64);
 
+#[cfg(target_os = "linux")]
+mod linux;
+
+type Reading = (Vec<Vec<Process>>, BTreeMap<String, bool>);
+
+#[derive(Default)]
+pub(crate) struct Reader {
+    #[cfg(not(target_os = "linux"))]
+    sampler: Sampler,
+}
+
+impl Reader {
+    pub(crate) fn observe(&mut self, read: &[Target], shells: &[Target]) -> Reading {
+        #[cfg(target_os = "linux")]
+        {
+            if read.is_empty() && shells.is_empty() {
+                return Reading::default();
+            }
+            linux::shared(false).sample(read, shells, true)
+        }
+        #[cfg(not(target_os = "linux"))]
+        self.sampler.sample_with_shells(read, shells)
+    }
+}
+
+pub(crate) fn idle_now(target: &Target) -> bool {
+    #[cfg(target_os = "linux")]
+    let mut sampler = linux::shared(true);
+    #[cfg(not(target_os = "linux"))]
+    let mut sampler = Sampler::default();
+    let (_, busy) = sampler.sample_with_shells(&[], std::slice::from_ref(target));
+    busy.get(&target.id) == Some(&false)
+}
+
 /// What processes work for: an agent session or a terminal.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Target {
@@ -47,11 +81,24 @@ impl From<&TerminalSession> for Target {
 
 #[derive(Default)]
 pub struct Sampler {
+    #[cfg(target_os = "linux")]
+    schedule: linux::Schedule,
     system: sysinfo::System,
     owners: HashMap<ProcessKey, Option<String>>,
 }
 
 impl Sampler {
+    fn in_scope(&self, _pid: Pid) -> bool {
+        #[cfg(target_os = "linux")]
+        {
+            self.schedule.includes(_pid)
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            true
+        }
+    }
+
     fn refresh_owners(&mut self) {
         self.owners.retain(|&(pid, started), _| {
             self.system
@@ -62,6 +109,7 @@ impl Sampler {
             .system
             .processes()
             .values()
+            .filter(|p| self.in_scope(p.pid()))
             .map(|p| (p.pid(), p.start_time()))
             .filter(|key| !self.owners.contains_key(key))
             .collect();
@@ -83,6 +131,7 @@ impl Sampler {
             .system
             .processes()
             .values()
+            .filter(|p| self.in_scope(p.pid()))
             .map(|p| ProcessLink {
                 pid: p.pid().as_u32(),
                 parent: p.parent().map(Pid::as_u32),
@@ -108,20 +157,27 @@ impl Sampler {
     }
 
     /// One process scan serves both the details panel and the shells.
-    pub(crate) fn sample_with_shells(
-        &mut self,
-        read: &[Target],
-        shells: &[Target],
-    ) -> (Vec<Vec<Process>>, BTreeMap<String, bool>) {
+    pub(crate) fn sample_with_shells(&mut self, read: &[Target], shells: &[Target]) -> Reading {
+        self.sample(read, shells, false)
+    }
+
+    fn sample(&mut self, read: &[Target], shells: &[Target], reuse: bool) -> Reading {
         let mut targets = read.to_vec();
         targets.extend(shells.iter().filter(|t| !read.contains(t)).cloned());
         if targets.is_empty() {
             return Default::default();
         }
-        self.scan(ProcessRefreshKind::nothing());
+        #[cfg(target_os = "linux")]
+        let reuse = reuse && linux::reusable(self, &targets);
+        if !reuse {
+            #[cfg(target_os = "linux")]
+            self.discover(&targets);
+            #[cfg(not(target_os = "linux"))]
+            self.scan(ProcessRefreshKind::nothing());
+        }
         let groups = self.groups(&targets);
         let pids: HashSet<_> = groups.iter().flatten().map(|&(pid, _)| pid).collect();
-        if !pids.is_empty() {
+        if !reuse && !pids.is_empty() {
             let pids: Vec<_> = pids.into_iter().collect();
             self.system.refresh_processes_specifics(
                 ProcessesToUpdate::Some(&pids),
@@ -186,10 +242,12 @@ fn command_details() -> ProcessRefreshKind {
 
 #[cfg(target_os = "linux")]
 fn read_owners(missing: &[ProcessKey], owners: &mut HashMap<ProcessKey, Option<String>>) {
+    let mut bytes = 0usize;
     owners.extend(missing.iter().map(|&key @ (pid, _)| {
         let owner = std::fs::read(format!("/proc/{pid}/environ"))
             .ok()
             .and_then(|env| {
+                bytes += env.len();
                 env.split(|&byte| byte == 0).find_map(|entry| {
                     let value = entry.strip_prefix(b"FELIS_SESSION_ID=")?;
                     std::str::from_utf8(value).ok().map(str::to_owned)
@@ -197,6 +255,9 @@ fn read_owners(missing: &[ProcessKey], owners: &mut HashMap<ProcessKey, Option<S
             });
         (key, owner)
     }));
+    if !missing.is_empty() {
+        tracing::debug!(processes = missing.len(), bytes, "read process owner tags");
+    }
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -343,9 +404,18 @@ fn verified<'a>(rows: &'a [Process], target: &Process) -> Result<&'a Process, St
 /// Kill `process`, which still has to work for `target`.
 pub fn kill(target: &Target, process: &Process) -> Result<(), String> {
     let mut sampler = Sampler::default();
-    // Read ancestry and executable metadata together before checking the signal target.
+    // Always verify a signal target on a fresh snapshot.
+    #[cfg(not(target_os = "linux"))]
     sampler.scan(command_details());
+    #[cfg(target_os = "linux")]
+    sampler.scan(ProcessRefreshKind::nothing());
     let wanted = (Pid::from_u32(process.pid), process.started_secs);
+    #[cfg(target_os = "linux")]
+    sampler.system.refresh_processes_specifics(
+        ProcessesToUpdate::Some(&[wanted.0]),
+        true,
+        command_details(),
+    );
     let rows: Vec<_> = sampler
         .groups(std::slice::from_ref(target))
         .into_iter()

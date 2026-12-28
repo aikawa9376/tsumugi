@@ -59,6 +59,70 @@ pub struct IssueStatus {
     /// Its session's turn ended and work it started goes on behind it.
     pub behind: bool,
     pub since: Option<u64>,
+    pub reset: Option<String>,
+}
+
+impl IssueStatus {
+    pub fn count_word(&self) -> &'static str {
+        if self.idle() {
+            "idle"
+        } else {
+            self.state.word()
+        }
+    }
+
+    pub fn idle(&self) -> bool {
+        self.tone == Tone::Idle
+            && matches!(
+                self.state,
+                LocalIssueState::Running | LocalIssueState::Starting
+            )
+    }
+
+    pub fn display(&self) -> String {
+        self.reset.as_ref().map_or_else(
+            || self.label.to_owned(),
+            |at| format!("{} {at}", self.label),
+        )
+    }
+}
+
+fn usage_reset(
+    work: &tsumugi_protocol::WorkSnapshot,
+    session: &tsumugi_model::Session,
+) -> Option<String> {
+    use tsumugi_model::usage::Window;
+    let account = tsumugi_protocol::Account {
+        agent: session.agent,
+        home: session.home.clone(),
+    };
+    if work.details.unavailable.contains(&account) {
+        return None;
+    }
+    let now = tsumugi_model::time::now_ms();
+    let at = work
+        .details
+        .usage
+        .get(&account)?
+        .iter()
+        .filter(|limit| {
+            matches!(limit.window, Window::Session | Window::Week) && limit.percent >= 100.0
+        })
+        .filter_map(|limit| limit.resets_ms)
+        .filter(|at| *at > now)
+        .max()?;
+    let local = jiff::Timestamp::from_millisecond(at.try_into().ok()?)
+        .ok()?
+        .to_zoned_datetime(jiff::tz::TimeZone::system());
+    Some(
+        local
+            .strftime(if at - now >= 86_400_000 {
+                "%m-%d %H:%M"
+            } else {
+                "%H:%M"
+            })
+            .to_string(),
+    )
 }
 
 pub fn issue_status(
@@ -73,6 +137,7 @@ pub fn issue_status(
         pulse: false,
         behind: false,
         since: None,
+        reset: None,
     };
     if matches!(issue.state, Starting | Running)
         && let Some(id) = &issue.session
@@ -83,6 +148,14 @@ pub fn issue_status(
             status.state = Waiting;
             status.label = Waiting.word();
             status.tone = Tone::Attention;
+        } else if standing.tone == Tone::Idle {
+            status.tone = Tone::Idle;
+            status.reset = work.and_then(|w| usage_reset(w, session));
+            status.label = if status.reset.is_some() {
+                "idle · usage resets"
+            } else {
+                "idle"
+            };
         } else if standing.tone == Tone::Working {
             if matches!(session.state, tsumugi_model::State::Starting) {
                 status.state = Starting;

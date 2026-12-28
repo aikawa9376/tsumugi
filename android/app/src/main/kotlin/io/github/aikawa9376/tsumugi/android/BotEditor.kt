@@ -1,6 +1,10 @@
 package io.github.aikawa9376.tsumugi.android
 
+import android.graphics.ImageDecoder
 import android.view.View
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -67,6 +71,8 @@ import io.github.aikawa9376.tsumugi.core.SlackOutcome
 import io.github.aikawa9376.tsumugi.core.SlackSender
 import io.github.aikawa9376.tsumugi.core.Standing
 import io.github.aikawa9376.tsumugi.core.slackManifest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -74,6 +80,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
 internal val LocalEditBot = staticCompositionLocalOf<((BotAddress) -> Unit)?> { null }
+
+internal fun editorPicture(projects: List<BotProject>, address: BotAddress) =
+    projects.firstOrNull { it.id == address.project }?.bots?.firstOrNull { it.id == address.bot }?.picture
 
 internal fun hasRunningChat(sessions: List<SessionEntry>, address: BotAddress): Boolean =
     sessions.any { it.homeChat == address && it.state != "sleeping" && it.state != "exited" }
@@ -255,7 +264,9 @@ internal fun BotEditor(
 
     var schedulesBusy by remember(source) { mutableStateOf(false) }
     var slackBusy by remember(source) { mutableStateOf(false) }
-    val blocked = botEditorBusy(busy, switching.sending, schedulesBusy, slackBusy)
+    var preparing by remember(target) { mutableStateOf(false) }
+    var chosen by remember(target) { mutableStateOf<ByteArray?>(null) }
+    val blocked = preparing || botEditorBusy(busy, switching.sending, schedulesBusy, slackBusy)
     val enabled = source != null && choices?.editable == true && !blocked
     val close = {
         if (!blocked) {
@@ -365,6 +376,42 @@ internal fun BotEditor(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             SectionHeading("Edit Bot")
+            val address = target.key.address
+            val picture = editorPicture(screen.botProjects, address)
+            if (picture != null) {
+                val resolver = LocalContext.current.contentResolver
+                val picker = rememberLauncherForActivityResult(PickVisualMedia()) { uri ->
+                    if (uri != null) {
+                        preparing = true
+                        scope.launch {
+                            val png = withContext(Dispatchers.IO) {
+                                runCatching { prepareBotPicture(ImageDecoder.createSource(resolver, uri)) }.getOrNull()
+                            }
+                            preparing = false
+                            chosen = png
+                            if (png == null) problem = "Cannot read this picture. Choose another image."
+                        }
+                    }
+                }
+                // The connection can be down on the way back from the picker.
+                LaunchedEffect(chosen, enabled) {
+                    val png = chosen
+                    if (png != null && enabled) {
+                        chosen = null
+                        update(BotAction.Picture(png))
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    BotPictureIcon(target.key.machine, address.bot, picture)
+                    TextButton(
+                        onClick = { picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) },
+                        enabled = enabled,
+                    ) { Text("Choose image…") }
+                    TextButton(onClick = { update(BotAction.Picture(null)) }, enabled = enabled && picture.hash != null) {
+                        Text("Use automatic")
+                    }
+                }
+            }
             Text(target.projectName, style = MaterialTheme.typography.bodyMedium)
             if (source == null) Text("The bot or connection is unavailable.")
             if (choices?.editable == false) Text("Update Tsumugi on the work machine to edit this bot.")

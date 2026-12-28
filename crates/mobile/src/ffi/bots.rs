@@ -282,6 +282,19 @@ impl Phone {
         ))
     }
 
+    pub fn read_bot_picture(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+        target: BotAddress,
+        hash: String,
+    ) -> Result<Option<Vec<u8>>, PhoneError> {
+        match self.read_bot(&watch, &generation, &target, Ask::ReadBotPicture { hash })? {
+            Answer::Picture { url } => Ok(url.as_deref().and_then(link::from_data_url)),
+            other => Err(failed(bots::read_failed(other))),
+        }
+    }
+
     pub fn change_bot(
         &self,
         watch: Arc<WorkWatch>,

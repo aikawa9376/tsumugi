@@ -158,6 +158,7 @@ pub(super) async fn watch_patches(
     let mut shown = Shown {
         paused: !phase.foreground,
         review_supported: review::supported(work.version),
+        bot_pictures: work.version >= tsumugi_protocol::BOT_PICTURES,
         bot_edit_supported: work.version >= tsumugi_protocol::BOT_EDIT_CHECKED,
         secrets_supported: work.version >= tsumugi_protocol::PROJECT_SECRETS,
         slack_supported: crate::bots::slack::supported(work.version),

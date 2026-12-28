@@ -59,10 +59,11 @@ pub(super) fn terminal_belongs(p: &Project, w: &TreeWork, t: &TerminalSession) -
 
 pub(super) fn project_rows(
     p: &Project,
-    w: &TreeWork,
+    work: &tsumugi_protocol::WorkSnapshot,
     group: Group,
     e: &EnvironmentId,
 ) -> Vec<Entry> {
+    let w = &work.tree;
     let mut rows = vec![];
     let session = |id: &str| Tab::Session(e.clone(), id.into());
     let mut add = |key: String,
@@ -126,6 +127,7 @@ pub(super) fn project_rows(
                 _ => 3,
             });
             for t in tasks {
+                let status = crate::tone::issue_status(t, Some(work));
                 let target = t
                     .session
                     .as_deref()
@@ -134,11 +136,11 @@ pub(super) fn project_rows(
                 add(
                     t.id.clone(),
                     format!("#{} {}", t.number, t.title),
-                    t.state.word().into(),
+                    status.display(),
                     Icon::ListTree,
                     target,
                     Some(t.id.clone()),
-                    vec![(t.state.word(), 1)],
+                    vec![(status.count_word(), 1)],
                 );
             }
         }
@@ -593,14 +595,12 @@ fn report(id: u64, project: &str, unread: bool) -> tsumugi_model::Report {
 #[test]
 fn a_project_lists_its_own_reports_newest_first_and_none_when_it_has_none() {
     let project = tsumugi_model::testing::project("p", "Shop").build();
-    let mut work = TreeWork {
-        reports: vec![
-            report(3, "p", true),
-            report(2, "other", true),
-            report(1, "p", false),
-        ],
-        ..TreeWork::default()
-    };
+    let mut work = tsumugi_protocol::WorkSnapshot::default();
+    work.tree.reports = vec![
+        report(3, "p", true),
+        report(2, "other", true),
+        report(1, "p", false),
+    ];
     let here = crate::testing::here();
     let rows = project_rows(&project, &work, Group::ProjectReports, &here);
     let shown: Vec<_> = rows
@@ -611,17 +611,15 @@ fn a_project_lists_its_own_reports_newest_first_and_none_when_it_has_none() {
         })
         .collect();
     assert_eq!(shown, [(Some(3), true), (Some(1), false)]);
-    work.reports.clear();
+    work.tree.reports.clear();
     assert!(project_rows(&project, &work, Group::ProjectReports, &here).is_empty());
 }
 
 #[test]
 fn folded_reports_name_the_newest_and_say_how_many_are_unread() {
     let project = tsumugi_model::testing::project("p", "Shop").build();
-    let mut work = TreeWork {
-        reports: vec![report(2, "p", true), report(1, "p", false)],
-        ..TreeWork::default()
-    };
+    let mut work = tsumugi_protocol::WorkSnapshot::default();
+    work.tree.reports = vec![report(2, "p", true), report(1, "p", false)];
     let here = crate::testing::here();
     let when = ago(2 * 60 * 60 * 1000);
     let rows = project_rows(&project, &work, Group::ProjectReports, &here);
@@ -629,7 +627,7 @@ fn folded_reports_name_the_newest_and_say_how_many_are_unread() {
         reports_summary(&rows),
         format!("2 reports · 1 unread · Brief 2 ({when})")
     );
-    work.reports[0].unread = false;
+    work.tree.reports[0].unread = false;
     let rows = project_rows(&project, &work, Group::ProjectReports, &here);
     assert_eq!(
         reports_summary(&rows[..1]),
