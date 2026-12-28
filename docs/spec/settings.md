@@ -69,9 +69,9 @@ GPU drawing for the focused session or terminal of that window, in place of
 the display selected.
 It works in X11 and Wayland windows. The page draws the console by default
 and takes over automatically if the GPU, device or surface is unavailable
-or lost. The experiment covers the text grid and cursor. Use the default
-display for selection, links, images, input method composition and scrolling.
-Editors keep the display selected.
+or lost, while the console shows an image, and while the reader is open. The
+GPU draws the text grid, the cursor, scrolling and what an input method
+composes in the console. Editors keep the display selected.
 
 A file editor drawn through Neovim's GUI follows changes to its colorscheme
 even while its tab is hidden. Where the editor leaves the foreground or

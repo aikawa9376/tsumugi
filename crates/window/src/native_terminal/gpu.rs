@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use felis_grid::image_layout::ImageLayout;
 use felis_protocol::ImageId;
+use felis_render_core::overlay::PreeditOverlay;
 use felis_render_core::palette::{Theme, srgb_to_linear_rgba};
 use felis_render_core::{ImageData, ImageSource};
 use felis_render_wgpu::{Renderer, SurfaceError};
@@ -102,6 +103,14 @@ fn painter(
         }
         renderer.set_reverse_video(frame.reverse);
         renderer.set_window_focused(focused);
+        let cursor = frame.screen.cursor();
+        renderer.set_preedit(
+            (frame.viewport == 0 && !frame.composed.is_empty()).then(|| PreeditOverlay {
+                anchor: (cursor.row, cursor.col),
+                text: frame.composed.clone(),
+                cursor: None,
+            }),
+        );
         renderer.render(
             &frame.screen,
             &[],

@@ -128,9 +128,12 @@ pub struct GridFrame {
     pub reverse: bool,
     pub viewport: u32,
     pub viewport_max: u32,
+    /// What an input method composes at the cursor, not sent yet.
+    pub composed: String,
 }
 
 struct State {
+    composed: String,
     grid_wake: std::sync::Weak<tokio::sync::Notify>,
     shadow: ShadowScreen,
     images: ImageShadow,
@@ -543,6 +546,17 @@ impl Pane {
         self.state.lock().unwrap().grid_wake.strong_count() != 0
     }
 
+    /// Tells the native display of the text being composed, or of none.
+    pub fn compose(&self, text: String) {
+        let mut s = self.state.lock().unwrap();
+        if s.composed != text {
+            s.composed = text;
+            if let Some(wake) = s.grid_wake.upgrade() {
+                wake.notify_one();
+            }
+        }
+    }
+
     pub fn has_images(&self) -> bool {
         !self.state.lock().unwrap().images.is_empty()
     }
@@ -567,6 +581,7 @@ impl Pane {
             && palette == old.palette
             && s.overrides.indexed == old.indexed
             && s.overrides.reverse == old.reverse
+            && s.composed == old.composed
         {
             return None;
         }
@@ -579,6 +594,7 @@ impl Pane {
             reverse: s.overrides.reverse,
             viewport: s.shadow.viewport(),
             viewport_max: s.shadow.viewport_max(),
+            composed: s.composed.clone(),
         };
         s.shadow.clear_damage();
         Some(frame)
@@ -923,6 +939,7 @@ async fn serve(
 impl State {
     fn new(dims: GridDims, palette: Palette, exited: bool, cell: (f32, f32)) -> Self {
         Self {
+            composed: String::new(),
             grid_wake: Default::default(),
             shadow: ShadowScreen::new(dims.rows, dims.cols),
             images: ImageShadow::new(),
@@ -1168,6 +1185,16 @@ mod tests {
         let coloured = pane.take_grid(Some(&moved)).unwrap();
         assert_eq!(coloured.palette.background, Rgb::new(1, 2, 3));
         assert!(pane.take_grid(Some(&coloured)).is_none());
+        let wake = Arc::new(tokio::sync::Notify::new());
+        pane.watch_grid(Some(&wake));
+        pane.compose("かな".into());
+        wake.notified().await;
+        let composing = pane.take_grid(Some(&coloured)).unwrap();
+        assert_eq!(composing.composed, "かな");
+        assert!(pane.take_grid(Some(&composing)).is_none());
+        pane.compose(String::new());
+        let coloured = pane.take_grid(Some(&composing)).unwrap();
+        assert_eq!(coloured.composed, "");
         pane.resize(Size::new(50, 10));
         let resized = pane.take_grid(Some(&coloured)).unwrap();
         assert_eq!(resized.screen.cols(), 50);

@@ -438,11 +438,14 @@ let cell = 0;
 // Whether the composition is drawn on the grid, for as long as it is open: a
 // program that hides its cursor meanwhile would leave it drawn nowhere.
 let gridded = false;
+let native = false;
 t.addEventListener('compositionstart', () => {
   if (!current()) return;
   compose(true);
   t.classList.add('composing');
   gridded = onGrid;
+  // A native display covers the page: it draws the composition itself.
+  native = gridded && gridCursor.classList.contains('screen-caret');
   if (gridded) {
     probe.textContent = 'M'.repeat(100);
     cell = probe.getBoundingClientRect().width / 100;
@@ -457,6 +460,7 @@ t.addEventListener('compositionupdate', (e) => {
   probe.textContent = text;
   t.style.width = Math.ceil(probe.getBoundingClientRect().width) + 2 + 'px';
   if (!gridded) return;
+  if (native) dioxus.send({ kind: 'composed', text });
   // Each character is drawn in the cells the grid will give it once it is
   // committed, and as large as the grid draws it, so the text neither spreads
   // out nor grows when it lands.
@@ -498,6 +502,8 @@ t.addEventListener('paste', (e) => {
 });
 // The composition no longer drawn.
 const unshow = () => {
+  if (native) dioxus.send({ kind: 'composed', text: '' });
+  native = false;
   t.classList.remove('composing', 'gridded');
   shown.classList.remove('on');
   shown.replaceChildren();

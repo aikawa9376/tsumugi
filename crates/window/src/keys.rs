@@ -63,6 +63,11 @@ pub enum Message {
     Composing {
         on: bool,
     },
+    /// What an input method composes over a console a native display draws,
+    /// or nothing once that ends.
+    Composed {
+        text: String,
+    },
     /// Where the text area that has the keys now sits, in the page's pixels.
     Caret {
         x: f64,
@@ -576,6 +581,12 @@ mod tests {
         assert_eq!(
             read(r#"{"kind":"composing","on":true}"#),
             Message::Composing { on: true }
+        );
+        assert_eq!(
+            read(r#"{"kind":"composed","text":"かな"}"#),
+            Message::Composed {
+                text: "かな".into()
+            }
         );
     }
 

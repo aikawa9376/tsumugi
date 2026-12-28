@@ -5,6 +5,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 use dioxus::prelude::*;
@@ -286,6 +287,7 @@ async fn listen(
     let mut input = run();
     let desktop = dioxus::desktop::window();
     let mut unanswered = keys::Unanswered::default();
+    let mut composed_in = std::sync::Weak::<tsumugi_term::Pane>::new();
     loop {
         let message = match keys::after(input.recv::<keys::Message>().await) {
             keys::Next::Handle(message) => message,
@@ -316,6 +318,23 @@ async fn listen(
             keys::Message::Focused { on } => page_focused.set(on),
             keys::Message::Routing { on } => input_focused.set(on),
             keys::Message::Composing { on } => composing.set(on),
+            keys::Message::Composed { text } => {
+                let pane = app
+                    .active()
+                    .and_then(|t| ui.hub.panes.borrow().get(&t).cloned());
+                // A composition ends in the console it began in, though
+                // another is shown by then.
+                let over = pane.as_ref().map(Arc::downgrade).unwrap_or_default();
+                let before = std::mem::replace(&mut composed_in, over);
+                if let Some(before) = before.upgrade()
+                    && !pane.as_ref().is_some_and(|p| Arc::ptr_eq(p, &before))
+                {
+                    before.compose(String::new());
+                }
+                if let Some(pane) = pane {
+                    pane.compose(text);
+                }
+            }
             keys::Message::Caret { x, y, height } => {
                 keys::trace(|| format!("caret at {x},{y}, {height} tall"));
                 #[cfg(target_os = "linux")]
