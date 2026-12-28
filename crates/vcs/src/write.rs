@@ -74,13 +74,23 @@ async fn born(path: &Path) -> bool {
 /// file it deleted is deleted there, and a file in conflict is marked
 /// resolved as it stands.
 pub async fn stage(path: &Path, changes: &[Change]) -> Result<(), Error> {
-    let all: Vec<&Change> = changes.iter().collect();
-    let files = paths(&all);
+    // Only a rename on the worktree side still needs its source staged.
+    let files: Vec<_> = changes
+        .iter()
+        .flat_map(|change| {
+            change
+                .from
+                .as_deref()
+                .filter(|_| change.status.as_bytes().get(1) == Some(&b'R'))
+                .into_iter()
+                .chain([change.path.as_str()])
+        })
+        .collect();
     if files.is_empty() {
         return Ok(());
     }
     let mut args = vec!["add", "--all", "--"];
-    args.extend(files.iter().map(String::as_str));
+    args.extend(files);
     make(path, &args).await.map(drop)
 }
 
@@ -669,6 +679,23 @@ mod tests {
         let staged = listed(dir.path(), "gone.txt").await;
         unstage(dir.path(), &[staged]).await.unwrap();
         assert_eq!(statuses(dir.path()).await, [status(" D", "gone.txt")]);
+    }
+
+    #[tokio::test]
+    async fn staging_an_edit_after_a_rename_leaves_the_old_path_alone() {
+        let dir = repo();
+        committed(dir.path(), &[("old.txt", "original\n")]);
+        git_in(dir.path(), &["mv", "old.txt", "new.txt"]);
+        write(dir.path(), "new.txt", "edited\n");
+        write(dir.path(), "old.txt", "unrelated\n");
+        let renamed = listed(dir.path(), "new.txt").await;
+        assert_eq!(renamed.status, "RM");
+        stage(dir.path(), &[renamed]).await.unwrap();
+        assert!(statuses(dir.path()).await.contains(&status("??", "old.txt")));
+        assert_eq!(
+            git_read(dir.path(), &["show", ":new.txt"]).await.unwrap(),
+            "edited\n"
+        );
     }
 
     #[tokio::test]
