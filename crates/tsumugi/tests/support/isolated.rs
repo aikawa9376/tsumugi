@@ -63,17 +63,43 @@ impl Hosts {
         );
         serde_json::from_slice(&output.stdout).unwrap()
     }
+
+    pub fn stop(&self, work: &Path, terminal: &Path) {
+        // The work host starts a detached daemon asynchronously. Let it
+        // bind before stopping its parent, then stop the daemon last.
+        if tsumugi_term::listening(work).is_some() {
+            let until = std::time::Instant::now() + Duration::from_secs(5);
+            while tsumugi_term::listening(terminal).is_none() && std::time::Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+        for (command, socket) in [("host", work), ("daemon", terminal)] {
+            if !socket.exists() {
+                continue;
+            }
+            for _ in 0..2 {
+                let result = isolated(self.0.path())
+                    .env("TSUMUGI_WORK_INSTANCE", "headless-test")
+                    .env("TSUMUGI_HOST", work)
+                    .env("TSUMUGI_DAEMON", terminal)
+                    .args([command, "stop", "--force"])
+                    .output();
+                if tsumugi_term::listening(socket).is_none() {
+                    break;
+                }
+                eprintln!(
+                    "test {command} still listening at {} after stop: {result:?}",
+                    socket.display()
+                );
+            }
+        }
+    }
 }
 
 impl Drop for Hosts {
     fn drop(&mut self) {
-        // The terminal host outlives the work host, including a failed test.
-        for command in ["daemon", "host"] {
-            let _ = isolated(self.0.path())
-                .env("TSUMUGI_WORK_INSTANCE", "headless-test")
-                .args([command, "stop"])
-                .output();
-        }
+        let root = self.0.path();
+        self.stop(&root.join("work.sock"), &root.join("term.sock"));
     }
 }
 

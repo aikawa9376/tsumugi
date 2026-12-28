@@ -238,17 +238,15 @@ fn stopping_or_restarting_the_hosts_a_command_s_own_session_runs_in_is_refused_u
 
 #[test]
 fn a_work_host_a_command_starts_for_the_hosts_of_another_instance_serves_that_instance() {
-    struct Stopped<'a>(&'a Path);
+    struct Stopped<'a>(&'a Hosts);
     impl Drop for Stopped<'_> {
         fn drop(&mut self) {
-            for command in ["daemon", "host"] {
-                let _ = isolated(self.0)
-                    .env_remove("TSUMUGI_HOST")
-                    .env_remove("TSUMUGI_DAEMON")
-                    .env("TSUMUGI_INSTANCE", "headless-work")
-                    .args([command, "stop", "--force"])
-                    .output();
-            }
+            let hosts = self.0;
+            let state = hosts.0.path().join("state/tsumugi/instances/headless-work");
+            hosts.stop(
+                &state.join("host/host.sock"),
+                &state.join("felis/daemon.sock"),
+            );
         }
     }
     let hosts = Hosts::new();
@@ -265,7 +263,7 @@ fn a_work_host_a_command_starts_for_the_hosts_of_another_instance_serves_that_in
     }
     .save(&state)
     .unwrap();
-    let _stopped = Stopped(root);
+    let _stopped = Stopped(&hosts);
     let output = isolated(root)
         .env_remove("TSUMUGI_HOST")
         .env_remove("TSUMUGI_DAEMON")
