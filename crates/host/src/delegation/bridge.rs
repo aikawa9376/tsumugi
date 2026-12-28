@@ -1128,7 +1128,12 @@ async fn notifications<W: AsyncWrite + Unpin>(
             let next: super::protocol::Delivery =
                 serde_json::from_value(next).map_err(Error::storage)?;
             let id = next.id;
-            let meta = json!({"message_id": id.to_string(), "from": next.from.map(|from| from.to_string())});
+            let mut meta = json!({"message_id": id.to_string()});
+            // Claude Code drops a notification whose meta holds anything but
+            // strings, so what no session sent, as a schedule's, names none.
+            if let Some(from) = next.from {
+                meta["from"] = json!(from.to_string());
+            }
             send(
                 &output,
                 json!({"jsonrpc": "2.0", "method": "notifications/claude/channel", "params": {
@@ -3561,6 +3566,38 @@ mod tests {
                 .unwrap()
                 .contains(&"delivered".to_owned())
         );
+    }
+
+    #[tokio::test]
+    async fn a_message_no_session_sent_names_no_sender_to_claude_code() {
+        let daemon = Fake::new();
+        let from = tsumugi_model::SessionId::new();
+        for sender in [json!(from), Value::Null] {
+            daemon.waiting.lock().unwrap().push(
+                json!({"id": tsumugi_model::MessageId::new(), "from": sender, "content": "x"}),
+            );
+        }
+        let out = exchange(
+            daemon,
+            true,
+            &[
+                rpc(1, "initialize", json!({})),
+                json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+            ],
+            Duration::from_millis(300),
+        )
+        .await;
+        let metas: Vec<&Value> = out
+            .iter()
+            .filter(|line| line["method"] == "notifications/claude/channel")
+            .map(|line| &line["params"]["meta"])
+            .collect();
+        assert_eq!(metas.len(), 2);
+        let named: Vec<&Value> = metas.iter().filter_map(|meta| meta.get("from")).collect();
+        assert_eq!(named, [&json!(from.to_string())]);
+        for meta in metas {
+            assert!(meta.as_object().unwrap().values().all(Value::is_string));
+        }
     }
 
     #[tokio::test]

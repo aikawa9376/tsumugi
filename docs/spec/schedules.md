@@ -233,6 +233,7 @@ A failed command exits 1 and a command not understood exits 2.
 - a one-time schedule waits for a sleeping session and pauses for one that ended
 - a wake-up is enabled as it is set and wakes the bot of a Home Chat and else the session
 - a wake-up outlives a new Home Chat and a restarted host and is delivered once
+- a tick reaches Claude Code naming no sender, as Claude Code drops one that names an empty one
 - a cancelled wake-up is not delivered
 - wake-ups are bounded for each owner and listed and cancelled only by their owner
 - a one-time trigger is composed from its date and time
