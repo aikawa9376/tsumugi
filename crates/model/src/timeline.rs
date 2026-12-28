@@ -116,16 +116,20 @@ pub enum Op {
 impl Entry {
     /// The note the last of its changes that sets one writes, empty ones left out.
     pub fn latest_note(&self) -> Option<&str> {
-        self.ops.iter().rev().find_map(|op| match op {
-            Op::Add { note, .. } | Op::Update { note, .. } => {
-                note.as_deref().filter(|note| !note.trim().is_empty())
-            }
-            Op::Remove { .. } => None,
-        })
+        self.ops.iter().rev().find_map(Op::note)
     }
 }
 
 impl Op {
+    fn note(&self) -> Option<&str> {
+        match self {
+            Op::Add { note, .. } | Op::Update { note, .. } => {
+                note.as_deref().filter(|note| !note.trim().is_empty())
+            }
+            Op::Remove { .. } => None,
+        }
+    }
+
     pub fn id(&self) -> &str {
         match self {
             Op::Add { id, .. } | Op::Update { id, .. } | Op::Remove { id } => id,
@@ -253,13 +257,21 @@ impl Timeline {
     /// Makes the call `entry`, skipping each operation that cannot apply;
     /// why each skipped one could not.
     pub fn apply(&mut self, entry: &Entry) -> Vec<String> {
+        self.apply_with_note(entry).0
+    }
+
+    /// Also return the last nonempty note of a change that took effect.
+    pub fn apply_with_note<'a>(&mut self, entry: &'a Entry) -> (Vec<String>, Option<&'a str>) {
         let mut refused = Vec::new();
+        let mut latest = None;
         for op in &entry.ops {
             if let Err(why) = self.apply_op(entry.at_ms, op) {
                 refused.push(format!("{}: {why}", op.id()));
+            } else if let Some(note) = op.note() {
+                latest = Some(note);
             }
         }
-        refused
+        (refused, latest)
     }
 
     fn apply_op(&mut self, at_ms: u64, op: &Op) -> Result<(), String> {

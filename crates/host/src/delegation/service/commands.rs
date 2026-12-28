@@ -916,7 +916,7 @@ pub(super) async fn record_timeline(
                 at_ms: crate::delegation::now_ms(),
                 ops,
             };
-            let refused = timeline.apply(&entry);
+            let (refused, latest) = timeline.apply_with_note(&entry);
             if refused.len() == entry.ops.len() - usize::from(retired) {
                 return Err(Error::new(
                     Code::Invalid,
@@ -931,7 +931,7 @@ pub(super) async fn record_timeline(
                 ));
             }
             store.record_timeline(&code, &entry)?;
-            if let Some(note) = entry.latest_note() {
+            if let Some(note) = latest {
                 let worktree = tsumugi_sys::fs::canonicalize(&cwd).unwrap_or(cwd);
                 store.note_checkpoint(&worktree, &tsumugi_model::comment_of(note))?;
             }

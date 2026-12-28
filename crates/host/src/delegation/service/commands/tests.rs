@@ -459,6 +459,23 @@ async fn the_last_note_of_a_timeline_call_becomes_the_line_of_the_callers_worktr
     assert_eq!(said.comment, "");
 }
 
+#[tokio::test]
+async fn a_refused_timeline_note_never_reaches_the_checkpoint() {
+    let (_dir, context, caller, _) = conversation_watch("review");
+    record_timeline(
+        &context,
+        &caller,
+        tasks(json!([
+            {"op": "add", "id": "a", "title": "Read", "note": "accepted"},
+            {"op": "add", "id": "a", "title": "Duplicate", "note": "refused"}
+        ])),
+    )
+    .await
+    .unwrap();
+    let kept = context.store.lock().unwrap().checkpoints().unwrap();
+    assert_eq!(kept[0].noted, "accepted");
+}
+
 fn checkpoint(words: Value) -> protocol::WorktreeCheckpoint {
     serde_json::from_value(words).unwrap()
 }
