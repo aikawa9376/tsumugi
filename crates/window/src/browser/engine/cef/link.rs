@@ -3,7 +3,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
+use std::io::{BufRead, BufReader, ErrorKind, Write};
 use std::net::Shutdown;
 use std::os::fd::AsRawFd;
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -49,8 +49,11 @@ impl Chromium {
     /// The CEF this window can draw pages with, or why it can not.
     pub fn installed() -> Result<Runtime, String> {
         let display = gtk::gdk::Display::default().ok_or("no desktop display")?;
-        if display.type_().name() != "GdkX11Display" {
-            return Err("the window is not an X11 one".into());
+        if !matches!(
+            display.type_().name(),
+            "GdkX11Display" | "GdkWaylandDisplay"
+        ) {
+            return Err("unsupported display backend".into());
         }
         let given = std::env::var_os("CEF_PATH").filter(|path| !path.is_empty());
         tsumugi_cef::find(given.as_deref().map(Path::new), &crate::paths::data_dir())
@@ -107,7 +110,7 @@ fn start(runtime: &Runtime, data: &Path) -> std::io::Result<UnixStream> {
         .arg(format!("--{CONNECT}={}", socket.display()))
         .arg(format!("--{DATA}={}", data.display()))
         .arg(format!("--{SCALE}={}", scale()))
-        .env("GDK_BACKEND", "x11")
+        .env("GDK_BACKEND", if wayland() { "wayland" } else { "x11" })
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(if tracing::enabled!(tracing::Level::DEBUG) {
@@ -162,7 +165,15 @@ fn accept(
     BufReader::with_capacity(1, &stream).read_until(b'\n', &mut line)?;
     stream.set_read_timeout(None)?;
     match serde_json::from_slice(&line) {
-        Ok(Tell::Ready { protocol: PROTOCOL }) => Ok(stream),
+        Ok(Tell::Ready {
+            protocol: PROTOCOL,
+            wayland: backend,
+        }) if backend == wayland() => Ok(stream),
+        Ok(Tell::Ready {
+            protocol: PROTOCOL, ..
+        }) => Err(std::io::Error::other(
+            "Chromium is already using this data directory on the other display backend (X11 or Wayland)",
+        )),
         _ => Err(std::io::Error::other(
             "it was built for another version of Tsumugi",
         )),
@@ -207,7 +218,8 @@ pub(super) struct Link {
 
 impl Link {
     fn over(stream: UnixStream) -> std::io::Result<Rc<Self>> {
-        let mut from = stream.try_clone()?;
+        let mut files = std::collections::VecDeque::new();
+        let from = stream.try_clone()?;
         let fd = from.as_raw_fd();
         let link = Rc::new(Self {
             stream,
@@ -227,7 +239,7 @@ impl Link {
                     return glib::ControlFlow::Break;
                 };
                 // The socket is ready, so this does not wait.
-                let told = match from.read(&mut bytes) {
+                let told = match tsumugi_cef::pictures::receive(&from, &mut bytes, &mut files) {
                     Ok(0) => Err(ErrorKind::UnexpectedEof.into()),
                     Ok(n) => lines.push::<Tell>(&bytes[..n]),
                     Err(error) if error.kind() == ErrorKind::Interrupted => Ok(Vec::new()),
@@ -236,7 +248,19 @@ impl Link {
                 match told {
                     Ok(told) => {
                         for tell in told {
-                            link.told(tell);
+                            if let Tell::Picture {
+                                page,
+                                frame,
+                                size,
+                                popup,
+                            } = tell
+                            {
+                                if let Some(file) = files.pop_front() {
+                                    link.picture(page, frame, size, popup, file)
+                                }
+                            } else {
+                                link.told(tell);
+                            }
                         }
                         glib::ControlFlow::Continue
                     }
@@ -314,7 +338,7 @@ impl Link {
 
     fn told(&self, tell: Tell) {
         let page = match &tell {
-            Tell::Ready { .. } => return,
+            Tell::Picture { .. } | Tell::Ready { .. } => return,
             Tell::Downloaded { download, ok } => {
                 let ended = self.downloads.borrow_mut().remove(download);
                 if let Some(ended) = ended {
@@ -440,5 +464,26 @@ mod tests {
             id: [0; 32],
         };
         assert_eq!(data(&profile), Path::new("/data/tsumugi/browser/chromium"));
+    }
+}
+
+fn wayland() -> bool {
+    gtk::gdk::Display::default().is_some_and(|d| d.type_().name() == "GdkWaylandDisplay")
+}
+
+impl Link {
+    fn picture(&self, page: PageId, frame: u64, size: [i32; 2], popup: bool, file: std::fs::File) {
+        let shown = match self.members.borrow().get(&page) {
+            Some(Member::Page(p)) => p
+                .place
+                .borrow()
+                .as_ref()
+                .is_some_and(|(_, host)| host.present(frame, size, popup, &file)),
+            Some(Member::Popup(p)) => p.host.present(frame, size, popup, &file),
+            _ => false,
+        };
+        if !shown {
+            self.ask(&Ask::Release { page, frame })
+        }
     }
 }

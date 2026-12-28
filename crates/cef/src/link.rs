@@ -51,7 +51,10 @@ impl Link {
             questions: Mutex::default(),
             next: AtomicU64::new(1),
         });
-        link.tell(&Tell::Ready { protocol: PROTOCOL });
+        link.tell(&Tell::Ready {
+            protocol: PROTOCOL,
+            wayland: crate::wayland(),
+        });
         let serving = link.clone();
         std::thread::Builder::new()
             .name("window".into())
@@ -59,6 +62,12 @@ impl Link {
         Ok(link)
     }
 
+    pub fn picture(&self, file: &std::fs::File, tell: &Tell) {
+        let mut out = lock(&self.out);
+        if tsumugi_cef::pictures::send(&mut out, file, tell).is_err() {
+            let _ = out.shutdown(Shutdown::Both);
+        }
+    }
     pub fn tell(&self, tell: &Tell) {
         let mut out = lock(&self.out);
         if tsumugi_cef::write(&mut *out, tell).is_err() {

@@ -20,7 +20,8 @@ unsafe extern "C" {
     fn gdk_wayland_window_get_wl_surface(window: *mut gtk::gdk::ffi::GdkWindow) -> *mut c_void;
 }
 
-struct DispatchState;
+#[derive(Default)]
+struct DispatchState(Vec<u64>);
 impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for DispatchState {
     fn event(
         _: &mut Self,
@@ -38,7 +39,10 @@ delegate_noop!(DispatchState: WlSubsurface);
 delegate_noop!(DispatchState: WlRegion);
 delegate_noop!(DispatchState: ignore WlSurface);
 
-pub(super) struct Child {
+pub(crate) struct Child {
+    state: DispatchState,
+    shm: Option<wl_shm::WlShm>,
+    globals: wayland_client::globals::GlobalList,
     queue: EventQueue<DispatchState>,
     surface: WlSurface,
     role: WlSubsurface,
@@ -95,6 +99,9 @@ impl Child {
         Ok((
             Self {
                 queue,
+                globals,
+                state: DispatchState::default(),
+                shm: None,
                 surface,
                 role,
                 position: None,
@@ -103,9 +110,9 @@ impl Child {
         ))
     }
 
-    pub(super) fn place(&mut self, x: i32, y: i32, scale: i32) -> Result<bool, String> {
+    pub(crate) fn place(&mut self, x: i32, y: i32, scale: i32) -> Result<bool, String> {
         self.queue
-            .dispatch_pending(&mut DispatchState)
+            .dispatch_pending(&mut self.state)
             .map_err(|e| e.to_string())?;
         if self.position == Some((x, y, scale)) {
             return Ok(false);
@@ -122,5 +129,60 @@ impl Drop for Child {
     fn drop(&mut self) {
         self.role.destroy();
         self.surface.destroy();
+    }
+}
+
+use std::os::fd::AsFd;
+use wayland_client::protocol::{wl_buffer, wl_shm, wl_shm_pool};
+delegate_noop!(DispatchState: ignore wl_shm::WlShm);
+delegate_noop!(DispatchState: wl_shm_pool::WlShmPool);
+impl Dispatch<wl_buffer::WlBuffer, u64> for DispatchState {
+    fn event(
+        state: &mut Self,
+        buffer: &wl_buffer::WlBuffer,
+        _: wl_buffer::Event,
+        id: &u64,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        buffer.destroy();
+        state.0.push(*id);
+    }
+}
+
+impl Child {
+    pub(crate) fn shared(parent: &gtk::gdk::Window) -> Result<Self, String> {
+        let (mut child, _) = Self::new(parent)?;
+        child.shm = Some(
+            child
+                .globals
+                .bind(&child.queue.handle(), 1..=1, ())
+                .map_err(|e| e.to_string())?,
+        );
+        Ok(child)
+    }
+
+    pub(crate) fn detach(&self) {
+        self.surface.attach(None, 0, 0);
+        self.surface.commit();
+    }
+
+    pub(crate) fn present(&self, file: &std::fs::File, len: i32, [w, h]: [i32; 2], id: u64) {
+        let q = self.queue.handle();
+        let pool = self
+            .shm
+            .as_ref()
+            .unwrap()
+            .create_pool(file.as_fd(), len, &q, ());
+        let buffer = pool.create_buffer(0, w, h, w * 4, wl_shm::Format::Argb8888, &q, id);
+        pool.destroy();
+        self.surface.attach(Some(&buffer), 0, 0);
+        self.surface.damage(0, 0, w, h);
+        self.surface.commit();
+    }
+
+    pub(crate) fn released(&mut self) -> Vec<u64> {
+        let _ = self.queue.dispatch_pending(&mut self.state);
+        std::mem::take(&mut self.state.0)
     }
 }

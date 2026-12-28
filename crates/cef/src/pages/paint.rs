@@ -1,0 +1,129 @@
+use super::*;
+use std::os::unix::fs::FileExt;
+use tsumugi_cef::pictures;
+
+#[cfg(test)]
+#[test]
+fn only_the_matching_release_allows_a_buffer_to_be_written_again() {
+    let mut pool = Pool::default();
+    for id in 1..=3 {
+        assert!(pool.write(id, [1, 1], &[0; 4]).is_some())
+    }
+    assert!(pool.write(4, [1, 1], &[0; 4]).is_none());
+    assert!(!pool.release(7));
+    assert!(pool.release(2));
+    assert!(pool.write(5, [2, 1], &[0; 8]).is_some());
+    assert!(!pool.release(2));
+}
+
+#[derive(Default)]
+struct Pool {
+    slots: Vec<(Option<u64>, [i32; 2], std::fs::File)>,
+    pending: bool,
+}
+
+impl Pool {
+    fn write(&mut self, id: u64, size: [i32; 2], pixels: &[u8]) -> Option<&std::fs::File> {
+        let len = pictures::bytes(size)?;
+        let index = self
+            .slots
+            .iter()
+            .position(|s| s.0.is_none())
+            .unwrap_or(self.slots.len());
+        if index == 3 {
+            self.pending = true;
+            return None;
+        }
+        if index == self.slots.len() {
+            self.slots.push((None, size, pictures::allocate(len).ok()?))
+        }
+        let slot = &mut self.slots[index];
+        if size != slot.1 {
+            *slot = (None, size, pictures::allocate(len).ok()?)
+        }
+        slot.2.write_all_at(pixels, 0).ok()?;
+        slot.0 = Some(id);
+        self.pending = false;
+        Some(&slot.2)
+    }
+
+    fn release(&mut self, id: u64) -> bool {
+        if let Some(slot) = self.slots.iter_mut().find(|s| s.0 == Some(id)) {
+            slot.0 = None;
+            return std::mem::take(&mut self.pending);
+        }
+        false
+    }
+}
+
+#[derive(Default)]
+pub(super) struct View {
+    pub size: [i32; 2],
+    pub scale: i32,
+    next: u64,
+    pools: [Pool; 2],
+}
+impl View {
+    pub fn new(size: [i32; 2]) -> Self {
+        Self {
+            size,
+            scale: 1,
+            ..Default::default()
+        }
+    }
+    pub fn release(&mut self, id: u64) -> Option<PaintElementType> {
+        if self.pools[0].release(id) {
+            Some(PaintElementType::VIEW)
+        } else if self.pools[1].release(id) {
+            Some(PaintElementType::POPUP)
+        } else {
+            None
+        }
+    }
+    fn rect(&self) -> Rect {
+        let [width, height] = self.size.map(|v| (v / self.scale.max(1)).max(1));
+        Rect {
+            x: 0,
+            y: 0,
+            width,
+            height,
+        }
+    }
+}
+wrap_render_handler! {
+    struct Paint { own:Own, }
+    impl RenderHandler {
+        fn view_rect(&self,_browser:Option<&mut Browser>,rect:Option<&mut Rect>){
+            if let Some(rect)=rect { *rect=self.own.with(|p|p.view.rect()).unwrap_or_else(||View::default().rect()); }
+        }
+        fn screen_info(&self,_browser:Option<&mut Browser>,info:Option<&mut ScreenInfo>)->i32{
+            let Some(info)=info else{return 0};
+            self.own.with(|p|{
+                info.device_scale_factor=p.view.scale.max(1) as f32;
+                info.rect=p.view.rect();
+                info.available_rect=p.view.rect();
+                1
+            }).unwrap_or(0)
+        }
+        fn on_paint(&self,_browser:Option<&mut Browser>,kind:PaintElementType,_dirty:Option<&[Rect]>,buffer:*const u8,width:i32,height:i32){
+            let size=[width,height];
+            let Some(len)=pictures::bytes(size) else{return};
+            if buffer.is_null(){return}
+            // SAFETY: CEF supplies a complete BGRA bitmap until on_paint returns.
+            let pixels=unsafe{std::slice::from_raw_parts(buffer,len as usize)};
+            self.own.with(|p|{
+                if !p.shown{return}
+                let popup=kind==PaintElementType::POPUP;
+                let view=&mut p.view;
+                view.next+=1;
+                let frame=view.next;
+                if let Some(file)=view.pools[popup as usize].write(frame,size,pixels){
+                    self.own.link.picture(file,&Tell::Picture{page:self.own.page,frame,size,popup});
+                }
+            });
+        }
+    }
+}
+pub(super) fn handler(own: Own) -> RenderHandler {
+    Paint::new(own)
+}

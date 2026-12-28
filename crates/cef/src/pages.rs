@@ -10,6 +10,7 @@ use std::sync::{Arc, OnceLock};
 use cef::*;
 use tsumugi_cef::{Ask, PageId, Place, Tell};
 
+mod paint;
 use crate::devtools;
 use crate::link::{Answer, Link};
 use crate::records::{Out, Records};
@@ -20,6 +21,7 @@ pub static START: OnceLock<PathBuf> = OnceLock::new();
 
 #[derive(Default)]
 struct Page {
+    view: paint::View,
     /// None until Chromium has made it.
     browser: Option<Browser>,
     /// Whether it does what it is asked. Until then it is at `BLANK`, unless
@@ -199,6 +201,8 @@ pub fn asked(link: &Arc<Link>, ask: Ask) {
         | Ask::Reload { page, .. }
         | Ask::Back { page }
         | Ask::Forward { page }
+        | Ask::Scale { page, .. }
+        | Ask::Release { page, .. }
         | Ask::Resize { page, .. }
         | Ask::Show { page, .. }
         | Ask::Focus { page, .. }
@@ -245,6 +249,7 @@ fn open(link: &Arc<Link>, ask: Ask) {
     // Chromium says nothing of what a page asked for before its log followed
     // it, and lets none be followed before it has loaded something.
     let first = Page {
+        view: paint::View::new(size),
         waiting: vec![Ask::Load { page, url }],
         ..Page::default()
     };
@@ -273,7 +278,10 @@ fn open(link: &Arc<Link>, ask: Ask) {
             Some(&inside(parent, size)),
             Some(&mut own.client()),
             Some(&CefString::from(BLANK)),
-            Some(&BrowserSettings::default()),
+            Some(&BrowserSettings {
+                windowless_frame_rate: 60,
+                ..Default::default()
+            }),
             given.as_mut(),
             context.as_mut(),
         ) == 1;
@@ -285,6 +293,13 @@ fn open(link: &Arc<Link>, ask: Ask) {
 /// Drawn by itself, without a browser's own toolbar, in the X11 window
 /// `parent`.
 fn inside(parent: u64, [width, height]: [i32; 2]) -> WindowInfo {
+    if crate::wayland() {
+        return WindowInfo {
+            windowless_rendering_enabled: 1,
+            runtime_style: RuntimeStyle::ALLOY,
+            ..Default::default()
+        };
+    }
     WindowInfo {
         runtime_style: RuntimeStyle::ALLOY,
         ..Default::default()
@@ -319,6 +334,20 @@ fn act(own: &Own, browser: &Browser, ask: Ask) {
         }
         Ask::Back { .. } => browser.go_back(),
         Ask::Forward { .. } => browser.go_forward(),
+        Ask::Scale { scale, .. } => {
+            own.with(|p| p.view.scale = scale.clamp(1, 16));
+            host.notify_screen_info_changed();
+            host.was_resized();
+        }
+        Ask::Release { frame, .. } => {
+            if let Some(kind) = own.with(|p| p.view.release(frame)).flatten() {
+                host.invalidate(kind)
+            }
+        }
+        Ask::Resize { size, .. } if crate::wayland() => {
+            own.with(|p| p.view.size = size);
+            host.was_resized();
+        }
         Ask::Resize { size, .. } => resize(host.window_handle(), size),
         Ask::Show { on, .. } => {
             own.with(|page| page.shown = on);
@@ -584,7 +613,14 @@ impl Own {
         if let Some((Some(browser), on)) = seen
             && let Some(host) = browser.host()
         {
-            show(host.window_handle(), on);
+            if crate::wayland() {
+                host.was_hidden((!on).into());
+                if on {
+                    host.invalidate(PaintElementType::VIEW)
+                }
+            } else {
+                show(host.window_handle(), on);
+            }
         }
     }
 
@@ -635,6 +671,7 @@ wrap_client! {
     }
 
     impl Client {
+ fn render_handler(&self)->Option<RenderHandler>{crate::wayland().then(||paint::handler(self.own.clone()))}
         fn display_handler(&self) -> Option<DisplayHandler> {
             Some(Display::new(self.own.clone()))
         }
@@ -903,7 +940,7 @@ wrap_life_span_handler! {
                 return REFUSE;
             };
             let popup = Own { link: self.own.link.clone(), page };
-            PAGES.with_borrow_mut(|pages| pages.open.insert(popup.key(), Page { closes: true, ..Page::default() }));
+            PAGES.with_borrow_mut(|pages| pages.open.insert(popup.key(), Page { view:paint::View::new(size), closes: true, ..Page::default() }));
             self.own.with(|opener| opener.popups.insert(popup_id, page));
             *info = inside(parent, size);
             *client = Some(popup.client());

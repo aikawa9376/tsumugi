@@ -91,6 +91,7 @@ union Event {
 }
 
 pub(super) struct Host {
+    surfaces: Rc<RefCell<Surfaces>>,
     area: gtk::DrawingArea,
     window: u64,
     keys: Rc<Keys>,
@@ -176,6 +177,9 @@ impl Host {
         container.pack_start(&area, true, true, 0);
         area.show();
         area.realize();
+        if area.display().type_().name() == "GdkWaylandDisplay" {
+            return Ok(Self::windowless(area));
+        }
         let window = window_of(&area).ok_or("The page has no X11 window to be drawn in")?;
         // The program finds the window only once the X server has made it.
         area.display().sync();
@@ -208,6 +212,7 @@ impl Host {
                 (top, handler)
             });
         Ok(Self {
+            surfaces: Default::default(),
             area,
             window,
             keys,
@@ -217,6 +222,11 @@ impl Host {
 
     /// The page drawn here, which is told when it has the keys.
     pub fn serve(&self, link: &Rc<Link>, page: PageId) {
+        {
+            let mut s = self.surfaces.borrow_mut();
+            s.children = Default::default();
+            s.pending = 0;
+        }
         *self.keys.page.borrow_mut() = Some((Rc::downgrade(link), page));
     }
 
@@ -238,6 +248,9 @@ impl Host {
     /// The page took the keys, as by a click: GTK's own focus follows, so
     /// that whatever takes it next takes the keys back.
     pub fn focused(&self) {
+        if self.window == 0 {
+            return;
+        }
         // It took the keys it was given, after they were taken back.
         let recalled = self.keys.recalled.get();
         if recalled.is_some_and(|at| at.elapsed() < TAKEN_WITHIN)
@@ -340,4 +353,135 @@ fn take_back(top: &gtk::Window) {
         XSync(x, 0);
         gdk_x11_display_error_trap_pop_ignored(gdk);
     }
+}
+
+use crate::native_layer::gpu::wayland::Child;
+
+#[derive(Default)]
+struct Surfaces {
+    children: [Option<Child>; 2],
+    pending: usize,
+    polling: bool,
+    offset: [i32; 2],
+}
+
+impl Keys {
+    fn ask(&self, make: impl FnOnce(PageId) -> Ask) {
+        if let Some((link, page)) = self.page.borrow().as_ref()
+            && let Some(link) = link.upgrade()
+        {
+            link.ask(&make(*page))
+        }
+    }
+}
+
+impl Host {
+    fn windowless(area: gtk::DrawingArea) -> Self {
+        let surfaces = Rc::new(RefCell::new(Surfaces::default()));
+        let keys = Rc::new(Keys::default());
+        let layers = surfaces.clone();
+        area.connect_unmap(move |_| {
+            for layer in layers.borrow().children.iter().flatten() {
+                layer.detach()
+            }
+        });
+        let layers = surfaces.clone();
+        area.connect_size_allocate(move |area, _| {
+            let mut layers = layers.borrow_mut();
+            let offset = layers.offset;
+            for (i, layer) in layers.children.iter_mut().enumerate() {
+                if let Some(layer) = layer {
+                    let _ = position(area, layer, if i == 0 { [0, 0] } else { offset });
+                }
+            }
+        });
+        let scaled = keys.clone();
+        area.connect_scale_factor_notify(move |area| {
+            let scale = area.scale_factor().max(1);
+            scaled.ask(|page| Ask::Scale { page, scale });
+            scaled.ask(|page| Ask::Resize {
+                page,
+                size: [
+                    area.allocated_width() * scale,
+                    area.allocated_height() * scale,
+                ],
+            });
+        });
+        Self {
+            area,
+            surfaces,
+            keys,
+            window: 0,
+            around: None,
+        }
+    }
+
+    pub fn present(&self, frame: u64, size: [i32; 2], popup: bool, file: &std::fs::File) -> bool {
+        if self.window != 0 || !self.area.is_mapped() {
+            return false;
+        }
+        let Some(len) = tsumugi_cef::pictures::bytes(size) else {
+            return false;
+        };
+        let scale = self.area.scale_factor().max(1);
+        if size.iter().any(|n| n % scale != 0) || !tsumugi_cef::pictures::valid(file, len) {
+            return false;
+        }
+        let mut layers = self.surfaces.borrow_mut();
+        let offset = if popup { layers.offset } else { [0, 0] };
+        let layer = &mut layers.children[popup as usize];
+        if layer.is_none() {
+            let Some(window) = self.area.window() else {
+                return false;
+            };
+            match Child::shared(&window.toplevel()) {
+                Ok(child) => *layer = Some(child),
+                Err(e) => {
+                    tracing::warn!("Cannot display Chromium: {e}");
+                    return false;
+                }
+            }
+        }
+        let layer = layer.as_mut().unwrap();
+        if position(&self.area, layer, offset).is_none() {
+            return false;
+        }
+        layer.present(file, len, size, frame);
+        layers.pending += 1;
+        if !layers.polling {
+            layers.polling = true;
+            let (weak, keys) = (Rc::downgrade(&self.surfaces), Rc::downgrade(&self.keys));
+            gtk::glib::timeout_add_local(Duration::from_millis(8), move || {
+                use gtk::glib::ControlFlow;
+                let (Some(layers), Some(keys)) = (weak.upgrade(), keys.upgrade()) else {
+                    return ControlFlow::Break;
+                };
+                let mut layers = layers.borrow_mut();
+                let mut released = 0;
+                for layer in layers.children.iter_mut().flatten() {
+                    for frame in layer.released() {
+                        keys.ask(|page| Ask::Release { page, frame });
+                        released += 1;
+                    }
+                }
+                layers.pending -= released;
+                layers.polling = layers.pending > layers.children.iter().flatten().count();
+                if layers.polling {
+                    ControlFlow::Continue
+                } else {
+                    ControlFlow::Break
+                }
+            });
+        }
+        true
+    }
+}
+
+fn position(area: &gtk::DrawingArea, layer: &mut Child, [x, y]: [i32; 2]) -> Option<()> {
+    let parent = area.toplevel()?;
+    let (x, y) = area.translate_coordinates(&parent, x, y)?;
+    if layer.place(x, y, area.scale_factor().max(1)).ok()? {
+        parent.queue_draw()
+    }
+    Some(())
 }

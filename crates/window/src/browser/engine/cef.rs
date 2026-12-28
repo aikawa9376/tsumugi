@@ -133,6 +133,12 @@ impl Page {
             url: url.into(),
             scripts: self.scripts.iter().map(|s| (*s).into()).collect(),
         });
+        if host.window() == 0 {
+            link.ask(&Ask::Scale {
+                page,
+                scale: host.area().scale_factor(),
+            });
+        }
         if self.shown.get() {
             link.ask(&Ask::Show { page, on: true });
         }
@@ -194,7 +200,10 @@ impl Page {
                 Termination::Crashed
             }),
             Tell::Closed { .. } => self.lost(),
-            Tell::Ready { .. } | Tell::Title { .. } | Tell::Downloaded { .. } => {}
+            Tell::Picture { .. }
+            | Tell::Ready { .. }
+            | Tell::Title { .. }
+            | Tell::Downloaded { .. } => {}
         }
     }
 

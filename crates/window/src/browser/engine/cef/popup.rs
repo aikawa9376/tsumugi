@@ -21,7 +21,7 @@ const LARGEST: [i32; 2] = [1600, 1200];
 pub(super) struct Popup {
     window: gtk::Window,
     site: gtk::Label,
-    host: Host,
+    pub(super) host: Host,
     link: Weak<Link>,
     page: PageId,
     /// The page of the view the popup came from, and its name.

@@ -71,6 +71,7 @@ mod browser {
         };
         let path = |path: &Path| CefString::from(&*path.to_string_lossy());
         let settings = Settings {
+            windowless_rendering_enabled: crate::wayland().into(),
             root_cache_path: CefString::from(data.as_str()),
             resources_dir_path: path(&here),
             locales_dir_path: path(&here.join("locales")),
@@ -147,9 +148,7 @@ mod browser {
                     return;
                 };
                 for (name, value) in [
-                    // The pages are placed in X11 windows, even on a Wayland
-                    // desktop.
-                    ("ozone-platform", "x11"),
+                    ("ozone-platform", if crate::wayland(){"wayland"}else{"x11"}),
                     // Else opening a page can ask to unlock the desktop's
                     // keyring, for cookies that WebKitGTK keeps as they are.
                     ("password-store", "basic"),
@@ -197,4 +196,9 @@ mod browser {
             }
         }
     }
+}
+
+#[cfg(target_os = "linux")]
+fn wayland() -> bool {
+    std::env::var_os("GDK_BACKEND").is_some_and(|s| s == "wayland")
 }

@@ -7,7 +7,7 @@ use felis_shaping::{CellMetrics, InstalledFamily};
 use tokio::sync::{Notify, mpsc};
 
 mod surface;
-mod wayland;
+pub(crate) mod wayland;
 pub(crate) use surface::Host;
 use surface::Target;
 
