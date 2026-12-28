@@ -127,6 +127,7 @@ pub(crate) struct AppCtx {
     /// read for the details, which changes every second or two: those are
     /// `readings`, and what reads both joins them with `Hosts::joined`.
     pub(crate) hosts: Signal<Hosts>,
+    pub(crate) bot_pictures: Signal<crate::bot_picture::Cache>,
     /// What each environment's host read for the details.
     pub(crate) readings: Signal<Readings>,
     pub(crate) system_usage: Signal<Samples>,
@@ -293,6 +294,7 @@ pub(crate) fn use_app() -> AppCtx {
             chrome: Signal::new(view.chrome.clone()),
             config: Signal::new(view.config.clone()),
             host: Signal::new(view.hosts.own().without_details()),
+            bot_pictures: Signal::new(Default::default()),
             hosts: Signal::new(view.hosts.without_details()),
             readings,
             system_usage,
@@ -586,6 +588,7 @@ impl AppCtx {
         if !hosts.same_but_details(&held.peek()) {
             let apart = hosts.without_details();
             host.set(apart.own().clone());
+            crate::bot_picture::Cache::prune(self.bot_pictures, &apart);
             held.set(apart);
         }
         publish_readings(|| host_readings(hosts), readings, self.system_usage);

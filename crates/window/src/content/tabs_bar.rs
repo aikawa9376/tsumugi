@@ -25,6 +25,7 @@ use tsumugi_core::overlay::context_menu::Target;
 struct TabRow {
     tab: Tab,
     name: String,
+    bot: Option<tsumugi_model::bot::Bot>,
     code: Option<tsumugi_model::SessionCode>,
     state: Option<standing::Standing>,
     mark: Option<(Icon, &'static str)>,
@@ -82,6 +83,7 @@ fn tab_rows(
             TabRow {
                 shell,
                 conversation: view.conversation(&shows),
+                bot: crate::bot_picture::of_tab(work, &shows).cloned(),
                 tab: shows,
                 name,
                 code,
@@ -140,7 +142,7 @@ pub(super) fn TabsBar(drafted: ReadSignal<HashSet<Tab>>, onclose: EventHandler<T
         .into_iter()
         .enumerate()
         .map(|(n, (place, at, row))| {
-            let TabRow { tab, name, code, state, mark, count, focused, shell, conversation } = row;
+            let TabRow { tab, name, bot, code, state, mark, count, focused, shell, conversation } = row;
             let is_active = Some(at) == shown_at;
             let conversation_tab = groups[n];
             // The first tab of the other group stands a little apart.
@@ -175,6 +177,7 @@ pub(super) fn TabsBar(drafted: ReadSignal<HashSet<Tab>>, onclose: EventHandler<T
                     oncontextmenu: menu_opener(app, target),
                     span { class: "tab-number", "{number}" }
                     if let Some(runs) = shell { TerminalMark { runs } }
+                    else if let Some(bot) = &bot { {crate::bot_picture::picture(tab.environment(), bot, 15)} }
                     else { PlaceMark { icon: kind_icon(&tab), size: 13, hue: kind_hue(&tab) } }
                     if let Some((g, icon, tip)) = glyph_class {
                         StateGlyph { class: g, icon, size: 13, title: tip }

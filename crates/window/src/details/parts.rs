@@ -712,6 +712,7 @@ fn BotHead() -> Element {
     rsx! {
         Section { label: "{bot.name}",
             Facts {
+                Fact { label: "Picture", {crate::bot_picture::picture(&environment, bot, 24)} }
                 if let Some(role)=&bot.role { Fact { label: "Role", span { class: "details-facts-value", "{role}" } } }
                 if !bot.description.trim().is_empty() { Fact { label: "Description", span { class: "details-facts-value", "{bot.description}" } } }
                 Fact { label: "Project", span { class: "details-facts-value", "{project}" } }

@@ -111,6 +111,7 @@ pub(super) fn SessionHead(live_input_ms: Option<u64>, now_ms: u64) -> Element {
                 }
             }
             if let Some(bot) = &bot {
+                div { {crate::bot_picture::picture(&environment, bot, 16)} " {bot.name}" }
                 super::parts::BotActions { environment: environment.clone(), bot: bot.clone(), running: true }
             }
         }
@@ -342,6 +343,14 @@ pub(super) fn GroupedRows(
                                         "{r.tag}"
                                         CopyValue { text: r.tag.clone() }
                                     }
+                                } else if let Some(Entry::Overview(row)) = rows.get(local)
+                                    && row.group == Group::ProjectBots
+                                    && let Some(tab) = &row.target {
+                                    {let hosts = app.hosts.read();
+                                     match crate::bot_picture::of_tab(hosts.work(tab.environment()), tab) {
+                                         Some(bot) => crate::bot_picture::picture(tab.environment(), bot, 16),
+                                         None => rsx! { IconView { icon: r.icon, size: 13 } },
+                                     }}
                                 } else if let Some(thumb) = &r.thumb {
                                     img { class: "details-thumb", src: "{thumb}", alt: "" }
                                 } else if r.tone.is_empty() {

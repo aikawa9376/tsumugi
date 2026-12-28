@@ -680,6 +680,7 @@ fn StartForm(
         .unwrap_or_default();
     let bot_fields = crate::new_task::bot_field(
         &format!("issue-{}-bot", issue.id),
+        &environment,
         &bots,
         as_bot(),
         EventHandler::new(move |bot| as_bot.set(bot)),

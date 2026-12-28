@@ -654,3 +654,21 @@ fn a_hibernated_session_and_one_whose_program_exited_are_offered_as_they_are_mar
         [("sleeps", "hibernated"), ("exited", "exited")]
     );
 }
+
+#[test]
+fn bot_picture_in_the_picker_follows_the_id_even_for_matching_names() {
+    let offers = ["p1", "p2"].map(|id| {
+        Choice::Bot(BotOffer {
+            environment: EnvironmentId::new("work"),
+            project: "Project".into(),
+            bot: tsumugi_model::testing::project(id, "Project")
+                .bot(id, "Bot", "/home")
+                .build()
+                .bots
+                .remove(0),
+            file: None,
+        })
+    });
+    let rows = labelled_lines(&offers, Path::new("/"), |_| None);
+    assert_eq!(rows[1].bot.as_ref().unwrap().bot.id, "p2");
+}

@@ -143,6 +143,7 @@ pub(crate) fn ScheduleEditor(
             });
         })
     };
+    let picture_environment = environment.clone();
     let change = EventHandler::new(move |(id, ask): (String, Ask)| {
         if !rows.write().start() {
             return;
@@ -155,6 +156,7 @@ pub(crate) fn ScheduleEditor(
     });
     rsx! {
         EditorBody {
+            environment: picture_environment,
             schedules, owner, sessions, open, draft, saving: saving(), error, rows,
             onsave: save,
             onchange: change,
@@ -164,6 +166,7 @@ pub(crate) fn ScheduleEditor(
 
 #[component]
 fn EditorBody(
+    environment: tsumugi_model::EnvironmentId,
     schedules: Vec<(Schedule, String)>,
     owner: Owner,
     sessions: Vec<(String, String)>,
@@ -181,7 +184,7 @@ fn EditorBody(
         div { class: "local-issues-list",
             if schedules.is_empty() { p { class: "adding-note", "No schedules yet." } }
             for (schedule , place) in schedules {
-                ScheduleRow { key: "{schedule.id}", place, schedule, now, rows, onchange }
+                ScheduleRow { key: "{schedule.id}", environment: environment.clone(), place, schedule, now, rows, onchange }
             }
         }
         if open() {
@@ -312,6 +315,7 @@ fn ScheduleForm(
 
 #[component]
 fn ScheduleRow(
+    environment: tsumugi_model::EnvironmentId,
     schedule: Schedule,
     place: String,
     now: u64,
@@ -340,6 +344,9 @@ fn ScheduleRow(
     rsx! {
         div { class: "local-issue schedule",
             div { class: "schedule-head",
+                if let ScheduleTarget::Bot { bot, .. } = &schedule.target {
+                    SchedulePicture { environment: environment.clone(), id: bot.clone() }
+                }
                 span { class: "local-issue-title", "{schedule.name}" }
                 span { class: "local-issue-state {tone}", "{state}" }
             }
@@ -373,6 +380,20 @@ fn ScheduleRow(
                 }
             }
         }
+    }
+}
+
+#[component]
+fn SchedulePicture(environment: tsumugi_model::EnvironmentId, id: String) -> Element {
+    let app = use_context::<crate::bridge::AppCtx>();
+    let hosts = app.hosts.read();
+    let bot = tsumugi_core::tree::listed_projects(hosts.work(&environment))
+        .iter()
+        .flat_map(|p| &p.bots)
+        .find(|b| b.id == id);
+    match bot {
+        Some(bot) => crate::bot_picture::picture(&environment, bot, 16),
+        None => rsx! {},
     }
 }
 
@@ -508,6 +529,7 @@ mod tests {
         });
         rsx! {
             EditorBody {
+                environment: tsumugi_model::EnvironmentId::new("test"),
                 schedules: vec![listed("s1", "Triage"), listed("s2", "Sweep")],
                 owner: Owner::Directory("/r".into()),
                 sessions: Vec::new(),

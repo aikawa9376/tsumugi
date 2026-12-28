@@ -19,11 +19,17 @@ pub(crate) fn BotHomeWindow(
     bot: String,
 ) -> Element {
     let app = use_context::<AppCtx>();
-    let (name, description) = {
+    let (name, description, picture) = {
         let hosts = app.hosts.read();
         tree_view::listed_bot(hosts.work(&environment), &project, &bot)
-            .map(|b| (b.name.clone(), b.description.clone()))
-            .unwrap_or_else(|| (bot.clone(), String::new()))
+            .map(|b| {
+                (
+                    b.name.clone(),
+                    b.description.clone(),
+                    crate::bot_picture::picture(&environment, b, 32),
+                )
+            })
+            .unwrap_or_else(|| (bot.clone(), String::new(), rsx! {}))
     };
     let item = Item::Bot(environment, project, bot);
     rsx! {
@@ -33,6 +39,7 @@ pub(crate) fn BotHomeWindow(
                 app.dispatch(Msg::WindowFocus(window));
                 app.dispatch(Msg::Focus(Area::Console));
             },
+            {picture}
             div { class: "bot-home-name", "{name}" }
             if !description.is_empty() {
                 div { class: "bot-home-description", "{description}" }

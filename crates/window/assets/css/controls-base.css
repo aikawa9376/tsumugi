@@ -63,3 +63,25 @@ input[type=checkbox], input[type=radio] { flex: none; margin: 0; accent-color: v
 .context-menu, .vim-menu, .question-card, .floating, .model-picker-list {
   animation-name: surface-in, lift;
 }
+
+.bot-picture {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  vertical-align: middle;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  line-height: 1;
+  font-weight: 600;
+  font-family: var(--sans, sans-serif);
+}
+.bot-picture img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.bot-picture-controls { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
+.bot-picture-controls .bot-picture { border-radius: var(--radius-md); }
+.bot-picker button.form-field {
+  display: flex; align-items: center; gap: var(--space-3); padding-right: var(--space-7);
+  background-image: var(--choices-mark); background-repeat: no-repeat; background-position: right 9px center;
+}
+.bot-picker .model-picker-row { align-items: center; flex-wrap: nowrap; }
+.bot-picker .model-picker-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }

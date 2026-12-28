@@ -215,6 +215,42 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
             });
         }
     };
+    let pictures = crate::bot_picture::supported(hosts.get(&environment).map(|host| &host.link));
+    let choose_picture = {
+        let ask = ask.clone();
+        move |_| {
+            let mut ask = ask.clone();
+            busy.set(true);
+            error.set(None);
+            spawn(async move {
+                let picked = crate::bot_picture::choose().await;
+                busy.set(false);
+                match picked {
+                    Ok(Some(data)) => ask(
+                        Ask::SetBotPicture {
+                            id: id(),
+                            data: Some(data),
+                        },
+                        None,
+                    ),
+                    Ok(None) => {}
+                    Err(why) => error.set(Some(why)),
+                }
+            });
+        }
+    };
+    let automatic = {
+        let mut ask = ask.clone();
+        move |_| {
+            ask(
+                Ask::SetBotPicture {
+                    id: id(),
+                    data: None,
+                },
+                None,
+            )
+        }
+    };
     let save = {
         let mut ask = ask.clone();
         let project = asked.project.clone();
@@ -464,6 +500,16 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
             div { class: "sheet-body",
                 p { class: "adding-note", "A bot starts every session it leads, its Home Chat and the tasks led as it, from its SOUL.md and its MEMORY.md." }
                 div { class: "form",
+                    if let Some(bot) = &kept {
+                        span { "Picture" }
+                        div { class: "bot-picture-controls",
+                            {crate::bot_picture::picture(&environment, bot, 36)}
+                            if pictures {
+                                Button { disabled: busy(), onclick: choose_picture, "Choose image…" }
+                                Button { disabled: busy() || bot.picture.is_none(), onclick: automatic, "Use automatic" }
+                            }
+                        }
+                    }
                     label { r#for: "bot-name", "Name" }
                     input { id: "bot-name", class: "form-field", value: "{name}", disabled: busy(),
                         autofocus: true, onkeydown: field_key, oninput: move |e| name.set(e.value()) }

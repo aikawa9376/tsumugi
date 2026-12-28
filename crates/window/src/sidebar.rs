@@ -324,6 +324,20 @@ fn AgentRow(row: Row) -> Element {
         .session
         .as_ref()
         .map(|s| AgentNamed::of(&app.config.read().settings, s));
+    let bot = use_memo(use_reactive(
+        (&row.key.environment, &row.session),
+        move |(environment, session)| {
+            let session = session.as_ref()?;
+            let hosts = app.hosts.read();
+            let work = hosts.work(&environment);
+            tsumugi_model::bot::running_as(
+                tsumugi_core::tree::listed_projects(work),
+                tsumugi_core::tree::listed_issues(work),
+                session,
+            )
+            .cloned()
+        },
+    ));
     let state_word = row.standing.as_ref().map_or("idle", |s| s.word);
     let state_tone = row.standing.as_ref().map_or("idle", |s| s.tone.class());
     let title = row
@@ -390,6 +404,9 @@ fn AgentRow(row: Row) -> Element {
             },
             div { class: "row-card-head",
                 RowSlot { mark }
+                if let Some(bot) = bot.read().as_ref() {
+                    {crate::bot_picture::picture(&row.key.environment, bot, 16)}
+                }
                 span { class: "row-card-name agent-name",
                     if let Some(session) = &row.session {
                         SessionName { environment: row.key.environment.clone(), id: session.id.clone(), name: name.clone(), place: RenamePlace::Sidebar, sidebar_panel: Panel::Agents }
