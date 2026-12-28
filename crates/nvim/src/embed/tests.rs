@@ -933,14 +933,14 @@ async fn a_configuration_can_leave_completing_to_a_plugin_of_its_own() {
 
 /// A worktree holding `src/lib.rs`, `src/main.rs`, `README.md` and a
 /// hidden file.
-fn worktree(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("tsumugi-embed-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+fn worktree() -> (tempfile::TempDir, std::path::PathBuf) {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path().canonicalize().unwrap();
     std::fs::create_dir_all(dir.join("src")).unwrap();
     for f in ["src/lib.rs", "src/main.rs", "README.md", ".env"] {
         std::fs::write(dir.join(f), "").unwrap();
     }
-    dir.canonicalize().unwrap()
+    (temp, dir)
 }
 
 fn words(e: &Embedded) -> Option<Vec<String>> {
@@ -977,7 +977,7 @@ async fn paths(
 #[cfg_attr(windows, ignore = "written with Unix paths")]
 async fn path_offers_use_host_answers_without_reading_even_an_absolute_local_directory() {
     let (e, mut rx) = start().await;
-    let dir = worktree("host-only");
+    let (_temp, dir) = worktree();
     e.exec("vim.fn.readdir = function() error('local filesystem read') end; vim.fn.isdirectory = function() error('local filesystem read') end", vec![]).await.unwrap();
     let typed = format!("{}/", dir.display());
     e.input(&format!("@{typed}")).await.unwrap();
@@ -1025,7 +1025,8 @@ async fn an_at_sign_offers_sessions_before_the_host_s_directory_entries() {
     e.set_candidates(&[Candidate::new("fix", "session")])
         .await
         .unwrap();
-    e.set_root(Some(&worktree("top"))).await.unwrap();
+    let (_temp, dir) = worktree();
+    e.set_root(Some(&dir)).await.unwrap();
     e.input("@").await.unwrap();
     paths(
         &e,
@@ -1046,7 +1047,8 @@ async fn an_at_sign_offers_sessions_before_the_host_s_directory_entries() {
 #[tokio::test]
 async fn a_directory_s_entries_are_offered_after_its_slash() {
     let (e, mut rx) = start().await;
-    e.set_root(Some(&worktree("inside"))).await.unwrap();
+    let (_temp, dir) = worktree();
+    e.set_root(Some(&dir)).await.unwrap();
     e.input("@src/m").await.unwrap();
     paths(
         &e,
@@ -1064,7 +1066,8 @@ async fn a_directory_s_entries_are_offered_after_its_slash() {
 #[tokio::test]
 async fn picking_a_directory_goes_on_to_offer_what_is_in_it() {
     let (e, mut rx) = start().await;
-    e.set_root(Some(&worktree("walk"))).await.unwrap();
+    let (_temp, dir) = worktree();
+    e.set_root(Some(&dir)).await.unwrap();
     e.input("@sr").await.unwrap();
     paths(&e, &mut rx, "sr", &[Candidate::new("src/", "dir")]).await;
     wait(&mut rx, |_| words(&e).is_some_and(|w| w == ["src/"])).await;
@@ -1090,7 +1093,7 @@ async fn picking_a_directory_goes_on_to_offer_what_is_in_it() {
 #[cfg_attr(windows, ignore = "written with Unix paths")]
 async fn an_at_sign_and_a_slash_walk_from_the_root_of_the_disk() {
     let (e, mut rx) = start().await;
-    let dir = worktree("absolute");
+    let (_temp, dir) = worktree();
     e.input(&format!("@{}/sr", dir.display())).await.unwrap();
     let want = format!("{}/src/", dir.display());
     paths(
@@ -1112,7 +1115,8 @@ async fn a_tracked_file_deep_in_the_worktree_is_found_by_part_of_its_path() {
     ])
     .await
     .unwrap();
-    e.set_root(Some(&worktree("tracked"))).await.unwrap();
+    let (_temp, dir) = worktree();
+    e.set_root(Some(&dir)).await.unwrap();
     e.input("@ma").await.unwrap();
     paths(&e, &mut rx, "ma", &[]).await;
     wait(&mut rx, |_| words(&e).is_some_and(|w| w == ["src/main.rs"])).await;
