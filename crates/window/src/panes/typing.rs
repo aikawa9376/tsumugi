@@ -225,8 +225,8 @@ impl Ui {
     }
 
     /// Take what is written from the prompt to send. Taken now, so what is
-    /// typed while it is sent stays for the next prompt. If the tab changes
-    /// during the take, the draft stays with its original tab.
+    /// typed while it is sent stays for the next prompt; it goes to the tab
+    /// it was written for, though another be shown once it is taken.
     pub(crate) fn take_prompt(&self) {
         let (app, ui) = (self.app, self.clone());
         // What is shown as the user sends: another tab may be by the time the

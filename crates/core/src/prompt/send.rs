@@ -151,10 +151,10 @@ pub(crate) fn taken(state: &mut ViewState, taken: Taken) -> Vec<Effect> {
     {
         // Sending with nothing open creates a scratch draft before delivery.
         let scratch = tab.is_none() && matches!(taken.tab, Some(Tab::Draft { .. }));
-        if (!scratch && *tab != taken.tab)
-            || state.content.active() != taken.tab.as_ref()
-            || *original != purpose
-        {
+        // A message goes to the tab it was written for, though another be
+        // shown by now; what is asked of the prompt is for the tab shown.
+        let left = purpose != Purpose::Message && state.content.active() != taken.tab.as_ref();
+        if (!scratch && *tab != taken.tab) || left || *original != purpose {
             state.prompt.sending = None;
             return vec![restore(taken)];
         }
@@ -435,7 +435,7 @@ mod tests {
     }
 
     #[test]
-    fn changing_tabs_while_taking_a_prompt_restores_the_original_draft() {
+    fn a_message_goes_to_its_tab_though_another_is_shown_before_it_is_taken() {
         let tab = session_tab("a");
         let message = Taken {
             tab: Some(tab.clone()),
@@ -448,7 +448,8 @@ mod tests {
             .send(Msg::PromptSend)
             .send(show(session_tab("b")))
             .send(Msg::PromptTaken(Box::new(message.clone())));
-        assert!(run.last_effects().contains(&restore(message)));
+        assert!(run.state().prompt.is_sending());
+        assert!(!run.last_effects().contains(&restore(message)));
     }
 
     #[test]
