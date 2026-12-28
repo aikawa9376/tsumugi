@@ -6,6 +6,8 @@ use gtk::prelude::*;
 use std::cell::Cell;
 use std::rc::Rc;
 
+pub(crate) mod gpu;
+
 pub(crate) struct Child {
     pub(crate) widget: gtk::Box,
     bounds: Rc<Cell<[i32; 4]>>,
