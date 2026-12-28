@@ -178,7 +178,7 @@ pub(crate) fn taken(state: &mut ViewState, taken: Taken) -> Vec<Effect> {
             }];
         }
     }
-    if waits(state, &taken) {
+    if waits(&state.hosts, taken.tab.as_ref()) {
         let mut effects = step(state, Msg::Focus(Area::Console));
         effects.extend(refuse(
             state,
@@ -263,10 +263,10 @@ fn refuse(state: &mut ViewState, notice: &str, taken: Taken) -> Vec<Effect> {
     effects
 }
 
-fn waits(state: &ViewState, taken: &Taken) -> bool {
-    match &taken.tab {
-        Some(Tab::Session(environment, id)) => state
-            .hosts
+/// Whether the destination currently takes prompt keys as an answer.
+pub fn waits(hosts: &crate::host::Hosts, tab: Option<&Tab>) -> bool {
+    match tab {
+        Some(Tab::Session(environment, id)) => hosts
             .session(environment, id)
             .is_some_and(|(_, s)| s.state.takes_every_key()),
         _ => false,
@@ -285,7 +285,7 @@ fn go(state: &mut ViewState, taken: Taken) -> Vec<Effect> {
             taken,
         ),
         // A dialog may have opened while the host composed the prompt.
-        _ if waits(state, &taken) => refuse(
+        _ if waits(&state.hosts, taken.tab.as_ref()) => refuse(
             state,
             "Answer the session first; your message waits with it",
             taken,

@@ -12,7 +12,7 @@ use tsumugi_core::console::route::passes_enter;
 use tsumugi_core::content::Tab;
 use tsumugi_core::msg::Msg;
 use tsumugi_core::prompt::queue::goes_to_host_queue;
-use tsumugi_core::prompt::send::Taken;
+use tsumugi_core::prompt::send::{Taken, waits};
 use tsumugi_core::prompt::tab::{PromptTab, TabGoes};
 use tsumugi_model::{Agent, Key};
 use tsumugi_nvim::notation;
@@ -36,17 +36,14 @@ async fn repainted(pane: &Pane, before: &Screen) {
     }
 }
 
-/// Type `typing` into `pane`, step by step.
-async fn type_into(pane: &Pane, typing: &[Typing]) {
-    for step in typing {
-        match step {
-            Typing::Text { text } => pane.type_text(text),
-            Typing::Paste { text } => pane.paste(text),
-            Typing::Key { name } => {
-                pane.key(&Key::new(name));
-            }
-            Typing::Pause { ms } => tokio::time::sleep(Duration::from_millis(*ms)).await,
+async fn type_step(pane: &Pane, step: &Typing) {
+    match step {
+        Typing::Text { text } => pane.type_text(text),
+        Typing::Paste { text } => pane.paste(text),
+        Typing::Key { name } => {
+            pane.key(&Key::new(name));
         }
+        Typing::Pause { ms } => tokio::time::sleep(Duration::from_millis(*ms)).await,
     }
 }
 
@@ -63,30 +60,54 @@ fn prompt_steps(taken: &Taken) -> (Vec<&[Typing]>, &[Typing]) {
     tsumugi_core::prompt::chips::image_steps(taken.agent, taken.shell, pictures, &taken.typing)
 }
 
-/// Type a prompt into `pane`, waiting after each image Claude Code is given
-/// until it shows the image's chip: an Enter pressed before that sends the
-/// prompt without it, and the image joins the next prompt.
-async fn type_prompt_into(pane: &Pane, taken: &Taken) {
-    use tsumugi_core::prompt::chips::newest_image_number;
-    let shown = || newest_image_number(&pane.screen().text());
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Interrupted {
+    Untouched,
+    Partial,
+}
+
+/// A dialog can take over during any pause, including the wait for an
+/// image chip. Check again before each key, especially the final Enter.
+async fn type_prompt_into(
+    taken: &Taken,
+    blocked: impl Fn() -> bool,
+    shown: impl Fn() -> Option<u32>,
+    mut type_step: impl AsyncFnMut(&Typing),
+) -> Result<(), Interrupted> {
     let (pastes, rest) = prompt_steps(taken);
     let mut taken_in = if pastes.is_empty() { None } else { shown() };
-    for paste in pastes {
-        type_into(pane, paste).await;
+    let mut progress = Interrupted::Untouched;
+    let images = pastes.len();
+    for (i, steps) in pastes.into_iter().chain([rest]).enumerate() {
+        for step in steps {
+            if blocked() {
+                return Err(progress);
+            }
+            type_step(step).await;
+            if !matches!(step, Typing::Pause { .. }) {
+                progress = Interrupted::Partial;
+            }
+        }
+        if i == images {
+            break;
+        }
         let until = tokio::time::Instant::now() + CHIP_WAIT;
         loop {
+            if blocked() {
+                return Err(progress);
+            }
             let now = shown();
             if now > taken_in {
                 taken_in = now;
                 break;
             }
-            if tokio::time::Instant::now() >= until || pane.exited() {
+            if tokio::time::Instant::now() >= until {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
     }
-    type_into(pane, rest).await;
+    Ok(())
 }
 
 /// Why the host did not take what was asked of it; none when it did.
@@ -267,6 +288,7 @@ impl Ui {
                 let size = ui.local.console_size_for(tab);
                 if let Some(p) = pane_for(app, &ui.hub, tab, size).await
                     && app.prompt.peek().still_taking(app.active().as_ref())
+                    && !waits(&app.hosts.peek(), Some(tab))
                 {
                     p.key(&Key::new("Enter").ctrl());
                 }
@@ -447,21 +469,35 @@ impl Ui {
             let size = ui.local.console_size_for(&tab);
             let sent = match pane_for(app, &ui.hub, &tab, size).await {
                 Some(p) => {
+                    use tsumugi_core::prompt::chips::newest_image_number;
+                    let blocked = || p.exited() || waits(&app.hosts.peek(), Some(&tab));
                     // Claude Code turns on bracketed paste once it is ready
                     // for input.
                     for _ in 0..ATTACH_WAIT_STEPS {
-                        if p.bracketed_paste() || p.exited() {
+                        if p.bracketed_paste() || blocked() {
                             break;
                         }
                         tokio::time::sleep(Duration::from_millis(50)).await;
                     }
-                    if p.exited() {
-                        app.status(Some("The session ended before it took the prompt".into()));
-                        false
-                    } else {
-                        type_prompt_into(&p, &taken).await;
-                        true
+                    let result = type_prompt_into(
+                        &taken,
+                        blocked,
+                        || newest_image_number(&p.screen().text()),
+                        async |step: &Typing| type_step(&p, step).await,
+                    )
+                    .await;
+                    if let Err(progress) = result {
+                        let why = if p.exited() {
+                            "The session ended before it took the prompt"
+                        } else if progress == Interrupted::Partial {
+                            app.dispatch(Msg::InputMayHold(tab.clone()));
+                            "Part of the prompt may be in the session. Check its input before resending"
+                        } else {
+                            "Answer the session first; your message waits with it"
+                        };
+                        app.status(Some(why.into()));
                     }
+                    result.is_ok()
                 }
                 None => {
                     app.status(Some("This session cannot be reached from here".into()));
@@ -492,7 +528,9 @@ impl Ui {
         spawn(async move {
             let size = ui.local.console_size_for(&tab);
             if let Some(p) = pane_for(app, &ui.hub, &tab, size).await {
-                type_into(&p, &typing).await;
+                for step in &typing {
+                    type_step(&p, step).await;
+                }
             }
         });
     }
@@ -571,6 +609,67 @@ impl Ui {
 mod tests {
     use super::*;
     use tsumugi_model::EnvironmentId;
+
+    #[tokio::test]
+    async fn a_dialog_after_attachment_or_before_enter_stops_the_prompt() {
+        let taken = Taken {
+            typing: vec![
+                Typing::Paste {
+                    text: "private".into(),
+                },
+                Typing::Pause { ms: 40 },
+                Typing::Key {
+                    name: "Enter".into(),
+                },
+            ],
+            ..Default::default()
+        };
+        for (after, expected) in [(0, Interrupted::Untouched), (2, Interrupted::Partial)] {
+            let count = std::cell::Cell::new(0);
+            let result = type_prompt_into(
+                &taken,
+                || count.get() == after,
+                || None,
+                async |step: &Typing| {
+                    assert!(!matches!(step, Typing::Key { .. }));
+                    count.set(count.get() + 1);
+                },
+            )
+            .await;
+            assert_eq!(result, Err(expected));
+            assert_eq!(count.get(), after);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_dialog_while_waiting_for_an_image_stops_the_remaining_keys() {
+        let taken = Taken {
+            agent: Agent::Claude,
+            images: vec!["photo.png".into()],
+            typing: vec![
+                Typing::Paste {
+                    text: "photo.png".into(),
+                },
+                Typing::Pause { ms: 80 },
+                Typing::Key {
+                    name: "Enter".into(),
+                },
+            ],
+            ..Default::default()
+        };
+        let screen = std::cell::Cell::new(0);
+        let result = type_prompt_into(
+            &taken,
+            || screen.get() >= 2,
+            || {
+                screen.set(screen.get() + 1);
+                Some(screen.get())
+            },
+            async |step: &Typing| assert!(!matches!(step, Typing::Key { .. })),
+        )
+        .await;
+        assert_eq!(result, Err(Interrupted::Partial));
+    }
 
     #[test]
     fn only_pictures_require_a_chip_before_the_message() {
