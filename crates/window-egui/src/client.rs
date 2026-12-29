@@ -401,6 +401,24 @@ impl State {
             self.keep_preferences();
         }
         for effect in effects {
+            if self.links.is_some()
+                && matches!(
+                    &effect,
+                    Effect::Open { environment, .. }
+                        | Effect::Reveal { environment, .. }
+                        | Effect::OpenPort { environment, .. }
+                        | Effect::Viewer { environment, .. }
+                        if !self.reaches(environment)
+                )
+            {
+                continue;
+            }
+            if let Some(why) =
+                tsumugi_window_shared::connection::refused(&effect, |e| self.is_remote(e))
+            {
+                self.dispatch(Msg::Notice(why.into()));
+                continue;
+            }
             let mut out = Vec::new();
             let left = self
                 .parts
@@ -585,6 +603,18 @@ impl State {
                         });
                     }
                 }
+                Effect::EnvironmentClosed(environment) => self.close_environment(&environment),
+                Effect::RetryEnvironment(environment) => self.retry_remote(&environment),
+                Effect::PairAgain(environment) => {
+                    match tsumugi_window_shared::connection::work_machine(&environment) {
+                        Some(machine) => self.pair_again(machine.address, self.name(&environment)),
+                        None => self.dispatch(Msg::Notice(
+                            "this computer has no work machine to pair with".into(),
+                        )),
+                    }
+                }
+                Effect::OpenRemoteEditor(environment) => self.open_remote_editor(&environment),
+                Effect::UploadFiles { into, paths } => self.upload_files(into, paths),
                 Effect::Host { request, .. } => {
                     missing = true;
                     unsupported(&request);

@@ -20,10 +20,10 @@ use tsumugi_core::{
 };
 use tsumugi_model::EnvironmentId;
 use tsumugi_window_shared::browser::{
-    address::{self, shown_address},
+    address,
     closed::Closed,
     downloads::{self, Shelf},
-    homes, profiles, retention, reuse, viewport,
+    homes, profiles, reach, retention, reuse, viewport,
 };
 
 mod agent;
@@ -45,6 +45,11 @@ struct Sheet {
     page: Page,
     environment: Option<EnvironmentId>,
     worktree: PathBuf,
+    /// The work machine's own address, kept across disconnections and port
+    /// forward changes.
+    home: String,
+    ports: reach::Ports,
+    was_away: bool,
     typed: String,
     error: String,
     /// The search bar's words and what they found, while it is open.
@@ -115,7 +120,12 @@ pub fn title(tab: &Tab) -> Option<String> {
         return None;
     };
     POOL.with_borrow(|pool| {
-        let at = &pool.sheets.get(id)?.page.address;
+        let sheet = pool.sheets.get(id)?;
+        let at = if sheet.home.is_empty() {
+            &sheet.page.address
+        } else {
+            &sheet.home
+        };
         (!at.is_empty() && at != "about:blank").then(|| address::name_of(at))
     })
 }
@@ -288,9 +298,16 @@ impl Pool {
             }
             Tell::Address { page, url } => {
                 if let Some((id, sheet)) = self.sheet(page) {
-                    reuse::at(*id, url.clone());
+                    let shown = match &sheet.environment {
+                        Some(env) => sheet
+                            .ports
+                            .shown(&url, |local| draw.state.work_port(env, local)),
+                        None => url.clone(),
+                    };
+                    reuse::at(*id, shown.clone());
                     if url != "about:blank" {
-                        sheet.typed.clone_from(&url);
+                        sheet.typed.clone_from(&shown);
+                        sheet.home.clone_from(&shown);
                     }
                     sheet.page.address = url;
                 } else if let Some(page) = self.page(page) {
@@ -707,14 +724,24 @@ impl Part for Stage {
                 }
             }
             Effect::OpenPort {
-                environment, url, ..
-            } if state.reaches(&environment) => {
-                let worktree = state.view.content.scratch().to_path_buf();
-                let open = state.view.content.pages();
-                pool(|pool| {
-                    pool.open_at(&open, environment, worktree, url, Opening::Existing, out);
-                });
-            }
+                environment,
+                port,
+                url,
+            } if state.reaches(&environment) => match state.forward_port(&environment, port) {
+                Ok(local) => {
+                    if local != port {
+                        out.push(Msg::Notice(format!(
+                            "Forwarded port {port} of the work machine to localhost:{local}"
+                        )));
+                    }
+                    let worktree = state.view.content.scratch().to_path_buf();
+                    let open = state.view.content.pages();
+                    pool(|pool| {
+                        pool.open_at(&open, environment, worktree, url, Opening::Existing, out);
+                    });
+                }
+                Err(text) => out.push(Msg::Notice(text)),
+            },
             Effect::ReopenPage {
                 environment,
                 worktree,
@@ -930,20 +957,46 @@ impl pane_router::Pane for Pane {
             {
                 pool.starts.entry(*id).or_insert(saved.address);
             }
-            if *environment != draw.state.view.hosts.environment {
-                ui.label("Pages of other machines are not in this window yet");
+            if !draw.state.reaches(environment) {
+                ui.label("This machine is not connected");
                 return;
             }
-            if pool.ready(ui.ctx())
+            let status = draw.state.remote_status(environment);
+            let pending_url = pool.starts.get(id).cloned();
+            let check_url = if sheet.home.is_empty() {
+                pending_url.as_deref().unwrap_or("")
+            } else {
+                &sheet.home
+            };
+            let away = reach::route(status.as_ref(), check_url).is_away();
+            let returned = sheet.was_away && !away;
+            sheet.was_away = away;
+            if returned && !sheet.home.is_empty() {
+                let home = sheet.home.clone();
+                if matches!(
+                    reach::reload(&home, sheet.page.name == 0),
+                    reach::Reload::Through(_)
+                ) {
+                    pool.starts.entry(*id).or_insert(home);
+                }
+            }
+            if !away
+                && pool.ready(ui.ctx())
                 && let Some(url) = pool.starts.remove(id)
             {
-                match address::target(&url, Ok) {
-                    Ok(url) => {
+                if let Some(sheet) = pool.sheets.get_mut(id) {
+                    sheet.home.clone_from(&url);
+                    sheet.typed.clone_from(&url);
+                    sheet.ask_address = false;
+                }
+                match address::target(&url, |port| draw.state.forward_port(environment, port)) {
+                    Ok(resolved) => {
                         if let Some(sheet) = pool.sheets.get_mut(id) {
-                            sheet.typed = shown_address(&url, |_| None);
-                            sheet.ask_address = false;
+                            sheet.typed = sheet
+                                .ports
+                                .shown(&resolved, |local| draw.state.work_port(environment, local));
                         }
-                        pool.load(*id, &url);
+                        pool.load(*id, &resolved);
                     }
                     Err(why) => {
                         if let Some(sheet) = pool.sheets.get_mut(id) {

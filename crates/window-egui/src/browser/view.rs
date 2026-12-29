@@ -8,7 +8,7 @@ use tsumugi_core::{
     content::{BrowserId, WindowId},
     msg::Msg,
 };
-use tsumugi_window_shared::browser::viewport;
+use tsumugi_window_shared::browser::{reach, viewport};
 
 pub(super) fn sheet(
     pool: &mut Pool,
@@ -34,6 +34,38 @@ pub(super) fn sheet(
     let (Some(link), Some(sheet)) = (&pool.link, pool.sheets.get_mut(&id)) else {
         return;
     };
+    let away_host = sheet.environment.as_ref().and_then(|env| {
+        let status = draw.state.remote_status(env);
+        let url = if sheet.home.is_empty() {
+            &sheet.page.address
+        } else {
+            &sheet.home
+        };
+        match reach::route(status.as_ref(), url) {
+            reach::Route::Through {
+                host,
+                connected: false,
+            } => Some(host),
+            _ => None,
+        }
+    });
+    if let Some(host) = away_host {
+        if sheet.page.name != 0 {
+            sheet.page.show(link, false);
+        }
+        ui.scope_builder(egui::UiBuilder::new().max_rect(room), |ui| {
+            ui.centered_and_justified(|ui| {
+                ui.label(
+                    egui::RichText::new(format!(
+                        "This page loads through {host}, which isn't connected right now. It loads again when the connection returns."
+                    ))
+                    .color(draw.theme.var("--text-2")),
+                );
+            });
+        });
+        ui.advance_cursor_after_rect(room);
+        return;
+    }
     if sheet.page.name == 0 {
         return;
     }

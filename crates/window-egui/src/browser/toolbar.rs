@@ -15,7 +15,7 @@ use tsumugi_window_shared::browser::{
     address::{name_of, target},
     downloads::State as Way,
     find::Outcome,
-    profiles, viewport,
+    profiles, reach, viewport,
 };
 
 /// The search bar of a page.
@@ -134,13 +134,27 @@ pub(super) fn show(
             if again.clicked() || again.secondary_clicked() {
                 let hard = again.secondary_clicked() || ui.input(|i| i.modifiers.shift);
                 sheet.error.clear();
-                if page == 0 {
-                    load = Some(sheet.page.address.clone());
-                } else {
-                    ask(Ask::Reload {
-                        page,
-                        bypass_cache: hard,
-                    });
+                let env = sheet.environment.clone();
+                match reach::reload(&sheet.home, page == 0) {
+                    reach::Reload::Through(home) => {
+                        let home = home.to_owned();
+                        match target(&home, |port| {
+                            env.as_ref()
+                                .map_or(Ok(port), |e| draw.state.forward_port(e, port))
+                        }) {
+                            Ok(url) => load = Some(url),
+                            Err(why) => sheet.error = why,
+                        }
+                    }
+                    reach::Reload::InPlace if page == 0 => {
+                        load = Some(sheet.page.address.clone());
+                    }
+                    reach::Reload::InPlace => {
+                        ask(Ask::Reload {
+                            page,
+                            bypass_cache: hard,
+                        });
+                    }
                 }
             }
             let out = tool(
@@ -182,8 +196,21 @@ pub(super) fn show(
                     *keys = None;
                 }
                 if typed.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
-                    match target(&sheet.typed, Ok) {
-                        Ok(url) => load = Some(url),
+                    let env = sheet.environment.clone();
+                    match target(&sheet.typed, |port| {
+                        env.as_ref()
+                            .map_or(Ok(port), |e| draw.state.forward_port(e, port))
+                    }) {
+                        Ok(url) => {
+                            let shown = match &env {
+                                Some(env) => sheet
+                                    .ports
+                                    .shown(&url, |local| draw.state.work_port(env, local)),
+                                None => url.clone(),
+                            };
+                            sheet.home = shown;
+                            load = Some(url);
+                        }
                         Err(why) => sheet.error = why,
                     }
                 }
