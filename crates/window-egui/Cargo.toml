@@ -26,8 +26,10 @@ ttf-parser = "0.25.1"
 unicode-segmentation.workspace = true
 tokio.workspace = true
 serde_json.workspace = true
+toml.workspace = true
 rfd = { version = "0.18.0", default-features = false, features = ["xdg-portal"] }
 tsumugi-cef.workspace = true
+tsumugi-connect.workspace = true
 tsumugi-core.workspace = true
 tsumugi-model.workspace = true
 tsumugi-protocol.workspace = true

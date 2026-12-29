@@ -6,7 +6,7 @@ use tsumugi_connect::Target;
 use tsumugi_connect::environments::{Catalog, Environment};
 use tsumugi_model::EnvironmentId;
 
-pub(crate) use tsumugi_window_shared::environments::active_name;
+pub(crate) use tsumugi_window_shared::environments::{active_name, archive, rename, work_data_dir};
 pub(crate) use tsumugi_window_shared::pairing::{add, of_machine};
 
 /// Where the work of `environment`, one a window shows beside its own, keeps
@@ -23,13 +23,6 @@ pub(crate) fn data_dir_of(
     shown
         .bind(&tsumugi_model::paths::instance())?
         .local_data_dir(&crate::paths::state_dir(), &crate::paths::data_dir())
-}
-
-pub(crate) fn work_data_dir() -> Result<std::path::PathBuf, String> {
-    let data = crate::paths::data_dir();
-    tsumugi_connect::environments::active()?.map_or(Ok(data.clone()), |binding| {
-        binding.local_data_dir(&crate::paths::state_dir(), &data)
-    })
 }
 
 /// What a window started in `own` changes to list what a catalog keeps.
@@ -97,53 +90,6 @@ pub(crate) fn follow(
         }
     }
     following
-}
-
-/// Archive `environment` in the catalog at `path`, refusing to when another
-/// window saved it since it was read.
-pub(crate) fn archive(path: &Path, environment: &EnvironmentId) -> Result<(), String> {
-    change(path, environment, |kept| kept.archived = true)
-}
-
-/// Call `environment` in the catalog at `path` by `name`, keeping what it is,
-/// refusing to when the catalog changed since the `seen` revision the name
-/// was typed over.
-pub(crate) fn rename(
-    path: &Path,
-    environment: &EnvironmentId,
-    name: &str,
-    seen: u64,
-) -> Result<(), String> {
-    let name = name.trim();
-    if name.is_empty() {
-        return Err("Give the environment a name".into());
-    }
-    let mut catalog = Catalog::load(path)?;
-    catalog
-        .environments
-        .iter_mut()
-        .find(|e| EnvironmentId::new(&e.id) == *environment)
-        .ok_or("The environment is no longer listed")?
-        .name = name.into();
-    catalog.save(path, seen)
-}
-
-/// Change `environment` in the catalog at `path` as `edit` does, refusing to
-/// when another window saved it since it was read.
-fn change(
-    path: &Path,
-    environment: &EnvironmentId,
-    edit: impl FnOnce(&mut Environment),
-) -> Result<(), String> {
-    let mut catalog = Catalog::load(path)?;
-    let revision = catalog.revision;
-    let kept = catalog
-        .environments
-        .iter_mut()
-        .find(|e| EnvironmentId::new(&e.id) == *environment)
-        .ok_or("The environment is no longer listed")?;
-    edit(kept);
-    catalog.save(path, revision)
 }
 
 #[cfg(test)]

@@ -1,12 +1,20 @@
-use qrcodegen::{QrCode, QrCodeEcc};
+pub use qrcodegen::QrCode;
+use qrcodegen::QrCodeEcc;
 use std::fmt::Write;
 
-pub(crate) fn svg_path(text: &str) -> Result<(u32, String), String> {
+/// `text` as a code, to be drawn module by module.
+pub fn encode(text: &str) -> Result<QrCode, String> {
     if text.is_empty() || text.len() > 7089 {
         return Err("Invalid QR input length".into());
     }
-    let qr = QrCode::encode_text(text, QrCodeEcc::Medium)
-        .map_err(|_| "Address too long for a QR code".to_owned())?;
+    QrCode::encode_text(text, QrCodeEcc::Medium)
+        .map_err(|_| "Address too long for a QR code".to_owned())
+}
+
+/// The code of `text` as an SVG with its quiet border, and its side in
+/// modules.
+pub fn svg_path(text: &str) -> Result<(u32, String), String> {
+    let qr = encode(text)?;
     let size = qr.size() as u32 + 8;
     let mut svg = format!(
         r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {size} {size}"><rect width="100%" height="100%" fill="#fff"/><path fill="#000" shape-rendering="crispEdges" d=""##

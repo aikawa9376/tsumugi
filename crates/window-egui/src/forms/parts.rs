@@ -158,7 +158,7 @@ pub fn row<R>(
     shown.inner
 }
 
-fn boxed(theme: &Theme) -> egui::Frame {
+pub fn boxed(theme: &Theme) -> egui::Frame {
     egui::Frame::new()
         .fill(theme.var("--raised"))
         .stroke((1., theme.var("--line-strong")))

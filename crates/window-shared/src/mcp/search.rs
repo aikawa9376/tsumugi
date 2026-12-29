@@ -9,7 +9,7 @@ use super::ops::registry_error_text;
 const PAGE: u32 = 20;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Phase {
+pub enum Phase {
     Idle,
     /// The first page of the query is asked for.
     Loading,
@@ -20,7 +20,7 @@ pub(super) enum Phase {
 /// A search, whose answers are told apart by the generation of the query they
 /// were asked for: typing again makes the earlier ones stale.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Search {
+pub struct Search {
     pub query: String,
     generation: u64,
     /// The query of this generation has been asked.
@@ -29,6 +29,12 @@ pub(super) struct Search {
     pub results: Vec<McpCandidate>,
     pub next: Option<String>,
     pub error: Option<String>,
+}
+
+impl Default for Search {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl Search {

@@ -2,94 +2,21 @@
 //! the tiers workers are started by and how far its discretion goes.
 
 use dioxus::prelude::*;
-use tsumugi_core::settings::{Act, Discretion, Tier, WorkerTier, WorkerTierFallback};
+use tsumugi_core::settings::{Act, Discretion, Tier, WorkerTierFallback};
 use tsumugi_model::profile::{AgentProfile, ProfileId};
-use tsumugi_model::{Agent, ProfileModels, ProviderModel};
+use tsumugi_model::{Agent, ProfileModels};
 
-use super::usage_guard::{OrderButtons, reorder};
+use super::usage_guard::OrderButtons;
 use super::{Change, set_number};
 use crate::components::{
     EffortSelect, ModelPicker, NumberField, Select, SettingGroup, SettingRow, TextField, Toggle,
     effort_choices, kept_effort, models_of,
 };
 use crate::settings::Settings;
-
-/// The tier as the settings hold it with `edit` made of it; a tier left with
-/// no profile, model or effort is not defined.
-fn edited_tier(
-    tier: Option<&WorkerTier>,
-    edit: impl FnOnce(&mut WorkerTier),
-) -> Option<WorkerTier> {
-    let mut next = tier.cloned().unwrap_or_default();
-    edit(&mut next);
-    next.model = next.model.trim().to_string();
-    next.effort = next.effort.trim().to_string();
-    (!next.fallbacks.is_empty()
-        || next.profile.is_some()
-        || !next.model.is_empty()
-        || !next.effort.is_empty())
-    .then_some(next)
-}
-
-fn tier_mut(settings: &mut Settings, tier: Tier) -> &mut Option<WorkerTier> {
-    match tier {
-        Tier::Light => &mut settings.worker_tiers.light,
-        Tier::Standard => &mut settings.worker_tiers.standard,
-        Tier::Heavy => &mut settings.worker_tiers.heavy,
-    }
-}
-
-fn held(settings: &Settings, tier: Tier) -> Option<&WorkerTier> {
-    settings.worker_tiers.resolve(tier).ok()
-}
-
-pub(super) fn profile_choices(profiles: &[AgentProfile]) -> Vec<(String, String)> {
-    std::iter::once((String::new(), "Default".into()))
-        .chain(profiles.iter().map(|profile| {
-            (
-                profile.id.to_string(),
-                tsumugi_core::profiles::offered_as(profile),
-            )
-        }))
-        .collect()
-}
-
-pub(super) fn catalog_models<'a>(
-    catalog: &'a [ProfileModels],
-    profiles: &[AgentProfile],
-    profile: &ProfileId,
-) -> &'a [ProviderModel] {
-    let agent = profiles
-        .iter()
-        .find(|candidate| &candidate.id == profile)
-        .map(AgentProfile::agent);
-    models_of(catalog, profile, agent)
-}
-
-/// The tier with the model `model`, which clears the effort the model does
-/// not take, the model being one of `profile`, the one it starts from.
-fn edited_tier_model(
-    tier: Option<&WorkerTier>,
-    catalog: &[ProfileModels],
-    (profile, agent): (&ProfileId, Agent),
-    model: String,
-) -> Option<WorkerTier> {
-    edited_tier(tier, |tier| {
-        tier.effort = kept_effort(catalog, profile, agent, &model, &tier.effort);
-        tier.model = model;
-    })
-}
-
-fn edited_tier_profile(
-    tier: Option<&WorkerTier>,
-    profile: Option<ProfileId>,
-) -> Option<WorkerTier> {
-    edited_tier(tier, |tier| {
-        tier.profile = profile;
-        tier.model.clear();
-        tier.effort.clear();
-    })
-}
+use tsumugi_window_shared::settings_edit::{
+    catalog_models, edit_fallbacks, edited_tier, edited_tier_model, edited_tier_profile, held,
+    profile_choices, reorder, tier_mut,
+};
 
 #[component]
 pub(super) fn LeaderPane(
@@ -192,11 +119,6 @@ pub(super) fn LeaderPane(
             }
         }
     }
-}
-
-fn edit_fallbacks(s: &mut Settings, tier: Tier, edit: impl FnOnce(&mut Vec<WorkerTierFallback>)) {
-    let slot = tier_mut(s, tier);
-    *slot = edited_tier(slot.as_ref(), |t| edit(&mut t.fallbacks));
 }
 
 #[component]
@@ -331,126 +253,5 @@ fn WorkerTierRow(
                 },
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_tier_with_neither_a_profile_nor_a_model_is_not_defined() {
-        assert_eq!(edited_tier(None, |t| t.model = "  ".into()), None);
-        let kept = edited_tier(None, |t| t.model = " haiku ".into()).unwrap();
-        assert_eq!(kept.model, "haiku");
-        let emptied = edited_tier(Some(&kept), |t| t.model.clear());
-        assert_eq!(emptied, None);
-    }
-
-    #[test]
-    fn a_tier_is_written_into_its_own_place() {
-        let mut settings = Settings::default();
-        *tier_mut(&mut settings, Tier::Heavy) = edited_tier(None, |t| t.model = "opus".into());
-        assert_eq!(settings.worker_tiers.heavy.as_ref().unwrap().model, "opus");
-        assert!(settings.worker_tiers.light.is_none());
-        assert_eq!(held(&settings, Tier::Heavy).unwrap().model, "opus");
-        assert!(held(&settings, Tier::Light).is_none());
-    }
-
-    #[test]
-    fn changing_a_tier_profile_clears_its_old_model() {
-        let old: tsumugi_model::profile::ProfileId = "old".parse().unwrap();
-        let new: tsumugi_model::profile::ProfileId = "new".parse().unwrap();
-        let tier = WorkerTier {
-            profile: Some(old),
-            model: "custom-model".into(),
-            ..Default::default()
-        };
-        assert_eq!(
-            edited_tier_profile(Some(&tier), Some(new)),
-            Some(WorkerTier {
-                profile: Some("new".parse().unwrap()),
-                ..Default::default()
-            })
-        );
-    }
-
-    #[test]
-    fn changing_a_tier_model_clears_an_effort_the_model_does_not_take() {
-        let profile: ProfileId = "claude".parse().unwrap();
-        let listed = |id: &str, efforts: &[&str]| ProviderModel {
-            id: id.into(),
-            name: id.into(),
-            efforts: efforts.iter().map(|e| e.to_string()).collect(),
-            ..Default::default()
-        };
-        let catalog = [ProfileModels {
-            profile: profile.clone(),
-            agent: tsumugi_model::Agent::Claude,
-            home: None,
-            default: true,
-            models: Some(vec![listed("opus", &["high"]), listed("haiku", &[])]),
-        }];
-        let tier = WorkerTier {
-            fallbacks: Vec::new(),
-            profile: Some(profile.clone()),
-            model: "opus".into(),
-            effort: "high".into(),
-        };
-        let kept = edited_tier_model(
-            Some(&tier),
-            &catalog,
-            (&profile, tsumugi_model::Agent::Claude),
-            "opus".into(),
-        )
-        .unwrap();
-        assert_eq!(kept.effort, "high");
-        let cleared = edited_tier_model(
-            Some(&tier),
-            &catalog,
-            (&profile, tsumugi_model::Agent::Claude),
-            "haiku".into(),
-        )
-        .unwrap();
-        assert_eq!(
-            (cleared.model.as_str(), cleared.effort.as_str()),
-            ("haiku", "")
-        );
-        // An effort alone is a tier: the profile's default model at that effort.
-        assert!(edited_tier(None, |t| t.effort = "low".into()).is_some());
-    }
-
-    #[test]
-    fn catalog_models_match_both_profile_and_agent() {
-        let profile = AgentProfile::builtin(tsumugi_model::Agent::Codex);
-        let stale = ProfileModels {
-            profile: profile.id.clone(),
-            agent: tsumugi_model::Agent::Claude,
-            home: None,
-            default: false,
-            models: Some(vec![ProviderModel {
-                id: "stale".into(),
-                name: "Stale".into(),
-                description: String::new(),
-                resolved: None,
-                ..Default::default()
-            }]),
-        };
-        let current = ProfileModels {
-            profile: profile.id.clone(),
-            agent: tsumugi_model::Agent::Codex,
-            home: None,
-            default: false,
-            models: Some(vec![ProviderModel {
-                id: "current".into(),
-                name: "Current".into(),
-                description: String::new(),
-                resolved: None,
-                ..Default::default()
-            }]),
-        };
-        let catalog = [stale, current];
-        let models = catalog_models(&catalog, std::slice::from_ref(&profile), &profile.id);
-        assert_eq!(models[0].id, "current");
     }
 }

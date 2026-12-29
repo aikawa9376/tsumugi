@@ -14,17 +14,14 @@ use tsumugi_protocol::{Answer, Ask, McpProbeStatus, McpReview, McpReviewed, McpS
 
 use crate::components::{Button, ConfirmInline, SettingGroup, SettingsError, Toggle};
 use crate::link::Link;
+use tsumugi_window_shared::mcp::{form, found, ops, search};
 
 mod discover;
 mod edit;
-mod form;
-mod found;
 mod oauth;
-mod ops;
 pub(super) use ops::oauth as oauth_supported;
 pub(super) use ops::scopes_supported;
 mod registry;
-mod search;
 
 pub(super) use ops::{Gate, gate};
 

@@ -8345,7 +8345,6 @@ dependencies = [
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
  "objc2-pdf-kit",
- "qrcodegen",
  "raw-window-handle 0.6.2",
  "resvg",
  "rfd 0.18.0",
@@ -8388,7 +8387,9 @@ dependencies = [
  "rfd 0.18.0",
  "serde_json",
  "tokio",
+ "toml 1.1.8+spec-1.1.0",
  "tsumugi-cef",
+ "tsumugi-connect",
  "tsumugi-core",
  "tsumugi-model",
  "tsumugi-nvim",
@@ -8404,11 +8405,14 @@ dependencies = [
 name = "tsumugi-window-shared"
 version = "0.0.0"
 dependencies = [
+ "fontdb",
+ "qrcodegen",
  "serde",
  "serde_json",
  "sha2 0.11.1",
  "tempfile",
  "tokio",
+ "toml 1.1.8+spec-1.1.0",
  "tracing",
  "tsumugi-connect",
  "tsumugi-core",
@@ -8417,6 +8421,8 @@ dependencies = [
  "tsumugi-protocol",
  "tsumugi-sys",
  "tsumugi-term",
+ "ttf-parser",
+ "wuff",
 ]
 
 [[package]]

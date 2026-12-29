@@ -6,28 +6,25 @@ use std::path::{Path, PathBuf};
 use tsumugi_protocol::{ConfigFile, FileText};
 
 /// What a keys file made without a binding in it starts with.
-pub(crate) const STARTER: &str = "# Key bindings over the defaults, area by area.\n";
+pub const STARTER: &str = "# Key bindings over the defaults, area by area.\n";
 
-pub(crate) fn path() -> PathBuf {
+pub fn path() -> PathBuf {
     tsumugi_model::paths::keys_path()
 }
 
 /// The file as it is now.
-pub(crate) fn read() -> ConfigFile {
+pub fn read() -> ConfigFile {
     read_at(&path())
 }
 
 /// Make `text` the key bindings.
-pub(crate) fn save(text: &str) -> Result<(), String> {
+pub fn save(text: &str) -> Result<(), String> {
     save_at(&path(), text)?;
     crate::client_settings::saved();
     Ok(())
 }
 
-pub(crate) fn cached_at(
-    cache: &mut crate::client_settings::Cache<ConfigFile>,
-    path: &Path,
-) -> ConfigFile {
+pub fn cached_at(cache: &mut crate::client_settings::Cache<ConfigFile>, path: &Path) -> ConfigFile {
     cache
         .read(&[path], || {
             let file = read_at(path);

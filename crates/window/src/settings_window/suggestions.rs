@@ -4,34 +4,12 @@
 //! lessons.
 
 use dioxus::prelude::*;
-use tsumugi_core::settings::{Refiner, Suggester};
-use tsumugi_model::profile::AgentProfile;
-use tsumugi_model::{Agent, ProfileModels};
+use tsumugi_model::ProfileModels;
 
 use super::Change;
-use super::leader::{catalog_models, profile_choices};
 use crate::components::{ModelPicker, Select, SettingGroup, SettingRow, Toggle};
 use crate::settings::Settings;
-
-/// What switching the model on starts from: the cheapest Claude model of the
-/// first Claude profile, else the agent's own default for the profile new
-/// sessions start from, which the user then chooses.
-fn cheap(profiles: &[AgentProfile]) -> Suggester {
-    match profiles.iter().find(|p| p.agent() == Agent::Claude) {
-        Some(claude) => Suggester {
-            profile: Some(claude.id.clone()),
-            model: "haiku".into(),
-        },
-        None => Suggester::default(),
-    }
-}
-
-/// What choosing the model that corrects dictation starts from: the same
-/// small model.
-fn quick(profiles: &[AgentProfile]) -> Refiner {
-    let Suggester { profile, model } = cheap(profiles);
-    Refiner { profile, model }
-}
+use tsumugi_window_shared::settings_edit::{catalog_models, cheap, profile_choices, quick};
 
 #[component]
 fn VoiceInputGroup(
@@ -193,20 +171,5 @@ pub(super) fn SuggestionsPane(
                 }
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn switching_the_model_on_starts_from_haiku_of_a_claude_profile_when_there_is_one() {
-        let claude = AgentProfile::builtin(Agent::Claude);
-        let codex = AgentProfile::builtin(Agent::Codex);
-        let chosen = cheap(&[codex.clone(), claude.clone()]);
-        assert_eq!(chosen.profile, Some(claude.id));
-        assert_eq!(chosen.model, "haiku");
-        assert_eq!(cheap(&[codex]), Suggester::default());
     }
 }
