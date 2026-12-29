@@ -18,12 +18,12 @@ have it.
 ## Decision
 
 On Linux a program of its own, started by the window, runs Chromium through
-CEF and draws each page inside Tsumugi's. The window and that
-program exchange messages over a socket.
+CEF and draws each page inside Tsumugi's window. The window and that program
+exchange messages over a socket.
 
 The program lives with the CEF it was built against, apart from Tsumugi. Where
-the two are missing or unavailable, pages are drawn by WebKitGTK as before, unless the settings
-name Chromium: then the page says what is missing.
+the two are unavailable, WebKitGTK draws pages unless the settings name
+Chromium. In that case the page says what is missing.
 
 Windows that share website data share one such program, since Chromium lets one
 process at a time use a data directory.

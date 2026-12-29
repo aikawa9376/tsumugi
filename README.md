@@ -66,10 +66,10 @@ draws agent session consoles and terminal tabs using its own font configuration;
 Tsumugi keeps running programs, history and input routing. Native Wayland windows use the built-in display
 when kitty is selected.
 
-Tsumugi's browser draws pages with WebKitGTK. For sites that need Chromium,
-install the Chromium Embedded Framework for it. It takes about 400 MB, and some
-4 GB while it installs, and needs a window open through X11 (`GDK_BACKEND=x11`,
-XWayland included):
+Tsumugi uses Chromium on X11 and Wayland when the Chromium Embedded Framework
+is installed. Close all windows using Chromium before switching display
+backends to keep using the same sign-ins. Installation takes about 400 MB,
+and some 4 GB while it runs.
 
 ```sh
 cargo xtask cef
