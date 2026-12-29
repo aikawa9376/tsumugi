@@ -12,47 +12,64 @@ pub fn column(width: f32) -> f32 {
 pub fn bubble(width: f32, text: f32) -> f32 {
     (text + 30.).min(width * 0.8)
 }
+
+/// Whether `m` belongs in a foldable work run rather than its own card.
+pub fn is_work(m: &Message) -> bool {
+    !m.turn_error
+        && m.incoming.is_none()
+        && !(m.narration && m.tool.is_none())
+        && (m.thinking
+            || m.tool
+                .as_ref()
+                .is_some_and(|t| tools::plan(t).is_none() && tools::questions(t).is_none()))
+}
+
 pub struct Group {
     pub range: Range<usize>,
     pub title: String,
     pub icon: Icon,
     /// The lines its edits added and removed.
     pub lines: (usize, usize),
+    /// Calls in this run that failed, once none is running.
+    pub failed: usize,
+    /// True when the run holds only one logical item (single call or merged thought).
+    pub single: bool,
 }
 #[derive(Default)]
 pub struct Groups(HashMap<usize, std::sync::Arc<Group>>);
 impl Groups {
     pub fn at(&mut self, messages: &[Message], i: usize, working: bool) -> Option<&Group> {
-        let candidate = |m: &Message| m.tool.is_some() || m.thinking;
-        if !candidate(&messages[i]) {
+        if !is_work(&messages[i]) {
             return None;
         }
         if !self.0.contains_key(&i) {
             let mut a = i;
             let mut b = i + 1;
-            while a > 0 && candidate(&messages[a - 1]) {
+            while a > 0 && is_work(&messages[a - 1]) {
                 a -= 1
             }
-            while b < messages.len() && candidate(&messages[b]) {
+            while b < messages.len() && is_work(&messages[b]) {
                 b += 1
             }
             for part in runs::parts(&messages[a..b]) {
                 let Part::Work(work) = part else { continue };
                 let range = a + work.first()?.0..a + work.last()?.0 + 1;
                 let live = working && range.end == messages.len();
-                let (title, icon, lines) = if let [(_, m)] = work.as_slice()
+                let single = runs::items(&work).len() == 1;
+                let (title, icon, lines, failed) = if let [(_, m)] = work.as_slice()
                     && let Some(tool) = &m.tool
                 {
                     let phase = Phase::of(tool, live);
                     let line = tools::line(tool, phase);
                     (
-                        format!("{} {}", line.verb, line.target),
+                        format!("{} {}", line.verb, line.target).trim().to_owned(),
                         match phase {
                             Phase::Running => Icon::Loader,
                             Phase::Failed => Icon::X,
                             Phase::Done => kind_icon(Kind::of(&tool.name)),
                         },
                         tools::edit(tool).map_or((0, 0), |c| tools::counted(tool, &c)),
+                        usize::from(phase == Phase::Failed),
                     )
                 } else {
                     let h = runs::heading(&work, live);
@@ -64,6 +81,7 @@ impl Groups {
                             runs::RunState::Done => Icon::Check,
                         },
                         (h.added, h.removed),
+                        h.failed,
                     )
                 };
                 let group = std::sync::Arc::new(Group {
@@ -71,6 +89,8 @@ impl Groups {
                     title,
                     icon,
                     lines,
+                    failed,
+                    single,
                 });
                 for at in group.range.clone() {
                     self.0.insert(at, group.clone());
@@ -81,7 +101,9 @@ impl Groups {
     }
 }
 pub fn duration(messages: &[Message], i: usize, working: bool) -> Option<String> {
-    let user = |m: &Message| m.role == Role::User && m.incoming.is_none() && m.tool.is_none();
+    let user = |m: &Message| {
+        m.role == Role::User && m.incoming.is_none() && m.tool.is_none() && !m.turn_error
+    };
     if messages.get(i + 1).map_or(working, |m| !user(m)) {
         return None;
     }
@@ -89,7 +111,7 @@ pub fn duration(messages: &[Message], i: usize, working: bool) -> Option<String>
     let start = messages[..=i].iter().rev().find(|m| user(m))?.at_ms?;
     (end > start).then(|| format!("Worked for {}", tools::took(end - start)))
 }
-fn kind_icon(kind: Kind) -> Icon {
+pub fn kind_icon(kind: Kind) -> Icon {
     match kind {
         Kind::Command => Icon::Terminal2,
         Kind::Read => Icon::File,

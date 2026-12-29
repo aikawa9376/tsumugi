@@ -184,7 +184,14 @@ impl crate::pane_router::Pane for Pane {
                 ui.weak("You and the assistant");
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button("Console").clicked() {
+                let answering = matches!(tab, Tab::Session(env, id)
+                    if state.hosts.session(env, id).is_some_and(|(_, s)| s.state.takes_every_key()));
+                let label = if answering {
+                    "Answer in console"
+                } else {
+                    "Console"
+                };
+                if ui.button(label).clicked() {
                     draw.out.push(Msg::SessionConversation {
                         tab: tab.clone(),
                         shown: false,

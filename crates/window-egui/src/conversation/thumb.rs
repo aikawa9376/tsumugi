@@ -74,18 +74,18 @@ impl Thumb {
         at: Pos2,
         width: f32,
         border: Color32,
-    ) {
-        if let Some(texture) = self.loaded(state, painter, &key.0) {
-            let size = scaled(texture, vec2(width, 80.));
-            let rect = Rect::from_min_size(at, size);
-            painter.rect_stroke(
-                rect.expand(1.),
-                8,
-                (1., border),
-                eframe::egui::StrokeKind::Outside,
-            );
-            image(painter, texture, rect);
-        }
+    ) -> Option<Rect> {
+        let texture = self.loaded(state, painter, &key.0)?;
+        let size = scaled(texture, vec2(width, 80.));
+        let rect = Rect::from_min_size(at, size);
+        painter.rect_stroke(
+            rect.expand(1.),
+            8,
+            (1., border),
+            eframe::egui::StrokeKind::Outside,
+        );
+        image(painter, texture, rect);
+        Some(rect)
     }
 
     /// Whole in the middle of `rect`, or why it is not there.
