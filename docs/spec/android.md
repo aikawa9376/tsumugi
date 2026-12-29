@@ -472,10 +472,13 @@ stays, dimmed and marked **Out of date** with the reason; with nothing read yet
 the reason alone is shown. A work machine too old for it greys the row and says
 so.
 
-Under the screen, **Esc**, **↑**, **↓**, **Tab** and **Enter** send that key,
-and **Ctrl+C** sends it only after a confirmation that says it can end the
-agent. One batch of keys is sent at a time, the screen is read again right
-after, and keys whose delivery is unconfirmed are never sent again by the app.
+Type or paste text and send it with Enter by default, or insert it alone.
+The phone clears sent text and keeps no input history. The key strip scrolls
+sideways. Both Ctrl+C and Ctrl+D ask for confirmation because they can end
+the agent. The phone sends one input at a time and reads the screen again
+afterwards, even when delivery is uncertain. It never retries on its own.
+Older work machines that support Console keep screen reading and the original
+six keys, with a note explaining why the other controls are unavailable.
 
 ### Editing attached images
 

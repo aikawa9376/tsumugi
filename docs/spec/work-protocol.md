@@ -818,9 +818,14 @@ The host refuses all three for a session it does not know and for one at
 rest, and the answer says why. An interrupt that reached the console is
 answered done; one the console may not have taken is answered unconfirmed.
 
+A phone that negotiates at least 100 with a host advertising both 69 and
+100 can also send Backspace, Space, Shift+Tab and Ctrl+D, and paste text
+into a live session with an optional Enter afterwards. The text ask is a
+stamped mutation. Repeating the same stamped request never types it twice.
+
 ### Tests
 
-- every ask and answer round-trips, none is a mutation, and no tag collides with a field name
+- every original ask and answer round-trips, none is a mutation, and no tag collides with a field name
 - a phone sends none of the asks to a host that did not advertise version 69
 - the interrupt key is `Esc` for the agents that take it, and none for Cursor and any other program
 - an interrupt is refused for a session that is not working, one at rest, one waiting on a dialog and one that does not exist
