@@ -45,6 +45,9 @@ use engine::{
 };
 
 thread_local! {
+    // Settings runs in a separate virtual DOM on the same GTK thread.
+    #[cfg(target_os="linux")]
+    static CURRENT_POOL:RefCell<std::rc::Weak<RefCell<Pool>>>=const{RefCell::new(std::rc::Weak::new())};
     /// The address a page opened for one starts at, kept until its view is made.
     static START: RefCell<HashMap<BrowserId, String>> = RefCell::new(HashMap::new());
     // Native key handlers need the signal even outside the render runtime.
@@ -53,7 +56,12 @@ thread_local! {
 
 pub(crate) use closed::{open_at, reopen};
 #[cfg(target_os = "linux")]
-pub(crate) use engine::chromium_installed;
+pub(crate) fn chromium_installed() -> Result<(), String> {
+    CURRENT_POOL.with_borrow(|pool| match pool.upgrade() {
+        Some(pool) => pool.borrow().engine.chromium_status(),
+        None => engine::chromium_installed(),
+    })
+}
 /// The page of the window `window` is asked to open its search bar.
 pub(crate) use find::ask as ask_find;
 
@@ -565,6 +573,8 @@ fn prune_pages(
 pub(crate) fn use_browsers(app: AppCtx) {
     use_page_focus();
     let browsers = use_context_provider(Browsers::default);
+    #[cfg(target_os = "linux")]
+    CURRENT_POOL.with_borrow_mut(|current| *current = Rc::downgrade(&browsers.0));
     let titles = use_context_provider(|| Titles(Signal::new(HashMap::new()))).0;
     let mut freed = use_context_provider(|| Freed(Signal::new(Default::default()))).0;
     use_context_provider(|| Moves(Signal::new(0)));

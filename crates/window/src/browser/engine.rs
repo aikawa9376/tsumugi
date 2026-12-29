@@ -49,11 +49,11 @@ pub(super) enum Log {
 /// A page as its engine draws it. It is made hidden, and dropping it closes
 /// it.
 pub(super) trait PageView {
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "linux"))]
     fn test_area(&self) -> Option<gtk::DrawingArea> {
         None
     }
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "linux"))]
     fn test_attached(&self, _popup: bool) -> bool {
         false
     }
@@ -204,7 +204,7 @@ fn choose(
 /// Whether this window can draw pages in Chromium, as far as can be told
 /// without starting it, or why not.
 #[cfg(target_os = "linux")]
-pub(crate) fn chromium_installed() -> Result<(), String> {
+pub(super) fn chromium_installed() -> Result<(), String> {
     cef::Chromium::installed().map(drop)
 }
 
@@ -217,6 +217,14 @@ pub(super) struct Engine {
 }
 
 impl Engine {
+    #[cfg(target_os = "linux")]
+    pub(super) fn chromium_status(&self) -> Result<(), String> {
+        match self.chromium.borrow().as_ref() {
+            Some(result) => result.as_ref().map(drop).map_err(Clone::clone),
+            None => chromium_installed(),
+        }
+    }
+
     /// The engine that draws the pages opened now, where the settings want
     /// `wanted`. `profile` is the one of the page asked for.
     #[cfg_attr(
@@ -349,10 +357,10 @@ pub(super) mod testing {
     }
 }
 
-#[cfg(all(test,target_os="linux"))]
+#[cfg(all(test, target_os = "linux"))]
 #[test]
-fn settings_keep_the_reason_automatic_could_not_start_chromium(){
-    let engine=Engine::default();
-    *engine.chromium.borrow_mut()=Some(Err("other backend".into()));
-    assert_eq!(engine.chromium_status(),Err("other backend".into()));
+fn settings_keep_the_reason_automatic_could_not_start_chromium() {
+    let engine = Engine::default();
+    *engine.chromium.borrow_mut() = Some(Err("other backend".into()));
+    assert_eq!(engine.chromium_status(), Err("other backend".into()));
 }
