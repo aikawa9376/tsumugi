@@ -256,12 +256,20 @@ pub(super) fn handler(own: Own) -> RenderHandler {
     Paint::new(own)
 }
 
+/// Text goes in at the caret. CEF drops what comes without a range at all.
+const NOTHING: Range = Range {
+    from: u32::MAX,
+    to: u32::MAX,
+};
+
 pub(super) fn input(host: &BrowserHost, event: tsumugi_cef::Input) {
     use tsumugi_cef::{Input, Mouse};
     match event {
         Input::Reply { .. } => {}
         Input::Drag(event) => drag(host, event),
-        Input::Commit(text) => host.ime_commit_text(Some(&CefString::from(text.as_str())), None, 0),
+        Input::Commit(text) => {
+            host.ime_commit_text(Some(&CefString::from(text.as_str())), Some(&NOTHING), 0)
+        }
         Input::Preedit { text, caret } => {
             if text.is_empty() {
                 host.ime_cancel_composition();
@@ -279,7 +287,7 @@ pub(super) fn input(host: &BrowserHost, event: tsumugi_cef::Input) {
             host.ime_set_composition(
                 Some(&CefString::from(text.as_str())),
                 Some(&[line]),
-                None,
+                Some(&NOTHING),
                 Some(&Range {
                     from: caret,
                     to: caret,
