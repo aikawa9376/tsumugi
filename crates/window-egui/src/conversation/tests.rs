@@ -63,11 +63,15 @@ fn opening_home_never_forces_a_fresh_chat() {
 }
 
 #[test]
-fn replacing_an_image_changes_its_layout_key(){
- use tsumugi_protocol::MessagePictures;
- let path=std::path::PathBuf::from("x.png");
- let mut p=MessagePictures{message:4,paths:vec![path.clone()],stamps:Default::default()};
- let old=super::thumb::keys(std::slice::from_ref(&p),4);
- p.stamps.insert(path,7);
- assert_ne!(old,super::thumb::keys(&[p],4));
+fn replacing_an_image_changes_its_layout_key() {
+    use tsumugi_protocol::MessagePictures;
+    let path = std::path::PathBuf::from("x.png");
+    let mut p = MessagePictures {
+        message: 4,
+        paths: vec![path.clone()],
+        stamps: Default::default(),
+    };
+    let old = super::thumb::keys(std::slice::from_ref(&p), 4);
+    p.stamps.insert(path, 7);
+    assert_ne!(old, super::thumb::keys(&[p], 4));
 }

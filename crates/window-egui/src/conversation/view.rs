@@ -29,6 +29,7 @@ struct Run {
     shaded: bool,
 }
 struct Layout {
+    pictures: Vec<(super::thumb::Key, super::thumb::Thumb)>,
     source: Message,
     height: f32,
     runs: Vec<Run>,
@@ -113,7 +114,13 @@ impl View {
                 }
                 y += height + 9.;
             }
+            let pictures = super::thumb::keys(&read.pictures, i);
+            y += 120. * pictures.len() as f32;
             Layout {
+                pictures: pictures
+                    .into_iter()
+                    .map(|k| (k, Default::default()))
+                    .collect(),
                 source: m.clone(),
                 height: y + 10.,
                 runs,
@@ -154,8 +161,13 @@ impl View {
             self.scale = scale;
             self.ink = Some(ink);
         }
-        self.cache
-            .retain(|i, l| read.messages.get(*i) == Some(&l.source));
+        self.cache.retain(|i, l| {
+            read.messages.get(*i) == Some(&l.source)
+                && l.pictures
+                    .iter()
+                    .map(|(k, _)| k)
+                    .eq(super::thumb::keys(&read.pictures, *i).iter())
+        });
         let mut keys = vec![];
         if focused {
             ui.input(|input| {
@@ -312,7 +324,22 @@ impl View {
         let mut toggle = None;
         let mut y = bounds.top() - self.offset;
         for i in self.top..self.top + self.cache.len() {
-            let l = &self.cache[&i];
+            let Some(l) = self.cache.get_mut(&i) else {
+                continue;
+            };
+            if tab.environment() == &draw.state.hosts.environment {
+                let mut top = y + l.height - 10. - l.pictures.len() as f32 * 120.;
+                for (key, pic) in &mut l.pictures {
+                    pic.draw(
+                        draw.state,
+                        &painter,
+                        key,
+                        pos2(bounds.left() + 18., top),
+                        width,
+                    );
+                    top += 120.;
+                }
+            }
             let index = read.before + i;
             let m = &l.source;
             let fold = m.tool.is_some() && m.incoming.is_none() || m.thinking && !m.narration;

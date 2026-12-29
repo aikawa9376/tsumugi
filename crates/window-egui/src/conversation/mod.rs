@@ -3,6 +3,7 @@ pub(crate) mod home;
 mod prompt;
 #[cfg(test)]
 mod tests;
+mod thumb;
 mod view;
 use crate::{pane_router::Live, sidebar::Draw};
 use eframe::egui::{self, Key, Modifiers};

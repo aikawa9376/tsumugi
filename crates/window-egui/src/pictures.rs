@@ -56,7 +56,7 @@ impl Default for Pictures {
     }
 }
 
-fn decode(url: &str) -> Option<ColorImage> {
+pub(crate) fn decode(url: &str) -> Option<ColorImage> {
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(url.strip_prefix("data:image/png;base64,")?)
         .ok()?;
