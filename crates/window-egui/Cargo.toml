@@ -45,3 +45,6 @@ tsumugi-protocol = { workspace = true, features = ["testing"] }
 [target.'cfg(target_os = "macos")'.dependencies]
 muda = { version = "=0.17.2", default-features = false }
 objc2-app-kit.workspace = true
+objc2.workspace = true
+objc2-foundation.workspace = true
+objc2-pdf-kit.workspace = true
