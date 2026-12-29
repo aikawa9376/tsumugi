@@ -190,14 +190,6 @@ impl crate::pane_router::Pane for Pane {
                 }
             });
         });
-        if let Some(messages) = read.and_then(content::conversation_earlier)
-            && ui.button("Load earlier").clicked()
-        {
-            draw.out.push(Msg::ConversationEarlier {
-                tab: tab.clone(),
-                messages,
-            });
-        }
         let Some(read) = read else {
             ui.weak("Waiting for messages");
             return true;

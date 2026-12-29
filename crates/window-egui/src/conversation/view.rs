@@ -64,6 +64,10 @@ fn chips(
     chips
 }
 
+pub(super) fn prefix(before: usize, index: usize) -> f32 {
+    if before > 0 && index == 0 { 36. } else { 0. }
+}
+
 pub fn whole(before: usize, n: usize) -> Option<usize> {
     (before > 0).then(|| before.saturating_add(n))
 }
@@ -521,7 +525,7 @@ impl View {
         }
         if self.end && delta >= 0. {
             self.top = n - 1;
-            self.offset = self.layout(ui, read, n - 1).height - h;
+            self.offset = self.layout(ui, read, n - 1).height + prefix(read.before, n - 1) - h;
         } else {
             self.offset += delta.clamp(-h * 2., h * 2.);
         }
@@ -529,14 +533,14 @@ impl View {
         loop {
             while self.offset < 0. && self.top > 0 {
                 self.top -= 1;
-                let height = self.layout(ui, read, self.top).height;
+                let height = self.layout(ui, read, self.top).height + prefix(read.before, self.top);
                 self.offset += height;
             }
             self.offset = self.offset.max(0.);
             let mut y = -self.offset;
             let mut i = self.top;
             while i < n && y < h {
-                let height = self.layout(ui, read, i).height;
+                let height = self.layout(ui, read, i).height + prefix(read.before, i);
                 y += height;
                 i += 1;
                 if y <= 0. && i < n {
@@ -571,10 +575,35 @@ impl View {
                 i.modifiers.shift,
             )
         });
+        let earlier = prefix(read.before, self.top);
+        let start = bounds.top() - self.offset;
+        if earlier > 0.
+            && start + earlier > bounds.top()
+            && let Some(messages) = tsumugi_core::content::conversation_earlier(read)
+        {
+            let rect = Rect::from_center_size(
+                pos2(bounds.center().x, start + earlier / 2.),
+                vec2(184., 28.),
+            );
+            let button = Button::new(
+                RichText::new("Show earlier messages")
+                    .size(13.)
+                    .color(draw.theme.quiet),
+            )
+            .frame(false)
+            .corner_radius(6);
+            if ui.put(rect, button).clicked() {
+                draw.out.push(Msg::ConversationEarlier {
+                    tab: tab.clone(),
+                    messages,
+                });
+            }
+        }
         if pressed {
             self.requested_prefix = false;
-            self.dragging = pos.is_some_and(|p| bounds.contains(p) && p.x < track.left())
-                && ui.rect_contains_pointer(bounds);
+            self.dragging = pos.is_some_and(|p| {
+                bounds.contains(p) && p.y >= start + earlier && p.x < track.left()
+            }) && ui.rect_contains_pointer(bounds);
             if self.dragging {
                 self.copying = false;
                 draw.out.push(Msg::WindowFocus(id));
@@ -590,7 +619,7 @@ impl View {
         let mut closest = f32::INFINITY;
         let mut hit = None;
         let mut toggle = None;
-        let mut y = bounds.top() - self.offset;
+        let mut y = start + earlier;
         for i in self.top..self.top + self.cache.len() {
             let Some(l) = self.cache.get_mut(&i) else {
                 continue;

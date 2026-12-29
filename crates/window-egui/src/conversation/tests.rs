@@ -355,3 +355,10 @@ fn writing_waits_for_the_new_tabs_first_frame() {
     editors.start(&tab);
     assert!(editors.0.borrow()[&tab].start_writing);
 }
+
+#[test]
+fn only_the_first_loaded_message_reserves_space_for_earlier() {
+    assert_eq!(super::view::prefix(0, 0), 0.);
+    assert_eq!(super::view::prefix(100, 1), 0.);
+    assert!(super::view::prefix(100, 0) > 0.);
+}
