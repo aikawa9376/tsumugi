@@ -7,14 +7,14 @@ use tsumugi_model::EnvironmentId;
 
 /// The link to the window's own environment, and to each it shows beside it.
 #[derive(Clone)]
-pub(crate) struct Links<L> {
+pub struct Links<L> {
     own: EnvironmentId,
     each: BTreeMap<EnvironmentId, L>,
 }
 
 impl<L> Links<L> {
     /// The links of a window opened in `own`, reached through `link`.
-    pub(crate) fn new(own: EnvironmentId, link: L) -> Self {
+    pub fn new(own: EnvironmentId, link: L) -> Self {
         Self {
             each: BTreeMap::from([(own.clone(), link)]),
             own,
@@ -22,37 +22,33 @@ impl<L> Links<L> {
     }
 
     /// The window's own environment.
-    pub(crate) fn own_environment(&self) -> &EnvironmentId {
+    pub fn own_environment(&self) -> &EnvironmentId {
         &self.own
     }
 
     /// The link to the window's own environment.
-    pub(crate) fn own(&self) -> &L {
+    pub fn own(&self) -> &L {
         &self.each[&self.own]
     }
 
     /// The link to `environment`, none for one the window does not show.
-    pub(crate) fn get(&self, environment: &EnvironmentId) -> Option<&L> {
+    pub fn get(&self, environment: &EnvironmentId) -> Option<&L> {
         self.each.get(environment)
     }
 
     /// The link to `environment`, or the window's own for one it does not
     /// show.
-    pub(crate) fn of(&self, environment: &EnvironmentId) -> &L {
+    pub fn of(&self, environment: &EnvironmentId) -> &L {
         self.get(environment).unwrap_or_else(|| self.own())
     }
 
-    pub(crate) fn shows(&self, environment: &EnvironmentId) -> bool {
+    pub fn shows(&self, environment: &EnvironmentId) -> bool {
         self.each.contains_key(environment)
     }
 
     /// The link `open` makes to `environment`, kept, when the window does
     /// not show it yet; none when it does, and `open` is not called.
-    pub(crate) fn add(
-        &mut self,
-        environment: EnvironmentId,
-        open: impl FnOnce() -> L,
-    ) -> Option<&L> {
+    pub fn add(&mut self, environment: EnvironmentId, open: impl FnOnce() -> L) -> Option<&L> {
         if self.shows(&environment) {
             return None;
         }
@@ -61,7 +57,7 @@ impl<L> Links<L> {
 
     /// The link to `environment` dropped, one shown beside the window's
     /// own: the window's own link stays.
-    pub(crate) fn remove(&mut self, environment: &EnvironmentId) -> Option<L> {
+    pub fn remove(&mut self, environment: &EnvironmentId) -> Option<L> {
         if *environment == self.own {
             return None;
         }
@@ -69,7 +65,7 @@ impl<L> Links<L> {
     }
 
     /// Every environment shown with its link, in the order of their ids.
-    pub(crate) fn each(&self) -> impl Iterator<Item = (&EnvironmentId, &L)> {
+    pub fn each(&self) -> impl Iterator<Item = (&EnvironmentId, &L)> {
         self.each.iter()
     }
 }

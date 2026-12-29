@@ -1,0 +1,37 @@
+# Modified for standalone use by Tsumugi. See README.md.
+[package]
+name = "felis-render-wgpu"
+version = "0.2.0"
+edition = "2024"
+rust-version = "1.88"
+license = "Apache-2.0"
+repository = "https://github.com/felis-terminal/felis"
+publish = false
+description = "felis wgpu renderer: pipeline, instance encoding, glyph and image atlas textures, decoration shader"
+
+[dependencies]
+felis-protocol = { git = "https://github.com/felis-terminal/felis", rev = "310c07ec7d1c63465d96395408dfa8812d184e49" }
+felis-grid = { git = "https://github.com/felis-terminal/felis", rev = "310c07ec7d1c63465d96395408dfa8812d184e49" }
+felis-shaping = { git = "https://github.com/felis-terminal/felis", rev = "310c07ec7d1c63465d96395408dfa8812d184e49" }
+felis-render-core = { git = "https://github.com/felis-terminal/felis", rev = "310c07ec7d1c63465d96395408dfa8812d184e49" }
+wgpu = { version = "30" }
+bytemuck = { version = "1", features = ["derive"] }
+raw-window-handle = "0.6"
+tracing = "0.1"
+thiserror = "2"
+
+[dev-dependencies]
+felis-shaping = { git = "https://github.com/felis-terminal/felis", rev = "310c07ec7d1c63465d96395408dfa8812d184e49", features = ["testing"] }
+felis-render-core = { git = "https://github.com/felis-terminal/felis", rev = "310c07ec7d1c63465d96395408dfa8812d184e49", features = ["testing"] }
+proptest = "1"
+felis-vt = { git = "https://github.com/felis-terminal/felis", rev = "310c07ec7d1c63465d96395408dfa8812d184e49" }
+criterion = { version = "0.8", default-features = false }
+wgpu = { version = "30", features = ["noop"] }
+
+[[bench]]
+name = "paint_frame"
+harness = false
+
+[[bench]]
+name = "video_frame"
+harness = false

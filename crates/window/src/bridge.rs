@@ -215,7 +215,9 @@ pub(crate) fn use_app() -> AppCtx {
             &links,
             &mut events,
             [
-                Msg::PanelsKept(Layout::load()),
+                Msg::PanelsKept(Layout::load(&crate::window_socket::kept_path(
+                    "layout.json",
+                ))),
                 Msg::WindowFocused(dioxus::desktop::window().is_focused()),
                 Msg::Opened {
                     home: home(),
@@ -604,7 +606,7 @@ impl AppCtx {
         if !hosts.same_but_details(&held.peek()) {
             let apart = hosts.without_details();
             host.set(apart.own().clone());
-            crate::bot_picture::Cache::prune(self.bot_pictures, &apart);
+            crate::bot_picture::prune(self.bot_pictures, &apart);
             held.set(apart);
         }
         publish_readings(|| host_readings(hosts), readings, self.system_usage);

@@ -3,7 +3,7 @@
 use tokio::sync::mpsc;
 use tsumugi_protocol::Event;
 
-pub(crate) enum Events {
+pub enum Events {
     Local(mpsc::UnboundedReceiver<Event>),
     Remote(mpsc::Receiver<Event>),
 }
@@ -13,13 +13,13 @@ impl Events {
         let (sent, events) = mpsc::channel(8);
         (sent, Self::Remote(events))
     }
-    pub(crate) async fn recv(&mut self) -> Option<Event> {
+    pub async fn recv(&mut self) -> Option<Event> {
         match self {
             Self::Local(events) => events.recv().await,
             Self::Remote(events) => events.recv().await,
         }
     }
-    pub(crate) fn try_recv(&mut self) -> Result<Event, mpsc::error::TryRecvError> {
+    pub fn try_recv(&mut self) -> Result<Event, mpsc::error::TryRecvError> {
         match self {
             Self::Local(events) => events.try_recv(),
             Self::Remote(events) => events.try_recv(),

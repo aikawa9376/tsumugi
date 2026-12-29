@@ -18,13 +18,7 @@ use crate::console::{Hub, Panes};
 use crate::content::Tab;
 use crate::shell::Local;
 
-/// The palette of `colours`, as the host read them.
-pub(crate) fn palette_of(colours: &Colours) -> Palette {
-    match colours {
-        Colours::Theme { text } => Palette::from_ghostty(text).unwrap_or_default(),
-        Colours::Own | Colours::Unreadable { .. } => Palette::default(),
-    }
-}
+pub(crate) use tsumugi_window_shared::themes::palette_of;
 
 /// The hub, made once for the component that calls it and given to the
 /// components below it.

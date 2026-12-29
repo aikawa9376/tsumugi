@@ -18,7 +18,7 @@ use tsumugi_protocol::client::Connection;
 use tsumugi_protocol::{Answer, Ask, Event, RemoteInfo, Request, SPOKEN, Told};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Phase {
+pub enum Phase {
     Connecting,
     Connected,
     Reconnecting,
@@ -26,7 +26,7 @@ pub(crate) enum Phase {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Status {
+pub struct Status {
     pub host: String,
     pub phase: Phase,
     pub last_work_ms: Option<u64>,
@@ -37,10 +37,9 @@ pub(crate) struct Status {
     pub drafts: Arc<Vec<Record>>,
 }
 
-#[cfg(test)]
 impl Status {
     /// How a link connected to `host` stands, with nothing pending.
-    pub(crate) fn connected(host: &str) -> Self {
+    pub fn connected(host: &str) -> Self {
         Self {
             host: host.into(),
             phase: Phase::Connected,
@@ -242,7 +241,7 @@ impl Sender {
 /// under the instance's folder `state`: the window's own environment where
 /// it always has, and each environment shown beside it apart, so two remote
 /// links never claim one journal.
-pub(crate) fn journal_root(state: &Path, shown: Option<&tsumugi_model::EnvironmentId>) -> PathBuf {
+pub fn journal_root(state: &Path, shown: Option<&tsumugi_model::EnvironmentId>) -> PathBuf {
     match shown {
         None => state.join("remote-journal"),
         Some(environment) => state
