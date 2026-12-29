@@ -55,6 +55,23 @@ impl Part for Stage {
     }
     fn effect(&mut self, state: &State, effect: Effect, out: &mut Vec<Msg>) -> Option<Effect> {
         match effect {
+            Effect::OpenLogin {
+                environment,
+                profile,
+            } => {
+                if environment != state.view.hosts.environment {
+                    out.push(Msg::Notice("Log in on the work machine; login terminals are unavailable from a remote window".into()));
+                } else {
+                    state.ask(
+                        Ask::OpenLogin {
+                            profile,
+                            cols: 100,
+                            rows: 30,
+                        },
+                        move |answer| crate::terminal::started(environment, false, answer),
+                    );
+                }
+            }
             Effect::StartFloating { environment } => {
                 crate::terminal::start_floating(state, environment, out)
             }

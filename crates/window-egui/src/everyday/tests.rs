@@ -85,3 +85,15 @@ fn a_failed_floating_start_releases_the_pending_request() {
         [Msg::FloatingFailed { .. }, Msg::Notice(_)]
     ));
 }
+
+#[test]
+fn login_failure_does_not_close_the_floating_terminal() {
+    let msgs = crate::terminal::started(
+        Default::default(),
+        false,
+        Answer::Failed {
+            text: "offline".into(),
+        },
+    );
+    assert!(matches!(msgs.as_slice(), [Msg::Notice(_)]));
+}
