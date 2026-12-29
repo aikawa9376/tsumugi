@@ -44,3 +44,13 @@ fn failed_sends_keep_the_text_and_images() {
     e.finish(tsumugi_protocol::Answer::Done);
     assert!(e.text.is_empty() && e.images.is_empty());
 }
+
+#[test]
+fn opening_home_never_forces_a_fresh_chat(){
+ use tsumugi_protocol::Ask;
+ for fresh in [false,true]{
+ for force in [false,true]{
+ assert_eq!(super::home::allowed(&Ask::OpenBotChat{id:"bot".into(),fresh,force}),!fresh&&!force);
+ }
+ }
+}
