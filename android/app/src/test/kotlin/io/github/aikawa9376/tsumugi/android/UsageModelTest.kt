@@ -2,6 +2,7 @@ package io.github.aikawa9376.tsumugi.android
 
 import io.github.aikawa9376.tsumugi.core.ProfileUsage
 import io.github.aikawa9376.tsumugi.core.LimitTone
+import io.github.aikawa9376.tsumugi.core.MachineUsageLimits
 import io.github.aikawa9376.tsumugi.core.SessionAccount
 import io.github.aikawa9376.tsumugi.core.UsageLimit
 import io.github.aikawa9376.tsumugi.core.UsageProfileEntry
@@ -46,7 +47,7 @@ class UsageModelTest {
 
     private val claude = SessionAccount("claude", null)
     private fun entry(pollUsage: Boolean = true, loggedOut: Boolean = false, home: String? = null) =
-        UsageProfileEntry("default", "Default", "Claude Code", "claude", home, true, pollUsage, loggedOut)
+        UsageProfileEntry("default", "Default", "Claude Code", "claude", home, true, pollUsage, loggedOut, MachineUsageLimits(true, true, true))
     private fun sheetEntry(account: SessionAccount? = claude, profiles: UsageProfiles = UsageProfiles.Asking) =
         sessionUsageEntry(testSession("s", profile = "Work"), account, profiles)
 
@@ -60,10 +61,18 @@ class UsageModelTest {
     fun before_the_profiles_are_known_the_sheet_treats_the_login_as_signed_in_and_polled_so_held_limits_show_at_once() {
         for (profiles in listOf(UsageProfiles.Asking, UsageProfiles.TooOld, UsageProfiles.Failed("no answer"))) {
             val entry = sheetEntry(profiles = profiles)!!
+            assertEquals(MachineUsageLimits(true, true, true), entry.usageLimits)
             assertEquals("Work", entry.name)
             assertEquals("claude", entry.agentKey)
             assertTrue(entry.pollUsage && !entry.loggedOut)
         }
+    }
+
+    @Test
+    fun the_sheet_uses_the_named_profile_when_two_share_a_login() {
+        val work = entry().copy(id = "work", name = "Work", usageLimits = MachineUsageLimits(true, true, false))
+        assertEquals(work, sheetEntry(profiles = UsageProfiles.Listed(listOf(entry(), work))))
+        assertEquals(MachineUsageLimits(true, true, true), sheetEntry(profiles = UsageProfiles.Listed(emptyList()))!!.usageLimits)
     }
 
     @Test
