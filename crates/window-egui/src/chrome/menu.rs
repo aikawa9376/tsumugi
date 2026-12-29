@@ -11,7 +11,7 @@ use tsumugi_core::{
     },
 };
 
-const LINE: f32 = 32.;
+const LINE: f32 = 34.;
 const PAD: f32 = 8.;
 const WIDTH: f32 = 260.;
 
@@ -102,16 +102,22 @@ pub fn show(ctx: &egui::Context, draw: &mut Draw<'_>) {
                     .keymap
                     .keys_in(contexts(&menu.target), &entry.action)
                 {
-                    right = painter
+                    let cap = painter
                         .text(
-                            pos2(right, line.center().y),
+                            pos2(right - 4., line.center().y),
                             Align2::RIGHT_CENTER,
                             keys,
                             FontId::monospace(11.),
                             theme.var("--text-3"),
                         )
-                        .left()
-                        - PAD;
+                        .expand2(vec2(4., 2.));
+                    painter.rect_stroke(
+                        cap,
+                        4.,
+                        (1., theme.var("--line-strong")),
+                        egui::StrokeKind::Outside,
+                    );
+                    right = cap.left() - 16.;
                 }
                 if let Some(icon) = entry.action.icon() {
                     let mark = Rect::from_center_size(
