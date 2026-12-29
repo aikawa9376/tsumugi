@@ -1,51 +1,7 @@
-//! What a console holds, put in the shape the reader's Neovim takes: its
-//! lines as text, their colours as marks over bytes, and where its cursor is.
+pub use tsumugi_window_shared::console_read::reading;
 
-use tsumugi_nvim::Mark;
+#[cfg(test)]
 use tsumugi_term::{Rgb, Screen};
-
-/// The lines of `screen`, trailing blanks dropped, the stretches not drawn
-/// in `foreground` on the console's own background marked with their look,
-/// and the cursor as a line and a byte.
-pub fn reading(screen: &Screen, foreground: Rgb) -> (Vec<String>, Vec<Mark>, (usize, usize)) {
-    let mut lines = Vec::with_capacity(screen.lines.len());
-    let mut marks = Vec::new();
-    for (i, line) in screen.lines.iter().enumerate() {
-        let full = line.text();
-        let kept = full.trim_end().len();
-        let mut at = 0;
-        for run in &line.runs {
-            let start = at;
-            at += run.text.len();
-            let end = at.min(kept);
-            let s = &run.style;
-            let plain =
-                s.fg == foreground && s.bg.is_none() && !s.bold && !s.italic && !s.underline;
-            if start >= end || plain {
-                continue;
-            }
-            marks.push(Mark {
-                line: i,
-                start,
-                end,
-                fg: s.fg.hex(),
-                bg: s.bg.map(Rgb::hex),
-                bold: s.bold,
-                italic: s.italic,
-                underline: s.underline,
-            });
-        }
-        lines.push(full[..kept].to_string());
-    }
-    let cursor = screen
-        .cursor
-        .map(|c| {
-            let line = screen.lines.get(c.row);
-            (c.row, line.map_or(0, |l| l.byte_at(c.col)))
-        })
-        .unwrap_or((screen.lines.len().saturating_sub(1), 0));
-    (lines, marks, cursor)
-}
 
 #[cfg(test)]
 mod tests {
