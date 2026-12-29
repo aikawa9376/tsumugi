@@ -31,7 +31,6 @@ mod icons;
 mod input;
 #[cfg(target_os = "linux")]
 mod input_context;
-mod installed_fonts;
 pub use tsumugi_core::keymap;
 mod keys;
 use tsumugi_core::keymap::by_action as keys_by_action;
@@ -66,6 +65,7 @@ mod picker;
 pub use tsumugi_core::tree::nav;
 use tsumugi_model::paths;
 use tsumugi_window_shared::client_settings;
+use tsumugi_window_shared::installed_fonts;
 mod panes;
 mod pictures;
 pub mod prompts;

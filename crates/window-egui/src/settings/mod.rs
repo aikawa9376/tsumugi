@@ -1,11 +1,336 @@
-//! The settings (#542).
-use crate::part::Part;
+//! The settings (#542): a window of its own with the pages at the left, each
+//! change kept as it is made.
+use crate::{client::State, part::Part, sidebar::Draw};
+use eframe::egui::{self, Align2, FontId, Rect, RichText, Sense, Ui, pos2, vec2};
+use tsumugi_core::{effect::Effect, icons::Icon, msg::Msg};
+use tsumugi_model::EnvironmentId;
+use values::Values;
+use widgets::{Cx, Drafts};
+
+mod appearance;
+mod console;
+mod general;
+mod programs;
+mod values;
+mod widgets;
+mod window;
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+enum Pane {
+    #[default]
+    General,
+    Programs,
+    Appearance,
+    Window,
+    Console,
+}
+
+/// The pages of the machine edited, in the order they are listed under its
+/// name.
+const MACHINE: [Pane; 2] = [Pane::General, Pane::Programs];
+/// The pages of this computer, for every machine.
+const EVERY_MACHINE: [Pane; 3] = [Pane::Appearance, Pane::Window, Pane::Console];
+
+impl Pane {
+    fn title(self) -> &'static str {
+        match self {
+            Pane::General => "General",
+            Pane::Programs => "Programs",
+            Pane::Appearance => "Appearance",
+            Pane::Window => "Window",
+            Pane::Console => "Console panel",
+        }
+    }
+
+    fn icon(self) -> Icon {
+        match self {
+            Pane::General | Pane::Window => Icon::AdjustmentsHorizontal,
+            Pane::Programs => Icon::Terminal2,
+            Pane::Appearance => Icon::SunMoon,
+            Pane::Console => Icon::Terminal,
+        }
+    }
+
+    /// Whether it changes the work settings of the machine edited.
+    fn works(self) -> bool {
+        MACHINE.contains(&self)
+    }
+
+    /// Where what it changes is kept, and for what.
+    fn kept(self) -> &'static str {
+        match self {
+            Pane::Appearance => {
+                "Saved on this computer for all machines, and written into each one's work settings."
+            }
+            _ if self.works() => "Work settings for this environment on this computer.",
+            _ => "Saved on this computer for all machines.",
+        }
+    }
+}
+
+/// The settings window while it is open.
+struct Window {
+    env: EnvironmentId,
+    pane: Pane,
+    focus: bool,
+    values: Values,
+    drafts: Drafts,
+    console: console::Fonts,
+}
 
 #[derive(Default)]
-struct Stage;
+struct Stage {
+    open: Option<Window>,
+}
 
-impl Part for Stage {}
+impl Part for Stage {
+    fn effect(&mut self, _state: &State, effect: Effect, _out: &mut Vec<Msg>) -> Option<Effect> {
+        let Effect::OpenSettings(env) = effect else {
+            return Some(effect);
+        };
+        match &mut self.open {
+            Some(open) if open.env == env => open.focus = true,
+            _ => {
+                self.open = Some(Window {
+                    env,
+                    pane: Pane::default(),
+                    focus: true,
+                    values: Values::default(),
+                    drafts: Drafts::default(),
+                    console: Default::default(),
+                });
+            }
+        }
+        None
+    }
+
+    fn show(&mut self, ctx: &egui::Context, draw: &mut Draw<'_>) {
+        if let Some(open) = &mut self.open
+            && !open.show(ctx, draw)
+        {
+            self.open = None;
+        }
+    }
+}
 
 pub fn part() -> Box<dyn Part> {
     Box::<Stage>::default()
+}
+
+impl Window {
+    /// Draws it; false once it was closed.
+    fn show(&mut self, ctx: &egui::Context, draw: &mut Draw<'_>) -> bool {
+        self.values.take(draw.state, &self.env);
+        let title = format!("Settings · {}", draw.state.name(&self.env));
+        let builder = egui::ViewportBuilder::default()
+            .with_title(title.clone())
+            .with_app_id("tsumugi-egui")
+            .with_inner_size([820., 580.])
+            .with_min_inner_size([640., 420.])
+            .with_maximize_button(false)
+            .with_decorations(!cfg!(target_os = "linux"));
+        let id = egui::ViewportId(egui::Id::unique("settings"));
+        let mut open = true;
+        ctx.show_viewport_immediate(id, builder, |ui, _class| {
+            if std::mem::take(&mut self.focus) {
+                ui.ctx().send_viewport_cmd(egui::ViewportCommand::Focus);
+            }
+            if ui.ctx().input(|i| i.viewport().close_requested()) {
+                open = false;
+            }
+            widgets::clipboard(ui.ctx());
+            let fill = draw.theme.var("--panel");
+            egui::CentralPanel::default()
+                .frame(egui::Frame::NONE.fill(fill))
+                .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing = vec2(8., 6.);
+                    if cfg!(target_os = "linux") {
+                        open &= bar(ui, draw, &title);
+                        edges(ui);
+                    }
+                    self.body(ui, draw);
+                });
+        });
+        // Fields left by closing are kept too: once more, none counts as drawn.
+        if !open {
+            let changes = self.drafts.settle();
+            self.values.change(draw.state, &self.env, changes, draw.out);
+        }
+        let changes = self.drafts.settle();
+        self.values.change(draw.state, &self.env, changes, draw.out);
+        self.values.flush(draw.state, &self.env);
+        open
+    }
+
+    fn body(&mut self, ui: &mut Ui, draw: &mut Draw<'_>) {
+        let whole = ui.available_rect_before_wrap();
+        let split = whole.left() + 208.;
+        let nav = whole.with_max_x(split);
+        let page = whole.with_min_x(split + 1.);
+        let line = draw.theme.var("--line");
+        ui.painter().vline(split, whole.y_range(), (1., line));
+        let chosen = self.pane;
+        ui.scope_builder(egui::UiBuilder::new().max_rect(nav), |ui| {
+            self.nav(ui, draw)
+        });
+        ui.scope_builder(egui::UiBuilder::new().max_rect(page), |ui| {
+            self.page(ui, draw, chosen)
+        });
+    }
+
+    fn nav(&mut self, ui: &mut Ui, draw: &mut Draw<'_>) {
+        let name = draw.state.name(&self.env);
+        egui::ScrollArea::vertical()
+            .id_salt("settings nav")
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                egui::Frame::NONE
+                    .inner_margin(egui::Margin::symmetric(10, 12))
+                    .show(ui, |ui| {
+                        ui.spacing_mut().item_spacing.y = 2.;
+                        heading(ui, draw, &name);
+                        for pane in MACHINE {
+                            self.item(ui, draw, pane);
+                        }
+                        heading(ui, draw, "All machines");
+                        for pane in EVERY_MACHINE {
+                            self.item(ui, draw, pane);
+                        }
+                    });
+            });
+    }
+
+    fn item(&mut self, ui: &mut Ui, draw: &mut Draw<'_>, pane: Pane) {
+        let on = self.pane == pane;
+        let theme = draw.theme;
+        let width = ui.available_width();
+        let (rect, r) = ui.allocate_exact_size(vec2(width, 28.), Sense::click());
+        r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, pane.title()));
+        let painter = ui.painter();
+        if on {
+            painter.rect_filled(rect, 6., theme.var("--select"));
+        } else if r.hovered() {
+            painter.rect_filled(rect, 6., theme.var("--raised"));
+        }
+        let ink = theme.var(if on { "--text" } else { "--text-2" });
+        painter.text(
+            pos2(rect.left() + 34., rect.center().y).round(),
+            Align2::LEFT_CENTER,
+            pane.title(),
+            FontId::proportional(13.),
+            ink,
+        );
+        let at = Rect::from_center_size(
+            pos2(rect.left() + 18., rect.center().y).round(),
+            vec2(16., 16.),
+        );
+        let tint = theme.var(if on { "--accent" } else { "--text-3" });
+        draw.pictures.icon(ui, pane.icon(), at, tint);
+        if r.clicked() {
+            self.pane = pane;
+            ui.ctx().request_repaint();
+        }
+    }
+
+    fn page(&mut self, ui: &mut Ui, draw: &mut Draw<'_>, pane: Pane) {
+        let theme = draw.theme;
+        egui::ScrollArea::vertical()
+            .id_salt(("settings page", pane))
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                egui::Frame::NONE
+                    .inner_margin(egui::Margin::symmetric(24, 18))
+                    .show(ui, |ui| {
+                        let width = ui.available_width().min(680.);
+                        ui.set_width(width);
+                        ui.label(RichText::new(pane.title()).font(crate::theme::bold(20.)));
+                        crate::forms::parts::note(ui, theme, pane.kept());
+                        self.values.status(ui, theme);
+                        let enabled = !pane.works() || values::writable(draw.state, &self.env);
+                        ui.add_enabled_ui(enabled, |ui| self.rows(ui, draw, pane));
+                    });
+            });
+    }
+
+    fn rows(&mut self, ui: &mut Ui, draw: &mut Draw<'_>, pane: Pane) {
+        let now = self.values.now.clone();
+        let mut cx = Cx {
+            draw: &mut *draw,
+            env: &self.env,
+            drafts: &mut self.drafts,
+            changes: Vec::new(),
+        };
+        match pane {
+            Pane::General => general::show(ui, &mut cx, &now),
+            Pane::Programs => programs::show(ui, &mut cx, &now),
+            Pane::Appearance => appearance::show(ui, &mut cx, &now),
+            Pane::Window => window::show(ui, &mut cx, &now),
+            Pane::Console => console::show(ui, &mut cx, &now, &mut self.console),
+        }
+        let changes = cx.changes;
+        self.values.change(draw.state, &self.env, changes, draw.out);
+    }
+}
+
+fn heading(ui: &mut Ui, draw: &Draw<'_>, text: &str) {
+    ui.add_space(8.);
+    ui.label(
+        RichText::new(text)
+            .size(11.)
+            .color(draw.theme.var("--text-3")),
+    );
+    ui.add_space(2.);
+}
+
+/// The thin bar the window is moved by, with its close button; false once
+/// that is pressed.
+fn bar(ui: &mut Ui, draw: &mut Draw<'_>, title: &str) -> bool {
+    let theme = draw.theme;
+    let width = ui.available_width();
+    let (rect, r) = ui.allocate_exact_size(vec2(width, 24.), Sense::click_and_drag());
+    if r.drag_started_by(egui::PointerButton::Primary) {
+        ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
+    }
+    ui.painter().text(
+        rect.center().round(),
+        Align2::CENTER_CENTER,
+        title,
+        FontId::proportional(12.),
+        theme.var("--text-3"),
+    );
+    let line = (1., theme.var("--line"));
+    ui.painter().hline(rect.x_range(), rect.bottom(), line);
+    let cross = Rect::from_center_size(pos2(rect.right() - 16., rect.center().y), vec2(22., 20.));
+    let close = ui.interact(cross, ui.id().with("close"), Sense::click());
+    close.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Close"));
+    if close.hovered() {
+        ui.painter().rect_filled(cross, 4., theme.var("--select"));
+    }
+    let at = Rect::from_center_size(cross.center().round(), vec2(12., 12.));
+    draw.pictures.icon(ui, Icon::X, at, theme.quiet);
+    !close.on_hover_text("Close").clicked()
+}
+
+/// Without the system's frame the window is sized by its edges here.
+fn edges(ui: &mut Ui) {
+    use egui::viewport::ResizeDirection as Way;
+    let all = ui.ctx().content_rect();
+    let wide = 4.;
+    let sides = [
+        (Way::West, all.with_max_x(all.left() + wide)),
+        (Way::East, all.with_min_x(all.right() - wide)),
+        (Way::South, all.with_min_y(all.bottom() - wide)),
+    ];
+    for (way, rect) in sides {
+        let r = ui.interact(rect, ui.id().with(("edge", way as u8)), Sense::drag());
+        let icon = match way {
+            Way::South => egui::CursorIcon::ResizeVertical,
+            _ => egui::CursorIcon::ResizeHorizontal,
+        };
+        let r = r.on_hover_cursor(icon);
+        if r.drag_started() {
+            ui.ctx()
+                .send_viewport_cmd(egui::ViewportCommand::BeginResize(way));
+        }
+    }
 }

@@ -6,6 +6,7 @@ pub mod client_settings;
 pub mod console_read;
 pub mod dialog;
 pub mod environments;
+pub mod installed_fonts;
 pub mod launch;
 pub mod layout;
 pub mod link;
