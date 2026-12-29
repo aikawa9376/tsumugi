@@ -44,21 +44,31 @@
     }, true);
   }
 
-  // Insecure origins can still copy through a trusted clipboard event.
-  if (typeof Clipboard === 'undefined' || !active) return;
   const apply = Reflect.apply;
-  const proto = Clipboard.prototype;
-  for (const name of ['writeText', 'write']) {
-    const original = proto[name];
-    if (typeof original !== 'function') continue;
-    proto[name] = new Proxy(original, {
-      apply(target, receiver, args) {
-        const allowed = active();
-        const result = apply(target, receiver, args);
-        if (allowed) mirror(result, name, args[0], ++revision);
-        return result;
-      },
-    });
+  let wrapped = false;
+  function wrap() {
+    // Insecure origins can still copy through a trusted clipboard event.
+    if (wrapped || typeof Clipboard === 'undefined' || !active) return;
+    wrapped = true;
+    const proto = Clipboard.prototype;
+    for (const name of ['writeText', 'write']) {
+      const original = proto[name];
+      if (typeof original !== 'function') continue;
+      proto[name] = new Proxy(original, {
+        apply(target, receiver, args) {
+          const allowed = active();
+          const result = apply(target, receiver, args);
+          if (allowed) mirror(result, name, args[0], ++revision);
+          return result;
+        },
+      });
+    }
+  }
+  wrap();
+  // Chromium adds Clipboard only after it tells of the new context. A copy
+  // needs a user's gesture, and the gesture comes here first.
+  if (!wrapped) {
+    for (const type of ['pointerdown', 'keydown']) listen(type, wrap, true);
   }
 
   async function mirror(result, name, value, request) {

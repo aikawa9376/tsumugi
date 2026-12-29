@@ -50,7 +50,7 @@ function page(secure) {
       }
     }
   }
-  return { window, document, navigator, dispatch, posted, activate(value) { active = value; } };
+  return { globals, window, document, navigator, dispatch, posted, activate(value) { active = value; } };
 }
 
 async function run() {
@@ -83,6 +83,8 @@ async function run() {
   assert.deepEqual(frame.posted, []);
   frame.activate(true);
   await clipboard.writeText('working');
+  // The script's promises are of another realm here and settle later.
+  await new Promise(resolve => setImmediate(resolve));
   await assert.rejects(clipboard.writeText('refused'), /denied/);
   await clipboard.write([{ types: ['image/png'] }]);
   await clipboard.write([{
@@ -94,6 +96,16 @@ async function run() {
   }]);
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(frame.posted, ['working', 'plain']);
+
+  // Chromium runs the script before it adds Clipboard.
+  const early = page(false);
+  early.globals.Clipboard = class { async writeText() {} };
+  const late = new early.globals.Clipboard();
+  early.activate(true);
+  early.dispatch('pointerdown', true);
+  await late.writeText('after the gesture');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(early.posted, ['after the gesture']);
 
   let release;
   const pending = new Promise(resolve => { release = resolve; });
