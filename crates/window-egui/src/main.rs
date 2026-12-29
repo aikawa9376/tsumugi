@@ -67,6 +67,13 @@ impl eframe::App for App {
             if self.state.view.overlays.confirm.is_some() {
                 return !matches!(event, egui::Event::Key { .. } | egui::Event::Text(_));
             }
+            if conversation::leave(self.state.view.content.focus, event) {
+                if let Some(id) = ctx.memory(|m| m.focused()) {
+                    ctx.memory_mut(|m| m.surrender_focus(id));
+                }
+                out.push(Msg::Focus(tsumugi_core::content::Area::Console));
+                return false;
+            }
             if !editing
                 && self.state.view.content.focus != tsumugi_core::content::Area::Sidebar
                 && self.router.input(&self.state, event, &mut out)

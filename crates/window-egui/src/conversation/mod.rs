@@ -18,6 +18,17 @@ use tsumugi_model::EnvironmentId;
 
 pub type Recall = (Tab, bool, Vec<String>);
 
+pub fn leave(area: content::Area, event: &egui::Event) -> bool {
+    area == content::Area::Prompt
+        && matches!(
+            event,
+            egui::Event::Key {
+                key: Key::Escape,
+                pressed: true,
+                ..
+            }
+        )
+}
 pub fn holds(area: content::Area, editing: bool) -> bool {
     editing || area == content::Area::Prompt
 }

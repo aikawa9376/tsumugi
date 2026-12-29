@@ -107,3 +107,20 @@ fn core_prompt_focus_holds_keys_after_a_click_blurs_the_field() {
     assert!(super::holds(Area::Console, true));
     assert!(!super::holds(Area::Console, false));
 }
+fn pressed(key: eframe::egui::Key) -> eframe::egui::Event {
+    eframe::egui::Event::Key {
+        key,
+        physical_key: None,
+        modifiers: Default::default(),
+        pressed: true,
+        repeat: false,
+    }
+}
+
+#[test]
+fn escape_leaves_the_prompt_even_when_egui_has_already_blurred() {
+    use tsumugi_core::content::Area;
+    let escape = pressed(eframe::egui::Key::Escape);
+    assert!(super::leave(Area::Prompt, &escape));
+    assert!(!super::leave(Area::Console, &escape));
+}

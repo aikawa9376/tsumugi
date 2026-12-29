@@ -302,10 +302,6 @@ impl Editor {
             draw.out.push(Msg::WindowFocus(id));
             draw.out.push(Msg::Focus(Area::Prompt));
         }
-        if response.has_focus() && ui.input(|i| i.key_pressed(Key::Escape)) {
-            response.surrender_focus();
-            draw.out.push(Msg::Focus(Area::Console));
-        }
         let can = ready
             && self.waiting.is_none()
             && !prompt::send::waits(hosts, Some(tab))
