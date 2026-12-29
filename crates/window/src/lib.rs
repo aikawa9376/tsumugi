@@ -2,7 +2,7 @@
 
 pub use tsumugi_core::actions;
 mod adding;
-mod alerts;
+use tsumugi_window_shared::alerts;
 mod annotation;
 mod attach;
 mod bridge;

@@ -151,3 +151,10 @@ fn only_hibernation_wakes_without_an_explicit_restart() {
     assert!(!wake::automatic(Some(Rest::Exited)));
     assert!(!wake::automatic(None));
 }
+
+#[test]
+fn prompt_keys_do_not_start_a_terminal_for_unknown_sessions() {
+    let hub = super::Hub::default();
+    let tab = tsumugi_core::content::Tab::Session(Default::default(), "invalid".into());
+    assert!(!hub.prompt_key(&tab, &tsumugi_model::Key::new("Tab")));
+}

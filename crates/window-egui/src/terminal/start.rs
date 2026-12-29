@@ -146,6 +146,13 @@ impl Hub {
     pub fn receive(&self) -> Vec<Msg> {
         let mut store = self.0.borrow_mut();
         let mut out = Vec::new();
+        store.input_errors.retain(|rx| match rx.try_recv() {
+            Ok(error) => {
+                out.push(Msg::Notice(error));
+                false
+            }
+            Err(e) => e == mpsc::TryRecvError::Empty,
+        });
         wake::receive(&mut store.wakes, &mut out);
         let mut live = BTreeSet::new();
         let mut typed = std::collections::BTreeMap::new();

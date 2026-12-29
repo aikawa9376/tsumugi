@@ -1,12 +1,310 @@
-//! The everyday actions beside the content: notifications, zoom, the floating
-//! terminal, attachments (#564).
-use crate::part::Part;
+//! Daily desktop actions shared by the panes.
+use crate::conversation::attachments;
+use crate::{chrome, client::State, part::Part, sidebar::Draw};
+use eframe::egui;
+use std::{fs, path::PathBuf};
+use tsumugi_core::{effect::Effect, msg::Msg, overlay::context_menu::Target, tree::Organize};
+use tsumugi_protocol::{Answer, Ask, Request};
+use tsumugi_window_shared::layout::{Kept, Layout};
+
+mod alerts;
+#[cfg(test)]
+mod tests;
 
 #[derive(Default)]
-struct Stage;
+struct Stage {
+    close: bool,
+    zoom: Option<f32>,
+    layout: Option<Layout>,
+    restored: bool,
+    alerts: alerts::Alerts,
+    plus: Option<egui::Pos2>,
+    anchor: Option<egui::Pos2>,
+}
 
-impl Part for Stage {}
+fn path(name: &str) -> PathBuf {
+    tsumugi_model::paths::instance_state()
+        .join("egui")
+        .join(name)
+}
+fn save(name: &str, data: String, out: &mut Vec<Msg>) {
+    let file = path(name);
+    if let Err(error) =
+        fs::create_dir_all(file.parent().unwrap()).and_then(|_| fs::write(&file, data))
+    {
+        out.push(Msg::Notice(format!(
+            "Cannot save {}: {error}",
+            file.display()
+        )));
+    }
+}
+fn restore_tree(bytes: &[u8]) -> Option<Msg> {
+    Organize::from_json(bytes).ok().map(Msg::OrganizeRestored)
+}
+
+fn anchor() -> egui::Id {
+    egui::Id::unique("selected tree row")
+}
+pub fn selected(ui: &egui::Ui, rect: egui::Rect) {
+    ui.data_mut(|d| d.insert_temp(anchor(), rect.left_bottom() + egui::vec2(32., 0.)));
+}
+
+impl Part for Stage {
+    fn allows(&self, request: &Request) -> bool {
+        matches!(request, Request::EndIdleShell { .. })
+    }
+    fn effect(&mut self, state: &State, effect: Effect, out: &mut Vec<Msg>) -> Option<Effect> {
+        match effect {
+            Effect::SwitchBranch {
+                environment,
+                worktree,
+                to,
+            } => {
+                let name = to.name();
+                if environment != state.view.hosts.environment || !state.connected() {
+                    out.push(Msg::BranchSwitched {
+                        to: name,
+                        result: Err("Host unavailable".into()),
+                    });
+                } else {
+                    state.ask(Ask::SwitchBranch { worktree, to }, move |answer| {
+                        vec![switched(name, answer)]
+                    });
+                }
+            }
+            Effect::OpenLogin {
+                environment,
+                profile,
+            } => {
+                if environment != state.view.hosts.environment {
+                    out.push(Msg::Notice("Log in on the work machine; login terminals are unavailable from a remote window".into()));
+                } else {
+                    state.ask(
+                        Ask::OpenLogin {
+                            profile,
+                            cols: 100,
+                            rows: 30,
+                        },
+                        move |answer| crate::terminal::started(environment, false, answer),
+                    );
+                }
+            }
+            Effect::StartFloating { environment } => {
+                crate::terminal::start_floating(state, environment, out)
+            }
+            Effect::FloatingKey(_) | Effect::FloatingText { .. } => {
+                if let Some(p) = tsumugi_core::floating::shown(&state.view)
+                    .and_then(|t| state.terminals.live(&t))
+                {
+                    match effect {
+                        Effect::FloatingKey(k) => {
+                            p.key(&k);
+                        }
+                        Effect::FloatingText { text, pasted } => {
+                            if pasted {
+                                p.paste(&text)
+                            } else {
+                                p.type_text(&text)
+                            }
+                        }
+                        _ => unreachable!(),
+                    }
+                }
+            }
+            Effect::NewBotChat {
+                environment,
+                id,
+                name,
+                force,
+            } if environment == state.view.hosts.environment => state.ask(
+                Ask::OpenBotChat {
+                    id: id.clone(),
+                    fresh: true,
+                    force,
+                },
+                move |ans| chat(environment, id, name, ans),
+            ),
+            Effect::SessionDismissReplyWait { environment, id }
+                if environment == state.view.hosts.environment =>
+            {
+                state.ask(Ask::DismissReplyWait { session: id }, |ans| {
+                    tsumugi_window_shared::link::failure(ans)
+                        .map(Msg::Notice)
+                        .into_iter()
+                        .collect()
+                })
+            }
+            Effect::CloseWindow => self.close = true,
+            Effect::OpenWindow => {
+                if let Err(e) = another() {
+                    out.push(Msg::Notice(format!("Cannot open another window: {e}")));
+                }
+            }
+            Effect::Zoom(level) => self.zoom = Some(level as f32),
+            Effect::KeepLayout(layout) => self.layout = Some(layout),
+            Effect::EndShell { environment, id } if environment == state.view.hosts.environment => {
+                if let Some(link) = &state.link {
+                    link.send(Request::EndTerminal { id });
+                    state.terminals.close(&tsumugi_core::content::Tab::Terminal(
+                        environment.clone(),
+                        id,
+                    ));
+                    out.push(Msg::ShellClosed { environment, id });
+                }
+            }
+            Effect::SideChat(tab, item) => state.editors.side(state, tab, item, out),
+            Effect::SendQueuedNow {
+                tab,
+                session,
+                agent,
+            } => {
+                if tab.environment() != &state.view.hosts.environment || !state.connected() {
+                    out.push(Msg::QueuedNowAnswered {
+                        tab,
+                        failed: Some("Host unavailable".into()),
+                    });
+                } else {
+                    state.ask(Ask::SendQueuedNow { session, agent }, move |answer| {
+                        vec![Msg::QueuedNowAnswered {
+                            tab,
+                            failed: tsumugi_window_shared::link::failure(answer),
+                        }]
+                    });
+                }
+            }
+            Effect::OpenAttachMenu(input) => chrome::menu::open(
+                self.plus.or(self.anchor).unwrap_or_default(),
+                Target::Attach(input),
+                out,
+            ),
+            Effect::PromptAttach { tab, paths } => state.editors.attach(tab, paths),
+            Effect::RemoveImage(path) => {
+                if let Some(tab) = state.view.content.active() {
+                    state.editors.remove(tab, &path)
+                }
+            }
+            Effect::KeepImage { mime, data } => {
+                attachments::keep(state, [Ask::KeepImage { mime, data }])
+            }
+            Effect::KeepImageFiles(paths) => attachments::keep(
+                state,
+                paths.into_iter().map(|path| Ask::KeepImageFile { path }),
+            ),
+            Effect::TakeSuggestion {
+                ref key,
+                ref tab,
+                no_images,
+                hands_back,
+                ..
+            } => {
+                use tsumugi_core::prompt::tab::{PromptTab, TabGoes};
+                let tab = tab.as_ref()?;
+
+                let route = PromptTab {
+                    session: matches!(tab,tsumugi_core::content::Tab::Session(env,_) if env==&state.view.hosts.environment)
+                        && !tsumugi_core::content::runs_nothing(&state.view.hosts, tab),
+                    empty: no_images && state.editors.empty(tab),
+                    hands_back,
+                };
+                if route.goes() == TabGoes::Neovim || !state.terminals.prompt_key(tab, key) {
+                    return Some(effect);
+                }
+                out.push(Msg::InputMayHold(tab.clone()));
+            }
+            Effect::NotifyWaiting(told) | Effect::NotifyNotices(told) => {
+                self.alerts.pending.extend(told)
+            }
+            Effect::KeepMutes(mutes) => save("notice-mutes.json", mutes.to_json(), out),
+            Effect::OpenTreeMenu(row) => chrome::menu::open(
+                self.anchor.unwrap_or(egui::pos2(32., 96.)),
+                Target::Row(row),
+                out,
+            ),
+            Effect::KeepOrganize(tree) => save("tree-organize.json", tree.to_json(), out),
+            other => return Some(other),
+        }
+        None
+    }
+    fn show(&mut self, ctx: &egui::Context, draw: &mut Draw<'_>) {
+        #[cfg(target_os = "linux")]
+        attachments::receive(ctx, draw);
+        if std::mem::take(&mut self.close) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+        if let Some(level) = self.zoom.take() {
+            ctx.set_zoom_factor(level);
+        }
+        if let Some(layout) = self.layout.take() {
+            layout.save(&path("layout.json"));
+        }
+        crate::terminal::panel(ctx, draw);
+        self.alerts.show(ctx, draw.state);
+        self.plus = ctx
+            .data(|d| d.get_temp(attachments::anchor()))
+            .or_else(|| ctx.pointer_latest_pos());
+        self.anchor = ctx.data(|d| d.get_temp(anchor()));
+        if !std::mem::replace(&mut self.restored, true) {
+            draw.out
+                .push(Msg::PanelsKept(Layout::load(&path("layout.json"))));
+            draw.out.extend(
+                fs::read(path("notice-mutes.json"))
+                    .ok()
+                    .and_then(|b| tsumugi_core::notices::Mutes::from_json(&b).ok())
+                    .map(Msg::MutesRestored),
+            );
+            draw.out.extend(
+                fs::read(path("tree-organize.json"))
+                    .ok()
+                    .and_then(|bytes| restore_tree(&bytes)),
+            );
+        }
+    }
+}
 
 pub fn part() -> Box<dyn Part> {
     Box::<Stage>::default()
+}
+
+fn another() -> std::io::Result<()> {
+    let mut child = std::process::Command::new(std::env::current_exe()?)
+        .stdin(std::process::Stdio::null())
+        .spawn()?;
+    std::thread::spawn(move || child.wait());
+    Ok(())
+}
+
+fn chat(
+    environment: tsumugi_model::EnvironmentId,
+    id: String,
+    name: String,
+    answer: Answer,
+) -> Vec<Msg> {
+    match answer {
+        Answer::Done => vec![],
+        Answer::BotChatReserved => vec![Msg::Notice(format!(
+            "{name}'s Home Chat is in a turn; it switches to a new Home Chat when this turn ends"
+        ))],
+        Answer::BotChatWaits { what } => vec![Msg::Confirm(Box::new(
+            tsumugi_core::overlay::confirm::Ask::NewBotChat {
+                environment,
+                id,
+                name,
+                what,
+            },
+        ))],
+        other => vec![Msg::Notice(format!(
+            "Could not open a new Home Chat for {name}: {}. Try New Home Chat again.",
+            tsumugi_window_shared::link::failure(other)
+                .unwrap_or_else(|| "Unexpected host answer".into())
+        ))],
+    }
+}
+
+fn switched(to: String, answer: Answer) -> Msg {
+    let result = match answer {
+        Answer::Done => Ok(()),
+        other => Err(tsumugi_window_shared::link::failure(other)
+            .unwrap_or_else(|| "Unexpected host answer".into())),
+    };
+    Msg::BranchSwitched { to, result }
 }

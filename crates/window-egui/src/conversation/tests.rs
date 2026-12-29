@@ -315,3 +315,50 @@ fn a_known_issue_s_number_is_a_link_also_in_code_but_not_in_a_block() {
     );
     assert!(doc.spans.is_sorted_by_key(|s| s.bytes.start));
 }
+
+#[test]
+fn attachments_keep_tab_and_enter_in_the_prompt() {
+    let mut editor = super::prompt::Editor::default();
+    editor.text = "   ".into();
+    assert!(editor.empty());
+    editor.images.push("photo.png".into());
+    assert!(!editor.empty());
+    editor.images.clear();
+    editor.text = "@src".into();
+    assert!(!editor.empty());
+}
+
+#[test]
+fn attachments_keep_their_order_without_duplicates() {
+    let mut editor = super::prompt::Editor::default();
+    editor.attach(vec!["b.png".into(), "a.png".into(), "b.png".into()]);
+    assert_eq!(
+        editor.images,
+        vec![std::path::PathBuf::from("b.png"), "a.png".into()]
+    );
+}
+
+#[test]
+fn a_side_chat_cannot_consume_later_edits() {
+    let mut e = super::prompt::Editor::default();
+    e.text.push_str("first");
+    let taken = e.taken();
+    e.text.push_str(" second");
+    e.consume_side(taken);
+    assert_eq!(e.text, "first second");
+}
+
+#[test]
+fn writing_waits_for_the_new_tabs_first_frame() {
+    let editors = super::Editors::default();
+    let tab = tsumugi_core::content::Tab::Session(Default::default(), "new".into());
+    editors.start(&tab);
+    assert!(editors.0.borrow()[&tab].start_writing);
+}
+
+#[test]
+fn only_the_first_loaded_message_reserves_space_for_earlier() {
+    assert_eq!(super::view::prefix(0, 0), 0.);
+    assert_eq!(super::view::prefix(100, 1), 0.);
+    assert!(super::view::prefix(100, 0) > 0.);
+}

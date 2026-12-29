@@ -37,8 +37,6 @@ impl History {
 
 enum Action {
     Submit,
-    Now,
-    Keep,
     Reply(String, u64),
 }
 #[derive(Default)]
@@ -53,6 +51,8 @@ pub struct Editor {
     pub field: Option<super::nvim::Field>,
     /// The core asked for what is written, to send it.
     pub sending: bool,
+    pub start_writing: bool,
+    pub side: Option<mpsc::Receiver<prompt::send::Taken>>,
     /// Why no Neovim runs: the plain field is used instead.
     plain: bool,
 }
@@ -89,6 +89,9 @@ pub fn digit(key: Key, m: Modifiers) -> Option<u8> {
         .filter(|n| (1..=9).contains(n))
 }
 impl Editor {
+    pub fn empty(&self) -> bool {
+        self.images.is_empty() && self.text.trim().is_empty()
+    }
     pub fn pick(&mut self, n: u8, read: &QuestionRead) -> bool {
         let Some(card) = &mut self.card else {
             return false;
@@ -142,11 +145,6 @@ impl Editor {
         };
         match action {
             Action::Submit => self.finish(answer),
-            Action::Keep => match answer {
-                Answer::Kept { path } => self.images.push(path),
-                other => self.error = failure(other),
-            },
-            Action::Now => self.error = failure(answer),
             Action::Reply(session, wait) => {
                 self.error = failure(answer);
                 if self.error.is_none()
@@ -273,6 +271,12 @@ impl Editor {
             self.field =
                 super::nvim::Field::start(ui.ctx(), state, self.text.clone(), palette.clone());
         }
+        if self.start_writing
+            && let Some(field) = &self.field
+        {
+            field.effect(&tsumugi_core::effect::Effect::StartWriting);
+            self.start_writing = false;
+        }
         let mut send = std::mem::take(&mut self.sending);
         if send {
             draw.out.push(Msg::PromptEmpty);
@@ -304,10 +308,12 @@ impl Editor {
         let state = draw.state;
         // The key that sends has the core wait for what is written here.
         let busy = state.view.prompt.is_sending() && !self.sending;
+        self.attachments(ui, draw, tab, busy);
         let mut send = self.write(ui, draw, id, tab, rows, busy);
         let here = tab.environment() == &state.view.hosts.environment;
-        let can = here && state.connected() && !busy && !self.text.trim().is_empty();
+        let can = here && state.connected() && !busy && !self.empty();
         ui.horizontal(|ui| {
+            self.plus(ui, draw.out);
             let text = if busy {
                 "Starting…"
             } else {
@@ -328,7 +334,7 @@ impl Editor {
                 .push(Msg::PromptTaken(Box::new(prompt::send::Taken {
                     tab: Some(tab.clone()),
                     text: self.text.clone(),
-                    images: vec![],
+                    images: self.images.clone(),
                     agent: tsumugi_core::content::agent_of(&state.view, Some(tab)),
                     shell: false,
                     image_missing: false,
@@ -348,6 +354,12 @@ impl Editor {
         let Some((_, s)) = hosts.session(env, session) else {
             return;
         };
+        if let Some(rx) = &self.side
+            && let Ok(taken) = rx.try_recv()
+        {
+            self.consume_side(taken);
+            self.side = None;
+        }
         self.receive();
         if let Some(error) = &self.error {
             ui.label(error);
@@ -385,50 +397,62 @@ impl Editor {
         if let Some(queue) =
             prompt::queue::card(&state.hosts, &state.readings, &state.view.prompt, tab)
         {
-            for line in queue.queued {
-                ui.label(line);
-            }
-            if queue.send_now
-                && ui
-                    .add_enabled(ready, egui::Button::new("Send now"))
-                    .clicked()
-            {
-                self.ask(
-                    ui,
-                    state,
-                    Action::Now,
-                    Ask::SendQueuedNow {
-                        session: session.clone(),
-                        agent: s.agent,
-                    },
-                );
-            }
+            egui::ScrollArea::vertical().max_height(90.).show(ui, |ui| {
+                for (i, line) in queue.queued.into_iter().enumerate() {
+                    ui.horizontal(|ui| {
+                        if let Some(Some(item)) = queue.side_chats.get(i)
+                            && ui
+                                .add_enabled(ready, egui::Button::new("Side chat"))
+                                .clicked()
+                        {
+                            draw.out.push(Msg::SideChat(tab.clone(), Some(*item)));
+                        }
+                        ui.add(egui::Label::new(line).truncate());
+                    });
+                }
+            });
+            ui.horizontal(|ui| {
+                if queue.send_now
+                    && ui
+                        .add_enabled(ready && !queue.sending, egui::Button::new("Send now"))
+                        .clicked()
+                {
+                    draw.out.push(Msg::SendQueuedNow(tab.clone()));
+                }
+                ui.label(queue.failed.unwrap_or(queue.note));
+            });
         }
         let busy = self.waiting.is_some();
-        if ui.rect_contains_pointer(ui.max_rect())
-            && !busy
-            && ready
-            && let Some(path) =
-                ui.input(|i| i.raw.dropped_files.first().map(|f| f.path().to_owned()))
-        {
-            self.ask(ui, state, Action::Keep, Ask::KeepImageFile { path });
-        }
-        self.images.retain(|path| {
-            !ui.add_enabled(
-                !busy,
-                egui::Button::new(format!("Remove {}", path.display())),
-            )
-            .clicked()
-        });
+        self.attachments(ui, draw, tab, busy);
         let mut send = self.write(ui, draw, id, tab, rows, busy);
+        if send
+            && ready
+            && self.images.is_empty()
+            && state.view.content.active() == Some(tab)
+            && tsumugi_core::console::route::passes_enter(Some(tab), &self.text).is_some()
+            && !prompt::send::waits(hosts, Some(tab))
+            && !tsumugi_core::content::runs_nothing(hosts, tab)
+        {
+            state
+                .terminals
+                .prompt_key(tab, &tsumugi_model::Key::new("Enter").ctrl());
+        }
         let can = ready
             && self.waiting.is_none()
             && !prompt::send::waits(hosts, Some(tab))
             && (!self.text.trim().is_empty() || !self.images.is_empty());
         ui.horizontal(|ui| {
-            ui.menu_button("＋", |ui| {
-                ui.label("Drop an image into the prompt to attach it.");
-            });
+            self.plus(ui, draw.out);
+            if prompt::queue::offers_side_chat(hosts, tab)
+                && ui
+                    .add_enabled(
+                        can && !prompt::queue::side_chat_busy(&state.prompt, tab),
+                        egui::Button::new("Side chat"),
+                    )
+                    .clicked()
+            {
+                draw.out.push(Msg::SideChat(tab.clone(), None));
+            }
             ui.colored_label(draw.theme.var("--text-2"), format!("→ {}", s.name));
             if let Some(line) = self.field.as_ref().and_then(super::nvim::Field::line) {
                 ui.add(egui::Label::new(line).truncate());
@@ -447,8 +471,8 @@ impl Editor {
                 Ask::SubmitPrompt {
                     session: session.clone(),
                     agent: s.agent,
-                    text: self.text.clone(),
-                    images: self.images.clone(),
+                    text: self.taken().sent_text(),
+                    images: self.taken().pictures(),
                     wait: None,
                 },
             );

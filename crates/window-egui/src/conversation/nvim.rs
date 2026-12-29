@@ -25,6 +25,7 @@ const ANSWER: Duration = Duration::from_millis(200);
 
 enum Command {
     Key(String),
+    Press(String),
     Text(String, bool),
     Resize(u16, u16),
     /// Another text in place of what is written, as a recalled prompt.
@@ -143,6 +144,10 @@ impl Field {
 
     pub fn effect(&self, effect: &Effect) -> bool {
         self.tell(match effect {
+            Effect::TakeSuggestion { key, .. } => match notation(key) {
+                Some(keys) => Command::Press(keys),
+                None => return true,
+            },
             Effect::PromptKey(key) => match notation(key) {
                 Some(keys) => Command::Key(keys),
                 None => return true,
@@ -375,6 +380,7 @@ async fn run(
 /// Asks Neovim for what is no key; refused while it quits.
 async fn ask(nvim: &Embedded, command: Command) {
     let _ = match command {
+        Command::Press(keys) => nvim.press(&keys).await,
         Command::Key(keys) => nvim.input(&keys).await,
         Command::Text(text, true) => nvim.paste(&text).await,
         Command::Text(text, false) => nvim.type_text(&text).await,

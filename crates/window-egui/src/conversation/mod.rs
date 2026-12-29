@@ -1,3 +1,4 @@
+pub mod attachments;
 mod complete;
 pub mod document;
 pub mod draft;
@@ -27,7 +28,8 @@ pub type Recall = (Tab, bool, Vec<String>);
 /// Whether keys go to the prompt's Neovim through the core.
 pub fn types(state: &State) -> bool {
     let view = &state.view;
-    view.content.focus == content::Area::Prompt
+    !view.floating.focused
+        && view.content.focus == content::Area::Prompt
         && !view.tree.filtering
         && !view.sidebar.filtering
         && view.overlays.rename.is_none()
@@ -39,6 +41,12 @@ pub fn types(state: &State) -> bool {
 /// The user's input while the prompt's Neovim has the keys.
 pub fn input(state: &State, event: &egui::Event, out: &mut Vec<Msg>, pairs: &mut bool) -> bool {
     let paired = std::mem::take(pairs);
+    if state.view.floating.focused
+        && let Some(tab) = tsumugi_core::floating::shown(&state.view)
+    {
+        *pairs = paired;
+        return crate::terminal::floating_input(state, &tab, event, out, pairs);
+    }
     if !types(state) {
         return false;
     }
@@ -182,14 +190,6 @@ impl crate::pane_router::Pane for Pane {
                 }
             });
         });
-        if let Some(messages) = read.and_then(content::conversation_earlier)
-            && ui.button("Load earlier").clicked()
-        {
-            draw.out.push(Msg::ConversationEarlier {
-                tab: tab.clone(),
-                messages,
-            });
-        }
         let Some(read) = read else {
             ui.weak("Waiting for messages");
             return true;
@@ -205,8 +205,24 @@ impl crate::pane_router::Pane for Pane {
 #[derive(Default)]
 pub struct Editors(std::cell::RefCell<HashMap<Tab, prompt::Editor>>);
 impl Editors {
+    fn start(&self, tab: &Tab) {
+        self.0
+            .borrow_mut()
+            .entry(tab.clone())
+            .or_default()
+            .start_writing = true;
+    }
+    pub fn empty(&self, tab: &Tab) -> bool {
+        self.0.borrow().get(tab).is_some_and(prompt::Editor::empty)
+    }
     /// Carries out what the core has for the prompt shown.
     pub fn effect(&self, view: &ViewState, effect: &tsumugi_core::effect::Effect) -> bool {
+        if matches!(effect, tsumugi_core::effect::Effect::StartWriting)
+            && let Some(tab) = view.content.active()
+        {
+            self.start(tab);
+            return true;
+        }
         let mut editors = self.0.borrow_mut();
         let Some(editor) = view.content.active().and_then(|tab| editors.get_mut(tab)) else {
             return false;
@@ -265,7 +281,15 @@ pub fn prompt(ui: &mut egui::Ui, id: WindowId, tab: &Tab, draw: &mut Draw<'_>) -
         });
     let cell = editor.field.as_ref().map_or(17., |f| f.cell);
     let rows = prompt::rows(lines, settings.prompt_min_rows, settings.prompt_max_rows);
-    let extra = if pending { 180. } else { 0. } + editor.extra();
+    let queue =
+        if tsumugi_core::prompt::queue::card(&state.hosts, &state.readings, &state.prompt, tab)
+            .is_some()
+        {
+            124.
+        } else {
+            0.
+        };
+    let extra = queue + if pending { 180. } else { 0. } + editor.extra();
     let h = (rows as f32 * cell + 48. + extra).min(rect.height() * 0.65);
     let mut foot = rect.shrink(8.);
     foot.min.y = foot.max.y - h;

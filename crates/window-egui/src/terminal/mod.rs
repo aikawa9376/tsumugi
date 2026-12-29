@@ -1,5 +1,8 @@
 mod demo;
+mod floating;
 pub use demo::Demo;
+pub(crate) use floating::{panel, start_floating, started};
+pub(crate) use keys::input as floating_input;
 pub(crate) mod gpu;
 mod grid;
 mod keys;
@@ -51,6 +54,7 @@ struct Store {
     live: BTreeSet<(EnvironmentId, String)>,
     typed: std::collections::BTreeMap<u128, u64>,
     pending: Vec<start::Pending>,
+    input_errors: Vec<mpsc::Receiver<String>>,
     ready: HashMap<Tab, start::Ready>,
     context: Option<Services>,
     entries: HashMap<Tab, Entry>,
@@ -92,6 +96,41 @@ fn number(tab: &Tab) -> Option<u128> {
     }
 }
 impl Hub {
+    /// The conversation may be open without ever mounting its console.
+    pub fn prompt_key(&self, tab: &Tab, key: &tsumugi_model::Key) -> bool {
+        if let Some(pane) = self.live(tab) {
+            return pane.key(key);
+        }
+        let mut store = self.0.borrow_mut();
+        let (Some(id), Some(s)) = (number(tab), &store.context) else {
+            return false;
+        };
+        let (tx, rx) = mpsc::channel();
+        let daemon = s.daemon.clone();
+        let ctx = s.ctx.clone();
+        let key = key.clone();
+        s.runtime.spawn(async move {
+            if let Err(e) = daemon.input(id, &[tsumugi_term::Input::Key(key)]).await {
+                let _ = tx.send(e.to_string());
+                ctx.request_repaint();
+            }
+        });
+        store.input_errors.push(rx);
+        true
+    }
+    pub fn close(&self, tab: &Tab) {
+        self.0.borrow_mut().entries.remove(tab);
+    }
+    pub fn live(&self, tab: &Tab) -> Option<Arc<Pane>> {
+        self.0
+            .borrow()
+            .entries
+            .get(tab)?
+            .pane
+            .as_ref()
+            .filter(|p| !p.exited())
+            .cloned()
+    }
     pub fn frames(&self) -> u64 {
         self.0.borrow().frames
     }
@@ -240,7 +279,10 @@ impl pane_router::Pane for Viewer {
                 egui::Color32::from_rgb(bg.r, bg.g, bg.b),
             );
         }
-        self.hub.0.borrow_mut().show(ui, area, id, tab, n, draw)
+        self.hub
+            .0
+            .borrow_mut()
+            .show(ui, area, Some(id), tab, n, draw)
     }
 }
 
@@ -254,7 +296,7 @@ impl Store {
         &mut self,
         ui: &mut egui::Ui,
         area: Rect,
-        id: WindowId,
+        id: Option<WindowId>,
         tab: &Tab,
         n: u128,
         draw: &mut crate::sidebar::Draw<'_>,
@@ -353,9 +395,13 @@ impl Store {
             p.set_palette(&s.palette);
             e.palette = s.palette.clone();
         }
-        let focused = view.content.windows.focused_window() == Some(id)
-            && view.content.focus == Area::Console
-            && tsumugi_core::overlay::holder(view).is_none();
+        let focused = (if let Some(id) = id {
+            view.content.windows.focused_window() == Some(id)
+                && view.content.focus == Area::Console
+                && !view.floating.focused
+        } else {
+            view.floating.focused
+        }) && tsumugi_core::overlay::holder(view).is_none();
         if !focused && !e.preedit.is_empty() {
             e.compose(String::new());
         }
@@ -515,7 +561,7 @@ impl Entry {
         &mut self,
         ui: &mut egui::Ui,
         rect: Rect,
-        id: WindowId,
+        id: Option<WindowId>,
         out: &mut Vec<Msg>,
         p: &Pane,
         size: Size,
@@ -534,7 +580,11 @@ impl Entry {
             )
         };
         if r.clicked() || r.drag_started() {
-            out.extend([Msg::WindowFocus(id), Msg::Focus(Area::Console)]);
+            if let Some(id) = id {
+                out.extend([Msg::WindowFocus(id), Msg::Focus(Area::Console)]);
+            } else {
+                out.push(Msg::FloatingFocus);
+            }
             self.selection = None;
         }
         if r.drag_started() {
