@@ -1,6 +1,7 @@
 //! Desktop client facilities shared by the window front ends.
 pub mod alerts;
 pub mod bot_picture;
+pub mod bot_sheet;
 pub mod browser;
 pub mod connector_callback;
 pub mod console_read;

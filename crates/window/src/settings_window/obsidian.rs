@@ -2,9 +2,7 @@ use std::path::PathBuf;
 
 use dioxus::prelude::*;
 use tsumugi_core::host::Link as HostLink;
-use tsumugi_protocol::{
-    Answer, Ask, HostPath, OBSIDIAN_VAULT, ObsidianVault, ObsidianVaultEdit, ObsidianVaultStatus,
-};
+use tsumugi_protocol::{Answer, Ask, HostPath, OBSIDIAN_VAULT, ObsidianVault, ObsidianVaultEdit};
 
 use crate::components::{Button, SettingGroup, SettingRow, SettingsError};
 use crate::link::{Link, refusal};
@@ -20,20 +18,7 @@ pub(crate) fn read(answer: Answer) -> Result<ObsidianVault, String> {
     }
 }
 
-pub(crate) fn status_text(status: ObsidianVaultStatus) -> &'static str {
-    use ObsidianVaultStatus::*;
-    match status {
-        Unset => "No folder selected",
-        Ready => "Available for reading and saving",
-        Missing => "Folder missing or link dangling",
-        Unmounted => "Backing mount unavailable",
-        PermissionDenied => "Permission denied for reading",
-        ReadOnly => "Available for reading. The filesystem is read-only",
-        WriteDenied => "Available for reading. Permission denied for saving",
-        Unavailable => "Could not verify availability",
-        Unsupported => "Mount verification is unsupported on this work host",
-    }
-}
+pub(crate) use tsumugi_window_shared::bot_sheet::vault_status as status_text;
 
 #[derive(Clone, Copy)]
 enum FolderStyle {

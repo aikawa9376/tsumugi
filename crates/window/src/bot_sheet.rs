@@ -15,6 +15,9 @@ use crate::components::{
     Button, Dialog, EffortSelect, Hue, ModelPicker, effort_choices, kept_effort, models_of,
 };
 use crate::shell::Ui;
+use tsumugi_window_shared::bot_sheet::{
+    Fields, Launch, bot_ask, offers_switch, prefilled, sign_in_label, tidied,
+};
 
 mod mcp;
 mod sign_in;
@@ -818,53 +821,6 @@ fn sign_in_state(row: &BotConnector) -> (&'static str, &'static str) {
     (word, tone.class())
 }
 
-/// What the button that signs a connector in says: signing in again when it
-/// is signed in already.
-fn sign_in_label(row: &BotConnector) -> &'static str {
-    if row.signed_in {
-        "Sign in again…"
-    } else {
-        "Sign in…"
-    }
-}
-
-/// How the last tidy ended, in a line.
-fn tidied(last: &tsumugi_protocol::BotTidyLast) -> String {
-    let mut text = if last.changed {
-        "The last tidy changed the memory:".to_owned()
-    } else {
-        "The last tidy changed nothing.".to_owned()
-    };
-    if last.soul_restored {
-        text.push_str(" It changed SOUL.md, which was put back.");
-    }
-    if last.chat_ended {
-        text.push_str(" The Home Chat ended.");
-    } else if last.chat_switched_ms.is_some() {
-        text.push_str(" The Home Chat was switched to a new one after it.");
-    } else if last.chat_left {
-        text.push_str(
-            " The Home Chat was busy, waiting or received input, so it was left as it was.",
-        );
-    }
-    text
-}
-
-/// The description after the role changes from `before` to `after`: the one
-/// typed stays unless it is empty or is the previous role's own, which the
-/// new role's replaces, so a description the user wrote is never lost.
-fn prefilled(typed: &str, before: Option<&str>, after: Option<&str>) -> String {
-    let own = |role: Option<&str>| {
-        role.and_then(tsumugi_model::bot::role)
-            .map(|role| role.description)
-    };
-    if typed.trim().is_empty() || own(before).is_some_and(|d| d == typed.trim()) {
-        own(after).unwrap_or_default().to_owned()
-    } else {
-        typed.to_owned()
-    }
-}
-
 /// Whether the Home Chat of the bot `bot` of `project` runs or would be
 /// resumed: what the work host says, or, from one that cannot say, whether
 /// one runs in the tree.
@@ -887,110 +843,9 @@ async fn has_home_chat(app: AppCtx, environment: &EnvironmentId, project: &str, 
     })
 }
 
-/// The Agent, Model and Effort a bot launches with, as the sheet compares
-/// them: one left empty is Default.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Launch {
-    profile: Option<String>,
-    model: Option<String>,
-    effort: Option<String>,
-}
-
-impl Launch {
-    fn of(profile: Option<&str>, model: Option<&str>, effort: Option<&str>) -> Self {
-        let kept = |text: Option<&str>| {
-            text.map(str::trim)
-                .filter(|text| !text.is_empty())
-                .map(str::to_owned)
-        };
-        Self {
-            profile: kept(profile),
-            model: kept(model),
-            effort: kept(effort),
-        }
-    }
-}
-
-/// Whether a saved edit offers a switch to a new Home Chat: the Agent, Model or
-/// Effort changed, to or from Default included, and the bot has a Home Chat
-/// that runs or would be resumed, which keeps the launch it began with.
-fn offers_switch(before: &Launch, after: &Launch, has_chat: bool) -> bool {
-    has_chat && before != after
-}
-
-/// What the sheet holds of a bot to save, the model and effort as typed and
-/// chosen.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Fields {
-    name: String,
-    description: String,
-    role: Option<String>,
-    profile: Option<String>,
-    model: String,
-    effort: String,
-}
-
-/// The text of a model or effort for the host: none when it is empty, which
-/// is Default.
-fn named(text: String) -> Option<String> {
-    let text = text.trim();
-    (!text.is_empty()).then(|| text.to_owned())
-}
-
-/// What the host is asked to make or change a bot as: the effort goes with
-/// every edit, since an edit that names none clears it.
-fn bot_ask(made: bool, id: String, project: &str, fields: Fields) -> Ask {
-    let Fields {
-        name,
-        description,
-        role,
-        profile,
-        model,
-        effort,
-    } = fields;
-    let (model, effort) = (named(model), named(effort));
-    if made {
-        Ask::EditBot {
-            was: None,
-            id,
-            name,
-            description,
-            role,
-            profile,
-            model,
-            effort,
-        }
-    } else {
-        Ask::CreateBot {
-            id,
-            project: project.to_owned(),
-            name,
-            description,
-            role,
-            profile,
-            model,
-            effort,
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    impl Fields {
-        /// What `bot` has, which saving the sheet unchanged sends again.
-        fn of(bot: &Bot) -> Self {
-            Self {
-                name: bot.name.clone(),
-                description: bot.description.clone(),
-                role: bot.role.clone(),
-                profile: bot.profile.clone(),
-                model: bot.model.clone().unwrap_or_default(),
-                effort: bot.effort.clone().unwrap_or_default(),
-            }
-        }
-    }
 
     #[test]
     fn the_bot_sheet_offers_the_roles_and_fills_in_the_description_of_the_one_chosen() {
@@ -1098,42 +953,5 @@ mod tests {
             launch(None, None),
             "empty is Default"
         );
-    }
-
-    #[test]
-    fn saving_the_sheet_sends_the_effort_the_bot_has_so_an_edit_does_not_clear_it() {
-        let mut bot: Bot = serde_json::from_str(
-            r#"{"id":"b","project":"p","name":"Ops","home":"/h","effort":"high"}"#,
-        )
-        .unwrap();
-        bot.model = Some("opus".into());
-        let renamed = Fields {
-            name: "Ops 2".into(),
-            ..Fields::of(&bot)
-        };
-        let Ask::EditBot { effort, model, .. } = bot_ask(true, "b".into(), "p", renamed.clone())
-        else {
-            panic!("an existing bot is edited");
-        };
-        assert_eq!(
-            (effort.as_deref(), model.as_deref()),
-            (Some("high"), Some("opus"))
-        );
-        // Cleared in the sheet, it is cleared by the edit; a new bot has its own.
-        let cleared = Fields {
-            effort: " ".into(),
-            ..renamed.clone()
-        };
-        assert!(matches!(
-            bot_ask(true, "b".into(), "p", cleared),
-            Ask::EditBot { effort: None, .. }
-        ));
-        assert!(matches!(
-            bot_ask(false, "b".into(), "p", renamed),
-            Ask::CreateBot {
-                effort: Some(_),
-                ..
-            }
-        ));
     }
 }

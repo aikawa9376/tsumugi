@@ -10,70 +10,12 @@ use tsumugi_protocol::{Answer, Ask, BOT_CONNECTOR_LOGIN, BotConnector, Secret};
 use crate::bridge::AppCtx;
 use crate::components::Button;
 use crate::connector_callback::{self, Ended};
+use tsumugi_window_shared::bot_sheet::{Step, after_failure, client_to_send, hint};
 
 /// Whether the work host takes the sign-in asks: it speaks protocol 59. One
 /// that does not is signed in to with the script in a terminal.
 pub(super) fn speaks(link: Option<&Link>) -> bool {
     matches!(link, Some(Link::Ready { version }) if *version >= BOT_CONNECTOR_LOGIN)
-}
-
-/// The client to send before the login, if any: none when the one kept is
-/// used, else the id and secret typed, which must both be there.
-fn client_to_send(
-    kept: bool,
-    replace: bool,
-    id: &str,
-    secret: &str,
-) -> Result<Option<(String, Secret)>, &'static str> {
-    if kept && !replace {
-        return Ok(None);
-    }
-    let id = id.trim();
-    let secret = secret.trim();
-    if id.is_empty() || secret.is_empty() {
-        return Err("Enter both the Client ID and the Client Secret");
-    }
-    Ok(Some((id.to_owned(), Secret::new(secret))))
-}
-
-/// What the user must do at the service for the connector `id`, besides
-/// registering the redirect address.
-fn hint(id: &str) -> &'static str {
-    match id {
-        "google" => {
-            "Allow the client to \"Use this client for an AI-powered agent\", and enable the MCP \
-             and the product APIs in its Cloud project; otherwise its servers answer \
-             401 invalid_token."
-        }
-        "slack" => "Register http://localhost as a redirect in the app's manifest.",
-        _ => "",
-    }
-}
-
-/// How far the panel is.
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum Step {
-    /// The guide and the client, before the browser.
-    Guide,
-    /// The work host is asked, before the browser opens.
-    Starting,
-    /// The browser was sent to `url`; `listening` when the redirect is caught
-    /// here, else it is pasted.
-    Waiting { url: String, listening: bool },
-    /// The work host exchanges the code.
-    Finishing,
-}
-
-/// Where the panel goes back to when finishing failed: for a pasted address,
-/// the wait, which the paste ended the listening of; else the start.
-fn after_failure(before: Step, from_paste: bool) -> Step {
-    match before {
-        Step::Waiting { url, .. } if from_paste => Step::Waiting {
-            url,
-            listening: false,
-        },
-        _ => Step::Guide,
-    }
 }
 
 /// The ask that begins the login of `connector`, after the client typed is
