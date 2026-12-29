@@ -238,6 +238,36 @@ pub fn toggle(
     changed.inner.then_some(to)
 }
 
+/// A list to choose from, which looks like a field while closed. Its rows
+/// are `add`'s, one of which closes it when chosen.
+pub fn choice<R>(
+    ui: &mut Ui,
+    theme: &Theme,
+    id: egui::Id,
+    text: &str,
+    width: f32,
+    add: impl FnOnce(&mut Ui) -> R,
+) -> Option<R> {
+    ui.scope(|ui| {
+        ui.spacing_mut().interact_size.y = 31.;
+        ui.spacing_mut().button_padding.x = 9.;
+        let closed = &mut ui.visuals_mut().widgets.inactive;
+        closed.weak_bg_fill = theme.var("--raised");
+        closed.bg_stroke = (1., theme.var("--line-strong")).into();
+        egui::ComboBox::from_id_salt(id)
+            .selected_text(RichText::new(text).size(13.))
+            .width(width)
+            .height(320.)
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+            .show_ui(ui, |ui| {
+                ui.spacing_mut().interact_size.y = 24.;
+                add(ui)
+            })
+            .inner
+    })
+    .inner
+}
+
 /// One of `options`, chosen from a list that opens; a long one is searched
 /// by typing. True once another was chosen.
 pub fn select<T: PartialEq + Clone>(
@@ -254,36 +284,32 @@ pub fn select<T: PartialEq + Clone>(
     let id = ui.make_persistent_id(id);
     let query_id = id.with("query");
     let mut changed = false;
-    egui::ComboBox::from_id_salt(id)
-        .selected_text(RichText::new(text).size(13.))
-        .width(220.)
-        .height(320.)
-        .show_ui(ui, |ui| {
-            let mut query: String = ui.data_mut(|d| d.get_temp(query_id)).unwrap_or_default();
-            if options.len() > 8 {
-                let field = ui.add(
-                    egui::TextEdit::singleline(&mut query)
-                        .hint_text("Find")
-                        .margin(egui::Margin::ZERO)
-                        .frame(boxed(theme)),
-                );
-                field.request_focus();
-                *editing = true;
-                ui.data_mut(|d| d.insert_temp(query_id, query.clone()));
+    choice(ui, theme, id, text, 220., |ui| {
+        let mut query: String = ui.data_mut(|d| d.get_temp(query_id)).unwrap_or_default();
+        if options.len() > 8 {
+            let field = ui.add(
+                egui::TextEdit::singleline(&mut query)
+                    .hint_text("Find")
+                    .margin(egui::Margin::ZERO)
+                    .frame(boxed(theme)),
+            );
+            field.request_focus();
+            *editing = true;
+            ui.data_mut(|d| d.insert_temp(query_id, query.clone()));
+        }
+        let query = query.to_lowercase();
+        for (item, name) in &options {
+            if !name.to_lowercase().contains(&query) {
+                continue;
             }
-            let query = query.to_lowercase();
-            for (item, name) in &options {
-                if !name.to_lowercase().contains(&query) {
-                    continue;
-                }
-                if ui.selectable_label(item == value, name).clicked() {
-                    changed = item != value;
-                    *value = item.clone();
-                    ui.data_mut(|d| d.remove::<String>(query_id));
-                    ui.close();
-                }
+            if ui.selectable_label(item == value, name).clicked() {
+                changed = item != value;
+                *value = item.clone();
+                ui.data_mut(|d| d.remove::<String>(query_id));
+                ui.close();
             }
-        });
+        }
+    });
     changed
 }
 

@@ -457,7 +457,12 @@ impl Agents {
         } else {
             &[(false, profiles::TERMINAL), (true, profiles::OWN)]
         };
-        parts::row(ui, theme, "Login", hint.trim(), |ui| {
+        parts::row(ui, theme, "Login", hint.trim(), |_| {});
+        ui.horizontal(|ui| {
+            ui.scope(|ui| {
+                let choices = choices.iter().map(|(v, name)| (*v, name.to_string()));
+                parts::select(ui, theme, &mut false, "login", &mut chosen, choices);
+            });
             let busy = matches!(known, None | Some(Probed::Asking));
             if let Some(terminal) = known.as_ref().and_then(Probed::waiting) {
                 if button(ui, theme, Weight::Plain, "Cancel", true) {
@@ -474,9 +479,8 @@ impl Agents {
             }
             again = button(ui, theme, Weight::Plain, "Check again", !busy);
             ui.label(RichText::new(chip).size(12.).color(theme.var(ink)));
-            let choices = choices.iter().map(|(v, name)| (*v, name.to_string()));
-            parts::select(ui, theme, &mut false, "login", &mut chosen, choices);
         });
+        ui.add_space(8.);
         if again {
             self.probe(cx, key.clone(), None);
         }

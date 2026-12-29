@@ -1,7 +1,24 @@
 //! Other processes of this user: whether one runs, and ending one.
 
-/// Where this process's executable can be started again.
+/// The `tsumugi` commands are run with: this process's executable, or the one
+/// beside it for the window that is a program of its own.
 pub fn executable() -> std::io::Result<std::path::PathBuf> {
+    Ok(command_of(itself()?))
+}
+
+fn command_of(path: std::path::PathBuf) -> std::path::PathBuf {
+    if path.file_stem().is_none_or(|name| name != "tsumugi-egui") {
+        return path;
+    }
+    let beside = path.with_file_name(format!("tsumugi{}", std::env::consts::EXE_SUFFIX));
+    if beside.is_file() {
+        return beside;
+    }
+    "tsumugi".into()
+}
+
+/// Where this process's executable can be started again.
+pub fn itself() -> std::io::Result<std::path::PathBuf> {
     let path = std::env::current_exe()?;
     #[cfg(target_os = "linux")]
     {
@@ -114,6 +131,16 @@ pub fn kill(pid: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_window_of_its_own_program_runs_the_tsumugi_beside_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let [window, command] = ["tsumugi-egui", "tsumugi"].map(|name| dir.path().join(name));
+        assert_eq!(command_of(command.clone()), command);
+        assert_eq!(command_of(window.clone()), std::path::Path::new("tsumugi"));
+        std::fs::write(&command, "").unwrap();
+        assert_eq!(command_of(window), command);
+    }
 
     fn waiting() -> std::process::Child {
         #[cfg(unix)]

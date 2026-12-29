@@ -261,7 +261,7 @@ pub fn part() -> Box<dyn Part> {
 }
 
 fn another() -> std::io::Result<()> {
-    let mut child = std::process::Command::new(std::env::current_exe()?)
+    let mut child = std::process::Command::new(tsumugi_sys::process::itself()?)
         .stdin(std::process::Stdio::null())
         .spawn()?;
     std::thread::spawn(move || child.wait());
