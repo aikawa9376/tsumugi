@@ -8,8 +8,7 @@ use std::{
 };
 use tsumugi_core::{
     actions::Action,
-    board::{self, Lane},
-    content::{Area, Opening, Tab, WindowId},
+    content::{Opening, Tab, WindowId},
     effect::Effect,
     msg::Msg,
     prompt::github_write::{Act, act},
@@ -23,6 +22,7 @@ use tsumugi_model::{
     time::now_ms,
 };
 use tsumugi_protocol::{Answer, Ask};
+mod lanes;
 #[cfg(test)]
 mod tests;
 
@@ -132,7 +132,7 @@ impl Part for Stage {
 #[derive(Default)]
 pub struct Pane {
     pages: HashMap<(WindowId, Tab), Page>,
-    last: Option<board::Key>,
+    last: Option<tsumugi_core::board::Key>,
     tick: Option<Instant>,
 }
 #[derive(Default)]
@@ -397,170 +397,9 @@ impl Pane {
             ui.ctx()
                 .request_repaint_after(at.saturating_duration_since(now))
         }
-        let state = draw.state;
-        let b = &state.view.board;
-        let completions = &state.view.tree.completions;
-        let lanes = b.lanes_with(&state.hosts, Some(&state.readings), completions);
-        let changed = self.last.as_ref() != b.selected();
-        self.last = b.selected().cloned();
-        ui.horizontal_wrapped(|ui| {
-            for (tasks, label) in [(false, "Sessions"), (true, "Tasks")] {
-                if ui.selectable_label(tasks == b.tasks, label).clicked() {
-                    draw.out.push(Msg::BoardTasks(tasks))
-                }
-            }
-            let mut query = b.query.clone();
-            let r = ui.add(
-                egui::TextEdit::singleline(&mut query)
-                    .id(search())
-                    .hint_text("Search cards")
-                    .desired_width(160.),
-            );
-            for a in Actions::take(ui, id, tab) {
-                if a == V::Reload {
-                    r.request_focus()
-                } else {
-                    r.surrender_focus()
-                }
-            }
-            if r.gained_focus() {
-                draw.out.push(Msg::BoardSearching(true))
-            }
-            if r.changed() {
-                draw.out.push(Msg::BoardQuery(query))
-            }
-            if r.lost_focus() {
-                draw.out.push(Msg::BoardSearching(false));
-                if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-                    draw.out.push(Msg::BoardQuery(String::new()))
-                }
-                draw.out.push(Msg::Focus(Area::Console))
-            }
-            for (on, label, action) in [
-                (b.show_idle, "Idle", Action::BoardIdle),
-                (b.group, "Group by opener", Action::BoardGroup),
-                (false, "Clear", Action::BoardClear),
-            ] {
-                if ui.selectable_label(on, label).clicked() {
-                    draw.out.push(Msg::Window(action))
-                }
-            }
-        });
-        ui.horizontal_wrapped(|ui| {
-            for lane in Lane::ALL {
-                if ui
-                    .selectable_label(b.states.contains(&lane), lane.label())
-                    .clicked()
-                {
-                    draw.out.push(Msg::BoardLane(lane))
-                }
-            }
-            for p in b.projects(&state.hosts, completions) {
-                if ui
-                    .selectable_label(
-                        b.projects.contains(&p.name),
-                        format!("{}  {}", p.name, p.count),
-                    )
-                    .clicked()
-                {
-                    draw.out.push(Msg::BoardProject(p.name))
-                }
-            }
-        });
-        let width = (ui.available_width() / lanes.len().max(1) as f32 - 10.).max(230.);
-        ScrollArea::both().show(ui, |ui| {
-            ui.horizontal_top(|ui| {
-                for lane in lanes {
-                    ui.vertical(|ui| {
-                        ui.set_width(width);
-                        ui.strong(format!("{}  {}", lane.lane.label(), lane.cards.len()));
-                        for c in lane.cards {
-                            let key = c.key();
-                            let selected = b.selected() == Some(&key);
-                            let frame = egui::Frame::group(ui.style())
-                                .fill(draw.theme.var(if selected {
-                                    "--select"
-                                } else {
-                                    "--raised"
-                                }))
-                                .show(ui, |ui| {
-                                    ui.set_width((width - 20.).max(1.));
-                                    let r = ui.selectable_label(selected, &c.name);
-                                    if r.clicked() {
-                                        draw.out.extend([
-                                            Msg::WindowFocus(id),
-                                            Msg::BoardSelect(c.environment.clone(), c.id.clone()),
-                                            open(
-                                                c.environment.clone(),
-                                                c.id.clone(),
-                                                c.agent.is_none(),
-                                            ),
-                                        ])
-                                    }
-                                    ui.colored_label(
-                                        draw.theme.tone(c.tone()),
-                                        format!(
-                                            "{}  {}",
-                                            c.standing.word,
-                                            if c.lane == Lane::Idle {
-                                                c.quiet()
-                                            } else {
-                                                c.age()
-                                            }
-                                        ),
-                                    );
-                                    ui.weak(format!("{}  {}", c.project, c.worktree));
-                                    for text in
-                                        [&c.last_user, &c.last_agent, &c.ask].into_iter().flatten()
-                                    {
-                                        ui.label(text);
-                                    }
-                                    if !c.progress.is_empty() {
-                                        ui.weak(&c.progress);
-                                    }
-                                    if !c.children.is_empty() {
-                                        if ui
-                                            .button(format!(
-                                                "{} opened · {} need you",
-                                                c.children.len(),
-                                                c.asking
-                                            ))
-                                            .clicked()
-                                        {
-                                            draw.out.extend([
-                                                Msg::BoardSelect(
-                                                    c.environment.clone(),
-                                                    c.id.clone(),
-                                                ),
-                                                Msg::Window(Action::BoardExpand),
-                                            ])
-                                        }
-                                        if b.expanded.contains(&key) {
-                                            for child in &c.children {
-                                                if ui.button(&child.name).clicked() {
-                                                    draw.out.push(open(
-                                                        child.environment.clone(),
-                                                        child.id.clone(),
-                                                        false,
-                                                    ))
-                                                }
-                                            }
-                                        }
-                                    }
-                                    if c.agent.is_some() && ui.button("Inspect").clicked() {
-                                        draw.out.push(Msg::BoardInspect(
-                                            c.environment.clone(),
-                                            c.id.clone(),
-                                        ))
-                                    }
-                                });
-                            if selected && changed {
-                                frame.response.scroll_to_me(None)
-                            }
-                        }
-                    });
-                }
-            });
-        });
+        let selected = draw.state.view.board.selected();
+        let changed = self.last.as_ref() != selected;
+        self.last = selected.cloned();
+        lanes::show(ui, id, tab, changed, draw);
     }
 }
