@@ -17,6 +17,7 @@ use tsumugi_core::{
 use tsumugi_model::{github::Listing as GhListing, time::now_ms, usage::Severity};
 use tsumugi_protocol::{Answer, Ask, GitOp, ReadinessRead};
 
+mod extras;
 mod panels;
 mod rows;
 #[cfg(test)]
@@ -24,6 +25,8 @@ mod tests;
 
 #[derive(Default)]
 struct Stage {
+    previous: extras::Previous,
+    agents: extras::Agents,
     scroll: Option<Scroll>,
     cursor: Option<(usize, usize)>,
     readiness: Option<Checks>,
@@ -362,7 +365,7 @@ impl Stage {
                     for p in parts.iter().filter(|p| !p.foot) {
                         let mut skip_rows = false;
                         match p.placed.component {
-                            Component::Bot => panels::bot_head(ui, draw, details, work),
+                            Component::Bot => panels::bot_head(ui, draw, details, work, now, &mut self.previous),
                             Component::Project => panels::project_head(ui, draw, details, work),
                             Component::Environment => {
                                 head(ui, draw, &state.name(&shown.environment));
@@ -373,9 +376,10 @@ impl Stage {
                                     (word, "fail")
                                 };
                                 rows::fact_badge(ui, draw, "Status", word, tone, None, false);
+                                self.agents.show(ui,draw,now);
                             }
                             Component::Session => {
-                                panels::session_head(ui, draw, details, work, now);
+                                panels::session_head(ui, draw, details, work, now, &mut self.previous);
                             }
                             Component::Change => {
                                 panels::change_line(ui, draw, details, work);

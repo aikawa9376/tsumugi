@@ -62,3 +62,23 @@ fn narrow_code_actions_keep_the_full_label_for_wider_panels() {
     assert_eq!(stage_label(240.), "Stage");
     assert_eq!(stage_label(400.), "Stage / unstage");
 }
+
+#[test]
+fn previous_reply_preview_spends_its_lines_on_text() {
+    let text = "# Result\n\n**Done** with `git`\nNext\nMore";
+    assert_eq!(
+        extras::reply_text(text, false),
+        "Result\nDone with git\nNext…"
+    );
+    assert_eq!(
+        extras::reply_text(text, true),
+        "Result\n\nDone with git\nNext\nMore"
+    );
+}
+
+#[test]
+fn login_refreshes_after_one_minute() {
+    let at = Instant::now();
+    assert!(!extras::stale(at, at + Duration::from_secs(59)));
+    assert!(extras::stale(at, at + Duration::from_secs(60)));
+}
