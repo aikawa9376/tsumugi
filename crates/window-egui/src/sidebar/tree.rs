@@ -2,12 +2,11 @@ use super::{
     row::{Row, Target},
     summary,
 };
-use crate::pictures::Portrait;
+use crate::{client::State, pictures::Portrait};
 use tsumugi_core::{
     content::file_name,
     icons::Icon,
     standing::{self, Tone},
-    state::ViewState,
     tree::{
         self,
         nav::{self, Item},
@@ -38,7 +37,8 @@ fn issue_mark(issue: &LocalIssue, work: Option<&WorkSnapshot>) -> (Icon, Tone) {
     (icon, status.tone)
 }
 
-pub fn row(view: &ViewState, item: &Item) -> Row {
+pub fn row(state: &State, item: &Item) -> Row {
+    let view = &state.view;
     let env = item.environment();
     let work = view.hosts.work(env);
     let listed = tree::listed(work);
@@ -88,6 +88,11 @@ pub fn row(view: &ViewState, item: &Item) -> Row {
                 && matches!(view.tree.project_of(item), Some(Item::Project(..)))
             {
                 row.tail = w.branch.clone().unwrap_or_default();
+            }
+            // Work on another machine says which, and how it is reached, on its
+            // workspace's row.
+            if *env != view.hosts.environment {
+                row.remote = Some((state.name(env), state.standing(env)));
             }
             (name, folder)
         }

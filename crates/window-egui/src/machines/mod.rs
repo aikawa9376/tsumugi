@@ -3,11 +3,13 @@
 //! out remote-specific actions.
 
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
+
+pub mod ui;
 
 use base64::Engine as _;
 use eframe::egui;
@@ -64,9 +66,16 @@ pub struct Machines {
     /// closed or replaced link are ignored.
     generations: BTreeMap<EnvironmentId, u64>,
     next_gen: u64,
+    /// Set when pairing or Settings edited the catalog so `receive` reconciles
+    /// links on the next tick without waiting for the file poll.
+    refresh_catalog: Cell<bool>,
 }
 
 impl Machines {
+    pub(crate) fn take_refresh_catalog(&self) -> bool {
+        self.refresh_catalog.replace(false)
+    }
+
     pub(crate) fn register(&mut self, environment: EnvironmentId) -> u64 {
         self.next_gen = self.next_gen.wrapping_add(1);
         let generation = self.next_gen;
@@ -306,6 +315,15 @@ impl State {
                 ctx.request_repaint();
             }
         });
+    }
+
+    /// Asks the window to reconcile linked environments from the catalog on
+    /// the next tick (e.g. immediately after pairing, renaming, or forgetting).
+    pub fn refresh_catalog(&self) {
+        self.machines.refresh_catalog.set(true);
+        if let Some(ctx) = self.context() {
+            ctx.request_repaint();
+        }
     }
 
     /// Read the catalog from disk and reconcile linked environments now.

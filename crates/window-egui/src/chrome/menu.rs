@@ -25,6 +25,29 @@ pub fn open(at: Pos2, target: Target, out: &mut Vec<Msg>) {
     });
 }
 
+/// Opens the menu of `target` at `at`, with the environment's remote reach so
+/// remote workspaces offer Retry, Pair again, and Open remote editor.
+pub fn open_for(state: &crate::client::State, at: Pos2, target: Target, out: &mut Vec<Msg>) {
+    let reach = match &target {
+        Target::Row(item) | Target::Heading(item)
+            if matches!(
+                item.own(),
+                tsumugi_core::tree::nav::Item::Project(..)
+                    | tsumugi_core::tree::nav::Item::Workspace(..)
+            ) =>
+        {
+            state.reach(item.environment())
+        }
+        _ => Reach::Here,
+    };
+    out.push(Msg::MenuOpen {
+        x: at.x.into(),
+        y: at.y.into(),
+        target,
+        reach,
+    });
+}
+
 fn contexts(target: &Target) -> &'static [Context] {
     match target {
         Target::Agent(..) => &[Context::Global, Context::Agents],

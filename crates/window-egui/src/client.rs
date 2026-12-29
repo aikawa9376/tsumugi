@@ -273,6 +273,9 @@ impl State {
 
     pub fn receive(&mut self) {
         self.receive_preferences();
+        if self.machines.take_refresh_catalog() {
+            self.follow_catalog();
+        }
         let mut told = Vec::new();
         self.asks.borrow_mut().retain(|rx| match rx.try_recv() {
             Ok(msgs) => {
@@ -396,9 +399,13 @@ impl State {
             self.view.chrome.panels.layout.show_details = false;
         }
         let from_host = matches!(msg, Msg::Host { .. });
+        let paired = matches!(msg, Msg::AddingPaired);
         let effects = step(&mut self.view, msg);
         if from_host {
             self.keep_preferences();
+        }
+        if paired {
+            self.follow_catalog();
         }
         for effect in effects {
             if self.links.is_some()

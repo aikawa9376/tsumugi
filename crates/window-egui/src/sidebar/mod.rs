@@ -101,26 +101,40 @@ impl Sidebar {
                         .rows()
                         .iter()
                         .filter(|i| !matches!(i, Item::Waiting(..)))
-                        .map(|i| tree::row(view, i)),
+                        .map(|i| tree::row(state, i)),
                 );
                 self.waiting.replace(
                     view,
                     view.tree.narrowed_waiting().iter().map(|(env, it)| {
                         let mut row =
-                            tree::row(view, &Item::Waiting(env.clone(), it.session.id.clone()));
+                            tree::row(state, &Item::Waiting(env.clone(), it.session.id.clone()));
                         row.meta = Some(format!("{} · {}", it.workspace, it.words()));
                         row
                     }),
                 );
             }
             Panel::Agents => {
-                self.main.replace(
-                    view,
-                    view.sidebar
-                        .rows()
-                        .iter()
-                        .map(|agent| agents::row(view, agent)),
-                );
+                let several = state.hosts.each().count() > 1;
+                let mut current = None;
+                let mut rows = Vec::new();
+                for agent in view.sidebar.rows() {
+                    if current.as_ref() != Some(&agent.key.environment) {
+                        current = Some(agent.key.environment.clone());
+                        let standing = state.standing(&agent.key.environment);
+                        if several
+                            || standing.note.is_some()
+                            || standing.mark == tsumugi_window_shared::connection::Mark::Stopped
+                        {
+                            rows.push(Row::environment_heading(
+                                agent.key.environment.clone(),
+                                state.name(&agent.key.environment),
+                                standing,
+                            ));
+                        }
+                    }
+                    rows.push(agents::row(view, agent));
+                }
+                self.main.replace(view, rows.into_iter());
             }
         }
     }

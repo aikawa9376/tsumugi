@@ -221,7 +221,8 @@ impl Part for Stage {
                 self.alerts.pending.extend(told)
             }
             Effect::KeepMutes(mutes) => save("notice-mutes.json", mutes.to_json(), out),
-            Effect::OpenTreeMenu(row) => chrome::menu::open(
+            Effect::OpenTreeMenu(row) => chrome::menu::open_for(
+                state,
                 self.anchor.unwrap_or(egui::pos2(32., 96.)),
                 Target::Row(row),
                 out,
