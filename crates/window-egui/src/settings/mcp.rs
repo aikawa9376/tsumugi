@@ -145,11 +145,7 @@ pub(super) fn ask(
     ask: Ask,
     told: impl FnOnce(Answer) -> Told + Send + 'static,
 ) {
-    let send = send.clone();
-    cx.draw.state.ask(ask, move |answer| {
-        let _ = send.send(told(answer));
-        Vec::new()
-    });
+    cx.ask(send, ask, told);
 }
 
 /// Takes the text typed in the fields of `ids` out of egui's memory, with

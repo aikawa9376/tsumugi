@@ -376,3 +376,19 @@ impl Cx<'_, '_> {
         });
     }
 }
+
+impl Cx<'_, '_> {
+    /// Asks the work host, and has the answer told as `told` makes it.
+    pub fn ask<T: Send + 'static>(
+        &self,
+        send: &std::sync::mpsc::Sender<T>,
+        ask: tsumugi_protocol::Ask,
+        told: impl FnOnce(tsumugi_protocol::Answer) -> T + Send + 'static,
+    ) {
+        let send = send.clone();
+        self.draw.state.ask(ask, move |answer| {
+            let _ = send.send(told(answer));
+            Vec::new()
+        });
+    }
+}

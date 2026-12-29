@@ -18,6 +18,7 @@ mod mcp_oauth;
 mod profiles;
 mod programs;
 mod serving;
+mod skills;
 mod suggestions;
 mod usage_guard;
 mod values;
@@ -33,6 +34,7 @@ enum Pane {
     Mcp,
     Leader,
     Suggestions,
+    Skills,
     Appearance,
     Window,
     Console,
@@ -42,13 +44,14 @@ enum Pane {
 
 /// The pages of the machine edited, in the order they are listed under its
 /// name.
-const MACHINE: [Pane; 6] = [
+const MACHINE: [Pane; 7] = [
     Pane::General,
     Pane::Agents,
     Pane::Programs,
     Pane::Mcp,
     Pane::Leader,
     Pane::Suggestions,
+    Pane::Skills,
 ];
 /// The pages of this computer, for every machine.
 const EVERY_MACHINE: [Pane; 5] = [
@@ -67,6 +70,7 @@ impl Pane {
             Pane::Mcp => "MCP servers",
             Pane::Programs => "Programs",
             Pane::Leader => "Leader",
+            Pane::Skills => "Skills",
             Pane::Suggestions => "Prompt suggestions",
             Pane::Appearance => "Appearance",
             Pane::Window => "Window",
@@ -83,6 +87,7 @@ impl Pane {
             Pane::Mcp => Icon::Server,
             Pane::Programs => Icon::Terminal2,
             Pane::Leader => Icon::UsersGroup,
+            Pane::Skills => Icon::Book,
             Pane::Suggestions => Icon::MessageQuestion,
             Pane::Appearance => Icon::SunMoon,
             Pane::Console => Icon::Terminal,
@@ -102,6 +107,7 @@ impl Pane {
             Pane::Mcp => {
                 "Kept on this computer, for this environment. Each change is saved at once."
             }
+            Pane::Skills => "Kept on the work machine. Each change is made at once.",
             Pane::Serving => "This computer, for other computers to work on.",
             Pane::Machines => "Kept on this computer; every window lists their work.",
             Pane::Appearance => {
@@ -124,6 +130,7 @@ struct Window {
     agents: profiles::Agents,
     machines: machines::Machines,
     mcp: mcp::Mcp,
+    skills: skills::Skills,
     /// Made when its page is first shown, as it reads this computer's files.
     served: Option<Box<serving::Served>>,
 }
@@ -151,6 +158,7 @@ impl Part for Stage {
                     agents: Default::default(),
                     machines: Default::default(),
                     mcp: Default::default(),
+                    skills: Default::default(),
                     served: None,
                 });
             }
@@ -365,6 +373,7 @@ impl Window {
             Pane::Serving => self.served.get_or_insert_default().show(ui, &mut cx),
             Pane::Machines => self.machines.show(ui, &mut cx),
             Pane::Mcp => self.mcp.show(ui, &mut cx),
+            Pane::Skills => self.skills.show(ui, &mut cx),
         }
         let changes = cx.changes;
         self.values.change(draw.state, &self.env, changes, draw.out);
