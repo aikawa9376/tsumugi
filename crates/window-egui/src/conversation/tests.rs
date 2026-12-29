@@ -347,3 +347,11 @@ fn a_side_chat_cannot_consume_later_edits() {
     e.consume_side(taken);
     assert_eq!(e.text, "first second");
 }
+
+#[test]
+fn writing_waits_for_the_new_tabs_first_frame() {
+    let editors = super::Editors::default();
+    let tab = tsumugi_core::content::Tab::Session(Default::default(), "new".into());
+    editors.start(&tab);
+    assert!(editors.0.borrow()[&tab].start_writing);
+}

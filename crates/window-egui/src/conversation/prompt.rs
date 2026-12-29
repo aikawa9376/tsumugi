@@ -51,6 +51,7 @@ pub struct Editor {
     pub field: Option<super::nvim::Field>,
     /// The core asked for what is written, to send it.
     pub sending: bool,
+    pub start_writing: bool,
     pub side: Option<mpsc::Receiver<prompt::send::Taken>>,
     /// Why no Neovim runs: the plain field is used instead.
     plain: bool,
@@ -269,6 +270,12 @@ impl Editor {
         if self.field.is_none() && !self.plain && draw.gpu.is_some() {
             self.field =
                 super::nvim::Field::start(ui.ctx(), state, self.text.clone(), palette.clone());
+        }
+        if self.start_writing
+            && let Some(field) = &self.field
+        {
+            field.effect(&tsumugi_core::effect::Effect::StartWriting);
+            self.start_writing = false;
         }
         let mut send = std::mem::take(&mut self.sending);
         if send {

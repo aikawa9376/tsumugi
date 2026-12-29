@@ -206,11 +206,24 @@ impl crate::pane_router::Pane for Pane {
 #[derive(Default)]
 pub struct Editors(std::cell::RefCell<HashMap<Tab, prompt::Editor>>);
 impl Editors {
+    fn start(&self, tab: &Tab) {
+        self.0
+            .borrow_mut()
+            .entry(tab.clone())
+            .or_default()
+            .start_writing = true;
+    }
     pub fn empty(&self, tab: &Tab) -> bool {
         self.0.borrow().get(tab).is_some_and(prompt::Editor::empty)
     }
     /// Carries out what the core has for the prompt shown.
     pub fn effect(&self, view: &ViewState, effect: &tsumugi_core::effect::Effect) -> bool {
+        if matches!(effect, tsumugi_core::effect::Effect::StartWriting)
+            && let Some(tab) = view.content.active()
+        {
+            self.start(tab);
+            return true;
+        }
         let mut editors = self.0.borrow_mut();
         let Some(editor) = view.content.active().and_then(|tab| editors.get_mut(tab)) else {
             return false;
