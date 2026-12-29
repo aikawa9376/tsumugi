@@ -15,7 +15,7 @@ mod paint;
 use crate::devtools;
 use crate::link::{Answer, Link};
 use crate::records::{Out, Records};
-use crate::renderer::{EVALUATE, MESSAGE, SCRIPTS};
+use crate::renderer::{COPY, EVALUATE, MESSAGE, SCRIPTS};
 
 /// The socket of the window that started the program.
 pub static START: OnceLock<PathBuf> = OnceLock::new();
@@ -742,6 +742,9 @@ wrap_client! {
             };
             let text = |n| CefString::from(&arguments.string(n)).to_string();
             match CefString::from(&message.name()).to_string().as_str() {
+                COPY if crate::wayland() && frame.as_ref().is_some_and(|f| f.is_valid() == 1) => {
+                    self.own.surface(tsumugi_cef::Surface::Copy(text(0)));
+                }
                 MESSAGE => {
                     let from = frame.map(|frame| name(frame));
                     let blank = self.own.with(|page| page.blank.clone()).flatten();

@@ -147,16 +147,6 @@ wrap_render_handler! {
                 })
                 .unwrap_or(0)
         }
-        fn on_text_selection_changed(
-            &self,
-            _browser: Option<&mut Browser>,
-            text: Option<&CefString>,
-            _range: Option<&Range>,
-        ) {
-            self.own.surface(tsumugi_cef::Surface::Selection(
-                text.map(CefString::to_string).unwrap_or_default(),
-            ));
-        }
         fn start_dragging(
             &self,
             _browser: Option<&mut Browser>,

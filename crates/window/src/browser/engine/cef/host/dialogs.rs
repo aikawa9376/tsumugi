@@ -152,13 +152,9 @@ pub(super) fn show(area: &gtk::DrawingArea, keys: &Rc<Keys>, event: Surface) {
             }
             let keys = keys.clone();
             menu.connect_selection_done(move |menu| {
-                match choice.get() {
-                    Some(112 | 113) => keys.copy_selection(),
-                    Some(114 | 115) => {
-                        choice.set(None);
-                        keys.paste();
-                    }
-                    _ => {}
+                if matches!(choice.get(), Some(114 | 115)) {
+                    choice.set(None);
+                    keys.paste();
                 }
                 respond(id, Reply::Command(choice.get()));
                 menu.detach();

@@ -104,7 +104,6 @@ pub(super) struct Host {
 #[derive(Default)]
 struct Keys {
     menu_trigger: RefCell<Option<gtk::gdk::Event>>,
-    selection: RefCell<String>,
     drag: drag::Source,
     popup: Cell<Option<([i32; 4], [i32; 2])>>,
     page: RefCell<Option<(Weak<Link>, PageId)>>,
@@ -519,7 +518,11 @@ impl Host {
                     });
                 }
             }
-            Surface::Selection(text) => *self.keys.selection.borrow_mut() = text,
+            Surface::Copy(text) => {
+                if self.area.is_mapped() {
+                    gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD).set_text(&text);
+                }
+            }
             Surface::Drag(content, at) => drag::start(&self.area, &self.keys, content, at),
             Surface::Cursor(name) => {
                 if let Some(window) = self.area.window() {

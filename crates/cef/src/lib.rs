@@ -220,7 +220,7 @@ pub enum Reply {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Surface {
     Traverse(bool),
-    Selection(String),
+    Copy(String),
     Drag(Content, [i32; 2]),
     Cursor(String),
     Tooltip(String),

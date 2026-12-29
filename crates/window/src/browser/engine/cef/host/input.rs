@@ -221,17 +221,12 @@ pub(super) fn listen(area: &gtk::DrawingArea, keys: &Rc<Keys>) -> gtk::IMMultico
             let symbol = e.keyval();
             let code = virtual_key(*symbol);
             if !up
+                && code == 86
                 && e.state().contains(M::CONTROL_MASK)
                 && !e.state().intersects(M::MOD1_MASK | M::SUPER_MASK)
             {
-                match code {
-                    67 | 88 => target.copy_selection(),
-                    86 => {
-                        target.paste();
-                        return Stop;
-                    }
-                    _ => {}
-                }
+                target.paste();
+                return Stop;
             }
             let text: String = match code {
                 13 => "\r".into(),
@@ -301,13 +296,6 @@ fn ime_offsets_count_surrogate_pairs_twice() {
 }
 
 impl Keys {
-    pub(super) fn copy_selection(&self) {
-        let selected = self.selection.borrow();
-        if !selected.is_empty() {
-            gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD).set_text(&selected)
-        }
-    }
-
     pub(super) fn paste(&self) {
         let Some((link, page)) = self.page.borrow().clone() else {
             return;

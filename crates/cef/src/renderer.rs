@@ -10,6 +10,7 @@ use cef::*;
 pub const SCRIPTS: &str = "scripts";
 /// To the window: what a script posted.
 pub const MESSAGE: &str = "message";
+pub const COPY: &str = "copy";
 /// To the page: a call's number and the script to run for it. Back: the
 /// number and the JSON.
 pub const EVALUATE: &str = "evaluate";
@@ -62,7 +63,7 @@ fn eval(context: &V8Context, script: &str) -> Option<V8Value> {
 fn prepare(frame: &Frame, context: &V8Context, scripts: &[String]) -> Option<V8Value> {
     let mut post = v8_value_create_function(
         Some(&CefString::from("postMessage")),
-        Some(&mut Post::new(frame.clone())),
+        Some(&mut Post::new(frame.clone(), MESSAGE)),
     );
     let stringify = eval(context, PREPARE)?.execute_function(None, Some(&[post.take()]))?;
     for script in scripts {
@@ -127,6 +128,17 @@ wrap_render_process_handler! {
             let (Some(browser), Some(frame), Some(context)) = (browser, frame, context) else {
                 return;
             };
+            // Subframes and OAuth popups can copy, but they must not gain
+            // the main document's IPC or the window's other scripts.
+            if crate::wayland()
+                && let Some(install) = eval(context, include_str!("clipboard.js"))
+                && let Some(copy) = v8_value_create_function(
+                    Some(&CefString::from(COPY)),
+                    Some(&mut Post::new(frame.clone(), COPY)),
+                )
+            {
+                install.execute_function(None, Some(&[Some(copy)]));
+            }
             if frame.is_main() != 1 {
                 return;
             }
@@ -181,6 +193,7 @@ wrap_render_process_handler! {
 wrap_v8_handler! {
     struct Post {
         frame: Frame,
+        channel: &'static str,
     }
 
     impl V8Handler {
@@ -193,7 +206,7 @@ wrap_v8_handler! {
             _exception: Option<&mut CefString>,
         ) -> i32 {
             if let Some([Some(text), ..]) = arguments {
-                send(&self.frame, MESSAGE, |message| {
+                send(&self.frame, self.channel, |message| {
                     message.set_string(0, Some(&CefString::from(&text.string_value())));
                 });
             }
