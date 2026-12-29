@@ -10,7 +10,7 @@ use tsumugi_protocol::{Answer, Ask};
 /// as a host that cannot be reached refuses too: the directory is gone only
 /// when the host reads the nearest folder above it still there and does not
 /// find the way to it in that.
-pub(crate) async fn there(path: &Path, ask: impl AsyncFn(Ask) -> Answer) -> Option<bool> {
+pub async fn there(path: &Path, ask: impl AsyncFn(Ask) -> Answer) -> Option<bool> {
     if entries(&ask, format!("{}/", path.display()))
         .await
         .is_some()

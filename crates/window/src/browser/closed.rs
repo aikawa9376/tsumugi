@@ -68,7 +68,11 @@ pub(crate) fn open_at(
     // window that is asked for by name is still opened.
     let listed = app.content.peek().pages();
     let existing = matches!(how, Opening::Existing)
-        .then(|| super::reuse::existing(&listed, &environment, &worktree, &url))
+        .then(|| {
+            super::reuse::existing(&listed, &environment, &worktree, &url, |id| {
+                super::START.with(|start| start.borrow().get(&id).cloned())
+            })
+        })
         .flatten();
     let thing = match existing {
         Some(id) => Tab::Browser {
@@ -153,7 +157,13 @@ mod tests {
                 assert_eq!(viewport::chosen(id).is_some(), id == kept);
             }
             assert_eq!(
-                reuse::existing(&listed, &env("a"), Path::new("/w"), "https://old.example/"),
+                reuse::existing(
+                    &listed,
+                    &env("a"),
+                    Path::new("/w"),
+                    "https://old.example/",
+                    |_| None
+                ),
                 None
             );
             CLOSED.with(|closed| {

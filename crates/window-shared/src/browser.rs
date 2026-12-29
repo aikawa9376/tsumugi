@@ -6,5 +6,8 @@ pub mod capture;
 pub mod closed;
 pub mod downloads;
 pub mod find;
+pub mod homes;
 pub mod profiles;
+pub mod retention;
+pub mod reuse;
 pub mod viewport;

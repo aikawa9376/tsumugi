@@ -15,31 +15,31 @@ thread_local! {
 }
 
 /// The page `id` is at `address`.
-pub(super) fn at(id: BrowserId, address: String) {
+pub fn at(id: BrowserId, address: String) {
     ADDRESSES.with(|addresses| addresses.borrow_mut().insert(id, address));
 }
 
 /// The page `id` is gone.
-pub(super) fn forget(id: BrowserId) {
+pub fn forget(id: BrowserId) {
     ADDRESSES.with(|addresses| addresses.borrow_mut().remove(&id));
 }
 
 /// The page of `environment` under `worktree`, among `listed`, that is at
-/// `wanted`, or is on its way there. A link comes from no page, so it is
+/// `wanted`, or is on its way there, as `pending` says. A link comes from no page, so it is
 /// met only by a page in the default profile: another is another user.
-pub(super) fn existing(
+pub fn existing(
     listed: &[(EnvironmentId, Listed)],
     environment: &EnvironmentId,
     worktree: &Path,
     wanted: &str,
+    pending: impl Fn(BrowserId) -> Option<String>,
 ) -> Option<BrowserId> {
     let candidates = listed
         .iter()
         .filter(|(env, page)| env == environment && page.worktree == worktree)
         .filter(|(_, page)| super::profiles::chosen(page.id).is_none())
         .map(|(_, page)| {
-            let address = super::START
-                .with(|start| start.borrow().get(&page.id).cloned())
+            let address = pending(page.id)
                 .or_else(|| ADDRESSES.with(|addresses| addresses.borrow().get(&page.id).cloned()));
             (page.id, address)
         })
@@ -149,23 +149,47 @@ mod tests {
         at(here.id, "https://example.com/".into());
         at(there.id, "https://example.com/".into());
         assert_eq!(
-            existing(&listed, &env, Path::new("/w"), "https://example.com/"),
+            existing(
+                &listed,
+                &env,
+                Path::new("/w"),
+                "https://example.com/",
+                |_| None
+            ),
             Some(here.id)
         );
         assert_eq!(
-            existing(&listed, &env, Path::new("/x"), "https://example.com/"),
+            existing(
+                &listed,
+                &env,
+                Path::new("/x"),
+                "https://example.com/",
+                |_| None
+            ),
             None
         );
         crate::browser::profiles::choose(here.id, Some("Admin".into()));
         assert_eq!(
-            existing(&listed, &env, Path::new("/w"), "https://example.com/"),
+            existing(
+                &listed,
+                &env,
+                Path::new("/w"),
+                "https://example.com/",
+                |_| None
+            ),
             None,
             "a page in another profile is another user's"
         );
         crate::browser::profiles::choose(here.id, None);
         forget(here.id);
         assert_eq!(
-            existing(&listed, &env, Path::new("/w"), "https://example.com/"),
+            existing(
+                &listed,
+                &env,
+                Path::new("/w"),
+                "https://example.com/",
+                |_| None
+            ),
             None
         );
     }
