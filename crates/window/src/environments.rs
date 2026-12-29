@@ -1,7 +1,5 @@
 //! The environments kept on this computer, which every window lists.
 
-use std::path::Path;
-
 use tsumugi_connect::Target;
 use tsumugi_connect::environments::{Catalog, Environment};
 use tsumugi_model::EnvironmentId;

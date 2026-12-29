@@ -292,7 +292,7 @@ pub fn confirm(ctx: &egui::Context, draw: &mut Draw<'_>) {
             });
             ui.label(body);
             if let Some((label, mut on)) = ask.option()
-                && ui.checkbox(&mut on, label).changed()
+                && crate::forms::parts::check(ui, &mut on, label).changed()
             {
                 out.push(Msg::ConfirmToggle);
             }

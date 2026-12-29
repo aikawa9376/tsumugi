@@ -85,7 +85,7 @@ impl Card {
                         .is_some_and(|c| c.picked.contains(&number));
                     let pressed = if question.multiple {
                         let mut on = picked;
-                        ui.checkbox(&mut on, option.label.as_str()).clicked()
+                        parts::check(ui, &mut on, option.label.as_str()).clicked()
                     } else {
                         ui.radio(picked, option.label.as_str()).clicked()
                     };

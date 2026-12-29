@@ -238,6 +238,16 @@ pub fn toggle(
     changed.inner.then_some(to)
 }
 
+/// A box to tick, its edge seen while it is empty.
+pub fn check(ui: &mut Ui, on: &mut bool, text: impl Into<egui::WidgetText>) -> egui::Response {
+    ui.scope(|ui| {
+        let edge = ui.visuals().weak_text_color();
+        ui.visuals_mut().widgets.inactive.bg_stroke = (1., edge).into();
+        ui.checkbox(on, text.into())
+    })
+    .inner
+}
+
 /// A list to choose from, which looks like a field while closed. Its rows
 /// are `add`'s, one of which closes it when chosen.
 pub fn choice<R>(
@@ -278,13 +288,25 @@ pub fn select<T: PartialEq + Clone>(
     value: &mut T,
     options: impl IntoIterator<Item = (T, String)>,
 ) -> bool {
+    select_wide(ui, theme, editing, id, value, options, 220.)
+}
+
+fn select_wide<T: PartialEq + Clone>(
+    ui: &mut Ui,
+    theme: &Theme,
+    editing: &mut bool,
+    id: impl Hash + std::fmt::Debug,
+    value: &mut T,
+    options: impl IntoIterator<Item = (T, String)>,
+    width: f32,
+) -> bool {
     let options: Vec<(T, String)> = options.into_iter().collect();
     let chosen = options.iter().find(|(item, _)| item == value);
     let text = chosen.map_or("Choose…", |(_, name)| name.as_str());
     let id = ui.make_persistent_id(id);
     let query_id = id.with("query");
     let mut changed = false;
-    choice(ui, theme, id, text, 220., |ui| {
+    choice(ui, theme, id, text, width, |ui| {
         let mut query: String = ui.data_mut(|d| d.get_temp(query_id)).unwrap_or_default();
         if options.len() > 8 {
             let field = ui.add(
@@ -465,6 +487,8 @@ pub fn launch(
     let default = || std::iter::once((None, String::from("Default")));
     let mut changed = false;
     ui.push_id(role, |ui| {
+        // Three beside each other where there is room for them.
+        let width = (ui.available_width() / 3. - 8.).clamp(140., 220.);
         ui.horizontal_wrapped(|ui| {
             let leads = role == "Leader";
             let choices = list
@@ -472,7 +496,15 @@ pub fn launch(
                 .filter(|p| !leads || p.agent() != tsumugi_model::Agent::Generic)
                 .map(|p| (Some(p.id.to_string()), profiles::offered_as(p)));
             let profiles = default().chain(choices);
-            if select(ui, theme, editing, "profile", &mut pick.profile, profiles) {
+            if select_wide(
+                ui,
+                theme,
+                editing,
+                "profile",
+                &mut pick.profile,
+                profiles,
+                width,
+            ) {
                 (pick.model, pick.effort) = (None, None);
                 changed = true;
             }
@@ -483,7 +515,7 @@ pub fn launch(
             let models = models_of(catalog, &profile.id, Some(profile.agent()));
             let models = models.iter().map(|m| (Some(m.id.clone()), m.name.clone()));
             let models = default().chain(models);
-            if select(ui, theme, editing, "model", &mut pick.model, models) {
+            if select_wide(ui, theme, editing, "model", &mut pick.model, models, width) {
                 pick.effort = None;
                 changed = true;
             }
@@ -492,7 +524,15 @@ pub fn launch(
             if !efforts.is_empty() {
                 let efforts = efforts.into_iter().map(|(id, name)| (Some(id), name));
                 let efforts = default().chain(efforts);
-                changed |= select(ui, theme, editing, "effort", &mut pick.effort, efforts);
+                changed |= select_wide(
+                    ui,
+                    theme,
+                    editing,
+                    "effort",
+                    &mut pick.effort,
+                    efforts,
+                    width,
+                );
             }
         });
     });

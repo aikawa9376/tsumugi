@@ -512,7 +512,7 @@ fn triggers(ui: &mut Ui, draw: &mut Draw<'_>, cx: &mut Cx<'_>) {
         ui.push_id(trigger.source.word(), |ui| {
             ui.add_enabled_ui(!cx.busy, |ui| {
                 ui.horizontal_wrapped(|ui| {
-                    ui.checkbox(&mut next.enabled, label);
+                    parts::check(ui, &mut next.enabled, label);
                     let modes = TriggerMode::ALL.map(|mode| (mode, mode.label().to_string()));
                     parts::select(ui, theme, cx.editing, "mode", &mut next.mode, modes);
                     let mut rests: Vec<u32> = COOLDOWNS.to_vec();

@@ -279,9 +279,9 @@ impl Agents {
                 "Usage limits shown",
                 "Which account limits the details panel shows for this profile.",
                 |ui| {
-                    ui.checkbox(&mut next.models, "Per-model & other");
-                    ui.checkbox(&mut next.week, "Weekly");
-                    ui.checkbox(&mut next.session, "Session");
+                    parts::check(ui, &mut next.models, "Per-model & other");
+                    parts::check(ui, &mut next.week, "Weekly");
+                    parts::check(ui, &mut next.session, "Session");
                 },
             );
             if next != shown {
@@ -335,7 +335,7 @@ impl Agents {
                     }
                     LoginFolder::Deletable(at) => {
                         let label = format!("Also delete its login folder {}", shown(at));
-                        ui.checkbox(&mut deleting.with_folder, label);
+                        parts::check(ui, &mut deleting.with_folder, label);
                         let ink = if deleting.with_folder {
                             "--fail"
                         } else {

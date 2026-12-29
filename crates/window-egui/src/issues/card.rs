@@ -2,7 +2,7 @@
 //! it.
 use super::{Change, Listed, Then, after, edit, held, start};
 use crate::{emoji::plain, forms::parts, sidebar::Draw, theme};
-use eframe::egui::{self, RichText, Ui};
+use eframe::egui::{RichText, Ui};
 use tsumugi_core::{content::Area, details::task_usage_facts, msg::Msg, tone, tree::issue_pulls};
 use tsumugi_model::{Attempt, LocalIssue, LocalIssueState, markdown_issue_references, time};
 use tsumugi_protocol::Ask;
@@ -202,8 +202,12 @@ impl Card {
         ui.horizontal(|ui| {
             let mut on = self.chosen.contains(&number);
             let text = format!("#{number} {}", tried_label(&attempt.tried_as, settings));
-            let box_ = egui::Checkbox::new(&mut on, text);
-            if ui.add_enabled(attempt.worktree.is_some(), box_).changed() {
+            let check = |ui: &mut Ui| parts::check(ui, &mut on, text);
+            if ui
+                .add_enabled_ui(attempt.worktree.is_some(), check)
+                .inner
+                .changed()
+            {
                 self.chosen.retain(|held| *held != number);
                 if on {
                     self.chosen.push(number);

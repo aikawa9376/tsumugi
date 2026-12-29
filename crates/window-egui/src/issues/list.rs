@@ -200,7 +200,9 @@ impl List {
             let find = ui.add(
                 egui::TextEdit::singleline(&mut self.query)
                     .hint_text("Find by words or #number")
-                    .desired_width(260.),
+                    .desired_width(260.)
+                    .margin(egui::Margin::ZERO)
+                    .frame(parts::boxed(theme)),
             );
             find.widget_info(|| {
                 egui::WidgetInfo::labeled(egui::Role::TextInput, true, "Find an issue")

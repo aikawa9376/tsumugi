@@ -127,6 +127,7 @@ fn Sheet(shown: tsumugi_core::lesson::LessonSheet) -> Element {
 mod tests {
     use super::*;
     use tsumugi_model::LessonOrigin;
+    use tsumugi_protocol::Ask;
 
     fn lesson(bot: Option<&str>) -> Lesson {
         Lesson {

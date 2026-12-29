@@ -56,7 +56,8 @@ impl Leader {
             let mut on = chosen.contains(&issue.id);
             let title = crate::emoji::plain(&issue.title);
             if ui
-                .add_enabled(free, eframe::egui::Checkbox::new(&mut on, title))
+                .add_enabled_ui(free, |ui| parts::check(ui, &mut on, title))
+                .inner
                 .changed()
             {
                 chosen.retain(|held| *held != issue.id);

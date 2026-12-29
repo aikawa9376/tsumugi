@@ -593,7 +593,7 @@ impl Mcp {
                 |ui| {
                     if oauth {
                         ui.add_enabled_ui(form.enabled, |ui| {
-                            ui.checkbox(setup, "Sign in after saving");
+                            parts::check(ui, setup, "Sign in after saving");
                         });
                     }
                 },
@@ -752,7 +752,7 @@ impl Mcp {
                 ui.vertical(|ui| {
                     for agent in &agents {
                         let mut on = form.gives_to(*agent);
-                        if ui.checkbox(&mut on, agent.label()).changed() {
+                        if parts::check(ui, &mut on, agent.label()).changed() {
                             form.set_agent(*agent, on, &agents);
                         }
                     }

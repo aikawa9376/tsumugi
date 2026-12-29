@@ -7,7 +7,7 @@ use crate::{
     },
     sidebar::Draw,
 };
-use eframe::egui::{self, RichText, Ui};
+use eframe::egui::{RichText, Ui};
 use tsumugi_core::{actions::Action, msg::Msg};
 use tsumugi_protocol::{Answer, Ask, McpServerView};
 use tsumugi_window_shared::{bot_sheet::selected_bots, link::failure};
@@ -50,8 +50,9 @@ impl Servers {
                 for view in servers {
                     ui.horizontal_wrapped(|ui| {
                         let mut on = cx.bot.mcp_servers.contains(&view.server.id);
-                        let check = egui::Checkbox::new(&mut on, view.server.name.as_str());
-                        if ui.add_enabled(!cx.busy, check).changed() {
+                        let check =
+                            |ui: &mut Ui| parts::check(ui, &mut on, view.server.name.as_str());
+                        if ui.add_enabled_ui(!cx.busy, check).inner.changed() {
                             cx.send(Ask::SetBotMcpServer {
                                 id: cx.bot.id.clone(),
                                 server: view.server.id.clone(),

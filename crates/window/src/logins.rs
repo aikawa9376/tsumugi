@@ -7,8 +7,8 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use dioxus::prelude::*;
+use tsumugi_model::EnvironmentId;
 use tsumugi_model::profile::{LoginStanding, ProfileId};
-use tsumugi_model::{Agent, EnvironmentId};
 use tsumugi_protocol::{Answer, Ask};
 
 use crate::bridge::AppCtx;
@@ -188,6 +188,7 @@ pub(crate) fn ask(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tsumugi_model::Agent;
 
     fn claude() -> ProfileId {
         "claude".parse().unwrap()

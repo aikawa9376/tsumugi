@@ -429,7 +429,7 @@ impl Keys {
                 note(ui, theme, "Runs it in");
                 for area in &item.areas {
                     let mut on = areas.contains(area);
-                    let checkbox = ui.checkbox(&mut on, area.title());
+                    let checkbox = parts::check(ui, &mut on, area.title());
                     if checkbox.on_hover_text(area.hint()).changed() {
                         areas.retain(|c| c != area);
                         if on {

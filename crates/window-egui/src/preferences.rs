@@ -32,7 +32,8 @@ impl Read {
 #[derive(Default)]
 pub struct Preferences {
     changed: Option<mpsc::Receiver<Read>>,
-    chosen: Option<client_settings::Preferences>,
+    /// What the files hold, once this computer has preferences.
+    pub chosen: Option<client_settings::Preferences>,
     written: Written,
 }
 

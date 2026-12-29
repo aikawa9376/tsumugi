@@ -475,7 +475,7 @@ impl Skills {
                 }
                 for place in &found.places {
                     let mut on = self.chosen.contains(&place.id);
-                    if ui.checkbox(&mut on, page::place_label(place)).changed() {
+                    if parts::check(ui, &mut on, page::place_label(place)).changed() {
                         self.chosen.retain(|id| *id != place.id);
                         if on {
                             self.chosen.push(place.id.clone());

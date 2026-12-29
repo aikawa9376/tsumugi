@@ -13,6 +13,8 @@ pub struct Values {
     pub now: Settings,
     /// The files `now` was made of.
     read: Option<ConfigWork>,
+    /// The preferences last taken from this computer's file.
+    preferred: Option<Preferences>,
     /// Why the settings file cannot be had.
     pub unreadable: Option<String>,
     failed: Option<String>,
@@ -26,6 +28,14 @@ pub struct Values {
 impl Values {
     /// Takes in what the host and this computer hold, when the files changed.
     pub fn take(&mut self, state: &State, env: &EnvironmentId) {
+        // Changed by hand or in another window.
+        let chosen = &state.preferences.chosen;
+        if self.preferred != *chosen {
+            self.preferred = chosen.clone();
+            if let Some(chosen) = chosen {
+                chosen.apply(&mut self.now);
+            }
+        }
         let Some(files) = state.view.hosts.work(env).map(|w| &w.config) else {
             return;
         };

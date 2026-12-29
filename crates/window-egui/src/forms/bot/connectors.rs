@@ -63,7 +63,9 @@ impl Connectors {
             let row = listed.iter().find(|row| row.id == found.id);
             ui.horizontal_wrapped(|ui| {
                 let mut on = cx.bot.connectors.iter().any(|c| c == found.id);
-                let check = ui.add_enabled(!cx.busy, egui::Checkbox::new(&mut on, found.label));
+                let check = ui
+                    .add_enabled_ui(!cx.busy, |ui| parts::check(ui, &mut on, found.label))
+                    .inner;
                 if check.on_hover_text(found.summary).changed() {
                     cx.send(Ask::SetBotConnector {
                         id: cx.bot.id.clone(),

@@ -10,7 +10,7 @@ use super::usage_guard::OrderButtons;
 use super::{Change, set_number};
 use crate::components::{
     EffortSelect, ModelPicker, NumberField, Select, SettingGroup, SettingRow, TextField, Toggle,
-    effort_choices, kept_effort, models_of,
+    effort_choices,
 };
 use crate::settings::Settings;
 use tsumugi_window_shared::settings_edit::{
