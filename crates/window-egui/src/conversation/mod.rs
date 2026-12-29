@@ -238,7 +238,13 @@ pub fn card_key(state: &State, event: &egui::Event) -> bool {
     let Some(n) = prompt::digit(*key, *modifiers) else {
         return false;
     };
-    let Some(tab) = state.view.content.active() else {
+    // In the console the digit is the program's: its own dialog takes it.
+    let Some(tab) = state
+        .view
+        .content
+        .active()
+        .filter(|tab| state.view.content.conversation(tab))
+    else {
         return false;
     };
     let Tab::Session(env, s) = tab else {

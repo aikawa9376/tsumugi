@@ -1,5 +1,5 @@
 use crate::{client::State, sidebar::Draw};
-use eframe::egui::{self, Key, KeyboardShortcut, Modifiers, TextEdit, Ui};
+use eframe::egui::{self, Key, Modifiers, TextEdit, Ui};
 use std::{path::PathBuf, sync::mpsc};
 use tsumugi_core::{
     content::{Area, Tab, WindowId},
@@ -69,6 +69,10 @@ pub fn track(ui: &Ui, r: &egui::Response) {
 
 pub fn rows(lines: usize, min: usize, max: usize) -> usize {
     lines.clamp(min, max)
+}
+/// Ctrl+Enter and Ctrl+s send, as in the other window; Enter is a new line.
+pub fn sends(input: &mut egui::InputState) -> bool {
+    input.consume_key(Modifiers::CTRL, Key::Enter) | input.consume_key(Modifiers::CTRL, Key::S)
 }
 pub fn digit(key: Key, m: Modifiers) -> Option<u8> {
     if !m.is_none() {
@@ -254,7 +258,7 @@ impl Editor {
         let mut send = false;
         if focused && !busy {
             ui.ctx().input_mut(|i| {
-                send = i.modifiers == Modifiers::NONE && i.consume_key(Modifiers::NONE, Key::Enter);
+                send = sends(i);
                 if i.consume_key(Modifiers::CTRL, Key::P)
                     || i.consume_key(Modifiers::ALT, Key::ArrowUp)
                 {
@@ -284,8 +288,7 @@ impl Editor {
                 .font(egui::FontId::monospace(13.))
                 .frame(egui::Frame::NONE)
                 .desired_width(f32::INFINITY)
-                .hint_text("Message")
-                .return_key(KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter)),
+                .hint_text("Message"),
         );
         track(ui, &response);
         if response.changed() && matches!(self.text.as_str(), "/" | "$") {

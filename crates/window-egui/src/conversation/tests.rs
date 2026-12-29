@@ -233,3 +233,31 @@ fn digits_choose_answers_only_without_modifiers() {
     assert_eq!(super::prompt::digit(Key::Num2, Modifiers::CTRL), None);
     assert_eq!(super::prompt::digit(Key::Num0, Modifiers::NONE), None);
 }
+
+#[test]
+fn enter_is_a_new_line_and_ctrl_enter_or_ctrl_s_sends() {
+    use eframe::egui::{Context, Event, Key, Modifiers, RawInput};
+    let sends = |key, modifiers| {
+        let ctx = Context::default();
+        let mut sent = false;
+        let _ = ctx.run_ui(
+            RawInput {
+                modifiers,
+                events: vec![Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers,
+                }],
+                ..Default::default()
+            },
+            |ui| sent |= ui.ctx().input_mut(super::prompt::sends),
+        );
+        sent
+    };
+    assert!(!sends(Key::Enter, Modifiers::NONE));
+    assert!(!sends(Key::Enter, Modifiers::SHIFT));
+    assert!(sends(Key::Enter, Modifiers::CTRL));
+    assert!(sends(Key::S, Modifiers::CTRL));
+}
