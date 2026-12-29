@@ -21,6 +21,10 @@ use tsumugi_model::conversation::Message;
 use tsumugi_protocol::TranscriptRead;
 use unicode_segmentation::UnicodeSegmentation;
 
+pub fn whole(before: usize, n: usize) -> Option<usize> {
+    (before > 0).then(|| before.saturating_add(n))
+}
+
 struct Run {
     pos: Pos2,
     galley: Arc<Galley>,
@@ -31,6 +35,7 @@ struct Run {
 struct Layout {
     pictures: Vec<(super::thumb::Key, super::thumb::Thumb)>,
     source: Message,
+    codes: std::collections::BTreeSet<tsumugi_model::SessionCode>,
     height: f32,
     runs: Vec<Run>,
 }
@@ -51,6 +56,10 @@ pub struct View {
     anchor: Point,
     head: Point,
     dragging: bool,
+    copying: bool,
+    requested_prefix: bool,
+    revision: Option<u64>,
+    known: tsumugi_model::KnownCodes,
 }
 
 impl View {
@@ -65,6 +74,7 @@ impl View {
         let m = &read.messages[i];
         let width = self.width;
         let expanded = self.expanded.contains(&(read.before + i));
+        let known = &self.known;
         self.cache.entry(i).or_insert_with(|| {
             let doc = document::message(m, expanded);
             let mut y = 32f32;
@@ -116,7 +126,22 @@ impl View {
             }
             let pictures = super::thumb::keys(&read.pictures, i);
             y += 120. * pictures.len() as f32;
+            let prose = tsumugi_model::code_mentions(&[tsumugi_model::Run {
+                text: &m.text,
+                kind: tsumugi_model::RunKind::Prose,
+            }]);
+            let mut codes = m
+                .quoted_codes()
+                .filter(|c| known.running.contains(c) || known.ended.contains(c))
+                .collect::<std::collections::BTreeSet<_>>();
+            codes.extend(
+                prose
+                    .into_iter()
+                    .filter(|m| known.standing(m).is_some())
+                    .map(|m| m.code),
+            );
             Layout {
+                codes,
                 pictures: pictures
                     .into_iter()
                     .map(|k| (k, Default::default()))
@@ -161,13 +186,21 @@ impl View {
             self.scale = scale;
             self.ink = Some(ink);
         }
-        self.cache.retain(|i, l| {
-            read.messages.get(*i) == Some(&l.source)
-                && l.pictures
-                    .iter()
-                    .map(|(k, _)| k)
-                    .eq(super::thumb::keys(&read.pictures, *i).iter())
-        });
+        if self.revision != Some(draw.state.revision) {
+            self.revision = Some(draw.state.revision);
+            let known = tsumugi_core::ended::known(&draw.state.hosts, &draw.state.readings, tab);
+            if self.known != known {
+                self.known = known;
+                self.cache.clear();
+            }
+            self.cache.retain(|i, l| {
+                read.messages.get(*i) == Some(&l.source)
+                    && l.pictures
+                        .iter()
+                        .map(|(k, _)| k)
+                        .eq(super::thumb::keys(&read.pictures, *i).iter())
+            });
+        }
         let mut keys = vec![];
         if focused {
             ui.input(|input| {
@@ -177,7 +210,13 @@ impl View {
                     }
                 }
                 if input.modifiers.command && input.key_pressed(Key::A) {
-                    self.anchor = (read.before, 0);
+                    self.anchor = (0, 0);
+                    if let Some(messages) = whole(read.before, n) {
+                        draw.out.push(Msg::ConversationEarlier {
+                            tab: tab.clone(),
+                            messages,
+                        });
+                    }
                     self.head = (read.before + n - 1, usize::MAX);
                 }
             });
@@ -186,6 +225,10 @@ impl View {
                     i.events.contains(&Event::Copy) || i.modifiers.command && i.key_pressed(Key::C)
                 })
             {
+                self.copying = true;
+            }
+            if self.copying && self.anchor.min(self.head).0 >= read.before {
+                self.copying = false;
                 let relative = |(i, b): Point| {
                     if i < read.before {
                         (0, 0)
@@ -211,6 +254,7 @@ impl View {
         let thumb = (h * h / (n as f32 * 150.)).max(24.).min(h);
         let travel = (h - thumb).max(1.);
         let bar = ui.allocate_rect(track, Sense::click_and_drag());
+        bar.widget_info(|| WidgetInfo::labeled(Role::ScrollBar, true, "Conversation"));
         let mut delta = 0.;
         if ui
             .ctx()
@@ -312,9 +356,11 @@ impl View {
             )
         });
         if pressed {
+            self.requested_prefix = false;
             self.dragging = pos.is_some_and(|p| bounds.contains(p) && p.x < track.left())
                 && ui.rect_contains_pointer(bounds);
             if self.dragging {
+                self.copying = false;
                 draw.out.push(Msg::WindowFocus(id));
                 draw.out.push(Msg::Focus(Area::Console));
             }
@@ -365,20 +411,24 @@ impl View {
                 theme::bold(14.),
                 draw.theme.accent,
             );
-            if fold
-                && ui
-                    .interact(header, ui.id().with(("fold", index)), Sense::click())
-                    .clicked()
-            {
-                toggle = Some(i)
+            if fold {
+                let response = ui.interact(
+                    header,
+                    ui.make_persistent_id(("fold", index)),
+                    Sense::click(),
+                );
+                response.widget_info(|| WidgetInfo::labeled(Role::Button, true, title));
+                if response.clicked() {
+                    toggle = Some(i)
+                }
             }
-            for (j, code) in m.quoted_codes().take(5).enumerate() {
+            for (j, code) in l.codes.iter().take(5).enumerate() {
                 let rect = header
                     .translate(vec2(100. + j as f32 * 64., 0.))
                     .with_max_x(header.right() + 60. + j as f32 * 64.);
                 if ui.put(rect, Link::new(code.as_str())).clicked() {
                     draw.out
-                        .push(Msg::EndedShow(tab.environment().clone(), code))
+                        .push(Msg::EndedShow(tab.environment().clone(), code.clone()))
                 }
             }
             for r in &l.runs {
@@ -459,6 +509,20 @@ impl View {
                     ui.ctx().request_repaint();
                 }
             }
+        }
+        if self.dragging
+            && !self.requested_prefix
+            && self.top == 0
+            && self.offset <= 0.
+            && read.before > 0
+            && let Some(p) = pos
+            && p.y <= bounds.top() + 12.
+        {
+            self.requested_prefix = true;
+            draw.out.push(Msg::ConversationEarlier {
+                tab: tab.clone(),
+                messages: read.before.saturating_add(n),
+            });
         }
         self.dragging &= down;
     }

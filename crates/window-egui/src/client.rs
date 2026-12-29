@@ -48,7 +48,9 @@ pub fn allowed(request: &Request) -> bool {
 
 impl State {
     pub fn open(ctx: egui::Context) -> std::io::Result<Self> {
+        let (tx, rx) = mpsc::channel();
         let mut state = Self {
+            home: Some((ctx.clone(), tx, rx)),
             own: tsumugi_window_shared::environments::active_name(),
             ..Self::default()
         };
