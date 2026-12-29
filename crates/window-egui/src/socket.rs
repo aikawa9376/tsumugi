@@ -46,7 +46,11 @@ impl Part for Socket {
                 Ok((Request::Editor { path }, reply)) => {
                     let _ = reply.send(take(&path, draw));
                 }
-                // The old window comes forward while it is the default one.
+                Ok((Request::Show, reply)) if crate::DESKTOP.get().is_some() => {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                    let _ = reply.send(Response::Shown);
+                }
                 Ok((Request::Show, reply)) => {
                     let _ = reply.send(Response::Declined);
                 }
@@ -63,17 +67,23 @@ fn listen(
     let runtime = draw.state.runtime.as_ref()?;
     let (tx, rx) = mpsc::channel();
     let ctx = ctx.clone();
-    let claimed = claim_beside(&windows()).and_then(|claimed| {
-        // The script is the same whichever window writes it.
-        let program = tsumugi_sys::process::executable()?;
-        editor::install(&program, &windows())?;
-        Ok(claimed)
-    });
-    match claimed {
-        Ok(claimed) => {
-            draw.out.push(Msg::EditorAnswers);
+    let listener = if crate::DESKTOP.get().is_some() {
+        tsumugi_window_shared::window_socket::take_listener()
+            .ok_or_else(|| std::io::Error::other("No window socket claimed"))
+    } else {
+        claim_beside(&windows()).map(|c| c.listener)
+    };
+    match listener {
+        Ok(listener) => {
+            // A missing editor script must not prevent bringing the window forward.
+            match tsumugi_sys::process::executable().and_then(|p| editor::install(&p, &windows())) {
+                Ok(_) => draw.out.push(Msg::EditorAnswers),
+                Err(e) => draw
+                    .out
+                    .push(Msg::Status(Some(format!("Cannot install editor: {e}")))),
+            }
             runtime.spawn(async move {
-                let mut asked = match serve(claimed.listener) {
+                let mut asked = match serve(listener) {
                     Ok(asked) => asked,
                     Err(e) => {
                         let _ = tx.send(Err(format!("cannot answer window requests: {e}")));

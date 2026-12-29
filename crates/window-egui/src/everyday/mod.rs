@@ -22,9 +22,7 @@ struct Stage {
 }
 
 fn path(name: &str) -> PathBuf {
-    tsumugi_model::paths::instance_state()
-        .join("egui")
-        .join(name)
+    crate::kept(name, &format!("egui/{name}"))
 }
 fn save(name: &str, data: String, out: &mut Vec<Msg>) {
     let file = path(name);
@@ -277,9 +275,15 @@ pub fn part() -> Box<dyn Part> {
 }
 
 fn another() -> std::io::Result<()> {
-    let mut child = std::process::Command::new(tsumugi_sys::process::itself()?)
-        .stdin(std::process::Stdio::null())
-        .spawn()?;
+    let mut command = std::process::Command::new(tsumugi_sys::process::itself()?);
+    if crate::DESKTOP.get().is_some() {
+        command.args([
+            "--instance",
+            &tsumugi_model::paths::instance(),
+            "--new-window",
+        ]);
+    }
+    let mut child = command.stdin(std::process::Stdio::null()).spawn()?;
     std::thread::spawn(move || child.wait());
     Ok(())
 }

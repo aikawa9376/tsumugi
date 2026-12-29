@@ -123,7 +123,9 @@ pub(crate) fn work_host(socket: PathBuf, terminal: &Path, work: &str) -> To {
         program,
         args: vec!["host".into()],
         env,
-        build: env!("CARGO_PKG_VERSION").into(),
+        build: crate::DESKTOP
+            .get()
+            .map_or_else(|| env!("CARGO_PKG_VERSION").into(), |d| d.build.clone()),
     }
 }
 

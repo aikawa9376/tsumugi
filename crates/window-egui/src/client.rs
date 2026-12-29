@@ -76,7 +76,19 @@ impl State {
         let route = Route::selected(&paths::instance_state().join("execution.toml"));
         let own_env = route.environment.clone();
         let (link, events) = match route.toward {
-            Ok(Toward::Local { host, terminal, .. }) => Link::observe(host, terminal, route.scope),
+            Ok(Toward::Local {
+                host,
+                terminal,
+                work,
+            }) => {
+                if crate::DESKTOP.get().is_some() {
+                    let to = crate::machines::work_host(host, &terminal, &work);
+                    let (link, events, _) = Link::open(to, terminal, route.scope);
+                    (link, events)
+                } else {
+                    Link::observe(host, terminal, route.scope)
+                }
+            }
             Ok(Toward::Remote(target)) => {
                 let route = Route {
                     environment: own_env.clone(),
@@ -119,7 +131,7 @@ impl State {
         if remote {
             state.dispatch(Msg::OnWorkMachine(own_env));
         }
-        let file = paths::instance_state().join("egui-content.json");
+        let file = crate::kept("content.json", "egui-content.json");
         let kept = std::fs::read_to_string(&file)
             .map(|s| content::read_kept(&s))
             .unwrap_or_default();

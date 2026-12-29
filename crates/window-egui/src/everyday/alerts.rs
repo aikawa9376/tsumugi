@@ -40,16 +40,26 @@ impl Alerts {
             return;
         };
         // A legacy window already elects one sender among its live sockets.
-        if self.claim().is_err() {
+        let desktop = crate::DESKTOP.get().is_some();
+        if !desktop && self.claim().is_err() {
             return;
         }
         // What the input holds is of the last frame drawn: a window out of
         // sight draws none.
         let focused = ctx.input(|i| i.viewport().focused.unwrap_or(i.focused));
         runtime.spawn(async move {
-            let open = open_numbers(&paths::windows_dir(&paths::instance_state()));
-            let legacy = open.iter().filter(|n| **n < BESIDE).count();
-            if eligible(focused, legacy) {
+            let windows = paths::windows_dir(&paths::instance_state());
+            let send = if desktop {
+                use tsumugi_window_shared::window_socket::{first_open, number};
+                !focused && first_open(&windows, number())
+            } else {
+                let legacy = open_numbers(&windows)
+                    .into_iter()
+                    .filter(|n| *n < BESIDE)
+                    .count();
+                eligible(focused, legacy)
+            };
+            if send {
                 for (name, why) in pending {
                     notify_waiting(&name, &why).await
                 }

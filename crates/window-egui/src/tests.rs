@@ -170,3 +170,12 @@ fn agents_mode_yields_to_the_filter_and_returns_after_editing() {
     state.dispatch(Msg::SidebarFiltering(false));
     assert_eq!(chrome::status_bar::mode(&state.view), "AGENTS");
 }
+
+#[test]
+fn desktop_matches_the_installed_launcher_and_preview_stays_separate() {
+    let desktop = viewport(true);
+    assert_eq!(desktop.app_id.as_deref(), Some("tsumugi"));
+    assert_eq!(desktop.inner_size, Some(egui::vec2(1440., 900.)));
+    assert_eq!(desktop.icon.unwrap().rgba.len(), 128 * 128 * 4);
+    assert_eq!(viewport(false).app_id.as_deref(), Some("tsumugi-egui"));
+}
