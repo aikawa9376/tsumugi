@@ -37,12 +37,6 @@ fn placement(element: &Picked) -> String {
     format!("--x:{x:.5};--y:{y:.5};--w:{w:.5};--h:{h:.5}")
 }
 
-/// Whether the card goes below the element, which it does while the element
-/// is in the upper part of the page.
-fn below(element: &Picked) -> bool {
-    (element.rect[1] + element.rect[3] / 2.0) / element.viewport[1] < 0.55
-}
-
 #[component]
 pub(super) fn Card(
     draft: Rc<Draft>,
@@ -62,7 +56,7 @@ pub(super) fn Card(
     } else {
         label.chars().take(80).collect()
     };
-    let side = if below(element) { "below" } else { "above" };
+    let side = if element.below() { "below" } else { "above" };
     let style = placement(element);
     let blank = draft.still.is_none();
     let src = draft
@@ -130,12 +124,6 @@ mod tests {
             "viewport":[800.0,600.0], "source":null
         }))
         .unwrap()
-    }
-
-    #[test]
-    fn the_card_stands_below_an_element_in_the_upper_part_of_the_page_and_above_otherwise() {
-        assert!(below(&at([10.0, 20.0, 100.0, 30.0])));
-        assert!(!below(&at([10.0, 500.0, 100.0, 30.0])));
     }
 
     #[test]

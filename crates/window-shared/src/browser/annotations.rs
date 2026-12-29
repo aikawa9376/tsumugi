@@ -19,6 +19,12 @@ pub struct Element {
 }
 
 impl Element {
+    /// Whether what is written on it stands below it, which it does while the
+    /// element is in the upper part of the page.
+    pub fn below(&self) -> bool {
+        (self.rect[1] + self.rect[3] / 2.0) / self.viewport[1] < 0.55
+    }
+
     fn valid(&self) -> bool {
         (self.url.starts_with("http://") || self.url.starts_with("https://"))
             && !self.selector.trim().is_empty()
@@ -228,6 +234,14 @@ mod tests {
             image: None,
             image_error: None,
         }
+    }
+
+    #[test]
+    fn the_card_stands_below_an_element_in_the_upper_part_of_the_page_and_above_otherwise() {
+        let mut low = element();
+        assert!(low.below());
+        low.rect[1] = 500.0;
+        assert!(!low.below());
     }
 
     #[test]

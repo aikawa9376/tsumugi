@@ -5,6 +5,7 @@ pub mod annotations;
 pub mod capture;
 pub mod closed;
 pub mod downloads;
+pub mod feedback;
 pub mod find;
 pub mod homes;
 pub mod profiles;
