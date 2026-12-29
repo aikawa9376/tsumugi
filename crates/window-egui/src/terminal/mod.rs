@@ -3,6 +3,8 @@ pub use demo::Demo;
 mod gpu;
 mod keys;
 mod media;
+#[cfg(unix)]
+mod nvim;
 mod reader;
 #[cfg(test)]
 mod tests;
@@ -59,6 +61,10 @@ struct Entry {
     images: media::Images,
     palette: Palette,
     reader: Option<reader::Reader>,
+    #[cfg(unix)]
+    editor: Option<nvim::Editor>,
+    #[cfg(unix)]
+    reconnect: Option<Instant>,
     drag: Option<(u16, u16)>,
     selection: Option<SelectionRange>,
     scroll: f32,
@@ -97,6 +103,11 @@ impl Hub {
         for e in self.0.borrow_mut().entries.values_mut() {
             if !e.seen && e.visible.swap(false, Ordering::Relaxed) {
                 e.reader = None;
+                #[cfg(unix)]
+                {
+                    e.editor = None;
+                    e.reconnect = None;
+                }
                 e.compose(String::new());
             }
         }
@@ -217,9 +228,35 @@ impl pane_router::Pane for Hub {
         if !view.console.reading || view.content.active() != Some(tab) {
             e.reader = None;
         }
+        #[cfg(unix)]
+        {
+            if e.editor.as_ref().is_some_and(nvim::Editor::ended) {
+                e.editor = None;
+                e.reconnect = Some(Instant::now() + Duration::from_secs(2));
+            }
+            if e.editor.is_none() {
+                if let Some(at) = e.reconnect
+                    && at > Instant::now()
+                {
+                    ui.ctx()
+                        .request_repaint_after(at.saturating_duration_since(Instant::now()));
+                } else {
+                    e.editor = nvim::Editor::attach(s, view, tab, size, e.visible.clone());
+                }
+            }
+        }
         e.pointer(ui, rect, id, out, &p, size);
         let mut caret = p.summary().caret;
-        if let Some(reader) = &mut e.reader {
+        #[cfg(unix)]
+        let editor = e
+            .editor
+            .as_mut()
+            .and_then(|g| g.show(ui, rect, size, &e.palette, &e.preedit));
+        #[cfg(not(unix))]
+        let editor = None;
+        if let Some(cursor) = editor {
+            caret = cursor;
+        } else if let Some(reader) = &mut e.reader {
             reader.show(ui, rect, size, out, &mut caret, &e.preedit);
         } else if let Err(err) = e.display.paint(
             ui,
@@ -232,7 +269,7 @@ impl pane_router::Pane for Hub {
             e.fail(err);
             ui.ctx().request_repaint();
         }
-        if e.reader.is_none() {
+        if editor.is_none() && e.reader.is_none() {
             e.images.show(s, ui, rect, size, &p);
         }
         if focused && let Some((row, col)) = caret {
@@ -299,6 +336,10 @@ impl Entry {
             images,
             palette: s.palette.clone(),
             reader: None,
+            #[cfg(unix)]
+            editor: None,
+            #[cfg(unix)]
+            reconnect: None,
             drag: None,
             selection: None,
             scroll: 0.,
@@ -347,6 +388,22 @@ impl Entry {
         if let Some(pos) = ui.input(|i| i.pointer.interact_pos()) {
             let at = cell(pos);
             let (col, row) = (at.1 as usize, at.0 as usize);
+            #[cfg(unix)]
+            if let Some(gui) = self.editor.as_ref().filter(|g| g.ready()) {
+                if r.clicked() {
+                    gui.click(col, row);
+                }
+                if r.hovered() {
+                    self.scroll +=
+                        ui.input(|i| i.smooth_scroll_delta().y) / size.cell_height as f32;
+                    let lines = self.scroll.trunc() as i32;
+                    self.scroll -= lines as f32;
+                    if lines != 0 {
+                        gui.wheel(lines, col, row);
+                    }
+                }
+                return;
+            }
             if r.hovered() {
                 self.scroll += ui.input(|i| i.smooth_scroll_delta().y) / size.cell_height as f32;
                 let lines = self.scroll.trunc() as i32;

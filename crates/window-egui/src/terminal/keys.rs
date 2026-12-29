@@ -40,6 +40,10 @@ impl Hub {
         let Some(p) = e.pane.as_ref().filter(|p| !p.exited()) else {
             return false;
         };
+        #[cfg(unix)]
+        if e.editor.as_ref().is_some_and(|g| g.effect(effect)) {
+            return true;
+        }
         match effect {
             Effect::PaneKey(k) | Effect::PaneScrollKey(k) => {
                 e.selection = None;
