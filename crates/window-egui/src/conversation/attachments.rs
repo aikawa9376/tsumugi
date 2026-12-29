@@ -16,6 +16,31 @@ impl Editors {
             editor.images.retain(|p| p != path);
         }
     }
+    pub fn images(&self, tab: Option<&Tab>) -> Vec<PathBuf> {
+        let Some(tab) = tab else {
+            return Vec::new();
+        };
+        self.0
+            .borrow()
+            .get(tab)
+            .map(|e| e.images.clone())
+            .unwrap_or_default()
+    }
+    pub fn replace_image(
+        &self,
+        tab: Option<&Tab>,
+        slot: &tsumugi_core::annotation::Slot,
+        replacement: PathBuf,
+    ) -> bool {
+        let Some(tab) = tab else {
+            return false;
+        };
+        let mut editors = self.0.borrow_mut();
+        let Some(editor) = editors.get_mut(tab) else {
+            return false;
+        };
+        slot.replace(&mut editor.images, replacement)
+    }
 }
 impl Editor {
     pub fn attach(&mut self, paths: Vec<PathBuf>) {
