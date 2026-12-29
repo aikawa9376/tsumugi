@@ -67,7 +67,7 @@ pub(crate) fn step(chrome: &mut Chrome, step: Step) -> Vec<Effect> {
 
 /// The window is drawn at the zoom the settings name: a new zoom there
 /// replaces the one the keys chose, and an unchanged one leaves it.
-pub(crate) fn follow_setting(chrome: &mut Chrome, setting: f64) -> Vec<Effect> {
+pub fn follow_setting(chrome: &mut Chrome, setting: f64) -> Vec<Effect> {
     if setting == chrome.setting {
         return Vec::new();
     }

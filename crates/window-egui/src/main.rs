@@ -23,6 +23,7 @@ mod options;
 mod pane_router;
 mod part;
 mod pictures;
+mod preferences;
 mod review;
 mod settings;
 mod shell;
@@ -46,6 +47,7 @@ struct App {
     tabs: tabs::Tabs,
     sidebar: sidebar::Sidebar,
     pictures: pictures::Pictures,
+    scaling: preferences::Scaling,
     theme: theme::Theme,
     palette: Palette,
     options: Options,
@@ -213,6 +215,7 @@ impl eframe::App for App {
                     self.state.receive();
                     self.state.timers(ui.ctx());
                     self.state.publish();
+                    self.scaling.show(ui.ctx(), &self.state);
                     self.shell(ui, frame.wgpu_render_state());
                 }
             });
@@ -278,6 +281,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 tabs: Default::default(),
                 sidebar: Default::default(),
                 pictures: Default::default(),
+                scaling: Default::default(),
                 palette,
                 theme,
                 options,

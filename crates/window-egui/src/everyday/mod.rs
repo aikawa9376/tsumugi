@@ -14,7 +14,6 @@ mod tests;
 #[derive(Default)]
 struct Stage {
     close: bool,
-    zoom: Option<f32>,
     layout: Option<Layout>,
     restored: bool,
     alerts: alerts::Alerts,
@@ -140,7 +139,6 @@ impl Part for Stage {
                     out.push(Msg::Notice(format!("Cannot open another window: {e}")));
                 }
             }
-            Effect::Zoom(level) => self.zoom = Some(level as f32),
             Effect::KeepLayout(layout) => self.layout = Some(layout),
             Effect::EndShell { environment, id } if environment == state.view.hosts.environment => {
                 if let Some(link) = &state.link {
@@ -230,9 +228,6 @@ impl Part for Stage {
         attachments::receive(ctx, draw);
         if std::mem::take(&mut self.close) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-        }
-        if let Some(level) = self.zoom.take() {
-            ctx.set_zoom_factor(level);
         }
         if let Some(layout) = self.layout.take() {
             layout.save(&path("layout.json"));

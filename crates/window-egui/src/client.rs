@@ -31,6 +31,7 @@ pub struct State {
     pub editors: crate::conversation::Editors,
     pub recalls: std::cell::Cell<Vec<crate::conversation::Recall>>,
     home: Option<(egui::Context, mpsc::Sender<String>, mpsc::Receiver<String>)>,
+    pub preferences: crate::preferences::Preferences,
     pub terminals: crate::terminal::Hub,
     pub view: ViewState,
     pub hosts: Hosts,
@@ -144,6 +145,7 @@ impl State {
             kept,
             scratch: state.view.config.scratch.clone(),
         });
+        state.follow_preferences(state.context().cloned().unwrap_or_default())?;
         state.publish();
         Ok(state)
     }
@@ -241,6 +243,7 @@ impl State {
     }
 
     pub fn receive(&mut self) {
+        self.receive_preferences();
         let mut told = Vec::new();
         self.asks.borrow_mut().retain(|rx| match rx.try_recv() {
             Ok(msgs) => {
@@ -354,7 +357,12 @@ impl State {
         if !self.parts.borrow().iter().any(|p| p.details()) {
             self.view.chrome.panels.layout.show_details = false;
         }
-        for effect in step(&mut self.view, msg) {
+        let from_host = matches!(msg, Msg::Host { .. });
+        let effects = step(&mut self.view, msg);
+        if from_host {
+            self.keep_preferences();
+        }
+        for effect in effects {
             let mut out = Vec::new();
             let left = self
                 .parts
@@ -496,6 +504,8 @@ impl State {
                     }
                     self.dispatch(Msg::Notice(done));
                 }
+                // Drawn from what the window holds.
+                Effect::Zoom(_) => {}
                 // The old window keeps what was read; two would undo each other.
                 Effect::KeepReads(_) => {}
                 // The editor keeps what is written until it went.
