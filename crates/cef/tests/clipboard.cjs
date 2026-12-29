@@ -94,5 +94,13 @@ async function run() {
   }]);
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(frame.posted, ['working', 'plain']);
+
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  await clipboard.write([{ types: ['text/plain'], getType: () => pending }]);
+  await clipboard.writeText('newer');
+  release({ async text() { return 'older'; } });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(frame.posted, ['working', 'plain', 'newer']);
 }
 run().catch(error => { console.error(error); process.exitCode = 1; });
