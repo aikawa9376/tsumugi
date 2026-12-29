@@ -690,6 +690,21 @@ mod tests {
         assert!(view.is_none());
     }
 
+    #[test]
+    fn a_console_picture_without_known_files_keeps_its_pixels() {
+        let tab = Tab::Session(Default::default(), "s".into());
+        let pics = [picture(7, [0., 2., 4., 3.])];
+        assert!(matches!(
+            drawn_at(&tab, &pics, (1, 4), None, || panic!("no metadata")),
+            Some(Tab::Drawn {
+                id: 7,
+                width: 64,
+                height: 32,
+                ..
+            })
+        ));
+    }
+
     fn picture(shows: u64, dst: [f32; 4]) -> tsumugi_term::Picture {
         tsumugi_term::Picture {
             url: "data:".into(),

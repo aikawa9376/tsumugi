@@ -122,6 +122,20 @@ impl Images {
 mod tests {
     use super::*;
     #[test]
+    fn console_picture_hit_follows_reader_scroll() {
+        let pic = Picture {
+            shows: 1,
+            size: [10, 20],
+            src: [0., 0., 10., 20.],
+            dst: [3., 2., 4., 2.],
+            url: "data:".into(),
+        };
+        let offset = vec2(-2., 3.);
+        assert!(hit(&pic, vec2(1.5, 5.5), offset));
+        assert!(!hit(&pic, vec2(5., 5.5), offset));
+    }
+
+    #[test]
     fn links_cannot_launch_local_programs() {
         assert!(!web("file:///etc/passwd"));
         assert!(!web("javascript:alert(0)"));
