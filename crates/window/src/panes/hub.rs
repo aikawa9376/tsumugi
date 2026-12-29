@@ -238,30 +238,84 @@ impl crate::shell::Ui {
     }
 }
 
-/// Tell the host each time the screen of the session shown is drawn anew:
-/// an agent reports no status for a dialog it opens itself, so the host
-/// looks at the screen.
+// Leave room for the next GPU wakeup at CALM before rechecking a lone
+// leading edge. The daemon may still be catching up on that first read.
+const FINAL_CHECK: Duration = Duration::from_millis(225);
+
+async fn dialog_checks<T: Clone + PartialEq>(
+    mut changes: tokio::sync::watch::Receiver<Option<T>>,
+    mut tell: impl FnMut(T),
+) {
+    use tokio::time::{Instant, sleep_until};
+
+    let mut last: Option<(T, Instant, Instant)> = None;
+    let mut due = None;
+    loop {
+        let changed = match due {
+            None => changes.changed().await,
+            Some(deadline) => tokio::select! {
+                changed = changes.changed() => changed,
+                () = sleep_until(deadline) => {
+                    if let Some((target, _, sent)) = &mut last {
+                        tell(target.clone());
+                        *sent = Instant::now();
+                    }
+                    due = None;
+                    continue;
+                }
+            },
+        };
+        if changed.is_err() {
+            return;
+        }
+        let Some(target) = changes.borrow_and_update().clone() else {
+            last = None;
+            due = None;
+            continue;
+        };
+        let now = Instant::now();
+        // Count quiet from the change itself. A trailing check must never
+        // add another interval to the GPU's own coalescing delay.
+        if let Some((previous, woke, sent)) = &mut last
+            && *previous == target
+            && now < *woke + CALM
+        {
+            *woke = now;
+            due = Some(*sent + CALM);
+        } else {
+            tell(target.clone());
+            last = Some((target, now, now));
+            due = Some(now + FINAL_CHECK);
+        }
+    }
+}
+
+/// An agent reports no status for a dialog it opens itself, so the host
+/// looks at the visible screen.
 pub(crate) fn use_redraws_told(app: AppCtx) {
     let frame = use_active_frame();
-    let active = use_memo(move || {
+    let target = use_memo(move || {
         let content = app.content.read();
-        content
-            .active()
-            .filter(|tab| !content.conversation(tab))
-            .cloned()
+        let tab @ Tab::Session(..) = content.active()? else {
+            return None;
+        };
+        (!content.conversation(tab)).then(|| (tab.clone(), app.agent_of(Some(tab))))
+    });
+    let changes = use_hook(move || {
+        let (changes, receiver) = tokio::sync::watch::channel(None);
+        spawn(dialog_checks(receiver, move |(tab, agent)| {
+            if let Tab::Session(environment, session) = tab {
+                app.tell_host_in(
+                    &environment,
+                    tsumugi_protocol::Request::Redrawn { session, agent },
+                );
+            }
+        }));
+        changes
     });
     use_effect(move || {
         let _ = frame();
-        if let Some(tab @ Tab::Session(_, id)) = &*active.read() {
-            let agent = app.agent_of(Some(tab));
-            app.tell_host_in(
-                tab.environment(),
-                tsumugi_protocol::Request::Redrawn {
-                    session: id.clone(),
-                    agent,
-                },
-            );
-        }
+        changes.send_replace(target());
     });
 }
 
