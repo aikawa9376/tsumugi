@@ -1,5 +1,5 @@
 use crate::{
-    pane_router,
+    emoji, pane_router,
     pictures::Portrait,
     sidebar::{Draw, filter},
     theme,
@@ -186,17 +186,13 @@ impl Bar {
                                     } else {
                                         (FontId::proportional(13.), draw.theme.quiet)
                                     };
-                                    let name = theme::line(
+                                    draw.pictures.emoji.line(
                                         ui.painter(),
+                                        label.left_center(),
                                         &entry.name,
                                         font,
                                         ink,
                                         label.width(),
-                                    );
-                                    ui.painter().galley(
-                                        label.left_center() - vec2(0., name.size().y * 0.5),
-                                        name,
-                                        ink,
                                     );
                                 }
                                 let button = ui.interact(
@@ -226,7 +222,7 @@ impl Bar {
                                     draw.out.push(Msg::Window(Action::TabClose));
                                 }
                                 button.on_hover_text("Close tab");
-                                r.on_hover_text(&entry.name);
+                                r.on_hover_text(emoji::plain(&entry.name));
                             }
                         });
                     });

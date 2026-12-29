@@ -1,3 +1,4 @@
+use crate::emoji::Emoji;
 use crate::{
     client::State,
     theme::{self, Theme},
@@ -35,6 +36,7 @@ pub struct Pictures {
     icons: HashMap<(Icon, u32), TextureHandle>,
     agents: HashMap<(Agent, u32, Color32), Option<TextureHandle>>,
     bots: HashMap<Key, TextureHandle>,
+    pub emoji: Emoji,
     cache: Cache,
     tx: mpsc::Sender<Loaded>,
     rx: mpsc::Receiver<Loaded>,
@@ -46,6 +48,7 @@ impl Default for Pictures {
             icons: HashMap::new(),
             agents: HashMap::new(),
             bots: HashMap::new(),
+            emoji: Emoji::default(),
             cache: Cache::default(),
             tx,
             rx,
@@ -120,11 +123,18 @@ impl Pictures {
         }
         ui.painter()
             .rect_filled(rect, 4., theme.var(&format!("{}-tint", portrait.hue)));
+        let size = rect.height() * 0.75;
+        if self
+            .emoji
+            .alone(ui.painter(), rect.center(), &portrait.symbol, size)
+        {
+            return;
+        }
         ui.painter().text(
             rect.center(),
             egui::Align2::CENTER_CENTER,
             &portrait.symbol,
-            theme::bold((rect.height() * 0.75).floor()),
+            theme::bold(size.floor()),
             theme.var(&portrait.hue),
         );
     }

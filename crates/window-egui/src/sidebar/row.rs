@@ -1,5 +1,5 @@
 use super::{Draw, filter, summary::Count};
-use crate::{pictures::Portrait, theme};
+use crate::{emoji, pictures::Portrait, theme};
 use eframe::egui::{self, Align2, Color32, FontId, Rect, Role, Sense, WidgetInfo, pos2, vec2};
 use tsumugi_core::{
     actions::Action,
@@ -267,8 +267,15 @@ impl Row {
             FontId::proportional(14.)
         };
         let ink = ui.visuals().text_color();
-        let name = theme::line(&painter, &self.name, font, ink, name_rect.width());
-        painter.galley(pos2(x, y - name.size().y * 0.5), name, ink);
+        let emoji = &mut draw.pictures.emoji;
+        emoji.line(
+            &painter,
+            pos2(x, y),
+            &self.name,
+            font,
+            ink,
+            name_rect.width(),
+        );
         if let Some(meta) = &self.meta {
             let left = icon.right() + PAD;
             let ink = theme.var("--text-3");
@@ -296,6 +303,6 @@ impl Row {
                 draw.out,
             );
         }
-        response.on_hover_text(&self.name);
+        response.on_hover_text(emoji::plain(&self.name));
     }
 }

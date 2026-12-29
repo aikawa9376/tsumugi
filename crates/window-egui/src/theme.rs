@@ -1,4 +1,8 @@
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::HashMap,
+    path::PathBuf,
+    sync::{Arc, OnceLock},
+};
 
 use eframe::egui::{
     self, Color32, FontFamily, FontId, Galley, Painter,
@@ -53,6 +57,13 @@ pub fn line(
     job.wrap = TextWrapping::truncate_at_width(width.max(0.));
     painter.layout_job(job)
 }
+
+/// Where the system keeps its colour emoji, and the face in that file. Set
+/// once the fonts were read.
+pub fn emoji_font() -> Option<(PathBuf, u32)> {
+    EMOJI.get().cloned().flatten()
+}
+static EMOJI: OnceLock<Option<(PathBuf, u32)>> = OnceLock::new();
 
 pub fn bold(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name("Bold".into()))
@@ -130,6 +141,18 @@ impl Theme {
 pub fn fonts(ctx: &egui::Context) {
     let mut db = Database::new();
     db.load_system_fonts();
+    EMOJI.get_or_init(|| {
+        let face = db.face(db.query(&Query {
+            families: &[Family::Name("Noto Color Emoji")],
+            ..Default::default()
+        })?)?;
+        match &face.source {
+            fontdb::Source::File(path) | fontdb::Source::SharedFile(path, _) => {
+                Some((path.clone(), face.index))
+            }
+            fontdb::Source::Binary(_) => None,
+        }
+    });
     let mut fonts = egui::FontDefinitions::default();
     let mut install = |name: &str, families: &[Family<'_>], family: FontFamily| {
         let Some(id) = db.query(&Query {

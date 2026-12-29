@@ -8325,6 +8325,8 @@ dependencies = [
  "tsumugi-protocol",
  "tsumugi-term",
  "tsumugi-window-shared",
+ "ttf-parser",
+ "unicode-segmentation",
 ]
 
 [[package]]

@@ -31,7 +31,7 @@ pub fn show(ui: &mut egui::Ui, state: &State, theme: &Theme) {
                 if !crumbs.target.is_empty() {
                     parts.push(crumbs.target);
                 }
-                ui.add(egui::Label::new(parts.join("  ›  ")).truncate());
+                ui.add(egui::Label::new(crate::emoji::plain(&parts.join("  ›  "))).truncate());
             } else {
                 ui.colored_label(
                     theme.quiet,

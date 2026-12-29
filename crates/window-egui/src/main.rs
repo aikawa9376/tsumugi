@@ -10,6 +10,7 @@ use tsumugi_window_shared::themes::palette_of;
 
 mod chrome;
 mod client;
+mod emoji;
 mod options;
 mod pane_router;
 mod pictures;
