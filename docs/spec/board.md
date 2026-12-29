@@ -34,7 +34,8 @@ lanes by chips; each chip toggles, and one key clears them all. A session
 opened by another, as a supervised worker is, can be folded under the card of
 its opener, with the workers that need you counted on it; a worker whose opener
 is not listed keeps a card of its own. Pointing at a card opens its session as
-the Agents panel does.
+the Agents panel does. A Home Chat can fold under the session consulting it
+only while it works on that request.
 
 Relations between sessions come from Tsumugi's session records, not from where
 they run.
