@@ -10,6 +10,7 @@ mod reader;
 mod start;
 #[cfg(test)]
 mod tests;
+mod wake;
 use crate::{client::State, pane_router};
 use eframe::{
     egui::{self, Rect, vec2},
@@ -43,6 +44,7 @@ pub struct Hub(Rc<RefCell<Store>>);
 type Checks = tokio::sync::watch::Sender<Option<(String, tsumugi_model::Agent)>>;
 #[derive(Default)]
 struct Store {
+    wakes: HashMap<Tab, wake::Wake>,
     frames: u64,
     checks: Option<Checks>,
     active: Option<Tab>,
@@ -195,6 +197,11 @@ impl pane_router::Pane for Viewer {
         sessions: &BTreeSet<String>,
         terminals: &BTreeSet<u128>,
     ) {
+        self.hub
+            .0
+            .borrow_mut()
+            .wakes
+            .retain(|tab, _| !matches!(tab,Tab::Session(e,id) if e==env && !sessions.contains(id)));
         self.hub.0.borrow_mut().entries.retain(|tab, _| {
             tab.environment() != env
                 || match tab {
@@ -258,6 +265,7 @@ impl Store {
             context,
             entries,
             ready,
+            wakes,
             frames,
             ..
         } = self;
@@ -268,10 +276,14 @@ impl Store {
                 ui.label(message);
                 ui.monospace(tail);
             } else {
-                ui.label("Program unavailable");
+                if content::rest_of(&view.hosts, tab).is_none() {
+                    ui.label("Program unavailable");
+                }
             }
+            wake::show(ui, s, tab, content::rest_of(&view.hosts, tab), wakes);
             return true;
         }
+        wakes.remove(tab);
         let scale = ui.ctx().pixels_per_point();
         let rect = grid_rect(area, scale);
         if !ui.is_visible() || !rect.is_positive() || !ui.is_rect_visible(rect) {

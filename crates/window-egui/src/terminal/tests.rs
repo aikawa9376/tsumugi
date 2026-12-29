@@ -143,3 +143,11 @@ fn reader_pictures_follow_the_live_tail_and_horizontal_scroll() {
     assert_eq!(reader::offset(101, 24, 70, 3), vec2(-3., 7.));
     assert_eq!(reader::offset(24, 24, 2, 0), vec2(0., -2.));
 }
+
+#[test]
+fn only_hibernation_wakes_without_an_explicit_restart() {
+    use tsumugi_model::Rest;
+    assert!(wake::automatic(Some(Rest::Hibernated)));
+    assert!(!wake::automatic(Some(Rest::Exited)));
+    assert!(!wake::automatic(None));
+}

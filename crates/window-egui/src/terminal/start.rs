@@ -113,6 +113,7 @@ impl Hub {
     pub fn receive(&self) -> Vec<Msg> {
         let mut store = self.0.borrow_mut();
         let mut out = Vec::new();
+        wake::receive(&mut store.wakes, &mut out);
         let mut live = BTreeSet::new();
         let mut typed = std::collections::BTreeMap::new();
         for (tab, e) in &store.entries {
