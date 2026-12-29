@@ -1,4 +1,5 @@
 use super::document::{self, Point, Style};
+use super::rows;
 use crate::{
     emoji::{self, Emoji},
     sidebar::Draw,
@@ -33,6 +34,12 @@ struct Run {
     shaded: bool,
 }
 struct Layout {
+    bubble: Option<Rect>,
+    header: Option<(String, tsumugi_core::icons::Icon)>,
+    duration: Option<String>,
+    pictures_y: f32,
+    footer: f32,
+    work: bool,
     pictures: Vec<(super::thumb::Key, super::thumb::Thumb)>,
     source: Message,
     codes: std::collections::BTreeSet<tsumugi_model::SessionCode>,
@@ -60,6 +67,8 @@ pub struct View {
     keys: Vec<Key>,
     requested_prefix: bool,
     revision: Option<u64>,
+    working: bool,
+    groups: rows::Groups,
     known: tsumugi_model::KnownCodes,
 }
 
@@ -73,12 +82,37 @@ impl View {
     }
     fn layout(&mut self, ui: &Ui, read: &TranscriptRead, i: usize) -> &Layout {
         let m = &read.messages[i];
-        let width = self.width;
-        let expanded = self.expanded.contains(&(read.before + i));
+        let full = self.width;
+        let group = self.groups.at(&read.messages, i, self.working);
+        let first = group.map_or(i, |g| g.range.start);
+        let expanded = self.expanded.contains(&(read.before + first));
+        let working = self.working;
+        let user = m.role == tsumugi_model::conversation::Role::User
+            && group.is_none()
+            && m.incoming.is_none();
+        let width = if user {
+            (full * 0.8 - 30.).max(1.)
+        } else {
+            full
+        };
         let known = &self.known;
         self.cache.entry(i).or_insert_with(|| {
-            let doc = document::message(m, expanded);
-            let mut y = 32f32;
+            let hidden = group.is_some() && !expanded && first != i;
+            let header = group
+                .filter(|_| first == i)
+                .map(|g| (g.title.clone(), g.icon));
+            let doc = if group.is_some() && !expanded {
+                document::Document::default()
+            } else {
+                document::message(m, expanded)
+            };
+            let mut y = if header.is_some() {
+                26f32
+            } else if user {
+                11.
+            } else {
+                0.
+            };
             let mut runs = vec![];
             for (range, style) in doc.rows {
                 let line = &doc.text[range.clone()];
@@ -94,7 +128,7 @@ impl View {
                     let font = match style {
                         Style::Heading => theme::bold(18.),
                         Style::Code => FontId::monospace(14.),
-                        _ => FontId::proportional(15.),
+                        _ => FontId::proportional(16.),
                     };
                     let (text, pictures) = emoji::gapped(cell);
                     let mut bytes = vec![];
@@ -117,7 +151,7 @@ impl View {
                     height = height.max(galley.size().y);
                     runs.push(Run {
                         galley,
-                        pos: pos2(18. + col as f32 * column, y),
+                        pos: pos2(col as f32 * column, y),
                         bytes,
                         pictures,
                         shaded: matches!(style, Style::Table | Style::Code | Style::Quote),
@@ -125,8 +159,44 @@ impl View {
                 }
                 y += height + 9.;
             }
-            let pictures = super::thumb::keys(&read.pictures, i);
-            y += 120. * pictures.len() as f32;
+            let last = group.filter(|_| !expanded).map_or(i, |g| g.range.end - 1);
+            let pictures = if hidden {
+                vec![]
+            } else {
+                (i..=last)
+                    .flat_map(|k| super::thumb::keys(&read.pictures, k))
+                    .collect::<Vec<_>>()
+            };
+            let pictures_y = y + 6.;
+            if !pictures.is_empty() {
+                y += 92.;
+            }
+            let bubble = user.then(|| {
+                let used = runs
+                    .iter()
+                    .map(|r| r.pos.x + r.galley.size().x)
+                    .fold(0f32, f32::max)
+                    .max(pictures.len() as f32 * 146.);
+                let w = rows::bubble(full, used);
+                for r in &mut runs {
+                    r.pos.x += full - w + 15.;
+                }
+                y += 4.;
+                Rect::from_min_size(pos2(full - w, 0.), vec2(w, y))
+            });
+            let footer = y;
+            y += if group.is_some() { 16. } else { 48. };
+            let duration = if hidden {
+                None
+            } else {
+                rows::duration(&read.messages, last, working)
+            };
+            if duration.is_some() {
+                y += 32.
+            }
+            if hidden {
+                y = 0.;
+            }
             let prose = tsumugi_model::code_mentions(&[tsumugi_model::Run {
                 text: &m.text,
                 kind: tsumugi_model::RunKind::Prose,
@@ -148,7 +218,13 @@ impl View {
                     .map(|k| (k, Default::default()))
                     .collect(),
                 source: m.clone(),
-                height: y + 10.,
+                bubble,
+                header,
+                duration,
+                pictures_y,
+                footer,
+                work: group.is_some(),
+                height: y,
                 runs,
             }
         })
@@ -211,7 +287,8 @@ impl View {
             && !ui.ctx().egui_wants_keyboard_input();
         let bounds = ui.available_rect_before_wrap();
         let h = bounds.height().max(1.);
-        let width = (bounds.width() - 48.).max(1.);
+        let width = rows::column(bounds.width());
+        let left = bounds.center().x - width / 2.;
         let scale = ui.ctx().pixels_per_point();
         let ink = ui.visuals().text_color();
         if self.before != read.before {
@@ -228,13 +305,18 @@ impl View {
         }
         if self.revision != Some(draw.state.revision) {
             self.revision = Some(draw.state.revision);
+            self.groups = Default::default();
+            self.working = matches!(tab,Tab::Session(env,s) if draw.state.hosts.session(env,s).is_some_and(|(_,s)|matches!(s.state,tsumugi_model::State::Working|tsumugi_model::State::Waiting(_)|tsumugi_model::State::Starting)));
             let known = tsumugi_core::ended::known(&draw.state.hosts, &draw.state.readings, tab);
             if self.known != known {
                 self.known = known;
                 self.cache.clear();
             }
             self.cache.retain(|i, l| {
-                read.messages.get(*i) == Some(&l.source)
+                !l.work
+                    && l.duration.is_none()
+                    && i + 1 < read.messages.len()
+                    && read.messages.get(*i) == Some(&l.source)
                     && l.pictures
                         .iter()
                         .map(|(k, _)| k)
@@ -242,29 +324,34 @@ impl View {
             });
         }
         let keys = std::mem::take(&mut self.keys);
-        if focused {
-            if self.copying && self.anchor.min(self.head).0 >= read.before {
-                self.copying = false;
-                let relative = |(i, b): Point| {
-                    if i < read.before {
-                        (0, 0)
-                    } else {
-                        (i - read.before, b)
+        if focused && self.copying && self.anchor.min(self.head).0 >= read.before {
+            self.copying = false;
+            let relative = |(i, b): Point| {
+                if i < read.before {
+                    (0, 0)
+                } else {
+                    (i - read.before, b)
+                }
+            };
+            ui.copy_text(document::copy(
+                n,
+                relative(self.anchor),
+                relative(self.head),
+                |i| {
+                    let group = self.groups.at(&read.messages, i, self.working);
+                    let expanded = self
+                        .expanded
+                        .contains(&(read.before + group.map_or(i, |g| g.range.start)));
+                    if !expanded && let Some(g) = group {
+                        return if i == g.range.start {
+                            g.title.clone()
+                        } else {
+                            String::new()
+                        };
                     }
-                };
-                ui.copy_text(document::copy(
-                    n,
-                    relative(self.anchor),
-                    relative(self.head),
-                    |i| {
-                        document::message(
-                            &read.messages[i],
-                            self.expanded.contains(&(read.before + i)),
-                        )
-                        .text
-                    },
-                ));
-            }
+                    document::message(&read.messages[i], expanded).text
+                },
+            ));
         }
         let track = Rect::from_min_max(pos2(bounds.right() - 14., bounds.top()), bounds.max);
         let thumb = (h * h / (n as f32 * 150.)).max(24.).min(h);
@@ -391,67 +478,106 @@ impl View {
             let Some(l) = self.cache.get_mut(&i) else {
                 continue;
             };
-            if tab.environment() == &draw.state.hosts.environment {
-                let mut top = y + l.height - 10. - l.pictures.len() as f32 * 120.;
-                for (key, pic) in &mut l.pictures {
+            if l.height == 0. {
+                continue;
+            }
+            let index = read.before + i;
+            let m = &l.source;
+            let origin = vec2(left, y);
+            let row = Rect::from_min_size(pos2(left, y), vec2(width, l.height));
+            if let Some(rect) = l.bubble {
+                painter.rect(
+                    rect.translate(origin),
+                    12,
+                    draw.theme.var("--accent-tint"),
+                    (1., draw.theme.var("--accent").gamma_multiply(0.4)),
+                    StrokeKind::Inside,
+                );
+            }
+            if tab.environment() == &draw.state.hosts.environment && !l.pictures.is_empty() {
+                let x = l
+                    .bubble
+                    .map_or(if l.work { 24. } else { 0. }, |r| r.left() + 15.);
+                let step = ((width - x) / l.pictures.len() as f32).min(146.);
+                for (j, (key, pic)) in l.pictures.iter_mut().enumerate() {
+                    let p = pos2(left + x + j as f32 * step, y + l.pictures_y);
                     pic.draw(
                         draw.state,
                         &painter,
                         key,
-                        pos2(bounds.left() + 18., top),
-                        width,
+                        p,
+                        (step - 6.).max(1.),
+                        draw.theme.var("--divider"),
                     );
-                    top += 120.;
                 }
             }
-            let index = read.before + i;
-            let m = &l.source;
-            let fold = m.tool.is_some() && m.incoming.is_none() || m.thinking && !m.narration;
-            let title = if fold {
-                if self.expanded.contains(&index) {
-                    "▾ Details"
-                } else {
-                    "▸ Details"
-                }
-            } else if m.incoming.is_some() {
-                "Received"
-            } else {
-                match m.role {
-                    tsumugi_model::conversation::Role::User => "You",
-                    _ => "Assistant",
-                }
-            };
-            let header = Rect::from_min_size(pos2(bounds.left() + 14., y), vec2(100., 28.));
-            painter.text(
-                header.left_center(),
-                Align2::LEFT_CENTER,
-                title,
-                theme::bold(14.),
-                draw.theme.accent,
-            );
-            if fold {
-                let response = ui.interact(
-                    header,
-                    ui.make_persistent_id(("fold", index)),
-                    Sense::click(),
-                );
+            if let Some((title, icon)) = &l.header {
+                let rect = Rect::from_min_size(row.min, vec2(width, 26.));
+                let response =
+                    ui.interact(rect, ui.make_persistent_id(("fold", index)), Sense::click());
                 response.widget_info(|| WidgetInfo::labeled(Role::Button, true, title));
                 if response.clicked() {
                     toggle = Some(i)
                 }
+                let ink = theme::kind(*icon).map_or(draw.theme.quiet, |name| draw.theme.var(name));
+                draw.pictures.icon(
+                    ui,
+                    *icon,
+                    Rect::from_min_size(rect.min + vec2(0., 5.), vec2(16., 16.)),
+                    ink,
+                );
+                emoji.line(
+                    &painter,
+                    rect.left_center() + vec2(24., 0.),
+                    title,
+                    FontId::proportional(13.),
+                    draw.theme.quiet,
+                    width - 24.,
+                );
+            }
+            if let Some(took) = &l.duration {
+                painter.text(
+                    pos2(left, row.bottom() - 24.),
+                    Align2::LEFT_CENTER,
+                    took,
+                    FontId::proportional(12.),
+                    draw.theme.quiet,
+                );
+            }
+            let header = Rect::from_min_size(pos2(left, y + l.footer + 3.), vec2(100., 24.));
+            if !l.work && ui.rect_contains_pointer(row) {
+                let x = if l.bubble.is_some() {
+                    row.right() - 154.
+                } else {
+                    left
+                };
+                if let Some(ms) = m.at_ms {
+                    let time =
+                        tsumugi_model::time::ago(tsumugi_model::time::now_ms().saturating_sub(ms));
+                    painter.text(
+                        pos2(x, header.center().y),
+                        Align2::LEFT_CENTER,
+                        time,
+                        FontId::proportional(12.),
+                        draw.theme.quiet,
+                    );
+                }
+                let copy = Rect::from_min_size(pos2(x + 94., header.top()), vec2(58., 24.));
+                if ui.put(copy, Button::new("Copy").frame(false)).clicked() {
+                    ui.copy_text(m.text.clone())
+                }
             }
             for (j, code) in l.codes.iter().take(5).enumerate() {
                 let rect = header
-                    .translate(vec2(100. + j as f32 * 64., 0.))
-                    .with_max_x(header.right() + 60. + j as f32 * 64.);
+                    .translate(vec2(164. + j as f32 * 64., 0.))
+                    .with_max_x(header.right() + 124. + j as f32 * 64.);
                 if ui.put(rect, Link::new(code.as_str())).clicked() {
                     draw.out
                         .push(Msg::EndedShow(tab.environment().clone(), code.clone()))
                 }
             }
             for r in &l.runs {
-                let origin = (((r.pos + vec2(bounds.left(), y)).to_vec2() * scale).round() / scale)
-                    .to_pos2();
+                let origin = (((r.pos + origin).to_vec2() * scale).round() / scale).to_pos2();
                 let rect = Rect::from_min_size(origin, r.galley.size());
                 if r.shaded {
                     painter.rect_filled(rect.expand(3.), 3, draw.theme.var("--surface-faint"));
@@ -505,7 +631,7 @@ impl View {
             if !self.expanded.insert(read.before + i) {
                 self.expanded.remove(&(read.before + i));
             }
-            self.cache.remove(&i);
+            self.cache.retain(|_, l| !l.work);
             ui.ctx().request_repaint();
         }
         if let Some(point) = hit {

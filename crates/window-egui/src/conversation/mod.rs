@@ -1,6 +1,7 @@
 mod document;
 pub(crate) mod home;
 mod prompt;
+mod rows;
 #[cfg(test)]
 mod tests;
 mod thumb;
@@ -126,21 +127,25 @@ impl crate::pane_router::Pane for Pane {
         let ui = &mut history;
         let read = content::conversation_read(&state.hosts, tab);
         ui.horizontal(|ui| {
-            if ui.button("Console").clicked() {
-                draw.out.push(Msg::SessionConversation {
-                    tab: tab.clone(),
-                    shown: false,
-                })
-            }
-            if let Some(messages) = read.and_then(content::conversation_earlier)
-                && ui.button("Load earlier").clicked()
-            {
-                draw.out.push(Msg::ConversationEarlier {
-                    tab: tab.clone(),
-                    messages,
-                });
-            }
+            ui.label("Conversation");
+            ui.weak("You and the assistant");
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.button("Console").clicked() {
+                    draw.out.push(Msg::SessionConversation {
+                        tab: tab.clone(),
+                        shown: false,
+                    })
+                }
+            });
         });
+        if let Some(messages) = read.and_then(content::conversation_earlier)
+            && ui.button("Load earlier").clicked()
+        {
+            draw.out.push(Msg::ConversationEarlier {
+                tab: tab.clone(),
+                messages,
+            });
+        }
         let Some(read) = read else {
             ui.weak("Waiting for messages");
             return true;

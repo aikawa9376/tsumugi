@@ -145,3 +145,41 @@ fn confirming_preedit_never_submits_even_if_enter_leads_the_batch() {
     guard.guard(&mut last, now);
     assert_eq!(last, [commit]);
 }
+
+#[test]
+fn the_reading_column_and_user_bubble_are_bounded() {
+    assert_eq!(super::rows::column(1320.), 912.);
+    assert_eq!(super::rows::column(500.), 452.);
+    assert_eq!(super::rows::bubble(500., 600.), 400.);
+    assert_eq!(super::rows::bubble(500., 70.), 100.);
+}
+#[test]
+fn tools_share_a_fold_until_the_assistant_speaks() {
+    use tsumugi_model::conversation::{Message, Role, Tool};
+    let mut m = Message {
+        role: Role::Assistant,
+        text: String::new(),
+        at_ms: None,
+        thinking: false,
+        narration: false,
+        turn_error: false,
+        incoming: None,
+        tool: Some(Tool {
+            id: "x".into(),
+            name: "Read".into(),
+            summary: "b.png".into(),
+            input: "{}".into(),
+            output: Some("ok".into()),
+            failed: false,
+            lines: None,
+        }),
+    };
+    let call = m.clone();
+    m.tool = None;
+    m.text = "done".into();
+    let messages = [call.clone(), call.clone(), m, call];
+    let mut groups = super::rows::Groups::default();
+    assert_eq!(groups.at(&messages, 1, false).unwrap().range, 0..2);
+    assert!(groups.at(&messages, 2, false).is_none());
+    assert_eq!(groups.at(&messages, 3, false).unwrap().range, 3..4);
+}

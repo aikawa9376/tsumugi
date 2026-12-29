@@ -22,7 +22,15 @@ pub enum Thumb {
     Failed,
 }
 impl Thumb {
-    pub fn draw(&mut self, state: &State, painter: &Painter, key: &Key, at: Pos2, width: f32) {
+    pub fn draw(
+        &mut self,
+        state: &State,
+        painter: &Painter,
+        key: &Key,
+        at: Pos2,
+        width: f32,
+        border: Color32,
+    ) {
         match self {
             Self::Empty => {
                 let (Some(link), Some(runtime)) = (&state.link, &state.runtime) else {
@@ -61,7 +69,13 @@ impl Thumb {
         if let Self::Loaded(tex) = self {
             let [w, h] = tex.resolution();
             let size = vec2(w as f32, h as f32);
-            let scale = (width / size.x).min(112. / size.y).min(1.);
+            let scale = (width / size.x).min(80. / size.y).min(1.);
+            painter.rect_stroke(
+                Rect::from_min_size(at, size * scale).expand(1.),
+                8,
+                (1., border),
+                eframe::egui::StrokeKind::Outside,
+            );
             painter.image(
                 tex.id(),
                 Rect::from_min_size(at, size * scale),
