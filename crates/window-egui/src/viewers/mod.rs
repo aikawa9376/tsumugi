@@ -25,8 +25,8 @@ mod tests;
 
 use formats::{CellKind, CellOutput, Format};
 
-// The renderer's own tests and platform dependencies live in the desktop crate.
-#[cfg(all(target_os = "linux", not(test)))]
+// The renderer's own tests live in the desktop crate.
+#[cfg(all(any(target_os = "linux", target_os = "macos"), not(test)))]
 #[path = "../../../window/src/viewers/pdf.rs"]
 mod pdf;
 
@@ -339,14 +339,14 @@ fn moving(bytes: &[u8]) -> Option<Vec<Frame>> {
 fn local(path: &Path, page: usize, pdf_w: u32) -> Read {
     match Format::of(path) {
         Format::Pdf => {
-            #[cfg(all(target_os = "linux", not(test)))]
+            #[cfg(all(any(target_os = "linux", target_os = "macos"), not(test)))]
             {
                 let pages =
-                    pdf::page_count(path).ok_or("Cannot count PDF pages with Ghostscript")?;
+                    pdf::page_count(path).ok_or(if cfg!(target_os = "macos") { "Cannot count PDF pages with PDFKit" } else { "Cannot count PDF pages with Ghostscript" })?;
                 let png = pdf::page_png(path, page, pdf_w).ok_or("Cannot render this PDF page")?;
                 image(&png, pages)
             }
-            #[cfg(not(all(target_os = "linux", not(test))))]
+            #[cfg(not(all(any(target_os = "linux", target_os = "macos"), not(test))))]
             {
                 let _ = (page, pdf_w);
                 Err("PDF rendering is unavailable on this platform".into())
