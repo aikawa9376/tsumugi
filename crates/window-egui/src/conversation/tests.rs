@@ -75,3 +75,9 @@ fn replacing_an_image_changes_its_layout_key() {
     p.stamps.insert(path, 7);
     assert_ne!(old, super::thumb::keys(&[p], 4));
 }
+
+#[test]
+fn select_all_requests_the_omitted_prefix_once(){
+ assert_eq!(super::view::whole(19801,200),Some(20001));
+ assert_eq!(super::view::whole(0,20001),None);
+}
