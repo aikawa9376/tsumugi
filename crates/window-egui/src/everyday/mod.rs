@@ -199,17 +199,17 @@ impl Part for Stage {
             } => {
                 use tsumugi_core::prompt::tab::{PromptTab, TabGoes};
                 let tab = tab.as_ref()?;
-                let pane = state.terminals.live(tab);
+
                 let route = PromptTab {
-                    session: pane.is_some(),
+                    session: matches!(tab,tsumugi_core::content::Tab::Session(env,_) if env==&state.view.hosts.environment)
+                        && !tsumugi_core::content::runs_nothing(&state.view.hosts, tab),
                     empty: no_images && state.editors.empty(tab),
                     hands_back,
                 };
-                let Some(pane) = pane.filter(|_| route.goes() != TabGoes::Neovim) else {
+                if route.goes() == TabGoes::Neovim || !state.terminals.prompt_key(tab, key) {
                     return Some(effect);
-                };
+                }
                 out.push(Msg::InputMayHold(tab.clone()));
-                pane.key(key);
             }
             Effect::NotifyWaiting(told) | Effect::NotifyNotices(told) => {
                 self.alerts.pending.extend(told)

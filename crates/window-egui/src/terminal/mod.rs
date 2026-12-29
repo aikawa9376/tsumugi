@@ -54,6 +54,7 @@ struct Store {
     live: BTreeSet<(EnvironmentId, String)>,
     typed: std::collections::BTreeMap<u128, u64>,
     pending: Vec<start::Pending>,
+    input_errors: Vec<mpsc::Receiver<String>>,
     ready: HashMap<Tab, start::Ready>,
     context: Option<Services>,
     entries: HashMap<Tab, Entry>,
@@ -95,6 +96,28 @@ fn number(tab: &Tab) -> Option<u128> {
     }
 }
 impl Hub {
+    /// The conversation may be open without ever mounting its console.
+    pub fn prompt_key(&self, tab: &Tab, key: &tsumugi_model::Key) -> bool {
+        if let Some(pane) = self.live(tab) {
+            return pane.key(key);
+        }
+        let mut store = self.0.borrow_mut();
+        let (Some(id), Some(s)) = (number(tab), &store.context) else {
+            return false;
+        };
+        let (tx, rx) = mpsc::channel();
+        let daemon = s.daemon.clone();
+        let ctx = s.ctx.clone();
+        let key = key.clone();
+        s.runtime.spawn(async move {
+            if let Err(e) = daemon.input(id, &[tsumugi_term::Input::Key(key)]).await {
+                let _ = tx.send(e.to_string());
+                ctx.request_repaint();
+            }
+        });
+        store.input_errors.push(rx);
+        true
+    }
     pub fn close(&self, tab: &Tab) {
         self.0.borrow_mut().entries.remove(tab);
     }

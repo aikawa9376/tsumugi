@@ -431,9 +431,11 @@ impl Editor {
             && state.view.content.active() == Some(tab)
             && tsumugi_core::console::route::passes_enter(Some(tab), &self.text).is_some()
             && !prompt::send::waits(hosts, Some(tab))
-            && let Some(p) = state.terminals.live(tab)
+            && !tsumugi_core::content::runs_nothing(hosts, tab)
         {
-            p.key(&tsumugi_model::Key::new("Enter").ctrl());
+            state
+                .terminals
+                .prompt_key(tab, &tsumugi_model::Key::new("Enter").ctrl());
         }
         let can = ready
             && self.waiting.is_none()
