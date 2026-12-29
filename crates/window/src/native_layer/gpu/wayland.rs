@@ -21,7 +21,10 @@ unsafe extern "C" {
 }
 
 #[derive(Default)]
-struct DispatchState(Vec<u64>);
+struct DispatchState {
+    held: std::collections::HashMap<u64, wl_buffer::WlBuffer>,
+    released: Vec<u64>,
+}
 impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for DispatchState {
     fn event(
         _: &mut Self,
@@ -40,7 +43,6 @@ delegate_noop!(DispatchState: WlRegion);
 delegate_noop!(DispatchState: ignore WlSurface);
 
 pub(crate) struct Child {
-    #[cfg(test)]
     attached: std::cell::Cell<bool>,
     state: DispatchState,
     shm: Option<wl_shm::WlShm>,
@@ -100,7 +102,6 @@ impl Child {
         };
         Ok((
             Self {
-                #[cfg(test)]
                 attached: Default::default(),
                 queue,
                 globals,
@@ -131,6 +132,9 @@ impl Child {
 
 impl Drop for Child {
     fn drop(&mut self) {
+        for (_, buffer) in self.state.held.drain() {
+            buffer.destroy()
+        }
         self.role.destroy();
         self.surface.destroy();
     }
@@ -150,7 +154,8 @@ impl Dispatch<wl_buffer::WlBuffer, u64> for DispatchState {
         _: &QueueHandle<Self>,
     ) {
         buffer.destroy();
-        state.0.push(*id);
+        state.held.remove(id);
+        state.released.push(*id);
     }
 }
 
@@ -166,18 +171,16 @@ impl Child {
         Ok(child)
     }
 
-    #[cfg(test)]
     pub(crate) fn attached(&self) -> bool {
         self.attached.get()
     }
     pub(crate) fn detach(&self) {
-        #[cfg(test)]
         self.attached.set(false);
         self.surface.attach(None, 0, 0);
         self.surface.commit();
     }
 
-    pub(crate) fn present(&self, file: &std::fs::File, len: i32, [w, h]: [i32; 2], id: u64) {
+    pub(crate) fn present(&mut self, file: &std::fs::File, len: i32, [w, h]: [i32; 2], id: u64) {
         let q = self.queue.handle();
         let pool = self
             .shm
@@ -187,14 +190,18 @@ impl Child {
         let buffer = pool.create_buffer(0, w, h, w * 4, wl_shm::Format::Argb8888, &q, id);
         pool.destroy();
         self.surface.attach(Some(&buffer), 0, 0);
-        #[cfg(test)]
+        self.state.held.insert(id, buffer);
         self.attached.set(true);
         self.surface.damage(0, 0, w, h);
         self.surface.commit();
     }
 
+    pub(crate) fn waiting(&self) -> bool {
+        self.state.held.len() > usize::from(self.attached())
+    }
+
     pub(crate) fn released(&mut self) -> Vec<u64> {
         let _ = self.queue.dispatch_pending(&mut self.state);
-        std::mem::take(&mut self.state.0)
+        std::mem::take(&mut self.state.released)
     }
 }

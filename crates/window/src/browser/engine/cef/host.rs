@@ -230,7 +230,6 @@ impl Host {
         {
             let mut s = self.surfaces.borrow_mut();
             s.children = Default::default();
-            s.pending = 0;
         }
         *self.keys.page.borrow_mut() = Some((Rc::downgrade(link), page));
     }
@@ -365,7 +364,7 @@ use crate::native_layer::gpu::wayland::Child;
 #[derive(Default)]
 struct Surfaces {
     children: [Option<Child>; 2],
-    pending: usize,
+
     polling: bool,
     offset: [i32; 2],
 }
@@ -386,6 +385,10 @@ impl Host {
         let keys = Rc::new(Keys::default());
         drag::listen(&area, &keys);
         let im = input::listen(&area, &keys);
+        let layers = surfaces.clone();
+        area.connect_unrealize(move |_| {
+            layers.borrow_mut().children = Default::default();
+        });
         let layers = surfaces.clone();
         area.connect_unmap(move |_| {
             for layer in layers.borrow().children.iter().flatten() {
@@ -462,7 +465,7 @@ impl Host {
             return false;
         }
         layer.present(file, len, size, frame);
-        layers.pending += 1;
+
         if !layers.polling {
             layers.polling = true;
             let (weak, keys) = (Rc::downgrade(&self.surfaces), Rc::downgrade(&self.keys));
@@ -472,15 +475,13 @@ impl Host {
                     return ControlFlow::Break;
                 };
                 let mut layers = layers.borrow_mut();
-                let mut released = 0;
+
                 for layer in layers.children.iter_mut().flatten() {
                     for frame in layer.released() {
                         keys.ask(|page| Ask::Release { page, frame });
-                        released += 1;
                     }
                 }
-                layers.pending -= released;
-                layers.polling = layers.pending > layers.children.iter().flatten().count();
+                layers.polling = layers.children.iter().flatten().any(Child::waiting);
                 if layers.polling {
                     ControlFlow::Continue
                 } else {
