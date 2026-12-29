@@ -3,8 +3,8 @@
 The default desktop stays available throughout migration. Run
 `tsumugi-egui` beside it to inspect the local work host, connection status,
 theme and environment and session counts. The preview has its own window
-identity and state. It never launches a host, changes settings or forwards
-keys to a session. Confirming Japanese composition consumes the confirming
+identity and state. It never launches a host or changes settings. The focused
+console accepts keys, selection and scrollback through its host. Confirming Japanese composition consumes the confirming
 Enter. A quiet window schedules no continuous redraw.
 
 Navigate the tree, waiting sessions and Agents with Vim keys or the pointer.
@@ -25,7 +25,7 @@ is relative to `crates/window-egui/src`.
 | Stage | Files | Parity check |
 | --- | --- | --- |
 | 2 | sidebar/, tabs/, pane_router.rs | Navigate projects, sessions, waiting work and tabs with Vim keys and the pointer. |
-| 3 | terminal.rs, nvim.rs | Type, resize, select and open menus over terminals and embedded Neovim. |
+| 3 | terminal/ | Type, resize, select and open menus over terminals and embedded Neovim. |
 | 4 | conversation.rs | Scroll streaming history and copy across offscreen rows. |
 | 5 | browser.rs | Browse pages with focus, IME and clipboard support. |
 | 6 | viewers.rs | Read documents, previews and diffs. |
