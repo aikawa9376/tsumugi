@@ -275,18 +275,18 @@ mod tests {
     #[test]
     fn a_shell_in_another_split_advances_the_display_but_not_dialog_or_read() {
         use std::cell::Cell;
-        type Probe = Rc<Cell<Option<(Frames, Memo<u64>)>>>;
+        type Probe = Rc<Cell<Option<(Frames, Memo<u64>, Memo<u64>)>>>;
         let probe = Probe::default();
         let mut dom = VirtualDom::new(|| {
             let frame = use_signal(|| 0);
             let frames = use_frames(frame);
-            use_context::<Probe>().set(Some((frames, use_active_frame())));
+            use_context::<Probe>().set(Some((frames, use_active_frame(), use_split_frame())));
             rsx! {}
         })
         .with_root_context(probe.clone());
         dom.rebuild_in_place();
         dom.in_runtime(|| {
-            let (mut frames, active) = probe.get().unwrap();
+            let (mut frames, active, split) = probe.get().unwrap();
             let a = Tab::Session(tsumugi_model::EnvironmentId::new("here"), "a".into());
             let b = tab(2);
             frames.redraw(Some(&a), std::slice::from_ref(&b));
@@ -302,6 +302,10 @@ mod tests {
             *frames.display.write() += 1;
             frames.redraw(Some(&a), &[b]);
             assert_eq!(*active.read(), 2);
+            assert_eq!(*split.read(), 5);
+            frames.redraw(Some(&a), std::slice::from_ref(&a));
+            assert_eq!(*active.read(), 3);
+            assert_eq!(*split.read(), 5);
         });
     }
 

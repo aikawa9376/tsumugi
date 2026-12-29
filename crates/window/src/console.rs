@@ -630,6 +630,25 @@ mod tests {
     use super::*;
 
     #[test]
+    fn native_page_changes_only_for_visible_caret_background_geometry_or_exit() {
+        let mut screen = ScreenSummary {
+            cols: 80,
+            rows: 25,
+            background: Palette::default().background,
+            caret: Some((3, 9)),
+        };
+        let key = |screen, focused, ended| native_page(screen, focused, ended);
+        let before = key(screen, true, false);
+        let hidden = key(screen, false, false);
+        assert_ne!(before, key(screen, true, true));
+        screen.caret = Some((3, 10));
+        assert_ne!(before, key(screen, true, false));
+        assert_eq!(hidden, key(screen, false, false));
+        screen.rows += 1;
+        assert_ne!(hidden, key(screen, false, false));
+    }
+
+    #[test]
     fn native_frames_read_only_the_summary_until_a_click() {
         let expected = ScreenSummary {
             cols: 80,
