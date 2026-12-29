@@ -8,6 +8,15 @@ use tsumugi_term::{Rgb, Screen};
 /// in `foreground` on the console's own background marked with their look,
 /// and the cursor as a line and a byte.
 pub fn reading(screen: &Screen, foreground: Rgb) -> (Vec<String>, Vec<Mark>, (usize, usize)) {
+    marked(screen, Some(foreground))
+}
+
+/// Keep the console's ink even when Neovim's Normal has a different foreground.
+pub fn coloured(screen: &Screen) -> (Vec<String>, Vec<Mark>, (usize, usize)) {
+    marked(screen, None)
+}
+
+fn marked(screen: &Screen, foreground: Option<Rgb>) -> (Vec<String>, Vec<Mark>, (usize, usize)) {
     let mut lines = Vec::with_capacity(screen.lines.len());
     let mut marks = Vec::new();
     for (i, line) in screen.lines.iter().enumerate() {
@@ -20,7 +29,7 @@ pub fn reading(screen: &Screen, foreground: Rgb) -> (Vec<String>, Vec<Mark>, (us
             let end = at.min(kept);
             let s = &run.style;
             let plain =
-                s.fg == foreground && s.bg.is_none() && !s.bold && !s.italic && !s.underline;
+                Some(s.fg) == foreground && s.bg.is_none() && !s.bold && !s.italic && !s.underline;
             if start >= end || plain {
                 continue;
             }

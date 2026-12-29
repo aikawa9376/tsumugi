@@ -61,7 +61,7 @@ impl Editor {
                             Some(Command::Resize(w,h))=>gui.resize(w,h).await,
                             Some(Command::Click(x,y))=>gui.click(x,y).await,
                             Some(Command::Wheel(n,x,y))=>gui.wheel(n,x,y).await,
-                            Some(Command::Palette(p))=>{palette=p;gui.set_palette(&palette).await}
+                            Some(Command::Palette(p))=>{palette=p;wake.notify_one();gui.set_palette(&palette).await}
                         };
                         if result.is_err(){break}
                     }
@@ -112,14 +112,7 @@ impl Editor {
     pub fn wheel(&self, n: i32, x: usize, y: usize) {
         let _ = self.send.send(Command::Wheel(n, x, y));
     }
-    pub fn show(
-        &mut self,
-        ui: &egui::Ui,
-        rect: Rect,
-        size: Size,
-        palette: &Palette,
-        preedit: &str,
-    ) -> Option<Option<(usize, usize)>> {
+    pub fn frame(&mut self, size: Size, palette: &Palette) -> Option<Arc<Screen>> {
         if self.palette != *palette {
             self.palette = palette.clone();
             let _ = self.send.send(Command::Palette(palette.clone()));
@@ -128,9 +121,7 @@ impl Editor {
             self.size = (size.cols, size.rows);
             let _ = self.send.send(Command::Resize(size.cols, size.rows));
         }
-        let frame = self.frames.borrow_and_update().clone()?;
-        reader::paint(ui, rect, size, &frame, preedit);
-        Some(frame.caret)
+        self.frames.borrow_and_update().clone()
     }
 }
 

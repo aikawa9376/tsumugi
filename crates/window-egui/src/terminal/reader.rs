@@ -5,7 +5,6 @@ use tokio::sync::{
 };
 use tsumugi_core::console::{ReaderAt, reader::Edge};
 use tsumugi_nvim::{Embedded, Event};
-use unicode_segmentation::UnicodeSegmentation;
 
 enum Command {
     Copy,
@@ -14,7 +13,7 @@ enum Command {
 }
 enum Update {
     Frame(Screen, String),
-    Lines(usize),
+    Lines((usize, tsumugi_term::Rgb)),
     Top(usize, usize),
     Copy(String),
     Action(String),
@@ -23,21 +22,21 @@ enum Update {
 pub(super) struct Reader {
     send: UnboundedSender<Command>,
     updates: mpsc::Receiver<Update>,
-    screen: Option<Screen>,
+    screen: Option<Arc<Screen>>,
     normal: bool,
     pub visual: bool,
     top: usize,
     left: usize,
     lines: usize,
+    background: tsumugi_term::Rgb,
     dims: (u16, u16),
 }
 async fn refresh(
     n: &Embedded,
     p: &Pane,
     d: &Daemon,
-    fg: tsumugi_term::Rgb,
     follow: bool,
-) -> Result<usize, String> {
+) -> Result<(usize, tsumugi_term::Rgb), String> {
     let mut all = p
         .everything(d, p.dims().0)
         .await
@@ -49,15 +48,16 @@ async fn refresh(
         ..c
     });
     let cols = all.cols;
-    let bg = all.background.hex();
+    let background = all.background;
+    let bg = background.hex();
     let (lines, marks, cursor) =
-        tokio::task::spawn_blocking(move || tsumugi_window_shared::console_read::reading(&all, fg))
+        tokio::task::spawn_blocking(move || tsumugi_window_shared::console_read::coloured(&all))
             .await
             .map_err(|e| e.to_string())?;
     n.show(lines, marks, cols, cursor, follow, &bg)
         .await
         .map_err(|e| e.to_string())?;
-    Ok(count)
+    Ok((count, background))
 }
 impl Reader {
     pub fn start(s: &Services, p: Arc<Pane>, initial: String) -> Self {
@@ -66,7 +66,7 @@ impl Reader {
         let dims = p.dims();
         let ctx = s.ctx.clone();
         let daemon = s.daemon.clone();
-        let fg = s.palette.foreground;
+
         s.runtime.spawn(async move{
             let publish=|ev|{let _=tx.send(ev);ctx.request_repaint();};
             let (events,mut rx)=unbounded_channel();
@@ -74,7 +74,7 @@ impl Reader {
                 let n=Embedded::spawn_reader(&tsumugi_nvim::program(),&[],dims.0,dims.1,move|e|{let _=events.send(e);}).await.map_err(|e|e.to_string())?;
                 let wake=Arc::new(Notify::new());
                 p.watch_grid(Some(&wake));
-                publish(Update::Lines(refresh(&n,&p,&daemon,fg,true).await?));
+                publish(Update::Lines(refresh(&n,&p,&daemon,true).await?));
                 n.input(&initial).await.map_err(|e|e.to_string())?;
                 let mut due=None::<tokio::time::Instant>;
                 loop{
@@ -96,7 +96,7 @@ impl Reader {
                         _=wake.notified(),if due.is_none()=>due=Some(tokio::time::Instant::now()+Duration::from_millis(30)),
                         _=tokio::time::sleep_until(due.unwrap_or_else(tokio::time::Instant::now)),if due.is_some()=>{
                             due=None;
-                            publish(Update::Lines(refresh(&n,&p,&daemon,fg,false).await?));
+                            publish(Update::Lines(refresh(&n,&p,&daemon,false).await?));
                         }
                     }
                 }
@@ -114,6 +114,7 @@ impl Reader {
             top: 0,
             left: 0,
             lines: 0,
+            background: s.palette.background,
         }
     }
     pub fn at(&self) -> ReaderAt {
@@ -158,23 +159,23 @@ impl Reader {
             ));
         }
     }
-    pub fn show(
+    pub fn frame(
         &mut self,
         ui: &mut egui::Ui,
-        rect: Rect,
         size: Size,
         out: &mut Vec<Msg>,
-        caret: &mut Option<(usize, usize)>,
-        preedit: &str,
-    ) {
+    ) -> Option<Arc<Screen>> {
         if self.dims != (size.cols, size.rows) {
             self.dims = (size.cols, size.rows);
             let _ = self.send.send(Command::Resize(size.cols, size.rows));
         }
         while let Ok(ev) = self.updates.try_recv() {
             match ev {
-                Update::Frame(screen, mode) => {
-                    self.screen = Some(screen);
+                Update::Frame(mut screen, mode) => {
+                    screen.background = self.background;
+                    if self.screen.as_deref() != Some(&screen) {
+                        self.screen = Some(Arc::new(screen));
+                    }
                     self.normal = mode == "normal";
                     self.visual = mode.starts_with("visual") || mode.starts_with("select");
                     ui.ctx().request_repaint();
@@ -183,7 +184,15 @@ impl Reader {
                     self.top = top;
                     self.left = left;
                 }
-                Update::Lines(lines) => self.lines = lines,
+                Update::Lines((lines, background)) => {
+                    self.lines = lines;
+                    self.background = background;
+                    if let Some(screen) = &mut self.screen
+                        && screen.background != background
+                    {
+                        Arc::make_mut(screen).background = background;
+                    }
+                }
                 Update::Copy(text) => ui.ctx().copy_text(text),
                 Update::Action(name) => {
                     if let Ok(action) = name.parse() {
@@ -202,62 +211,6 @@ impl Reader {
                 }
             }
         }
-        if let Some(screen) = &self.screen {
-            *caret = screen.caret;
-            paint(ui, rect, size, screen, preedit);
-        } else {
-            ui.label("Opening reader…");
-        }
-    }
-}
-pub(super) fn paint(ui: &egui::Ui, rect: Rect, size: Size, screen: &Screen, preedit: &str) {
-    let rgb = |c: tsumugi_term::Rgb| egui::Color32::from_rgb(c.r, c.g, c.b);
-    let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, 0., rgb(screen.background));
-    let cell = vec2(size.cell_width as f32, size.cell_height as f32);
-    let at = |row: usize, col: usize| rect.min + vec2(col as f32 * cell.x, row as f32 * cell.y);
-    let font = egui::FontId::monospace(cell.y * 0.8);
-    for (row, line) in screen.lines.iter().take(size.rows as usize).enumerate() {
-        let mut col = 0;
-        for run in &line.runs {
-            let r = Rect::from_min_size(at(row, col), vec2(cell.x * run.width as f32, cell.y));
-            if let Some(bg) = run.style.bg {
-                painter.rect_filled(r, 0., rgb(bg));
-            }
-            let ink = rgb(run.style.fg);
-            if run.style.underline {
-                painter.line_segment([r.left_bottom(), r.right_bottom()], (1., ink));
-            }
-            for (i, g) in run.text.graphemes(true).enumerate() {
-                if g != " " {
-                    painter.text(
-                        at(row, col + i),
-                        egui::Align2::LEFT_TOP,
-                        g,
-                        font.clone(),
-                        ink,
-                    );
-                }
-            }
-            col += run.width;
-        }
-    }
-    if let Some(c) = screen.cursor {
-        let r = Rect::from_min_size(at(c.row, c.col), cell);
-        let ink = ui.visuals().text_color();
-        match c.shape {
-            tsumugi_term::CursorShape::Block => {
-                painter.rect_filled(r, 0., ink.gamma_multiply(0.5));
-            }
-            tsumugi_term::CursorShape::Beam => {
-                painter.line_segment([r.left_top(), r.left_bottom()], (2., ink));
-            }
-            tsumugi_term::CursorShape::Underline => {
-                painter.line_segment([r.left_bottom(), r.right_bottom()], (2., ink));
-            }
-        }
-        if !preedit.is_empty() {
-            painter.text(r.min, egui::Align2::LEFT_TOP, preedit, font, ink);
-        }
+        self.screen.clone()
     }
 }

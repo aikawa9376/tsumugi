@@ -1,6 +1,7 @@
 mod demo;
 pub use demo::Demo;
 mod gpu;
+mod grid;
 mod keys;
 mod media;
 #[cfg(unix)]
@@ -340,30 +341,27 @@ impl pane_router::Pane for Viewer {
             }
         }
         e.pointer(ui, rect, id, out, &p, size);
-        let mut caret = p.summary().caret;
         #[cfg(unix)]
-        let editor = e
-            .editor
-            .as_mut()
-            .and_then(|g| g.show(ui, rect, size, &e.palette, &e.preedit));
+        let editor = e.editor.as_mut().and_then(|g| g.frame(size, &e.palette));
         #[cfg(not(unix))]
-        let editor = None;
-        if let Some(cursor) = editor {
-            caret = cursor;
-        } else if let Some(reader) = &mut e.reader {
-            reader.show(ui, rect, size, out, &mut caret, &e.preedit);
-        } else if let Err(err) = e.display.paint(
-            ui,
-            rect,
-            &p,
-            focused,
-            settings.console.cursor_blink,
-            e.selection,
-        ) {
+        let editor: Option<Arc<Screen>> = None;
+        let live = editor.is_none() && e.reader.is_none();
+        let screen = editor.or_else(|| e.reader.as_mut()?.frame(ui, size, out));
+        let caret = screen
+            .as_ref()
+            .map_or_else(|| p.summary().caret, |screen| screen.caret);
+        let source = match screen {
+            Some(screen) => gpu::Source::Editor(screen, &e.palette, &e.preedit),
+            None => gpu::Source::Live(&p, e.selection),
+        };
+        if let Err(err) = e
+            .display
+            .paint(ui, rect, source, focused, settings.console.cursor_blink)
+        {
             e.fail(err);
             ui.ctx().request_repaint();
         }
-        if editor.is_none() && e.reader.is_none() {
+        if live {
             e.images.show(s, ui, rect, size, &p);
         }
         *frames += std::mem::take(&mut e.display.submissions);

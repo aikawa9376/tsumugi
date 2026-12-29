@@ -35,7 +35,13 @@ fn theme(frame: &GridFrame) -> Theme {
     theme
 }
 
+pub(super) enum Source<'a> {
+    Live(&'a Pane, Option<SelectionRange>),
+    Editor(Arc<Screen>, &'a Palette, &'a str),
+}
+
 pub(super) struct Display {
+    editor: Option<Arc<Screen>>,
     gpu: RenderState,
     renderer: Renderer,
     texture: Option<egui::TextureId>,
@@ -73,6 +79,7 @@ impl Display {
         .map_err(|err| err.to_string())?;
         Ok(Self {
             gpu: gpu.clone(),
+            editor: None,
             renderer,
             texture: None,
             pixels: [0; 2],
@@ -123,14 +130,40 @@ impl Display {
         &mut self,
         ui: &egui::Ui,
         rect: Rect,
-        p: &Pane,
+        source: Source<'_>,
         focused: bool,
         blink: bool,
-        selection: Option<SelectionRange>,
     ) -> Result<(), String> {
-        let force = self.focused != focused || self.selection != selection;
+        let selection = match &source {
+            Source::Live(_, sel) => *sel,
+            Source::Editor(..) => None,
+        };
+        let switch = self.editor.is_some() != matches!(&source, Source::Editor(..));
+        let force = switch || self.focused != focused || self.selection != selection;
+        if switch {
+            self.previous = None;
+        }
         let prior = self.previous.as_ref().filter(|_| !force);
-        let next = p.take_grid(prior);
+        let next = match source {
+            Source::Live(p, _) => {
+                self.editor = None;
+                p.take_grid(prior)
+            }
+            Source::Editor(screen, palette, text) => {
+                let changed = prior.is_none_or(|old| {
+                    old.composed != text
+                        || old.palette.foreground != palette.foreground
+                        || old.palette.cursor != palette.cursor
+                        || old.palette.ansi != palette.ansi
+                }) || self
+                    .editor
+                    .as_ref()
+                    .is_none_or(|old| !Arc::ptr_eq(old, &screen) && **old != *screen);
+                let frame = changed.then(|| grid::frame(&screen, palette, text));
+                self.editor = Some(screen);
+                frame
+            }
+        };
         let dirty = next.is_some();
         if let Some(frame) = next {
             if prior.is_none_or(|old| old.palette != frame.palette || old.indexed != frame.indexed)
