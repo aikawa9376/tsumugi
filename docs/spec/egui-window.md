@@ -6,6 +6,8 @@ theme and environment and session counts. The preview has its own window
 identity and state. It never launches a host. The focused
 console accepts keys, selection and scrollback through its host. Confirming Japanese composition consumes the confirming
 Enter. A quiet window schedules no continuous redraw.
+Working marks in the sidebar and tabs breathe with a faint ripple. They stay
+still when the window loses focus. Hidden marks never keep the window redrawing.
 
 Navigate the tree, waiting sessions and Agents with Vim keys or the pointer.
 Filter the sidebar, rename sessions and arrange tabs across panes. Ending a
