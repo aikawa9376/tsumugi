@@ -344,6 +344,37 @@ mod tests {
     }
 
     #[test]
+    fn only_the_active_conversation_wakes_dialog_checks_without_drawing() {
+        let mut dom = VirtualDom::new(|| {
+            let frame = use_signal(|| 0);
+            let mut frames = use_frames(frame);
+            let session = Tab::Session(tsumugi_model::EnvironmentId::new("here"), "a".into());
+            let shell = tab(2);
+            let shown = [&session, &shell];
+            let conversation = |tab: &Tab| tab == &session;
+            assert!(!frames.wake(Some(&shell), vec![session.clone()], shown, conversation));
+            assert_eq!(*frames.conversation.peek(), 0);
+            assert!(!frames.wake(Some(&session), vec![session.clone()], shown, conversation));
+            assert_eq!(*frames.conversation.peek(), 1);
+            assert_eq!(*frames.display.peek(), 0);
+            assert_eq!(*frames.other.peek(), 0);
+            assert_eq!(*frames.active_only.peek(), 0);
+            assert!(frames.wake(
+                Some(&session),
+                vec![session.clone(), shell.clone()],
+                shown,
+                conversation
+            ));
+            assert_eq!(*frames.conversation.peek(), 2);
+            assert_eq!(*frames.display.peek(), 1);
+            assert_eq!(*frames.other.peek(), 1);
+            assert_eq!(*frames.active_only.peek(), 0);
+            rsx! {}
+        });
+        dom.rebuild_in_place();
+    }
+
+    #[test]
     fn a_shell_in_another_split_advances_the_display_but_not_dialog_or_read() {
         use std::cell::Cell;
         type Probe = Rc<Cell<Option<(Frames, Memo<u64>, Memo<u64>)>>>;
@@ -408,7 +439,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn dialog_checks_switch_at_once_and_stop_for_a_conversation() {
+    async fn dialog_checks_switch_at_once_and_stop_outside_sessions() {
         let (wake, changes) = tokio::sync::watch::channel(None);
         let (sent, mut checks) = mpsc::unbounded_channel();
         let task = tokio::spawn(dialog_checks(changes, move |id| {
