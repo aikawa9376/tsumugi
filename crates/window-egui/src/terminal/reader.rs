@@ -13,7 +13,7 @@ enum Command {
     Resize(u16, u16),
 }
 enum Update {
-    Frame(Screen, bool),
+    Frame(Screen, String),
     Lines(usize),
     Top(usize, usize),
     Copy(String),
@@ -25,6 +25,7 @@ pub(super) struct Reader {
     updates: mpsc::Receiver<Update>,
     screen: Option<Screen>,
     normal: bool,
+    pub visual: bool,
     top: usize,
     left: usize,
     lines: usize,
@@ -86,7 +87,7 @@ impl Reader {
                         },
                         ev=rx.recv()=>match ev{
                             None=>break,
-                            Some(Event::Redraw)=>{let state=n.state();publish(Update::Frame(state.screen(),state.mode()=="normal"));}
+                            Some(Event::Redraw)=>{let state=n.state();publish(Update::Frame(state.screen(),state.mode().to_owned()));}
                             Some(Event::Scrolled{top,left})=>publish(Update::Top(top,left)),
                             Some(Event::Yank{text,..})=>publish(Update::Copy(text)),
                             Some(Event::Action(name))=>publish(Update::Action(name)),
@@ -109,6 +110,7 @@ impl Reader {
             dims,
             screen: None,
             normal: true,
+            visual: false,
             top: 0,
             left: 0,
             lines: 0,
@@ -171,9 +173,11 @@ impl Reader {
         }
         while let Ok(ev) = self.updates.try_recv() {
             match ev {
-                Update::Frame(screen, normal) => {
+                Update::Frame(screen, mode) => {
                     self.screen = Some(screen);
-                    self.normal = normal;
+                    self.normal = mode == "normal";
+                    self.visual = mode.starts_with("visual") || mode.starts_with("select");
+                    ui.ctx().request_repaint();
                 }
                 Update::Top(top, left) => {
                     self.top = top;

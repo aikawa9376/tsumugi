@@ -4,17 +4,6 @@ use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use tsumugi_model::TerminalProgram;
 use tsumugi_nvim::{Gui, notation};
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn ordinary_terminals_never_request_an_editor_socket() {
-        assert!(!editor(TerminalProgram::Shell));
-        assert!(!editor(TerminalProgram::Command));
-        assert!(editor(TerminalProgram::Neovim));
-    }
-}
-
 fn editor(program: TerminalProgram) -> bool {
     program == TerminalProgram::Neovim
 }
@@ -142,5 +131,16 @@ impl Editor {
         let frame = self.frames.borrow_and_update().clone()?;
         reader::paint(ui, rect, size, &frame, preedit);
         Some(frame.caret)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn ordinary_terminals_never_request_an_editor_socket() {
+        assert!(!editor(TerminalProgram::Shell));
+        assert!(!editor(TerminalProgram::Command));
+        assert!(editor(TerminalProgram::Neovim));
     }
 }

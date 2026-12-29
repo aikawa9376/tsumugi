@@ -41,7 +41,14 @@ pub fn show(ui: &mut egui::Ui, state: &State, theme: &Theme) {
         .exact_size(28.)
         .show(ui, |ui| {
             ui.horizontal_centered(|ui| {
-                ui.colored_label(theme.accent, mode(view));
+                ui.colored_label(
+                    theme.accent,
+                    if state.terminals.visual(view) && mode(view) == "READ" {
+                        "VISUAL".into()
+                    } else {
+                        mode(view)
+                    },
+                );
                 ui.colored_label(theme.quiet, format!("{:?}", view.content.focus));
                 if let Some(message) = state.problem.as_ref().or(view.chrome.status.line.as_ref()) {
                     ui.add(egui::Label::new(message).truncate());

@@ -79,7 +79,13 @@ impl Hub {
     }
 }
 
-pub fn input(ctx: &egui::Context, state: &mut State, events: &mut Vec<Event>) -> bool {
+pub fn input(
+    ctx: &egui::Context,
+    state: &mut State,
+    events: &mut Vec<Event>,
+    times: &mut Vec<Instant>,
+    now: Instant,
+) -> bool {
     let view = &state.view;
     if view.content.focus != Area::Console
         || target(view).is_none()
@@ -110,6 +116,7 @@ pub fn input(ctx: &egui::Context, state: &mut State, events: &mut Vec<Event>) ->
                 modifiers,
                 ..
             } => {
+                times.push(now);
                 let mut k = crate::input::key(key, modifiers);
                 if let Some(Event::Text(t)) = incoming.peek()
                     && !modifiers.ctrl

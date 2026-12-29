@@ -39,9 +39,11 @@ use tsumugi_term::{Daemon, Palette, Pane, Screen, Size};
 
 #[derive(Default, Clone)]
 pub struct Hub(Rc<RefCell<Store>>);
+type Checks = tokio::sync::watch::Sender<Option<(String, tsumugi_model::Agent)>>;
 #[derive(Default)]
 struct Store {
-    checks: Option<tokio::sync::watch::Sender<Option<(String, tsumugi_model::Agent)>>>,
+    frames: u64,
+    checks: Option<Checks>,
     active: Option<Tab>,
     live: BTreeSet<(EnvironmentId, String)>,
     typed: std::collections::BTreeMap<u128, u64>,
@@ -87,6 +89,23 @@ fn number(tab: &Tab) -> Option<u128> {
     }
 }
 impl Hub {
+    pub fn frames(&self) -> u64 {
+        self.0.borrow().frames
+    }
+    pub fn visual(&self, view: &ViewState) -> bool {
+        view.console.reading
+            && view
+                .content
+                .active()
+                .and_then(|t| {
+                    self.0
+                        .borrow()
+                        .entries
+                        .get(t)
+                        .and_then(|e| e.reader.as_ref().map(|r| r.visual))
+                })
+                .unwrap_or(false)
+    }
     pub fn begin(
         &self,
         ctx: &egui::Context,
@@ -192,6 +211,7 @@ impl pane_router::Pane for Hub {
             context,
             entries,
             ready,
+            frames,
             ..
         } = &mut *store;
         let Some(s) = context else { return false };
@@ -335,6 +355,7 @@ impl pane_router::Pane for Hub {
         if editor.is_none() && e.reader.is_none() {
             e.images.show(s, ui, rect, size, &p);
         }
+        *frames += std::mem::take(&mut e.display.submissions);
         if focused && let Some((row, col)) = caret {
             let origin = rect.min
                 + vec2(

@@ -48,6 +48,7 @@ pub(super) struct Display {
     selection: Option<SelectionRange>,
     blink: Instant,
     visible: bool,
+    pub submissions: u64,
 }
 impl Drop for Display {
     fn drop(&mut self) {
@@ -83,6 +84,7 @@ impl Display {
             selection: None,
             blink: Instant::now(),
             visible: true,
+            submissions: 0,
         })
     }
     pub fn resize(&mut self, rect: Rect, scale: f32, font: f32) -> Size {
@@ -180,6 +182,7 @@ impl Display {
                     frame.viewport_max,
                 )
                 .map_err(|err| err.to_string())?;
+            self.submissions += 1;
         }
         let id = self.texture.ok_or("Terminal texture is unavailable")?;
         ui.painter().image(

@@ -66,3 +66,38 @@ fn vim_control_letters_stay_keys_and_shift_uses_clipboard() {
         assert!(keys::clipboard(key, Modifiers::CTRL, false).is_some());
     }
 }
+
+#[test]
+fn one_terminal_keystroke_consumes_its_text_without_selecting_a_tab() {
+    let mut state = State::default();
+    let env = state.view.hosts.environment.clone();
+    state
+        .view
+        .content
+        .windows
+        .open_tab(Tab::Terminal(env.clone(), 1));
+    let shown = Tab::Terminal(env, 2);
+    state.view.content.windows.open_tab(shown.clone());
+    state.view.content.focus = Area::Console;
+    let mut events = vec![
+        egui::Event::Key {
+            key: egui::Key::Num1,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Default::default(),
+        },
+        egui::Event::Text("1".into()),
+    ];
+    let mut times = Vec::new();
+    assert!(input(
+        &egui::Context::default(),
+        &mut state,
+        &mut events,
+        &mut times,
+        Instant::now()
+    ));
+    assert!(events.is_empty());
+    assert_eq!(times.len(), 1);
+    assert_eq!(state.view.content.active(), Some(&shown));
+}

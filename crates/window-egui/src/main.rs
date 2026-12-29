@@ -52,7 +52,7 @@ impl eframe::App for App {
         });
         let mut skip_text = false;
         terminal::shortcuts(ctx, &self.state, &mut raw.events, editing);
-        if !editing && terminal::input(ctx, &mut self.state, &mut raw.events) {
+        if !editing && terminal::input(ctx, &mut self.state, &mut raw.events, &mut self.keys, now) {
             return;
         }
         raw.events.retain(|event| {
@@ -143,7 +143,9 @@ impl eframe::App for App {
                 "elapsed_us={} frame_us={} terminal_frames={}",
                 (end - self.start).as_micros(),
                 (end - begin).as_micros(),
-                self.demo.as_ref().map_or(0, |d| d.frames)
+                self.demo
+                    .as_ref()
+                    .map_or_else(|| self.state.terminals.frames(), |d| d.frames)
             );
             for key in &self.keys {
                 let _ = writeln!(log, "latency_us={}", (end - *key).as_micros());

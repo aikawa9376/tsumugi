@@ -2,23 +2,6 @@ use super::*;
 use base64::Engine;
 use tsumugi_term::Picture;
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn links_cannot_launch_local_programs() {
-        assert!(!web("file:///etc/passwd"));
-        assert!(!web("javascript:alert(0)"));
-        assert!(web("https://example.org/test"));
-    }
-    #[test]
-    fn cropping_keeps_the_source_offset() {
-        let uv = crop([400, 200], [100., 50., 200., 100.]);
-        assert_eq!(uv.min, egui::pos2(0.25, 0.25));
-        assert_eq!(uv.max, egui::pos2(0.75, 0.75));
-    }
-}
-
 fn web(uri: &str) -> bool {
     (uri.starts_with("https://") || uri.starts_with("http://"))
         && !uri.chars().any(char::is_whitespace)
@@ -50,10 +33,11 @@ fn crop([width, height]: [u32; 2], [x, y, w, h]: [f32; 4]) -> Rect {
     Rect::from_min_size((vec2(x, y) / unit).to_pos2(), vec2(w, h) / unit)
 }
 
+type Decoded = (Vec<Picture>, HashMap<u64, egui::ColorImage>);
 #[derive(Default)]
 pub(super) struct Images {
     pub dirty: Arc<AtomicBool>,
-    pending: Option<mpsc::Receiver<(Vec<Picture>, HashMap<u64, egui::ColorImage>)>>,
+    pending: Option<mpsc::Receiver<Decoded>>,
     pictures: Vec<Picture>,
     textures: HashMap<u64, egui::TextureHandle>,
 }
@@ -122,5 +106,22 @@ impl Images {
                 paint.image(tex.id(), dst, crop(pic.size, pic.src), egui::Color32::WHITE);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn links_cannot_launch_local_programs() {
+        assert!(!web("file:///etc/passwd"));
+        assert!(!web("javascript:alert(0)"));
+        assert!(web("https://example.org/test"));
+    }
+    #[test]
+    fn cropping_keeps_the_source_offset() {
+        let uv = crop([400, 200], [100., 50., 200., 100.]);
+        assert_eq!(uv.min, egui::pos2(0.25, 0.25));
+        assert_eq!(uv.max, egui::pos2(0.75, 0.75));
     }
 }
