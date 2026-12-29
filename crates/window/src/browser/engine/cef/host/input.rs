@@ -221,11 +221,13 @@ pub(super) fn listen(area: &gtk::DrawingArea, keys: &Rc<Keys>) -> gtk::IMMultico
             let symbol = e.keyval();
             let code = virtual_key(*symbol);
             if !up
-                && code == 86
-                && e.state().contains(M::CONTROL_MASK)
+                && ((code == 86 && e.state().contains(M::CONTROL_MASK))
+                    || (code == 45
+                        && e.state().contains(M::SHIFT_MASK)
+                        && !e.state().contains(M::CONTROL_MASK)))
                 && !e.state().intersects(M::MOD1_MASK | M::SUPER_MASK)
             {
-                target.paste();
+                target.paste(code == 86 && e.state().contains(M::SHIFT_MASK));
                 return Stop;
             }
             let text: String = match code {
@@ -296,19 +298,87 @@ fn ime_offsets_count_surrogate_pairs_twice() {
 }
 
 impl Keys {
-    pub(super) fn paste(&self) {
+    pub(super) fn paste(&self, plain_only: bool) {
         let Some((link, page)) = self.page.borrow().clone() else {
             return;
         };
-        gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD).request_text(move |_, text| {
-            if let (Some(link), Some(text)) = (link.upgrade(), text) {
-                link.ask(&Ask::Input {
-                    page,
-                    event: Input::Commit(text.into()),
-                })
+        use gtk::gdk;
+        use std::sync::atomic::{AtomicU64, Ordering};
+        use tsumugi_cef::pictures::{LIMIT, paste};
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        let id = NEXT.fetch_add(1, Ordering::Relaxed);
+        self.input(Input::BeginPaste(id));
+        let clipboard = gtk::Clipboard::get(&gdk::SELECTION_CLIPBOARD);
+        clipboard.request_text(move |clipboard, text| {
+            let text = text.unwrap_or_default();
+            if text.len() > LIMIT {
+                return;
             }
+            let text = text.to_owned();
+            let send = move |html: &str, png: &[u8]| {
+                if let Some(link) = link.upgrade()
+                    && let Ok((ask, file)) = paste(page, id, &text, html, png)
+                {
+                    link.paste(&ask, &file);
+                }
+            };
+            if plain_only {
+                send("", &[]);
+                return;
+            }
+            clipboard.request_contents(
+                &gdk::Atom::intern("text/html"),
+                move |clipboard, selection| {
+                    if selection.length() > LIMIT as i32 {
+                        send("", &[]);
+                        return;
+                    }
+                    let html = if selection.length() > 0 {
+                        selection.data()
+                    } else {
+                        Vec::new()
+                    };
+                    request_png(clipboard, move |png| {
+                        let html = std::str::from_utf8(&html)
+                            .unwrap_or_default()
+                            .trim_end_matches('\0');
+                        send(html, png);
+                    });
+                },
+            );
         });
     }
+}
+
+fn request_png(clipboard: &gtk::Clipboard, send: impl FnOnce(&[u8]) + 'static) {
+    use gtk::{gdk, gio};
+    use tsumugi_cef::pictures::LIMIT;
+    // Screenshots already offered as PNG need no GTK-thread decode.
+    clipboard.request_contents(
+        &gdk::Atom::intern("image/png"),
+        move |clipboard, selection| match selection.length() {
+            n if n > LIMIT as i32 => send(&[]),
+            n if n > 0 => send(&selection.data()),
+            _ => clipboard.request_image(move |_, image| {
+                let Some(image) = image else { return send(&[]) };
+                let stream = gio::MemoryOutputStream::new_resizable();
+                let output = stream.clone();
+                image.save_to_streamv_async(
+                    &stream,
+                    "png",
+                    &[],
+                    gio::Cancellable::NONE,
+                    move |result| {
+                        if result.is_ok() && output.close(gio::Cancellable::NONE).is_ok() {
+                            send(&output.steal_as_bytes());
+                        } else {
+                            send(&[]);
+                        }
+                    },
+                );
+            }),
+        },
+    );
 }
 
 #[test]
@@ -377,5 +447,127 @@ mod tests {
     fn wheel_steps_and_smooth_motion_have_the_same_direction() {
         assert_eq!(wheel(ScrollDirection::Down, (0., 0.)), [0, -120]);
         assert_eq!(wheel(ScrollDirection::Smooth, (0.5, -0.25)), [-60, 30]);
+    }
+
+    #[test]
+    #[ignore = "requires Wayland and CEF_PATH"]
+    fn chromium_pastes_desktop_formats_into_the_focused_frame() {
+        use crate::browser::{
+            engine::{PageEvents, PageStart, testing::TestContext},
+            native_tests::pump,
+        };
+        use gtk::{
+            gdk,
+            gdk_pixbuf::{Colorspace, Pixbuf},
+        };
+        gtk::init().unwrap();
+        if gdk::Display::default().unwrap().type_().name() != "GdkWaylandDisplay" {
+            return;
+        }
+        let window = gtk::Window::new(gtk::WindowType::Toplevel);
+        window.set_default_size(800, 500);
+        let parent = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        let canvas = gtk::DrawingArea::new();
+        parent.pack_start(&canvas, true, true, 0);
+        window.add(&parent);
+        let layer = crate::native_layer::Layer::over(&canvas).unwrap();
+        window.show_all();
+        let data = tempfile::tempdir().unwrap();
+        let path = data.path().join("paste.html");
+        std::fs::write(&path,r#"<input><textarea></textarea><div contenteditable></div><iframe srcdoc="<input>"></iframe>
+    <script>
+    onload = () => {
+      const sub = frames[0].document;
+      for (const doc of [document, sub]) doc.onpaste = e => {
+        e.preventDefault();
+        const d = e.clipboardData;
+        ipc.postMessage([e.target === target, e.isTrusted,
+          [d.getData('text/plain'), d.getData('text/html').includes('rich') && 'html', d.files[0]?.type].filter(Boolean).join('+')].join('/'));
+      };
+      const fields = [...document.querySelectorAll('input,textarea,div'), sub.querySelector('input')];
+      window.choose = i => { window.target = fields[i]; target.focus(); ipc.postMessage('focused'); };
+      ipc.postMessage('ready');
+    };
+    </script>"#).unwrap();
+        let [context] = TestContext::chromium([data.path().join("profile")]);
+        let (tx, rx) = std::sync::mpsc::channel();
+        let view = context.page(
+            &layer,
+            PageStart {
+                url: format!("file://{}", path.display()),
+                scripts: vec![],
+            },
+            PageEvents {
+                message: Box::new(move |s| {
+                    let _ = tx.send(s);
+                }),
+                ..Default::default()
+            },
+        );
+        view.set_bounds([0., 0., 640., 400.]);
+        view.set_visible(true);
+        let expect = |want: &str| {
+            let start = Instant::now();
+            loop {
+                pump();
+                if let Ok(s) = rx.try_recv() {
+                    assert_eq!(s, want);
+                    break;
+                }
+                assert!(start.elapsed() < Duration::from_secs(10), "missing {want}");
+            }
+        };
+        expect("ready");
+        let area = view.test_area().unwrap();
+        area.grab_focus();
+        let clipboard = gtk::Clipboard::get(&gdk::SELECTION_CLIPBOARD);
+        let image = Pixbuf::new(Colorspace::Rgb, true, 8, 2, 2).unwrap();
+        image.fill(0xff0000ff);
+        for i in 0..4 {
+            view.evaluate_script(&format!("choose({i})")).unwrap();
+            expect("focused");
+            for kind in ["plain", "html", "image/png", "html+image/png"] {
+                match kind {
+                    "plain" => clipboard.set_text(kind),
+                    "html" => assert!(clipboard.set_with_data(
+                        &[gtk::TargetEntry::new(
+                            "text/html",
+                            gtk::TargetFlags::empty(),
+                            0
+                        )],
+                        |_, s, _| s.set(&gdk::Atom::intern("text/html"), 8, b"<b>rich</b>")
+                    )),
+                    "image/png" => clipboard.set_image(&image),
+                    _ => {
+                        let png = image.clone();
+                        assert!(clipboard.set_with_data(
+                            &[
+                                gtk::TargetEntry::new("text/html", gtk::TargetFlags::empty(), 0),
+                                gtk::TargetEntry::new("image/png", gtk::TargetFlags::empty(), 1),
+                            ],
+                            move |_, s, format| {
+                                if format == 0 {
+                                    s.set(&gdk::Atom::intern("text/html"), 8, b"<b>rich</b>");
+                                } else {
+                                    assert!(s.set_pixbuf(&png));
+                                }
+                            }
+                        ));
+                    }
+                }
+                let mut e = gdk::Event::new(EventType::KeyPress);
+                let raw = e.downcast_mut::<gdk::EventKey>().unwrap().as_mut();
+                raw.window = area.window().unwrap().to_glib_full();
+                raw.keyval = if i % 2 == 0 { 118 } else { 0xff63 };
+                raw.state = if i % 2 == 0 {
+                    M::CONTROL_MASK
+                } else {
+                    M::SHIFT_MASK
+                }
+                .bits();
+                area.event(&e);
+                expect(&format!("true/true/{kind}"));
+            }
+        }
     }
 }

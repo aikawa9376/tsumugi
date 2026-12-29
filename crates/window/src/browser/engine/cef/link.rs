@@ -290,6 +290,12 @@ impl Link {
         self.downloads.borrow_mut().insert(name, download);
     }
 
+    pub fn paste(&self, ask: &Ask, file: &std::fs::File) {
+        if tsumugi_cef::pictures::send(&self.stream, file, ask).is_err() {
+            let _ = self.stream.shutdown(Shutdown::Both);
+        }
+    }
+
     pub fn ask(&self, ask: &Ask) {
         // The program reads whatever else it does, so this does not wait. One
         // that ended is seen where its messages are read.

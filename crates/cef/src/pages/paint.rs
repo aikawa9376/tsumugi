@@ -265,7 +265,7 @@ const NOTHING: Range = Range {
 pub(super) fn input(host: &BrowserHost, event: tsumugi_cef::Input) {
     use tsumugi_cef::{Input, Mouse};
     match event {
-        Input::Reply { .. } => {}
+        Input::BeginPaste(_) | Input::Paste { .. } | Input::Reply { .. } => {}
         Input::Drag(event) => drag(host, event),
         Input::Commit(text) => {
             host.ime_commit_text(Some(&CefString::from(text.as_str())), Some(&NOTHING), 0)

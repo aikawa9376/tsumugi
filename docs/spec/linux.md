@@ -45,6 +45,11 @@ after it.
 Everything the browser offers ([browsing](content.md#browsing)), to the user
 and to an agent, works with either engine.
 
+On Wayland, Paste in Chromium sends desktop text, HTML or a PNG image to
+the focused frame. Only a paste shortcut or the Paste menu item starts this
+transfer. Where Chromium refuses clipboard writes, plain text still goes
+into the editor and sites can handle images through a synthetic paste event.
+
 What an agent reads of a page's console and requests goes further with
 Chromium. It takes in the page's frames, those of other sites too, its workers
 save those shared between pages, and what the browser itself says, such as why
