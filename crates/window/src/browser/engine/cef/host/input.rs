@@ -473,8 +473,7 @@ mod tests {
         let layer = crate::native_layer::Layer::over(&canvas).unwrap();
         window.show_all();
         let data = tempfile::tempdir().unwrap();
-        let path = data.path().join("paste.html");
-        std::fs::write(&path,r#"<input><textarea></textarea><div contenteditable></div><iframe srcdoc="<input>"></iframe>
+        let body = r#"<input><textarea></textarea><div contenteditable></div><iframe srcdoc="<input>"></iframe>
     <script>
     onload = () => {
       const sub = frames[0].document;
@@ -488,13 +487,27 @@ mod tests {
       window.choose = i => { window.target = fields[i]; target.focus(); ipc.postMessage('focused'); };
       ipc.postMessage('ready');
     };
-    </script>"#).unwrap();
+    </script>"#;
+        // Chromium refuses its clipboard to a page of a file.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            use std::io::{Read, Write};
+            for mut stream in listener.incoming().flatten() {
+                let _ = stream.read(&mut [0; 4096]);
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            }
+        });
         let [context] = TestContext::chromium([data.path().join("profile")]);
         let (tx, rx) = std::sync::mpsc::channel();
         let view = context.page(
             &layer,
             PageStart {
-                url: format!("file://{}", path.display()),
+                url,
                 scripts: vec![],
             },
             PageEvents {

@@ -56,6 +56,8 @@ A bot has a picture from the start. Its theme colour follows its identity
 across renames and changes to the project. It shows the role's symbol or,
 without a role, the first character of its name, including a whole emoji.
 Tsumugi makes this picture locally without asking an agent.
+Bot pictures scale with their surroundings so they stay legible in compact
+rows and show more detail in previews.
 
 In the desktop editor, choosing a PNG, JPEG or WebP changes the picture
 immediately. The work host keeps a small square crop from the centre,

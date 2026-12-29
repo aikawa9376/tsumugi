@@ -157,6 +157,7 @@ impl Demo {
             // Skip output that would already have scrolled away after a long suspension.
             let end = self.clock.emitted;
             let first = end - lines.min(u64::from(size[1]));
+            let scrolled = self.grid.scroll_seq();
             let mut parser = Parser::new();
             for n in first..end {
                 let line = format!(
@@ -164,6 +165,11 @@ impl Demo {
                     31 + n % 6
                 );
                 parser.advance(&mut self.grid, line.as_bytes());
+            }
+            // A grid tells a scroll apart from the rows it wrote; a session's
+            // shadow marks the moved rows itself.
+            if self.grid.scroll_seq() != scrolled {
+                self.grid.damage_mut().mark_all();
             }
             if let Err(e) =
                 self.renderer

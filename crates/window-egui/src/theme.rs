@@ -3,13 +3,6 @@ use fontdb::{Database, Family, Query};
 use tsumugi_term::{Palette, Rgb};
 use tsumugi_window_shared::themes;
 
-pub mod portrait {
-    pub const TAB: f32 = 18.0;
-    pub const ROW: f32 = 20.0;
-    pub const DETAIL: f32 = 28.0;
-    pub const HERO: f32 = 48.0;
-}
-
 pub struct Theme {
     pub accent: Color32,
     pub quiet: Color32,
@@ -81,6 +74,7 @@ pub fn fonts(ctx: &egui::Context) {
         "Code",
         &[
             Family::Monospace,
+            Family::Name("Noto Sans Mono"),
             Family::Name("DejaVu Sans Mono"),
             Family::Name("Menlo"),
             Family::Name("Liberation Mono"),

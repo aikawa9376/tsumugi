@@ -68,7 +68,7 @@ struct App {
 }
 
 fn editor() -> egui::Id {
-    egui::Id::new("preview-input")
+    egui::Id::unique("preview-input")
 }
 
 impl App {

@@ -5,6 +5,12 @@ use tsumugi_core::host::{Hosts, Link};
 use tsumugi_model::EnvironmentId;
 use tsumugi_protocol::BOT_PICTURES;
 
+/// The side of a picture, in logical pixels, by where it stands.
+pub const TAB: u16 = 18;
+pub const ROW: u16 = 20;
+pub const DETAIL: u16 = 28;
+pub const HERO: u16 = 48;
+
 pub type Key = (EnvironmentId, String);
 
 #[derive(Default)]

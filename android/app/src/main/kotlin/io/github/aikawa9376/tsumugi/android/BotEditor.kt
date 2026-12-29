@@ -411,7 +411,7 @@ internal fun BotEditor(
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    BotPictureIcon(target.key.machine, address.bot, picture)
+                    BotPictureIcon(target.key.machine, address.bot, BOT_ICON_PREVIEW_DP, picture)
                     TextButton(
                         onClick = { picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) },
                         enabled = enabled,

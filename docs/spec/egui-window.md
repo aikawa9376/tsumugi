@@ -12,8 +12,8 @@ Enter. A quiet window schedules no continuous redraw.
 Both windows reach work through the host socket. `window-shared` owns the
 UI-independent links, panel layout persistence and palette calculations.
 `window-egui` feeds events and keys through core, keeps detail in Readings
-and handles effects. Bot portraits use logical sizes TAB 18, ROW 20,
-DETAIL 28 and HERO 48.
+and handles effects. Bot portraits have one set of sizes for both windows,
+in `window-shared`.
 
 Each row is a condition for replacing the default window. File ownership
 is relative to `crates/window-egui/src`.
@@ -33,9 +33,7 @@ is relative to `crates/window-egui/src`.
 
 Run `tsumugi-egui --terminal-demo --log frames.log --seconds 30` without
 a host. Measure frame rate and process CPU while coloured output scrolls,
-and check that an open menu covers the terminal. Prefer a shared-device
-texture if both Linux backends render correctly within the frame budget.
-Otherwise use a Wayland subsurface or X11 child window.
+and check that an open menu covers the terminal.
 
 The demo draws directly into a texture on egui's device. The Terminal menu
 can pause output to check idle load. Use `--rate N` for 1–240 lines per

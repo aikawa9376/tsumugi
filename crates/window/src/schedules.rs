@@ -392,7 +392,7 @@ fn SchedulePicture(environment: tsumugi_model::EnvironmentId, id: String) -> Ele
         .flat_map(|p| &p.bots)
         .find(|b| b.id == id);
     match bot {
-        Some(bot) => crate::bot_picture::picture(&environment, bot, 16),
+        Some(bot) => crate::bot_picture::picture(&environment, bot, crate::bot_picture::ROW),
         None => rsx! {},
     }
 }

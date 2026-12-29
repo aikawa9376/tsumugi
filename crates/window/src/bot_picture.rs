@@ -9,7 +9,7 @@ use tsumugi_model::{
 };
 use tsumugi_protocol::{Answer, Ask, WorkSnapshot};
 
-pub(crate) use tsumugi_window_shared::bot_picture::{Cache, supported};
+pub(crate) use tsumugi_window_shared::bot_picture::{Cache, DETAIL, HERO, ROW, TAB, supported};
 
 pub(crate) fn prune(mut cache: Signal<Cache>, hosts: &tsumugi_core::host::Hosts) {
     if cache.peek().needs_pruning(hosts) {
@@ -312,7 +312,30 @@ mod tests {
 
     #[test]
     fn bot_picture_gives_a_small_symbol_more_of_the_room() {
-        assert_eq!([16, 20, 24, 36].map(symbol_size), [12, 15, 16, 24]);
+        let sizes = [TAB, ROW, DETAIL, HERO];
+        assert_eq!(sizes, [18, 20, 28, 48]);
+        assert_eq!(sizes.map(symbol_size), [13, 15, 18, 32]);
+    }
+
+    #[test]
+    fn bot_picture_uses_the_size_for_each_surface() {
+        for (source, size, count) in [
+            (include_str!("content/tabs_bar.rs"), "TAB", 1),
+            (include_str!("tree/row.rs"), "ROW", 1),
+            (include_str!("sidebar.rs"), "ROW", 1),
+            (include_str!("content/bodies/conversation.rs"), "ROW", 1),
+            (include_str!("details/overview.rs"), "ROW", 2),
+            (include_str!("schedules.rs"), "ROW", 1),
+            (include_str!("picker/go.rs"), "ROW", 1),
+            (include_str!("new_task.rs"), "ROW", 1),
+            (include_str!("bulk_issues/dialog.rs"), "ROW", 1),
+            (include_str!("details/parts.rs"), "DETAIL", 1),
+            (include_str!("content/bodies/bot_home.rs"), "HERO", 1),
+            (include_str!("bot_sheet.rs"), "HERO", 1),
+        ] {
+            let name = format!("bot_picture::{size}");
+            assert_eq!(source.matches(name.as_str()).count(), count, "{name}");
+        }
     }
 
     #[test]
