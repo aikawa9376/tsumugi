@@ -411,12 +411,7 @@ impl Overview {
         heading(ui, draw, env, issue);
         if let Some(bot) = overview.bot {
             ui.horizontal(|ui| {
-                // A custom portrait would ask the work host on cursor movement.
-                let automatic = tsumugi_model::bot::Bot {
-                    picture: None,
-                    ..bot.clone()
-                };
-                let portrait = crate::pictures::Portrait::new(env, &automatic);
+                let portrait = crate::pictures::Portrait::new(env, bot);
                 let (rect, _) = ui.allocate_exact_size(
                     eframe::egui::Vec2::splat(20.),
                     eframe::egui::Sense::hover(),
