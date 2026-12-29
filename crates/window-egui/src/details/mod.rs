@@ -119,7 +119,7 @@ impl Part for Stage {
             .interact(
                 rect.with_max_x(rect.left() + 3.)
                     .expand2(egui::vec2(3., 0.)),
-                ui.id().with("details-edge"),
+                ui.scope_id().with("details-edge"),
                 egui::Sense::drag(),
             )
             .on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
@@ -268,19 +268,17 @@ impl Stage {
                         }
                     }
                 } else {
-                    if tab == 0 && matches!(state.view.content.focus, Area::Sidebar | Area::Details)
+                    if tab == 0
+                        && matches!(state.view.content.focus, Area::Sidebar | Area::Details)
+                        && let Some(item) = tsumugi_core::sidebar::selected(&state.view)
+                        && let Some(id) = issue_id(&item)
+                        && let Some(issue) = work
+                            .and_then(|w| w.tree.local_issues.iter().find(|i| i.id == id).cloned())
                     {
-                        if let Some(item) = tsumugi_core::sidebar::selected(&state.view)
-                            && let Some(id) = issue_id(&item)
-                            && let Some(issue) = work.and_then(|w| {
-                                w.tree.local_issues.iter().find(|i| i.id == id).cloned()
-                            })
-                        {
-                            ui.strong(issue.title);
-                            ui.label(issue.state.word());
-                            markdown(ui, &issue.body, draw);
-                            ui.separator();
-                        }
+                        ui.strong(issue.title);
+                        ui.label(issue.state.word());
+                        markdown(ui, &issue.body, draw);
+                        ui.separator();
                     }
                     for p in parts.iter().filter(|p| !p.foot) {
                         match p.placed.component {

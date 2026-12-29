@@ -8320,6 +8320,7 @@ dependencies = [
  "image",
  "pulldown-cmark",
  "resvg",
+ "rfd 0.18.0",
  "serde_json",
  "tokio",
  "tsumugi-cef",

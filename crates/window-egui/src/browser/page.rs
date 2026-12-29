@@ -95,6 +95,11 @@ impl Page {
         }
     }
 
+    /// Whether a question or menu of the page takes the keys.
+    pub fn asks(&self) -> bool {
+        self.dialog.is_some() || self.menu.is_some()
+    }
+
     pub fn surface(&mut self, link: &Link, ctx: &egui::Context, event: Surface) {
         match event {
             Surface::Copy(text) => ctx.copy_text(text),
@@ -171,7 +176,10 @@ impl Page {
                     },
                 };
                 // The text comes right after, or not at all.
-                if *pressed && plain && !matches!(code, 0 | 8 | 9 | 13 | 27 | 33..=46 | 112..=135) {
+                if *pressed
+                    && plain
+                    && !matches!(code, 0 | 8 | 9 | 13 | 16..=18 | 27 | 91 | 92 | 33..=46 | 112..=135)
+                {
                     self.waiting = Some(input);
                 } else {
                     self.input(link, input);

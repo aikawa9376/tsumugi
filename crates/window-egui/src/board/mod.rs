@@ -150,6 +150,9 @@ impl pane_router::Pane for Pane {
         })
     }
     fn show(&mut self, ui: &mut Ui, id: WindowId, tab: &Tab, draw: &mut Draw<'_>) -> bool {
+        let windows = &draw.state.view.content.windows;
+        self.pages
+            .retain(|(id, tab), _| windows.shows(*id) == Some(tab));
         match tab {
             Tab::Board(_) => self.board(ui, id, tab, draw),
             Tab::GitHub { .. } => self

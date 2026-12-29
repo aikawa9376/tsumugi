@@ -97,7 +97,7 @@ impl Part for Stage {
                     })
                 }
                 if let Some(texture) = &page.picture {
-                    let size = fit(texture.size_vec2(), rect.size(), light.zoom);
+                    let size = fit(texture.resolution_vec2(), rect.size(), light.zoom);
                     let center = rect.center()
                         + rect.size() * egui::vec2(light.pan.0 as f32, light.pan.1 as f32);
                     ui.painter_at(rect).image(
@@ -310,6 +310,9 @@ impl pane_router::Pane for Pane {
         ) {
             return false;
         }
+        let windows = &draw.state.view.content.windows;
+        self.0
+            .retain(|(id, tab), _| windows.shows(*id) == Some(tab));
         let page = self.0.entry((id, tab.clone())).or_default();
         let mut actions = Actions::take(ui, id, tab);
         let mut scroll = 0.;
@@ -401,7 +404,7 @@ impl pane_router::Pane for Pane {
         } else if let Some(texture) = &page.picture {
             area.show(ui, |ui| {
                 go(ui);
-                let size = fit(texture.size_vec2(), room, page.zoom);
+                let size = fit(texture.resolution_vec2(), room, page.zoom);
                 let r = ui.add(egui::Image::new((texture.id(), size)).sense(egui::Sense::click()));
                 if r.double_clicked()
                     && !matches!(tab,Tab::Viewer(_,p)if FileKind::of(p)==FileKind::Pdf)

@@ -1,13 +1,12 @@
 //! A review keeps line addresses even when the display pairs removals and additions.
 use crate::{client::State, pane_router, part::Part, sidebar::Draw};
-use eframe::egui::{self, RichText, ScrollArea, Ui};
+use eframe::egui::{self, ScrollArea, Ui};
 use std::{collections::HashMap, sync::mpsc};
 use tsumugi_core::{
     content::{Tab, WindowId},
     diff_view::{self, Choice, DiffMode, GuideLayout, Row},
     msg::Msg,
     review::{self, Go, Mode, Reading},
-    standing::Tone,
     viewers::{Diff, Review, ViewerAction as V},
 };
 use tsumugi_model::{
@@ -86,6 +85,77 @@ fn ask(state: &State, request: Ask) -> mpsc::Receiver<Answer> {
     });
     rx
 }
+/// How a line stands in the review.
+struct Look {
+    lead: bool,
+    marked: bool,
+    noted: bool,
+}
+
+/// One line of the diff: its numbers, then its text over the colour of its
+/// kind, from the left and cut where the room ends.
+fn line(
+    ui: &mut Ui,
+    size: egui::Vec2,
+    of: &DiffLine,
+    number: notes::Numbers,
+    look: Look,
+    theme: &crate::theme::Theme,
+) -> egui::Response {
+    let (rect, r) = ui.allocate_exact_size(size, egui::Sense::click());
+    let text = plain(&of.text);
+    r.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, look.lead, &text));
+    let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+    let ink = theme.var(match of.kind {
+        DiffKind::Added => "--done",
+        DiffKind::Removed => "--fail",
+        DiffKind::File => "--text",
+        DiffKind::Hunk => "--coord",
+        _ => "--text-2",
+    });
+    let ground = match of.kind {
+        DiffKind::Added | DiffKind::Removed => ink.gamma_multiply(0.08),
+        DiffKind::File => theme.var("--raised"),
+        _ => egui::Color32::TRANSPARENT,
+    };
+    painter.rect_filled(rect, 0., ground);
+    if look.marked {
+        painter.rect_filled(rect, 0., theme.accent.gamma_multiply(0.18));
+    } else if look.lead || r.hovered() {
+        painter.rect_filled(rect, 0., theme.var("--select"));
+    }
+    if look.lead || look.noted {
+        let edge = if look.lead {
+            theme.accent
+        } else {
+            theme.var("--wait")
+        };
+        painter.rect_filled(rect.with_max_x(rect.left() + 3.), 0., edge);
+    }
+    let y = rect.center().y;
+    let mono = egui::FontId::monospace(12.);
+    let mut x = rect.left() + 12.;
+    if !matches!(of.kind, DiffKind::File) {
+        for n in [number.old, number.new] {
+            x += 32.;
+            if let Some(n) = n {
+                let at = egui::pos2(x, y);
+                let quiet = theme.var("--text-3");
+                painter.text(at, egui::Align2::RIGHT_CENTER, n, mono.clone(), quiet);
+            }
+        }
+        x += 10.;
+    }
+    let font = if of.kind == DiffKind::File {
+        crate::theme::bold(13.)
+    } else {
+        mono
+    };
+    let text = text.replace('\t', "    ");
+    painter.text(egui::pos2(x, y), egui::Align2::LEFT_CENTER, text, font, ink);
+    r
+}
+
 fn edit_id(id: WindowId) -> egui::Id {
     egui::Id::unique(("review-comment", id))
 }
@@ -196,6 +266,9 @@ impl pane_router::Pane for Pane {
             }
             _ => return true,
         };
+        let windows = &state.view.content.windows;
+        self.0
+            .retain(|(id, tab), _| windows.shows(*id) == Some(tab));
         let page = self.0.entry((id, tab.clone())).or_default();
         let mut threads_changed = false;
         if !page.started || actions.contains(&V::Reload) {
@@ -594,6 +667,7 @@ impl pane_router::Pane for Pane {
         };
         let mut area = ScrollArea::both().auto_shrink([false, false]);
         let height = 20.;
+        ui.spacing_mut().item_spacing.y = 0.;
         let stride = height + ui.spacing().item_spacing.y;
         if page.last != Some(cursor)
             && let Some(at) = target
@@ -620,28 +694,19 @@ impl pane_router::Pane for Pane {
             for at in visible {
                 let row = if two { cache.rows[at] } else { Row::Whole(at) };
                 ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 0.;
                     let mut cell = |ui: &mut Ui, i: Option<usize>, width: f32| {
                         let Some(i) = i else {
                             ui.allocate_space(egui::vec2(width, height));
                             return;
                         };
-                        let l = &lines[i];
-                        let n = cache.numbers[i];
-                        let number = n.new.or(n.old).map_or(String::new(), |n| n.to_string());
-                        let color = match l.kind {
-                            DiffKind::Added => draw.theme.tone(Tone::Done),
-                            DiffKind::Removed => draw.theme.tone(Tone::Error),
-                            DiffKind::File | DiffKind::Hunk => draw.theme.accent,
-                            _ => ui.visuals().text_color(),
+                        let look = Look {
+                            lead: i == cursor,
+                            marked: span.0 != span.1 && (span.0..=span.1).contains(&i),
+                            noted: !reading.standing_on(i).is_empty(),
                         };
-                        let text = RichText::new(format!("{number:>5}  {}", plain(&l.text)))
-                            .monospace()
-                            .color(color);
-                        let r = ui.add_sized(
-                            [width, height],
-                            egui::Button::selectable((span.0..=span.1).contains(&i), text)
-                                .truncate(),
-                        );
+                        let size = egui::vec2(width, height);
+                        let r = line(ui, size, &lines[i], cache.numbers[i], look, draw.theme);
                         if r.clicked() {
                             clicked = Some(i)
                         }
@@ -649,8 +714,8 @@ impl pane_router::Pane for Pane {
                     match row {
                         Row::Whole(i) => cell(ui, Some(i), width),
                         Row::Pair(a, b) => {
-                            cell(ui, a, width * 0.49);
-                            cell(ui, b, width * 0.49)
+                            cell(ui, a, (width * 0.5).floor());
+                            cell(ui, b, (width * 0.5).floor())
                         }
                     }
                 });

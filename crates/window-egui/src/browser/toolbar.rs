@@ -194,7 +194,6 @@ pub(super) fn show(
         fields.push(field);
         let page = sheet.page.name;
         let mut steps = Vec::new();
-        row(ui, draw, |_| {});
         ui.horizontal(|ui| {
             ui.add_space(8.);
             let said = ui.add(

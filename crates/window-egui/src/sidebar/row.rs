@@ -155,6 +155,9 @@ impl Row {
         let selected = self.target.selected(view);
         let response = ui.interact(rect, ui.make_persistent_id(index), Sense::click());
         response.widget_info(|| WidgetInfo::selected(Role::TreeItem, true, selected, &self.name));
+        if selected {
+            crate::everyday::selected(ui, rect);
+        }
         let painter = ui.painter_at(rect);
         let theme = draw.theme;
         let colour = self

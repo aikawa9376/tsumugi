@@ -81,6 +81,7 @@ struct Pool {
     running: HashMap<u64, (Option<String>, String, PathBuf)>,
     pasted: Option<(mpsc::Sender<Pasted>, mpsc::Receiver<Pasted>)>,
     pastes: u64,
+    chosen: Option<(mpsc::Sender<view::Chosen>, mpsc::Receiver<view::Chosen>)>,
     calls: u64,
     /// Fields of the toolbars drawn last.
     fields: Vec<egui::Id>,
@@ -184,6 +185,17 @@ impl Pool {
                 }
             }
         }
+        if let (Some((_, chosen)), Some(link)) = (&self.chosen, &self.link) {
+            for (page, id, paths) in chosen.try_iter() {
+                link.ask(&Ask::Input {
+                    page,
+                    event: tsumugi_cef::Input::Reply {
+                        id,
+                        reply: tsumugi_cef::Reply::Files(paths),
+                    },
+                });
+            }
+        }
         let Some(link) = self.link.take() else {
             return;
         };
@@ -252,9 +264,9 @@ impl Pool {
         match tell {
             Tell::Picture { .. } | Tell::Ready { .. } | Tell::Title { .. } => {}
             Tell::Surface { page, event } => {
-                if let tsumugi_cef::Surface::Files { id, .. } = &event {
-                    let (id, tx) = (*id, draw.state);
-                    view::choose(tx, link, page, id, event, ctx);
+                if let tsumugi_cef::Surface::Files { .. } = &event {
+                    let (to, _) = self.chosen.get_or_insert_with(mpsc::channel);
+                    view::choose(to, page, event, ctx);
                 } else if let Some(page) = self.page(page) {
                     page.surface(link, ctx, event);
                 }
@@ -308,8 +320,13 @@ impl Pool {
                 }
             }
             Tell::LoadFinished { page } => {
+                let keys = self.keys;
                 if let Some(page) = self.page(page) {
                     page.loading = false;
+                    // The process that drew it since knows of no focus.
+                    if keys == Some(page.name) {
+                        page.focus(link, false);
+                    }
                 }
             }
             Tell::Message { page, text } => self.message(page, &text, draw),
@@ -679,7 +696,15 @@ impl pane_router::Pane for Pane {
 
     fn editing(&self, ctx: &egui::Context) -> bool {
         let focused = ctx.memory(|m| m.focused());
-        POOL.with_borrow(|pool| focused.is_some_and(|id| pool.fields.contains(&id)))
+        POOL.with_borrow(|pool| {
+            let asks = |page: &Page| page.asks() && Some(page.name) == pool.keys;
+            focused.is_some_and(|id| pool.fields.contains(&id))
+                || pool.popups.iter().any(|popup| asks(&popup.page))
+                || pool
+                    .sheets
+                    .values()
+                    .any(|sheet| sheet.page.shown && asks(&sheet.page))
+        })
     }
 
     fn show(&mut self, ui: &mut Ui, window: WindowId, tab: &Tab, draw: &mut Draw<'_>) -> bool {

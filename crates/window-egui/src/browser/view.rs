@@ -1,8 +1,9 @@
 //! A page under its toolbar, and what lies over it.
-use super::{Pool, chromium::Link, keys, toolbar};
-use crate::{client::State, sidebar::Draw};
+use super::{Pool, chromium::Link, toolbar};
+use crate::sidebar::Draw;
 use eframe::egui::{self, Align2, Area, Key, Order, Rect, TextEdit, Ui, vec2};
-use tsumugi_cef::{Ask, Input, PageId, Reply, Surface};
+use std::sync::mpsc;
+use tsumugi_cef::{Ask, PageId, Reply, Surface};
 use tsumugi_core::{
     content::{BrowserId, WindowId},
     msg::Msg,
@@ -156,22 +157,64 @@ fn over(ctx: &egui::Context, page: &mut super::Page, rect: Rect, link: &Link) {
     }
 }
 
+/// Files chosen for the page that asked, under the number of its question.
+pub type Chosen = (PageId, u64, Vec<String>);
+
 /// Asks the desktop for the files a page wants.
-pub fn choose(
-    state: &State,
-    link: &Link,
-    page: PageId,
-    id: u64,
-    event: Surface,
-    ctx: &egui::Context,
-) {
-    // The page goes on without a file until this window can choose one.
-    let _ = (state, event, ctx, keys::CTRL);
-    link.ask(&Ask::Input {
-        page,
-        event: Input::Reply {
-            id,
-            reply: Reply::Files(Vec::new()),
-        },
+pub(super) fn choose(to: &mpsc::Sender<Chosen>, page: PageId, ask: Surface, ctx: &egui::Context) {
+    let Surface::Files {
+        id,
+        title,
+        default,
+        folder,
+        save,
+        multiple,
+        filters,
+    } = ask
+    else {
+        return;
+    };
+    let (to, ctx) = (to.clone(), ctx.clone());
+    std::thread::spawn(move || {
+        let mut dialog = rfd::FileDialog::new().set_title(title);
+        let name = std::path::Path::new(&default);
+        if let Some(name) = name.file_name() {
+            dialog = dialog.set_file_name(name.to_string_lossy());
+        }
+        let endings = endings(&filters);
+        if !endings.is_empty() && !folder {
+            dialog = dialog.add_filter(filters.join(", "), &endings);
+        }
+        let one = |path: Option<std::path::PathBuf>| path.into_iter().collect();
+        let paths: Vec<_> = if save {
+            one(dialog.save_file())
+        } else if folder {
+            one(dialog.pick_folder())
+        } else if multiple {
+            dialog.pick_files().unwrap_or_default()
+        } else {
+            one(dialog.pick_file())
+        };
+        let paths = paths.iter().map(|p| p.to_string_lossy().into_owned());
+        let _ = to.send((page, id, paths.collect()));
+        ctx.request_repaint();
     });
+}
+
+/// The endings of names `filters` takes; none when one is a type, which says
+/// nothing of names.
+fn endings(filters: &[String]) -> Vec<&str> {
+    let ending = |f: &'_ String| -> Option<usize> { f.rfind('.').filter(|_| !f.contains('/')) };
+    let all: Option<Vec<&str>> = filters
+        .iter()
+        .map(|f| ending(f).map(|dot| &f[dot + 1..]))
+        .collect();
+    all.unwrap_or_default()
+}
+
+#[test]
+fn only_endings_narrow_the_files_offered() {
+    let list = |names: &[&str]| names.iter().map(|n| n.to_string()).collect::<Vec<_>>();
+    assert_eq!(endings(&list(&[".pdf", "*.txt"])), ["pdf", "txt"]);
+    assert!(endings(&list(&[".pdf", "image/*"])).is_empty());
 }

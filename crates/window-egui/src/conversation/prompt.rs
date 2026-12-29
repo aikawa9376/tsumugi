@@ -446,7 +446,7 @@ impl Editor {
             if prompt::queue::offers_side_chat(hosts, tab)
                 && ui
                     .add_enabled(
-                        can && !prompt::queue::side_chat_busy(&state.prompt, tab),
+                        can && !prompt::queue::side_chat_busy(&state.view.prompt, tab),
                         egui::Button::new("Side chat"),
                     )
                     .clicked()
