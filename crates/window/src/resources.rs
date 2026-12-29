@@ -7,6 +7,7 @@ use tsumugi_protocol::{Answer, Ask};
 
 use crate::bridge::AppCtx;
 use crate::components::{Button, Dialog};
+use tsumugi_window_shared::resources::resource_ask;
 
 #[component]
 pub(crate) fn ResourceSheet() -> Element {
@@ -62,25 +63,14 @@ fn Form(place: Place, editing: Option<tsumugi_model::Resource>, memo: bool) -> E
             if busy() {
                 return;
             }
-            let said = |text: String| Some(text).filter(|t| !t.trim().is_empty());
-            let ask = match &editing_id {
-                Some(id) => Ask::DescribeResource {
-                    id: id.clone(),
-                    label: said(label()),
-                    note: said(note()),
-                },
-                None if memo => Ask::KeepMemo {
-                    dir: dir.clone(),
-                    title: label(),
-                    note: said(note()),
-                },
-                None => Ask::KeepResource {
-                    dir: dir.clone(),
-                    target: target(),
-                    label: said(label()),
-                    note: said(note()),
-                },
-            };
+            let ask = resource_ask(
+                editing_id.as_deref(),
+                memo,
+                &dir,
+                &target(),
+                &label(),
+                &note(),
+            );
             busy.set(true);
             error.set(None);
             let answer = app.ask_in(&environment, ask);

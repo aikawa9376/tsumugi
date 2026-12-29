@@ -2,23 +2,16 @@
 
 use dioxus::prelude::*;
 use tsumugi_core::host::Link;
-use tsumugi_model::mcp::McpScope;
 use tsumugi_model::{Agent, EnvironmentId};
-use tsumugi_protocol::{Answer, Ask, BOT_MCP_SERVERS, McpServerList, McpServerView};
+use tsumugi_protocol::{Answer, Ask, BOT_MCP_SERVERS, McpServerView};
 
 use crate::bridge::AppCtx;
 use crate::components::Button;
+use tsumugi_window_shared::bot_sheet::selected_bots;
 
 /// Whether the work host keeps which bot has which server.
 pub(super) fn speaks(link: Option<&Link>) -> bool {
     matches!(link, Some(Link::Ready { version }) if *version >= BOT_MCP_SERVERS)
-}
-
-fn selected_bots(list: McpServerList) -> Vec<McpServerView> {
-    list.servers
-        .into_iter()
-        .filter(|view| view.server.scope() == McpScope::Bots)
-        .collect()
 }
 
 /// The ids in `on` are the servers the bot has.
@@ -109,8 +102,8 @@ fn ServerList(
 
 #[cfg(test)]
 mod tests {
-    use tsumugi_model::mcp::{McpOrigin, McpServer, McpTransport};
-    use tsumugi_protocol::Version;
+    use tsumugi_model::mcp::{McpOrigin, McpScope, McpServer, McpTransport};
+    use tsumugi_protocol::{McpServerList, Version};
 
     use super::*;
 

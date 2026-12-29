@@ -16,7 +16,15 @@ use tsumugi_core::completion;
 mod complete;
 mod components;
 mod connection;
-mod connector_callback;
+mod connector_callback {
+    pub(crate) use tsumugi_window_shared::connector_callback::{Ended, Listener, WAIT};
+
+    pub(crate) async fn open(url: &str) -> Option<Listener> {
+        let listener = tsumugi_window_shared::connector_callback::bind(url).await;
+        crate::bridge::open_args([url]);
+        listener
+    }
+}
 mod console;
 mod console_read;
 mod content;

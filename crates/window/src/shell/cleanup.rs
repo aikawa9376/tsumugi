@@ -6,6 +6,7 @@ use dioxus::prelude::*;
 use tsumugi_core::msg::Msg;
 use tsumugi_core::overlay::hints;
 use tsumugi_core::worktree::cleanup_size;
+use tsumugi_window_shared::worktrees::cleanup_name;
 
 use crate::bridge::AppCtx;
 use crate::components::{Dialog, KeyHint, ListRow, PlaceMark};
@@ -48,12 +49,7 @@ pub(crate) fn CleanupDialog() -> Element {
                 }
                 for (i, row) in rows.into_iter().enumerate() {
                     {
-                        let name = row.entry.standing.branch.clone().unwrap_or_else(|| {
-                            row.entry.path.file_name().map_or_else(
-                                || row.entry.path.display().to_string(),
-                                |f| f.to_string_lossy().into_owned(),
-                            )
-                        });
+                        let name = cleanup_name(&row.entry);
                         let facts = row.facts(now).join(" · ");
                         let mark = if row.selected { "[x]" } else if row.choosable() { "[ ]" } else { "[-]" };
                         let pin_label = if row.entry.standing.pinned { "Unpin" } else { "Pin" };

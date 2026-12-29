@@ -55,6 +55,11 @@ struct App {
 }
 
 impl eframe::App for App {
+    /// What a scroll or a field held is of this run; the layout has a file.
+    fn persist_egui_memory(&self) -> bool {
+        false
+    }
+
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
         let now = Instant::now();
         self.input.guard(&mut raw.events, now);

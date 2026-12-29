@@ -188,10 +188,9 @@ impl Editor {
             } else {
                 ("Pause", "Pause; times that pass are not run")
             };
-            let toggle = ui
-                .add_enabled(!busy, egui::Button::new(label))
-                .on_hover_text(does);
-            if toggle.clicked() {
+            let toggle = ui.scope(|ui| parts::button(ui, theme, plain, label, !busy));
+            toggle.response.on_hover_text(does);
+            if toggle.inner {
                 let set = Ask::SetScheduleEnabled {
                     id: id.clone(),
                     enabled: enable,

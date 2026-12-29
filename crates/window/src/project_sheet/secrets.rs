@@ -3,26 +3,10 @@ use tsumugi_core::host::Link;
 use tsumugi_core::project_secrets::{Draft, KINDS, kind_label};
 use tsumugi_model::time::{ago, now_ms};
 use tsumugi_protocol::{PROJECT_SECRETS, ProjectSecret, ProjectSecretKind};
+use tsumugi_window_shared::project_sheet::summary;
 
 pub(super) fn speaks(link: Option<&Link>) -> bool {
     matches!(link, Some(Link::Ready { version }) if *version >= PROJECT_SECRETS)
-}
-
-fn summary(entry: &ProjectSecret, now: u64) -> String {
-    let value = match entry.kind {
-        ProjectSecretKind::Variable => entry.value.clone().unwrap_or_default(),
-        ProjectSecretKind::Secret if entry.set => format!(
-            "Set · updated {}",
-            ago(now.saturating_sub(entry.updated_ms))
-        ),
-        ProjectSecretKind::Secret => "Not set".into(),
-    };
-    let count = entry.allowed_commands.len();
-    let plural = if count == 1 { "" } else { "s" };
-    format!(
-        "{} · {value} · {count} allowed command{plural}",
-        kind_label(entry.kind)
-    )
 }
 
 #[derive(Default)]
