@@ -13,6 +13,7 @@ mod tests;
 
 #[derive(Default)]
 struct Stage {
+    close: bool,
     zoom: Option<f32>,
     layout: Option<Layout>,
     restored: bool,
@@ -54,6 +55,12 @@ impl Part for Stage {
     }
     fn effect(&mut self, state: &State, effect: Effect, out: &mut Vec<Msg>) -> Option<Effect> {
         match effect {
+            Effect::CloseWindow => self.close = true,
+            Effect::OpenWindow => {
+                if let Err(e) = another() {
+                    out.push(Msg::Notice(format!("Cannot open another window: {e}")));
+                }
+            }
             Effect::Zoom(level) => self.zoom = Some(level as f32),
             Effect::KeepLayout(layout) => self.layout = Some(layout),
             Effect::EndShell { environment, id } if environment == state.view.hosts.environment => {
@@ -142,6 +149,9 @@ impl Part for Stage {
     fn show(&mut self, ctx: &egui::Context, draw: &mut Draw<'_>) {
         #[cfg(target_os = "linux")]
         attachments::receive(ctx, draw);
+        if std::mem::take(&mut self.close) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
         if let Some(level) = self.zoom.take() {
             ctx.set_zoom_factor(level);
         }
@@ -173,4 +183,12 @@ impl Part for Stage {
 
 pub fn part() -> Box<dyn Part> {
     Box::<Stage>::default()
+}
+
+fn another() -> std::io::Result<()> {
+    let mut child = std::process::Command::new(std::env::current_exe()?)
+        .stdin(std::process::Stdio::null())
+        .spawn()?;
+    std::thread::spawn(move || child.wait());
+    Ok(())
 }

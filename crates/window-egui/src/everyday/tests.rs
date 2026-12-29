@@ -46,3 +46,14 @@ fn zoom_uses_the_latest_absolute_level() {
     }
     assert_eq!(stage.zoom, Some(1.1));
 }
+
+#[test]
+fn close_targets_the_viewport() {
+    let mut stage = Stage::default();
+    assert!(
+        stage
+            .effect(&State::default(), Effect::CloseWindow, &mut Vec::new())
+            .is_none()
+    );
+    assert!(stage.close);
+}
