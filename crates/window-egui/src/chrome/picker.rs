@@ -89,6 +89,16 @@ fn mark(mark: Mark) -> (Icon, Option<&'static str>) {
     }
 }
 
+#[test]
+fn list_room_reserves_the_field_and_hints() {
+    assert_eq!(list_room(1080.), 352.);
+    assert_eq!(list_room(480.), 264.);
+}
+
+fn list_room(height: f32) -> f32 {
+    (height - 48. - 168.).clamp(64., 352.)
+}
+
 pub fn show(ctx: &egui::Context, draw: &mut Draw<'_>) {
     let view = &draw.state.view;
     let Some(picking) = open(view) else {
@@ -98,7 +108,7 @@ pub fn show(ctx: &egui::Context, draw: &mut Draw<'_>) {
     let response = egui::Modal::new(egui::Id::unique("picker"))
         .frame(egui::Frame::popup(&ctx.global_style()).inner_margin(14.))
         .show(ctx, |ui| {
-            ui.set_width((room.x - 80.).min(760.));
+            ui.set_width((room.x - 80.).clamp(160., 612.));
             match picking {
                 Picking::Go(picker) => go(ui, picker, draw),
                 Picking::Resume(list) => super::lists::resume(ui, list, draw),
@@ -107,6 +117,12 @@ pub fn show(ctx: &egui::Context, draw: &mut Draw<'_>) {
                 Picking::Commands(list) => super::lists::commands(ui, list, draw),
                 Picking::CatchUp(list) => super::catch_up::show(ui, list, draw),
             }
+            ui.horizontal_wrapped(|ui| {
+                for hint in tsumugi_core::overlay::hints::picker(&view.chrome.keymap, picking) {
+                    crate::theme::keycap(ui, &hint.keys, draw.theme);
+                    ui.colored_label(draw.theme.var("--text-3"), hint.does);
+                }
+            });
         });
     if response.should_close() {
         draw.out.push(Msg::PickerClose);
@@ -121,13 +137,13 @@ fn go(ui: &mut egui::Ui, picker: &GoPicker, draw: &mut Draw<'_>) {
         Purpose::Neovim => "Open Neovim in a directory",
         Purpose::Attach(_) => "Attach a file of the worktree or a resource",
     };
-    ui.colored_label(draw.theme.quiet, title);
+    ui.label(egui::RichText::new(title).font(crate::theme::bold(17.)));
     if picker.mode == Mode::List {
         field(ui, &picker.list, draw);
         scopes(ui, picker, draw);
     }
     ui.add_space(4.);
-    let height = (ui.ctx().content_rect().height() * 0.6).max(160.);
+    let height = list_room(ui.ctx().content_rect().height());
     egui::ScrollArea::vertical()
         .max_height(height)
         .min_scrolled_height(height)
@@ -185,6 +201,10 @@ pub(super) fn line(
     if on || response.hovered() {
         let fill = if on { "--select" } else { "--track" };
         ui.painter().rect_filled(rect, 6, theme.var(fill));
+    }
+    if on {
+        ui.painter()
+            .rect_filled(rect.with_max_x(rect.left() + 2.), 0., theme.accent);
     }
     let id = egui::Id::unique("picker-cursor");
     if on && ui.data(|d| d.get_temp::<usize>(id)) != Some(i) {
