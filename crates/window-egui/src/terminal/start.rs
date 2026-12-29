@@ -113,6 +113,34 @@ impl Hub {
     pub fn receive(&self) -> Vec<Msg> {
         let mut store = self.0.borrow_mut();
         let mut out = Vec::new();
+        let mut live = BTreeSet::new();
+        let mut typed = std::collections::BTreeMap::new();
+        for (tab, e) in &store.entries {
+            if let Tab::Session(env, id) = tab
+                && e.error.is_none()
+                && e.pane.as_ref().is_none_or(|p| !p.exited())
+            {
+                live.insert((env.clone(), id.clone()));
+                if let Some(p) = &e.pane
+                    && let Some(at) = p.last_input_ms()
+                {
+                    typed.insert(p.id(), at);
+                }
+            }
+        }
+        if live != store.live {
+            store.live = live.clone();
+            out.push(Msg::PanesLive(live));
+        }
+        if typed != store.typed
+            && let Some(env) = store.entries.keys().next().map(|t| t.environment().clone())
+        {
+            store.typed = typed.clone();
+            out.push(Msg::Typed {
+                environment: env,
+                inputs: typed,
+            });
+        }
         let Store { pending, ready, .. } = &mut *store;
         pending.retain(|p| {
             let result = match p.result.try_recv() {

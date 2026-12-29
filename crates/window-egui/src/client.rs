@@ -46,6 +46,8 @@ pub fn allowed(request: &Request) -> bool {
             | Request::TerminalOpened { .. }
             | Request::TerminalClosed { .. }
             | Request::Release { .. }
+            | Request::Redrawn { .. }
+            | Request::Typed { .. }
     )
 }
 

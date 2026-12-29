@@ -41,6 +41,10 @@ use tsumugi_term::{Daemon, Palette, Pane, Screen, Size};
 pub struct Hub(Rc<RefCell<Store>>);
 #[derive(Default)]
 struct Store {
+    checks: Option<tokio::sync::watch::Sender<Option<(String, tsumugi_model::Agent)>>>,
+    active: Option<Tab>,
+    live: BTreeSet<(EnvironmentId, String)>,
+    typed: std::collections::BTreeMap<u128, u64>,
     pending: Vec<start::Pending>,
     ready: HashMap<Tab, start::Ready>,
     context: Option<Services>,
@@ -57,6 +61,7 @@ struct Services {
 struct Entry {
     visible: Arc<AtomicBool>,
     seen: bool,
+    output: Arc<AtomicBool>,
     attached: mpsc::Receiver<Result<Arc<Pane>, String>>,
     pane: Option<Arc<Pane>>,
     error: Option<String>,
@@ -91,6 +96,42 @@ impl Hub {
     ) {
         let mut s = self.0.borrow_mut();
         if let (Some(gpu), Some(runtime), Some(link)) = (gpu, &state.runtime, &state.link) {
+            if s.checks.is_none() {
+                let (tx, rx) = tokio::sync::watch::channel(None);
+                let host = link.clone();
+                runtime.spawn(tsumugi_window_shared::dialog::dialog_checks(
+                    rx,
+                    move |(session, agent)| {
+                        let req = tsumugi_protocol::Request::Redrawn { session, agent };
+                        if crate::client::allowed(&req) {
+                            host.send(req);
+                        }
+                    },
+                ));
+                s.checks = Some(tx);
+            }
+            let active = state.view.content.active().filter(|tab| {
+                matches!(tab,Tab::Session(env,_) if env==&state.view.hosts.environment)
+                    && !state.view.content.conversation(tab)
+            });
+            if s.active.as_ref() != active
+                || active
+                    .and_then(|tab| s.entries.get(tab))
+                    .is_some_and(|e| e.output.swap(false, Ordering::Relaxed))
+            {
+                s.active = active.cloned();
+                let target = active.and_then(|tab| match tab {
+                    Tab::Session(env, id) => state
+                        .view
+                        .hosts
+                        .session(env, id)
+                        .map(|(_, session)| (id.clone(), session.agent)),
+                    _ => None,
+                });
+                if let Some(tx) = &s.checks {
+                    tx.send_replace(target);
+                }
+            }
             s.context = Some(Services {
                 ctx: ctx.clone(),
                 link: link.clone(),
@@ -326,6 +367,7 @@ impl Entry {
         let size = display.resize(rect, ctx.pixels_per_point(), font);
         let (tx, attached) = mpsc::channel();
         let mut images = media::Images::default();
+        let output = Arc::new(AtomicBool::new(true));
         let (visible, pane, palette) = if let Some(r) = ready {
             r.pane.resize(size);
             images.dirty = r.dirty;
@@ -333,6 +375,7 @@ impl Entry {
         } else {
             let visible = Arc::new(AtomicBool::new(true));
             let on = visible.clone();
+            let changed = output.clone();
 
             let dirty = images.dirty.clone();
             dirty.store(true, Ordering::Relaxed);
@@ -343,6 +386,7 @@ impl Entry {
                 let wake = ctx.clone();
                 let result = Pane::attach(&daemon, id, size, &palette, move || {
                     dirty.store(true, Ordering::Relaxed);
+                    changed.store(true, Ordering::Relaxed);
                     if on.load(Ordering::Relaxed) {
                         wake.request_repaint();
                     }
@@ -359,6 +403,7 @@ impl Entry {
         Ok(Self {
             visible,
             seen: true,
+            output,
             attached,
             pane,
             error: None,
