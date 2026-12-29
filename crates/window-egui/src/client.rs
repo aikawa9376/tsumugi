@@ -339,6 +339,11 @@ impl State {
         let asked = matches!(&msg, Msg::MenuRun { .. } | Msg::PickerChoose(_))
             || matches!(&msg, Msg::PickerKey(key) if key.key == "Enter");
         let mut missing = false;
+        if let Msg::Key { probe, .. } | Msg::Perform { probe, .. } = &mut msg {
+            probe.inserting = self.view.prompt.mode.0.starts_with("insert");
+        }
+        // Not drawn yet: `]]` would take the keys where nothing shows them.
+        self.view.chrome.panels.layout.show_details = false;
         for effect in step(&mut self.view, msg) {
             match effect {
                 Effect::Host {

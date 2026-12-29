@@ -5,9 +5,12 @@ use crate::{client::State, sidebar::Draw, terminal::gpu};
 use eframe::egui::{self, Rect, Ui, vec2};
 use std::{
     sync::{Arc, mpsc},
-    time::Instant,
+    time::{Duration, Instant},
 };
-use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
+use tokio::{
+    sync::mpsc::{UnboundedSender, unbounded_channel},
+    task::JoinHandle,
+};
 use tsumugi_core::{effect::Effect, msg::Msg};
 use tsumugi_nvim::{Candidate, Embedded, Event, Popup, notation};
 use tsumugi_protocol::{Answer, Ask, HostPath};
@@ -16,6 +19,9 @@ use tsumugi_window_shared::{
     link::Link,
     prompt::{commands as offered_commands, mode_of, offered},
 };
+
+/// How long a key or an action waits for Neovim to answer something else.
+const ANSWER: Duration = Duration::from_millis(200);
 
 enum Command {
     Key(String),
@@ -33,6 +39,7 @@ enum Command {
 
 enum Update {
     Frame(Box<Frame>),
+    Written(String),
     Height(usize),
     Tell(Box<Msg>),
     Notice(String),
@@ -42,7 +49,6 @@ enum Update {
 struct Frame {
     screen: Arc<Screen>,
     mode: (&'static str, &'static str),
-    text: String,
     popup: Option<Popup>,
     /// The command line being typed, or what Neovim last said.
     line: Option<String>,
@@ -102,10 +108,8 @@ impl Field {
     ) -> Option<String> {
         while let Ok(update) = self.updates.try_recv() {
             match update {
-                Update::Frame(frame) => {
-                    text.clone_from(&frame.text);
-                    self.frame = Some(*frame);
-                }
+                Update::Frame(frame) => self.frame = Some(*frame),
+                Update::Written(now) => *text = now,
                 Update::Height(rows) => self.height = rows,
                 Update::Tell(msg) => out.push(*msg),
                 Update::Notice(line) => out.push(Msg::Notice(line)),
@@ -252,34 +256,62 @@ async fn run(
         let _ = nvim.put_back(&text).await;
     }
     tell(Update::Tell(Box::new(Msg::PromptRuns(true))));
+    // Neovim answers nothing while it waits for the rest of a command, as
+    // after the first `]` of `]]`, but takes keys: nothing here may wait for
+    // an answer before it passes on the key that ends the wait.
+    let mut asked: Option<JoinHandle<()>> = None;
+    let mut reading: Option<JoinHandle<Option<String>>> = None;
+    let mut stale = false;
     loop {
+        if stale && reading.is_none() {
+            stale = false;
+            let nvim = nvim.clone();
+            reading = Some(tokio::spawn(async move { nvim.text().await.ok() }));
+        }
         tokio::select! {
+            text = async { reading.as_mut().expect("read").await }, if reading.is_some() => {
+                reading = None;
+                if let Ok(Some(text)) = text {
+                    tell(Update::Written(text));
+                }
+            }
             command = commands.recv() => {
-                // Refused while Neovim quits, which its events tell.
-                let _ = match command {
-                    None => {
-                        let _ = nvim.quit().await;
-                        return Ok(());
-                    }
-                    Some(Command::Key(keys)) => nvim.input(&keys).await,
-                    Some(Command::Text(text, true)) => nvim.paste(&text).await,
-                    Some(Command::Text(text, false)) => nvim.type_text(&text).await,
-                    Some(Command::Resize(cols, rows)) => nvim.resize(cols, rows).await,
-                    Some(Command::Replace(text)) => match nvim.take_text().await {
-                        Ok(_) => nvim.put_back(&text).await,
-                        Err(err) => Err(err),
-                    },
-                    Some(Command::Consume(text)) => nvim.consume_text(&text).await.map(|_| ()),
-                    Some(Command::Candidates(list)) => nvim.set_candidates(&list).await,
-                    Some(Command::Commands(list)) => nvim.set_commands(&list).await,
-                    Some(Command::Root(root)) => nvim.set_root(root.as_deref()).await,
-                    Some(Command::Write) => nvim.start_writing().await,
+                let Some(command) = command else {
+                    let _ = tokio::time::timeout(ANSWER, nvim.quit()).await;
+                    return Ok(());
                 };
+                let typed = match command {
+                    Command::Key(keys) => Ok(keys),
+                    Command::Text(text, false) => Ok(text.replace('<', "<lt>")),
+                    command => Err(command),
+                };
+                match typed {
+                    Ok(keys) => {
+                        // After what was asked before it, as a paste, unless
+                        // that itself waits for a key.
+                        if let Some(before) = &mut asked
+                            && tokio::time::timeout(ANSWER, before).await.is_ok()
+                        {
+                            asked = None;
+                        }
+                        // Refused while Neovim quits, which its events tell.
+                        let _ = nvim.input(&keys).await;
+                    }
+                    Err(command) => {
+                        let (nvim, before) = (nvim.clone(), asked.take());
+                        asked = Some(tokio::spawn(async move {
+                            if let Some(before) = before {
+                                let _ = before.await;
+                            }
+                            ask(&nvim, command).await;
+                        }));
+                    }
+                }
             }
             event = rx.recv() => match event {
                 None => return Ok(()),
                 Some(Event::Redraw) => {
-                    let text = nvim.text().await.unwrap_or_default();
+                    stale = true;
                     let state = nvim.state();
                     let mut screen = state.screen();
                     screen.background = palette.background;
@@ -290,7 +322,6 @@ async fn run(
                     tell(Update::Frame(Box::new(Frame {
                         screen: Arc::new(screen),
                         mode: mode_of(&state),
-                        text,
                         popup: state.popup().cloned(),
                         line,
                     })));
@@ -298,14 +329,25 @@ async fn run(
                 Some(Event::Height(rows)) => tell(Update::Height(rows)),
                 Some(Event::Shell(on)) => tell(Update::Tell(Box::new(Msg::PromptShell(on)))),
                 Some(Event::CommandsWanted) => tell(Update::Tell(Box::new(Msg::CommandsWanted))),
-                Some(Event::Action(name)) => tell(match name.parse() {
-                    Ok(action) => Update::Tell(Box::new(Msg::Perform {
-                        action,
-                        key: None,
-                        probe: Box::default(),
-                    })),
-                    Err(err) => Update::Notice(format!("cannot run {name}: {err}")),
-                }),
+                Some(Event::Action(name)) => {
+                    // The action may send what is written, to its last letter.
+                    if let Some(older) = reading.take() {
+                        older.abort();
+                    }
+                    if let Ok(Ok(text)) = tokio::time::timeout(ANSWER, nvim.text()).await {
+                        tell(Update::Written(text));
+                    } else {
+                        stale = true;
+                    }
+                    tell(match name.parse() {
+                        Ok(action) => Update::Tell(Box::new(Msg::Perform {
+                            action,
+                            key: None,
+                            probe: Box::default(),
+                        })),
+                        Err(err) => Update::Notice(format!("cannot run {name}: {err}")),
+                    });
+                }
                 Some(Event::PathsWanted { id, root, typed }) => {
                     let root = (!root.is_empty()).then(|| HostPath::local(root));
                     let answer = link.ask(Ask::PathEntries { root, typed });
@@ -328,6 +370,25 @@ async fn run(
             },
         }
     }
+}
+
+/// Asks Neovim for what is no key; refused while it quits.
+async fn ask(nvim: &Embedded, command: Command) {
+    let _ = match command {
+        Command::Key(keys) => nvim.input(&keys).await,
+        Command::Text(text, true) => nvim.paste(&text).await,
+        Command::Text(text, false) => nvim.type_text(&text).await,
+        Command::Resize(cols, rows) => nvim.resize(cols, rows).await,
+        Command::Replace(text) => match nvim.take_text().await {
+            Ok(_) => nvim.put_back(&text).await,
+            Err(err) => Err(err),
+        },
+        Command::Consume(text) => nvim.consume_text(&text).await.map(|_| ()),
+        Command::Candidates(list) => nvim.set_candidates(&list).await,
+        Command::Commands(list) => nvim.set_commands(&list).await,
+        Command::Root(root) => nvim.set_root(root.as_deref()).await,
+        Command::Write => nvim.start_writing().await,
+    };
 }
 
 fn light(c: Rgb) -> bool {
