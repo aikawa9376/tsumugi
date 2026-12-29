@@ -22,6 +22,7 @@ use tsumugi_core::{
 };
 use tsumugi_model::EnvironmentId;
 use tsumugi_window_shared::bot_picture;
+pub(crate) use view::{bytes, chips};
 
 pub type Recall = (Tab, bool, Vec<String>);
 

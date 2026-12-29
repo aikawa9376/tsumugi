@@ -441,8 +441,8 @@ impl Stage {
     }
 }
 
-pub(crate) fn markdown(ui: &mut Ui, text: &str, draw: &Draw<'_>) {
-    crate::chrome::issue::body(ui, text, draw)
+pub(crate) fn markdown(ui: &mut Ui, text: &str, draw: &mut Draw<'_>) {
+    crate::markdown::show(ui, text, 13., draw)
 }
 fn issue_id(item: &Item) -> Option<&str> {
     match item.own() {

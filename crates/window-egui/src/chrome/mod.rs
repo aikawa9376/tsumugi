@@ -1,4 +1,5 @@
 pub mod banner;
+mod bar;
 mod catch_up;
 pub mod empty;
 pub mod ended;

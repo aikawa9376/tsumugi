@@ -85,6 +85,7 @@ impl Part for Stage {
                     }
                 });
                 page.load(ui, draw.state, tab);
+                page.play(ui.ctx());
                 let (rect, r) = ui.allocate_exact_size(
                     egui::vec2(room.x, (room.y - 48.).max(1.)),
                     egui::Sense::drag(),
@@ -120,14 +121,23 @@ impl Part for Stage {
 
 enum Document {
     Text(String),
-    Image(egui::ColorImage, usize),
+    Image(Vec<Frame>, usize),
     Log(String, Option<usize>),
 }
+/// A picture, and how long it stands before the next where there are several.
+type Frame = (egui::ColorImage, std::time::Duration);
+/// How much the frames of one moving picture may take.
+const MOVING: usize = 160 << 20;
 type Read = Result<Document, String>;
 #[derive(Default)]
 struct Page {
     waiting: Option<mpsc::Receiver<Read>>,
     picture: Option<TextureHandle>,
+    frames: Vec<Frame>,
+    /// The frame shown, since when, and whether it was stopped there.
+    frame: usize,
+    since: Option<std::time::Instant>,
+    still: bool,
     error: Option<String>,
     text: Option<String>,
     lines: Vec<std::ops::Range<usize>>,
@@ -152,16 +162,47 @@ fn picture(url: &str) -> Read {
     image(&bytes, 1)
 }
 fn image(bytes: &[u8], pages: usize) -> Read {
+    if image::guess_format(bytes).is_ok_and(|f| f == image::ImageFormat::Gif)
+        && let Some(frames) = moving(bytes)
+    {
+        return Ok(Document::Image(frames, pages));
+    }
     let pixels = image::load_from_memory(bytes)
         .map_err(|e| e.to_string())?
         .into_rgba8();
     Ok(Document::Image(
-        egui::ColorImage::from_rgba_unmultiplied(
-            [pixels.width() as usize, pixels.height() as usize],
-            pixels.as_raw(),
-        ),
+        vec![(shown(&pixels), Default::default())],
         pages,
     ))
+}
+fn shown(pixels: &image::RgbaImage) -> egui::ColorImage {
+    egui::ColorImage::from_rgba_unmultiplied(
+        [pixels.width() as usize, pixels.height() as usize],
+        pixels.as_raw(),
+    )
+}
+/// The frames of a moving picture; none where it cannot be read, has one, or
+/// takes too much.
+fn moving(bytes: &[u8]) -> Option<Vec<Frame>> {
+    use image::AnimationDecoder;
+    let gif = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(bytes)).ok()?;
+    let (mut frames, mut taken) = (Vec::new(), 0);
+    for frame in gif.into_frames() {
+        let frame = frame.ok()?;
+        let delay = std::time::Duration::from(frame.delay());
+        // As browsers do with a frame that says next to nothing.
+        let delay = if delay.as_millis() < 20 {
+            std::time::Duration::from_millis(100)
+        } else {
+            delay
+        };
+        taken += frame.buffer().as_raw().len();
+        if taken > MOVING {
+            return None;
+        }
+        frames.push((shown(frame.buffer()), delay));
+    }
+    (frames.len() > 1).then_some(frames)
 }
 fn local(path: &Path, page: usize) -> Read {
     match FileKind::of(path) {
@@ -201,9 +242,17 @@ impl Page {
             };
             self.waiting = None;
             match read {
-                Ok(Document::Image(image, pages)) => {
+                Ok(Document::Image(frames, pages)) => {
                     self.pages = pages;
-                    self.picture = Some(ui.ctx().load_texture("viewer", image, Default::default()))
+                    self.frame = 0;
+                    self.since = None;
+                    self.frames = frames;
+                    let first = self.frames.first().map(|(image, _)| image.clone());
+                    self.picture = first
+                        .map(|image| ui.ctx().load_texture("viewer", image, Default::default()));
+                    if self.frames.len() < 2 {
+                        self.frames.clear();
+                    }
                 }
                 Ok(Document::Text(text)) => self.text = Some(text),
                 Ok(Document::Log(text, error)) => {
@@ -300,6 +349,28 @@ impl Page {
         }
     }
 }
+impl Page {
+    /// Shows the frame whose turn it is, and wakes the window for the next.
+    fn play(&mut self, ctx: &egui::Context) {
+        let (false, Some(texture)) = (self.still || self.frames.is_empty(), &mut self.picture)
+        else {
+            return;
+        };
+        let now = std::time::Instant::now();
+        let since = *self.since.get_or_insert(now);
+        let stands = self.frames[self.frame].1;
+        let passed = now - since;
+        if passed < stands {
+            ctx.request_repaint_after(stands - passed);
+            return;
+        }
+        self.frame = (self.frame + 1) % self.frames.len();
+        self.since = Some(now);
+        let (image, stands) = &self.frames[self.frame];
+        texture.set(image.clone(), Default::default());
+        ctx.request_repaint_after(*stands);
+    }
+}
 #[derive(Default)]
 pub struct Pane(HashMap<(WindowId, Tab), Page>);
 impl pane_router::Pane for Pane {
@@ -364,6 +435,10 @@ impl pane_router::Pane for Pane {
                 V::ZoomIn => page.zoom = page.zoom.zoom_in(),
                 V::ZoomOut => page.zoom = page.zoom.zoom_out(),
                 V::ZoomFit => page.zoom = Zoom::FIT,
+                V::PlayToggle => {
+                    page.still = !page.still;
+                    page.since = None
+                }
                 V::PageNext if page.page + 1 < page.pages => page.page += 1,
                 V::PagePrev => page.page = page.page.saturating_sub(1),
                 V::Reload => *page = Page::default(),
@@ -385,6 +460,7 @@ impl pane_router::Pane for Pane {
             offset = Some(0.)
         }
         page.load(ui, draw.state, tab);
+        page.play(ui.ctx());
         let mut area = ScrollArea::both().auto_shrink([false, false]);
         let stride = 20. + ui.spacing().item_spacing.y;
         if let Some(at) = page.start.take() {
@@ -405,7 +481,16 @@ impl pane_router::Pane for Pane {
             area.show(ui, |ui| {
                 go(ui);
                 let size = fit(texture.resolution_vec2(), room, page.zoom);
-                let r = ui.add(egui::Image::new((texture.id(), size)).sense(egui::Sense::click()));
+                // In the middle of the room it leaves.
+                let space = (room - size).max(Vec2::ZERO) / 2.;
+                ui.add_space(space.y);
+                let picture = egui::Image::new((texture.id(), size)).sense(egui::Sense::click());
+                let row = ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 0.;
+                    ui.add_space(space.x);
+                    ui.add(picture)
+                });
+                let r = row.inner;
                 if r.double_clicked()
                     && !matches!(tab,Tab::Viewer(_,p)if FileKind::of(p)==FileKind::Pdf)
                 {
@@ -416,8 +501,18 @@ impl pane_router::Pane for Pane {
             if matches!(tab,Tab::Viewer(_,p)if FileKind::of(p)==FileKind::Markdown) {
                 area.show(ui, |ui| {
                     go(ui);
-                    ui.set_width(room.x.max(1.));
-                    crate::details::markdown(ui, text, draw)
+                    // Its words in a column in the middle.
+                    let side = ((room.x - 860.) / 2.).max(16.);
+                    ui.add_space(20.);
+                    ui.horizontal_top(|ui| {
+                        ui.spacing_mut().item_spacing.x = 0.;
+                        ui.add_space(side);
+                        ui.vertical(|ui| {
+                            ui.set_width((room.x - side * 2.).max(1.));
+                            crate::markdown::show(ui, text, 15., draw)
+                        });
+                    });
+                    ui.add_space(20.);
                 });
             } else {
                 area.show_rows(ui, 20., page.lines.len(), |ui, rows| {

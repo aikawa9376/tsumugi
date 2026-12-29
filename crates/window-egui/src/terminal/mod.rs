@@ -431,7 +431,7 @@ impl Store {
                 }
             }
         }
-        e.pointer(ui, rect, id, out, &p, size);
+        e.pointer(ui, rect, id, tab.environment(), out, &p, size);
         #[cfg(unix)]
         let editor = e.editor.as_mut().and_then(|g| g.frame(size, &e.palette));
         #[cfg(not(unix))]
@@ -557,11 +557,13 @@ impl Entry {
         }
         self.preedit = text;
     }
+    #[allow(clippy::too_many_arguments)]
     fn pointer(
         &mut self,
         ui: &mut egui::Ui,
         rect: Rect,
         id: Option<WindowId>,
+        env: &EnvironmentId,
         out: &mut Vec<Msg>,
         p: &Pane,
         size: Size,
@@ -633,7 +635,11 @@ impl Entry {
             {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                 if r.clicked() {
-                    ui.ctx().open_url(egui::OpenUrl::new_tab(uri));
+                    out.push(Msg::OpenLink {
+                        environment: env.clone(),
+                        url: uri,
+                        modifier: ui.input(|i| i.modifiers.shift),
+                    });
                     return;
                 }
             }

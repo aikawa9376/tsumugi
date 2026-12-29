@@ -1,11 +1,6 @@
 use crate::sidebar::Draw;
 use eframe::egui::{self, ViewportCommand as Command, vec2};
-use tsumugi_core::{
-    actions::{ACTIONS, Action},
-    icons::Icon,
-    msg::Msg,
-    tree,
-};
+use tsumugi_core::{actions::Action, icons::Icon, msg::Msg, tree};
 
 #[test]
 fn switches_use_core_actions() {
@@ -68,20 +63,7 @@ fn brand(ui: &mut egui::Ui, d: &mut Draw<'_>) {
     if let Some(tex) = logo {
         ui.image((tex.id(), vec2(23., 23.)));
     }
-    ui.menu_button("Tsumugi ⌄", |ui| {
-        egui::ScrollArea::vertical()
-            .max_height(440.)
-            .show(ui, |ui| {
-                for spec in ACTIONS {
-                    if let Some(label) = spec.bar
-                        && ui.button(label).clicked()
-                    {
-                        d.out.push(perform(spec.action.clone()));
-                        ui.close();
-                    }
-                }
-            });
-    });
+    super::bar::show(ui, d);
 }
 
 pub fn show(ui: &mut egui::Ui, d: &mut Draw<'_>) {

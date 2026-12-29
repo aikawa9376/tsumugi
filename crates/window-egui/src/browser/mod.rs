@@ -529,6 +529,19 @@ impl Part for Stage {
             } if environment == *here => {
                 pool(|pool| pool.open_at(environment, worktree, url, how, out));
             }
+            // What the settings send to the system's own browser.
+            Effect::Open {
+                environment,
+                target,
+            } if environment == *here
+                && ["https://", "http://"]
+                    .iter()
+                    .any(|s| target.starts_with(s)) =>
+            {
+                if let Some(ctx) = state.context() {
+                    ctx.open_url(eframe::egui::OpenUrl::new_tab(target));
+                }
+            }
             Effect::OpenPort {
                 environment, url, ..
             } if environment == *here => {

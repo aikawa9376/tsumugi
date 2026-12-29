@@ -25,9 +25,24 @@ use unicode_segmentation::UnicodeSegmentation;
 /// How far each level of a list stands in.
 const LIST: f32 = 28.;
 
+/// The byte each character of `cell` as drawn is of, `start` that of its
+/// first, and then its end.
+pub(crate) fn bytes(cell: &str, start: usize) -> Vec<usize> {
+    let mut bytes = vec![];
+    for (at, g) in cell.grapheme_indices(true) {
+        if emoji::gapped(g).1.is_empty() {
+            bytes.extend(g.char_indices().map(|(j, _)| start + at + j))
+        } else {
+            bytes.push(start + at)
+        }
+    }
+    bytes.push(start + cell.len());
+    bytes
+}
+
 /// Where the piece of code `code` stands in `galley`, line by line; `bytes`
 /// are those of its characters.
-fn chips(
+pub(crate) fn chips(
     galley: &eframe::egui::Galley,
     bytes: &[usize],
     code: &std::ops::Range<usize>,
@@ -216,16 +231,8 @@ impl View {
                         font,
                         (column - 10.).max(1.),
                     );
-                    let mut bytes = vec![];
-                    for (at, g) in cell.grapheme_indices(true) {
-                        if emoji::gapped(g).1.is_empty() {
-                            bytes.extend(g.char_indices().map(|(j, _)| start + at + j))
-                        } else {
-                            bytes.push(start + at)
-                        }
-                    }
+                    let bytes = bytes(cell, start);
                     start += cell.len();
-                    bytes.push(start);
                     // The tab between two cells; a mark runs on into its text.
                     start += usize::from(!marked);
                     height = height.max(galley.size().y);
@@ -804,7 +811,13 @@ impl View {
                         {
                             match document::target(url, &dir) {
                                 Some(document::Target::Web(url)) => {
-                                    ui.ctx().open_url(OpenUrl::new_tab(url));
+                                    let modifier =
+                                        ui.input(|i| i.modifiers.command || i.modifiers.shift);
+                                    draw.out.push(Msg::OpenLink {
+                                        environment: tab.environment().clone(),
+                                        url,
+                                        modifier,
+                                    });
                                 }
                                 Some(document::Target::File(path)) => draw
                                     .out
