@@ -187,6 +187,7 @@ fn span(line: &mut Line, text: &str, bold: bool, code: bool, url: Option<String>
             bytes: start..line.text.len(),
             bold,
             code,
+            math: false,
             url,
         });
     }

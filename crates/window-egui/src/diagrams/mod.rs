@@ -189,6 +189,7 @@ struct Service {
     unavailable: Option<String>,
     worker: Option<(mpsc::Sender<engine::Job>, mpsc::Receiver<engine::Done>)>,
     next_id: u64,
+    revision: u64,
     /// Last palette converted to document tokens so repeated lookups do not
     /// rebuild CSS strings every frame.
     theme_cache: Option<(Palette, &'static str, String)>,
@@ -202,6 +203,7 @@ impl Default for Service {
             unavailable: None,
             worker: None,
             next_id: 1,
+            revision: 0,
             theme_cache: None,
         }
     }
@@ -230,6 +232,7 @@ impl Service {
 
     fn drain(&mut self, ctx: &egui::Context) {
         let mut disconnected = false;
+        let mut changed = false;
         if let Some((_, done_rx)) = &self.worker {
             loop {
                 match done_rx.try_recv() {
@@ -243,16 +246,19 @@ impl Service {
                         );
                         self.cache
                             .insert(key, Entry::Ready(Picture { texture, size }), bytes);
+                        changed = true;
                     }
                     Ok(engine::Done::Failed { key, reason }) => {
                         self.pending.remove(&key);
                         let bytes = reason.len().max(64);
                         self.cache.insert(key, Entry::Failed(reason), bytes);
+                        changed = true;
                     }
                     Ok(engine::Done::Unavailable(reason)) => {
                         self.pending.clear();
                         self.unavailable = Some(reason);
                         disconnected = true;
+                        changed = true;
                         break;
                     }
                     Err(mpsc::TryRecvError::Empty) => break,
@@ -272,7 +278,11 @@ impl Service {
                     .unwrap_or_else(|| "Diagram renderer stopped".into());
                 let bytes = reason.len().max(64);
                 self.cache.insert(key, Entry::Failed(reason), bytes);
+                changed = true;
             }
+        }
+        if changed {
+            self.revision = self.revision.wrapping_add(1);
         }
     }
 
@@ -327,6 +337,15 @@ impl Service {
 
 thread_local! {
     static SERVICE: RefCell<Service> = RefCell::default();
+}
+
+/// Drains finished renders into the texture cache and returns a monotonic
+/// revision that advances whenever a diagram or formula finishes or fails.
+pub fn poll(ctx: &egui::Context) -> u64 {
+    SERVICE.with_borrow_mut(|service| {
+        service.drain(ctx);
+        service.revision
+    })
 }
 
 /// Non-blocking lookup of a rendered Mermaid diagram or KaTeX formula.

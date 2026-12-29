@@ -1,17 +1,48 @@
 use super::document::Span;
-use crate::{emoji, theme};
+use crate::{
+    diagrams::{self, Kind as DiagramKind, Picture, State as DiagramState},
+    emoji, theme,
+};
 use eframe::egui::{
-    self, Color32, FontId, Ui,
+    self, Color32, FontId, Ui, Vec2,
     text::{LayoutJob, TextFormat},
 };
 use std::{ops::Range, sync::Arc};
+use tsumugi_term::Palette;
+use unicode_segmentation::UnicodeSegmentation;
 
 pub type Links = Vec<(Range<usize>, String)>;
 pub type Codes = Vec<Range<usize>>;
+
+/// A rendered inline formula placed over a 2-glyph unbreakable gap in a galley.
+pub struct InlineFormula {
+    pub glyph: usize,
+    pub picture: Picture,
+    pub size: Vec2,
+}
+
+/// An inline formula whose render failed or whose renderer is unavailable.
+pub struct InlineFailure {
+    pub bytes: Range<usize>,
+    pub note: String,
+}
+
+pub struct LaidOut {
+    pub galley: Arc<egui::Galley>,
+    pub links: Links,
+    pub codes: Codes,
+    pub formulas: Vec<InlineFormula>,
+    pub failures: Vec<InlineFailure>,
+    pub bytes: Vec<usize>,
+    pub pictures: Vec<Option<char>>,
+    pub has_math: bool,
+}
+
 #[derive(Default, PartialEq)]
 pub struct Ink {
     pub link: Color32,
 }
+
 impl Ink {
     pub fn layout(
         &self,
@@ -22,17 +53,60 @@ impl Ink {
         font: FontId,
         width: f32,
     ) -> (Arc<egui::Galley>, Links, Codes) {
+        let laid = self.layout_with_math(ui, cell, start, spans, font, width, None);
+        (laid.galley, laid.links, laid.codes)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn layout_with_math(
+        &self,
+        ui: &Ui,
+        cell: &str,
+        start: usize,
+        spans: &[Span],
+        font: FontId,
+        width: f32,
+        palette: Option<&Palette>,
+    ) -> LaidOut {
         let mut job = LayoutJob::default();
         job.wrap.max_width = width;
-        let mut plain = TextFormat::simple(font, ui.visuals().text_color());
-        plain.line_height = Some((plain.font_id.size * 1.5).round());
+        let mut plain = TextFormat::simple(font.clone(), ui.visuals().text_color());
+        let base_line = (plain.font_id.size * 1.5).round();
+        plain.line_height = Some(base_line);
         plain.valign = egui::Align::Center;
-        // Room beside a piece of code for the edge of its ground.
+        // Room beside a piece of code or inline formula for its ground/breathing space.
         let mut room = 0.;
         let mut at = 0;
         let end = start + cell.len();
         let mut links = vec![];
         let mut codes = vec![];
+        let mut formulas = vec![];
+        let mut failures = vec![];
+        let mut bytes = vec![];
+        let mut pictures = vec![];
+        let mut has_math = false;
+        let scale = ui.ctx().pixels_per_point();
+        let mut nb_unit: Option<f32> = None;
+
+        let push_slice = |job: &mut LayoutJob,
+                          bytes: &mut Vec<usize>,
+                          pictures: &mut Vec<Option<char>>,
+                          slice: &str,
+                          base_offset: usize,
+                          leading: f32,
+                          format: TextFormat| {
+            let (gapped, pics) = emoji::gapped(slice);
+            pictures.extend(pics);
+            for (g_at, g) in slice.grapheme_indices(true) {
+                if emoji::gapped(g).1.is_empty() {
+                    bytes.extend(g.char_indices().map(|(j, _)| base_offset + g_at + j));
+                } else {
+                    bytes.push(base_offset + g_at);
+                }
+            }
+            job.append(&gapped, leading, format);
+        };
+
         for span in &spans[spans.partition_point(|s| s.bytes.end <= start)..] {
             if span.bytes.start >= end {
                 break;
@@ -40,11 +114,87 @@ impl Ink {
             let a = span.bytes.start.max(start) - start;
             let b = span.bytes.end.min(end) - start;
             if a > at {
-                job.append(
-                    &emoji::gapped(&cell[at..a]).0,
+                push_slice(
+                    &mut job,
+                    &mut bytes,
+                    &mut pictures,
+                    &cell[at..a],
+                    start + at,
                     std::mem::take(&mut room),
                     plain.clone(),
-                )
+                );
+            }
+            if span.math {
+                has_math = true;
+                let formula_src = &cell[a..b];
+                let state = palette.map(|p| {
+                    diagrams::get(
+                        ui.ctx(),
+                        DiagramKind::InlineMath,
+                        formula_src,
+                        p,
+                        font.size,
+                        scale,
+                    )
+                });
+                match state {
+                    Some(DiagramState::Ready(picture)) => {
+                        let fitted = diagrams::fit(picture.size, (width - 4.).max(1.));
+                        let unit = *nb_unit.get_or_insert_with(|| {
+                            ui.painter()
+                                .layout_no_wrap(
+                                    "\u{00A0}\u{00A0}".into(),
+                                    FontId::monospace(1.0),
+                                    Color32::TRANSPARENT,
+                                )
+                                .size()
+                                .x
+                        });
+                        let glyph = bytes.len();
+                        let mut format = plain.clone();
+                        format.font_id = FontId::monospace(1.0);
+                        format.color = Color32::TRANSPARENT;
+                        format.extra_letter_spacing = (fitted.x - unit).max(0.0);
+                        format.line_height = Some(fitted.y.max(base_line));
+                        // Non-zero leading space prevents LayoutJob::append from merging two
+                        // adjacent formula placeholders into one section.
+                        let leading = std::mem::take(&mut room).max(1.5);
+                        job.append("\u{00A0}\u{00A0}", leading, format);
+                        let mid = formula_src.floor_char_boundary(formula_src.len() / 2);
+                        bytes.push(start + a);
+                        bytes.push(start + a + mid);
+                        formulas.push(InlineFormula {
+                            glyph,
+                            picture,
+                            size: fitted,
+                        });
+                        room = 1.5;
+                    }
+                    other => {
+                        if let Some(DiagramState::Failed(note)) = other {
+                            failures.push(InlineFailure {
+                                bytes: (start + a)..(start + b),
+                                note,
+                            });
+                        }
+                        let mut format = plain.clone();
+                        format.font_id = FontId::monospace((font.size * 0.88).round());
+                        codes.push((start + a)..(start + b));
+                        room += 5.;
+                        push_slice(
+                            &mut job,
+                            &mut bytes,
+                            &mut pictures,
+                            formula_src,
+                            start + a,
+                            room,
+                            format,
+                        );
+                        room = 5.;
+                    }
+                }
+                at = b;
+                continue;
             }
             let mut format = plain.clone();
             if span.bold {
@@ -59,13 +209,39 @@ impl Ink {
                 format.color = self.link;
                 links.push((span.bytes.clone(), url.clone()));
             }
-            job.append(&emoji::gapped(&cell[a..b]).0, room, format);
+            push_slice(
+                &mut job,
+                &mut bytes,
+                &mut pictures,
+                &cell[a..b],
+                start + a,
+                room,
+                format,
+            );
             room = if span.code { 5. } else { 0. };
             at = b;
         }
         if at < cell.len() || job.sections.is_empty() {
-            job.append(&emoji::gapped(&cell[at..]).0, room, plain)
+            push_slice(
+                &mut job,
+                &mut bytes,
+                &mut pictures,
+                &cell[at..],
+                start + at,
+                room,
+                plain,
+            );
         }
-        (ui.painter().layout_job(job), links, codes)
+        bytes.push(start + cell.len());
+        LaidOut {
+            galley: ui.painter().layout_job(job),
+            links,
+            codes,
+            formulas,
+            failures,
+            bytes,
+            pictures,
+            has_math,
+        }
     }
 }

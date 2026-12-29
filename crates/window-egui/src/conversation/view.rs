@@ -1,6 +1,7 @@
 use super::document::{self, Point, Style};
 use super::rows;
 use crate::{
+    diagrams::{self, Kind as DiagramKind, Picture as DiagramPicture, State as DiagramState},
     emoji::{self, Emoji},
     sidebar::Draw,
     theme,
@@ -20,6 +21,7 @@ use tsumugi_core::{
 };
 use tsumugi_model::conversation::Message;
 use tsumugi_protocol::TranscriptRead;
+use tsumugi_term::Palette;
 use unicode_segmentation::UnicodeSegmentation;
 
 /// How far each level of a list stands in.
@@ -87,17 +89,43 @@ pub fn whole(before: usize, n: usize) -> Option<usize> {
     (before > 0).then(|| before.saturating_add(n))
 }
 
+enum BlockGraphic {
+    Ready {
+        picture: DiagramPicture,
+        size: Vec2,
+        source: String,
+    },
+    Failed {
+        note: String,
+        label: &'static str,
+    },
+}
+
 struct Run {
     links: super::inline::Links,
     /// The grounds of its pieces of code, a rectangle for each line of one.
     chips: Vec<Rect>,
     code: Option<String>,
+    graphic: Option<BlockGraphic>,
+    formulas: Vec<super::inline::InlineFormula>,
+    failures: Vec<super::inline::InlineFailure>,
     pos: Pos2,
     galley: Arc<Galley>,
     bytes: Vec<usize>,
     pictures: Vec<Option<char>>,
     shaded: bool,
 }
+
+impl Run {
+    fn size(&self) -> Vec2 {
+        match &self.graphic {
+            Some(BlockGraphic::Ready { size, .. }) => vec2(size.x, size.y + 16.),
+            Some(BlockGraphic::Failed { .. }) => self.galley.size() + vec2(0., 20.),
+            None => self.galley.size(),
+        }
+    }
+}
+
 struct Layout {
     bubble: Option<Rect>,
     header: Option<(String, tsumugi_core::icons::Icon, (usize, usize))>,
@@ -105,6 +133,7 @@ struct Layout {
     pictures_y: f32,
     footer: f32,
     work: bool,
+    has_diagrams: bool,
     pictures: Vec<(super::thumb::Key, super::thumb::Thumb)>,
     source: Message,
     codes: std::collections::BTreeSet<tsumugi_model::SessionCode>,
@@ -123,6 +152,8 @@ pub struct View {
     width: f32,
     scale: f32,
     ink: Option<Color32>,
+    palette: Palette,
+    diagrams_rev: u64,
     inline: super::inline::Ink,
     cache: HashMap<usize, Layout>,
     /// Pictures of rows laid out anew, not to be read again.
@@ -179,6 +210,7 @@ impl View {
             };
             doc.link_issues(issues);
             let mut listed = false;
+            let mut has_diagrams = false;
             let mut y = if header.is_some() {
                 26f32
             } else if user {
@@ -187,6 +219,8 @@ impl View {
                 0.
             };
             let mut runs = vec![];
+            let palette = &self.palette;
+            let scale = self.scale.max(1.);
             for (row, (range, style)) in doc.rows.into_iter().enumerate() {
                 let line = &doc.text[range.clone()];
                 let cells = if matches!(style, Style::Table) {
@@ -194,9 +228,6 @@ impl View {
                 } else {
                     vec![line]
                 };
-                if matches!(style, Style::Code) {
-                    y += 29.;
-                }
                 // In a list the text hangs right of its mark.
                 let list = doc.lists.get(&row).copied();
                 // Space again between a list and the text after it.
@@ -204,6 +235,89 @@ impl View {
                     y += 6.;
                 }
                 let hang = list.map_or(0., |(depth, _)| depth as f32 * LIST);
+                if matches!(style, Style::Mermaid | Style::Math) {
+                    has_diagrams = true;
+                    let kind = if matches!(style, Style::Mermaid) {
+                        DiagramKind::Mermaid
+                    } else {
+                        DiagramKind::DisplayMath
+                    };
+                    let label = if matches!(style, Style::Mermaid) {
+                        "Diagram"
+                    } else {
+                        "Formula"
+                    };
+                    let column = if list.is_some() { width - hang } else { width };
+                    let state = diagrams::get(ui.ctx(), kind, line, palette, 16., scale);
+                    match state {
+                        DiagramState::Ready(picture) => {
+                            let fitted = diagrams::fit(picture.size, (column - 16.).max(40.));
+                            let galley = ui.painter().layout_no_wrap(
+                                String::new(),
+                                FontId::proportional(14.),
+                                Color32::TRANSPARENT,
+                            );
+                            let pos = pos2(hang, y);
+                            runs.push(Run {
+                                links: Vec::new(),
+                                chips: Vec::new(),
+                                code: None,
+                                graphic: Some(BlockGraphic::Ready {
+                                    picture,
+                                    size: fitted,
+                                    source: line.to_owned(),
+                                }),
+                                formulas: Vec::new(),
+                                failures: Vec::new(),
+                                pos,
+                                galley,
+                                bytes: vec![range.start, range.end],
+                                pictures: Vec::new(),
+                                shaded: false,
+                            });
+                            y += (fitted.y + 16.).max(28.) + if list.is_some() { 3. } else { 9. };
+                            continue;
+                        }
+                        DiagramState::Pending | DiagramState::Failed(_) => {
+                            y += 29.;
+                            let laid = self.inline.layout_with_math(
+                                ui,
+                                line,
+                                range.start,
+                                &doc.spans,
+                                FontId::monospace(14.),
+                                (column - 10.).max(1.),
+                                None,
+                            );
+                            let graphic = match state {
+                                DiagramState::Failed(note) => {
+                                    Some(BlockGraphic::Failed { note, label })
+                                }
+                                _ => None,
+                            };
+                            let extra = if graphic.is_some() { 20. } else { 0. };
+                            let height = laid.galley.size().y.max(18.) + extra;
+                            runs.push(Run {
+                                links: laid.links,
+                                chips: Vec::new(),
+                                code: Some(line.to_owned()),
+                                graphic,
+                                formulas: Vec::new(),
+                                failures: Vec::new(),
+                                pos: pos2(hang, y),
+                                galley: laid.galley,
+                                bytes: laid.bytes,
+                                pictures: laid.pictures,
+                                shaded: true,
+                            });
+                            y += height + if list.is_some() { 3. } else { 9. };
+                            continue;
+                        }
+                    }
+                }
+                if matches!(style, Style::Code) {
+                    y += 29.;
+                }
                 let cells = match list {
                     Some((_, mark)) if mark > 0 => vec![&line[..mark], &line[mark..]],
                     _ => cells,
@@ -222,37 +336,42 @@ impl View {
                         Style::Code => FontId::monospace(14.),
                         _ => FontId::proportional(16.),
                     };
-                    let (_, pictures) = emoji::gapped(cell);
-                    let (galley, links, codes) = self.inline.layout(
+                    let math_palette = (!matches!(style, Style::Code)).then_some(palette);
+                    let laid = self.inline.layout_with_math(
                         ui,
                         cell,
                         start,
                         &doc.spans,
                         font,
                         (column - 10.).max(1.),
+                        math_palette,
                     );
-                    let bytes = bytes(cell, start);
+                    has_diagrams |= laid.has_math;
                     start += cell.len();
                     // The tab between two cells; a mark runs on into its text.
                     start += usize::from(!marked);
-                    height = height.max(galley.size().y);
-                    let chips = codes
+                    height = height.max(laid.galley.size().y);
+                    let chips = laid
+                        .codes
                         .iter()
-                        .flat_map(|c| chips(&galley, &bytes, c))
+                        .flat_map(|c| chips(&laid.galley, &laid.bytes, c))
                         .collect();
                     let pos = match list {
-                        Some(_) if marked && col == 0 => pos2(hang - 6. - galley.size().x, y),
+                        Some(_) if marked && col == 0 => pos2(hang - 6. - laid.galley.size().x, y),
                         Some(_) => pos2(hang, y),
                         None => pos2(col as f32 * column, y),
                     };
                     runs.push(Run {
-                        links,
+                        links: laid.links,
                         chips,
                         code: matches!(style, Style::Code).then(|| cell.to_owned()),
-                        galley,
+                        graphic: None,
+                        formulas: laid.formulas,
+                        failures: laid.failures,
+                        galley: laid.galley,
                         pos,
-                        bytes,
-                        pictures,
+                        bytes: laid.bytes,
+                        pictures: laid.pictures,
                         shaded: matches!(style, Style::Table | Style::Code | Style::Quote),
                     });
                 }
@@ -273,7 +392,7 @@ impl View {
             let bubble = user.then(|| {
                 let used = runs
                     .iter()
-                    .map(|r| r.pos.x + r.galley.size().x)
+                    .map(|r| r.pos.x + r.size().x)
                     .fold(0f32, f32::max)
                     .max(pictures.len() as f32 * 146.);
                 let w = rows::bubble(full, used);
@@ -326,6 +445,7 @@ impl View {
                 pictures_y,
                 footer,
                 work: group.is_some(),
+                has_diagrams,
                 height: y,
                 runs,
             }
@@ -411,6 +531,24 @@ impl View {
             self.width = width;
             self.scale = scale;
             self.ink = Some(ink);
+        }
+        if self.palette != draw.theme.palette {
+            self.palette = draw.theme.palette.clone();
+            self.kept
+                .extend(self.cache.drain().flat_map(|(_, l)| l.pictures));
+        }
+        let diagrams_rev = diagrams::poll(ui.ctx());
+        if self.diagrams_rev != diagrams_rev {
+            self.diagrams_rev = diagrams_rev;
+            let kept = &mut self.kept;
+            self.cache.retain(|_, l| {
+                if l.has_diagrams {
+                    kept.extend(l.pictures.drain(..));
+                    false
+                } else {
+                    true
+                }
+            });
         }
         if self.revision != Some(draw.state.revision) {
             self.revision = Some(draw.state.revision);
@@ -756,16 +894,83 @@ impl View {
             }
             for r in &l.runs {
                 let origin = (((r.pos + origin).to_vec2() * scale).round() / scale).to_pos2();
+                if let Some(BlockGraphic::Ready {
+                    picture,
+                    size,
+                    source,
+                }) = &r.graphic
+                {
+                    let right = l.bubble.map_or(left + width, |b| left + b.right() - 12.);
+                    let block_w = (right - origin.x).max(size.x);
+                    let block = Rect::from_min_size(origin, vec2(block_w, size.y + 16.));
+                    let (sel_lo, sel_hi) = (self.anchor.min(self.head), self.anchor.max(self.head));
+                    let start_pt = (index, r.bytes[0]);
+                    let end_pt = (index, *r.bytes.last().unwrap_or(&r.bytes[0]));
+                    if sel_lo != sel_hi && sel_lo < end_pt && sel_hi > start_pt {
+                        painter.rect_filled(block, 6, ui.visuals().selection.bg_fill);
+                    }
+                    let img_min =
+                        pos2(origin.x + ((block_w - size.x) * 0.5).max(0.), origin.y + 8.);
+                    let snapped = ((img_min.to_vec2() * scale).round() / scale).to_pos2();
+                    let img_rect = Rect::from_min_size(snapped, *size);
+                    painter.image(
+                        picture.texture.id(),
+                        img_rect,
+                        Rect::from_min_max(Pos2::ZERO, pos2(1., 1.)),
+                        Color32::WHITE,
+                    );
+                    if ui.rect_contains_pointer(block) {
+                        let button =
+                            Rect::from_min_size(block.right_top() - vec2(58., 0.), vec2(56., 24.));
+                        if ui.put(button, Button::new("Copy").frame(false)).clicked() {
+                            ui.copy_text(source.clone())
+                        }
+                    }
+                    if self.dragging
+                        && let Some(p) = pos
+                    {
+                        let d = block.clamp(p) - p;
+                        let distance = d.y.abs() * 10000. + d.x.abs();
+                        if distance < closest {
+                            closest = distance;
+                            let byte = if p.x < block.center().x {
+                                r.bytes[0]
+                            } else {
+                                *r.bytes.last().unwrap_or(&r.bytes[0])
+                            };
+                            hit = Some((index, byte));
+                        }
+                    }
+                    continue;
+                }
                 let rect = Rect::from_min_size(origin, r.galley.size());
                 if let Some(code) = &r.code {
                     let mut block = rect.expand(4.);
                     block.min.y -= 26.;
                     block.max.x = l.bubble.map_or(left + width, |b| left + b.right() - 12.);
+                    if matches!(r.graphic, Some(BlockGraphic::Failed { .. })) {
+                        block.max.y += 20.;
+                    }
                     painter.rect_filled(block, 6, draw.theme.var("--raised"));
                     let button =
                         Rect::from_min_size(block.right_top() - vec2(58., 0.), vec2(56., 24.));
                     if ui.put(button, Button::new("Copy").frame(false)).clicked() {
                         ui.copy_text(code.clone())
+                    }
+                    if let Some(BlockGraphic::Failed { note, label }) = &r.graphic {
+                        let note_text = format!("{label} not rendered: {note}");
+                        let note_galley = theme::line(
+                            &painter,
+                            &note_text,
+                            FontId::proportional(11.5),
+                            draw.theme.quiet,
+                            (block.width() - 12.).max(1.),
+                        );
+                        painter.galley(
+                            pos2(block.left() + 6., block.bottom() - 17.),
+                            note_galley,
+                            draw.theme.quiet,
+                        );
                     }
                 } else if r.shaded {
                     painter.rect_filled(rect.expand(3.), 3, draw.theme.var("--surface-faint"));
@@ -878,7 +1083,50 @@ impl View {
                         }
                     }
                 }
-                painter.galley(origin, galley, ink);
+                painter.galley(origin, galley.clone(), ink);
+                for formula in &r.formulas {
+                    let g0 = galley.pos_from_cursor(CCursor::new(formula.glyph));
+                    let center = origin + vec2(g0.left() + formula.size.x * 0.5, g0.center().y);
+                    let min = ((center - formula.size * 0.5).to_vec2() * scale).round() / scale;
+                    let img_rect = Rect::from_min_size(min.to_pos2(), formula.size);
+                    painter.image(
+                        formula.picture.texture.id(),
+                        img_rect,
+                        Rect::from_min_max(Pos2::ZERO, pos2(1., 1.)),
+                        Color32::WHITE,
+                    );
+                }
+                for fail in &r.failures {
+                    let a = r.bytes.partition_point(|b| *b < fail.bytes.start);
+                    let b = r
+                        .bytes
+                        .partition_point(|b| *b < fail.bytes.end)
+                        .min(r.bytes.len().saturating_sub(1));
+                    let mut area: Option<Rect> = None;
+                    for k in a..b {
+                        let start = galley.pos_from_cursor(CCursor::new(k));
+                        let end = galley.pos_from_cursor(CCursor::new(k + 1));
+                        let right = if end.top() == start.top() {
+                            end.left()
+                        } else {
+                            start.left() + 8.
+                        };
+                        let seg = Rect::from_min_max(
+                            origin + pos2(start.left(), start.top()).to_vec2(),
+                            origin + pos2(right, start.bottom()).to_vec2(),
+                        );
+                        painter.line_segment(
+                            [seg.left_bottom(), seg.right_bottom()],
+                            (1., draw.theme.quiet),
+                        );
+                        area = Some(area.map_or(seg, |acc| acc.union(seg)));
+                    }
+                    if let Some(area) = area {
+                        let id = ui.make_persistent_id(("math-fail", index, fail.bytes.start));
+                        ui.interact(area, id, Sense::hover())
+                            .on_hover_text(format!("Formula not rendered: {}", fail.note));
+                    }
+                }
             }
             y += l.height;
         }

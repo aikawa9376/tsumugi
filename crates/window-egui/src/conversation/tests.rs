@@ -362,3 +362,52 @@ fn only_the_first_loaded_message_reserves_space_for_earlier() {
     assert_eq!(super::view::prefix(100, 1), 0.);
     assert!(super::view::prefix(100, 0) > 0.);
 }
+
+#[test]
+fn mermaid_and_formulas_parse_and_preserve_source_for_copy() {
+    let source = concat!(
+        "Energy $E = mc^2$ and \\(a + b\\).\n\n",
+        "$$\n\\sum_{i=1}^n i\n$$\n\n",
+        "\\[x^2 + y^2 = z^2\\]\n\n",
+        "```mermaid\ngraph TD;\nA-->B;\n```\n",
+    );
+    let doc = parse(source);
+    let math_spans: Vec<_> = doc
+        .spans
+        .iter()
+        .filter(|s| s.math)
+        .map(|s| &doc.text[s.bytes.clone()])
+        .collect();
+    assert_eq!(math_spans, ["E = mc^2", "a + b"]);
+    let rows: Vec<_> = doc
+        .rows
+        .iter()
+        .map(|(r, style)| (*style, &doc.text[r.clone()]))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            (Style::Body, "Energy E = mc^2 and a + b."),
+            (Style::Math, "\\sum_{i=1}^n i"),
+            (Style::Math, "x^2 + y^2 = z^2"),
+            (Style::Mermaid, "graph TD;\nA-->B;"),
+        ]
+    );
+    // Copying a selection over the message returns the exact sources.
+    let copied = copy(1, (0, 0), (0, usize::MAX), |_| doc.text.clone());
+    assert!(copied.contains("E = mc^2"));
+    assert!(copied.contains("\\sum_{i=1}^n i"));
+    assert!(copied.contains("graph TD;\nA-->B;"));
+}
+
+#[test]
+fn issue_numbers_inside_formulas_and_mermaid_are_not_linked() {
+    let mut doc = parse("See #7 and $#7$ and:\n\n```mermaid\ngraph TD;\nA[#7]-->B;\n```");
+    doc.link_issues(&[7].into());
+    let linked: Vec<_> = doc
+        .spans
+        .iter()
+        .filter_map(|s| s.url.as_deref().map(|u| (&doc.text[s.bytes.clone()], u)))
+        .collect();
+    assert_eq!(linked, [("#7", "issue:7")]);
+}
