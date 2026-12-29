@@ -1,11 +1,69 @@
-//! The everyday actions beside the content: notifications, zoom, the floating
-//! terminal, attachments (#564).
-use crate::part::Part;
+//! Daily desktop actions shared by the panes.
+use crate::{chrome, client::State, part::Part, sidebar::Draw};
+use eframe::egui;
+use std::{fs, path::PathBuf};
+use tsumugi_core::{effect::Effect, msg::Msg, overlay::context_menu::Target, tree::Organize};
+
+#[cfg(test)]
+mod tests;
 
 #[derive(Default)]
-struct Stage;
+struct Stage {
+    restored: bool,
+    anchor: Option<egui::Pos2>,
+}
 
-impl Part for Stage {}
+fn path(name: &str) -> PathBuf {
+    tsumugi_model::paths::instance_state()
+        .join("egui")
+        .join(name)
+}
+fn save(name: &str, data: String, out: &mut Vec<Msg>) {
+    let file = path(name);
+    if let Err(error) =
+        fs::create_dir_all(file.parent().unwrap()).and_then(|_| fs::write(&file, data))
+    {
+        out.push(Msg::Notice(format!(
+            "Cannot save {}: {error}",
+            file.display()
+        )));
+    }
+}
+fn restore_tree(bytes: &[u8]) -> Option<Msg> {
+    Organize::from_json(bytes).ok().map(Msg::OrganizeRestored)
+}
+
+fn anchor() -> egui::Id {
+    egui::Id::unique("selected tree row")
+}
+pub fn selected(ui: &egui::Ui, rect: egui::Rect) {
+    ui.data_mut(|d| d.insert_temp(anchor(), rect.left_bottom() + egui::vec2(32., 0.)));
+}
+
+impl Part for Stage {
+    fn effect(&mut self, _state: &State, effect: Effect, out: &mut Vec<Msg>) -> Option<Effect> {
+        match effect {
+            Effect::OpenTreeMenu(row) => chrome::menu::open(
+                self.anchor.unwrap_or(egui::pos2(32., 96.)),
+                Target::Row(row),
+                out,
+            ),
+            Effect::KeepOrganize(tree) => save("tree-organize.json", tree.to_json(), out),
+            other => return Some(other),
+        }
+        None
+    }
+    fn show(&mut self, ctx: &egui::Context, draw: &mut Draw<'_>) {
+        self.anchor = ctx.data(|d| d.get_temp(anchor()));
+        if !std::mem::replace(&mut self.restored, true) {
+            draw.out.extend(
+                fs::read(path("tree-organize.json"))
+                    .ok()
+                    .and_then(|bytes| restore_tree(&bytes)),
+            );
+        }
+    }
+}
 
 pub fn part() -> Box<dyn Part> {
     Box::<Stage>::default()
