@@ -127,3 +127,12 @@ fn background_extends_to_split_padding_below_the_focus_rule() {
     assert_eq!(fill.bottom(), clip.bottom());
     assert_eq!(fill.top(), 20.5);
 }
+
+#[test]
+fn a_prompt_shortens_the_grid_without_moving_its_origin() {
+    let full = Rect::from_min_size(egui::pos2(2., 4.), vec2(600., 500.));
+    let above = Rect::from_min_max(full.min, full.max - vec2(0., 100.));
+    let rect = grid_rect(above, 1.5);
+    assert_eq!(rect.min, full.min);
+    assert_eq!(rect.bottom(), 404.);
+}

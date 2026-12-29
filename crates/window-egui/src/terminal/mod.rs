@@ -211,32 +211,57 @@ impl pane_router::Pane for Viewer {
         tab: &Tab,
         draw: &mut crate::sidebar::Draw<'_>,
     ) -> bool {
-        let view = &draw.state.view;
-        let out = &mut *draw.out;
         self.hub = draw.state.terminals.clone();
         let Some(n) = number(tab) else { return false };
-        if view.content.conversation(tab) || tab.environment() != &view.hosts.environment {
+        if draw.state.view.content.conversation(tab)
+            || tab.environment() != &draw.state.view.hosts.environment
+        {
             return false;
         }
-        let mut store = self.hub.0.borrow_mut();
+        let area = ui.available_rect_before_wrap();
+        if let Some(bg) = self
+            .hub
+            .0
+            .borrow()
+            .context
+            .as_ref()
+            .map(|s| s.palette.background)
+        {
+            ui.painter().rect_filled(
+                background_bounds(ui.clip_rect(), area, ui.ctx().pixels_per_point()),
+                0.,
+                egui::Color32::from_rgb(bg.r, bg.g, bg.b),
+            );
+        }
+        self.hub.0.borrow_mut().show(ui, area, id, tab, n, draw)
+    }
+}
+
+fn grid_rect(area: Rect, scale: f32) -> Rect {
+    let snap = |p: egui::Pos2| ((p.to_vec2() * scale).round() / scale).to_pos2();
+    Rect::from_min_max(snap(area.min), snap(area.max))
+}
+
+impl Store {
+    fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        area: Rect,
+        id: WindowId,
+        tab: &Tab,
+        n: u128,
+        draw: &mut crate::sidebar::Draw<'_>,
+    ) -> bool {
+        let view = &draw.state.view;
+        let out = &mut *draw.out;
         let Store {
             context,
             entries,
             ready,
             frames,
             ..
-        } = &mut *store;
+        } = self;
         let Some(s) = context else { return false };
-        let bg = s.palette.background;
-        ui.painter().rect_filled(
-            background_bounds(
-                ui.clip_rect(),
-                ui.available_rect_before_wrap(),
-                ui.ctx().pixels_per_point(),
-            ),
-            0.,
-            egui::Color32::from_rgb(bg.r, bg.g, bg.b),
-        );
         if content::runs_nothing(&view.hosts, tab) {
             entries.remove(tab);
             if let Some((message, tail)) = content::exit_of(&view.hosts, tab) {
@@ -247,13 +272,11 @@ impl pane_router::Pane for Viewer {
             }
             return true;
         }
-        let rect = ui.available_rect_before_wrap();
+        let scale = ui.ctx().pixels_per_point();
+        let rect = grid_rect(area, scale);
         if !ui.is_visible() || !rect.is_positive() || !ui.is_rect_visible(rect) {
             return true;
         }
-        let scale = ui.ctx().pixels_per_point();
-        let snap = |p: egui::Pos2| ((p.to_vec2() * scale).round() / scale).to_pos2();
-        let rect = Rect::from_min_max(snap(rect.min), snap(rect.max));
         let settings = &view.config.settings;
         let font = settings.font_size as f32 * scale;
         let family = &settings.font_family;
