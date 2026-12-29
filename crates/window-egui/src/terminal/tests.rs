@@ -136,3 +136,10 @@ fn a_prompt_shortens_the_grid_without_moving_its_origin() {
     assert_eq!(rect.min, full.min);
     assert_eq!(rect.bottom(), 404.);
 }
+
+#[test]
+fn reader_pictures_follow_the_live_tail_and_horizontal_scroll() {
+    assert_eq!(reader::offset(100, 24, 70, 3), vec2(-3., 6.));
+    assert_eq!(reader::offset(101, 24, 70, 3), vec2(-3., 7.));
+    assert_eq!(reader::offset(24, 24, 2, 0), vec2(0., -2.));
+}

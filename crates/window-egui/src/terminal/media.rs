@@ -54,7 +54,15 @@ fn decode(url: &str) -> Option<egui::ColorImage> {
     ))
 }
 impl Images {
-    pub fn show(&mut self, s: &Services, ui: &egui::Ui, rect: Rect, size: Size, p: &Arc<Pane>) {
+    pub fn show(
+        &mut self,
+        s: &Services,
+        ui: &egui::Ui,
+        rect: Rect,
+        size: Size,
+        p: &Arc<Pane>,
+        offset: egui::Vec2,
+    ) {
         if let Some(rx) = &self.pending
             && let Ok((pics, loaded)) = rx.try_recv()
         {
@@ -102,7 +110,8 @@ impl Images {
         for pic in &self.pictures {
             if let Some(tex) = self.textures.get(&pic.shows) {
                 let [x, y, w, h] = pic.dst;
-                let dst = Rect::from_min_size(rect.min + vec2(x, y) * cell, vec2(w, h) * cell);
+                let dst =
+                    Rect::from_min_size(rect.min + (vec2(x, y) + offset) * cell, vec2(w, h) * cell);
                 paint.image(tex.id(), dst, crop(pic.size, pic.src), egui::Color32::WHITE);
             }
         }

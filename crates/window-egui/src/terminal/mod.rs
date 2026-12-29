@@ -378,7 +378,7 @@ impl Store {
         let editor = e.editor.as_mut().and_then(|g| g.frame(size, &e.palette));
         #[cfg(not(unix))]
         let editor: Option<Arc<Screen>> = None;
-        let live = editor.is_none() && e.reader.is_none();
+        let pictures = editor.is_none();
         let screen = editor.or_else(|| e.reader.as_mut()?.frame(ui, size, out));
         let caret = screen
             .as_ref()
@@ -394,8 +394,12 @@ impl Store {
             e.fail(err);
             ui.ctx().request_repaint();
         }
-        if live {
-            e.images.show(s, ui, rect, size, &p);
+        if pictures {
+            let offset = e
+                .reader
+                .as_ref()
+                .map_or(egui::Vec2::ZERO, reader::Reader::offset);
+            e.images.show(s, ui, rect, size, &p, offset);
         }
         *frames += std::mem::take(&mut e.display.submissions);
         if focused && let Some((row, col)) = caret {

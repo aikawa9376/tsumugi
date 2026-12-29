@@ -13,7 +13,7 @@ enum Command {
 }
 enum Update {
     Frame(Screen, String),
-    Lines((usize, tsumugi_term::Rgb)),
+    Lines((usize, usize, tsumugi_term::Rgb)),
     Top(usize, usize),
     Copy(String),
     Action(String),
@@ -28,6 +28,7 @@ pub(super) struct Reader {
     top: usize,
     left: usize,
     lines: usize,
+    rows: usize,
     background: tsumugi_term::Rgb,
     dims: (u16, u16),
 }
@@ -36,7 +37,7 @@ async fn refresh(
     p: &Pane,
     d: &Daemon,
     follow: bool,
-) -> Result<(usize, tsumugi_term::Rgb), String> {
+) -> Result<(usize, usize, tsumugi_term::Rgb), String> {
     let mut all = p
         .everything(d, p.dims().0)
         .await
@@ -57,9 +58,19 @@ async fn refresh(
     n.show(lines, marks, cols, cursor, follow, &bg)
         .await
         .map_err(|e| e.to_string())?;
-    Ok((count, background))
+    Ok((count, live.rows, background))
+}
+pub(super) fn offset(held: usize, rows: usize, top: usize, left: usize) -> egui::Vec2 {
+    vec2(
+        -(left as f32),
+        held.saturating_sub(rows) as f32 - top as f32,
+    )
 }
 impl Reader {
+    pub fn offset(&self) -> egui::Vec2 {
+        offset(self.lines, self.rows, self.top, self.left)
+    }
+
     pub fn start(s: &Services, p: Arc<Pane>, initial: String) -> Self {
         let (send, mut commands) = unbounded_channel();
         let (tx, updates) = mpsc::channel();
@@ -77,6 +88,7 @@ impl Reader {
                 publish(Update::Lines(refresh(&n,&p,&daemon,true).await?));
                 n.input(&initial).await.map_err(|e|e.to_string())?;
                 let mut due=None::<tokio::time::Instant>;
+                let mut next=tokio::time::Instant::now();
                 loop{
                     tokio::select!{
                         cmd=commands.recv()=>match cmd{
@@ -93,10 +105,12 @@ impl Reader {
                             Some(Event::Action(name))=>publish(Update::Action(name)),
                             _=>{}
                         },
-                        _=wake.notified(),if due.is_none()=>due=Some(tokio::time::Instant::now()+Duration::from_millis(30)),
+                        _=wake.notified(),if due.is_none()=>due=Some(next),
                         _=tokio::time::sleep_until(due.unwrap_or_else(tokio::time::Instant::now)),if due.is_some()=>{
                             due=None;
+                            let began=tokio::time::Instant::now();
                             publish(Update::Lines(refresh(&n,&p,&daemon,false).await?));
+                            next=tokio::time::Instant::now()+Duration::from_millis(30).max(began.elapsed()*3);
                         }
                     }
                 }
@@ -114,6 +128,7 @@ impl Reader {
             top: 0,
             left: 0,
             lines: 0,
+            rows: dims.1 as usize,
             background: s.palette.background,
         }
     }
@@ -139,9 +154,7 @@ impl Reader {
         let _ = self.send.send(Command::Copy);
     }
     pub fn click(&self, p: &Pane, col: usize, row: usize) {
-        if let Some(y) =
-            (self.top + row).checked_sub(self.lines.saturating_sub(p.dims().1 as usize))
-        {
+        if let Some(y) = (self.top + row).checked_sub(self.lines.saturating_sub(self.rows)) {
             p.click(self.left + col, y);
         }
     }
@@ -184,7 +197,8 @@ impl Reader {
                     self.top = top;
                     self.left = left;
                 }
-                Update::Lines((lines, background)) => {
+                Update::Lines((lines, rows, background)) => {
+                    self.rows = rows;
                     self.lines = lines;
                     self.background = background;
                     if let Some(screen) = &mut self.screen
