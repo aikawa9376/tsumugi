@@ -59,6 +59,23 @@ fn kept((environment, hash): &Key, hosts: &Hosts) -> bool {
     })
 }
 
+/// The PNG a bot keeps of the image file at `path`.
+pub fn read_picture(path: &std::path::Path) -> Result<Vec<u8>, String> {
+    use std::io::Read;
+    use tsumugi_term::picture::{BOT_PICTURE_LIMIT, bot_picture};
+    let invalid = |error| format!("Cannot read image: {error}");
+    if !std::fs::metadata(path).map_err(invalid)?.is_file() {
+        return Err("Choose an image file".to_owned());
+    }
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .map_err(invalid)?
+        .take(BOT_PICTURE_LIMIT as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(invalid)?;
+    bot_picture(&bytes).map_err(str::to_owned)
+}
+
 pub fn supported(link: Option<&Link>) -> bool {
     matches!(link, Some(Link::Ready { version }) if *version >= BOT_PICTURES)
 }

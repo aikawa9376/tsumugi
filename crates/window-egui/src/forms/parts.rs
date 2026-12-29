@@ -190,6 +190,52 @@ pub fn field(
     response
 }
 
+/// A field for a secret, of one line and masked. What was typed stays in
+/// egui's memory for its undo until [`forget`] is called with `id`.
+pub fn secret_field(
+    ui: &mut Ui,
+    theme: &Theme,
+    editing: &mut bool,
+    id: egui::Id,
+    label: &str,
+    value: &mut String,
+) -> Response {
+    let name = ui.label(RichText::new(label).size(12.).color(theme.var("--text-2")));
+    let edit = egui::TextEdit::singleline(value)
+        .id(id)
+        .password(true)
+        .desired_width(f32::INFINITY)
+        .margin(egui::Margin::ZERO)
+        .frame(boxed(theme));
+    let response = ui.add(edit).labelled_by(name.id);
+    *editing |= response.has_focus();
+    ui.add_space(6.);
+    response
+}
+
+/// Drops what egui kept of the secret field `id`.
+pub fn forget(ctx: &egui::Context, id: egui::Id) {
+    ctx.data_mut(|data| data.remove::<egui::text_edit::TextEditState>(id));
+}
+
+/// A [`row`] with a [`switch`]: what it was turned to, once pressed.
+pub fn toggle(
+    ui: &mut Ui,
+    theme: &Theme,
+    label: &str,
+    says: &str,
+    on: bool,
+    enabled: bool,
+) -> Option<bool> {
+    let mut to = on;
+    let changed = ui.add_enabled_ui(enabled, |ui| {
+        row(ui, theme, label, says, |ui| {
+            switch(ui, theme, label, &mut to)
+        })
+    });
+    changed.inner.then_some(to)
+}
+
 /// One of `options`, chosen from a list that opens; a long one is searched
 /// by typing. True once another was chosen.
 pub fn select<T: PartialEq + Clone>(

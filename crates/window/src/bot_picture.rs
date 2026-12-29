@@ -245,8 +245,6 @@ fn Chosen(environment: EnvironmentId, hash: String, symbol: String) -> Element {
 
 pub(crate) async fn choose() -> Result<Option<String>, String> {
     use base64::Engine;
-    use std::io::Read;
-    use tsumugi_term::picture::{BOT_PICTURE_LIMIT, bot_picture};
     let Some(handle) = rfd::AsyncFileDialog::new()
         .set_title("Choose a bot picture")
         .add_filter("Images", &["png", "jpg", "jpeg", "webp"])
@@ -257,17 +255,7 @@ pub(crate) async fn choose() -> Result<Option<String>, String> {
     };
     let path = handle.path().to_owned();
     tokio::task::spawn_blocking(move || {
-        let invalid = |error| format!("Cannot read image: {error}");
-        if !std::fs::metadata(&path).map_err(invalid)?.is_file() {
-            return Err("Choose an image file".to_owned());
-        }
-        let mut bytes = Vec::new();
-        std::fs::File::open(path)
-            .map_err(invalid)?
-            .take(BOT_PICTURE_LIMIT as u64 + 1)
-            .read_to_end(&mut bytes)
-            .map_err(invalid)?;
-        let png = bot_picture(&bytes).map_err(str::to_owned)?;
+        let png = tsumugi_window_shared::bot_picture::read_picture(&path)?;
         Ok(Some(base64::engine::general_purpose::STANDARD.encode(png)))
     })
     .await
