@@ -318,3 +318,15 @@ impl Keys {
         });
     }
 }
+
+#[test]
+fn repeated_clicks_count_once_per_press_and_reset_on_motion_or_delay(){
+ let mut clicks=Clicks::default();
+ assert_eq!(clicks.press(1,100,(10.,10.),250,4.),1);
+ assert_eq!(clicks.press(1,150,(12.,9.),250,4.),2);
+ assert_eq!(clicks.press(1,200,(12.,9.),250,4.),3);
+ assert_eq!(clicks.press(1,210,(12.,9.),250,4.),1);
+ assert_eq!(clicks.press(1,510,(12.,9.),250,4.),1);
+ assert_eq!(clicks.press(1,511,(12.,20.),250,4.),1);
+ assert_eq!(clicks.press(3,512,(12.,20.),250,4.),1);
+}

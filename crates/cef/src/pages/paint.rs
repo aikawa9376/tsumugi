@@ -278,3 +278,18 @@ fn drag(host: &BrowserHost, event: tsumugi_cef::Drag) {
         }
     }
 }
+
+#[test]
+fn a_reused_slot_gets_every_row_changed_since_its_previous_picture(){
+    use std::os::unix::fs::FileExt;
+    let mut pool=Pool::default();
+    pool.write(1,[1,3],&[1;12]).unwrap();
+    pool.damage(1..2);
+    pool.write(2,[1,3],&[2;12]).unwrap();
+    pool.release(1);
+    pool.damage(2..3);
+    let file=pool.write(3,[1,3],&[3;12]).unwrap();
+    let mut bytes=[0;12];
+    file.read_exact_at(&mut bytes,0).unwrap();
+    assert_eq!(bytes,[1,1,1,1,3,3,3,3,3,3,3,3]);
+}
