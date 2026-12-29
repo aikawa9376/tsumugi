@@ -215,6 +215,12 @@ pub fn shortcuts(ctx: &egui::Context, state: &State, events: &mut Vec<Event>, ed
             Some(Clipboard::Copy) => *e = Event::Copy,
             Some(Clipboard::Cut) => *e = Event::Cut,
             Some(Clipboard::Paste) => {
+                #[cfg(target_os = "linux")]
+                if crate::conversation::types(state)
+                    && crate::conversation::attachments::paste(ctx, state)
+                {
+                    return false;
+                }
                 ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste);
                 return false;
             }

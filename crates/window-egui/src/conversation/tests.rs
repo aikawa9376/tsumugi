@@ -327,3 +327,13 @@ fn attachments_keep_tab_and_enter_in_the_prompt() {
     editor.text = "@src".into();
     assert!(!editor.empty());
 }
+
+#[test]
+fn attachments_keep_their_order_without_duplicates() {
+    let mut editor = super::prompt::Editor::default();
+    editor.attach(vec!["b.png".into(), "a.png".into(), "b.png".into()]);
+    assert_eq!(
+        editor.images,
+        vec![std::path::PathBuf::from("b.png"), "a.png".into()]
+    );
+}

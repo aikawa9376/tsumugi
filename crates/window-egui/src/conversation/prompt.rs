@@ -38,7 +38,6 @@ impl History {
 enum Action {
     Submit,
     Now,
-    Keep,
     Reply(String, u64),
 }
 #[derive(Default)]
@@ -145,10 +144,6 @@ impl Editor {
         };
         match action {
             Action::Submit => self.finish(answer),
-            Action::Keep => match answer {
-                Answer::Kept { path } => self.images.push(path),
-                other => self.error = failure(other),
-            },
             Action::Now => self.error = failure(answer),
             Action::Reply(session, wait) => {
                 self.error = failure(answer);
@@ -307,10 +302,12 @@ impl Editor {
         let state = draw.state;
         // The key that sends has the core wait for what is written here.
         let busy = state.view.prompt.is_sending() && !self.sending;
+        self.attachments(ui, draw, tab, busy);
         let mut send = self.write(ui, draw, id, tab, rows, busy);
         let here = tab.environment() == &state.view.hosts.environment;
-        let can = here && state.connected() && !busy && !self.text.trim().is_empty();
+        let can = here && state.connected() && !busy && !self.empty();
         ui.horizontal(|ui| {
+            self.plus(ui, draw.out);
             let text = if busy {
                 "Starting…"
             } else {
@@ -331,7 +328,7 @@ impl Editor {
                 .push(Msg::PromptTaken(Box::new(prompt::send::Taken {
                     tab: Some(tab.clone()),
                     text: self.text.clone(),
-                    images: vec![],
+                    images: self.images.clone(),
                     agent: tsumugi_core::content::agent_of(&state.view, Some(tab)),
                     shell: false,
                     image_missing: false,
@@ -408,21 +405,7 @@ impl Editor {
             }
         }
         let busy = self.waiting.is_some();
-        if ui.rect_contains_pointer(ui.max_rect())
-            && !busy
-            && ready
-            && let Some(path) =
-                ui.input(|i| i.raw.dropped_files.first().map(|f| f.path().to_owned()))
-        {
-            self.ask(ui, state, Action::Keep, Ask::KeepImageFile { path });
-        }
-        self.images.retain(|path| {
-            !ui.add_enabled(
-                !busy,
-                egui::Button::new(format!("Remove {}", path.display())),
-            )
-            .clicked()
-        });
+        self.attachments(ui, draw, tab, busy);
         let mut send = self.write(ui, draw, id, tab, rows, busy);
         if send
             && ready
@@ -439,9 +422,7 @@ impl Editor {
             && !prompt::send::waits(hosts, Some(tab))
             && (!self.text.trim().is_empty() || !self.images.is_empty());
         ui.horizontal(|ui| {
-            ui.menu_button("＋", |ui| {
-                ui.label("Drop an image into the prompt to attach it.");
-            });
+            self.plus(ui, draw.out);
             ui.colored_label(draw.theme.var("--text-2"), format!("→ {}", s.name));
             if let Some(line) = self.field.as_ref().and_then(super::nvim::Field::line) {
                 ui.add(egui::Label::new(line).truncate());
@@ -460,8 +441,8 @@ impl Editor {
                 Ask::SubmitPrompt {
                     session: session.clone(),
                     agent: s.agent,
-                    text: self.text.clone(),
-                    images: self.images.clone(),
+                    text: self.taken().sent_text(),
+                    images: self.taken().pictures(),
                     wait: None,
                 },
             );

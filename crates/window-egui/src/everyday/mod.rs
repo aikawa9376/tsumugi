@@ -1,8 +1,10 @@
 //! Daily desktop actions shared by the panes.
+use crate::conversation::attachments;
 use crate::{chrome, client::State, part::Part, sidebar::Draw};
 use eframe::egui;
 use std::{fs, path::PathBuf};
 use tsumugi_core::{effect::Effect, msg::Msg, overlay::context_menu::Target, tree::Organize};
+use tsumugi_protocol::Ask;
 
 mod alerts;
 #[cfg(test)]
@@ -12,6 +14,7 @@ mod tests;
 struct Stage {
     restored: bool,
     alerts: alerts::Alerts,
+    plus: Option<egui::Pos2>,
     anchor: Option<egui::Pos2>,
 }
 
@@ -45,6 +48,24 @@ pub fn selected(ui: &egui::Ui, rect: egui::Rect) {
 impl Part for Stage {
     fn effect(&mut self, state: &State, effect: Effect, out: &mut Vec<Msg>) -> Option<Effect> {
         match effect {
+            Effect::OpenAttachMenu(input) => chrome::menu::open(
+                self.plus.or(self.anchor).unwrap_or_default(),
+                Target::Attach(input),
+                out,
+            ),
+            Effect::PromptAttach { tab, paths } => state.editors.attach(tab, paths),
+            Effect::RemoveImage(path) => {
+                if let Some(tab) = state.view.content.active() {
+                    state.editors.remove(tab, &path)
+                }
+            }
+            Effect::KeepImage { mime, data } => {
+                attachments::keep(state, [Ask::KeepImage { mime, data }])
+            }
+            Effect::KeepImageFiles(paths) => attachments::keep(
+                state,
+                paths.into_iter().map(|path| Ask::KeepImageFile { path }),
+            ),
             Effect::TakeSuggestion {
                 ref key,
                 ref tab,
@@ -81,7 +102,12 @@ impl Part for Stage {
         None
     }
     fn show(&mut self, ctx: &egui::Context, draw: &mut Draw<'_>) {
+        #[cfg(target_os = "linux")]
+        attachments::receive(ctx, draw);
         self.alerts.show(ctx, draw.state);
+        self.plus = ctx
+            .data(|d| d.get_temp(attachments::anchor()))
+            .or_else(|| ctx.pointer_latest_pos());
         self.anchor = ctx.data(|d| d.get_temp(anchor()));
         if !std::mem::replace(&mut self.restored, true) {
             draw.out.extend(

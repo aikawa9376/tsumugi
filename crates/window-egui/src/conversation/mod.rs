@@ -1,3 +1,4 @@
+pub mod attachments;
 mod complete;
 pub mod document;
 pub mod draft;
