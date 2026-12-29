@@ -4,8 +4,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use tsumugi_model::profile::LoginStanding;
-use tsumugi_model::usage::{Limit, Severity, Window};
+use tsumugi_model::usage::{Limit, Severity, ShownLimits, Window};
 use tsumugi_protocol::{Account, UsageProfile, WorkSnapshot};
+
+use crate::settings::MachineUsageLimits;
 
 /// The share of a limit used from which it is warned of, as the details
 /// panel warns.
@@ -96,9 +98,47 @@ pub fn system_resources(work: &WorkSnapshot) -> Option<Vec<SystemResource>> {
     )
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum LimitKind {
+    Session,
+    Week,
+    Other,
+}
+
+impl LimitKind {
+    fn window(self) -> Window {
+        match self {
+            Self::Session => Window::Session,
+            Self::Week => Window::Week,
+            Self::Other => Window::Other(String::new()),
+        }
+    }
+}
+
+impl From<ShownLimits> for MachineUsageLimits {
+    fn from(shown: ShownLimits) -> Self {
+        Self {
+            session: shown.session,
+            week: shown.week,
+            models: shown.models,
+        }
+    }
+}
+
+impl From<MachineUsageLimits> for ShownLimits {
+    fn from(shown: MachineUsageLimits) -> Self {
+        Self {
+            session: shown.session,
+            week: shown.week,
+            models: shown.models,
+        }
+    }
+}
+
 /// A limit as the agent reported it.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct RawLimit {
+    pub kind: LimitKind,
     pub label: String,
     pub percent: f64,
     pub resets_ms: Option<u64>,
@@ -119,6 +159,7 @@ pub struct UsageProfileEntry {
     pub default: bool,
     pub poll_usage: bool,
     pub logged_out: bool,
+    pub usage_limits: MachineUsageLimits,
 }
 
 impl From<UsageProfile> for UsageProfileEntry {
@@ -135,6 +176,7 @@ impl From<UsageProfile> for UsageProfileEntry {
             default: profile.default,
             poll_usage: profile.poll_usage,
             logged_out: profile.standing == LoginStanding::LoggedOut,
+            usage_limits: profile.usage_limits.into(),
         }
     }
 }
@@ -143,6 +185,7 @@ impl From<UsageProfile> for UsageProfileEntry {
 /// for the lack of one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum UsageState {
+    Hidden,
     NotPolled,
     NotSignedIn,
     Unavailable,
@@ -215,13 +258,14 @@ pub fn accounts(work: &WorkSnapshot) -> Vec<AccountUsage> {
 }
 
 fn raw(limit: &Limit) -> RawLimit {
-    let label = match &limit.window {
-        Window::Session => "Session".to_string(),
-        Window::Week => "Week".to_string(),
-        Window::WeekOf(name) => format!("Week · {name}"),
-        Window::Other(kind) => kind.replace('_', " "),
+    let (kind, label) = match &limit.window {
+        Window::Session => (LimitKind::Session, "Session".to_string()),
+        Window::Week => (LimitKind::Week, "Week".to_string()),
+        Window::WeekOf(name) => (LimitKind::Other, format!("Week · {name}")),
+        Window::Other(kind) => (LimitKind::Other, kind.replace('_', " ")),
     };
     RawLimit {
+        kind,
         label,
         percent: limit.percent,
         resets_ms: limit.resets_ms,
@@ -268,7 +312,10 @@ pub fn profile_usage(
             let account = accounts
                 .iter()
                 .find(|a| a.agent == p.agent_key && a.home == p.home);
-            let state = if !p.poll_usage {
+            let shown = ShownLimits::from(p.usage_limits);
+            let state = if !shown.any() {
+                UsageState::Hidden
+            } else if !p.poll_usage {
                 UsageState::NotPolled
             } else if p.logged_out {
                 UsageState::NotSignedIn
@@ -281,7 +328,13 @@ pub fn profile_usage(
             };
             let limits = account
                 .filter(|_| state == UsageState::Limits)
-                .map(|a| a.limits.iter().map(|l| limit(l, now_ms)).collect())
+                .map(|a| {
+                    a.limits
+                        .iter()
+                        .filter(|l| shown.includes(&l.kind.window()))
+                        .map(|l| limit(l, now_ms))
+                        .collect()
+                })
                 .unwrap_or_default();
             ProfileUsage {
                 estimate: account
@@ -328,6 +381,7 @@ fn usage_rows_show_only_their_profile_estimate() {
         default: false,
         poll_usage: true,
         logged_out: false,
+        usage_limits: ShownLimits::ALL.into(),
     };
     assert_eq!(
         profile_usage(vec![entry], accounts(&work), 0)[0]
@@ -354,6 +408,7 @@ mod tests {
             default: false,
             poll_usage: true,
             logged_out: false,
+            usage_limits: ShownLimits::ALL.into(),
         }
     }
 
@@ -365,6 +420,11 @@ mod tests {
                 .iter()
                 .map(|(label, percent)| RawLimit {
                     label: (*label).into(),
+                    kind: match *label {
+                        "Session" => LimitKind::Session,
+                        "Week" => LimitKind::Week,
+                        _ => LimitKind::Other,
+                    },
                     percent: *percent,
                     resets_ms: None,
                     critical: false,
@@ -519,6 +579,53 @@ mod tests {
     }
 
     #[test]
+    fn shared_limits_are_filtered_and_ranked_again_on_each_profile_read() {
+        let mut held = account(Agent::Claude, None, &[]);
+        held.limits = [
+            Window::Session,
+            Window::Week,
+            Window::WeekOf("opus".into()),
+            Window::Other("credits".into()),
+        ]
+        .into_iter()
+        .zip([20., 30., 95., 99.])
+        .map(|(window, percent)| {
+            raw(&Limit {
+                window,
+                percent,
+                resets_ms: None,
+                severity: Severity::Normal,
+            })
+        })
+        .collect();
+        let mut p = profile("work", Agent::Claude, None);
+        p.usage_limits.models = false;
+        let rows = profile_usage(
+            vec![p.clone(), profile("all", Agent::Claude, None)],
+            vec![held.clone()],
+            0,
+        );
+        assert_eq!(ids(&rows), ["all", "work"]);
+        assert_eq!(rows[0].limits.len(), 4);
+        assert_eq!(
+            rows[1]
+                .limits
+                .iter()
+                .map(|l| l.label.as_str())
+                .collect::<Vec<_>>(),
+            ["Session", "Week"]
+        );
+        assert!(rows[1].limits.iter().all(|l| l.tone == LimitTone::Normal));
+
+        p.usage_limits.session = false;
+        p.usage_limits.week = false;
+        held.estimates.insert(p.id.clone(), "estimate".into());
+        let rows = profile_usage(vec![p], vec![held], 0);
+        assert_eq!(rows[0].state, UsageState::Hidden);
+        assert!(rows[0].limits.is_empty() && rows[0].estimate.is_none());
+    }
+
+    #[test]
     fn profiles_sharing_a_login_show_the_same_limits_and_other_logins_do_not() {
         let accounts = vec![account(Agent::Claude, Some("/p/w"), &[("Week", 61.0)])];
         let rows = profile_usage(
@@ -555,10 +662,15 @@ mod tests {
             },
             poll_usage: true,
             standing: LoginStanding::LoggedOut,
+            usage_limits: ShownLimits {
+                models: false,
+                ..Default::default()
+            },
         };
         let entry = UsageProfileEntry::from(told);
         assert_eq!(entry.agent_key, Agent::Claude.key());
         assert_eq!(entry.home.as_deref(), Some("/p/w"));
+        assert!(!entry.usage_limits.models);
         assert!(entry.logged_out && entry.default);
         let unknown = UsageProfileEntry::from(UsageProfile {
             standing: LoginStanding::Unknown,
@@ -572,6 +684,7 @@ mod tests {
                 },
                 poll_usage: true,
                 standing: LoginStanding::Unknown,
+                usage_limits: Default::default(),
             }
         });
         assert!(!unknown.logged_out);

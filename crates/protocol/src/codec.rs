@@ -2538,20 +2538,29 @@ mod tests {
             asked: 1,
             ask: Box::new(ask),
         });
+        let profile = crate::UsageProfile {
+            usage_limits: tsumugi_model::usage::ShownLimits {
+                models: false,
+                ..Default::default()
+            },
+            id: "claude-work".parse().unwrap(),
+            name: "Claude Work".into(),
+            default: true,
+            account: crate::Account {
+                agent: tsumugi_model::Agent::Claude,
+                home: Some("/p/w".into()),
+            },
+            poll_usage: true,
+            standing: LoginStanding::LoggedOut,
+        };
+        let mut old = serde_json::to_value(&profile).unwrap();
+        old.as_object_mut().unwrap().remove("usage_limits");
+        let old: crate::UsageProfile = serde_json::from_value(old).unwrap();
+        assert!(old.usage_limits.is_all());
         round_trips(Event::Answer {
             asked: 1,
             answer: crate::Answer::UsageProfiles {
-                profiles: vec![crate::UsageProfile {
-                    id: "claude-work".parse().unwrap(),
-                    name: "Claude Work".into(),
-                    default: true,
-                    account: crate::Account {
-                        agent: tsumugi_model::Agent::Claude,
-                        home: Some("/p/w".into()),
-                    },
-                    poll_usage: true,
-                    standing: LoginStanding::LoggedOut,
-                }],
+                profiles: vec![profile],
             },
         });
     }

@@ -869,9 +869,10 @@ protocol.
 
 Below the projects and issues, **AI usage** lists each agent profile of the machine whose
 agent has usage limits, each with its agent's icon; a profile named as its
-agent is does not name it twice. Each shows what the
-[details panel's profiles](details.md#usage) do: the session limit, the week's and the model limits, each as a bar
-of what is used with when it resets, the login nearest its limits first. A bar
+agent is does not name it twice. Both the Overview and the session sheet follow
+the profile’s choice of limits in the [details panel](details.md#usage).
+Each bar shows how much is used and when it resets. The profile nearest a
+visible limit comes first. A bar
 is muted under ordinary use, amber once the limit is high and red near it, in
 the light and the dark theme. A login that is signed out, whose usage could not
 be read, that is set not to poll or that has not been read yet says so in place
@@ -1779,7 +1780,7 @@ calls out requests for your reply without pulsing.
 - a usage row carries its agent's key, and names the agent only where the profile is not named as it
 - a profile that is signed out, not polled, unread or whose ask failed says so in place of numbers
 - a limit past its reset is shown as reset, and a limit is toned by its severity and by being high
-- profiles whose agent has no limits are not listed, and logins shared by two profiles show the same limits
+- profiles whose agent has no limits are not listed, and profiles sharing a login show their own selection of limits
 - the phone declares the agents in sight only while the overview is open
 - an older work machine is told apart from one with no profiles
 - the details sheet declares the open session's login alone, and only while it is open: neither the agents nor the machine's resources are in sight for it
