@@ -42,6 +42,7 @@ mod tests;
 pub mod theme;
 mod viewers;
 mod work;
+mod working_mark;
 
 struct App {
     /// The next text belongs to the key just pressed.
