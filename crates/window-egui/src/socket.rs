@@ -36,7 +36,7 @@ impl Part for Socket {
         None
     }
 
-    fn show(&mut self, ctx: &egui::Context, draw: &mut Draw<'_>) {
+    fn work(&mut self, ctx: &egui::Context, draw: &mut Draw<'_>) {
         let Some(asked) = &self.asked else {
             self.asked = listen(ctx, draw);
             return;

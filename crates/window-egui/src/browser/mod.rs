@@ -744,7 +744,7 @@ impl Part for Stage {
     }
 
     /// Before the tabs are drawn: what Chromium told since the last frame.
-    fn side(&mut self, ui: &mut Ui, draw: &mut Draw<'_>) {
+    fn work(&mut self, ctx: &egui::Context, draw: &mut Draw<'_>) {
         let open = draw.state.view.content.pages();
         pool(|pool| {
             let gone: Vec<_> = pool
@@ -766,9 +766,9 @@ impl Part for Stage {
                 }
             }
             pool.fields.clear();
-            pool.hear(draw, ui.ctx());
-            pool.visited(draw, ui.ctx());
-            pool.sweep(&draw.state.view, &ids, ui.ctx());
+            pool.hear(draw, ctx);
+            pool.visited(draw, ctx);
+            pool.sweep(&draw.state.view, &ids, ctx);
         });
     }
 

@@ -27,6 +27,10 @@ pub trait Part {
         held(event, out)
     }
 
+    /// What goes on while the window is not drawn too, before each frame. It
+    /// draws nothing.
+    fn work(&mut self, _ctx: &egui::Context, _draw: &mut Draw<'_>) {}
+
     /// The details panel, drawn before the content takes what is left.
     fn side(&mut self, _ui: &mut egui::Ui, _draw: &mut Draw<'_>) {}
 

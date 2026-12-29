@@ -2,6 +2,28 @@ use super::*;
 use tsumugi_core::content::Area;
 
 impl App {
+    /// What the parts do whether or not the window is drawn.
+    pub(super) fn work(
+        &mut self,
+        ctx: &egui::Context,
+        gpu: Option<&eframe::egui_wgpu::RenderState>,
+    ) {
+        let mut out = Vec::new();
+        let mut draw = sidebar::Draw {
+            state: &self.state,
+            gpu,
+            theme: &self.theme,
+            pictures: &mut self.pictures,
+            out: &mut out,
+        };
+        for part in self.state.parts.borrow_mut().iter_mut() {
+            part.work(ctx, &mut draw);
+        }
+        for msg in out {
+            self.state.dispatch(msg);
+        }
+    }
+
     pub(super) fn shell(
         &mut self,
         ui: &mut egui::Ui,

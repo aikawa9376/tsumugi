@@ -195,6 +195,18 @@ impl eframe::App for App {
         }
     }
 
+    /// Before each frame, and by itself while the window is out of sight: a
+    /// compositor asks a window on another workspace for no frame.
+    fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        if self.demo.is_some() {
+            return;
+        }
+        self.state.receive();
+        self.state.timers(ctx);
+        self.state.publish();
+        self.work(ctx, frame.wgpu_render_state());
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let begin = Instant::now();
         if let Some(seconds) = self.options.seconds {
@@ -216,9 +228,6 @@ impl eframe::App for App {
                         ui.label("GPU is unavailable");
                     }
                 } else {
-                    self.state.receive();
-                    self.state.timers(ui.ctx());
-                    self.state.publish();
                     self.scaling.show(ui.ctx(), &self.state);
                     self.shell(ui, frame.wgpu_render_state());
                 }

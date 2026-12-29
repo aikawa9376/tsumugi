@@ -43,7 +43,9 @@ impl Alerts {
         if self.claim().is_err() {
             return;
         }
-        let focused = ctx.input(|i| i.focused);
+        // What the input holds is of the last frame drawn: a window out of
+        // sight draws none.
+        let focused = ctx.input(|i| i.viewport().focused.unwrap_or(i.focused));
         runtime.spawn(async move {
             let open = open_numbers(&paths::windows_dir(&paths::instance_state()));
             let legacy = open.iter().filter(|n| **n < BESIDE).count();
