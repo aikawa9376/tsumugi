@@ -2,6 +2,7 @@
 pub mod alerts;
 pub mod bot_picture;
 pub mod browser;
+pub mod connector_callback;
 pub mod console_read;
 pub mod dialog;
 pub mod environments;

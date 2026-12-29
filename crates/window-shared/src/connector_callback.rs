@@ -10,10 +10,10 @@ use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 
 /// The port of the redirect address the services are given.
-pub(crate) const PORT: u16 = 47293;
+pub const PORT: u16 = 47293;
 
 /// How long the listener waits for the redirect.
-pub(crate) const WAIT: Duration = Duration::from_secs(600);
+pub const WAIT: Duration = Duration::from_secs(600);
 
 /// How long a client may take to send its request.
 const READ: Duration = Duration::from_secs(5);
@@ -24,18 +24,18 @@ const HEAD: usize = 16 * 1024;
 /// No loopback address could be listened on at the port: another program has
 /// it.
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) struct Busy;
+pub struct Busy;
 
 /// Why a listener gave no redirect.
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) enum Ended {
+pub enum Ended {
     TimedOut,
     Stopped,
 }
 
 /// A listener for the redirect of one login. Dropping it stops listening and
 /// releases the port.
-pub(crate) struct Listener {
+pub struct Listener {
     // Read where a test picks the port: the sign-in always listens on [`PORT`].
     #[cfg_attr(not(test), expect(dead_code))]
     port: u16,
@@ -44,20 +44,16 @@ pub(crate) struct Listener {
     _tasks: JoinSet<()>,
 }
 
-/// Bind before launching the browser so a fast redirect cannot outrun us.
-pub(crate) async fn open(url: &str) -> Option<Listener> {
-    let listener = match state_of(url) {
-        Some(state) => listen(PORT, state).await.ok(),
-        None => None,
-    };
-    crate::bridge::open_args([url]);
-    listener
+/// Bind before launching the browser so a fast redirect cannot outrun us:
+/// none where the address is to be pasted instead.
+pub async fn bind(url: &str) -> Option<Listener> {
+    listen(PORT, state_of(url)?).await.ok()
 }
 
 /// Listen for the redirect of the login whose state is `state`, on `port` of
 /// 127.0.0.1 and of ::1. Either is enough; none is [`Busy`]. A `port` of 0
 /// takes one the system picks, for tests.
-pub(crate) async fn listen(port: u16, state: String) -> Result<Listener, Busy> {
+pub async fn listen(port: u16, state: String) -> Result<Listener, Busy> {
     let v4 = TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, port)))
         .await
         .ok();
@@ -90,13 +86,13 @@ pub(crate) async fn listen(port: u16, state: String) -> Result<Listener, Busy> {
 impl Listener {
     /// The port listened on.
     #[cfg(test)]
-    pub(crate) fn port(&self) -> u16 {
+    pub fn port(&self) -> u16 {
         self.port
     }
 
     /// The address the service redirected to, once, or why none came within
     /// `wait`. The port is released when this returns.
-    pub(crate) async fn redirected(mut self, wait: Duration) -> Result<String, Ended> {
+    pub async fn redirected(mut self, wait: Duration) -> Result<String, Ended> {
         match tokio::time::timeout(wait, self.found.recv()).await {
             Ok(Some(address)) => Ok(address),
             Ok(None) => Err(Ended::Stopped),
@@ -191,7 +187,7 @@ fn judge(target: &str, state: &str) -> Verdict {
 }
 
 /// The state of the login that the address `authorize_url` begins.
-pub(crate) fn state_of(authorize_url: &str) -> Option<String> {
+pub fn state_of(authorize_url: &str) -> Option<String> {
     let (_, query) = authorize_url.split_once('?')?;
     query
         .split('#')
