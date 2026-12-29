@@ -58,7 +58,6 @@ impl App {
         for part in draw.state.parts.borrow_mut().iter_mut() {
             part.show(ui.ctx(), &mut draw);
         }
-        chrome::issue::show(ui.ctx(), &mut draw);
         chrome::sheets::show(ui.ctx(), &mut draw);
         chrome::ended::show(ui.ctx(), &mut draw);
         chrome::picker::show(ui.ctx(), &mut draw);
