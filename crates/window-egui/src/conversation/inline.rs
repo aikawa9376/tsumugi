@@ -7,10 +7,10 @@ use eframe::egui::{
 use std::{ops::Range, sync::Arc};
 
 pub type Links = Vec<(Range<usize>, String)>;
+pub type Codes = Vec<Range<usize>>;
 #[derive(Default, PartialEq)]
 pub struct Ink {
     pub link: Color32,
-    pub code: Color32,
 }
 impl Ink {
     pub fn layout(
@@ -21,7 +21,7 @@ impl Ink {
         spans: &[Span],
         font: FontId,
         width: f32,
-    ) -> (Arc<egui::Galley>, Links) {
+    ) -> (Arc<egui::Galley>, Links, Codes) {
         let mut job = LayoutJob::default();
         job.wrap.max_width = width;
         let mut plain = TextFormat::simple(font, ui.visuals().text_color());
@@ -32,6 +32,7 @@ impl Ink {
         let mut at = 0;
         let end = start + cell.len();
         let mut links = vec![];
+        let mut codes = vec![];
         for span in &spans[spans.partition_point(|s| s.bytes.end <= start)..] {
             if span.bytes.start >= end {
                 break;
@@ -51,21 +52,20 @@ impl Ink {
             }
             if span.code {
                 format.font_id = FontId::monospace(14.);
-                format.background = self.code;
-                format.expand_bg = 3.;
-                room += 4.;
+                codes.push(span.bytes.start.max(start)..span.bytes.end.min(end));
+                room += 5.;
             }
             if let Some(url) = &span.url {
                 format.color = self.link;
                 links.push((span.bytes.clone(), url.clone()));
             }
             job.append(&emoji::gapped(&cell[a..b]).0, room, format);
-            room = if span.code { 4. } else { 0. };
+            room = if span.code { 5. } else { 0. };
             at = b;
         }
         if at < cell.len() || job.sections.is_empty() {
             job.append(&emoji::gapped(&cell[at..]).0, room, plain)
         }
-        (ui.painter().layout_job(job), links)
+        (ui.painter().layout_job(job), links, codes)
     }
 }

@@ -25,12 +25,53 @@ use unicode_segmentation::UnicodeSegmentation;
 /// How far each level of a list stands in.
 const LIST: f32 = 28.;
 
+/// Where the piece of code `code` stands in `galley`, line by line; `bytes`
+/// are those of its characters.
+fn chips(
+    galley: &eframe::egui::Galley,
+    bytes: &[usize],
+    code: &std::ops::Range<usize>,
+) -> Vec<Rect> {
+    let a = bytes.partition_point(|b| *b < code.start);
+    let b = bytes.partition_point(|b| *b < code.end);
+    let mut chips: Vec<Rect> = vec![];
+    for k in a..b {
+        // The end of a character by the next one's start, which stands on
+        // another line when the text wraps there.
+        let start = galley.pos_from_cursor(CCursor::new(k));
+        let end = galley.pos_from_cursor(CCursor::new(k + 1));
+        let right = if end.top() == start.top() {
+            end.left()
+        } else {
+            start.left() + 8.5
+        };
+        // Before more text the room beside the code is in `right` already.
+        let edge = if k + 1 == b && b + 1 < bytes.len() {
+            -1.
+        } else {
+            4.
+        };
+        let room = (start.height() - 20.).max(0.) / 2.;
+        let piece = Rect::from_min_max(
+            pos2(start.left() - 4., start.top() + room),
+            pos2(right + edge, start.bottom() - room),
+        );
+        match chips.last_mut() {
+            Some(last) if last.top() == piece.top() => *last = last.union(piece),
+            _ => chips.push(piece),
+        }
+    }
+    chips
+}
+
 pub fn whole(before: usize, n: usize) -> Option<usize> {
     (before > 0).then(|| before.saturating_add(n))
 }
 
 struct Run {
     links: super::inline::Links,
+    /// The grounds of its pieces of code, a rectangle for each line of one.
+    chips: Vec<Rect>,
     code: Option<String>,
     pos: Pos2,
     galley: Arc<Galley>,
@@ -40,7 +81,7 @@ struct Run {
 }
 struct Layout {
     bubble: Option<Rect>,
-    header: Option<(String, tsumugi_core::icons::Icon)>,
+    header: Option<(String, tsumugi_core::icons::Icon, (usize, usize))>,
     duration: Option<String>,
     pictures_y: f32,
     footer: f32,
@@ -111,7 +152,7 @@ impl View {
             let hidden = group.is_some() && !expanded && first != i;
             let header = group
                 .filter(|_| first == i)
-                .map(|g| (g.title.clone(), g.icon));
+                .map(|g| (g.title.clone(), g.icon, g.lines));
             let mut doc = if group.is_some() && !expanded {
                 document::Document::default()
             } else {
@@ -163,7 +204,7 @@ impl View {
                         _ => FontId::proportional(16.),
                     };
                     let (_, pictures) = emoji::gapped(cell);
-                    let (galley, links) = self.inline.layout(
+                    let (galley, links, codes) = self.inline.layout(
                         ui,
                         cell,
                         start,
@@ -184,6 +225,10 @@ impl View {
                     // The tab between two cells; a mark runs on into its text.
                     start += usize::from(!marked);
                     height = height.max(galley.size().y);
+                    let chips = codes
+                        .iter()
+                        .flat_map(|c| chips(&galley, &bytes, c))
+                        .collect();
                     let pos = match list {
                         Some(_) if marked && col == 0 => pos2(hang - 6. - galley.size().x, y),
                         Some(_) => pos2(hang, y),
@@ -191,6 +236,7 @@ impl View {
                     };
                     runs.push(Run {
                         links,
+                        chips,
                         code: matches!(style, Style::Code).then(|| cell.to_owned()),
                         galley,
                         pos,
@@ -338,7 +384,6 @@ impl View {
         let ink = ui.visuals().text_color();
         let inline = super::inline::Ink {
             link: draw.theme.var("--accent"),
-            code: draw.theme.var("--raised"),
         };
         if self.inline != inline {
             self.inline = inline;
@@ -583,7 +628,7 @@ impl View {
                     );
                 }
             }
-            if let Some((title, icon)) = &l.header {
+            if let Some((title, icon, lines)) = &l.header {
                 let rect = Rect::from_min_size(row.min, vec2(width, 26.));
                 let response =
                     ui.interact(rect, ui.make_persistent_id(("fold", index)), Sense::click());
@@ -601,14 +646,30 @@ impl View {
                     Rect::from_min_size(rect.min + vec2(0., 5.), vec2(16., 16.)),
                     ink,
                 );
-                emoji.line(
-                    &painter,
-                    rect.left_center() + vec2(24., 0.),
-                    title,
-                    FontId::proportional(13.),
-                    draw.theme.quiet,
-                    width - 24.,
-                );
+                let mut x = 24.
+                    + emoji.line(
+                        &painter,
+                        rect.left_center() + vec2(24., 0.),
+                        title,
+                        FontId::proportional(13.),
+                        draw.theme.quiet,
+                        width - 100.,
+                    );
+                if *lines != (0, 0) {
+                    use tsumugi_core::standing::Tone;
+                    for (text, ink) in [
+                        (format!("+{}", lines.0), Tone::Done),
+                        (format!("−{}", lines.1), Tone::Error),
+                    ] {
+                        let at = rect.left_center() + vec2(x + 6., 0.);
+                        let font = FontId::proportional(12.);
+                        let ink = draw.theme.tone(ink);
+                        x += 6.
+                            + painter
+                                .text(at, Align2::LEFT_CENTER, text, font, ink)
+                                .width();
+                    }
+                }
             }
             if let Some(took) = &l.duration {
                 draw.pictures.icon(
@@ -672,6 +733,15 @@ impl View {
                     }
                 } else if r.shaded {
                     painter.rect_filled(rect.expand(3.), 3, draw.theme.var("--surface-faint"));
+                }
+                for chip in &r.chips {
+                    painter.rect(
+                        chip.translate(origin.to_vec2()),
+                        5,
+                        draw.theme.var("--raised"),
+                        (1., draw.theme.var("--line")),
+                        eframe::egui::StrokeKind::Inside,
+                    );
                 }
                 if !r.links.is_empty()
                     && let Some(p) = ui.pointer_hover_pos().filter(|p| rect.contains(*p))

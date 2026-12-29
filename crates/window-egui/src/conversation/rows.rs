@@ -16,6 +16,8 @@ pub struct Group {
     pub range: Range<usize>,
     pub title: String,
     pub icon: Icon,
+    /// The lines its edits added and removed.
+    pub lines: (usize, usize),
 }
 #[derive(Default)]
 pub struct Groups(HashMap<usize, std::sync::Arc<Group>>);
@@ -38,7 +40,7 @@ impl Groups {
                 let Part::Work(work) = part else { continue };
                 let range = a + work.first()?.0..a + work.last()?.0 + 1;
                 let live = working && range.end == messages.len();
-                let (title, icon) = if let [(_, m)] = work.as_slice()
+                let (title, icon, lines) = if let [(_, m)] = work.as_slice()
                     && let Some(tool) = &m.tool
                 {
                     let phase = Phase::of(tool, live);
@@ -50,6 +52,7 @@ impl Groups {
                             Phase::Failed => Icon::X,
                             Phase::Done => kind_icon(Kind::of(&tool.name)),
                         },
+                        tools::edit(tool).map_or((0, 0), |c| tools::counted(tool, &c)),
                     )
                 } else {
                     let h = runs::heading(&work, live);
@@ -60,9 +63,15 @@ impl Groups {
                             runs::RunState::Failed => Icon::AlertTriangle,
                             runs::RunState::Done => Icon::Check,
                         },
+                        (h.added, h.removed),
                     )
                 };
-                let group = std::sync::Arc::new(Group { range, title, icon });
+                let group = std::sync::Arc::new(Group {
+                    range,
+                    title,
+                    icon,
+                    lines,
+                });
                 for at in group.range.clone() {
                     self.0.insert(at, group.clone());
                 }

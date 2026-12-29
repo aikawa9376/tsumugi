@@ -19,6 +19,7 @@ use tsumugi_core::{
     state::ViewState,
 };
 use tsumugi_model::EnvironmentId;
+use tsumugi_window_shared::bot_picture;
 
 pub type Recall = (Tab, bool, Vec<String>);
 
@@ -155,7 +156,17 @@ impl crate::pane_router::Pane for Pane {
         let read = content::conversation_read(&state.hosts, tab);
         ui.horizontal(|ui| {
             ui.label("Conversation");
-            ui.weak("You and the assistant");
+            let env = tab.environment();
+            if let Some(bot) = bot_picture::of_tab(state.hosts.work(env), tab) {
+                let (slot, _) =
+                    ui.allocate_exact_size(egui::Vec2::splat(18.), egui::Sense::hover());
+                let portrait = crate::pictures::Portrait::new(env, bot);
+                draw.pictures
+                    .portrait(ui, draw.state, &portrait, draw.theme, slot);
+                ui.weak(&bot.name);
+            } else {
+                ui.weak("You and the assistant");
+            }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.button("Console").clicked() {
                     draw.out.push(Msg::SessionConversation {
