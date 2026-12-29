@@ -209,6 +209,11 @@ impl View {
                         keys.push(k)
                     }
                 }
+                for k in [Key::J, Key::K] {
+                    if super::motion(k, input.modifiers) && input.key_pressed(k) {
+                        keys.push(k)
+                    }
+                }
                 if input.modifiers.command && input.key_pressed(Key::A) {
                     self.anchor = (0, 0);
                     if let Some(messages) = whole(read.before, n) {
@@ -275,6 +280,8 @@ impl View {
                     self.end = true;
                     delta = 0.;
                 }
+                Key::J => delta += 36.,
+                Key::K => delta -= 36.,
                 Key::PageUp => delta -= h * 0.9,
                 Key::PageDown => delta += h * 0.9,
                 _ => {}

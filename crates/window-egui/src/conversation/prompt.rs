@@ -50,6 +50,7 @@ pub struct Editor {
     waiting: Option<(Action, mpsc::Receiver<Answer>)>,
     error: Option<String>,
     card: Option<Card>,
+    wanted: bool,
 }
 
 struct Card {
@@ -221,13 +222,17 @@ impl Editor {
         if focused && !busy {
             ui.ctx().input_mut(|i| {
                 send = i.modifiers == Modifiers::NONE && i.consume_key(Modifiers::NONE, Key::Enter);
-                if i.consume_key(Modifiers::ALT, Key::ArrowUp) {
+                if i.consume_key(Modifiers::CTRL, Key::P)
+                    || i.consume_key(Modifiers::ALT, Key::ArrowUp)
+                {
                     draw.out.push(Msg::Recall {
                         back: true,
                         agent: s.agent,
                     })
                 }
-                if i.consume_key(Modifiers::ALT, Key::ArrowDown) {
+                if i.consume_key(Modifiers::CTRL, Key::N)
+                    || i.consume_key(Modifiers::ALT, Key::ArrowDown)
+                {
                     draw.out.push(Msg::Recall {
                         back: false,
                         agent: s.agent,
@@ -283,6 +288,13 @@ impl Editor {
                 .hint_text("Message · Shift+Enter for newline · Drop an image")
                 .return_key(KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter)),
         );
+        let wanted = state.view.content.focus == Area::Prompt
+            && state.view.content.windows.focused_window() == Some(id)
+            && !busy;
+        if wanted && !self.wanted && !super::editing(ui.ctx()) {
+            response.request_focus();
+        }
+        self.wanted = wanted;
         track(ui, &response);
         if response.changed() && matches!(self.text.as_str(), "/" | "$") {
             draw.out.push(Msg::CommandsWanted);
@@ -301,7 +313,7 @@ impl Editor {
             && (!self.text.trim().is_empty() || !self.images.is_empty());
         ui.horizontal(|ui| {
             send |= ui.add_enabled(can, egui::Button::new("Send")).clicked();
-            ui.weak("Alt+↑/↓ history · @ then Tab to complete");
+            ui.weak("Ctrl+P/N history · @ then Tab to complete");
         });
         if can && send {
             self.ask(

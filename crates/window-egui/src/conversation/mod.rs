@@ -22,10 +22,14 @@ pub fn editing(ctx: &egui::Context) -> bool {
         .is_some_and(|id| ctx.memory(|m| m.has_focus(id)))
 }
 
+fn motion(key: Key, m: Modifiers) -> bool {
+    m == Modifiers::NONE && matches!(key, Key::J | Key::K)
+}
 pub fn key(view: &ViewState, key: Key, m: Modifiers) -> bool {
     view.content.reading_conversation()
         && view.content.focus != content::Area::Sidebar
         && (matches!(key, Key::PageDown | Key::PageUp | Key::Home | Key::End)
+            || motion(key, m)
             || m.command && matches!(key, Key::A | Key::C))
 }
 
