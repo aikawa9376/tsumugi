@@ -22,6 +22,10 @@ method, the clipboard with its pictures, file choosers, dialogs, downloads and
 the windows it opens until `Ctrl+Shift+Escape`. A page whose window shows
 another tab is let go.
 
+An agent's browser commands, the resting of hidden pages, annotating, grabbing
+and drawing on a page do there what they do in the old window. The card of a
+picked element lies over the live page, which takes no pointer meanwhile.
+
 A diff shows its lines with their numbers and each comment under the line it
 ends at; one whose lines are gone is listed after the last. A comment is
 written in a box at its line. The details panel names each row with an icon in
