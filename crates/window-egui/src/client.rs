@@ -17,7 +17,7 @@ use tsumugi_core::{
     update::step,
 };
 use tsumugi_model::{EnvironmentId, paths};
-use tsumugi_protocol::{Event, Request, Told};
+use tsumugi_protocol::{Answer, Ask as HostAsk, Event, Request, Told};
 use tsumugi_window_shared::link::{Link, Route, Toward};
 
 /// Said of what this window does not do yet.
@@ -40,6 +40,8 @@ pub struct State {
     /// When the prompt on its way is taken back, and its number.
     compose: Option<(Instant, u64)>,
     started: Option<mpsc::Receiver<crate::conversation::draft::Started>>,
+    /// Asks of the host still to be answered, each with what it leads to.
+    asks: Vec<mpsc::Receiver<Vec<Msg>>>,
     notice: Option<(Instant, u64, String)>,
     state_file: Option<std::path::PathBuf>,
     events: Option<mpsc::Receiver<Event>>,
@@ -147,7 +149,33 @@ impl State {
         self.link.as_ref().and_then(Link::writable_epoch).is_some()
     }
 
+    /// Asks the host, and does what `then` makes of its answer.
+    fn ask(&mut self, ask: HostAsk, then: impl FnOnce(Answer) -> Vec<Msg> + Send + 'static) {
+        if let (Some(link), Some(runtime), Some((ctx, ..))) =
+            (&self.link, &self.runtime, &self.home)
+        {
+            let (tx, rx) = mpsc::channel();
+            let (answer, ctx) = (link.ask(ask), ctx.clone());
+            runtime.spawn(async move {
+                let _ = tx.send(then(answer.await));
+                ctx.request_repaint();
+            });
+            self.asks.push(rx);
+        }
+    }
+
     pub fn receive(&mut self) {
+        let mut told = Vec::new();
+        self.asks.retain(|rx| match rx.try_recv() {
+            Ok(msgs) => {
+                told.extend(msgs);
+                false
+            }
+            Err(e) => e == mpsc::TryRecvError::Empty,
+        });
+        for msg in told {
+            self.dispatch(msg);
+        }
         if let Some(Ok(started)) = self.started.as_ref().map(mpsc::Receiver::try_recv) {
             self.started = None;
             match started {
@@ -296,6 +324,52 @@ impl State {
                         self.started = Some(rx);
                     }
                 }
+                effect @ (Effect::Resume { .. } | Effect::Fork { .. })
+                    if matches!(&effect, Effect::Resume { environment, .. } | Effect::Fork { environment, .. }
+                        if *environment == self.view.hosts.environment) =>
+                {
+                    let fork = matches!(effect, Effect::Fork { .. });
+                    if let Effect::Resume { environment, past } | Effect::Fork { environment, past } =
+                        effect
+                        && let Some((ctx, ..)) = &self.home
+                    {
+                        let (tx, rx) = mpsc::channel();
+                        let ctx = ctx.clone();
+                        crate::conversation::draft::resume(self, environment, past, fork, tx, ctx);
+                        self.asks.push(rx);
+                    }
+                }
+                Effect::BringBack { environment, ids }
+                    if environment == self.view.hosts.environment =>
+                {
+                    self.ask(HostAsk::BringBack { ids }, |answer| match answer {
+                        Answer::BroughtBack { outcomes } => vec![
+                            Msg::BroughtBack {
+                                environment,
+                                outcomes,
+                            },
+                            Msg::Relist,
+                        ],
+                        Answer::Failed { text } => vec![Msg::Notice(text), Msg::Relist],
+                        _ => vec![Msg::Relist],
+                    })
+                }
+                Effect::LetGo { environment, ids }
+                    if environment == self.view.hosts.environment =>
+                {
+                    self.ask(HostAsk::LetGo { ids }, |answer| match answer {
+                        Answer::Failed { text } => vec![Msg::Notice(text), Msg::Relist],
+                        _ => vec![Msg::Relist],
+                    })
+                }
+                Effect::Copy { text, done } => {
+                    if let Some((ctx, ..)) = &self.home {
+                        ctx.copy_text(text);
+                    }
+                    self.dispatch(Msg::Notice(done));
+                }
+                // The old window keeps what was read; two would undo each other.
+                Effect::KeepReads(_) => {}
                 // The editor keeps what is written until it went.
                 Effect::PromptRestore { .. } => {}
                 Effect::PreviewSoon(id) => {

@@ -12,28 +12,32 @@ use tsumugi_core::{
     icons::Icon,
     msg::Msg,
     picker::{
-        GoPicker, Line, Mark, Mode, Narrowing, Picking, Purpose, fuzzy::Query, go_lines, short,
-        tree_rows,
+        GoPicker, Line, ListState, Mark, Mode, Narrowing, Picking, Purpose, fuzzy::Query, go_lines,
+        short, tree_rows,
     },
     state::ViewState,
 };
 use tsumugi_window_shared::bot_picture;
 
 const LINE: f32 = 32.;
-const PAD: f32 = 10.;
+pub(super) const PAD: f32 = 10.;
 
 /// The picker this window draws, when it is the one open.
-pub fn open(view: &ViewState) -> Option<&GoPicker> {
-    match &view.picker.open {
-        Some(Picking::Go(picker)) => Some(picker),
-        _ => None,
-    }
+pub fn open(view: &ViewState) -> Option<&Picking> {
+    view.picker
+        .open
+        .as_ref()
+        .filter(|picking| !matches!(picking, Picking::Commands(_) | Picking::CatchUp(_)))
 }
 
 /// A key while the picker is open: whether its field types with it, or else
 /// the picker takes it.
-pub fn types(picker: &GoPicker, key: Key, m: egui::Modifiers) -> bool {
-    picker.mode == Mode::List
+pub fn types(picking: &Picking, key: Key, m: egui::Modifiers) -> bool {
+    let listed = match picking {
+        Picking::Go(picker) => picker.mode == Mode::List,
+        _ => true,
+    };
+    listed
         && !(m.ctrl || m.alt || m.command)
         && !matches!(
             key,
@@ -70,9 +74,28 @@ fn mark(mark: Mark) -> (Icon, Option<&'static str>) {
 
 pub fn show(ctx: &egui::Context, draw: &mut Draw<'_>) {
     let view = &draw.state.view;
-    let Some(picker) = open(view) else {
+    let Some(picking) = open(view) else {
         return;
     };
+    let room = ctx.content_rect().size();
+    let response = egui::Modal::new(egui::Id::unique("picker"))
+        .frame(egui::Frame::popup(&ctx.global_style()).inner_margin(14.))
+        .show(ctx, |ui| {
+            ui.set_width((room.x - 80.).min(760.));
+            match picking {
+                Picking::Go(picker) => go(ui, picker, draw),
+                Picking::Resume(list) => super::lists::resume(ui, list, draw),
+                Picking::Interrupted(list) => super::lists::interrupted(ui, list, draw),
+                Picking::Notices(list) => super::lists::notices(ui, list, draw),
+                Picking::Commands(_) | Picking::CatchUp(_) => {}
+            }
+        });
+    if response.should_close() {
+        draw.out.push(Msg::PickerClose);
+    }
+}
+
+fn go(ui: &mut egui::Ui, picker: &GoPicker, draw: &mut Draw<'_>) {
     let title = match picker.purpose {
         Purpose::Go => "Search sessions, directories and more",
         Purpose::Add => "Add a directory to the tree",
@@ -80,33 +103,25 @@ pub fn show(ctx: &egui::Context, draw: &mut Draw<'_>) {
         Purpose::Neovim => "Open Neovim in a directory",
         Purpose::Attach(_) => "Attach a file of the worktree or a resource",
     };
-    let room = ctx.content_rect().size();
-    let response = egui::Modal::new(egui::Id::unique("picker"))
-        .frame(egui::Frame::popup(&ctx.global_style()).inner_margin(14.))
-        .show(ctx, |ui| {
-            ui.set_width((room.x - 80.).min(760.));
-            ui.colored_label(draw.theme.quiet, title);
-            if picker.mode == Mode::List {
-                field(ui, picker, draw);
-                scopes(ui, picker, draw);
-            }
-            ui.add_space(4.);
-            egui::ScrollArea::vertical()
-                .max_height((room.y * 0.6).max(160.))
-                .min_scrolled_height((room.y * 0.6).max(160.))
-                .auto_shrink([false, false])
-                .show(ui, |ui| match picker.mode {
-                    Mode::List => lines(ui, picker, draw),
-                    Mode::Tree => tree(ui, picker, draw),
-                });
-        });
-    if response.should_close() {
-        draw.out.push(Msg::PickerClose);
+    ui.colored_label(draw.theme.quiet, title);
+    if picker.mode == Mode::List {
+        field(ui, &picker.list, draw);
+        scopes(ui, picker, draw);
     }
+    ui.add_space(4.);
+    let height = (ui.ctx().content_rect().height() * 0.6).max(160.);
+    egui::ScrollArea::vertical()
+        .max_height(height)
+        .min_scrolled_height(height)
+        .auto_shrink([false, false])
+        .show(ui, |ui| match picker.mode {
+            Mode::List => lines(ui, picker, draw),
+            Mode::Tree => tree(ui, picker, draw),
+        });
 }
 
-fn field(ui: &mut egui::Ui, picker: &GoPicker, draw: &mut Draw<'_>) {
-    let mut query = picker.list.query.clone();
+pub(super) fn field(ui: &mut egui::Ui, list: &ListState, draw: &mut Draw<'_>) {
+    let mut query = list.query.clone();
     let field = ui.add(
         egui::TextEdit::singleline(&mut query)
             .id(egui::Id::unique("picker-query"))
@@ -117,7 +132,7 @@ fn field(ui: &mut egui::Ui, picker: &GoPicker, draw: &mut Draw<'_>) {
     if !field.has_focus() {
         field.request_focus();
     }
-    if query != picker.list.query {
+    if query != list.query {
         draw.out.push(Msg::PickerQuery(query));
     }
 }
@@ -139,7 +154,13 @@ fn scopes(ui: &mut egui::Ui, picker: &GoPicker, draw: &mut Draw<'_>) {
 
 /// A row to click, filled while the cursor is on it and kept in sight as the
 /// cursor moves.
-fn line(ui: &mut egui::Ui, i: usize, on: bool, name: &str, theme: &Theme) -> (Rect, bool) {
+pub(super) fn line(
+    ui: &mut egui::Ui,
+    i: usize,
+    on: bool,
+    name: &str,
+    theme: &Theme,
+) -> (Rect, bool) {
     let size = vec2(ui.available_width(), LINE);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     response.widget_info(|| WidgetInfo::selected(Role::ListBoxOption, true, on, name));

@@ -305,7 +305,8 @@ impl Editor {
         // The key that sends has the core wait for what is written here.
         let busy = state.view.prompt.is_sending() && !self.sending;
         let mut send = self.write(ui, draw, id, tab, rows, busy);
-        let can = state.connected() && !busy && !self.text.trim().is_empty();
+        let here = tab.environment() == &state.view.hosts.environment;
+        let can = here && state.connected() && !busy && !self.text.trim().is_empty();
         ui.horizontal(|ui| {
             let text = if busy {
                 "Starting…"
