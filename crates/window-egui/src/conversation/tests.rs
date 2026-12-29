@@ -46,11 +46,18 @@ fn failed_sends_keep_the_text_and_images() {
 }
 
 #[test]
-fn opening_home_never_forces_a_fresh_chat(){
- use tsumugi_protocol::Ask;
- for fresh in [false,true]{
- for force in [false,true]{
- assert_eq!(super::home::allowed(&Ask::OpenBotChat{id:"bot".into(),fresh,force}),!fresh&&!force);
- }
- }
+fn opening_home_never_forces_a_fresh_chat() {
+    use tsumugi_protocol::Ask;
+    for fresh in [false, true] {
+        for force in [false, true] {
+            assert_eq!(
+                super::home::allowed(&Ask::OpenBotChat {
+                    id: "bot".into(),
+                    fresh,
+                    force
+                }),
+                !fresh && !force
+            );
+        }
+    }
 }

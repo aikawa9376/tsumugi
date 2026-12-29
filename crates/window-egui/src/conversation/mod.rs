@@ -1,4 +1,5 @@
 mod document;
+pub(crate) mod home;
 mod prompt;
 #[cfg(test)]
 mod tests;
@@ -45,7 +46,17 @@ impl Pane {
         id: WindowId,
         tab: &Tab,
     ) -> bool {
-        let client=draw.state; let state = &client.view;
+        if let Tab::BotHome {
+            environment,
+            project,
+            bot,
+        } = tab
+        {
+            home::show(ui, draw, environment, project, bot);
+            return true;
+        }
+        let client = draw.state;
+        let state = &client.view;
         if !state.content.conversation(tab) {
             return false;
         }
