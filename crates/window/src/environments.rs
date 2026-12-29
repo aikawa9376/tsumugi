@@ -7,6 +7,7 @@ use tsumugi_connect::environments::{Catalog, Environment};
 use tsumugi_model::EnvironmentId;
 
 pub(crate) use tsumugi_window_shared::environments::active_name;
+pub(crate) use tsumugi_window_shared::pairing::{add, of_machine};
 
 /// Where the work of `environment`, one a window shows beside its own, keeps
 /// its data on this computer.
@@ -98,86 +99,6 @@ pub(crate) fn follow(
     following
 }
 
-/// A name for the work machine at `address`: its host, without the port, or
-/// what a loopback address means.
-pub(crate) fn machine_name(address: &str) -> String {
-    let host = address.rsplit_once(':').map_or(address, |(host, _)| host);
-    let host = host.trim_matches(['[', ']']);
-    let loopback = host == "localhost"
-        || host
-            .parse::<std::net::IpAddr>()
-            .is_ok_and(|ip| ip.is_loopback());
-    match loopback {
-        true => "This computer's gateway".into(),
-        false => host.to_string(),
-    }
-}
-
-/// `base`, or `base` numbered past the names of the environments `catalog`
-/// lists.
-pub(crate) fn fresh_name(catalog: &Catalog, base: &str) -> String {
-    let taken = |name: &str| {
-        catalog
-            .environments
-            .iter()
-            .any(|e| !e.archived && e.name == name)
-    };
-    (1..)
-        .map(|n| match n {
-            1 => base.to_string(),
-            n => format!("{base} {n}"),
-        })
-        .find(|name| !taken(name))
-        .unwrap_or_else(|| base.to_string())
-}
-
-/// The environment `catalog` keeps for the work machine whose connection
-/// `reaches`, one listed before one archived. Environments on this computer
-/// are never one machine's: each is one of its own.
-pub(crate) fn of_machine(
-    catalog: &Catalog,
-    reaches: impl Fn(&str, &str) -> bool,
-) -> Option<&Environment> {
-    let mine = |e: &&Environment| matches!(&e.target, Target::Native { address, server } if reaches(address, server));
-    let mut kept = catalog.environments.iter().filter(mine);
-    let first = kept.clone().find(|e| !e.archived);
-    first.or_else(|| kept.next())
-}
-
-/// Keep an environment named `name` for `target` in the catalog at `path`,
-/// refusing to when another window saved it since it was read: the one the
-/// work machine `target` reaches has already, restored when archived, or
-/// else a new one.
-pub(crate) fn add(path: &Path, name: &str, target: Target) -> Result<Environment, String> {
-    let mut catalog = Catalog::load(path)?;
-    let revision = catalog.revision;
-    let known = match &target {
-        Target::Native { server, .. } => {
-            of_machine(&catalog, |_, kept| kept == server).map(|e| e.id.clone())
-        }
-        Target::Local => None,
-    };
-    let added = match catalog
-        .environments
-        .iter_mut()
-        .find(|e| Some(&e.id) == known.as_ref())
-    {
-        Some(kept) => {
-            kept.archived = false;
-            kept.name = name.trim().into();
-            kept.target = target;
-            kept.clone()
-        }
-        None => {
-            let new = Environment::new(name, target);
-            catalog.environments.push(new.clone());
-            new
-        }
-    };
-    catalog.save(path, revision)?;
-    Ok(added)
-}
-
 /// Archive `environment` in the catalog at `path`, refusing to when another
 /// window saved it since it was read.
 pub(crate) fn archive(path: &Path, environment: &EnvironmentId) -> Result<(), String> {
@@ -228,6 +149,7 @@ fn change(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tsumugi_window_shared::pairing::{fresh_name, machine_name};
 
     fn environment(id: &str, archived: bool) -> Environment {
         Environment {

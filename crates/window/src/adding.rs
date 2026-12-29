@@ -14,81 +14,9 @@ use tsumugi_model::Key;
 
 use crate::bridge::AppCtx;
 use crate::components::{Button, Dialog, InlineField};
-use crate::environments::{fresh_name, machine_name, of_machine};
+use crate::environments::of_machine;
 use crate::icons::{Icon, IconView};
-
-/// How far pairing has come.
-#[derive(Debug, Clone, PartialEq)]
-enum Step {
-    Where,
-    /// Pairing with the work machine at `address`, called `name`.
-    Pair {
-        address: String,
-        name: String,
-    },
-}
-
-/// Where a choice leads: to pairing, to a machine kept already, or to
-/// keeping the one just paired.
-#[derive(Debug, Clone, PartialEq)]
-enum Next {
-    Step(Step),
-    Kept(Environment),
-    /// Keep the work machine `target` reaches as `name`: the one kept for it
-    /// already, moved there and listed again when it was forgotten, or else
-    /// a new one.
-    Keep {
-        target: Target,
-        name: String,
-    },
-}
-
-/// Where the work machine `heard` on the network leads: to the one kept
-/// for it, or else to pairing.
-fn heard(catalog: &Catalog, heard: &Heard) -> Next {
-    machine(
-        of_machine(catalog, |_, server| server.starts_with(&heard.key)),
-        Step::Pair {
-            address: heard.address.clone(),
-            name: heard.name.clone(),
-        },
-    )
-}
-
-/// Where the work machine at the `address` typed leads, as [`heard`] does
-/// for one known by that address.
-fn typed(catalog: &Catalog, address: &str) -> Next {
-    let address = address.trim();
-    machine(
-        of_machine(catalog, |kept, _| kept == address),
-        Step::Pair {
-            address: address.into(),
-            name: machine_name(address),
-        },
-    )
-}
-
-fn machine(kept: Option<&Environment>, pairing: Step) -> Next {
-    match kept.filter(|kept| !kept.archived) {
-        Some(kept) => Next::Kept(kept.clone()),
-        None => Next::Step(pairing),
-    }
-}
-
-/// What pairing with the work machine `target` reaches, heard or typed as
-/// `name`, keeps: the machine under the name this computer gave it before,
-/// or else under `name`.
-fn paired(catalog: &Catalog, target: Target, name: &str) -> Next {
-    let before = match &target {
-        Target::Native { server, .. } => of_machine(catalog, |_, kept| kept == server),
-        Target::Local => None,
-    };
-    let name = match before {
-        Some(kept) => kept.name.clone(),
-        None => fresh_name(catalog, name),
-    };
-    Next::Keep { target, name }
-}
+use tsumugi_window_shared::pairing::{Next, Step, heard, paired, typed};
 
 /// A key while the sheet holds the keys: its options are the sheet's own, so
 /// moving among them and choosing one is done here, as the bindings over the
