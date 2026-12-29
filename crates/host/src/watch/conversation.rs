@@ -791,6 +791,7 @@ fn an_image_a_call_looked_at_is_shown_once() {
     // The transcript holds the last one itself.
     let kept = root.join("kept.png");
     let mut pictures = vec![tsumugi_protocol::MessagePictures {
+        stamps: Default::default(),
         message: 5,
         paths: vec![kept.clone()],
     }];
@@ -989,4 +990,27 @@ fn reply_images(text: &str, cwd: &Path, headers: &mut Headers) -> Vec<PathBuf> {
         }
     }
     paths
+}
+
+#[test]
+fn overwriting_a_transcript_picture_without_an_overview_changes_every_reference() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("s.png");
+    std::fs::write(&path, b"one").unwrap();
+    let mut pictures = [0, 1].map(|message| tsumugi_protocol::MessagePictures {
+        message,
+        paths: vec![path.clone()],
+        stamps: Default::default(),
+    });
+    let mut watched = HashMap::new();
+    stamp_pictures(&mut pictures, &mut watched);
+    let first = pictures[0].stamps[&path];
+    assert!(!images_changed(&watched));
+    std::fs::write(&path, b"longer").unwrap();
+    assert!(images_changed(&watched));
+    watched.clear();
+    stamp_pictures(&mut pictures, &mut watched);
+    assert_ne!(first, pictures[0].stamps[&path]);
+    assert_eq!(pictures[0].stamps, pictures[1].stamps);
+    assert!(!images_changed(&watched));
 }

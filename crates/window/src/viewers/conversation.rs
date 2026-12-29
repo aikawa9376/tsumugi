@@ -666,6 +666,7 @@ fn reading_back_keeps_absolute_messages_folds_and_pictures_without_redrawing_the
     for before in [300, 100] {
         let draws = renderer.draws;
         let pictures = [MessagePictures {
+            stamps: Default::default(),
             message: 300 - before,
             paths: vec!["/a".into()],
         }];

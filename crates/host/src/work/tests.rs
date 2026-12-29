@@ -2224,6 +2224,7 @@ fn turns(n: usize) -> DetailsChange {
         for at in (0..n * 10).step_by(10) {
             transcript.messages[at].role = tsumugi_model::conversation::Role::User;
             transcript.pictures.push(tsumugi_protocol::MessagePictures {
+                stamps: Default::default(),
                 message: at + 5,
                 paths: vec![(at + 5).to_string().into()],
             });

@@ -315,6 +315,7 @@ fn picture_path(read: &tsumugi_protocol::TranscriptRead, path: &str) -> Option<s
 fn conversation_picture_must_belong_to_this_transcript() {
     let read = tsumugi_protocol::TranscriptRead {
         pictures: vec![tsumugi_protocol::MessagePictures {
+            stamps: Default::default(),
             message: 0,
             paths: vec!["/chart.png".into()],
         }],

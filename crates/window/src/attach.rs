@@ -471,3 +471,15 @@ mod tests {
         assert_eq!(chip_icon(Path::new("/docs/plan.md")), Icon::FileText);
     }
 }
+
+#[test]
+fn a_thumbnail_is_requested_once_per_picture_stamp() {
+    let mut wanted = HashMap::new();
+    let path = PathBuf::from("s.png");
+    assert!(request_thumb(&mut wanted, &path, Some(1)));
+    assert!(!request_thumb(&mut wanted, &path, Some(1)));
+    assert!(request_thumb(&mut wanted, &path, Some(2)));
+    assert!(!request_thumb(&mut wanted, &path, Some(2)));
+    assert!(request_thumb(&mut wanted, &path, None));
+    assert!(!request_thumb(&mut wanted, &path, None));
+}
