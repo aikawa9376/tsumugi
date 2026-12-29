@@ -10,31 +10,23 @@ impl App {
             self.palette = palette;
             ui.ctx().request_repaint();
         }
+        let mut out = Vec::new();
+        self.sidebar.show(
+            ui,
+            &mut sidebar::Draw {
+                state: &self.state,
+                theme: &self.theme,
+                pictures: &mut self.pictures,
+                out: &mut out,
+            },
+        );
         self.router.show(ui, &self.state.view);
-        ui.heading("Tsumugi");
-        let status = if self.state.connected() {
-            "Connected"
-        } else {
-            "Disconnected"
-        };
-        ui.colored_label(self.theme.accent, status);
-        if let Some(text) = &self.state.problem {
-            ui.label(text);
+        sidebar::confirm(ui.ctx(), &self.state.view, &mut out);
+        if !out.is_empty() {
+            for msg in out {
+                self.state.dispatch(msg);
+            }
+            ui.ctx().request_repaint();
         }
-        let sessions: usize = hosts
-            .each()
-            .filter_map(|(_, h)| h.work.as_ref())
-            .map(|w| w.tree.sessions().len())
-            .sum();
-        ui.monospace(format!(
-            "Environments {}    Sessions {sessions}",
-            hosts.each().count()
-        ));
-        if let Some(c) = configured {
-            ui.colored_label(self.theme.quiet, format!("Theme · {}", c.theme.name));
-        }
-        ui.separator();
-        ui.label("Local input · 日本語入力");
-        ui.add(egui::TextEdit::singleline(&mut self.scratch).id(editor()));
     }
 }

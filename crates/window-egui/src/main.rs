@@ -11,7 +11,9 @@ use tsumugi_window_shared::themes::palette_of;
 mod client;
 mod options;
 mod pane_router;
+mod pictures;
 mod shell;
+mod sidebar;
 use options::Options;
 mod input;
 mod terminal;
@@ -24,7 +26,8 @@ struct App {
     state: client::State,
     input: input::Input,
     router: pane_router::Router,
-    scratch: String,
+    sidebar: sidebar::Sidebar,
+    pictures: pictures::Pictures,
     theme: theme::Theme,
     palette: Palette,
     options: Options,
@@ -33,37 +36,56 @@ struct App {
     keys: Vec<Instant>,
 }
 
-fn editor() -> egui::Id {
-    egui::Id::unique("preview-input")
-}
-
 impl eframe::App for App {
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
         let now = Instant::now();
         self.input.guard(&mut raw.events, now);
-        let editing = self.demo.is_some() || ctx.memory(|m| m.has_focus(editor()));
-        for event in &raw.events {
-            match event {
-                egui::Event::Key {
-                    key,
-                    modifiers,
-                    pressed: true,
-                    ..
-                } => {
-                    self.keys.push(now);
-                    if !editing {
-                        self.state.dispatch(input::message(*key, *modifiers));
-                    }
-                }
-                egui::Event::Ime(egui::ImeEvent::Commit(text)) if !editing => {
-                    self.state.dispatch(Msg::Text {
-                        text: text.clone(),
-                        pasted: false,
-                    });
-                }
-                _ => {}
-            }
+        if self.demo.is_some() || self.state.view.overlays.confirm.is_some() {
+            return;
         }
+        let mut editing = ctx.memory(|m| {
+            m.has_focus(sidebar::filter::find()) || m.has_focus(sidebar::filter::rename_id())
+        });
+        let mut skip_text = false;
+        raw.events.retain(|event| {
+            if matches!(event,egui::Event::Text(_)) && std::mem::take(&mut skip_text) {
+                return false;
+            }
+            if self.state.view.overlays.confirm.is_some() {
+                return !matches!(event,egui::Event::Key{..}|egui::Event::Text(_));
+            }
+            if let egui::Event::Key {
+                key,
+                modifiers,
+                pressed: true,
+                ..
+            } = event
+            {
+                self.keys.push(now);
+                if !editing {
+                    if matches!(
+                        key,
+                        egui::Key::J
+                            | egui::Key::K
+                            | egui::Key::H
+                            | egui::Key::L
+                            | egui::Key::Slash
+                    ) && *modifiers == egui::Modifiers::default()
+                        && self.state.view.content.focus != tsumugi_core::content::Area::Sidebar
+                    {
+                        self.state
+                            .dispatch(Msg::SidebarPanel(self.state.view.sidebar.panel));
+                    }
+                    self.state.dispatch(input::message(*key, *modifiers));
+                    editing = self.state.view.tree.filtering
+                        || self.state.view.sidebar.filtering
+                        || self.state.view.overlays.rename.is_some();
+                    skip_text = editing;
+                    return false;
+                }
+            }
+            editing || !matches!(event, egui::Event::Text(_))
+        });
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
@@ -85,6 +107,7 @@ impl eframe::App for App {
                 }
             } else {
                 self.state.receive();
+                self.state.timers(ui.ctx());
                 self.state.publish();
                 self.shell(ui);
             }
@@ -144,7 +167,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 demo,
                 input: Default::default(),
                 router: Default::default(),
-                scratch: String::new(),
+                sidebar: Default::default(),
+                pictures: Default::default(),
                 palette,
                 theme,
                 options,

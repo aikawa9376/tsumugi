@@ -2,12 +2,14 @@
 use crate::bridge::AppCtx;
 use dioxus::prelude::*;
 use std::sync::Arc;
-use tsumugi_core::{content::Tab, host::Link, tree};
+#[cfg(test)]
+use tsumugi_core::content::Tab;
+use tsumugi_core::host::Link;
 use tsumugi_model::{
     EnvironmentId,
     bot::{Bot, automatic_picture},
 };
-use tsumugi_protocol::{Answer, Ask, WorkSnapshot};
+use tsumugi_protocol::{Answer, Ask};
 
 pub(crate) use tsumugi_window_shared::bot_picture::{Cache, DETAIL, HERO, ROW, TAB, supported};
 
@@ -159,28 +161,7 @@ pub(crate) fn DrawingControls(environment: EnvironmentId, id: String, busy: bool
     }
 }
 
-pub(crate) fn of_session<'a>(
-    work: Option<&'a WorkSnapshot>,
-    session: &tsumugi_model::Session,
-) -> Option<&'a Bot> {
-    let projects = tree::listed_projects(work);
-    if let Some(id) = &session.home_chat {
-        return projects.iter().flat_map(|p| &p.bots).find(|b| b.id == *id);
-    }
-    tsumugi_model::bot::running_as(projects, tree::listed_issues(work), session)
-}
-
-pub(crate) fn of_tab<'a>(work: Option<&'a WorkSnapshot>, tab: &Tab) -> Option<&'a Bot> {
-    match tab {
-        Tab::BotHome { project, bot, .. } => tree::listed_bot(work, project, bot),
-        Tab::Session(_, id) => {
-            let (_, session) = crate::nav::find(tree::listed(work), id)?;
-            of_session(work, session)
-        }
-        _ => None,
-    }
-}
-
+pub(crate) use tsumugi_window_shared::bot_picture::{of_session, of_tab};
 pub(crate) fn picture(environment: &EnvironmentId, bot: &Bot, size: u16) -> Element {
     Picture::of(bot).render(environment, size)
 }

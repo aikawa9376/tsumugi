@@ -54,7 +54,7 @@ fn vim_keys_keep_case_modifiers_and_dom_arrow_names() {
 }
 
 #[test]
-fn preview_only_forwards_subscription_requests() {
+fn preview_keeps_relisting_out_of_the_request_allowlist() {
     use tsumugi_protocol::Request;
     assert!(client::allowed(&Request::Snapshot));
     assert!(!client::allowed(&Request::Relist));

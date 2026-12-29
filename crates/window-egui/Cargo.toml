@@ -11,6 +11,9 @@ name = "tsumugi-egui"
 path = "src/main.rs"
 
 [dependencies]
+base64.workspace = true
+image.workspace = true
+resvg.workspace = true
 felis-grid.workspace = true
 felis-protocol.workspace = true
 felis-render-core.workspace = true

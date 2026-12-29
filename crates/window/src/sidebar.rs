@@ -6,6 +6,7 @@ use tsumugi_core::msg::Msg;
 use tsumugi_core::overlay::context_menu::Target;
 use tsumugi_core::sidebar::{Counts, Identity, Panel, Row};
 use tsumugi_core::tree::nav::Item;
+use tsumugi_window_shared::summary::{agent_meta, project_counts, row_name, summary};
 
 use crate::bridge::AppCtx;
 use crate::components::{AgentNamed, IconButton, RowSlot, SlotMark, standing_glyph};
@@ -131,17 +132,6 @@ fn SidebarFind() -> Element {
     }
 }
 
-fn summary(c: &Counts) -> impl Iterator<Item = (usize, &'static str, Icon, &'static str)> {
-    [
-        (c.active(), "agent-total active", Icon::Loader, "run"),
-        (c.waiting, "agent-total waiting", Icon::Bell, "wait"),
-        (c.failed, "agent-total failed", Icon::AlertTriangle, "fail"),
-        (c.idle + c.resting, "agent-total idle", Icon::Circle, "idle"),
-    ]
-    .into_iter()
-    .filter(|(n, _, _, label)| !matches!(*label, "wait" | "fail") || *n > 0)
-}
-
 #[component]
 fn SidebarStatus() -> Element {
     let app = use_context::<AppCtx>();
@@ -257,11 +247,6 @@ fn ProjectHeading(row: Row) -> Element {
     }
 }
 
-/// The states a project's heading counts: those it has any of.
-fn project_counts(c: &Counts) -> impl Iterator<Item = (usize, &'static str, Icon, &'static str)> {
-    summary(c).filter(|(n, ..)| *n > 0)
-}
-
 /// The environment's heading: it goes with just one environment that stands
 /// well, as it would say nothing.
 #[component]
@@ -280,36 +265,6 @@ fn AgentEnvironment(environment: tsumugi_model::EnvironmentId, several: bool) ->
             if standing.mark == connection::Mark::Stopped { span { "Last reported" } }
         }
     }
-}
-
-fn row_name(row: &Row) -> String {
-    row.session
-        .as_ref()
-        .map(|s| s.name.clone())
-        .unwrap_or_else(|| match &row.key.identity {
-            Identity::Parent(id) => format!("Parent {}", &id[..id.len().min(8)]),
-            Identity::Session(id) => id.clone(),
-            Identity::Project(_) => row.heading.clone().unwrap_or_default(),
-        })
-}
-
-/// What the second line of a session says after its agent's icon: its code,
-/// then what is under it, who requested it, or where it runs. The guide line
-/// says who started it.
-fn agent_meta(row: &Row) -> String {
-    let session = row.session.as_ref();
-    let last = if row.children > 0 {
-        Some("Family".to_owned())
-    } else {
-        session.map(|s| match &s.requester {
-            Some(requester) => format!("Requested by {}", requester.name),
-            None => crate::tree::short_dir(&s.cwd),
-        })
-    };
-    crate::tree::card_meta([
-        session.and_then(|s| s.code.as_ref().map(ToString::to_string)),
-        last,
-    ])
 }
 
 #[component]

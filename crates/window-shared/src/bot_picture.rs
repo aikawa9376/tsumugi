@@ -63,6 +63,31 @@ pub fn supported(link: Option<&Link>) -> bool {
     matches!(link, Some(Link::Ready { version }) if *version >= BOT_PICTURES)
 }
 
+use tsumugi_core::{content::Tab, tree};
+use tsumugi_model::bot::Bot;
+use tsumugi_protocol::WorkSnapshot;
+pub fn of_session<'a>(
+    work: Option<&'a WorkSnapshot>,
+    session: &tsumugi_model::Session,
+) -> Option<&'a Bot> {
+    let projects = tree::listed_projects(work);
+    if let Some(id) = &session.home_chat {
+        return projects.iter().flat_map(|p| &p.bots).find(|b| b.id == *id);
+    }
+    tsumugi_model::bot::running_as(projects, tree::listed_issues(work), session)
+}
+
+pub fn of_tab<'a>(work: Option<&'a WorkSnapshot>, tab: &Tab) -> Option<&'a Bot> {
+    match tab {
+        Tab::BotHome { project, bot, .. } => tree::listed_bot(work, project, bot),
+        Tab::Session(_, id) => {
+            let (_, session) = tree::nav::find(tree::listed(work), id)?;
+            of_session(work, session)
+        }
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

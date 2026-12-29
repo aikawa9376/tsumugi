@@ -6,6 +6,7 @@ use tsumugi_window_shared::themes;
 pub struct Theme {
     pub accent: Color32,
     pub quiet: Color32,
+    tones: [Color32; 5],
 }
 
 fn color(c: Rgb) -> Color32 {
@@ -13,6 +14,16 @@ fn color(c: Rgb) -> Color32 {
 }
 
 impl Theme {
+    pub fn tone(&self, tone: tsumugi_core::standing::Tone) -> Color32 {
+        use tsumugi_core::standing::Tone::*;
+        self.tones[match tone {
+            Working => 0,
+            Attention => 1,
+            Error => 2,
+            Done => 3,
+            Idle | Dropped => 4,
+        }]
+    }
     pub fn apply(ctx: &egui::Context, palette: &Palette) -> Self {
         let c = themes::colours(palette);
         let (theme, mut visuals) = if c.dark {
@@ -30,6 +41,13 @@ impl Theme {
         Self {
             accent: color(c.accent),
             quiet: color(c.quiet),
+            tones: [
+                color(palette.ansi[4]),
+                color(palette.ansi[3]),
+                color(palette.ansi[1]),
+                color(palette.ansi[2]),
+                color(c.quiet),
+            ],
         }
     }
 }
@@ -40,6 +58,11 @@ pub fn fonts(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
     let mut install = |name: &str, families: &[Family<'_>], family: FontFamily| {
         let Some(id) = db.query(&Query {
+            weight: if name == "Bold" {
+                fontdb::Weight::BOLD
+            } else {
+                fontdb::Weight::NORMAL
+            },
             families,
             ..Default::default()
         }) else {
@@ -81,6 +104,16 @@ pub fn fonts(ctx: &egui::Context) {
         ],
         FontFamily::Monospace,
     );
+    let families = [
+        Family::SansSerif,
+        Family::Name("Noto Sans"),
+        Family::Name("DejaVu Sans"),
+    ];
+    install("Interface", &families, FontFamily::Proportional);
+    let bold = FontFamily::Name("Bold".into());
+    install("Bold", &families, bold.clone());
+    let fallback = fonts.families[&FontFamily::Proportional].clone();
+    fonts.families.entry(bold).or_default().extend(fallback);
     if fonts.font_data.contains_key("Japanese") {
         fonts
             .families

@@ -3,3 +3,5 @@ pub mod bot_picture;
 pub mod layout;
 pub mod link;
 pub mod themes;
+
+pub mod summary;
