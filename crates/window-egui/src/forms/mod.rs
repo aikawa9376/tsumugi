@@ -12,6 +12,7 @@ use tsumugi_core::{
 use tsumugi_protocol::{Ask, Version};
 use tsumugi_window_shared::link::failure;
 
+mod adding;
 mod bot;
 mod linking;
 mod naming;
@@ -34,6 +35,7 @@ struct Stage {
     project: Option<project::Form>,
     naming: naming::Form,
     linking: linking::Form,
+    adding: adding::Form,
 }
 
 impl Part for Stage {
@@ -56,11 +58,20 @@ impl Part for Stage {
     fn draws(&self, _view: &ViewState, holder: Holder) -> bool {
         matches!(
             holder,
-            Holder::BotSheet | Holder::ProjectSheet | Holder::Naming | Holder::Linking
+            Holder::BotSheet
+                | Holder::ProjectSheet
+                | Holder::Naming
+                | Holder::Linking
+                | Holder::Adding
         )
     }
 
     fn input(&mut self, state: &State, event: &egui::Event, out: &mut Vec<Msg>) -> bool {
+        if overlay::holder(&state.view) == Some(Holder::Adding)
+            && self.adding.key(self.editing, &state.view, event)
+        {
+            return true;
+        }
         // The core reads no key of these two: Enter and Escape are egui's.
         let typing = matches!(
             overlay::holder(&state.view),
@@ -93,6 +104,7 @@ impl Part for Stage {
         }
         self.naming.show(ctx, draw, &mut self.editing);
         self.linking.show(ctx, draw, &mut self.editing);
+        self.adding.show(ctx, draw, &mut self.editing);
     }
 }
 
