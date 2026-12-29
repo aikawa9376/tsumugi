@@ -348,3 +348,11 @@ pub(super) mod testing {
         }
     }
 }
+
+#[cfg(all(test,target_os="linux"))]
+#[test]
+fn settings_keep_the_reason_automatic_could_not_start_chromium(){
+    let engine=Engine::default();
+    *engine.chromium.borrow_mut()=Some(Err("other backend".into()));
+    assert_eq!(engine.chromium_status(),Err("other backend".into()));
+}
