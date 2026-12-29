@@ -189,12 +189,14 @@ impl Agents {
                         vec![]
                     },
                 );
-                self.probes.retain(|p| p.id != profile.id);
+                // What was known stands until the new answer.
+                let known = self.probes.iter().position(|p| p.id == profile.id);
+                let standing = known.and_then(|at| self.probes.remove(at).standing);
                 self.probes.push(Probe {
                     id: profile.id.clone(),
                     at: time,
                     pending: Some(rx),
-                    standing: None,
+                    standing,
                 });
             }
         }

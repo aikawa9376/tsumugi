@@ -260,23 +260,6 @@ impl Part for Work {
                 tokio::time::sleep(after).await;
                 vec![Msg::PullLapsed(pull)]
             }),
-            Effect::SendPrompt(taken) => {
-                if let Some(tsumugi_core::content::Tab::Session(env, session)) = &taken.tab {
-                    state.ask_in(
-                        env,
-                        Ask::SubmitPrompt {
-                            session: session.clone(),
-                            agent: taken.agent,
-                            text: taken.sent_text(),
-                            images: taken.pictures(),
-                            wait: None,
-                        },
-                        submitted,
-                    );
-                } else {
-                    out.push(Msg::PromptWent(false));
-                }
-            }
             // The editor of each session keeps its own text and history.
             Effect::PromptShow(_) | Effect::PromptClose(_) | Effect::PromptSent => {}
             // The consoles take the theme's colours each frame.
@@ -302,13 +285,6 @@ impl Part for Work {
                     });
             }
         }
-    }
-}
-
-fn submitted(answer: Answer) -> Vec<Msg> {
-    match answer {
-        Answer::Done => vec![Msg::PromptWent(true)],
-        other => vec![Msg::PromptWent(false), Msg::Notice(unexpected(other))],
     }
 }
 
@@ -420,19 +396,4 @@ fn clone(
             _ => vec![],
         }
     });
-}
-
-#[test]
-fn composed_prompt_requires_host_acknowledgement() {
-    assert!(matches!(
-        submitted(Answer::Done).as_slice(),
-        [Msg::PromptWent(true)]
-    ));
-    assert!(matches!(
-        submitted(Answer::Failed {
-            text: "offline".into()
-        })
-        .as_slice(),
-        [Msg::PromptWent(false), Msg::Notice(_)]
-    ));
 }

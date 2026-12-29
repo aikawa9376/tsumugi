@@ -537,24 +537,31 @@ impl Page {
                                 });
                             }
                             if !p.reactions.is_empty() {
-                                ui.add_space(4.);
-                                ui.horizontal_wrapped(|ui| {
-                                    for rx in &p.reactions {
-                                        egui::Frame::NONE
-                                            .stroke((1., theme.var("--line-strong")))
-                                            .corner_radius(8.)
-                                            .inner_margin(egui::Margin::symmetric(6, 1))
-                                            .show(ui, |ui| {
-                                                ui.label(
-                                                    RichText::new(format!(
-                                                        "{} {}",
-                                                        reaction_emoji(&rx.content),
-                                                        rx.count
-                                                    ))
-                                                    .size(11.5),
-                                                );
-                                            });
-                                    }
+                                let margin = egui::Margin {
+                                    left: 16,
+                                    right: 16,
+                                    top: if p.body.trim().is_empty() { 8 } else { 0 },
+                                    bottom: 12,
+                                };
+                                egui::Frame::NONE.inner_margin(margin).show(ui, |ui| {
+                                    ui.horizontal_wrapped(|ui| {
+                                        for rx in &p.reactions {
+                                            egui::Frame::NONE
+                                                .stroke((1., theme.var("--line-strong")))
+                                                .corner_radius(8.)
+                                                .inner_margin(egui::Margin::symmetric(6, 1))
+                                                .show(ui, |ui| {
+                                                    ui.label(
+                                                        RichText::new(format!(
+                                                            "{} {}",
+                                                            reaction_emoji(&rx.content),
+                                                            rx.count
+                                                        ))
+                                                        .size(11.5),
+                                                    );
+                                                });
+                                        }
+                                    });
                                 });
                             }
                         });

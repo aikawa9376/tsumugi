@@ -28,7 +28,7 @@ pub(crate) fn ink(ui: &Ui, rect: Rect, color: Color32, active: bool) -> Color32 
     }
 
     let frame = ctx.cumulative_frame_nr();
-    let key = Id::new(("working-mark-frame", ctx.viewport_id()));
+    let key = Id::unique(("working-mark-frame", ctx.viewport_id()));
     let first = ctx.data_mut(|data| {
         if data.get_temp::<u64>(key) == Some(frame) {
             return false;

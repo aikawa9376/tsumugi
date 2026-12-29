@@ -120,7 +120,7 @@ impl Theme {
         visuals.override_text_color = Some(color(c.text));
         visuals.hyperlink_color = color(c.accent);
         visuals.text_cursor.blink = false;
-        visuals.selection.bg_fill = var("--raised").lerp_to_gamma(var("--accent"), 0.45);
+        visuals.selection.bg_fill = var("--select");
         visuals.selection.stroke.color = color(c.text);
         visuals.extreme_bg_color = var("--raised");
         visuals.text_edit_bg_color = Some(var("--raised"));
@@ -260,6 +260,24 @@ pub fn fonts(ctx: &egui::Context) {
     ctx.set_fonts(fonts);
 }
 
+/// Adds a field that stands in a selected row, its selected text in a colour
+/// apart from the row's.
+pub fn in_row(
+    ui: &mut egui::Ui,
+    add: impl FnOnce(&mut egui::Ui) -> egui::Response,
+) -> egui::Response {
+    let visuals = ui.visuals();
+    let ink = text_in_row(visuals.extreme_bg_color, visuals.hyperlink_color);
+    let row = std::mem::replace(&mut ui.visuals_mut().selection.bg_fill, ink);
+    let response = add(ui);
+    ui.visuals_mut().selection.bg_fill = row;
+    response
+}
+
+fn text_in_row(field: Color32, accent: Color32) -> Color32 {
+    field.lerp_to_gamma(accent, 0.45)
+}
+
 pub fn keycap(ui: &mut egui::Ui, keys: &str, theme: &Theme) {
     egui::Frame::NONE
         .stroke((1., theme.var("--line-strong")))
@@ -283,7 +301,7 @@ mod tests {
     fn selected_text_stands_out_inside_the_selected_row() {
         let ctx = egui::Context::default();
         let theme = Theme::apply(&ctx, &Palette::default());
-        let selection = ctx.global_style().visuals.selection.bg_fill;
+        let selection = text_in_row(theme.var("--raised"), theme.accent);
         assert_ne!(selection, theme.var("--select"));
         assert_ne!(selection, theme.var("--raised"));
     }

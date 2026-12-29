@@ -1270,8 +1270,8 @@ impl View {
                     painter.rect(
                         rect.translate(origin),
                         12,
-                        draw.theme.var("--raised"),
-                        (1., draw.theme.var("--line")),
+                        draw.theme.var("--accent-tint"),
+                        (1., draw.theme.var("--accent").gamma_multiply(0.4)),
                         StrokeKind::Inside,
                     );
                 }

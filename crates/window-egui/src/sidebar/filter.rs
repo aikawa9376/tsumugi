@@ -78,12 +78,14 @@ pub fn show(ui: &mut egui::Ui, view: &ViewState, out: &mut Vec<Msg>) {
 
 pub fn rename(ui: &mut egui::Ui, rect: egui::Rect, edit: &Rename, out: &mut Vec<Msg>) {
     let mut text = edit.text.clone();
-    let r = ui.place(
-        rect,
-        TextEdit::singleline(&mut text)
-            .id(rename_id())
-            .desired_width(rect.width()),
-    );
+    let r = crate::theme::in_row(ui, |ui| {
+        ui.place(
+            rect,
+            TextEdit::singleline(&mut text)
+                .id(rename_id())
+                .desired_width(rect.width()),
+        )
+    });
     crate::a11y::field(&r, "Rename session");
     let environment = edit.environment.clone();
     let id = edit.id.clone();
@@ -123,13 +125,15 @@ pub fn naming(ui: &mut egui::Ui, rect: egui::Rect, naming: &Naming, out: &mut Ve
         Kind::File => "New file name",
     };
     let mut text = naming.text.clone();
-    let r = ui.place(
-        rect,
-        TextEdit::singleline(&mut text)
-            .id(naming_id())
-            .hint_text("a name, or a/path")
-            .desired_width(rect.width()),
-    );
+    let r = crate::theme::in_row(ui, |ui| {
+        ui.place(
+            rect,
+            TextEdit::singleline(&mut text)
+                .id(naming_id())
+                .hint_text("a name, or a/path")
+                .desired_width(rect.width()),
+        )
+    });
     crate::a11y::field(&r, label);
     if r.changed() {
         out.push(Msg::NamingText(text));
