@@ -7,9 +7,11 @@ use tsumugi_model::EnvironmentId;
 use values::Values;
 use widgets::{Cx, Drafts};
 
+mod agent_options;
 mod appearance;
 mod console;
 mod general;
+mod profiles;
 mod programs;
 mod values;
 mod widgets;
@@ -19,6 +21,7 @@ mod window;
 enum Pane {
     #[default]
     General,
+    Agents,
     Programs,
     Appearance,
     Window,
@@ -27,7 +30,7 @@ enum Pane {
 
 /// The pages of the machine edited, in the order they are listed under its
 /// name.
-const MACHINE: [Pane; 2] = [Pane::General, Pane::Programs];
+const MACHINE: [Pane; 3] = [Pane::General, Pane::Agents, Pane::Programs];
 /// The pages of this computer, for every machine.
 const EVERY_MACHINE: [Pane; 3] = [Pane::Appearance, Pane::Window, Pane::Console];
 
@@ -35,6 +38,7 @@ impl Pane {
     fn title(self) -> &'static str {
         match self {
             Pane::General => "General",
+            Pane::Agents => "Agents",
             Pane::Programs => "Programs",
             Pane::Appearance => "Appearance",
             Pane::Window => "Window",
@@ -45,6 +49,7 @@ impl Pane {
     fn icon(self) -> Icon {
         match self {
             Pane::General | Pane::Window => Icon::AdjustmentsHorizontal,
+            Pane::Agents => Icon::Message,
             Pane::Programs => Icon::Terminal2,
             Pane::Appearance => Icon::SunMoon,
             Pane::Console => Icon::Terminal,
@@ -76,6 +81,7 @@ struct Window {
     values: Values,
     drafts: Drafts,
     console: console::Fonts,
+    agents: profiles::Agents,
 }
 
 #[derive(Default)]
@@ -98,6 +104,7 @@ impl Part for Stage {
                     values: Values::default(),
                     drafts: Drafts::default(),
                     console: Default::default(),
+                    agents: Default::default(),
                 });
             }
         }
@@ -191,6 +198,9 @@ impl Window {
                         heading(ui, draw, &name);
                         for pane in MACHINE {
                             self.item(ui, draw, pane);
+                            if pane == Pane::Agents && self.pane == pane {
+                                self.profiles(ui, draw);
+                            }
                         }
                         heading(ui, draw, "All machines");
                         for pane in EVERY_MACHINE {
@@ -198,6 +208,40 @@ impl Window {
                         }
                     });
             });
+    }
+
+    /// The pages under Agents.
+    fn profiles(&mut self, ui: &mut Ui, draw: &mut Draw<'_>) {
+        let theme = draw.theme;
+        let shown = self.agents.page(&self.values.now);
+        for entry in tsumugi_core::agent_pages::entries(&self.values.now) {
+            let on = entry.page == shown;
+            let width = ui.available_width();
+            let (rect, r) = ui.allocate_exact_size(vec2(width, 24.), Sense::click());
+            r.widget_info(|| {
+                egui::WidgetInfo::selected(egui::Role::Button, true, on, entry.label.as_str())
+            });
+            let painter = ui.painter();
+            if on {
+                painter.rect_filled(rect, 6., theme.var("--select"));
+            } else if r.hovered() {
+                painter.rect_filled(rect, 6., theme.var("--raised"));
+            }
+            let ink = theme.var(if on { "--text" } else { "--text-2" });
+            let font = FontId::proportional(12.);
+            let name = crate::theme::line(painter, &entry.label, font, ink, width - 54.);
+            let at = pos2(rect.left() + 34., rect.center().y - name.size().y / 2.).round();
+            painter.galley(at, name, ink);
+            if entry.default {
+                let at = pos2(rect.right() - 12., rect.center().y).round();
+                let at = Rect::from_center_size(at, vec2(12., 12.));
+                draw.pictures.icon(ui, Icon::Check, at, theme.var("--wait"));
+            }
+            if r.clicked() {
+                self.agents.choose(entry.page);
+                ui.ctx().request_repaint();
+            }
+        }
     }
 
     fn item(&mut self, ui: &mut Ui, draw: &mut Draw<'_>, pane: Pane) {
@@ -262,6 +306,7 @@ impl Window {
         };
         match pane {
             Pane::General => general::show(ui, &mut cx, &now),
+            Pane::Agents => self.agents.show(ui, &mut cx, &now),
             Pane::Programs => programs::show(ui, &mut cx, &now),
             Pane::Appearance => appearance::show(ui, &mut cx, &now),
             Pane::Window => window::show(ui, &mut cx, &now),

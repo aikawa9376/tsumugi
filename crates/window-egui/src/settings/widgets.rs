@@ -3,7 +3,8 @@ use crate::{forms::parts, sidebar::Draw, theme::Theme};
 use eframe::egui::{self, Ui};
 use std::{collections::HashMap, rc::Rc};
 use tsumugi_core::settings::Settings;
-use tsumugi_model::EnvironmentId;
+use tsumugi_model::{EnvironmentId, ProviderModel};
+use tsumugi_window_shared::model_pick::{self, PickRow};
 
 pub type Change = Box<dyn FnOnce(&mut Settings)>;
 type Set = Rc<dyn Fn(&mut Settings, &str)>;
@@ -211,4 +212,96 @@ pub fn open_path(path: &std::path::Path) -> Result<(), String> {
     let mut child = command.spawn().map_err(|e| e.to_string())?;
     std::thread::spawn(move || child.wait());
     Ok(())
+}
+
+impl Cx<'_, '_> {
+    /// A model, found by typing part of what it is called; text the provider
+    /// does not list may be chosen too. Empty is `own`.
+    pub fn model(
+        &mut self,
+        ui: &mut Ui,
+        says: &str,
+        own: &str,
+        value: &str,
+        models: &[ProviderModel],
+        set: impl FnOnce(&mut Settings, String) + 'static,
+    ) {
+        let theme = self.theme();
+        let listed = models.iter().find(|m| m.id == value);
+        let shown = match listed {
+            Some(model) => model.name.as_str(),
+            None if value.is_empty() => own,
+            None => value,
+        };
+        parts::row(ui, theme, "Model", says, |ui| {
+            let id = ui.make_persistent_id("model");
+            let state = id.with("find");
+            let response = egui::ComboBox::from_id_salt(id)
+                .selected_text(egui::RichText::new(shown).size(13.))
+                .width(240.)
+                .height(320.)
+                .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                .show_ui(ui, |ui| {
+                    let (mut query, mut at): (String, Option<usize>) =
+                        ui.data_mut(|d| d.get_temp(state)).unwrap_or_default();
+                    let (up, down, enter) = ui.input_mut(|i| {
+                        let none = egui::Modifiers::NONE;
+                        (
+                            i.consume_key(none, egui::Key::ArrowUp),
+                            i.consume_key(none, egui::Key::ArrowDown),
+                            i.consume_key(none, egui::Key::Enter),
+                        )
+                    });
+                    let field = ui.add(
+                        egui::TextEdit::singleline(&mut query)
+                            .hint_text("Find")
+                            .margin(egui::Margin::ZERO)
+                            .frame(parts::boxed(theme)),
+                    );
+                    field.request_focus();
+                    if field.changed() {
+                        at = None;
+                    }
+                    let rows = model_pick::rows(models, &query, value, true);
+                    let mut marked =
+                        at.unwrap_or_else(|| model_pick::first_at(&rows, &query, value));
+                    if up || down {
+                        marked = model_pick::step(marked, rows.len(), down);
+                        at = Some(marked);
+                    }
+                    let mut chosen = None;
+                    for (n, row) in rows.iter().enumerate() {
+                        let (name, more) = match row {
+                            PickRow::Default => (own.to_string(), ""),
+                            PickRow::Listed {
+                                name, description, ..
+                            } => (name.clone(), description.as_str()),
+                            PickRow::Typed(text) => (format!("Use {text}"), ""),
+                        };
+                        let mut r = ui.selectable_label(n == marked, name);
+                        if !more.is_empty() {
+                            r = r.on_hover_text(more);
+                        }
+                        if (up || down) && n == marked {
+                            r.scroll_to_me(None);
+                        }
+                        if r.clicked() || enter && n == marked {
+                            chosen = Some(row.value().to_owned());
+                        }
+                    }
+                    if let Some(chosen) = chosen {
+                        ui.data_mut(|d| d.remove::<(String, Option<usize>)>(state));
+                        ui.close();
+                        return Some(chosen);
+                    }
+                    ui.data_mut(|d| d.insert_temp(state, (query, at)));
+                    None
+                });
+            if let Some(Some(chosen)) = response.inner
+                && chosen != value
+            {
+                self.changes.push(Box::new(move |s| set(s, chosen)));
+            }
+        });
+    }
 }

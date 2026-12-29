@@ -6,7 +6,7 @@ use tsumugi_connect::Target;
 use tsumugi_connect::environments::{Catalog, Environment};
 use tsumugi_model::EnvironmentId;
 
-pub(crate) use tsumugi_window_shared::environments::active_name;
+pub(crate) use tsumugi_window_shared::environments::{active_name, work_data_dir};
 
 /// Where the work of `environment`, one a window shows beside its own, keeps
 /// its data on this computer.
@@ -22,13 +22,6 @@ pub(crate) fn data_dir_of(
     shown
         .bind(&tsumugi_model::paths::instance())?
         .local_data_dir(&crate::paths::state_dir(), &crate::paths::data_dir())
-}
-
-pub(crate) fn work_data_dir() -> Result<std::path::PathBuf, String> {
-    let data = crate::paths::data_dir();
-    tsumugi_connect::environments::active()?.map_or(Ok(data.clone()), |binding| {
-        binding.local_data_dir(&crate::paths::state_dir(), &data)
-    })
 }
 
 /// What a window started in `own` changes to list what a catalog keeps.
