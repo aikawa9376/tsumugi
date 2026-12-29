@@ -1,8 +1,8 @@
 //! What an issue is started as: once, or tried several ways.
-use super::{Change, Listed, Then};
+use super::{Change, Then};
 use crate::{forms::parts, sidebar::Draw};
 use eframe::egui::{self, Ui};
-use tsumugi_model::{LocalIssue, LocalIssueState, TryAs, profile::ProfileId};
+use tsumugi_model::{EnvironmentId, LocalIssue, LocalIssueState, TryAs, profile::ProfileId};
 use tsumugi_protocol::Ask;
 use tsumugi_window_shared::launch::with_profile;
 
@@ -27,13 +27,12 @@ impl Picks {
         &mut self,
         ui: &mut Ui,
         draw: &mut Draw<'_>,
-        listed: &Listed<'_>,
+        env: &EnvironmentId,
         issue: &LocalIssue,
         change: &mut Change,
         editing: &mut bool,
     ) {
         let theme = draw.theme;
-        let env = listed.env;
         let project = issue.project.as_deref();
         let free = !change.busy();
         ui.add_enabled_ui(free, |ui| {
@@ -51,7 +50,7 @@ impl Picks {
         let retry = issue.state != LocalIssueState::Open;
         let label = if retry { "Retry" } else { "▸ Start" };
         if parts::button(ui, theme, parts::Weight::Primary, label, free) {
-            let default = default_profile(draw, listed);
+            let default = default_profile(draw, env);
             let ask = Ask::StartLocalIssueAs {
                 id: issue.id.clone(),
                 retry,
@@ -63,16 +62,14 @@ impl Picks {
         }
         egui::CollapsingHeader::new("Try several ways")
             .id_salt("tries")
-            .show(ui, |ui| {
-                self.tries(ui, draw, listed, issue, change, editing)
-            });
+            .show(ui, |ui| self.tries(ui, draw, env, issue, change, editing));
     }
 
     fn tries(
         &mut self,
         ui: &mut Ui,
         draw: &mut Draw<'_>,
-        listed: &Listed<'_>,
+        env: &EnvironmentId,
         issue: &LocalIssue,
         change: &mut Change,
         editing: &mut bool,
@@ -97,7 +94,7 @@ impl Picks {
                 }
             });
             ui.add_enabled_ui(free, |ui| {
-                parts::launch(ui, draw, editing, listed.env, &role, pick);
+                parts::launch(ui, draw, editing, env, &role, pick);
             });
         }
         if let Some(at) = removed {
@@ -110,21 +107,21 @@ impl Picks {
             }
             let label = format!("▸ Start {} attempts", self.tries.len());
             if parts::button(ui, theme, parts::Weight::Primary, &label, free) {
-                let default = default_profile(draw, listed);
+                let default = default_profile(draw, env);
                 let tries = self.tries.iter().cloned();
                 let ask = Ask::TryLocalIssue {
                     id: issue.id.clone(),
                     tries: tries.map(|pick| with_profile(pick, &default)).collect(),
                 };
-                change.send(draw.state, listed.env, ask, Then::Nothing);
+                change.send(draw.state, env, ask, Then::Nothing);
             }
         });
     }
 }
 
 /// The profile a launch left at Default starts from.
-fn default_profile(draw: &Draw<'_>, listed: &Listed<'_>) -> ProfileId {
+fn default_profile(draw: &Draw<'_>, env: &EnvironmentId) -> ProfileId {
     let view = &draw.state.view;
-    let settings = view.hosts.settings(listed.env, &view.config.settings);
+    let settings = view.hosts.settings(env, &view.config.settings);
     settings.profile_of(settings.default_agent()).id.clone()
 }

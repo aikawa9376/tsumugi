@@ -217,6 +217,9 @@ pub(crate) fn DetailsPanel(
             .iter()
             .any(|p| matches!(p.component, Component::Changes | Component::Log))
     }) && shown_kind == Worktree::Repository;
+    let issue = work
+        .filter(|_| now == 0)
+        .and_then(|w| details.shown.issue(w.work()));
     let panel = rsx! {
         if tabs.len() > 1 {
             div { class: "panel-tabs",
@@ -261,7 +264,10 @@ pub(crate) fn DetailsPanel(
             } else if opened_row {
                 OpenedRow { now_ms: clock(), back_keys: back_keys.clone(), on_kill }
             } else {
-                if now == 0 && details.shown.project.is_none() {
+                if let Some(issue) = issue {
+                    strong { "{issue.record.title}" }
+                    div { "{issue.record.body}" }
+                } else if now == 0 && details.shown.project.is_none() {
                     crate::pull_comments::FailedChecks { environment:environment.clone() }
                 }
                 for run in body {

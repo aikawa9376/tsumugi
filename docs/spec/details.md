@@ -12,8 +12,9 @@ that
 session's console drew is described as that session, and one showing a file
 in the worktree already described keeps the session described before.
 While the keys are in Tree or Agents, the panel follows the cursor too, once it rests: on
-a row no window shows it tells of the worktree that row is in, of a task or
-a local issue's row the folder it was worked in. Moving into Details keeps
+a local issue or task, Overview shows the issue, its dependencies and attempts.
+You can act on it there or jump to its session. Selecting the session under
+a task shows the session itself. Other rows without a window describe their worktree. Moving into Details keeps
 that selection until you focus the console or prompt or switch content tabs.
 Actions in Details apply to the worktree on the machine the panel describes.
 A confirmation or prompt keeps that target even if the selection moves.
@@ -41,7 +42,7 @@ messages, subagents and sessions) and Resources (pinned resources, files,
 links, artifacts and images) and History (the conversations kept in the
 worktree), over a foot of the conversation's context, the account's limits and
 the machine's load. Status shows the connection, waiting changes, ports and
-profiles over the machine meters. A pull request's or issue's has the tabs Overview (it and
+profiles over the machine meters. A GitHub pull request or issue has the tabs Overview (it and
 its buttons), Conversation and Files, over a foot of its checks.
 
 The Overview of a bot or its Home Chat previews the last reply before

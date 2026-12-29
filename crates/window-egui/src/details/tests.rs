@@ -8,7 +8,12 @@ fn issue_and_task_follow_the_same_record() {
         Item::Task(env, "t".into()),
         Item::LocalIssue(Default::default(), "/tmp".into(), "t".into()),
     ] {
-        assert_eq!(issue_id(&row), Some("t"));
+        let shown = d::Shown {
+            selected: Some(row),
+            ..Default::default()
+        };
+        assert_eq!(shown.issue_id(), Some("t"));
+        assert_eq!(shown.subject(), d::Subject::LocalIssue);
     }
 }
 

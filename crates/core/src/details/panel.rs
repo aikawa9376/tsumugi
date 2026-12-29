@@ -65,7 +65,44 @@ pub struct Shown {
     pub described: bool,
 }
 
+pub struct IssueOverview<'a> {
+    pub record: &'a tsumugi_model::LocalIssue,
+    pub bot: Option<&'a tsumugi_model::bot::Bot>,
+    pub session: Option<crate::standing::Standing>,
+    pub after: Vec<&'a tsumugi_model::LocalIssue>,
+}
+
 impl Shown {
+    pub fn issue_id(&self) -> Option<&str> {
+        match self.selected.as_ref()?.own() {
+            Item::LocalIssue(_, _, id) | Item::Task(_, id) => Some(id),
+            _ => None,
+        }
+    }
+
+    pub fn issue<'a>(&self, work: &'a WorkSnapshot) -> Option<IssueOverview<'a>> {
+        let id = self.issue_id()?;
+        let all = &work.tree.local_issues;
+        let record = all.iter().find(|issue| issue.id == id)?;
+        let bot = record
+            .bot
+            .as_ref()
+            .and_then(|id| crate::tree::listed_bot(Some(work), record.project.as_deref()?, id));
+        let session = record.session.as_ref().and_then(|id| {
+            let (_, session) = crate::tree::nav::find(crate::tree::listed(Some(work)), id)?;
+            Some(crate::standing::of(
+                session,
+                crate::tree::replies(Some(work)),
+            ))
+        });
+        Some(IssueOverview {
+            record,
+            bot,
+            session,
+            after: record.followed(all),
+        })
+    }
+
     /// The host and its readings for the rows drawn in Details.
     pub fn joined<'a>(
         &self,
@@ -94,6 +131,7 @@ impl Shown {
     /// shows, or else, with nothing of it to tell, the environment shown.
     pub fn subject(&self) -> Subject {
         match &self.selected {
+            _ if self.issue_id().is_some() => Subject::LocalIssue,
             _ if self.bot.is_some() => Subject::Bot,
             _ if self.project.is_some() => Subject::Project,
             Some(Item::GitHubItem(..)) => Subject::Github,
@@ -402,7 +440,10 @@ pub(crate) fn follow_settings(
 /// request's or issue's row, `selected` in the tree, or else what the window shows. Each
 /// subject comes back to the tab it was last left on.
 pub(crate) fn follow_selected(details: &mut Details, selected: Option<&Item>) {
-    let selected = selected.filter(|i| matches!(i, Item::GitHubItem(..)));
+    let selected = selected.map(Item::own).filter(|i| {
+        matches!(i, Item::GitHubItem(..))
+            || (details.sidebar_tab.is_some() && matches!(i, Item::LocalIssue(..) | Item::Task(..)))
+    });
     if details.shown.selected.as_ref() == selected {
         return;
     }

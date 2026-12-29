@@ -16,14 +16,13 @@ pub(crate) fn body(ui: &mut egui::Ui, text: &str, draw: &mut Draw<'_>) {
     crate::markdown::show(ui, text, 14.5, draw)
 }
 
-/// Resolve against the sheet's environment even if another machine has focus.
-pub(crate) fn named(
-    view: &tsumugi_core::state::ViewState,
+/// The same issue number can mean different things on two machines.
+pub(crate) fn named<'a>(
+    view: &'a tsumugi_core::state::ViewState,
+    env: &tsumugi_model::EnvironmentId,
     number: u64,
-) -> Option<(&tsumugi_model::EnvironmentId, &LocalIssue)> {
-    let env = &view.overlays.local_issues.as_ref()?.place.environment;
-    let issue = tsumugi_core::tree::listed_issues(view.hosts.work(env))
+) -> Option<&'a LocalIssue> {
+    tsumugi_core::tree::listed_issues(view.hosts.work(env))
         .iter()
-        .find(|i| number != 0 && i.number == number)?;
-    Some((env, issue))
+        .find(|i| number != 0 && i.number == number)
 }

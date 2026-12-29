@@ -99,7 +99,7 @@ fn opening_a_conversation_shows_the_session_holding_it_or_resumes_it_in_a_new_on
 }
 
 #[test]
-fn a_task_or_an_issue_selected_in_the_tree_is_described_by_the_folder_it_was_worked_in() {
+fn a_task_or_an_issue_selected_in_the_tree_shows_its_own_overview_and_status() {
     use crate::tree::nav::Item;
     for item in [
         Item::Task(here(), "t1".into()),
@@ -113,6 +113,13 @@ fn a_task_or_an_issue_selected_in_the_tree_is_described_by_the_folder_it_was_wor
             )
             .with_state(|s| s.tree.selected = Some(item.clone()))
             .send(Msg::Focus(crate::content::Area::Sidebar));
+        let shown = &run.state().details.shown;
+        assert_eq!(shown.subject(), Subject::LocalIssue);
+        let surface = shown.surface();
+        assert_eq!(surface.tabs[0].title, "Overview");
+        assert_eq!(surface.tabs[1].title, "Status");
+        let work = run.state().hosts.own().work.as_ref().unwrap();
+        assert_eq!(shown.issue(work).unwrap().record.id, "t1");
         assert_eq!(
             run.state().details.shown.worktree.as_deref(),
             Some(Path::new("/tasks/t1")),
@@ -552,4 +559,47 @@ fn the_pull_requests_of_the_repository_shown_are_read_while_github_is_in_sight()
         reads("[[panel.session.tabs]]\ntitle = \"F\"\ncomponents = [\"files\"]\n"),
         Some(Default::default())
     );
+}
+
+#[test]
+fn following_tasks_keeps_details_closed_and_the_child_returns_to_the_session() {
+    let mut details = of_window();
+    details.sidebar_tab = Some(None);
+    for id in ["one", "two"] {
+        follow_selected(&mut details, Some(&Item::Task(here(), id.into())));
+        assert_eq!(details.shown.issue_id(), Some(id));
+        assert!(!details.shown.open);
+    }
+    let child = Item::InTask("two".into(), Box::new(Item::Session(here(), "a".into())));
+    follow_selected(&mut details, Some(&child));
+    assert_eq!(details.shown.subject(), Subject::Session);
+    assert_eq!(details.shown.issue_id(), None);
+    details.sidebar_tab = None;
+    follow_selected(&mut details, Some(&Item::Task(here(), "two".into())));
+    assert_eq!(details.shown.subject(), Subject::Session);
+}
+
+#[test]
+fn the_task_overview_resolves_its_session_and_dependencies_from_the_snapshot() {
+    let run = Scenario::new().event(work(read("a", file_and_url())).with(|w| {
+        let mut task = issue_in("task", "/w");
+        task.state = tsumugi_model::LocalIssueState::Running;
+        task.session = Some("a".into());
+        task.after = vec!["done".into(), "open".into()];
+        w.tree.local_issues = vec![
+            task,
+            issue_in("done", "/w"),
+            crate::testing::open_issue("open", "/w"),
+        ];
+    }));
+    let work = run.state().hosts.own().work.as_ref().unwrap();
+    let shown = Shown {
+        selected: Some(Item::Task(here(), "task".into())),
+        ..Default::default()
+    };
+    let overview = shown.issue(work).unwrap();
+    assert!(overview.session.is_some());
+    assert_eq!(overview.after.len(), 2);
+    assert!(!overview.after[0].holds_back());
+    assert!(overview.after[1].holds_back());
 }

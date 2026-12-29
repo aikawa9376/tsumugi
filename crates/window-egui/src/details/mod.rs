@@ -32,6 +32,7 @@ struct Stage {
     readiness: Option<Checks>,
     snapshots: panels::SnapshotPanel,
     github: panels::GithubCache,
+    issue: crate::issues::Overview,
     description_unfolded: bool,
 }
 struct Checks {
@@ -247,7 +248,7 @@ impl Stage {
         }
         let h = ui.available_height();
         ScrollArea::vertical()
-            .id_salt(("details", tab, &shown.session, &shown.worktree))
+            .id_salt(("details", tab, &shown.session, &shown.worktree, &shown.environment, shown.issue_id()))
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 let scroll = self.scroll.take();
@@ -330,28 +331,13 @@ impl Stage {
                         }
                     }
                 } else {
-                    if tab == 0
-                        && matches!(state.view.content.focus, Area::Sidebar | Area::Details)
-                        && let Some(item) = tsumugi_core::sidebar::selected(&state.view)
-                        && let Some(id) = issue_id(&item)
-                        && let Some(issue) = work
-                            .and_then(|w| w.tree.local_issues.iter().find(|i| i.id == id).cloned())
-                    {
-                        head(ui, draw, &issue.title);
-                        rows::fact_badge(
-                            ui,
-                            draw,
-                            "Status",
-                            issue.state.word(),
-                            issue_tone(issue.state),
-                            None,
-                            false,
-                        );
-                        if !issue.body.trim().is_empty() {
-                            ui.add_space(4.);
-                            markdown(ui, &issue.body, draw);
+                    if tab == 0 && shown.subject() == d::Subject::LocalIssue {
+                        if let Some(issue) = work.as_deref().and_then(|w| shown.issue(w)) {
+                            self.issue.show(ui, draw, &shown.environment, &issue);
+                        } else {
+                            ui.label("Issue unavailable");
                         }
-                        ui.separator();
+                        return;
                     }
                     let has_session = d::shown_session(details, work.as_deref()).is_some();
                     let wc = d::working_copy(details, work);
@@ -645,25 +631,8 @@ fn stage_label(width: f32) -> &'static str {
     }
 }
 
-fn issue_tone(state: tsumugi_model::LocalIssueState) -> &'static str {
-    use tsumugi_model::LocalIssueState;
-    match state {
-        LocalIssueState::Running | LocalIssueState::Starting | LocalIssueState::Queued => "run",
-        LocalIssueState::Waiting => "wait",
-        LocalIssueState::Done => "done",
-        LocalIssueState::Failed => "fail",
-        LocalIssueState::Open | LocalIssueState::Closed | LocalIssueState::Cancelled => "idle",
-    }
-}
-
 pub(crate) fn markdown(ui: &mut Ui, text: &str, draw: &mut Draw<'_>) {
     crate::markdown::show(ui, text, 13., draw)
-}
-fn issue_id(item: &Item) -> Option<&str> {
-    match item.own() {
-        Item::LocalIssue(_, _, id) | Item::Task(_, id) => Some(id),
-        _ => None,
-    }
 }
 /// What the panel is about.
 fn head(ui: &mut Ui, draw: &mut Draw<'_>, name: &str) {
