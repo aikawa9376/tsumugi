@@ -101,20 +101,23 @@ impl eframe::App for App {
                 ui.ctx().request_repaint_after(left);
             }
         }
-        egui::CentralPanel::default().show(ui, |ui| {
-            if let Some(demo) = &mut self.demo {
-                if let Some(gpu) = frame.wgpu_render_state() {
-                    demo.show(ui, gpu, self.start.elapsed());
+        let frame_style = egui::Frame::NONE.fill(ui.visuals().panel_fill);
+        egui::CentralPanel::default()
+            .frame(frame_style)
+            .show(ui, |ui| {
+                if let Some(demo) = &mut self.demo {
+                    if let Some(gpu) = frame.wgpu_render_state() {
+                        demo.show(ui, gpu, self.start.elapsed());
+                    } else {
+                        ui.label("GPU is unavailable");
+                    }
                 } else {
-                    ui.label("GPU is unavailable");
+                    self.state.receive();
+                    self.state.timers(ui.ctx());
+                    self.state.publish();
+                    self.shell(ui);
                 }
-            } else {
-                self.state.receive();
-                self.state.timers(ui.ctx());
-                self.state.publish();
-                self.shell(ui);
-            }
-        });
+            });
         if ui.ctx().will_discard() {
             return;
         }

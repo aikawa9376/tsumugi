@@ -1,4 +1,7 @@
-use crate::client::State;
+use crate::{
+    client::State,
+    theme::{self, Theme},
+};
 use base64::Engine;
 use eframe::egui::{self, Color32, ColorImage, Rect, TextureHandle};
 use std::{collections::HashMap, sync::mpsc};
@@ -14,7 +17,7 @@ use tsumugi_window_shared::bot_picture::{self, Cache, Key};
 pub struct Portrait {
     key: Option<Key>,
     symbol: String,
-    colour: tsumugi_model::bot::PictureColour,
+    hue: String,
 }
 impl Portrait {
     pub fn new(env: &EnvironmentId, bot: &Bot) -> Self {
@@ -22,7 +25,7 @@ impl Portrait {
         Self {
             key: bot.picture.as_ref().map(|hash| (env.clone(), hash.clone())),
             symbol: auto.symbol.into(),
-            colour: auto.colour,
+            hue: format!("--hue-{}", auto.colour.slot),
         }
     }
 }
@@ -78,7 +81,14 @@ impl Pictures {
         }
     }
 
-    pub fn portrait(&mut self, ui: &egui::Ui, state: &State, portrait: &Portrait, rect: Rect) {
+    pub fn portrait(
+        &mut self,
+        ui: &egui::Ui,
+        state: &State,
+        portrait: &Portrait,
+        theme: &Theme,
+        rect: Rect,
+    ) {
         if let Some(key) = &portrait.key {
             if let Some(tex) = self.bots.get(key) {
                 paint(ui, tex, rect, Color32::WHITE);
@@ -106,20 +116,14 @@ impl Pictures {
                 });
             }
         }
-        let rgb = if ui.visuals().dark_mode {
-            portrait.colour.dark
-        } else {
-            portrait.colour.light
-        };
-        let [_, r, g, b] = rgb.to_be_bytes();
         ui.painter()
-            .rect_filled(rect, 4., Color32::from_rgb(r, g, b));
+            .rect_filled(rect, 4., theme.var(&format!("{}-tint", portrait.hue)));
         ui.painter().text(
             rect.center(),
             egui::Align2::CENTER_CENTER,
             &portrait.symbol,
-            egui::FontId::proportional(14.),
-            Color32::WHITE,
+            theme::bold((rect.height() * 0.75).floor()),
+            theme.var(&portrait.hue),
         );
     }
 

@@ -1,5 +1,5 @@
 use super::{Draw, filter, summary::Count};
-use crate::pictures::Portrait;
+use crate::{pictures::Portrait, theme};
 use eframe::egui::{self, Align2, Color32, FontId, Rect, Role, Sense, WidgetInfo, pos2, vec2};
 use tsumugi_core::{
     actions::Action,
@@ -7,7 +7,7 @@ use tsumugi_core::{
     msg::Msg,
     overlay::rename::Place,
     sidebar::{Identity, NodeKey, Panel},
-    standing::Standing,
+    standing::{Standing, Tone},
     state::ViewState,
     tree::nav::Item,
 };
@@ -123,11 +123,17 @@ impl Row {
             .as_ref()
             .map_or(theme.quiet, |s| theme.tone(s.tone));
         let fill = if selected {
-            ui.visuals().selection.bg_fill
+            theme.var("--select")
         } else if response.hovered() {
-            ui.visuals().widgets.hovered.bg_fill
+            theme.var("--track")
+        } else if self
+            .status
+            .as_ref()
+            .is_some_and(|s| s.tone == Tone::Attention)
+        {
+            theme.var("--wait-tint")
         } else if self.meta.is_some() {
-            colour.gamma_multiply(0.09)
+            theme.var("--surface-faint")
         } else {
             Color32::TRANSPARENT
         };
@@ -136,37 +142,54 @@ impl Row {
             let x = rect.left() + GUIDE + depth as f32 * INDENT;
             painter.line_segment(
                 [pos2(x, rect.top()), pos2(x, rect.bottom())],
-                (1., theme.quiet.gamma_multiply(0.25)),
+                (1., theme.var("--divider")),
             );
         }
+        let name_y = if self.meta.is_some() {
+            rect.top() + 16.
+        } else {
+            rect.center().y
+        };
         let center = pos2(
             rect.left() + PAD + SLOT * 0.5 + self.depth as f32 * INDENT,
-            rect.center().y,
+            name_y,
         );
         let icon = Rect::from_center_size(center, vec2(SLOT, SLOT));
+        let mut x = icon.right() + PAD;
+        // Work that runs is a dot, as is what stands idle before a picture.
+        let running = self
+            .status
+            .as_ref()
+            .is_some_and(|s| s.tone == Tone::Working);
+        let mark = self
+            .status
+            .as_ref()
+            .filter(|s| !self.fold && s.tone != Tone::Idle)
+            .and_then(|s| s.icon);
+        if !self.fold && (running || self.portrait.is_some() && mark.is_none()) {
+            let (size, colour) = if running {
+                (3.5, theme.tone(Tone::Working))
+            } else {
+                (3., theme.var("--text-3"))
+            };
+            painter.circle_filled(center, size, colour);
+        } else {
+            draw.pictures
+                .icon(ui, mark.unwrap_or(self.icon), icon, colour);
+        }
         if let Some(bot) = &self.portrait {
+            let size = bot_picture::ROW as f32;
             draw.pictures.portrait(
                 ui,
                 draw.state,
                 bot,
-                Rect::from_center_size(center, egui::Vec2::splat(bot_picture::ROW as f32)),
+                theme,
+                Rect::from_min_size(pos2(x, name_y - size * 0.5), egui::Vec2::splat(size)),
             );
-        } else {
-            let mark = self
-                .status
-                .as_ref()
-                .and_then(|s| s.icon)
-                .filter(|_| !self.fold)
-                .unwrap_or(self.icon);
-            draw.pictures.icon(ui, mark, icon, colour);
+            x += size + PAD;
         }
-        let x = icon.right() + PAD;
         let mut right = rect.right() - PAD;
-        let y = if self.meta.is_some() {
-            rect.top() + 16.
-        } else {
-            center.y
-        };
+        let y = name_y;
         let small = FontId::proportional(11.);
         if let Some(since) = self.since {
             let now = tsumugi_model::time::now_ms();
@@ -215,12 +238,16 @@ impl Row {
                 )
                 .left()
                 - 3.;
-            draw.pictures.icon(
-                ui,
-                icon,
-                Rect::from_center_size(pos2(right - 6., y), vec2(12., 12.)),
-                color,
-            );
+            if tone == Tone::Working {
+                painter.circle_filled(pos2(right - 6., y), 3.5, color);
+            } else {
+                draw.pictures.icon(
+                    ui,
+                    icon,
+                    Rect::from_center_size(pos2(right - 6., y), vec2(12., 12.)),
+                    color,
+                );
+            }
             right -= 17.;
         }
         let name_rect = Rect::from_min_max(pos2(x, rect.top()), pos2(right.max(x), rect.bottom()));
@@ -232,29 +259,23 @@ impl Row {
             filter::rename(ui, name_rect, edit, draw.out);
             return;
         }
-        let text = painter.with_clip_rect(name_rect);
-        let font = if self.unread {
-            FontId::new(14., egui::FontFamily::Name("Bold".into()))
+        let font = if self.unread || self.meta.is_some() {
+            theme::bold(14.)
         } else {
             FontId::proportional(14.)
         };
-        text.text(
-            pos2(x, y),
-            Align2::LEFT_CENTER,
-            &self.name,
-            font,
-            ui.visuals().text_color(),
-        );
+        let ink = ui.visuals().text_color();
+        let name = theme::line(&painter, &self.name, font, ink, name_rect.width());
+        painter.galley(pos2(x, y - name.size().y * 0.5), name, ink);
         if let Some(meta) = &self.meta {
-            painter
-                .with_clip_rect(Rect::from_min_max(pos2(x, rect.top()), rect.max))
-                .text(
-                    pos2(x, rect.bottom() - 16.),
-                    Align2::LEFT_CENTER,
-                    meta,
-                    small,
-                    theme.quiet,
-                );
+            let left = icon.right() + PAD;
+            let ink = theme.var("--text-3");
+            let meta = theme::line(&painter, meta, small, ink, rect.right() - PAD - left);
+            painter.galley(
+                pos2(left, rect.bottom() - 16. - meta.size().y * 0.5),
+                meta,
+                ink,
+            );
         }
         if response.clicked() {
             self.click(

@@ -2,6 +2,7 @@ use crate::{
     pane_router,
     pictures::Portrait,
     sidebar::{Draw, filter},
+    theme,
 };
 use eframe::egui::{self, Align2, FontId, Rect, Role, Sense, WidgetInfo, pos2, vec2};
 use tsumugi_core::{
@@ -134,10 +135,16 @@ impl Bar {
                                         rect,
                                         5.,
                                         if selected {
-                                            ui.visuals().selection.bg_fill
+                                            draw.theme.var("--select")
                                         } else {
-                                            ui.visuals().widgets.hovered.bg_fill
+                                            draw.theme.var("--raised")
                                         },
+                                    );
+                                }
+                                if selected {
+                                    ui.painter().line_segment(
+                                        [rect.left_bottom(), rect.right_bottom()],
+                                        (2., draw.theme.accent),
                                     );
                                 }
                                 let y = rect.center().y;
@@ -154,7 +161,8 @@ impl Bar {
                                     egui::Vec2::splat(bot_picture::TAB as f32),
                                 );
                                 if let Some(portrait) = &entry.portrait {
-                                    draw.pictures.portrait(ui, draw.state, portrait, slot);
+                                    draw.pictures
+                                        .portrait(ui, draw.state, portrait, draw.theme, slot);
                                 } else {
                                     draw.pictures.icon(ui, entry.icon, slot, draw.theme.quiet);
                                 }
@@ -173,12 +181,22 @@ impl Bar {
                                 {
                                     filter::rename(ui, label, edit, draw.out);
                                 } else {
-                                    ui.painter_at(label).text(
-                                        label.left_center(),
-                                        Align2::LEFT_CENTER,
+                                    let (font, ink) = if selected {
+                                        (theme::bold(13.), ui.visuals().text_color())
+                                    } else {
+                                        (FontId::proportional(13.), draw.theme.quiet)
+                                    };
+                                    let name = theme::line(
+                                        ui.painter(),
                                         &entry.name,
-                                        FontId::proportional(13.),
-                                        ui.visuals().text_color(),
+                                        font,
+                                        ink,
+                                        label.width(),
+                                    );
+                                    ui.painter().galley(
+                                        label.left_center() - vec2(0., name.size().y * 0.5),
+                                        name,
+                                        ink,
                                     );
                                 }
                                 let button = ui.interact(

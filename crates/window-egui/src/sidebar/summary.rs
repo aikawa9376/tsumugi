@@ -49,7 +49,12 @@ pub fn heading(view: &ViewState, item: &Item) -> Vec<Count> {
     ) else {
         return Vec::new();
     };
-    let mut result = Vec::new();
+    // What states there are reads first; the totals give way first.
+    let mut result: Vec<_> = s
+        .states
+        .into_iter()
+        .filter_map(|(s, n)| Some((s.icon?, n, s.tone)))
+        .collect();
     for (icon, n) in [
         (Icon::Message, s.sessions),
         (Icon::Terminal2, s.terminals),
@@ -59,10 +64,5 @@ pub fn heading(view: &ViewState, item: &Item) -> Vec<Count> {
             result.push((icon, n, Tone::Idle));
         }
     }
-    result.extend(
-        s.states
-            .into_iter()
-            .filter_map(|(s, n)| Some((s.icon?, n, s.tone))),
-    );
     result
 }

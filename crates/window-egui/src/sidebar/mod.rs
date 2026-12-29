@@ -7,7 +7,9 @@ mod tree;
 use crate::{client::State, pictures::Pictures, theme::Theme};
 use eframe::egui::{self, Rect, Role, Sense, WidgetInfo, vec2};
 use row::{Row, Target};
-use tsumugi_core::{icons::Icon, msg::Msg, sidebar::Panel, state::ViewState, tree::nav::Item};
+use tsumugi_core::{
+    icons::Icon, msg::Msg, sidebar::Panel, standing::Tone, state::ViewState, tree::nav::Item,
+};
 
 pub struct Draw<'a> {
     pub state: &'a State,
@@ -131,6 +133,7 @@ impl Sidebar {
         egui::Panel::left("sidebar")
             .default_size(320.)
             .min_size(208.)
+            .frame(egui::Frame::side_top_panel(ui.style()).fill(draw.theme.var("--side")))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     for (section, label) in [(Panel::Tree, "Tree"), (Panel::Agents, "Agents")] {
@@ -143,7 +146,11 @@ impl Sidebar {
                     for &(icon, n, tone) in &self.counts {
                         let color = draw.theme.tone(tone);
                         let (rect, _) = ui.allocate_exact_size(vec2(14., 14.), Sense::hover());
-                        draw.pictures.icon(ui, icon, rect, color);
+                        if tone == Tone::Working {
+                            ui.painter().circle_filled(rect.center(), 3.5, color);
+                        } else {
+                            draw.pictures.icon(ui, icon, rect, color);
+                        }
                         ui.colored_label(color, n.to_string());
                     }
                 });

@@ -1,5 +1,6 @@
 use super::*;
 use egui::{Event, ImeEvent, Key, Modifiers};
+use std::time::Duration;
 
 fn press(key: Key) -> Event {
     Event::Key {

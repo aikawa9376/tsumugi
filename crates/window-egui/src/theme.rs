@@ -1,4 +1,9 @@
-use eframe::egui::{self, Color32, FontFamily};
+use std::{collections::HashMap, sync::Arc};
+
+use eframe::egui::{
+    self, Color32, FontFamily, FontId, Galley, Painter,
+    text::{LayoutJob, TextWrapping},
+};
 use fontdb::{Database, Family, Query};
 use tsumugi_term::{Palette, Rgb};
 use tsumugi_window_shared::themes;
@@ -7,6 +12,50 @@ pub struct Theme {
     pub accent: Color32,
     pub quiet: Color32,
     tones: [Color32; 5],
+    vars: HashMap<&'static str, Color32>,
+}
+
+/// A colour as the stylesheet writes it: `#rrggbb`, `#rgb` or `rgba(r,g,b,a)`.
+fn css(value: &str) -> Option<Color32> {
+    if let Some(hex) = value.strip_prefix('#') {
+        let n = u32::from_str_radix(hex, 16).ok()?;
+        let [_, r, g, b] = n.to_be_bytes();
+        return match hex.len() {
+            6 => Some(Color32::from_rgb(r, g, b)),
+            3 => {
+                let part = |shift: u32| ((n >> shift & 15) * 17) as u8;
+                Some(Color32::from_rgb(part(8), part(4), part(0)))
+            }
+            _ => None,
+        };
+    }
+    let mut parts = value.strip_prefix("rgba(")?.strip_suffix(')')?.split(',');
+    let mut byte = || parts.next()?.trim().parse::<u8>().ok();
+    let (r, g, b) = (byte()?, byte()?, byte()?);
+    let alpha: f32 = parts.next()?.trim().parse().ok()?;
+    Some(Color32::from_rgba_unmultiplied(
+        r,
+        g,
+        b,
+        (alpha * 255.).round() as u8,
+    ))
+}
+
+/// `text` on one line, ending in an ellipsis where `width` ends.
+pub fn line(
+    painter: &Painter,
+    text: &str,
+    font: FontId,
+    colour: Color32,
+    width: f32,
+) -> Arc<Galley> {
+    let mut job = LayoutJob::simple_singleline(text.to_owned(), font, colour);
+    job.wrap = TextWrapping::truncate_at_width(width.max(0.));
+    painter.layout_job(job)
+}
+
+pub fn bold(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name("Bold".into()))
 }
 
 fn color(c: Rgb) -> Color32 {
@@ -24,8 +73,18 @@ impl Theme {
             Idle | Dropped => 4,
         }]
     }
+    /// The old window's colour of that name, so both windows look the same.
+    pub fn var(&self, name: &str) -> Color32 {
+        self.vars.get(name).copied().unwrap_or(self.quiet)
+    }
     pub fn apply(ctx: &egui::Context, palette: &Palette) -> Self {
         let c = themes::colours(palette);
+        let vars: HashMap<_, _> = themes::window(palette)
+            .vars
+            .iter()
+            .filter_map(|(name, value)| Some((*name, css(value)?)))
+            .collect();
+        let var = |name: &str| vars.get(name).copied().unwrap_or(color(c.panel));
         let (theme, mut visuals) = if c.dark {
             (egui::Theme::Dark, egui::Visuals::dark())
         } else {
@@ -36,6 +95,21 @@ impl Theme {
         visuals.override_text_color = Some(color(c.text));
         visuals.hyperlink_color = color(c.accent);
         visuals.text_cursor.blink = false;
+        visuals.selection.bg_fill = var("--select");
+        visuals.selection.stroke.color = color(c.text);
+        visuals.extreme_bg_color = var("--raised");
+        visuals.text_edit_bg_color = Some(var("--raised"));
+        visuals.widgets.noninteractive.bg_stroke.color = var("--divider");
+        for (widget, fill) in [
+            (&mut visuals.widgets.inactive, "--raised"),
+            (&mut visuals.widgets.hovered, "--select"),
+            (&mut visuals.widgets.active, "--select"),
+            (&mut visuals.widgets.open, "--select"),
+        ] {
+            widget.bg_fill = var(fill);
+            widget.weak_bg_fill = var(fill);
+            widget.bg_stroke.color = var("--focus-line");
+        }
         ctx.set_theme(theme);
         ctx.set_visuals_of(theme, visuals);
         Self {
@@ -48,6 +122,7 @@ impl Theme {
                 color(palette.ansi[2]),
                 color(c.quiet),
             ],
+            vars,
         }
     }
 }
@@ -121,5 +196,65 @@ pub fn fonts(ctx: &egui::Context) {
             .or_default()
             .push("Japanese".into());
     }
+    // The marks of bots and what names hold, where no other font has them.
+    for (name, family) in [
+        ("Symbols", "Noto Sans Symbols"),
+        ("Symbols 2", "Noto Sans Symbols 2"),
+    ] {
+        let query = Query {
+            families: &[Family::Name(family)],
+            ..Default::default()
+        };
+        let Some(data) = db.query(&query).and_then(|id| {
+            db.with_face_data(id, |bytes, index| {
+                let mut data = egui::FontData::from_owned(bytes.to_vec());
+                data.index = index;
+                data
+            })
+        }) else {
+            continue;
+        };
+        fonts.font_data.insert(name.into(), data.into());
+        for list in fonts.families.values_mut() {
+            list.push(name.into());
+        }
+    }
     ctx.set_fonts(fonts);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_colour_this_window_names_is_one_of_the_old_windows() {
+        let theme = Theme::apply(&egui::Context::default(), &Palette::default());
+        let source = [
+            include_str!("theme.rs"),
+            include_str!("pictures.rs"),
+            include_str!("sidebar/mod.rs"),
+            include_str!("sidebar/row.rs"),
+            include_str!("tabs/bar.rs"),
+        ]
+        .concat();
+        let names: Vec<_> = source
+            .split("var(\"")
+            .skip(1)
+            .filter_map(|rest| rest.split_once('"'))
+            .map(|(name, _)| name)
+            .filter(|name| name.starts_with("--"))
+            .collect();
+        assert!(names.len() > 5);
+        for name in names {
+            assert!(theme.vars.contains_key(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_colour_is_read_as_the_stylesheet_writes_it() {
+        assert_eq!(css("#102030"), Some(Color32::from_rgb(16, 32, 48)));
+        assert_eq!(css("#fff"), Some(Color32::WHITE));
+        assert_eq!(css("rgba(0,0,0,0.5)"), Some(Color32::from_black_alpha(128)));
+        assert_eq!(css("red"), None);
+    }
 }

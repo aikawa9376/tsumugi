@@ -41,6 +41,8 @@ pub struct Router {
 // Each module under panes supplies pane() so it can own its viewer state.
 macro_rules! viewers {
     ($($name:ident),* $(,)?)=>{
+        // Unused only while no viewer is listed.
+        #[allow(unused_attributes)]
         #[path="panes"] mod panes {$(pub(super) mod $name;)*}
         impl Default for Router{
             fn default()->Self{Self{panes:vec![$(panes::$name::pane()),*]}}
