@@ -208,3 +208,10 @@ fn inline_ranges_follow_list_markers_and_multibyte_text() {
         ["https://example.org"]
     );
 }
+
+#[test]
+fn the_prompt_grows_from_its_configured_minimum_to_its_limit() {
+    assert_eq!(super::prompt::rows(1, 3, 12), 3);
+    assert_eq!(super::prompt::rows(6, 3, 12), 6);
+    assert_eq!(super::prompt::rows(30, 3, 12), 12);
+}

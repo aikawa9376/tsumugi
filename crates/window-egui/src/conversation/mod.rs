@@ -47,7 +47,6 @@ fn motion(key: Key, m: Modifiers) -> bool {
 }
 #[derive(Default)]
 pub struct Pane {
-    editors: HashMap<Tab, prompt::Editor>,
     views: HashMap<(WindowId, Tab), view::View>,
     emoji: crate::emoji::Emoji,
 }
@@ -76,7 +75,7 @@ impl crate::pane_router::Pane for Pane {
     }
     fn retain(&mut self, env: &EnvironmentId, sessions: &BTreeSet<String>, _: &BTreeSet<u128>) {
         let keep = |tab: &Tab| !matches!(tab,Tab::Session(e,id) if e==env&&!sessions.contains(id));
-        self.editors.retain(|tab, _| keep(tab));
+
         self.views.retain(|(_, tab), _| keep(tab));
     }
     fn show(&mut self, ui: &mut egui::Ui, id: WindowId, tab: &Tab, draw: &mut Draw<'_>) -> bool {
@@ -94,32 +93,7 @@ impl crate::pane_router::Pane for Pane {
         if !state.content.conversation(tab) {
             return false;
         }
-        for (target, back, sent) in client.recalls.take() {
-            if let Some(editor) = self.editors.get_mut(&target) {
-                editor.recall(back, sent)
-            }
-        }
-        let rect = ui.available_rect_before_wrap();
-        let pending = matches!(tab,Tab::Session(env,s) if tsumugi_core::question::pending(state.hosts.whole(env),s).is_some()||tsumugi_core::held::asked_by(state.hosts.work(env),s).next().is_some());
-        let h = if pending {
-            rect.height() * 0.55
-        } else {
-            130f32.min(rect.height() * 0.45)
-        };
-        let mut foot = rect;
-        foot.min.y = rect.max.y - h;
-        let mut bottom = ui.new_child(egui::UiBuilder::new().id_salt("compose").max_rect(foot));
-        bottom.shrink_clip_rect(foot);
-        egui::ScrollArea::vertical()
-            .max_height(h)
-            .show(&mut bottom, |ui| {
-                self.editors
-                    .entry(tab.clone())
-                    .or_default()
-                    .show(ui, draw, id, tab);
-            });
-        let mut body = rect;
-        body.max.y = foot.min.y - 4.;
+        let body = prompt(ui, id, tab, draw);
         if !body.is_positive() {
             return true;
         }
@@ -175,4 +149,77 @@ pub fn switch(response: &egui::Response, view: &ViewState, tab: &Tab, out: &mut 
             }
         });
     }
+}
+
+#[derive(Default)]
+pub struct Editors(std::cell::RefCell<HashMap<Tab, prompt::Editor>>);
+impl Editors {
+    pub fn retain(&mut self, env: &EnvironmentId, sessions: &BTreeSet<String>) {
+        self.0
+            .get_mut()
+            .retain(|tab, _| !matches!(tab,Tab::Session(e,id) if e==env&&!sessions.contains(id)));
+    }
+}
+
+pub fn prompt(ui: &mut egui::Ui, id: WindowId, tab: &Tab, draw: &mut Draw<'_>) -> egui::Rect {
+    let rect = ui.available_rect_before_wrap();
+    let Tab::Session(env, session) = tab else {
+        return rect;
+    };
+    let client = draw.state;
+    let state = &client.view;
+    let mut editors = client.editors.0.borrow_mut();
+    for (target, back, sent) in client.recalls.take() {
+        if let Some(editor) = editors.get_mut(&target) {
+            editor.recall(back, sent)
+        }
+    }
+    let editor = editors.entry(tab.clone()).or_default();
+    let settings = state.hosts.settings(env, &state.config.settings);
+    let pending = tsumugi_core::question::pending(state.hosts.whole(env), session).is_some()
+        || tsumugi_core::held::asked_by(state.hosts.work(env), session)
+            .next()
+            .is_some();
+    let width = (rect.width() - 56.).max(1.);
+    let wrapped = ui.painter().layout(
+        editor.text.clone(),
+        egui::FontId::monospace(13.),
+        draw.theme.var("--text"),
+        width,
+    );
+    let rows = prompt::rows(
+        wrapped.rows.len(),
+        settings.prompt_min_rows,
+        settings.prompt_max_rows,
+    );
+    let extra = if pending { 180. } else { 0. } + editor.extra();
+    let h = (rows as f32 * 17. + 48. + extra).min(rect.height() * 0.65);
+    let mut foot = rect.shrink(8.);
+    foot.min.y = foot.max.y - h;
+    if !foot.is_positive() {
+        return rect;
+    }
+    let mut bottom = ui.new_child(egui::UiBuilder::new().id_salt("compose").max_rect(foot));
+    bottom.shrink_clip_rect(foot);
+    let focused = state.content.focus == content::Area::Prompt
+        && state.content.windows.focused_window() == Some(id);
+    let painter = bottom.painter();
+    painter.rect_filled(foot, 10, draw.theme.var("--raised"));
+    if focused {
+        painter.rect_stroke(
+            foot,
+            10,
+            (2., draw.theme.var("--focus-border")),
+            egui::StrokeKind::Inside,
+        );
+    }
+    let inside = foot.shrink2(egui::vec2(14., 8.));
+    let mut fields = bottom.new_child(egui::UiBuilder::new().max_rect(inside));
+    fields.shrink_clip_rect(inside);
+    egui::ScrollArea::vertical()
+        .max_height(inside.height())
+        .show(&mut fields, |ui| editor.show(ui, draw, id, tab, rows));
+    let mut body = rect;
+    body.max.y = foot.min.y - 8.;
+    body
 }

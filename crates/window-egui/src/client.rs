@@ -18,6 +18,7 @@ use tsumugi_window_shared::link::{Link, Route, Toward};
 
 #[derive(Default)]
 pub struct State {
+    pub editors: crate::conversation::Editors,
     pub recalls: std::cell::Cell<Vec<crate::conversation::Recall>>,
     home: Option<(egui::Context, mpsc::Sender<String>, mpsc::Receiver<String>)>,
     pub terminals: crate::terminal::Hub,
@@ -264,11 +265,14 @@ impl State {
                     environment,
                     sessions,
                     terminals,
-                } => self.retain.push(crate::pane_router::Live {
-                    environment,
-                    sessions,
-                    terminals,
-                }),
+                } => {
+                    self.editors.retain(&environment, &sessions);
+                    self.retain.push(crate::pane_router::Live {
+                        environment,
+                        sessions,
+                        terminals,
+                    });
+                }
                 Effect::ChangeProject { environment, ask }
                     if opening_home
                         && environment == self.view.hosts.environment

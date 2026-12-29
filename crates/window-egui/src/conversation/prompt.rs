@@ -67,7 +67,13 @@ pub fn track(ui: &Ui, r: &egui::Response) {
     }
 }
 
+pub fn rows(lines: usize, min: usize, max: usize) -> usize {
+    lines.clamp(min, max)
+}
 impl Editor {
+    pub fn extra(&self) -> f32 {
+        self.images.len() as f32 * 24. + if self.error.is_some() { 26. } else { 0. }
+    }
     pub fn recall(&mut self, back: bool, sent: Vec<String>) {
         if self.waiting.is_some() {
             return;
@@ -134,7 +140,7 @@ impl Editor {
             ctx.request_repaint();
         });
     }
-    pub fn show(&mut self, ui: &mut Ui, draw: &mut Draw<'_>, id: WindowId, tab: &Tab) {
+    pub fn show(&mut self, ui: &mut Ui, draw: &mut Draw<'_>, id: WindowId, tab: &Tab, rows: usize) {
         let Tab::Session(env, session) = tab else {
             return;
         };
@@ -289,9 +295,11 @@ impl Editor {
             !busy,
             TextEdit::multiline(&mut self.text)
                 .id(field)
-                .desired_rows(2)
+                .desired_rows(rows)
+                .font(egui::FontId::monospace(13.))
+                .frame(egui::Frame::NONE)
                 .desired_width(f32::INFINITY)
-                .hint_text("Message · Shift+Enter for newline · Drop an image")
+                .hint_text("Message")
                 .return_key(KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter)),
         );
         track(ui, &response);
@@ -307,8 +315,15 @@ impl Editor {
             && !prompt::send::waits(hosts, Some(tab))
             && (!self.text.trim().is_empty() || !self.images.is_empty());
         ui.horizontal(|ui| {
-            send |= ui.add_enabled(can, egui::Button::new("Send")).clicked();
-            ui.weak("Ctrl+P/N history · @ then Tab to complete");
+            ui.menu_button("＋", |ui| {
+                ui.label("Drop an image into the prompt to attach it.");
+            });
+            ui.colored_label(draw.theme.var("--text-2"), format!("→ {}", s.name));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                send |= ui
+                    .add_enabled(can, egui::Button::new("Send").frame(false))
+                    .clicked();
+            });
         });
         if can && send {
             self.ask(
