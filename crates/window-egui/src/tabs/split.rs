@@ -48,7 +48,7 @@ pub(super) fn show(
         {
             draw.out.push(Msg::WindowFocus(id));
         }
-        if id == tab.focused().id {
+        if tab.rects().len() > 1 && id == tab.focused().id {
             ui.painter()
                 .line_segment([rect.left_top(), rect.right_top()], (1., draw.theme.accent));
         }

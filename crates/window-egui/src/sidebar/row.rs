@@ -161,8 +161,9 @@ impl Row {
             .status
             .as_ref()
             .map_or(theme.quiet, |s| theme.tone(s.tone));
+        let keys = view.content.focus == tsumugi_core::content::Area::Sidebar;
         let fill = if selected {
-            theme.var("--select")
+            theme.var(if keys { "--select" } else { "--raised" })
         } else if response.hovered() {
             theme.var("--track")
         } else if self

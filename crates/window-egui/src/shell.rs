@@ -1,4 +1,6 @@
 use super::*;
+use tsumugi_core::content::Area;
+
 impl App {
     pub(super) fn shell(
         &mut self,
@@ -30,8 +32,18 @@ impl App {
         draw.state
             .terminals
             .begin(ui.ctx(), draw.gpu, draw.state, &self.palette);
+        let whole = ui.available_rect_before_wrap();
         self.sidebar.show(ui, &mut draw);
+        let center = ui.available_rect_before_wrap();
         self.tabs.show(ui, &mut draw, &mut self.router);
+        // A thin line around the panel that has the keys.
+        let keys = match draw.state.view.content.focus {
+            Area::Sidebar => whole.with_max_x(center.left()),
+            _ => center,
+        };
+        let line = (1., draw.theme.var("--focus-frame"));
+        ui.painter()
+            .rect_stroke(keys, 0., line, egui::StrokeKind::Inside);
         self.state.terminals.end();
         chrome::issue::show(ui.ctx(), &mut draw);
         chrome::sheets::show(ui.ctx(), &mut draw);
