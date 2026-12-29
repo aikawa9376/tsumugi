@@ -299,7 +299,7 @@ private fun Said(part: ConversationPart.Said, agent: String) {
             ) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     val words = withoutPictureChips(part.text, part.pictures.isNotEmpty())
-                    if (part.pictures.isNotEmpty()) MessagePictures(part.pictures)
+                    if (part.pictures.isNotEmpty()) MessagePictures(part.pictures, part.pictureStamps)
                     if (words.isNotEmpty()) MarkdownText(words)
                     time?.let { Caption(it) }
                 }
@@ -314,7 +314,7 @@ private fun Said(part: ConversationPart.Said, agent: String) {
             }
             part.drawReply(
                 markdown = { MarkdownText(it, color = colors.onSurface) },
-                thumbnails = { MessagePictures(it) },
+                thumbnails = { MessagePictures(it, part.pictureStamps) },
             )
         }
     }
@@ -393,7 +393,7 @@ private fun WorkRun(part: ConversationPart.Work) {
     if (heading == null) {
         Column {
             part.items.forEach { RunLine(it) }
-            if (part.pictures.isNotEmpty()) MessagePictures(part.pictures)
+            if (part.pictures.isNotEmpty()) MessagePictures(part.pictures, part.pictureStamps)
         }
         return
     }
@@ -411,7 +411,7 @@ private fun WorkRun(part: ConversationPart.Work) {
                 part.items.forEach { RunLine(it) }
             }
         }
-        if (part.pictures.isNotEmpty()) MessagePictures(part.pictures)
+        if (part.pictures.isNotEmpty()) MessagePictures(part.pictures, part.pictureStamps)
     }
 }
 
