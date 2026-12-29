@@ -240,9 +240,8 @@ fn enter_is_a_new_line_and_ctrl_enter_or_ctrl_s_sends() {
     let sends = |key, modifiers| {
         let ctx = Context::default();
         let mut sent = false;
-        let _ = ctx.run_ui(
+        let mut output = ctx.run_ui(
             RawInput {
-                modifiers,
                 events: vec![Event::Key {
                     key,
                     physical_key: None,
@@ -254,6 +253,7 @@ fn enter_is_a_new_line_and_ctrl_enter_or_ctrl_s_sends() {
             },
             |ui| sent |= ui.ctx().input_mut(super::prompt::sends),
         );
+        output.textures_delta.clear();
         sent
     };
     assert!(!sends(Key::Enter, Modifiers::NONE));
