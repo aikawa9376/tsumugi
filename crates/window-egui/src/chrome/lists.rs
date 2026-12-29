@@ -35,7 +35,13 @@ pub struct Glimpse {
 const REST: Duration = Duration::from_millis(150);
 
 impl Glimpse {
-    fn show(&mut self, ui: &mut egui::Ui, draw: &Draw<'_>, past: Option<Past>) {
+    fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        draw: &Draw<'_>,
+        environment: &tsumugi_model::EnvironmentId,
+        past: Option<Past>,
+    ) {
         if self.of != past {
             *self = Self {
                 of: past,
@@ -47,7 +53,9 @@ impl Glimpse {
             let rested = since.elapsed();
             if rested < REST {
                 ui.request_repaint_after(REST - rested);
-            } else if let (Some(link), Some(runtime)) = (&draw.state.link, &draw.state.runtime) {
+            } else if let (Some(link), Some(runtime)) =
+                (draw.state.link_in(environment), &draw.state.runtime)
+            {
                 self.since = None;
                 let answer = link.ask(Ask::PastPreview {
                     past: Box::new(past.clone()),
@@ -184,9 +192,8 @@ pub fn resume(ui: &mut egui::Ui, list: &resume::Resume, draw: &mut Draw<'_>) {
         draw,
     );
     ui.separator();
-    let own = list.environment == view.hosts.environment;
     let mut glimpse = draw.state.glimpse.borrow_mut();
-    glimpse.show(ui, draw, under.filter(|_| own));
+    glimpse.show(ui, draw, &list.environment, under);
 }
 
 pub fn interrupted(ui: &mut egui::Ui, list: &interrupted::Waiting, draw: &mut Draw<'_>) {

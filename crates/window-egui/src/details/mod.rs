@@ -48,13 +48,15 @@ impl Part for Stage {
                 worktree,
                 op,
                 prompt,
-            } if environment == state.hosts.environment => {
+            } if state.reaches(&environment) => {
                 let message = if let GitOp::Commit { message, .. } = &op {
                     Some(message.clone())
                 } else {
                     None
                 };
-                state.ask(
+                let env = environment.clone();
+                state.ask_in(
+                    &env,
                     Ask::Git {
                         worktree: worktree.clone(),
                         op,
@@ -325,11 +327,7 @@ impl Stage {
                             }
                             Component::Environment => {
                                 head(ui, draw, &state.name(&shown.environment));
-                                ui.label(if state.connected() {
-                                    "Connected"
-                                } else {
-                                    "Disconnected"
-                                });
+                                ui.label(state.standing(&shown.environment).words());
                             }
                             Component::Session => {
                                 if let Some(s) = d::shown_session(details, work.as_deref()) {
@@ -388,9 +386,7 @@ impl Stage {
             return;
         };
         let work = details.shown.joined(&state.hosts, &state.readings);
-        if details.shown.environment != state.hosts.environment
-            || !d::has_readiness(work.as_deref(), path)
-        {
+        if !state.reaches(&details.shown.environment) || !d::has_readiness(work.as_deref(), path) {
             return;
         }
         let now = Instant::now();
@@ -400,7 +396,8 @@ impl Stage {
             .is_none_or(|c| c.path != *path || now >= c.next)
         {
             let (tx, rx) = mpsc::channel();
-            state.ask(
+            state.ask_in(
+                &details.shown.environment,
                 Ask::Readiness {
                     worktree: path.clone(),
                 },

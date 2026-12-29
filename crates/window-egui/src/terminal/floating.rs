@@ -47,7 +47,7 @@ pub fn start_floating(
     environment: tsumugi_model::EnvironmentId,
     out: &mut Vec<Msg>,
 ) {
-    if environment != state.view.hosts.environment || !state.connected() {
+    if !state.connected_in(&environment) {
         out.push(Msg::FloatingFailed { environment });
         out.push(Msg::Notice("Floating terminal host unavailable".into()));
         return;
@@ -59,7 +59,8 @@ pub fn start_floating(
         rows: 30,
         ..Default::default()
     };
-    state.ask(Ask::StartTerminal(Box::new(start)), move |ans| {
+    let env = environment.clone();
+    state.ask_in(&env, Ask::StartTerminal(Box::new(start)), move |ans| {
         started(environment, true, ans)
     });
 }
@@ -104,7 +105,7 @@ pub fn panel(ctx: &egui::Context, draw: &mut Draw<'_>) {
                     }
                 });
                 if let Some(t @ Tab::Terminal(_, id)) = &tab
-                    && env == view.hosts.environment
+                    && draw.state.reaches(&env)
                 {
                     let area = ui.available_rect_before_wrap();
                     let hub = draw.state.terminals.clone();

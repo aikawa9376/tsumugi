@@ -28,10 +28,16 @@ pub enum Thumb {
 }
 impl Thumb {
     /// The picture at `path` once the work host has given it, asked for once.
-    fn loaded(&mut self, state: &State, painter: &Painter, path: &Path) -> Option<&TextureHandle> {
+    fn loaded(
+        &mut self,
+        state: &State,
+        environment: &tsumugi_model::EnvironmentId,
+        painter: &Painter,
+        path: &Path,
+    ) -> Option<&TextureHandle> {
         match self {
             Self::Empty => {
-                let answer = state.link.as_ref()?.ask(Ask::Picture {
+                let answer = state.link_in(environment)?.ask(Ask::Picture {
                     path: path.to_owned(),
                     whole: false,
                 });
@@ -66,16 +72,18 @@ impl Thumb {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn draw(
         &mut self,
         state: &State,
+        environment: &tsumugi_model::EnvironmentId,
         painter: &Painter,
         key: &Key,
         at: Pos2,
         width: f32,
         border: Color32,
     ) {
-        if let Some(texture) = self.loaded(state, painter, &key.0) {
+        if let Some(texture) = self.loaded(state, environment, painter, &key.0) {
             let size = scaled(texture, vec2(width, 80.));
             let rect = Rect::from_min_size(at, size);
             painter.rect_stroke(
@@ -89,8 +97,16 @@ impl Thumb {
     }
 
     /// Whole in the middle of `rect`, or why it is not there.
-    pub fn fit(&mut self, state: &State, painter: &Painter, path: &Path, rect: Rect, ink: Color32) {
-        if let Some(texture) = self.loaded(state, painter, path) {
+    pub fn fit(
+        &mut self,
+        state: &State,
+        environment: &tsumugi_model::EnvironmentId,
+        painter: &Painter,
+        path: &Path,
+        rect: Rect,
+        ink: Color32,
+    ) {
+        if let Some(texture) = self.loaded(state, environment, painter, path) {
             let size = scaled(texture, rect.size());
             image(
                 painter,

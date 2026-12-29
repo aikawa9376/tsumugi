@@ -65,11 +65,11 @@ impl Change {
 /// An ask whose answer a part of a sheet reads itself.
 fn ask(state: &State, env: &EnvironmentId, ask: Ask) -> mpsc::Receiver<Answer> {
     let (tx, rx) = mpsc::channel();
-    if *env != state.view.hosts.environment || !state.connected() {
+    if !state.connected_in(env) {
         let text = "This work host is not connected here.".into();
         let _ = tx.send(Answer::Failed { text });
     } else {
-        state.ask(ask, move |answer| {
+        state.ask_in(env, ask, move |answer| {
             let _ = tx.send(answer);
             Vec::new()
         });
@@ -303,8 +303,8 @@ impl Part for Stage {
             Effect::ChangeProject {
                 environment,
                 ask: ask @ Ask::HideLocalIssue { .. },
-            } if environment == state.view.hosts.environment => {
-                state.ask(ask, |answer| {
+            } if state.reaches(&environment) => {
+                state.ask_in(&environment, ask, |answer| {
                     tsumugi_window_shared::schedules::refusal(answer)
                         .map(Msg::Notice)
                         .into_iter()

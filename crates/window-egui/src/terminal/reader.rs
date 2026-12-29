@@ -71,12 +71,11 @@ impl Reader {
         offset(self.lines, self.rows, self.top, self.left)
     }
 
-    pub fn start(s: &Services, p: Arc<Pane>, initial: String) -> Self {
+    pub fn start(s: &Services, daemon: Daemon, p: Arc<Pane>, initial: String) -> Self {
         let (send, mut commands) = unbounded_channel();
         let (tx, updates) = mpsc::channel();
         let dims = p.dims();
         let ctx = s.ctx.clone();
-        let daemon = s.daemon.clone();
 
         s.runtime.spawn(async move{
             let publish=|ev|{let _=tx.send(ev);ctx.request_repaint();};

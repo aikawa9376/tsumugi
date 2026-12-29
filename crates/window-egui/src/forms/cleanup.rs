@@ -92,18 +92,17 @@ impl Form {
     /// Carries out the listing, pinning and deleting, and the stops the
     /// confirmed question named.
     pub fn effect(&mut self, state: &State, effect: Effect) -> Option<Effect> {
-        let own = &state.view.hosts.environment;
         match effect {
             Effect::Host {
                 environment,
                 request: Request::Stop { session },
-            } if environment == *own
+            } if state.reaches(&environment)
                 && self
                     .doomed
                     .iter()
                     .any(|(e, id)| *e == environment && *id == session.id) =>
             {
-                if let Some(link) = &state.link {
+                if let Some(link) = state.link_in(&environment) {
                     link.send(Request::Stop { session });
                 }
                 None
@@ -111,11 +110,12 @@ impl Form {
             Effect::CleanupScan {
                 environment,
                 repository,
-            } if environment == *own => {
+            } if state.reaches(&environment) => {
                 let ask = Ask::CleanupEntries {
                     repository: repository.clone(),
                 };
-                state.ask(ask, move |answer| {
+                let env = environment.clone();
+                state.ask_in(&env, ask, move |answer| {
                     let result = match answer {
                         Answer::CleanupEntries { entries } => Ok(entries),
                         other => Err(refused(other)),
@@ -132,12 +132,13 @@ impl Form {
                 environment,
                 path,
                 pinned,
-            } if environment == *own => {
+            } if state.reaches(&environment) => {
                 let ask = Ask::SetWorktreePinned {
                     path: path.clone(),
                     pinned,
                 };
-                state.ask(ask, move |answer| {
+                let env = environment.clone();
+                state.ask_in(&env, ask, move |answer| {
                     let result = match answer {
                         Answer::Done => Ok(pinned),
                         other => Err(refused(other)),
@@ -150,9 +151,10 @@ impl Form {
                 });
                 None
             }
-            Effect::WorktreeInspect { environment, path } if environment == *own => {
+            Effect::WorktreeInspect { environment, path } if state.reaches(&environment) => {
                 let ask = Ask::WorktreeStanding { path: path.clone() };
-                state.ask(ask, move |answer| {
+                let env = environment.clone();
+                state.ask_in(&env, ask, move |answer| {
                     let result = match answer {
                         Answer::WorktreeStanding { standing } => Ok(standing),
                         other => Err(refused(other)),
@@ -170,13 +172,14 @@ impl Form {
                 path,
                 force,
                 branch,
-            } if environment == *own => {
+            } if state.reaches(&environment) => {
                 let ask = Ask::DeleteWorktree {
                     path: path.clone(),
                     force,
                     branch,
                 };
-                state.ask(ask, move |answer| {
+                let env = environment.clone();
+                state.ask_in(&env, ask, move |answer| {
                     let result = match answer {
                         Answer::WorktreeRemoved { removed } => Ok(removed),
                         other => Err(refused(other)),

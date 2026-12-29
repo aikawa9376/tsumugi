@@ -88,18 +88,18 @@ pub fn anchor() -> egui::Id {
     egui::Id::unique("attachment menu")
 }
 pub fn keep(state: &State, asks: impl IntoIterator<Item = Ask>) {
-    let tab = state.view.content.active().cloned();
-    if !tab
-        .as_ref()
-        .is_some_and(|t| t.environment() == &state.view.hosts.environment)
-    {
+    let Some(tab) = state.view.content.active().cloned() else {
+        return;
+    };
+    if !state.reaches(tab.environment()) {
         return;
     }
     for ask in asks {
         let tab = tab.clone();
-        state.ask(ask, move |answer| match answer {
+        let env = tab.environment().clone();
+        state.ask_in(&env, ask, move |answer| match answer {
             Answer::Kept { path } => vec![Msg::PromptAttach {
-                tab,
+                tab: Some(tab),
                 paths: vec![path],
             }],
             other => tsumugi_window_shared::link::failure(other)
@@ -174,7 +174,7 @@ impl Editors {
         let Tab::Session(env, session) = tab.clone() else {
             return;
         };
-        if env != state.view.hosts.environment || !state.connected() {
+        if !state.connected_in(&env) {
             out.push(Msg::SideChatAnswered(Err("Host unavailable".into())));
             return;
         }
@@ -198,7 +198,8 @@ impl Editors {
                 images: taken.pictures(),
             }
         };
-        state.ask(ask, move |answer| {
+        let target = env.clone();
+        state.ask_in(&target, ask, move |answer| {
             let result = match answer {
                 Answer::BotChat { session } => {
                     let _ = tx.send(taken);

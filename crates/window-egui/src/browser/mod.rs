@@ -648,16 +648,15 @@ pub fn part() -> Box<dyn Part> {
 
 impl Part for Stage {
     fn effect(&mut self, state: &State, effect: Effect, out: &mut Vec<Msg>) -> Option<Effect> {
-        let here = &state.view.hosts.environment;
         match effect {
             Effect::LookForPageHome {
                 environment,
                 path,
                 after,
-            } if environment == *here => {
+            } if state.reaches(&environment) => {
                 if let (Some(ctx), Some(runtime)) = (state.context(), &state.runtime) {
                     let hands = pool(|pool| pool.hands(ctx));
-                    let link = state.link.clone();
+                    let link = state.link_in(&environment).cloned();
                     let handle = runtime.clone();
                     runtime.spawn(async move {
                         tokio::time::sleep(after).await;
@@ -690,7 +689,7 @@ impl Part for Stage {
                 worktree,
                 url,
                 how,
-            } if environment == *here => {
+            } if state.reaches(&environment) => {
                 let open = state.view.content.pages();
                 pool(|pool| pool.open_at(&open, environment, worktree, url, how, out));
             }
@@ -698,7 +697,7 @@ impl Part for Stage {
             Effect::Open {
                 environment,
                 target,
-            } if environment == *here
+            } if state.reaches(&environment)
                 && ["https://", "http://"]
                     .iter()
                     .any(|s| target.starts_with(s)) =>
@@ -709,7 +708,7 @@ impl Part for Stage {
             }
             Effect::OpenPort {
                 environment, url, ..
-            } if environment == *here => {
+            } if state.reaches(&environment) => {
                 let worktree = state.view.content.scratch().to_path_buf();
                 let open = state.view.content.pages();
                 pool(|pool| {
@@ -723,7 +722,7 @@ impl Part for Stage {
                 Some(url) => pool.open_at(&[], environment, worktree, url, Opening::Tab, out),
                 None => out.push(Msg::Notice("No closed page to reopen".into())),
             }),
-            Effect::Browser { environment, call } if environment == *here => {
+            Effect::Browser { environment, call } if state.reaches(&environment) => {
                 if let (Some(ctx), Some(runtime)) = (state.context(), &state.runtime) {
                     pool(|pool| agent::start(pool, ctx, runtime, environment, call));
                 }

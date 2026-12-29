@@ -20,6 +20,7 @@ mod emoji;
 mod everyday;
 mod forms;
 mod issues;
+mod machines;
 mod markdown;
 mod options;
 mod pane_router;

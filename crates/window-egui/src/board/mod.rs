@@ -67,8 +67,10 @@ impl Part for Stage {
                 number,
                 write,
                 prompt,
-            } if environment == state.hosts.environment => {
-                state.ask(
+            } if state.reaches(&environment) => {
+                let env = environment.clone();
+                state.ask_in(
+                    &env,
                     Ask::GitHubWrite {
                         repository: repository.clone(),
                         listing,
@@ -103,8 +105,10 @@ impl Part for Stage {
                 number,
                 checks,
                 fix,
-            } if environment == state.hosts.environment => {
-                state.ask(
+            } if state.reaches(&environment) => {
+                let env = environment.clone();
+                state.ask_in(
+                    &env,
                     Ask::GitHubFixContext {
                         repository: repository.clone(),
                         number,
@@ -191,7 +195,7 @@ impl Page {
             return;
         };
         let state = draw.state;
-        if *environment != state.hosts.environment {
+        if !state.reaches(environment) {
             ui.label("This host is unavailable");
             return;
         }
@@ -242,7 +246,8 @@ impl Page {
             if self.pending.is_none() {
                 let (tx, rx) = mpsc::channel();
                 self.pending = Some(rx);
-                state.ask(
+                state.ask_in(
+                    environment,
                     Ask::GitHubThread {
                         repository: repository.clone(),
                         listing: *listing,

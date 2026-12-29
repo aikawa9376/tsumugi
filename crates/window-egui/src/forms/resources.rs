@@ -172,7 +172,6 @@ impl Form {
 
 /// Carries out what is kept or dropped from a menu.
 pub fn effect(state: &State, effect: Effect) -> Option<Effect> {
-    let own = &state.view.hosts.environment;
     let told = |done: String| {
         move |answer: Answer| {
             vec![Msg::Notice(match answer {
@@ -188,7 +187,7 @@ pub fn effect(state: &State, effect: Effect) -> Option<Effect> {
             dir,
             target,
             label,
-        } if environment == *own => {
+        } if state.reaches(&environment) => {
             let done = format!("Kept {target} in resources");
             let ask = Ask::KeepResource {
                 dir,
@@ -196,12 +195,12 @@ pub fn effect(state: &State, effect: Effect) -> Option<Effect> {
                 label,
                 note: None,
             };
-            state.ask(ask, told(done));
+            state.ask_in(&environment, ask, told(done));
             None
         }
-        Effect::DropResource { environment, id } if environment == *own => {
+        Effect::DropResource { environment, id } if state.reaches(&environment) => {
             let done = "Removed from resources".to_owned();
-            state.ask(Ask::DropResource { id }, told(done));
+            state.ask_in(&environment, Ask::DropResource { id }, told(done));
             None
         }
         other => Some(other),

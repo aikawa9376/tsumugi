@@ -5,10 +5,7 @@ use tsumugi_nvim::notation;
 
 fn target(view: &ViewState) -> Option<&Tab> {
     let tab = view.content.active()?;
-    (!view.content.conversation(tab)
-        && number(tab).is_some()
-        && tab.environment() == &view.hosts.environment)
-        .then_some(tab)
+    (!view.content.conversation(tab) && number(tab).is_some()).then_some(tab)
 }
 impl Hub {
     pub fn probe_message(&self, view: &ViewState, msg: &mut Msg) {
@@ -64,8 +61,11 @@ impl Hub {
                 }
             }
             Effect::ReadConsole(keys) => {
+                let Some(daemon) = s.daemon(tab.environment()) else {
+                    return false;
+                };
                 let initial = keys.iter().filter_map(notation).collect::<String>();
-                e.reader = Some(reader::Reader::start(s, p.clone(), initial));
+                e.reader = Some(reader::Reader::start(s, daemon, p.clone(), initial));
             }
             Effect::ReaderKey(k) => {
                 if let (Some(r), Some(keys)) = (&e.reader, notation(k)) {

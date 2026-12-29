@@ -183,10 +183,7 @@ impl Bulk {
     fn run(&self, draw: &Draw<'_>, plan: Plan) -> Screen {
         let state = draw.state;
         let (tx, rx) = mpsc::channel();
-        let link = state
-            .link
-            .clone()
-            .filter(|_| self.group.environment == state.view.hosts.environment);
+        let link = state.link_in(&self.group.environment).cloned();
         if let (Some(runtime), Some(ctx)) = (&state.runtime, state.context()) {
             let ctx = ctx.clone();
             let epoch = link.as_ref().and_then(|link| link.writable_epoch());

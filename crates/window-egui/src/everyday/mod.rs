@@ -57,25 +57,33 @@ impl Part for Stage {
                 to,
             } => {
                 let name = to.name();
-                if environment != state.view.hosts.environment || !state.connected() {
+                if !state.connected_in(&environment) {
                     out.push(Msg::BranchSwitched {
                         to: name,
                         result: Err("Host unavailable".into()),
                     });
                 } else {
-                    state.ask(Ask::SwitchBranch { worktree, to }, move |answer| {
-                        vec![switched(name, answer)]
-                    });
+                    state.ask_in(
+                        &environment,
+                        Ask::SwitchBranch { worktree, to },
+                        move |answer| vec![switched(name, answer)],
+                    );
                 }
             }
             Effect::OpenLogin {
                 environment,
                 profile,
             } => {
-                if environment != state.view.hosts.environment {
-                    out.push(Msg::Notice("Log in on the work machine; login terminals are unavailable from a remote window".into()));
+                if let Err(text) =
+                    tsumugi_window_shared::logins::login_terminal(state.is_remote(&environment))
+                {
+                    out.push(Msg::Notice(format!(
+                        "cannot open the login terminal: {text}"
+                    )));
                 } else {
-                    state.ask(
+                    let env = environment.clone();
+                    state.ask_in(
+                        &env,
                         Ask::OpenLogin {
                             profile,
                             cols: 100,
@@ -112,18 +120,20 @@ impl Part for Stage {
                 id,
                 name,
                 force,
-            } if environment == state.view.hosts.environment => state.ask(
-                Ask::OpenBotChat {
-                    id: id.clone(),
-                    fresh: true,
-                    force,
-                },
-                move |ans| chat(environment, id, name, ans),
-            ),
-            Effect::SessionDismissReplyWait { environment, id }
-                if environment == state.view.hosts.environment =>
-            {
-                state.ask(Ask::DismissReplyWait { session: id }, |ans| {
+            } if state.reaches(&environment) => {
+                let env = environment.clone();
+                state.ask_in(
+                    &env,
+                    Ask::OpenBotChat {
+                        id: id.clone(),
+                        fresh: true,
+                        force,
+                    },
+                    move |ans| chat(environment, id, name, ans),
+                )
+            }
+            Effect::SessionDismissReplyWait { environment, id } if state.reaches(&environment) => {
+                state.ask_in(&environment, Ask::DismissReplyWait { session: id }, |ans| {
                     tsumugi_window_shared::link::failure(ans)
                         .map(Msg::Notice)
                         .into_iter()
@@ -137,8 +147,8 @@ impl Part for Stage {
                 }
             }
             Effect::KeepLayout(layout) => self.layout = Some(layout),
-            Effect::EndShell { environment, id } if environment == state.view.hosts.environment => {
-                if let Some(link) = &state.link {
+            Effect::EndShell { environment, id } if state.reaches(&environment) => {
+                if let Some(link) = state.link_in(&environment) {
                     link.send(Request::EndTerminal { id });
                     state.terminals.close(&tsumugi_core::content::Tab::Terminal(
                         environment.clone(),
@@ -153,13 +163,14 @@ impl Part for Stage {
                 session,
                 agent,
             } => {
-                if tab.environment() != &state.view.hosts.environment || !state.connected() {
+                if !state.connected_in(tab.environment()) {
                     out.push(Msg::QueuedNowAnswered {
                         tab,
                         failed: Some("Host unavailable".into()),
                     });
                 } else {
-                    state.ask(Ask::SendQueuedNow { session, agent }, move |answer| {
+                    let env = tab.environment().clone();
+                    state.ask_in(&env, Ask::SendQueuedNow { session, agent }, move |answer| {
                         vec![Msg::QueuedNowAnswered {
                             tab,
                             failed: tsumugi_window_shared::link::failure(answer),
@@ -196,7 +207,7 @@ impl Part for Stage {
                 let tab = tab.as_ref()?;
 
                 let route = PromptTab {
-                    session: matches!(tab,tsumugi_core::content::Tab::Session(env,_) if env==&state.view.hosts.environment)
+                    session: matches!(tab, tsumugi_core::content::Tab::Session(env, _) if state.reaches(env))
                         && !tsumugi_core::content::runs_nothing(&state.view.hosts, tab),
                     empty: no_images && state.editors.empty(tab),
                     hands_back,

@@ -159,11 +159,18 @@ impl Editor {
             }
         }
     }
-    fn ask(&mut self, ui: &Ui, state: &State, action: Action, ask: Ask) {
+    fn ask(
+        &mut self,
+        ui: &Ui,
+        state: &State,
+        environment: &tsumugi_model::EnvironmentId,
+        action: Action,
+        ask: Ask,
+    ) {
         if self.waiting.is_some() {
             return;
         }
-        let (Some(link), Some(runtime)) = (&state.link, &state.runtime) else {
+        let (Some(link), Some(runtime)) = (state.link_in(environment), &state.runtime) else {
             return;
         };
         let (tx, rx) = mpsc::channel();
@@ -270,8 +277,13 @@ impl Editor {
             }
         };
         if self.field.is_none() && !self.plain && draw.gpu.is_some() {
-            self.field =
-                super::nvim::Field::start(ui.ctx(), state, self.text.clone(), palette.clone());
+            self.field = super::nvim::Field::start(
+                ui.ctx(),
+                state,
+                tab.environment(),
+                self.text.clone(),
+                palette.clone(),
+            );
         }
         if self.start_writing
             && let Some(field) = &self.field
@@ -312,8 +324,7 @@ impl Editor {
         let busy = state.view.prompt.is_sending() && !self.sending;
         self.attachments(ui, draw, tab, busy);
         let mut send = self.write(ui, draw, id, tab, rows, busy);
-        let here = tab.environment() == &state.view.hosts.environment;
-        let can = here && state.connected() && !busy && !self.empty();
+        let can = state.connected_in(tab.environment()) && !busy && !self.empty();
         ui.horizontal(|ui| {
             self.plus(ui, draw.out);
             let text = if busy {
@@ -366,7 +377,7 @@ impl Editor {
         if let Some(error) = &self.error {
             ui.label(error);
         }
-        let ready = self.waiting.is_none() && state.connected() && env == &hosts.environment;
+        let ready = self.waiting.is_none() && state.connected_in(env);
         let pending = question::pending(hosts.whole(env), session)
             .map(|q| (session, s.agent, q))
             .or_else(|| {
@@ -391,7 +402,13 @@ impl Editor {
             if let Some(card) = &mut self.card
                 && let Some(ask) = card.show(ui, agent, ready)
             {
-                self.ask(ui, state, Action::Reply(target.clone(), read.wait), ask);
+                self.ask(
+                    ui,
+                    state,
+                    env,
+                    Action::Reply(target.clone(), read.wait),
+                    ask,
+                );
             }
         } else {
             self.card = None
@@ -469,6 +486,7 @@ impl Editor {
             self.ask(
                 ui,
                 state,
+                env,
                 Action::Submit,
                 Ask::SubmitPrompt {
                     session: session.clone(),

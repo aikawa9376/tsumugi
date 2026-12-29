@@ -2,29 +2,32 @@
 //! what their answers come to, files shown by the desktop, waits.
 use crate::{client::State, part::Part, sidebar::Draw};
 use eframe::egui;
+use std::collections::BTreeSet;
 use tsumugi_core::{attach::Chosen, effect::Effect, msg::Msg};
 use tsumugi_model::EnvironmentId;
 use tsumugi_protocol::{Answer, Ask, TerminalHostStanding};
 use tsumugi_window_shared::link::failure;
 
 pub fn part() -> Box<dyn Part> {
-    Box::new(Work { asked: false })
+    Box::new(Work {
+        asked: BTreeSet::new(),
+    })
 }
 
 struct Work {
-    /// Whether the sessions' daemon was asked how it stands.
-    asked: bool,
+    /// Environments whose sessions' daemon was asked how it stands.
+    asked: BTreeSet<EnvironmentId>,
 }
 
 impl Part for Work {
     fn effect(&mut self, state: &State, effect: Effect, out: &mut Vec<Msg>) -> Option<Effect> {
-        let here = &state.view.hosts.environment;
         match effect {
             Effect::SetCheckpoint {
                 environment,
                 worktree,
                 status,
-            } if environment == *here => state.ask(
+            } if state.reaches(&environment) => state.ask_in(
+                &environment,
                 Ask::SetCheckpoint {
                     worktree,
                     comment: tsumugi_model::Set::Keep,
@@ -32,8 +35,8 @@ impl Part for Work {
                 },
                 refused,
             ),
-            Effect::Sleep { environment, ids } if environment == *here => {
-                state.ask(Ask::Sleep { ids }, |answer| {
+            Effect::Sleep { environment, ids } if state.reaches(&environment) => {
+                state.ask_in(&environment, Ask::Sleep { ids }, |answer| {
                     let result = match answer {
                         Answer::Slept { count, left } => Ok((count, left)),
                         other => Err(unexpected(other)),
@@ -45,23 +48,27 @@ impl Part for Work {
                 environment,
                 id,
                 on,
-            } if environment == *here => state.ask(Ask::SyncTask { id, on }, move |answer| {
-                vec![Msg::Notice(match answer {
-                    Answer::Done if on => "The main checkouts show the task".into(),
-                    Answer::Done => "The main checkouts are back where they were".into(),
-                    other => unexpected(other),
-                })]
-            }),
+            } if state.reaches(&environment) => {
+                state.ask_in(&environment, Ask::SyncTask { id, on }, move |answer| {
+                    vec![Msg::Notice(match answer {
+                        Answer::Done if on => "The main checkouts show the task".into(),
+                        Answer::Done => "The main checkouts are back where they were".into(),
+                        other => unexpected(other),
+                    })]
+                })
+            }
             Effect::PullWorktree {
                 environment,
                 repository,
                 number,
                 prompt,
-            } if environment == *here => {
+            } if state.reaches(&environment) => {
                 out.push(Msg::Notice(format!(
                     "Making a worktree for pull request #{number}"
                 )));
-                state.ask(
+                let env = environment.clone();
+                state.ask_in(
+                    &env,
                     Ask::PullWorktree { repository, number },
                     move |answer| match answer {
                         Answer::Worktree { path } => vec![Msg::DraftWritten {
@@ -76,51 +83,64 @@ impl Part for Work {
                     },
                 )
             }
-            Effect::WorktreeMergeInspect { environment, path } if environment == *here => state
-                .ask(Ask::MergeStanding { path: path.clone() }, move |answer| {
-                    let result = match answer {
-                        Answer::MergeStanding { standing } => Ok(standing),
-                        other => Err(unexpected(other)),
-                    };
-                    vec![Msg::WorktreeMergeInspected {
-                        environment,
-                        path,
-                        result,
-                    }]
-                }),
+            Effect::WorktreeMergeInspect { environment, path } if state.reaches(&environment) => {
+                let env = environment.clone();
+                state.ask_in(
+                    &env,
+                    Ask::MergeStanding { path: path.clone() },
+                    move |answer| {
+                        let result = match answer {
+                            Answer::MergeStanding { standing } => Ok(standing),
+                            other => Err(unexpected(other)),
+                        };
+                        vec![Msg::WorktreeMergeInspected {
+                            environment,
+                            path,
+                            result,
+                        }]
+                    },
+                )
+            }
             Effect::WorktreeMerge {
                 environment,
                 path,
                 changes,
                 close_issue,
-            } if environment == *here => state.ask(
-                Ask::MergeWorktree {
-                    path: path.clone(),
-                    changes,
-                    message: None,
-                    close_issue,
-                },
-                move |answer| {
-                    let result = match answer {
-                        Answer::Merged { merged } => Ok(merged),
-                        other => Err(unexpected(other)),
-                    };
-                    vec![Msg::WorktreeMerged {
-                        environment,
-                        path,
-                        result,
-                    }]
-                },
-            ),
-            Effect::WorktreeResolve { environment, path } if environment == *here => {
-                state.ask(Ask::ResolveMerge { path: path.clone() }, move |answer| {
-                    let result = match answer {
-                        Answer::Told { text } => Ok(text),
-                        other => Err(unexpected(other)),
-                    };
-                    vec![Msg::WorktreeResolved { path, result }]
-                })
+            } if state.reaches(&environment) => {
+                let env = environment.clone();
+                state.ask_in(
+                    &env,
+                    Ask::MergeWorktree {
+                        path: path.clone(),
+                        changes,
+                        message: None,
+                        close_issue,
+                    },
+                    move |answer| {
+                        let result = match answer {
+                            Answer::Merged { merged } => Ok(merged),
+                            other => Err(unexpected(other)),
+                        };
+                        vec![Msg::WorktreeMerged {
+                            environment,
+                            path,
+                            result,
+                        }]
+                    },
+                )
             }
+            Effect::WorktreeResolve { environment, path } if state.reaches(&environment) => state
+                .ask_in(
+                    &environment,
+                    Ask::ResolveMerge { path: path.clone() },
+                    move |answer| {
+                        let result = match answer {
+                            Answer::Told { text } => Ok(text),
+                            other => Err(unexpected(other)),
+                        };
+                        vec![Msg::WorktreeResolved { path, result }]
+                    },
+                ),
             Effect::GenerateText {
                 environment,
                 worktree,
@@ -128,30 +148,35 @@ impl Part for Work {
                 profile,
                 args,
                 template,
-            } if environment == *here => state.ask(
-                Ask::GenerateText {
-                    worktree: worktree.clone(),
-                    action,
-                    profile,
-                    args,
-                    template,
-                },
-                move |answer| {
-                    let result = match answer {
-                        Answer::Told { text } => Ok(text),
-                        other => Err(unexpected(other)),
-                    };
-                    vec![Msg::GeneratedText {
-                        environment,
-                        worktree,
+            } if state.reaches(&environment) => {
+                let env = environment.clone();
+                state.ask_in(
+                    &env,
+                    Ask::GenerateText {
+                        worktree: worktree.clone(),
                         action,
-                        result,
-                    }]
-                },
-            ),
-            Effect::RestartDaemon(environment) if environment == *here => {
+                        profile,
+                        args,
+                        template,
+                    },
+                    move |answer| {
+                        let result = match answer {
+                            Answer::Told { text } => Ok(text),
+                            other => Err(unexpected(other)),
+                        };
+                        vec![Msg::GeneratedText {
+                            environment,
+                            worktree,
+                            action,
+                            result,
+                        }]
+                    },
+                )
+            }
+            Effect::RestartDaemon(environment) if state.reaches(&environment) => {
                 out.push(Msg::Notice("Restarting the sessions' daemon".into()));
-                state.ask(Ask::RestartTerminalHost, move |answer| match answer {
+                let env = environment.clone();
+                state.ask_in(&env, Ask::RestartTerminalHost, move |answer| match answer {
                     Answer::TerminalHost { standing } => vec![
                         Msg::Notice("Restarted the sessions' daemon".into()),
                         Msg::DaemonRestarted {
@@ -163,39 +188,47 @@ impl Part for Work {
                     other => vec![Msg::Status(Some(unexpected(other))), Msg::Relist],
                 })
             }
-            Effect::Reveal { environment, path } if environment == *here => {
+            Effect::Reveal { environment, path } if state.reaches(&environment) => {
                 open(vec!["-R".into(), path], out)
             }
             // An address is the browser's part.
             Effect::Open {
                 environment,
                 target,
-            } if environment == *here && !target.starts_with("http") => open(vec![target], out),
+            } if state.reaches(&environment) && !target.starts_with("http") => {
+                open(vec![target], out)
+            }
             Effect::BrowseFiles(into) => browse(state, into),
             Effect::KeepAttachment { into, mime, data } => {
-                state.ask(Ask::KeepAttachment { mime, data }, move |a| kept(into, a))
+                let env = state.input_environment(into);
+                state.ask_in(&env, Ask::KeepAttachment { mime, data }, move |a| {
+                    kept(into, a)
+                })
             }
-            Effect::KeepAttachmentFiles { into, paths } => state.background({
-                let asked: Vec<_> = paths
-                    .into_iter()
-                    .filter_map(|path| {
-                        Some(state.link.as_ref()?.ask(Ask::KeepAttachmentFile { path }))
-                    })
-                    .collect();
-                async move {
-                    let mut out = Vec::new();
-                    // In the order they were chosen.
-                    for answer in asked {
-                        out.extend(kept(into, answer.await));
+            Effect::KeepAttachmentFiles { into, paths } => {
+                let env = state.input_environment(into);
+                state.background({
+                    let asked: Vec<_> = paths
+                        .into_iter()
+                        .filter_map(|path| {
+                            Some(state.link_in(&env)?.ask(Ask::KeepAttachmentFile { path }))
+                        })
+                        .collect();
+                    async move {
+                        let mut out = Vec::new();
+                        // In the order they were chosen.
+                        for answer in asked {
+                            out.extend(kept(into, answer.await));
+                        }
+                        out
                     }
-                    out
-                }
-            }),
+                })
+            }
             Effect::Clone {
                 environment,
                 target,
                 then,
-            } if environment == *here => clone(state, environment, target, then),
+            } if state.reaches(&environment) => clone(state, environment, target, then),
             Effect::StartDiffEditor { place, spot, line } => {
                 let ask = tsumugi_core::content::TerminalAsk {
                     place,
@@ -237,17 +270,20 @@ impl Part for Work {
     }
 
     fn show(&mut self, _: &egui::Context, draw: &mut Draw<'_>) {
-        if !self.asked && draw.state.connected() {
-            self.asked = true;
-            let environment = draw.state.view.hosts.environment.clone();
-            draw.state
-                .ask(Ask::TerminalHost, move |answer| match answer {
-                    Answer::TerminalHost { standing } => vec![Msg::DaemonStanding {
-                        environment,
-                        note: note(&standing),
-                    }],
-                    _ => vec![],
-                });
+        self.asked.retain(|env| draw.state.reaches(env));
+        for (environment, _) in draw.state.hosts.each() {
+            if !self.asked.contains(environment) && draw.state.connected_in(environment) {
+                self.asked.insert(environment.clone());
+                let env = environment.clone();
+                draw.state
+                    .ask_in(environment, Ask::TerminalHost, move |answer| match answer {
+                        Answer::TerminalHost { standing } => vec![Msg::DaemonStanding {
+                            environment: env,
+                            note: note(&standing),
+                        }],
+                        _ => vec![],
+                    });
+            }
         }
     }
 }
@@ -330,7 +366,7 @@ fn clone(
     target: tsumugi_model::CloneTarget,
     then: tsumugi_core::picker::Then,
 ) {
-    let Some(link) = state.link.clone() else {
+    let Some(link) = state.link_in(&environment).cloned() else {
         return;
     };
     let (runs, running) = tokio::sync::oneshot::channel();
@@ -340,7 +376,7 @@ fn clone(
         cols: 100,
         rows: 30,
     };
-    state.ask(asked, move |answer| {
+    state.ask_in(&environment, asked, move |answer| {
         if let Answer::Terminal { terminal } = &answer {
             let _ = runs.send(terminal.id);
         }

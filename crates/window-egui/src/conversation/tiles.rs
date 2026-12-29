@@ -62,6 +62,10 @@ pub fn show(
             let inner = rect.shrink(3.);
             thumbs.entry(path.clone()).or_default().fit(
                 draw.state,
+                draw.state
+                    .view
+                    .hosts
+                    .environment_of(draw.state.view.content.active()),
                 ui.painter(),
                 path,
                 inner,

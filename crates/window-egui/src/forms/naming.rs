@@ -83,12 +83,13 @@ pub fn effect(state: &State, effect: Effect) -> Option<Effect> {
             worktree,
             path,
             dir,
-        } if environment == state.view.hosts.environment => {
+        } if state.reaches(&environment) => {
             let ask = Ask::MakeEntry {
                 path: path.clone(),
                 dir,
             };
-            state.ask(ask, move |answer| {
+            let env = environment.clone();
+            state.ask_in(&env, ask, move |answer| {
                 vec![match answer {
                     Answer::Done => Msg::EntryMade {
                         environment,

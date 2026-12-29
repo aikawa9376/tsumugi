@@ -21,7 +21,9 @@ use tsumugi_core::{
 };
 use tsumugi_model::{EnvironmentId, paths};
 use tsumugi_protocol::{Answer, Ask as HostAsk, Event, Told};
-use tsumugi_window_shared::link::{Link, Route, Toward};
+use tsumugi_window_shared::link::{Link, Links, Route, Toward, journal_root};
+
+use crate::machines::{HostSignal, Machines};
 
 /// Said of what this window does not do yet.
 const NOT_YET: &str = "Not in this window yet: use the old Tsumugi window for it";
@@ -36,8 +38,10 @@ pub struct State {
     pub view: ViewState,
     pub hosts: Hosts,
     pub readings: Readings,
-    pub link: Option<Link>,
+    pub links: Option<Links<Link>>,
+    pub machines: Machines,
     pub runtime: Option<tokio::runtime::Handle>,
+    stop_runtime: Option<tokio::sync::oneshot::Sender<()>>,
     pub revision: u64,
     pub retain: Vec<crate::pane_router::Live>,
     preview: Option<(Instant, u64)>,
@@ -53,7 +57,8 @@ pub struct State {
     pub parts: std::cell::RefCell<Vec<Box<dyn crate::part::Part>>>,
     notice: Option<(Instant, u64, String)>,
     state_file: Option<std::path::PathBuf>,
-    events: Option<mpsc::Receiver<Event>>,
+    pub(crate) events_tx: Option<mpsc::Sender<HostSignal>>,
+    events: Option<mpsc::Receiver<HostSignal>>,
     pub problem: Option<String>,
     /// What the user calls the environment the window is opened in.
     own: String,
@@ -69,53 +74,51 @@ impl State {
             ..Self::default()
         };
         let route = Route::selected(&paths::instance_state().join("execution.toml"));
-        let (host, terminal) = match route.toward {
-            Ok(Toward::Local { host, terminal, .. }) => (host, terminal),
-            other => {
-                state.problem = Some(
-                    other
-                        .err()
-                        .unwrap_or_else(|| "The preview supports local hosts only".into()),
-                );
+        let own_env = route.environment.clone();
+        let (link, events) = match route.toward {
+            Ok(Toward::Local { host, terminal, .. }) => Link::observe(host, terminal, route.scope),
+            Ok(Toward::Remote(target)) => {
+                let route = Route {
+                    environment: own_env.clone(),
+                    scope: route.scope,
+                    toward: Ok(Toward::Remote(target)),
+                };
+                let journal = journal_root(&paths::instance_state(), None);
+                let (link, events, _) = Link::selected(route, crate::machines::work_host, journal);
+                (link, events)
+            }
+            Err(text) => {
+                state.problem = Some(text);
                 return Ok(state);
             }
         };
-        let (link, mut events) = Link::observe(host, terminal, route.scope);
-        let mut connection = link.watch_connection();
-        let (tx, rx) = mpsc::channel();
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()?;
+        let (stop_tx, stop_rx) = tokio::sync::oneshot::channel();
         state.runtime = Some(runtime.handle().clone());
+        state.stop_runtime = Some(stop_tx);
         std::thread::Builder::new()
             .name("egui host events".into())
             .spawn(move || {
                 runtime.block_on(async move {
-                    let mut failure = None;
-                    loop {
-                        tokio::select! {
-                            event = events.recv() => {
-                                let Some(event) = event else { break };
-                                if let Event::Told(Told::Failure { text }) = &event {
-                                    if failure.as_ref() == Some(text) { continue; }
-                                    failure = Some(text.clone());
-                                } else {
-                                    failure = None;
-                                }
-                                if tx.send(event).is_err() { break; }
-                            }
-                            change = connection.changed() => if change.is_err() { break; },
-                        }
-                        ctx.request_repaint();
-                    }
+                    let _ = stop_rx.await;
                 });
             })?;
-        state.link = Some(link);
-        state.events = Some(rx);
+        let (events_tx, events_rx) = mpsc::channel();
+        state.events_tx = Some(events_tx);
+        state.events = Some(events_rx);
+        let remote = link.remote_status().is_some();
+        let generation = state.machines.register(own_env.clone());
+        state.links = Some(Links::new(own_env.clone(), link.clone()));
+        state.spawn_listener(own_env.clone(), generation, events, &link);
         state.dispatch(Msg::Opened {
             home: paths::home(),
-            environment: route.environment,
+            environment: own_env.clone(),
         });
+        if remote {
+            state.dispatch(Msg::OnWorkMachine(own_env));
+        }
         let file = paths::instance_state().join("egui-content.json");
         let kept = std::fs::read_to_string(&file)
             .map(|s| content::read_kept(&s))
@@ -126,6 +129,7 @@ impl State {
             scratch: state.view.config.scratch.clone(),
         });
         state.follow_preferences(state.context().cloned().unwrap_or_default())?;
+        state.look_at_remotes();
         state.publish();
         Ok(state)
     }
@@ -142,14 +146,25 @@ impl State {
     }
 
     pub fn connected(&self) -> bool {
-        self.link.as_ref().and_then(Link::writable_epoch).is_some()
+        self.connected_in(&self.view.hosts.environment)
     }
 
     /// Reads or acknowledges what happened, on the connection it was shown on.
-    fn catch_up(&mut self, view: u64, epoch: u64, operation: catch_up::Operation) {
-        let (Some(link), Some(runtime), Some((ctx, ..))) =
-            (self.link.clone(), &self.runtime, &self.home)
-        else {
+    fn catch_up(
+        &mut self,
+        view: u64,
+        environment: EnvironmentId,
+        epoch: u64,
+        operation: catch_up::Operation,
+    ) {
+        let (Some(runtime), Some((ctx, ..))) = (&self.runtime, &self.home) else {
+            return;
+        };
+        let Some(link) = self.link_in(&environment).cloned() else {
+            self.dispatch(Msg::CatchUpConnection {
+                view,
+                connection: None,
+            });
             return;
         };
         let (tx, rx) = mpsc::channel();
@@ -182,9 +197,10 @@ impl State {
         }
         | Do::Save { environment, .. }
         | Do::Delete { environment, .. }) = done;
-        if *environment != self.view.hosts.environment {
+        if !self.reaches(environment) {
             return false;
         }
+        let environment = environment.clone();
         let ask = match done.clone() {
             Do::Run {
                 place,
@@ -197,7 +213,7 @@ impl State {
             Do::Save { command, .. } => HostAsk::SaveCommand(command),
             Do::Delete { id, .. } => HostAsk::DeleteSavedCommand { id },
         };
-        self.ask(ask, |answer| match answer {
+        self.ask_in(&environment, ask, |answer| match answer {
             Answer::Done => vec![],
             Answer::Failed { text } | Answer::Unconfirmed { text } => vec![Msg::Notice(text)],
             _ => vec![Msg::Notice(
@@ -207,19 +223,39 @@ impl State {
         true
     }
 
-    /// Asks the host, and does what `then` makes of its answer.
+    /// Asks the own environment's host, and does what `then` makes of its answer.
     pub fn ask(&self, ask: HostAsk, then: impl FnOnce(Answer) -> Vec<Msg> + Send + 'static) {
-        if let (Some(link), Some(runtime), Some((ctx, ..))) =
-            (&self.link, &self.runtime, &self.home)
-        {
-            let (tx, rx) = mpsc::channel();
-            let (answer, ctx) = (link.ask(ask), ctx.clone());
-            runtime.spawn(async move {
-                let _ = tx.send(then(answer.await));
+        self.ask_in(&self.view.hosts.environment, ask, then);
+    }
+
+    /// Asks `environment`'s host, and does what `then` makes of its answer.
+    pub fn ask_in(
+        &self,
+        environment: &EnvironmentId,
+        ask: HostAsk,
+        then: impl FnOnce(Answer) -> Vec<Msg> + Send + 'static,
+    ) {
+        let (Some(runtime), Some((ctx, ..))) = (&self.runtime, &self.home) else {
+            return;
+        };
+        let (tx, rx) = mpsc::channel();
+        let ctx = ctx.clone();
+        match self.link_in(environment) {
+            Some(link) => {
+                let answer = link.ask(ask);
+                runtime.spawn(async move {
+                    let _ = tx.send(then(answer.await));
+                    ctx.request_repaint();
+                });
+            }
+            None => {
+                let _ = tx.send(then(Answer::Failed {
+                    text: "The work machine is no longer connected".into(),
+                }));
                 ctx.request_repaint();
-            });
-            self.asks.borrow_mut().push(rx);
+            }
         }
+        self.asks.borrow_mut().push(rx);
     }
 
     /// Dispatches what `work` comes to, which no frame waits for.
@@ -275,21 +311,37 @@ impl State {
         for msg in self.terminals.receive() {
             self.dispatch(msg);
         }
-        while let Some(event) = self.events.as_ref().and_then(|rx| rx.try_recv().ok()) {
-            match &event {
-                Event::Snapshot(_) => self.problem = None,
-                Event::Told(Told::Failure { text }) => self.problem = Some(text.clone()),
-                Event::Refused { .. } => self.problem = Some("Incompatible work host".into()),
-                _ => {}
+        let mut remote_changed = false;
+        while let Some(signal) = self.events.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            match signal {
+                HostSignal::Changed => remote_changed = true,
+                HostSignal::Event(environment, generation, event) => {
+                    if !self.machines.is_current(&environment, generation) {
+                        continue;
+                    }
+                    if environment == self.view.hosts.environment {
+                        match &event {
+                            Event::Snapshot(_) => self.problem = None,
+                            Event::Told(Told::Failure { text }) => {
+                                self.problem = Some(text.clone())
+                            }
+                            Event::Refused { .. } => {
+                                self.problem = Some("Incompatible work host".into())
+                            }
+                            _ => {}
+                        }
+                    }
+                    self.dispatch(Msg::Host { environment, event });
+                }
             }
-            self.dispatch(Msg::Host {
-                environment: self.view.hosts.environment.clone(),
-                event,
-            });
+        }
+        if remote_changed {
+            self.look_at_remotes();
         }
     }
 
     pub fn timers(&mut self, ctx: &egui::Context) {
+        self.remote_timers(ctx);
         let now = Instant::now();
         if let Some((at, id)) = self.preview {
             if at <= now {
@@ -364,7 +416,7 @@ impl State {
                     environment,
                     request,
                 } if self.reaches(&environment) => {
-                    if let Some(link) = &self.link {
+                    if let Some(link) = self.link_in(&environment) {
                         link.send(request);
                     }
                 }
@@ -397,7 +449,7 @@ impl State {
                 }
                 effect @ (Effect::Resume { .. } | Effect::Fork { .. })
                     if matches!(&effect, Effect::Resume { environment, .. } | Effect::Fork { environment, .. }
-                        if *environment == self.view.hosts.environment) =>
+                        if self.reaches(environment)) =>
                 {
                     let fork = matches!(effect, Effect::Fork { .. });
                     if let Effect::Resume { environment, past } | Effect::Fork { environment, past } =
@@ -410,10 +462,9 @@ impl State {
                         self.asks.borrow_mut().push(rx);
                     }
                 }
-                Effect::BringBack { environment, ids }
-                    if environment == self.view.hosts.environment =>
-                {
-                    self.ask(HostAsk::BringBack { ids }, |answer| match answer {
+                Effect::BringBack { environment, ids } if self.reaches(&environment) => {
+                    let env = environment.clone();
+                    self.ask_in(&env, HostAsk::BringBack { ids }, |answer| match answer {
                         Answer::BroughtBack { outcomes } => vec![
                             Msg::BroughtBack {
                                 environment,
@@ -425,21 +476,21 @@ impl State {
                         _ => vec![Msg::Relist],
                     })
                 }
-                Effect::LetGo { environment, ids }
-                    if environment == self.view.hosts.environment =>
-                {
-                    self.ask(HostAsk::LetGo { ids }, |answer| match answer {
+                Effect::LetGo { environment, ids } if self.reaches(&environment) => self.ask_in(
+                    &environment,
+                    HostAsk::LetGo { ids },
+                    |answer| match answer {
                         Answer::Failed { text } => vec![Msg::Notice(text), Msg::Relist],
                         _ => vec![Msg::Relist],
-                    })
-                }
+                    },
+                ),
                 Effect::CatchUpAsk {
                     view,
                     environment,
                     epoch,
                     operation,
-                } if environment == self.view.hosts.environment => {
-                    self.catch_up(view, epoch, operation)
+                } if self.reaches(&environment) => {
+                    self.catch_up(view, environment, epoch, operation)
                 }
                 Effect::ScrollKeysHelp(lines) => self.moved.lines(lines),
                 Effect::ScrollReport(scroll) | Effect::ScrollEnded(scroll) => self.moved.by(scroll),
@@ -450,22 +501,26 @@ impl State {
                     environment,
                     code,
                     asked,
-                } if environment == self.view.hosts.environment => {
-                    self.ask(HostAsk::ReadEndedSession { code }, move |answer| {
+                } if self.reaches(&environment) => self.ask_in(
+                    &environment,
+                    HostAsk::ReadEndedSession { code },
+                    move |answer| {
                         let answer = Box::new(answer);
                         vec![Msg::EndedRead { asked, answer }]
-                    })
-                }
+                    },
+                ),
                 Effect::AskEndedSummary {
                     environment,
                     code,
                     asked,
-                } if environment == self.view.hosts.environment => {
-                    self.ask(HostAsk::SummarizeEndedSession { code }, move |answer| {
+                } if self.reaches(&environment) => self.ask_in(
+                    &environment,
+                    HostAsk::SummarizeEndedSession { code },
+                    move |answer| {
                         let answer = Box::new(answer);
                         vec![Msg::EndedSummarized { asked, answer }]
-                    })
-                }
+                    },
+                ),
                 Effect::SavedCommand(done) if self.saved_command(&done) => {}
                 Effect::Copy { text, done } => {
                     if let Some((ctx, ..)) = &self.home {
@@ -515,11 +570,11 @@ impl State {
                 }
                 Effect::ChangeProject { environment, ask }
                     if opening_home
-                        && environment == self.view.hosts.environment
+                        && self.reaches(&environment)
                         && crate::conversation::home::allowed(&ask) =>
                 {
                     if let (Some(link), Some(runtime), Some((ctx, tx, _))) =
-                        (&self.link, &self.runtime, &self.home)
+                        (self.link_in(&environment), &self.runtime, &self.home)
                     {
                         let (answer, tx, ctx) = (link.ask(ask), tx.clone(), ctx.clone());
                         runtime.spawn(async move {
@@ -594,11 +649,6 @@ impl State {
             view.picker.open = view.picker.open.take().filter(|_| picking);
         }
         unseen
-    }
-
-    /// Whether what `environment` is asked gets to its host.
-    fn reaches(&self, environment: &EnvironmentId) -> bool {
-        self.link.is_some() && environment == &self.view.hosts.environment
     }
 
     pub fn publish(&mut self) {

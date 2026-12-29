@@ -794,7 +794,7 @@ impl View {
                     StrokeKind::Inside,
                 );
             }
-            if tab.environment() == &draw.state.hosts.environment && !l.pictures.is_empty() {
+            if draw.state.reaches(tab.environment()) && !l.pictures.is_empty() {
                 let x = l
                     .bubble
                     .map_or(if l.work { 24. } else { 0. }, |r| r.left() + 15.);
@@ -803,6 +803,7 @@ impl View {
                     let p = pos2(left + x + j as f32 * step, y + l.pictures_y);
                     pic.draw(
                         draw.state,
+                        tab.environment(),
                         &painter,
                         key,
                         p,

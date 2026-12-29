@@ -78,9 +78,13 @@ fn plain(s: &str) -> String {
     }
     t
 }
-fn ask(state: &State, request: Ask) -> mpsc::Receiver<Answer> {
+fn ask(
+    state: &State,
+    environment: &tsumugi_model::EnvironmentId,
+    request: Ask,
+) -> mpsc::Receiver<Answer> {
     let (tx, rx) = mpsc::channel();
-    state.ask(request, move |answer| {
+    state.ask_in(environment, request, move |answer| {
         let _ = tx.send(answer);
         Vec::new()
     });
@@ -187,7 +191,7 @@ impl pane_router::Pane for Pane {
             return false;
         };
         let state = draw.state;
-        if environment != &state.hosts.environment {
+        if !state.reaches(environment) {
             ui.label("This host is unavailable");
             return true;
         }
@@ -287,6 +291,7 @@ impl pane_router::Pane for Pane {
             page.started = true;
             page.pending.push(ask(
                 state,
+                environment,
                 Ask::Review {
                     worktree: worktree.clone(),
                 },
@@ -294,6 +299,7 @@ impl pane_router::Pane for Pane {
             if matches!(rev, Rev::Branch(_) | Rev::Base(_)) {
                 page.pending.push(ask(
                     state,
+                    environment,
                     Ask::LineThreads {
                         worktree: worktree.clone(),
                     },
@@ -623,6 +629,7 @@ impl pane_router::Pane for Pane {
                     {
                         let rx = ask(
                             state,
+                            environment,
                             Ask::SubmitPrompt {
                                 session: s.id.clone(),
                                 agent: s.agent,
@@ -751,6 +758,7 @@ impl pane_router::Pane for Pane {
         for change in changes {
             page.pending.push(ask(
                 state,
+                environment,
                 Ask::ChangeReview {
                     worktree: worktree.clone(),
                     change: Box::new(change),

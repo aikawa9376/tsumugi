@@ -282,7 +282,8 @@ impl Page {
         if self.picture.is_some() || self.text.is_some() || self.error.is_some() {
             return;
         }
-        if tab.environment() != &state.hosts.environment || !state.hosts.is_local(tab.environment())
+        if !state.reaches(tab.environment())
+            || matches!(tab, Tab::Viewer(..)) && !state.hosts.is_local(tab.environment())
         {
             self.error = Some("This file is on another host".into());
             return;
@@ -290,7 +291,8 @@ impl Page {
         let (tx, rx) = mpsc::channel();
         self.waiting = Some(rx);
         match tab {
-            Tab::Viewer(_, path) if FileKind::of(path) == FileKind::Image => state.ask(
+            Tab::Viewer(_, path) if FileKind::of(path) == FileKind::Image => state.ask_in(
+                tab.environment(),
                 Ask::Picture {
                     path: path.clone(),
                     whole: true,
@@ -306,7 +308,8 @@ impl Page {
             ),
             Tab::CheckLog {
                 repository, job, ..
-            } => state.ask(
+            } => state.ask_in(
+                tab.environment(),
                 Ask::GitHubCheckLog {
                     repository: repository.clone(),
                     job: job.id,

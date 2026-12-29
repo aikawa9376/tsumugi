@@ -25,8 +25,7 @@ struct Row {
 
 pub fn show(ui: &mut egui::Ui, list: &Listing, draw: &mut Draw<'_>) {
     let state = draw.state;
-    let own = list.environment == state.view.hosts.environment;
-    let link = state.link.as_ref().filter(|_| own);
+    let link = state.link_in(&list.environment);
     let connection = link.and_then(|link| link.catch_up_connection());
     if connection != list.connection {
         draw.out.push(Msg::CatchUpConnection {
