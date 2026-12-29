@@ -16,40 +16,69 @@ fn only_the_matching_release_allows_a_buffer_to_be_written_again() {
     assert!(!pool.release(2));
 }
 
+struct Slot {
+    frame: Option<u64>,
+    size: [i32; 2],
+    file: std::fs::File,
+    dirty: std::ops::Range<usize>,
+}
+
 #[derive(Default)]
 struct Pool {
-    slots: Vec<(Option<u64>, [i32; 2], std::fs::File)>,
+    slots: Vec<Slot>,
     pending: bool,
 }
 
 impl Pool {
+    // CEF reports damage since its last paint. A slot can be several
+    // paints behind, including while the compositor owns it.
+    fn damage(&mut self, rows: std::ops::Range<usize>) {
+        for slot in &mut self.slots {
+            if slot.dirty.is_empty() {
+                slot.dirty = rows.clone()
+            } else {
+                slot.dirty.start = slot.dirty.start.min(rows.start);
+                slot.dirty.end = slot.dirty.end.max(rows.end);
+            }
+        }
+    }
     fn write(&mut self, id: u64, size: [i32; 2], pixels: &[u8]) -> Option<&std::fs::File> {
         let len = pictures::bytes(size)?;
+        // Retiring a slot drops our descriptor. The compositor still has
+        // its own and the new allocation cannot alias it.
+        self.slots.retain(|slot| slot.size == size);
         let index = self
             .slots
             .iter()
-            .position(|s| s.0.is_none())
+            .position(|s| s.frame.is_none())
             .unwrap_or(self.slots.len());
         if index == 3 {
             self.pending = true;
             return None;
         }
         if index == self.slots.len() {
-            self.slots.push((None, size, pictures::allocate(len).ok()?))
+            self.slots.push(Slot {
+                frame: None,
+                size,
+                file: pictures::allocate(len).ok()?,
+                dirty: 0..size[1] as usize,
+            });
         }
         let slot = &mut self.slots[index];
-        if size != slot.1 {
-            *slot = (None, size, pictures::allocate(len).ok()?)
-        }
-        slot.2.write_all_at(pixels, 0).ok()?;
-        slot.0 = Some(id);
+        let stride = size[0] as usize * 4;
+        let start = slot.dirty.start * stride;
+        let end = slot.dirty.end * stride;
+        slot.file
+            .write_all_at(pixels.get(start..end)?, start as u64)
+            .ok()?;
+        slot.dirty = 0..0;
+        slot.frame = Some(id);
         self.pending = false;
-        Some(&slot.2)
+        Some(&slot.file)
     }
-
     fn release(&mut self, id: u64) -> bool {
-        if let Some(slot) = self.slots.iter_mut().find(|s| s.0 == Some(id)) {
-            slot.0 = None;
+        if let Some(slot) = self.slots.iter_mut().find(|s| s.frame == Some(id)) {
+            slot.frame = None;
             return std::mem::take(&mut self.pending);
         }
         false
@@ -130,7 +159,7 @@ wrap_render_handler! {
                 self.own.surface(tsumugi_cef::Surface::Caret([x,r.y,1,r.height]));
             }
         }
-        fn on_paint(&self,_browser:Option<&mut Browser>,kind:PaintElementType,_dirty:Option<&[Rect]>,buffer:*const u8,width:i32,height:i32){
+        fn on_paint(&self,_browser:Option<&mut Browser>,kind:PaintElementType,dirty:Option<&[Rect]>,buffer:*const u8,width:i32,height:i32){
             let size=[width,height];
             let Some(len)=pictures::bytes(size) else{return};
             if buffer.is_null(){return}
@@ -142,7 +171,15 @@ wrap_render_handler! {
                 let view=&mut p.view;
                 view.next+=1;
                 let frame=view.next;
-                if let Some(file)=view.pools[popup as usize].write(frame,size,pixels){
+                let pool=&mut view.pools[popup as usize];
+                if let Some(rects)=dirty.filter(|r|!r.is_empty()){
+                    for rect in rects{
+                        let start=rect.y.clamp(0,height) as usize;
+                        let end=rect.y.saturating_add(rect.height).clamp(0,height) as usize;
+                        pool.damage(start..end);
+                    }
+                }else{pool.damage(0..height as usize)}
+                if let Some(file)=pool.write(frame,size,pixels){
                     self.own.link.picture(file,&Tell::Picture{page:self.own.page,frame,size,popup});
                 }
             });
@@ -280,16 +317,16 @@ fn drag(host: &BrowserHost, event: tsumugi_cef::Drag) {
 }
 
 #[test]
-fn a_reused_slot_gets_every_row_changed_since_its_previous_picture(){
+fn a_reused_slot_gets_every_row_changed_since_its_previous_picture() {
     use std::os::unix::fs::FileExt;
-    let mut pool=Pool::default();
-    pool.write(1,[1,3],&[1;12]).unwrap();
+    let mut pool = Pool::default();
+    pool.write(1, [1, 3], &[1; 12]).unwrap();
     pool.damage(1..2);
-    pool.write(2,[1,3],&[2;12]).unwrap();
+    pool.write(2, [1, 3], &[2; 12]).unwrap();
     pool.release(1);
     pool.damage(2..3);
-    let file=pool.write(3,[1,3],&[3;12]).unwrap();
-    let mut bytes=[0;12];
-    file.read_exact_at(&mut bytes,0).unwrap();
-    assert_eq!(bytes,[1,1,1,1,3,3,3,3,3,3,3,3]);
+    let file = pool.write(3, [1, 3], &[3; 12]).unwrap();
+    let mut bytes = [0; 12];
+    file.read_exact_at(&mut bytes, 0).unwrap();
+    assert_eq!(bytes, [1, 1, 1, 1, 3, 3, 3, 3, 3, 3, 3, 3]);
 }

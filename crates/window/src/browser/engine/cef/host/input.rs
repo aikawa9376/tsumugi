@@ -179,18 +179,27 @@ pub(super) fn listen(area: &gtk::DrawingArea, keys: &Rc<Keys>) -> gtk::IMMultico
         target.give(false);
         gtk::glib::Propagation::Proceed
     });
-    let count = Rc::new(Cell::new(1));
+    let count = Rc::new(RefCell::new(Clicks::default()));
+    let (interval, distance) = area.settings().map_or((250, 5.), |s| {
+        (
+            s.gtk_double_click_time() as u32,
+            f64::from(s.gtk_double_click_distance()),
+        )
+    });
     for up in [false, true] {
         let target = keys.clone();
         let clicks = count.clone();
         let button = move |area: &gtk::DrawingArea, e: &gtk::gdk::EventButton| {
             if !up {
+                // GDK follows the ordinary press with another notification
+                // for a double or triple click. CEF needs one press per click.
+                if e.event_type() != EventType::ButtonPress {
+                    return Stop;
+                }
                 area.grab_focus();
-                clicks.set(match e.event_type() {
-                    EventType::DoubleButtonPress => 2,
-                    EventType::TripleButtonPress => 3,
-                    _ => 1,
-                });
+                clicks
+                    .borrow_mut()
+                    .press(e.button(), e.time(), e.position(), interval, distance);
             }
             target.mouse(
                 e.position(),
@@ -198,7 +207,7 @@ pub(super) fn listen(area: &gtk::DrawingArea, keys: &Rc<Keys>) -> gtk::IMMultico
                 Mouse::Click {
                     button: e.button(),
                     up,
-                    count: clicks.get(),
+                    count: clicks.borrow().count.max(1),
                 },
             );
             Stop
@@ -320,13 +329,45 @@ impl Keys {
 }
 
 #[test]
-fn repeated_clicks_count_once_per_press_and_reset_on_motion_or_delay(){
- let mut clicks=Clicks::default();
- assert_eq!(clicks.press(1,100,(10.,10.),250,4.),1);
- assert_eq!(clicks.press(1,150,(12.,9.),250,4.),2);
- assert_eq!(clicks.press(1,200,(12.,9.),250,4.),3);
- assert_eq!(clicks.press(1,210,(12.,9.),250,4.),1);
- assert_eq!(clicks.press(1,510,(12.,9.),250,4.),1);
- assert_eq!(clicks.press(1,511,(12.,20.),250,4.),1);
- assert_eq!(clicks.press(3,512,(12.,20.),250,4.),1);
+fn repeated_clicks_count_once_per_press_and_reset_on_motion_or_delay() {
+    let mut clicks = Clicks::default();
+    assert_eq!(clicks.press(1, 100, (10., 10.), 250, 4.), 1);
+    assert_eq!(clicks.press(1, 150, (12., 9.), 250, 4.), 2);
+    assert_eq!(clicks.press(1, 200, (12., 9.), 250, 4.), 3);
+    assert_eq!(clicks.press(1, 210, (12., 9.), 250, 4.), 1);
+    assert_eq!(clicks.press(1, 510, (12., 9.), 250, 4.), 1);
+    assert_eq!(clicks.press(1, 511, (12., 20.), 250, 4.), 1);
+    assert_eq!(clicks.press(3, 512, (12., 20.), 250, 4.), 1);
+}
+
+#[derive(Default)]
+struct Clicks {
+    button: u32,
+    time: u32,
+    position: (f64, f64),
+    count: i32,
+}
+impl Clicks {
+    fn press(
+        &mut self,
+        button: u32,
+        time: u32,
+        position: (f64, f64),
+        interval: u32,
+        distance: f64,
+    ) -> i32 {
+        let repeated = self.button == button
+            && self.count < 3
+            && time.wrapping_sub(self.time) <= interval
+            && (position.0 - self.position.0).abs() <= distance
+            && (position.1 - self.position.1).abs() <= distance;
+        let count = if repeated { self.count + 1 } else { 1 };
+        *self = Self {
+            button,
+            time,
+            position,
+            count,
+        };
+        count
+    }
 }
