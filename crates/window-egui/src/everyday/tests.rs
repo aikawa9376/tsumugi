@@ -97,3 +97,10 @@ fn login_failure_does_not_close_the_floating_terminal() {
     );
     assert!(matches!(msgs.as_slice(), [Msg::Notice(_)]));
 }
+
+#[test]
+fn branch_failure_reports_the_selected_name() {
+    assert!(
+        matches!(switched("next".into(),Answer::Failed{text:"dirty".into()}),Msg::BranchSwitched{to,result:Err(why)} if to=="next" && why=="dirty")
+    );
+}

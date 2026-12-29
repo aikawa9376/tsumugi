@@ -55,6 +55,23 @@ impl Part for Stage {
     }
     fn effect(&mut self, state: &State, effect: Effect, out: &mut Vec<Msg>) -> Option<Effect> {
         match effect {
+            Effect::SwitchBranch {
+                environment,
+                worktree,
+                to,
+            } => {
+                let name = to.name();
+                if environment != state.view.hosts.environment || !state.connected() {
+                    out.push(Msg::BranchSwitched {
+                        to: name,
+                        result: Err("Host unavailable".into()),
+                    });
+                } else {
+                    state.ask(Ask::SwitchBranch { worktree, to }, move |answer| {
+                        vec![switched(name, answer)]
+                    });
+                }
+            }
             Effect::OpenLogin {
                 environment,
                 profile,
@@ -281,4 +298,13 @@ fn chat(
                 .unwrap_or_else(|| "Unexpected host answer".into())
         ))],
     }
+}
+
+fn switched(to: String, answer: Answer) -> Msg {
+    let result = match answer {
+        Answer::Done => Ok(()),
+        other => Err(tsumugi_window_shared::link::failure(other)
+            .unwrap_or_else(|| "Unexpected host answer".into())),
+    };
+    Msg::BranchSwitched { to, result }
 }
