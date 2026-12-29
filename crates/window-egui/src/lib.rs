@@ -27,6 +27,8 @@ mod options;
 mod pane_router;
 mod part;
 mod pictures;
+#[cfg(target_os = "macos")]
+mod platform;
 mod preferences;
 mod review;
 mod settings;
@@ -76,6 +78,8 @@ impl eframe::App for App {
         if self.demo.is_some() || egui::Popup::is_any_open(ctx) {
             return;
         }
+        #[cfg(target_os = "macos")]
+        platform::menu(ctx, &mut self.state);
         let mut editing = conversation::holds(
             self.state.view.content.focus,
             ctx.memory(|m| {

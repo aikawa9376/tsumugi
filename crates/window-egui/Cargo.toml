@@ -41,3 +41,7 @@ tsumugi-window-shared = { path = "../window-shared" }
 
 [dev-dependencies]
 tsumugi-protocol = { workspace = true, features = ["testing"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+muda = { version = "=0.17.2", default-features = false }
+objc2-app-kit.workspace = true

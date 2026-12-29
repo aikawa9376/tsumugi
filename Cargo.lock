@@ -8789,6 +8789,8 @@ dependencies = [
  "felis-vt",
  "fontdb",
  "image",
+ "muda",
+ "objc2-app-kit 0.3.2",
  "pulldown-cmark",
  "resvg",
  "rfd 0.18.0",

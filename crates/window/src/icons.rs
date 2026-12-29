@@ -4,27 +4,7 @@ use dioxus::prelude::*;
 
 pub use tsumugi_core::icons::*;
 
-/// How thick every icon's lines are drawn, in the 24-unit grid Tabler draws
-/// in.
-pub const STROKE: &str = "1.5";
-
-/// `icon` drawn `px` pixels square as RGBA, black on clear: the shape alone,
-/// for macOS to colour as its menus are.
-pub fn rgba(icon: Icon, px: u32) -> Option<Vec<u8>> {
-    use resvg::{tiny_skia, usvg};
-    let svg = icon
-        .svg()
-        .replace("stroke-width=\"2\"", &format!("stroke-width=\"{STROKE}\""));
-    let tree = usvg::Tree::from_str(&svg, &usvg::Options::default()).ok()?;
-    let mut pixmap = tiny_skia::Pixmap::new(px, px)?;
-    let scale = px as f32 / tree.size().width();
-    resvg::render(
-        &tree,
-        tiny_skia::Transform::from_scale(scale, scale),
-        &mut pixmap.as_mut(),
-    );
-    Some(pixmap.take())
-}
+pub use tsumugi_window_shared::menu_bar::{STROKE, rgba};
 
 /// An icon drawn in the text's colour, `size` pixels square.
 #[component]
