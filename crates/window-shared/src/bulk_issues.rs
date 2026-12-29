@@ -326,7 +326,18 @@ impl SheetList {
         issues: &[LocalIssue],
         checked_group: Option<&Group>,
     ) -> Self {
-        let visible = || issues.iter().filter(|issue| !issue.hidden);
+        let issues: Vec<_> = issues.iter().filter(|issue| !issue.hidden).collect();
+        Self::of(environment, cursor, &issues, checked_group)
+    }
+
+    /// As [`SheetList::new`], of the rows a list draws, in its order.
+    pub fn of(
+        environment: &EnvironmentId,
+        cursor: Option<String>,
+        issues: &[&LocalIssue],
+        checked_group: Option<&Group>,
+    ) -> Self {
+        let visible = || issues.iter().copied();
         let active = cursor
             .and_then(|id| visible().find(|issue| issue.id == id))
             .or_else(|| visible().next());

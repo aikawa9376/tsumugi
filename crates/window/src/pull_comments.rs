@@ -21,24 +21,7 @@ pub(crate) fn supported(hosts: &Hosts, environment: &EnvironmentId) -> bool {
         Some(Link::Ready { version }) if *version >= PULL_REQUEST_COMMENTS)
 }
 
-pub(crate) fn inbox_mark(
-    work: Option<&WorkSnapshot>,
-    repository: &str,
-    number: u64,
-) -> Option<String> {
-    let row = work?.pull_request_inbox.iter().find(|row| {
-        row.pull.key.number == number && row.pull.key.repository.eq_ignore_ascii_case(repository)
-    })?;
-    if !row.failed_checks.is_empty() {
-        return Some(format!("CI failed · {}", row.failed_checks.join(", ")));
-    }
-    match (row.pending, row.draft_ready) {
-        (0, false) => None,
-        (0, true) => Some("Draft ready".into()),
-        (1, _) => Some("1 new comment".into()),
-        (count, _) => Some(format!("{count} new comments")),
-    }
-}
+pub(crate) use tsumugi_window_shared::issues::inbox_mark;
 
 #[derive(Default)]
 struct Inbox {

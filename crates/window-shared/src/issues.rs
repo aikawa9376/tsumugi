@@ -1,8 +1,14 @@
 //! How the issue sheets word what an issue starts as.
 
+use tsumugi_core::content::Opening;
+use tsumugi_core::msg::Msg;
+use tsumugi_core::pull_change::stage_label;
 use tsumugi_core::settings::{Settings, Tier};
+use tsumugi_core::tree::linked_pull_tab;
+use tsumugi_model::github::LinkedPull;
 use tsumugi_model::profile::ProfileId;
-use tsumugi_model::{Priority, TryAs};
+use tsumugi_model::{EnvironmentId, Priority, TryAs};
+use tsumugi_protocol::WorkSnapshot;
 
 pub fn priority_label(priority: Priority) -> &'static str {
     match priority {
@@ -51,5 +57,53 @@ pub fn tried_label(tried: &TryAs, settings: &Settings) -> String {
     match &tried.effort {
         Some(effort) => format!("{named} · {effort}"),
         None => named,
+    }
+}
+
+/// What a press on a linked pull request opens.
+pub fn open_pull(
+    work: Option<&WorkSnapshot>,
+    environment: &EnvironmentId,
+    pull: LinkedPull,
+) -> Msg {
+    match linked_pull_tab(work, environment, &pull) {
+        Some(thing) => Msg::Show {
+            thing,
+            place: None,
+            how: Some(Opening::Existing),
+        },
+        None => Msg::OpenLink {
+            environment: environment.clone(),
+            url: pull.url,
+            modifier: false,
+        },
+    }
+}
+
+pub fn pull_label(pull: &LinkedPull) -> String {
+    let stage = pull.stage.map_or("unavailable", stage_label);
+    let last_known = if pull.stale && pull.stage.is_some() {
+        " (last known)"
+    } else {
+        ""
+    };
+    format!(
+        "{}#{} · {stage}{last_known}",
+        pull.key.repository, pull.key.number
+    )
+}
+
+pub fn inbox_mark(work: Option<&WorkSnapshot>, repository: &str, number: u64) -> Option<String> {
+    let row = work?.pull_request_inbox.iter().find(|row| {
+        row.pull.key.number == number && row.pull.key.repository.eq_ignore_ascii_case(repository)
+    })?;
+    if !row.failed_checks.is_empty() {
+        return Some(format!("CI failed · {}", row.failed_checks.join(", ")));
+    }
+    match (row.pending, row.draft_ready) {
+        (0, false) => None,
+        (0, true) => Some("Draft ready".into()),
+        (1, _) => Some("1 new comment".into()),
+        (count, _) => Some(format!("{count} new comments")),
     }
 }

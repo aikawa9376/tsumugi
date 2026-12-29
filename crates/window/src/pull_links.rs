@@ -1,13 +1,11 @@
 //! The pull request links drawn beside local task and issue state.
 
 use dioxus::prelude::*;
-use tsumugi_core::content::{Area, Opening};
+use tsumugi_core::content::Area;
 use tsumugi_core::msg::Msg;
-use tsumugi_core::pull_change::stage_label;
-use tsumugi_core::tree::linked_pull_tab;
 use tsumugi_model::EnvironmentId;
 use tsumugi_model::github::LinkedPull;
-use tsumugi_protocol::WorkSnapshot;
+use tsumugi_window_shared::issues::{open_pull, pull_label};
 
 use crate::bridge::AppCtx;
 
@@ -41,21 +39,6 @@ pub(crate) fn PullLinks(
     }
 }
 
-fn open_pull(work: Option<&WorkSnapshot>, environment: &EnvironmentId, pull: LinkedPull) -> Msg {
-    match linked_pull_tab(work, environment, &pull) {
-        Some(thing) => Msg::Show {
-            thing,
-            place: None,
-            how: Some(Opening::Existing),
-        },
-        None => Msg::OpenLink {
-            environment: environment.clone(),
-            url: pull.url,
-            modifier: false,
-        },
-    }
-}
-
 #[component]
 fn PullLink(
     environment: EnvironmentId,
@@ -85,24 +68,12 @@ fn PullLink(
     }
 }
 
-fn pull_label(pull: &LinkedPull) -> String {
-    let stage = pull.stage.map_or("unavailable", stage_label);
-    let last_known = if pull.stale && pull.stage.is_some() {
-        " (last known)"
-    } else {
-        ""
-    };
-    format!(
-        "{}#{} · {stage}{last_known}",
-        pull.key.repository, pull.key.number
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tsumugi_core::content::Tab;
+    use tsumugi_core::content::{Opening, Tab};
     use tsumugi_model::github::{Listing, PullKey, PullStage, Repository};
+    use tsumugi_protocol::WorkSnapshot;
 
     fn pull() -> LinkedPull {
         LinkedPull {
