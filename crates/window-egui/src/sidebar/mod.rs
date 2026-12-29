@@ -83,12 +83,12 @@ pub struct Sidebar {
     revision: Option<u64>,
     main: List,
     waiting: List,
-    counts: Vec<summary::Count>,
+    counts: (String, Vec<(Icon, Tone, String)>),
 }
 impl Sidebar {
     fn refresh(&mut self, state: &State) {
         let view = &state.view;
-        self.counts = summary::counts(&view.sidebar.totals);
+        self.counts = summary::totals(&view.sidebar.totals);
         match view.sidebar.panel {
             Panel::Tree => {
                 self.main.replace(
@@ -135,23 +135,31 @@ impl Sidebar {
             .min_size(208.)
             .frame(egui::Frame::side_top_panel(ui.style()).fill(draw.theme.var("--side")))
             .show(ui, |ui| {
+                ui.add_space(4.);
+                switch(ui, panel, draw);
                 ui.horizontal(|ui| {
-                    for (section, label) in [(Panel::Tree, "Tree"), (Panel::Agents, "Agents")] {
-                        if ui.selectable_label(section == panel, label).clicked() {
-                            draw.out.push(Msg::SidebarPanel(section));
-                        }
-                    }
-                });
-                ui.horizontal(|ui| {
-                    for &(icon, n, tone) in &self.counts {
-                        let color = draw.theme.tone(tone);
-                        let (rect, _) = ui.allocate_exact_size(vec2(14., 14.), Sense::hover());
-                        if tone == Tone::Working {
-                            ui.painter().circle_filled(rect.center(), 3.5, color);
+                    ui.spacing_mut().item_spacing.x = 4.;
+                    let small = egui::FontId::proportional(11.);
+                    let quiet = draw.theme.var("--text-3");
+                    let words = |text: &str, colour| {
+                        egui::Label::new(
+                            egui::RichText::new(text).font(small.clone()).color(colour),
+                        )
+                        .truncate()
+                    };
+                    ui.add(words(&self.counts.0, quiet));
+                    for (icon, tone, text) in &self.counts.1 {
+                        let idle = *tone == Tone::Idle;
+                        let color = if idle { quiet } else { draw.theme.tone(*tone) };
+                        ui.add_space(4.);
+                        let (rect, _) = ui.allocate_exact_size(vec2(12., 14.), Sense::hover());
+                        if idle || *tone == Tone::Working {
+                            ui.painter().circle_filled(rect.center(), 3., color);
                         } else {
-                            draw.pictures.icon(ui, icon, rect, color);
+                            let mark = Rect::from_center_size(rect.center(), vec2(12., 12.));
+                            draw.pictures.icon(ui, *icon, mark, color);
                         }
-                        ui.colored_label(color, n.to_string());
+                        ui.add(words(text, color));
                     }
                 });
                 ui.horizontal(|ui| {
@@ -201,6 +209,44 @@ impl Sidebar {
                     self.waiting.show(ui, "waiting", left, draw);
                 }
             });
+    }
+}
+
+/// Tree or Agents, the two halves of one control.
+fn switch(ui: &mut egui::Ui, panel: Panel, draw: &mut Draw<'_>) {
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 32.), Sense::hover());
+    let line = egui::Stroke::new(1., draw.theme.var("--divider"));
+    ui.painter().rect(
+        rect,
+        8.,
+        draw.theme.var("--panel"),
+        line,
+        egui::StrokeKind::Inside,
+    );
+    let inner = rect.shrink(3.);
+    let half = vec2(inner.width() * 0.5, inner.height());
+    for (i, (section, label)) in [(Panel::Tree, "Tree"), (Panel::Agents, "Agents")]
+        .into_iter()
+        .enumerate()
+    {
+        let part = Rect::from_min_size(inner.min + vec2(half.x * i as f32, 0.), half);
+        let on = section == panel;
+        let response = ui.interact(part, ui.make_persistent_id(label), Sense::click());
+        response.widget_info(|| WidgetInfo::selected(Role::Tab, true, on, label));
+        let (font, ink) = if on {
+            (crate::theme::bold(13.), ui.visuals().text_color())
+        } else {
+            (egui::FontId::proportional(13.), draw.theme.var("--text-3"))
+        };
+        if on {
+            ui.painter()
+                .rect_filled(part, 6., draw.theme.var("--select"));
+        }
+        ui.painter()
+            .text(part.center(), egui::Align2::CENTER_CENTER, label, font, ink);
+        if response.clicked() {
+            draw.out.push(Msg::SidebarPanel(section));
+        }
     }
 }
 

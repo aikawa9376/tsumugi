@@ -5,9 +5,9 @@ use crate::{
 use base64::Engine;
 use eframe::egui::{self, Color32, ColorImage, Rect, TextureHandle};
 use std::{collections::HashMap, sync::mpsc};
-use tsumugi_core::icons::Icon;
+use tsumugi_core::icons::{Icon, agent_svg};
 use tsumugi_model::{
-    EnvironmentId,
+    Agent, EnvironmentId,
     bot::{Bot, automatic_picture},
 };
 use tsumugi_protocol::{Answer, Ask};
@@ -33,6 +33,7 @@ impl Portrait {
 type Loaded = (Key, Option<String>, Option<ColorImage>);
 pub struct Pictures {
     icons: HashMap<(Icon, u32), TextureHandle>,
+    agents: HashMap<(Agent, u32, Color32), Option<TextureHandle>>,
     bots: HashMap<Key, TextureHandle>,
     cache: Cache,
     tx: mpsc::Sender<Loaded>,
@@ -43,6 +44,7 @@ impl Default for Pictures {
         let (tx, rx) = mpsc::channel();
         Self {
             icons: HashMap::new(),
+            agents: HashMap::new(),
             bots: HashMap::new(),
             cache: Cache::default(),
             tx,
@@ -127,24 +129,29 @@ impl Pictures {
         );
     }
 
+    /// The mark of an agent in its own colours; one that takes the text's is
+    /// drawn in `ink`.
+    pub fn agent(&mut self, ui: &egui::Ui, agent: Agent, rect: Rect, ink: Color32) {
+        let px = (rect.width() * ui.ctx().pixels_per_point()).round().max(1.) as u32;
+        let tex = self.agents.entry((agent, px, ink)).or_insert_with(|| {
+            let [r, g, b, _] = ink.to_array();
+            let svg = agent_svg(agent)?.replace("currentColor", &format!("#{r:02x}{g:02x}{b:02x}"));
+            let image = ColorImage::from_rgba_premultiplied([px as usize; 2], &raster(&svg, px)?);
+            Some(ui.ctx().load_texture("agent", image, Default::default()))
+        });
+        if let Some(tex) = tex {
+            paint(ui, tex, rect, Color32::WHITE);
+        }
+    }
+
     pub fn icon(&mut self, ui: &egui::Ui, icon: Icon, rect: Rect, color: Color32) {
-        use resvg::{tiny_skia, usvg};
         let px = (rect.width() * ui.ctx().pixels_per_point()).round().max(1.) as u32;
         let tex = self.icons.entry((icon, px)).or_insert_with(|| {
             let svg = icon
                 .svg()
                 .replace("stroke-width=\"2\"", "stroke-width=\"1.5\"");
-            let tree =
-                usvg::Tree::from_str(&svg, &usvg::Options::default()).expect("embedded icon");
-            let mut pixmap = tiny_skia::Pixmap::new(px, px).expect("icon dimensions");
-            let scale = px as f32 / tree.size().width();
-            resvg::render(
-                &tree,
-                tiny_skia::Transform::from_scale(scale, scale),
-                &mut pixmap.as_mut(),
-            );
-            let pixels = pixmap
-                .data()
+            let drawn = raster(&svg, px).expect("embedded icon");
+            let pixels = drawn
                 .chunks_exact(4)
                 .map(|p| Color32::from_white_alpha(p[3]))
                 .collect();
@@ -156,6 +163,20 @@ impl Pictures {
         });
         paint(ui, tex, rect, color);
     }
+}
+
+/// An SVG as premultiplied pixels, `px` on each side.
+fn raster(svg: &str, px: u32) -> Option<Vec<u8>> {
+    use resvg::{tiny_skia, usvg};
+    let tree = usvg::Tree::from_str(svg, &usvg::Options::default()).ok()?;
+    let mut pixmap = tiny_skia::Pixmap::new(px, px)?;
+    let scale = px as f32 / tree.size().width().max(tree.size().height());
+    resvg::render(
+        &tree,
+        tiny_skia::Transform::from_scale(scale, scale),
+        &mut pixmap.as_mut(),
+    );
+    Some(pixmap.take())
 }
 
 fn paint(ui: &egui::Ui, tex: &TextureHandle, rect: Rect, color: Color32) {

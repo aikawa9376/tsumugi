@@ -131,6 +131,7 @@ pub fn row(view: &ViewState, item: &Item) -> Row {
             row.meta = Some(session_meta(listed, s, view.tree.active_only()));
         }
         row.since = s.working_since_ms;
+        row.agent = Some(s.agent);
         row.status = Some(standing);
         row.unread = marks.unread(s);
         row.portrait = bot_picture::of_session(work, s).map(|b| Portrait::new(env, b));

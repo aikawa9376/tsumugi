@@ -30,6 +30,8 @@ pub struct State {
     state_file: Option<std::path::PathBuf>,
     events: Option<mpsc::Receiver<Event>>,
     pub problem: Option<String>,
+    /// What the user calls the environment the window is opened in.
+    own: String,
 }
 
 pub fn allowed(request: &Request) -> bool {
@@ -45,7 +47,10 @@ pub fn allowed(request: &Request) -> bool {
 
 impl State {
     pub fn open(ctx: egui::Context) -> std::io::Result<Self> {
-        let mut state = Self::default();
+        let mut state = Self {
+            own: tsumugi_window_shared::environments::active_name(),
+            ..Self::default()
+        };
         let route = Route::selected(&paths::instance_state().join("execution.toml"));
         let (host, terminal) = match route.toward {
             Ok(Toward::Local { host, terminal, .. }) => (host, terminal),
@@ -105,6 +110,13 @@ impl State {
         });
         state.publish();
         Ok(state)
+    }
+
+    pub fn name(&self, environment: &EnvironmentId) -> String {
+        if *environment == self.view.hosts.environment {
+            return self.own.clone();
+        }
+        self.hosts.name(environment)
     }
 
     pub fn connected(&self) -> bool {

@@ -61,6 +61,7 @@ pub struct Row {
     pub heading: bool,
     pub fold: bool,
     pub counts: Vec<Count>,
+    pub agent: Option<tsumugi_model::Agent>,
     depth: usize,
 }
 impl Row {
@@ -77,6 +78,7 @@ impl Row {
             heading: false,
             fold: false,
             counts: Vec::new(),
+            agent: None,
             depth: depth.min(12),
         }
     }
@@ -270,6 +272,17 @@ impl Row {
         if let Some(meta) = &self.meta {
             let left = icon.right() + PAD;
             let ink = theme.var("--text-3");
+            let left = match self.agent {
+                Some(agent) => {
+                    let mark = Rect::from_center_size(
+                        pos2(left + 6., rect.bottom() - 16.),
+                        vec2(12., 12.),
+                    );
+                    draw.pictures.agent(ui, agent, mark, ink);
+                    left + 18.
+                }
+                None => left,
+            };
             let meta = theme::line(&painter, meta, small, ink, rect.right() - PAD - left);
             painter.galley(
                 pos2(left, rect.bottom() - 16. - meta.size().y * 0.5),

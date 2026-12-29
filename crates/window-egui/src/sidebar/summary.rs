@@ -5,24 +5,32 @@ use tsumugi_core::{
     state::ViewState,
     tree::{self, nav::Item},
 };
-use tsumugi_window_shared::summary::{project_counts, project_tree, summarize};
+use tsumugi_window_shared::summary::{self as shared, project_counts, project_tree, summarize};
 
 pub type Count = (Icon, usize, Tone);
 
+fn tone(label: &str) -> Tone {
+    match label {
+        "run" => Tone::Working,
+        "wait" => Tone::Attention,
+        "fail" => Tone::Error,
+        _ => Tone::Idle,
+    }
+}
+
+/// Every agent by state, in words, as the line over the lists says it.
+pub fn totals(c: &Counts) -> (String, Vec<(Icon, Tone, String)>) {
+    let total = c.total();
+    let noun = if total == 1 { "agent" } else { "agents" };
+    let states = shared::summary(c)
+        .map(|(n, _, icon, label)| (icon, tone(label), format!("{n} {label}")))
+        .collect();
+    (format!("{total} {noun}"), states)
+}
+
 pub fn counts(c: &Counts) -> Vec<Count> {
     project_counts(c)
-        .map(|(n, _, icon, label)| {
-            (
-                icon,
-                n,
-                match label {
-                    "run" => Tone::Working,
-                    "wait" => Tone::Attention,
-                    "fail" => Tone::Error,
-                    _ => Tone::Idle,
-                },
-            )
-        })
+        .map(|(n, _, icon, label)| (icon, n, tone(label)))
         .collect()
 }
 

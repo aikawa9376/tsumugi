@@ -6,22 +6,7 @@ use tsumugi_connect::Target;
 use tsumugi_connect::environments::{Catalog, Environment};
 use tsumugi_model::EnvironmentId;
 
-pub(crate) fn active_name() -> String {
-    let binding = tsumugi_connect::environments::active().ok().flatten();
-    binding.map_or_else(
-        || "This computer".into(),
-        |binding| {
-            Catalog::load(&Catalog::path())
-                .ok()
-                .and_then(|c| {
-                    c.environments
-                        .into_iter()
-                        .find(|p| p.id == binding.environment)
-                })
-                .map_or(binding.name, |p| p.name)
-        },
-    )
-}
+pub(crate) use tsumugi_window_shared::environments::active_name;
 
 /// Where the work of `environment`, one a window shows beside its own, keeps
 /// its data on this computer.

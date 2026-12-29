@@ -30,13 +30,16 @@ pub fn row(view: &ViewState, agent: &sidebar::Row) -> Row {
     row.fold = heading || agent.children > 0;
     row.heading = heading;
     row.status = agent.standing.clone();
-    row.counts = summary::counts(&agent.counts);
+    if row.fold {
+        row.counts = summary::counts(&agent.counts);
+    }
     if !heading {
         row.meta = Some(agent_meta(agent));
     }
     if let Some(s) = session {
         row.unread = view.tree.completions.on(env).unread(s);
         row.since = s.working_since_ms;
+        row.agent = Some(s.agent);
         row.portrait =
             bot_picture::of_session(view.hosts.work(env), s).map(|b| Portrait::new(env, b));
     }

@@ -133,7 +133,7 @@ pub fn fonts(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
     let mut install = |name: &str, families: &[Family<'_>], family: FontFamily| {
         let Some(id) = db.query(&Query {
-            weight: if name == "Bold" {
+            weight: if name.starts_with("Bold") {
                 fontdb::Weight::BOLD
             } else {
                 fontdb::Weight::NORMAL
@@ -157,17 +157,14 @@ pub fn fonts(ctx: &egui::Context) {
                 .insert(0, name.into());
         }
     };
-    install(
-        "Japanese",
-        &[
-            Family::Name("Noto Sans CJK JP"),
-            Family::Name("Noto Sans JP"),
-            Family::Name("Hiragino Sans"),
-            Family::Name("IPAexGothic"),
-            Family::Name("Yu Gothic"),
-        ],
-        FontFamily::Proportional,
-    );
+    let japanese = [
+        Family::Name("Noto Sans CJK JP"),
+        Family::Name("Noto Sans JP"),
+        Family::Name("Hiragino Sans"),
+        Family::Name("IPAexGothic"),
+        Family::Name("Yu Gothic"),
+    ];
+    install("Japanese", &japanese, FontFamily::Proportional);
     install(
         "Code",
         &[
@@ -186,6 +183,7 @@ pub fn fonts(ctx: &egui::Context) {
     ];
     install("Interface", &families, FontFamily::Proportional);
     let bold = FontFamily::Name("Bold".into());
+    install("Bold Japanese", &japanese, bold.clone());
     install("Bold", &families, bold.clone());
     let fallback = fonts.families[&FontFamily::Proportional].clone();
     fonts.families.entry(bold).or_default().extend(fallback);
@@ -200,6 +198,8 @@ pub fn fonts(ctx: &egui::Context) {
     for (name, family) in [
         ("Symbols", "Noto Sans Symbols"),
         ("Symbols 2", "Noto Sans Symbols 2"),
+        ("Symbols 3", "Adwaita Sans"),
+        ("Symbols 4", "DejaVu Sans"),
     ] {
         let query = Query {
             families: &[Family::Name(family)],

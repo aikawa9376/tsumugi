@@ -10,7 +10,7 @@ pub fn show(ui: &mut egui::Ui, state: &State, theme: &Theme) {
     egui::Panel::top("header").exact_size(34.).show(ui, |ui| {
         ui.horizontal_centered(|ui| {
             ui.strong("Tsumugi");
-            ui.colored_label(theme.accent, hosts.name(env));
+            ui.colored_label(theme.accent, state.name(env));
             if !state.connected() {
                 ui.weak("Disconnected");
             }
