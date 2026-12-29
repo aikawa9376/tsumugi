@@ -108,6 +108,7 @@ pub(super) async fn usage_profiles() -> Result<Answer, String> {
                 home: profile.home.clone(),
             },
             poll_usage: profile.poll_usage,
+            usage_limits: profile.usage_limits,
             standing: LoginStanding::Unknown,
         });
     }
