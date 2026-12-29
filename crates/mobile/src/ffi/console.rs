@@ -11,6 +11,12 @@ use crate::console::{
 use crate::manage::{self, Reached, reached_change, reached_read};
 use tsumugi_protocol::MAX_SESSION_KEYS;
 
+fn input_unsupported() -> ConsoleSendOutcome {
+    ConsoleSendOutcome::Unsupported {
+        why: "Update the work machine for text and extra keys".into(),
+    }
+}
+
 impl WorkWatch {
     /// The live route of `generation` and the entry of `session` on it, or
     /// what stops the ask before anything is sent.
@@ -18,7 +24,7 @@ impl WorkWatch {
         &self,
         generation: &str,
         session: &str,
-    ) -> Result<(Arc<SelectedRoute>, SessionEntry), Box<Reached>> {
+    ) -> Result<(Arc<SelectedRoute>, SessionEntry, bool), Box<Reached>> {
         let state = self.state.lock().unwrap();
         let live = state
             .live
@@ -37,7 +43,11 @@ impl WorkWatch {
                     "The session is not on the work machine any more".into(),
                 ))
             })?;
-        Ok((live.route.clone(), entry.clone()))
+        Ok((
+            live.route.clone(),
+            entry.clone(),
+            live.console_input_supported,
+        ))
     }
 }
 
@@ -76,7 +86,7 @@ impl Phone {
         generation: String,
         session: String,
     ) -> ConsoleSendOutcome {
-        let (route, entry) = match watch.console_route(&generation, &session) {
+        let (route, entry, _) = match watch.console_route(&generation, &session) {
             Ok(found) => found,
             Err(reached) => return finish_send(*reached),
         };
@@ -97,12 +107,39 @@ impl Phone {
         session: String,
     ) -> ConsoleReadOutcome {
         let route = match watch.console_route(&generation, &session) {
-            Ok((route, _)) => route,
+            Ok((route, _, _)) => route,
             Err(reached) => return finish_read(*reached),
         };
         let ask = Ask::ReadSessionScreen { session };
         let (sent, current) = self.console_ask(&watch, &generation, &route, ask);
         finish_read(reached_read(sent, current))
+    }
+
+    pub fn send_session_text(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+        session: String,
+        text: String,
+        submit: bool,
+    ) -> ConsoleSendOutcome {
+        let (route, _, extended) = match watch.console_route(&generation, &session) {
+            Ok(found) => found,
+            Err(reached) => return finish_send(*reached),
+        };
+        if !extended {
+            return input_unsupported();
+        }
+        if let Err(why) = tsumugi_protocol::validate_session_text(&text) {
+            return finish_send(Reached::Failed(why.into()));
+        }
+        let ask = Ask::SendSessionText {
+            session,
+            text,
+            submit,
+        };
+        let (sent, _) = self.console_ask(&watch, &generation, &route, ask);
+        finish_send(reached_change(sent))
     }
 
     /// Send `keys` in order to the session's console. Called off the main
@@ -119,10 +156,16 @@ impl Phone {
                 "One to {MAX_SESSION_KEYS} keys are sent at once"
             )));
         }
-        let route = match watch.console_route(&generation, &session) {
-            Ok((route, _)) => route,
+        let (route, _, extended) = match watch.console_route(&generation, &session) {
+            Ok(found) => found,
             Err(reached) => return finish_send(*reached),
         };
+        if !keys
+            .iter()
+            .all(|key| crate::console::console_key_allowed(*key, extended))
+        {
+            return input_unsupported();
+        }
         let ask = Ask::SendSessionKeys {
             session,
             keys: keys.into_iter().map(Into::into).collect(),

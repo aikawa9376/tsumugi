@@ -14,6 +14,7 @@ pub struct Shown {
     pub(crate) event_triggers_supported: bool,
     pub(crate) effort_supported: bool,
     pub(crate) console_supported: bool,
+    pub(crate) console_input_supported: bool,
     pub(crate) reads_linked_pulls: bool,
     pub(crate) reads_pull_feedback: bool,
     pub(crate) can_edit_predecessors: bool,

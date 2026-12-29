@@ -24,6 +24,32 @@ pub enum ConsoleKey {
     /// Stops what the program runs. The screen asks for a confirmation before
     /// it sends this one.
     CtrlC,
+    Backspace,
+    Space,
+    BackTab,
+    CtrlD,
+}
+
+pub(crate) fn needs_console_input(key: SessionKey) -> bool {
+    !matches!(
+        key,
+        SessionKey::Esc
+            | SessionKey::Up
+            | SessionKey::Down
+            | SessionKey::Tab
+            | SessionKey::Enter
+            | SessionKey::CtrlC
+    )
+}
+
+#[uniffi::export]
+pub fn console_key_allowed(key: ConsoleKey, extended: bool) -> bool {
+    extended || !needs_console_input(key.into())
+}
+
+#[uniffi::export]
+pub fn console_text_allowed(text: String, extended: bool) -> bool {
+    extended && tsumugi_protocol::validate_session_text(&text).is_ok()
 }
 
 impl From<ConsoleKey> for SessionKey {
@@ -36,6 +62,10 @@ impl From<ConsoleKey> for SessionKey {
             ConsoleKey::Right => SessionKey::Right,
             ConsoleKey::Tab => SessionKey::Tab,
             ConsoleKey::Enter => SessionKey::Enter,
+            ConsoleKey::Backspace => SessionKey::Backspace,
+            ConsoleKey::Space => SessionKey::Space,
+            ConsoleKey::BackTab => SessionKey::BackTab,
+            ConsoleKey::CtrlD => SessionKey::CtrlD,
             ConsoleKey::CtrlC => SessionKey::CtrlC,
         }
     }

@@ -16,6 +16,7 @@ pub(super) struct LiveWork {
     pub(super) event_triggers_supported: bool,
     pub(super) effort_supported: bool,
     pub(super) console_supported: bool,
+    pub(super) console_input_supported: bool,
     pub(super) config: tsumugi_protocol::ConfigWork,
     pub(super) profile_models: Vec<tsumugi_model::ProfileModels>,
     pub(super) board: Board,
@@ -433,6 +434,7 @@ impl Phone {
                                                 session_account: None,
                                                 review_supported: false,
                                                 console_supported: false,
+                                                console_input_supported: false,
                                             });
                                             live = true;
                                         }
@@ -532,6 +534,7 @@ impl Phone {
                                                 .event_triggers_supported,
                                             effort_supported: shown.effort_supported,
                                             console_supported: shown.console_supported,
+                                            console_input_supported: shown.console_input_supported,
                                             config: shown.work().config.clone(),
                                             profile_models: shown.work().profile_models.clone(),
                                             board: live_board,
@@ -559,6 +562,7 @@ impl Phone {
                                             .map(SessionAccount::from),
                                         review_supported: shown.review_supported,
                                         console_supported: shown.console_supported,
+                                        console_input_supported: shown.console_input_supported,
                                     });
                                     if !live {
                                         live = true;

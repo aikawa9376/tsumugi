@@ -182,6 +182,9 @@ pub(super) async fn watch_patches(
             && speaks.contains(&tsumugi_protocol::MOBILE_EFFORT),
         // The rule of `Hello::supports_session_console`: 69 is advertised
         // explicitly.
+        console_input_supported: work.version >= tsumugi_protocol::SESSION_CONSOLE_INPUT
+            && speaks.contains(&tsumugi_protocol::SESSION_CONSOLE)
+            && speaks.contains(&tsumugi_protocol::SESSION_CONSOLE_INPUT),
         console_supported: work.version >= tsumugi_protocol::SESSION_CONSOLE
             && speaks.contains(&tsumugi_protocol::SESSION_CONSOLE),
         session: selection.borrow_and_update().clone(),
