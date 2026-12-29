@@ -69,10 +69,31 @@ struct Doc {
 
 #[derive(Default)]
 struct Read;
-impl ComputerMut<&str, Arc<Doc>> for Read {
-    fn compute(&mut self, source: &str) -> Arc<Doc> {
+impl ComputerMut<(&str, &[u64]), Arc<Doc>> for Read {
+    fn compute(&mut self, (source, numbers): (&str, &[u64])) -> Arc<Doc> {
+        let mut blocks = parse(source);
+        if !numbers.is_empty() {
+            let known = numbers.iter().copied().collect();
+            let link = |line: &mut Line| {
+                let mut doc = document::Document {
+                    text: std::mem::take(&mut line.text),
+                    spans: std::mem::take(&mut line.spans),
+                    ..Default::default()
+                };
+                doc.link_issues(&known);
+                line.text = doc.text;
+                line.spans = doc.spans;
+            };
+            for block in &mut blocks {
+                match &mut block.kind {
+                    Kind::Heading(_, line) | Kind::Prose(line) => link(line),
+                    Kind::Table(rows) => rows.iter_mut().flatten().for_each(link),
+                    _ => {}
+                }
+            }
+        }
         Arc::new(Doc {
-            blocks: parse(source),
+            blocks,
             ..Doc::default()
         })
     }
@@ -226,10 +247,19 @@ fn span(line: &mut Line, text: &str, bold: bool, code: bool, math: bool, url: Op
 /// Draws `source` from the top left of what `ui` has left, its prose `size`
 /// high. A link opens as the settings say.
 pub fn show(ui: &mut Ui, source: &str, size: f32, draw: &mut Draw<'_>) {
+    render(ui, source, size, &[], draw)
+}
+
+pub fn issue(ui: &mut Ui, source: &str, all: &[tsumugi_model::LocalIssue], draw: &mut Draw<'_>) {
+    let numbers: Vec<_> = all.iter().map(|i| i.number).collect();
+    render(ui, source, 14.5, &numbers, draw)
+}
+
+fn render(ui: &mut Ui, source: &str, size: f32, numbers: &[u64], draw: &mut Draw<'_>) {
     let diagrams_rev = diagrams::poll(ui.ctx());
     let doc = ui.memory_mut(|m| {
         let cache = m.caches.cache::<FrameCache<Arc<Doc>, Read>>();
-        cache.get(source).clone()
+        cache.get((source, numbers)).clone()
     });
     let width = ui.available_width().clamp(40., MEASURE);
     let scale = ui.ctx().pixels_per_point();
@@ -658,8 +688,24 @@ fn text(
                 ui.painter().line_segment(line, (1., link.link));
             }
         }
-        if r.clicked() {
-            open(ui, url, draw)
+        match document::target(url, std::path::Path::new("")) {
+            Some(Target::Issue(number)) => {
+                if let Some((env, issue)) = crate::chrome::issue::named(&draw.state.view, number) {
+                    r.clone().on_hover_text(&issue.title);
+                    if r.clicked() {
+                        draw.out
+                            .push(Msg::LocalIssueShow(env.clone(), issue.id.clone()));
+                    }
+                }
+            }
+            Some(Target::Web(url)) if r.clicked() => {
+                draw.out.push(Msg::OpenLink {
+                    environment: draw.state.view.hosts.environment.clone(),
+                    url,
+                    modifier: ui.input(|i| i.modifiers.command || i.modifiers.shift),
+                });
+            }
+            _ => {}
         }
     }
     let extent = galley.size();
@@ -879,20 +925,39 @@ fn glyphs(
     LabelSelectionState::label_text_selection(ui, r, origin, galley, ink, egui::Stroke::NONE);
 }
 
-fn open(ui: &Ui, url: &str, draw: &mut Draw<'_>) {
-    let environment = draw.state.view.hosts.environment.clone();
-    if let Some(Target::Web(url)) = document::target(url, std::path::Path::new("")) {
-        draw.out.push(Msg::OpenLink {
-            environment,
-            url,
-            modifier: ui.input(|i| i.modifiers.command || i.modifiers.shift),
-        });
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn issue_links_keep_formatting_and_leave_unknown_numbers_and_web_links_alone() {
+        let source = "## **see #7**\n\n次 #8 `#7` [#7](https://example.org)\n\n|issue|\n|---|\n|#7|\n\n```\n#7\n```";
+        let doc = Read.compute((source, &[7][..]));
+        let Kind::Heading(2, heading) = &doc.blocks[0].kind else {
+            panic!()
+        };
+        let link = heading.spans.last().unwrap();
+        assert!(link.bold);
+        assert_eq!(&heading.text[link.bytes.clone()], "#7");
+        assert_eq!(link.url.as_deref(), Some("issue:7"));
+        let Kind::Prose(body) = &doc.blocks[1].kind else {
+            panic!()
+        };
+        assert_eq!(body.spans.len(), 2);
+        assert!(body.spans[0].code);
+        assert_eq!(body.spans[0].url.as_deref(), Some("issue:7"));
+        assert_eq!(body.spans[1].url.as_deref(), Some("https://example.org"));
+        let Kind::Table(rows) = &doc.blocks[2].kind else {
+            panic!()
+        };
+        assert_eq!(rows[1][0].spans[0].url.as_deref(), Some("issue:7"));
+        assert!(matches!(&doc.blocks[3].kind,Kind::Code(text) if text == "#7"));
+        let ordinary = Read.compute((source, &[][..]));
+        let Kind::Heading(_, heading) = &ordinary.blocks[0].kind else {
+            panic!()
+        };
+        assert!(heading.spans.iter().all(|span| span.url.is_none()));
+    }
 
     fn told(source: &str) -> Vec<String> {
         parse(source)

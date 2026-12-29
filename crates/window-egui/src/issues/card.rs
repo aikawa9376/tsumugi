@@ -4,7 +4,7 @@ use super::{Change, Listed, Then, after, edit, held, start};
 use crate::{emoji::plain, forms::parts, sidebar::Draw, theme};
 use eframe::egui::{RichText, Ui};
 use tsumugi_core::{content::Area, details::task_usage_facts, msg::Msg, tone, tree::issue_pulls};
-use tsumugi_model::{Attempt, LocalIssue, LocalIssueState, markdown_issue_references, time};
+use tsumugi_model::{Attempt, LocalIssue, LocalIssueState, time};
 use tsumugi_protocol::Ask;
 use tsumugi_window_shared::issues::{
     inbox_mark, open_pull, priority_label, pull_label, tried_label,
@@ -54,7 +54,7 @@ impl Card {
             if single {
                 heading(ui, draw, listed, issue);
             }
-            request(ui, draw, listed, issue);
+            crate::markdown::issue(ui, &issue.body, listed.all, draw);
         }
         self.facts(ui, draw, listed, issue);
         if !edited {
@@ -271,39 +271,6 @@ fn heading(ui: &mut Ui, draw: &Draw<'_>, listed: &Listed<'_>, issue: &LocalIssue
         }
     });
     ui.label(RichText::new(plain(&issue.title)).font(theme::bold(17.)));
-}
-
-/// The description, and the issues it names.
-fn request(ui: &mut Ui, draw: &mut Draw<'_>, listed: &Listed<'_>, issue: &LocalIssue) {
-    crate::chrome::issue::body(ui, &issue.body, draw);
-    let named: Vec<_> = markdown_issue_references(&issue.body)
-        .into_iter()
-        .filter_map(|(_, number)| {
-            let named = listed
-                .all
-                .iter()
-                .find(|i| number != 0 && i.number == number)?;
-            Some((number, named))
-        })
-        .collect();
-    if named.is_empty() {
-        return;
-    }
-    ui.horizontal_wrapped(|ui| {
-        parts::note(ui, draw.theme, "Names");
-        let mut seen = std::collections::BTreeSet::new();
-        for (number, named) in named {
-            if seen.insert(number)
-                && ui
-                    .link(format!("#{number}"))
-                    .on_hover_text(&named.title)
-                    .clicked()
-            {
-                draw.out
-                    .push(Msg::LocalIssueShow(listed.env.clone(), named.id.clone()));
-            }
-        }
-    });
 }
 
 fn actions(

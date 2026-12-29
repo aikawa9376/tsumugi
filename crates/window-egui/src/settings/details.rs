@@ -66,17 +66,212 @@ fn tool(ui: &mut Ui, theme: &Theme, label: &str, name: &str, enabled: bool) -> b
     response.on_hover_text(name).clicked()
 }
 
+fn filtered(query: &str) -> impl Iterator<Item = Icon> {
+    let query = query.trim().to_ascii_lowercase();
+    Icon::ALL
+        .iter()
+        .copied()
+        .filter(move |i| i.name().to_ascii_lowercase().contains(&query))
+}
+
+fn glyph(
+    ui: &mut Ui,
+    cx: &mut Cx<'_, '_>,
+    icon: Icon,
+    name: &str,
+    selected: bool,
+) -> egui::Response {
+    let response = ui.add(
+        egui::Button::new("")
+            .min_size(egui::vec2(28., 28.))
+            .selected(selected),
+    );
+    crate::a11y::toggle(&response, selected, name);
+    if ui.is_rect_visible(response.rect) {
+        let ink = cx.theme().var("--text");
+        cx.draw
+            .pictures
+            .icon(ui, icon, response.rect.shrink(6.), ink);
+    }
+    response.on_hover_text(name)
+}
+
 fn icons(
     current: Option<Icon>,
     ui: &mut Ui,
-    theme: &Theme,
+    cx: &mut Cx<'_, '_>,
     name: &str,
     none: &str,
 ) -> Option<Option<Icon>> {
-    let mut picked = current;
-    let every = Icon::ALL.iter().map(|i| (Some(*i), i.name().to_owned()));
-    let options = std::iter::once((None, none.to_owned())).chain(every);
-    parts::select(ui, theme, &mut false, name, &mut picked, options).then_some(picked)
+    let response = match current {
+        Some(icon) => glyph(ui, cx, icon, name, false),
+        None => {
+            let r = ui.button("– ▾");
+            crate::a11y::button(&r, name);
+            r.on_hover_text(name)
+        }
+    };
+    let id = response.id.with("filter");
+    let mut picked = None;
+    egui::Popup::from_toggle_button_response(&response)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .width(292.)
+        .show(|ui| {
+            ui.vertical(|ui| {
+                let mut query = if response.clicked() {
+                    String::new()
+                } else {
+                    ui.data(|d| d.get_temp::<String>(id)).unwrap_or_default()
+                };
+                let label = "Filter icons by name";
+                let field = ui.add(egui::TextEdit::singleline(&mut query).hint_text(label));
+                crate::a11y::field(&field, label);
+                if response.clicked() {
+                    field.request_focus();
+                }
+                if ui.selectable_label(current.is_none(), none).clicked() {
+                    picked = Some(None);
+                }
+                egui::ScrollArea::vertical()
+                    .max_height(224.)
+                    .show(ui, |ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing = egui::vec2(4., 4.);
+                            for icon in filtered(&query) {
+                                if glyph(ui, cx, icon, icon.name(), current == Some(icon)).clicked()
+                                {
+                                    picked = Some(Some(icon));
+                                }
+                            }
+                        });
+                    });
+                ui.data_mut(|d| d.insert_temp(id, query));
+                if picked.is_some() {
+                    ui.close();
+                }
+            });
+        });
+    picked
+}
+
+fn preview_rows(placed: &[Placed]) -> impl Iterator<Item = std::ops::Range<usize>> + '_ {
+    let mut start = 0;
+    (1..=placed.len()).filter_map(move |end| {
+        if end < placed.len() && placed[end].beside {
+            return None;
+        }
+        Some(std::mem::replace(&mut start, end)..end)
+    })
+}
+
+fn sample(c: Component) -> &'static str {
+    use Component::*;
+    match c {
+        Session => "fix-login-timeout · Claude Code",
+        Readiness => "Ready for review",
+        Change | Log => "fix: retry the login on timeout",
+        Timeline | TurnSnapshots => "Last input · 2 min ago",
+        Running | Processes | HostProcesses => "PID 48213 · cargo test -p auth",
+        Project => "Shop · Active",
+        ProjectSessions | Sessions => "review-login-retry · docs-timeout",
+        ProjectTasks => "Checkout · waiting",
+        ProjectRepositories => "shop · main · dirty",
+        ProjectBots | Bot => "Planner · chatting",
+        ProjectReports => "Morning brief · 2h ago",
+        BotSetup => "Claude · high",
+        BotFiles => "SOUL.md · MEMORY.md",
+        BotConnectors => "Slack · enabled",
+        BotSchedules => "Morning brief · daily",
+        Ports => "localhost:3000 · node",
+        About => "work · Claude Code",
+        Messages => "2 messages · reviewer",
+        Subagents => "1 running · 1 done",
+        Artifacts => "Login retry plan",
+        Images => "docs/login-flow.png · 1280 × 720",
+        Links => "docs.rs · www.rfc-editor.org",
+        Pinned | Files => "login.rs · retry.rs · README.md",
+        Changes | GithubFiles => "login.rs    +24  −8",
+        Prompts => "Add a test for the second timeout",
+        History => "Retry the login once",
+        Context | SessionLimit | WeekLimit | ModelLimits => "▰▰▰▱▱  60%",
+        Cpu | Gpu | Memory | Storage => "▰▰▱▱▱  40%",
+        Environment => "Work · connected",
+        EnvironmentWaiting => "Review · waiting",
+        Profiles => "Claude Code · Codex",
+        Github => "#42 · Retry the login",
+        GithubConversation => "Reviewer · Looks good",
+        GithubChecks => "Tests · passed",
+        _ => "",
+    }
+}
+
+fn specimen(
+    ui: &mut Ui,
+    cx: &mut Cx<'_, '_>,
+    p: &Placed,
+    width: f32,
+    selected: bool,
+) -> egui::Response {
+    let theme = cx.theme();
+    let c = p.component;
+    let folded = p.folded == Some(true);
+    let example = if folded { "" } else { sample(c) };
+    let height = if example.is_empty() { 30. } else { 50. };
+    let (rect, response) =
+        ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::click_and_drag());
+    let mut name = p.label();
+    if folded {
+        name.insert_str(0, "▸ ");
+    }
+    crate::a11y::toggle(&response, selected, &name);
+    if ui.is_rect_visible(rect) {
+        let ink = match p.tone() {
+            Tone::Plain => theme.var("--text"),
+            Tone::Primary => theme.accent,
+            Tone::Danger => theme.tone(tsumugi_core::standing::Tone::Error),
+        };
+        let paint = ui.painter();
+        paint.rect_filled(rect, 4., theme.var("--raised"));
+        if selected || response.hovered() {
+            paint.rect_stroke(rect, 4., (1., theme.accent), egui::StrokeKind::Inside);
+        }
+        let mut at = rect.min + egui::vec2(8., 7.);
+        let icon = if c.is_button() {
+            p.button_icon()
+        } else {
+            Some(c.icon())
+        };
+        if let Some(icon) = icon {
+            cx.draw.pictures.icon(
+                ui,
+                icon,
+                egui::Rect::from_min_size(at, egui::vec2(16., 16.)),
+                ink,
+            );
+            at.x += 22.;
+        }
+        if !p.icon_only || icon.is_none() {
+            let title = crate::theme::line(
+                paint,
+                &name,
+                crate::theme::bold(13.),
+                ink,
+                rect.right() - at.x - 6.,
+            );
+            paint.galley(at, title, ink);
+        }
+        if !example.is_empty() {
+            let line = crate::theme::line(
+                paint,
+                example,
+                egui::FontId::proportional(12.),
+                theme.quiet,
+                width - 16.,
+            );
+            paint.galley(rect.min + egui::vec2(8., 27.), line, theme.quiet);
+        }
+    }
+    response.on_hover_text(name)
 }
 
 impl Details {
@@ -105,7 +300,7 @@ impl Details {
             ui,
             theme,
             &format!(
-                "{when} Add components from the list to a tab or to the foot, which shows under every tab, or drag them there; drag one placed to move it. Its options say how it shows."
+                "{when} Add components from the list to a tab or to the foot, which shows under every tab, or drag them there; drag one placed to move it. Drop on the right half to place beside. Click a preview to edit its options."
             ),
         );
         let tabs = surface.tabs.len();
@@ -114,13 +309,83 @@ impl Details {
             return;
         };
         section(ui, theme, &format!("Tab {} of {tabs}", shown + 1));
-        ui.horizontal_wrapped(|ui| {
-            for (at, tab) in surface.tabs.iter().enumerate() {
-                if ui.selectable_label(at == shown, &tab.title).clicked() {
-                    (self.tab, self.chosen) = (at, None);
+        egui::Frame::new()
+            .fill(theme.var("--panel"))
+            .inner_margin(10)
+            .show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    for (at, tab) in surface.tabs.iter().enumerate() {
+                        let r = match tab.icon() {
+                            Some(icon) => glyph(ui, cx, icon, &tab.title, at == shown),
+                            None => ui.selectable_label(at == shown, &tab.title),
+                        };
+                        if r.clicked() || r.dnd_hover_payload::<Drag>().is_some() {
+                            (self.tab, self.chosen) = (at, None);
+                        }
+                        if let Some(drag) = r.dnd_release_payload::<Drag>() {
+                            edits.push(put(*drag, Slot::Tab(at), tab.components.len()));
+                        }
+                    }
+                });
+                for (slot, placed) in [
+                    (Slot::Tab(shown), &current.components),
+                    (Slot::Foot, &surface.foot),
+                ] {
+                    if slot == Slot::Foot {
+                        ui.separator();
+                    }
+                    for row in preview_rows(placed) {
+                        ui.horizontal(|ui| {
+                            let count = row.len() as f32;
+                            let width = ((ui.available_width()
+                                - (count - 1.) * ui.spacing().item_spacing.x)
+                                / count)
+                                .floor()
+                                .max(1.);
+                            for at in row {
+                                let r = specimen(
+                                    ui,
+                                    cx,
+                                    &placed[at],
+                                    width,
+                                    self.chosen == Some((slot, at)),
+                                );
+                                if r.clicked() {
+                                    self.chosen = Some((slot, at));
+                                }
+                                r.dnd_set_drag_payload(Drag::Placed(slot, at));
+                                if let Some(drag) = r.dnd_release_payload::<Drag>() {
+                                    let beside = ui.input(|i| {
+                                        i.pointer
+                                            .latest_pos()
+                                            .is_some_and(|pos| pos.x > r.rect.center().x)
+                                    });
+                                    let dest = at + usize::from(beside);
+                                    let index = lands(*drag, slot, dest);
+                                    edits.push(put(*drag, slot, dest));
+                                    if beside {
+                                        edits.push(Box::new(move |s| {
+                                            s.set_beside(slot, index, true)
+                                        }));
+                                    }
+                                    self.chosen = Some((slot, index));
+                                }
+                            }
+                        });
+                    }
+                    if placed.is_empty() {
+                        let r = ui.label(if slot == Slot::Foot {
+                            "Drop here to fill the foot"
+                        } else {
+                            "Drop here to fill the tab"
+                        });
+                        if let Some(drag) = r.dnd_release_payload::<Drag>() {
+                            edits.push(put(*drag, slot, 0));
+                            self.chosen = Some((slot, 0));
+                        }
+                    }
                 }
-            }
-        });
+            });
         ui.horizontal(|ui| {
             if tool(ui, theme, "◀", "Move this tab left", shown > 0) {
                 edits.push(Box::new(move |s| s.move_tab(shown, -1)));
@@ -152,7 +417,7 @@ impl Details {
             });
             parts::row(ui, theme, "Icon of the tab", "", |ui| {
                 let none = "No icon: the tab shows its name";
-                if let Some(icon) = icons(current.icon(), ui, theme, "Tab icon", none) {
+                if let Some(icon) = icons(current.icon(), ui, cx, "Tab icon", none) {
                     edits.push(Box::new(move |s| {
                         if let Some(tab) = s.tabs.get_mut(shown) {
                             tab.icon = icon.map(|i| i.name().to_owned());
@@ -322,7 +587,7 @@ impl Details {
                 });
                 parts::row(ui, theme, "Icon", "", |ui| {
                     let name = "The button's icon";
-                    if let Some(icon) = icons(p.button_icon(), ui, theme, name, "No icon") {
+                    if let Some(icon) = icons(p.button_icon(), ui, cx, name, "No icon") {
                         let icon = icon.map_or_else(String::new, |i| i.name().to_owned());
                         edits.push(of(slot, at, |p| p.icon = Some(icon)));
                     }
@@ -413,5 +678,26 @@ impl Details {
                 });
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preview_groups_neighbours_and_keeps_the_first_component() {
+        let mut placed = vec![Placed::new(Component::Section); 4];
+        placed[0].beside = true;
+        placed[1].beside = true;
+        placed[3].beside = true;
+        assert_eq!(preview_rows(&placed).collect::<Vec<_>>(), [0..2, 2..4]);
+        assert!(preview_rows(&[]).next().is_none());
+    }
+
+    #[test]
+    fn icon_filter_ignores_case_and_surrounding_spaces() {
+        assert!(filtered("  tErMinAl ").any(|i| i == Icon::Terminal));
+        assert_eq!(filtered("").count(), Icon::ALL.len());
     }
 }
