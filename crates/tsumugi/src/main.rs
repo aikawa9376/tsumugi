@@ -1,5 +1,22 @@
 mod log;
 
+fn desktop_command(args: &[String]) -> (Option<tsumugi_host::cli::Command>, bool) {
+    use tsumugi_host::cli::{Command, command};
+    if matches!(
+        args.first().map(String::as_str),
+        Some("--instance" | "--new-window" | "--classic")
+    ) && let Some(index) = args.iter().position(|arg| arg == "--classic")
+    {
+        let mut rest = args.to_vec();
+        rest.remove(index);
+        return match command(&rest) {
+            Some(window @ Command::Window { .. }) => (Some(window), true),
+            _ => (None, false),
+        };
+    }
+    (command(args), false)
+}
+
 fn main() {
     log::init();
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -20,8 +37,8 @@ fn main() {
         std::process::exit(tsumugi_host::hold(&args[1..]));
     }
     use tsumugi_host::cli::{
-        Command, ROUTING, RemoteCommand, USAGE, command, named_instance, routing_and_credential,
-        set_aside, settle_instance,
+        Command, ROUTING, RemoteCommand, USAGE, named_instance, routing_and_credential, set_aside,
+        settle_instance,
     };
     // Run from inside an agent's account, such as by its MCP server or a
     // command its session runs, tsumugi finds its instance where it is
@@ -35,7 +52,7 @@ fn main() {
             }
         }
     }
-    let asked = command(&args);
+    let (asked, classic) = desktop_command(&args);
     // Ahead of settling the instance: the agent's program is handed the
     // environment exactly as its login leaves it.
     if let Some(Command::InOwnLogin(rest)) = &asked {
@@ -205,11 +222,13 @@ fn main() {
         None => {
             eprintln!(
                 "{}",
-                USAGE.replacen(
-                    "usage: tsumugi",
-                    concat!("usage: ", env!("CARGO_BIN_NAME")),
-                    1
-                )
+                USAGE
+                    .replace("[--new-window]", "[--new-window] [--classic]")
+                    .replacen(
+                        "usage: tsumugi",
+                        concat!("usage: ", env!("CARGO_BIN_NAME")),
+                        1
+                    )
             );
             std::process::exit(2);
         }
@@ -334,7 +353,7 @@ fn main() {
             unreachable!("run before the instance is settled")
         }
     }
-    window(new);
+    window(new, classic);
 }
 
 #[cfg(feature = "desktop")]
@@ -349,13 +368,13 @@ fn editor(_: &[String]) -> i32 {
 }
 
 #[cfg(not(feature = "desktop"))]
-fn window(_: bool) {
+fn window(_: bool, _: bool) {
     eprintln!("tsumugi: this build has no window; use `tsumugi host` to serve the work");
     std::process::exit(2);
 }
 
 #[cfg(feature = "desktop")]
-fn window(new: bool) {
+fn window(new: bool, classic: bool) {
     match tsumugi_window::open_window(new) {
         // An open window came to the front.
         Ok(false) => return,
@@ -380,8 +399,54 @@ fn window(new: bool) {
         // SAFETY: no other thread exists yet.
         unsafe { std::env::remove_var(k) };
     }
+    if !classic {
+        if let Err(error) = tsumugi_window_egui::launch(
+            tsumugi_host::standing::build(),
+            tsumugi_host::standing::DESCRIBED,
+        ) {
+            eprintln!("tsumugi: cannot launch the desktop: {error}");
+            std::process::exit(1);
+        }
+        return;
+    }
     tsumugi_window::launch(tsumugi_window::Build {
         build: tsumugi_host::standing::build(),
         described: tsumugi_host::standing::DESCRIBED,
     });
+}
+
+#[test]
+fn classic_is_a_window_option_only() {
+    use tsumugi_host::cli::Command;
+    let parse =
+        |words: &[&str]| desktop_command(&words.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+    assert_eq!(
+        parse(&[]),
+        (
+            Some(Command::Window {
+                instance: None,
+                new: false
+            }),
+            false
+        )
+    );
+    assert_eq!(
+        parse(&["--instance", "demo", "--classic", "--new-window"]),
+        (
+            Some(Command::Window {
+                instance: Some("demo".into()),
+                new: true
+            }),
+            true
+        )
+    );
+    assert_eq!(parse(&["--classic", "--classic"]).0, None);
+    assert_eq!(parse(&["--classic", "--version"]).0, None);
+    assert_eq!(
+        parse(&["editor", "--classic"]),
+        (
+            tsumugi_host::cli::command(&["editor".into(), "--classic".into()]),
+            false
+        )
+    );
 }
