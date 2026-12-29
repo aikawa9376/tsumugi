@@ -240,6 +240,21 @@ mod tests {
     }
 
     #[test]
+    fn a_conversation_never_counts_as_a_visible_console_even_beside_a_waking_shell() {
+        let session = Tab::Session(tsumugi_model::EnvironmentId::new("here"), "a".into());
+        let shell = tab(2);
+        let mut woke = vec![session.clone(), shell.clone(), tab(3)];
+        visible_consoles(&mut woke, [&session, &shell], |t| t == &session);
+        assert_eq!(woke, [shell]);
+        let mut woke = vec![session.clone()];
+        visible_consoles(&mut woke, [&session], |_| true);
+        assert!(woke.is_empty());
+        woke.push(session.clone());
+        visible_consoles(&mut woke, [&session], |_| false);
+        assert_eq!(woke, [session]);
+    }
+
+    #[test]
     fn a_shell_in_another_split_advances_the_display_but_not_dialog_or_read() {
         use std::cell::Cell;
         type Probe = Rc<Cell<Option<(Frames, Memo<u64>)>>>;
