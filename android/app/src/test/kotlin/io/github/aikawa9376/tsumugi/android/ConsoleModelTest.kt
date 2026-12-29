@@ -22,6 +22,18 @@ class ConsoleModelTest {
         assertTrue(before.linesChanged(ConsoleReadOutcome.Screen(screen(3uL, "two"))))
     }
 
+    @Test
+    fun copying_the_display_preserves_blank_rows_and_spaces() {
+        assertEquals("  first  \n\n末尾", consoleText(screen(1uL, "  first  ", "", "末尾")).text)
+    }
+
+    @Test
+    fun console_type_has_a_readable_range_even_after_restoring_an_old_preference() {
+        assertEquals(9, consoleFontSize(8))
+        assertEquals(12, consoleFontSize(12))
+        assertEquals(16, consoleFontSize(17))
+    }
+
     private fun button(
         supported: Boolean = true,
         live: Boolean = true,
