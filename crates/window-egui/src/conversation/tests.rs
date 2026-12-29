@@ -215,3 +215,21 @@ fn the_prompt_grows_from_its_configured_minimum_to_its_limit() {
     assert_eq!(super::prompt::rows(6, 3, 12), 6);
     assert_eq!(super::prompt::rows(30, 3, 12), 12);
 }
+
+#[test]
+fn completion_keeps_the_words_before_a_mention() {
+    assert_eq!(
+        super::complete::token("日本語 @src"),
+        Some(("日本語 ", "@src"))
+    );
+    assert_eq!(super::complete::token("/review"), Some(("", "/review")));
+    assert_eq!(super::complete::token("email@host"), None);
+}
+
+#[test]
+fn digits_choose_answers_only_without_modifiers() {
+    use eframe::egui::{Key, Modifiers};
+    assert_eq!(super::prompt::digit(Key::Num2, Modifiers::NONE), Some(2));
+    assert_eq!(super::prompt::digit(Key::Num2, Modifiers::CTRL), None);
+    assert_eq!(super::prompt::digit(Key::Num0, Modifiers::NONE), None);
+}

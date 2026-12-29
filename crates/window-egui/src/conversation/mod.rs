@@ -1,3 +1,4 @@
+mod complete;
 mod document;
 pub(crate) mod home;
 mod inline;
@@ -222,4 +223,34 @@ pub fn prompt(ui: &mut egui::Ui, id: WindowId, tab: &Tab, draw: &mut Draw<'_>) -
     let mut body = rect;
     body.max.y = foot.min.y - 8.;
     body
+}
+
+pub fn card_key(state: &State, event: &egui::Event) -> bool {
+    let egui::Event::Key {
+        key,
+        modifiers,
+        pressed: true,
+        ..
+    } = event
+    else {
+        return false;
+    };
+    let Some(n) = prompt::digit(*key, *modifiers) else {
+        return false;
+    };
+    let Some(tab) = state.view.content.active() else {
+        return false;
+    };
+    let Tab::Session(env, s) = tab else {
+        return false;
+    };
+    let Some(read) = tsumugi_core::question::pending(state.view.hosts.whole(env), s) else {
+        return false;
+    };
+    state
+        .editors
+        .0
+        .borrow_mut()
+        .get_mut(tab)
+        .is_some_and(|editor| editor.pick(n, read))
 }

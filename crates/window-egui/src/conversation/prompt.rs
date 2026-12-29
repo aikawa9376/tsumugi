@@ -2,10 +2,9 @@ use crate::{client::State, sidebar::Draw};
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers, TextEdit, Ui};
 use std::{path::PathBuf, sync::mpsc};
 use tsumugi_core::{
-    complete,
     content::{Area, Tab, WindowId},
     msg::Msg,
-    prompt, question, tree,
+    prompt, question,
 };
 use tsumugi_protocol::{Answer, Ask, QuestionRead};
 use tsumugi_window_shared::link::failure;
@@ -44,6 +43,7 @@ enum Action {
 }
 #[derive(Default)]
 pub struct Editor {
+    menu: super::complete::Menu,
     pub text: String,
     pub images: Vec<PathBuf>,
     history: History,
@@ -70,7 +70,28 @@ pub fn track(ui: &Ui, r: &egui::Response) {
 pub fn rows(lines: usize, min: usize, max: usize) -> usize {
     lines.clamp(min, max)
 }
+pub fn digit(key: Key, m: Modifiers) -> Option<u8> {
+    if !m.is_none() {
+        return None;
+    }
+    key.name()
+        .parse::<u8>()
+        .ok()
+        .filter(|n| (1..=9).contains(n))
+}
 impl Editor {
+    pub fn pick(&mut self, n: u8, read: &QuestionRead) -> bool {
+        let Some(card) = &mut self.card else {
+            return false;
+        };
+        if card.read != *read || card.sent || self.waiting.is_some() || !read.secrets.is_empty() {
+            return false;
+        }
+        let at = card.draft.current(read);
+        card.draft.pick(read, at, n);
+        true
+    }
+
     pub fn extra(&self) -> f32 {
         self.images.len() as f32 * 24. + if self.error.is_some() { 26. } else { 0. }
     }
@@ -250,46 +271,10 @@ impl Editor {
                         agent: s.agent,
                     })
                 }
-                let tab_pressed = i.consume_key(Modifiers::NONE, Key::Tab);
-                if tab_pressed
-                    && self.text.starts_with(['/', '$'])
-                    && let Some(read) = hosts.work(env).and_then(|w| w.prompt.commands.as_ref())
-                    && read.agent == s.agent
-                    && read.dir == place.worktree
-                    && let Some(word) = read
-                        .commands
-                        .iter()
-                        .map(|c| {
-                            if c.name.starts_with('$') {
-                                c.name.clone()
-                            } else {
-                                format!("/{}", c.name)
-                            }
-                        })
-                        .find(|w| w.starts_with(&self.text))
-                {
-                    self.text = format!("{word} ");
-                }
-                if tab_pressed
-                    && let Some((at, word)) = self.text.rsplit_once('@')
-                    && !word.contains(char::is_whitespace)
-                {
-                    let work = hosts.work(env);
-                    if let Some(offer) = complete::candidates(
-                        tree::listed(work),
-                        tree::listed_projects(work),
-                        Some(&place),
-                        work.and_then(|w| w.place.of(&place.worktree))
-                            .map(|p| p.files.as_slice())
-                            .unwrap_or_default(),
-                    )
-                    .into_iter()
-                    .find(|o| o.word.starts_with(word))
-                    {
-                        self.text = format!("{at}@{} ", offer.word);
-                    }
-                }
             });
+            self.menu
+                .refresh(&self.text, hosts.work(env), &place, s.agent, state.revision);
+            self.menu.show(ui, &mut self.text, field);
         }
         let response = ui.add_enabled(
             !busy,
