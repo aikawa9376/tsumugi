@@ -386,7 +386,6 @@ impl Row {
         );
         let icon = Rect::from_center_size(center, vec2(SLOT, SLOT));
         let mut x = icon.right() + PAD;
-        // Work that runs is a dot, as is what stands idle before a picture.
         let running = self
             .status
             .as_ref()
@@ -443,15 +442,20 @@ impl Row {
                 checkbox_clicked = true;
             }
         } else if let Some((icon_, tone)) = self.mark {
-            let ink = theme.tone(tone);
+            let ink = crate::working_mark::ink(
+                ui,
+                icon,
+                theme.tone(tone),
+                tone == Tone::Working && icon_ == Icon::Loader,
+            );
             match icon_ {
                 Icon::Circle => _ = painter.circle_filled(center, 3., theme.var("--text-3")),
 
                 mark => draw.pictures.icon(ui, mark, icon, ink),
             }
         } else if !self.fold && running {
-            draw.pictures
-                .icon(ui, Icon::Loader, icon, theme.tone(Tone::Working));
+            let ink = crate::working_mark::ink(ui, icon, theme.tone(Tone::Working), true);
+            draw.pictures.icon(ui, Icon::Loader, icon, ink);
         } else if !self.fold && self.portrait.is_some() && mark.is_none() {
             painter.circle_filled(center, 3., theme.var("--text-3"));
         } else {
@@ -584,14 +588,9 @@ impl Row {
                 )
                 .left()
                 - 3.;
-            {
-                draw.pictures.icon(
-                    ui,
-                    icon,
-                    Rect::from_center_size(pos2(right - 6., y), vec2(12., 12.)),
-                    color,
-                );
-            }
+            let mark = Rect::from_center_size(pos2(right - 6., y), vec2(12., 12.));
+            let ink = crate::working_mark::ink(ui, mark, color, tone == Tone::Working && n > 0);
+            draw.pictures.icon(ui, icon, mark, ink);
             right -= 14.;
         }
         let name_rect = Rect::from_min_max(pos2(x, rect.top()), pos2(right.max(x), rect.bottom()));

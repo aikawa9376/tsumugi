@@ -207,11 +207,14 @@ impl Bar {
                                     draw.pictures.icon(ui, entry.icon, slot, ink);
                                 }
                                 if let Some(tone) = entry.tone {
-                                    ui.painter().circle_filled(
-                                        pos2(x + 49., y),
-                                        3.,
+                                    let center = pos2(x + 49., y);
+                                    let ink = crate::working_mark::ink(
+                                        ui,
+                                        Rect::from_center_size(center, vec2(6., 6.)),
                                         draw.theme.tone(tone),
+                                        tone == Tone::Working,
                                     );
+                                    ui.painter().circle_filled(center, 3., ink);
                                 }
                                 let mut label =
                                     Rect::from_min_max(pos2(x + 57., rect.top()), body.max);
