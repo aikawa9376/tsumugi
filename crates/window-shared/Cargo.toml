@@ -7,12 +7,15 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+base64.workspace = true
 fontdb = "0.24.0"
 image.workspace = true
+resvg = { workspace = true, features = ["text"] }
 ttf-parser = "0.25.1"
 serde.workspace = true
 qrcodegen.workspace = true
 sha2.workspace = true
+tempfile.workspace = true
 tsumugi-sys.workspace = true
 tracing.workspace = true
 tsumugi-connect.workspace = true
@@ -24,11 +27,14 @@ tsumugi-nvim.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 toml.workspace = true
+wuff = "0.2.10"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+x11rb = "0.13.2"
+zbus = "5.19.1"
 
 [dev-dependencies]
 libc.workspace = true
 tsumugi-model = { workspace = true, features = ["testing"] }
 tsumugi-protocol = { workspace = true, features = ["testing"] }
-tempfile.workspace = true
-wuff = "0.2.10"
 tokio = { workspace = true, features = ["test-util"] }
