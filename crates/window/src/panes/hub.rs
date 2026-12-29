@@ -327,6 +327,52 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn dialog_checks_lead_space_and_trail_output_without_delaying_a_quiet_key() {
+        let (wake, changes) = tokio::sync::watch::channel(None);
+        let (sent, mut checks) = mpsc::unbounded_channel();
+        let task = tokio::spawn(dialog_checks(changes, move |id| {
+            sent.send((id, Instant::now())).unwrap();
+        }));
+        let start = Instant::now();
+        wake.send_replace(Some(1));
+        assert_eq!(checks.recv().await, Some((1, start)));
+        for _ in 0..3 {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            wake.send_replace(Some(1));
+        }
+        assert_eq!(checks.recv().await, Some((1, start + CALM)));
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        wake.send_replace(Some(1));
+        assert_eq!(checks.recv().await, Some((1, start + CALM * 2)));
+        tokio::time::sleep(CALM * 3).await;
+        let now = Instant::now();
+        wake.send_replace(Some(1));
+        assert_eq!(checks.recv().await, Some((1, now)));
+        assert_eq!(checks.recv().await, Some((1, now + FINAL_CHECK)));
+        drop(wake);
+        task.await.unwrap();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn dialog_checks_switch_at_once_and_stop_for_a_conversation() {
+        let (wake, changes) = tokio::sync::watch::channel(None);
+        let (sent, mut checks) = mpsc::unbounded_channel();
+        let task = tokio::spawn(dialog_checks(changes, move |id| {
+            sent.send((id, Instant::now())).unwrap();
+        }));
+        for id in [1, 2] {
+            let now = Instant::now();
+            wake.send_replace(Some(id));
+            assert_eq!(checks.recv().await, Some((id, now)));
+        }
+        wake.send_replace(None);
+        tokio::time::sleep(CALM * 3).await;
+        assert!(checks.try_recv().is_err());
+        drop(wake);
+        task.await.unwrap();
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn a_wakeup_after_a_quiet_frame_is_redrawn_at_once() {
         let (wake, mut woken) = mpsc::unbounded_channel();
         let mut drawn_at = None;
