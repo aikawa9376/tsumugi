@@ -7,7 +7,23 @@ use tsumugi_core::{
     tree,
 };
 
+use std::collections::BTreeSet;
+use tsumugi_model::EnvironmentId;
+
+pub struct Live {
+    pub environment: EnvironmentId,
+    pub sessions: BTreeSet<String>,
+    pub terminals: BTreeSet<u128>,
+}
 pub trait Pane {
+    fn retain(
+        &mut self,
+        _environment: &EnvironmentId,
+        _sessions: &BTreeSet<String>,
+        _terminals: &BTreeSet<u128>,
+    ) {
+    }
+
     fn show(
         &mut self,
         ui: &mut egui::Ui,
@@ -18,16 +34,25 @@ pub trait Pane {
     ) -> bool;
 }
 
-#[derive(Default)]
 pub struct Router {
     panes: Vec<Box<dyn Pane>>,
 }
 
+// Each module under panes supplies pane() so it can own its viewer state.
+macro_rules! viewers {
+    ($($name:ident),* $(,)?)=>{
+        #[path="panes"] mod panes {$(pub(super) mod $name;)*}
+        impl Default for Router{
+            fn default()->Self{Self{panes:vec![$(panes::$name::pane()),*]}}
+        }
+    };
+}
+viewers!();
+
 impl Router {
-    pub fn show(&mut self, ui: &mut egui::Ui, view: &ViewState) {
-        if let Some(window) = view.content.windows.current().map(|t| t.focused()) {
-            let mut out = Vec::new();
-            self.draw(ui, view, window.id, &window.shows, &mut out);
+    pub fn retain(&mut self, live: Live) {
+        for pane in &mut self.panes {
+            pane.retain(&live.environment, &live.sessions, &live.terminals);
         }
     }
 
@@ -64,7 +89,12 @@ pub fn status(view: &ViewState, tab: &Tab) -> Option<standing::Standing> {
         Tab::Terminal(_, id) => tree::terminals(work)
             .iter()
             .find(|t| t.id == *id)
-            .and_then(|t| t.state.as_ref())
+            .and_then(|t| {
+                view.tree
+                    .completions
+                    .on(tab.environment())
+                    .terminal_state(t)
+            })
             .map(standing::of_state),
         _ => None,
     }

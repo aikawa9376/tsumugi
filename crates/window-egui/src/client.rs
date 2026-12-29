@@ -24,6 +24,7 @@ pub struct State {
     pub link: Option<Link>,
     pub runtime: Option<tokio::runtime::Handle>,
     pub revision: u64,
+    pub retain: Vec<crate::pane_router::Live>,
     preview: Option<(Instant, u64)>,
     notice: Option<(Instant, u64, String)>,
     state_file: Option<std::path::PathBuf>,
@@ -147,7 +148,12 @@ impl State {
     }
 
     pub fn dispatch(&mut self, msg: Msg) {
-        self.revision = self.revision.wrapping_add(1);
+        if !matches!(
+            &msg,
+            Msg::WindowMoveOver { .. } | Msg::WindowDragMove(_) | Msg::RenameText { .. }
+        ) {
+            self.revision = self.revision.wrapping_add(1);
+        }
         let confirmed = match (&msg, &self.view.overlays.confirm) {
             (Msg::ConfirmAnswer(true), Some(Ask::Stop(env, s))) => {
                 Some((env.clone(), s.id.clone()))
@@ -209,8 +215,15 @@ impl State {
                         }
                     }
                 }
-                // KeepPanes prunes live renderer handles. No viewer owns any yet.
-                Effect::KeepPanes { .. } => {}
+                Effect::KeepPanes {
+                    environment,
+                    sessions,
+                    terminals,
+                } => self.retain.push(crate::pane_router::Live {
+                    environment,
+                    sessions,
+                    terminals,
+                }),
                 Effect::Host { request, .. } => unsupported(&request),
                 other => unsupported(&other),
             }

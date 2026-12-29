@@ -11,16 +11,17 @@ impl App {
             ui.ctx().request_repaint();
         }
         let mut out = Vec::new();
-        self.sidebar.show(
-            ui,
-            &mut sidebar::Draw {
-                state: &self.state,
-                theme: &self.theme,
-                pictures: &mut self.pictures,
-                out: &mut out,
-            },
-        );
-        self.router.show(ui, &self.state.view);
+        for live in self.state.retain.drain(..) {
+            self.router.retain(live);
+        }
+        let mut draw = sidebar::Draw {
+            state: &self.state,
+            theme: &self.theme,
+            pictures: &mut self.pictures,
+            out: &mut out,
+        };
+        self.sidebar.show(ui, &mut draw);
+        self.tabs.show(ui, &mut draw, &mut self.router);
         sidebar::confirm(ui.ctx(), &self.state.view, &mut out);
         if !out.is_empty() {
             for msg in out {

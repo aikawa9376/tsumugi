@@ -16,6 +16,7 @@ mod shell;
 mod sidebar;
 use options::Options;
 mod input;
+mod tabs;
 mod terminal;
 #[cfg(test)]
 mod tests;
@@ -26,6 +27,7 @@ struct App {
     state: client::State,
     input: input::Input,
     router: pane_router::Router,
+    tabs: tabs::Tabs,
     sidebar: sidebar::Sidebar,
     pictures: pictures::Pictures,
     theme: theme::Theme,
@@ -48,11 +50,11 @@ impl eframe::App for App {
         });
         let mut skip_text = false;
         raw.events.retain(|event| {
-            if matches!(event,egui::Event::Text(_)) && std::mem::take(&mut skip_text) {
+            if matches!(event, egui::Event::Text(_)) && std::mem::take(&mut skip_text) {
                 return false;
             }
             if self.state.view.overlays.confirm.is_some() {
-                return !matches!(event,egui::Event::Key{..}|egui::Event::Text(_));
+                return !matches!(event, egui::Event::Key { .. } | egui::Event::Text(_));
             }
             if let egui::Event::Key {
                 key,
@@ -167,6 +169,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 demo,
                 input: Default::default(),
                 router: Default::default(),
+                tabs: Default::default(),
                 sidebar: Default::default(),
                 pictures: Default::default(),
                 palette,
