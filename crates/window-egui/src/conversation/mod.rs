@@ -315,7 +315,14 @@ pub fn prompt(ui: &mut egui::Ui, id: WindowId, tab: &Tab, draw: &mut Draw<'_>) -
     } else {
         0.
     };
-    let extra = queue + if pending { 180. } else { 0. } + editor.extra();
+    let card_height = if !pending {
+        0.
+    } else if editor.card_folded() {
+        46.
+    } else {
+        196.
+    };
+    let extra = queue + card_height + editor.extra();
     let h = (rows as f32 * cell + 48. + extra).min(rect.height() * 0.65);
     let mut foot = rect.shrink(8.);
     foot.min.y = foot.max.y - h;
@@ -366,10 +373,7 @@ pub fn card_key(state: &State, event: &egui::Event) -> bool {
     else {
         return false;
     };
-    let Some(n) = prompt::digit(*key, *modifiers) else {
-        return false;
-    };
-    // In the console the digit is the program's: its own dialog takes it.
+    // In the console the digit/Enter is the program's: its own dialog takes it.
     let Some(tab) = state
         .view
         .content
@@ -381,13 +385,29 @@ pub fn card_key(state: &State, event: &egui::Event) -> bool {
     let Tab::Session(env, s) = tab else {
         return false;
     };
-    let Some(read) = tsumugi_core::question::pending(state.view.hosts.whole(env), s) else {
+    let read = tsumugi_core::question::pending(state.view.hosts.whole(env), s).or_else(|| {
+        tsumugi_core::held::asked_by(state.view.hosts.work(env), s)
+            .min_by_key(|h| h.paused)
+            .map(|h| &h.question)
+    });
+    let Some(read) = read else {
         return false;
     };
-    state
-        .editors
-        .0
-        .borrow_mut()
-        .get_mut(tab)
-        .is_some_and(|editor| editor.pick(n, read))
+    if let Some(n) = prompt::digit(*key, *modifiers) {
+        return state
+            .editors
+            .0
+            .borrow_mut()
+            .get_mut(tab)
+            .is_some_and(|editor| editor.pick(n, read));
+    }
+    if *key == Key::Enter && modifiers.is_none() {
+        return state
+            .editors
+            .0
+            .borrow_mut()
+            .get_mut(tab)
+            .is_some_and(|editor| editor.submit_card(read));
+    }
+    false
 }

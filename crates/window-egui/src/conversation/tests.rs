@@ -504,3 +504,31 @@ fn incoming_doc_truncates_after_twelve_lines_until_expanded() {
     assert!(has_more_full);
     assert_eq!(full.text.lines().count(), 15);
 }
+
+#[test]
+fn secret_question_deny_picks_option_one_as_an_answer() {
+    let read = tsumugi_protocol::QuestionRead {
+        wait: 7,
+        secrets: vec!["TOKEN".into()],
+        questions: vec![tsumugi_protocol::ChoiceQuestion {
+            header: String::new(),
+            text: "Need secret".into(),
+            multiple: false,
+            allows_own: false,
+            options: vec![tsumugi_protocol::ChoiceOption {
+                label: "Deny".into(),
+                about: String::new(),
+            }],
+        }],
+    };
+    let ask = super::prompt::test_deny_ask("s1", tsumugi_model::Agent::Generic, &read);
+    assert!(matches!(
+        ask,
+        Some(tsumugi_protocol::Ask::AnswerQuestions {
+            session,
+            wait: 7,
+            replies,
+            ..
+        }) if session == "s1" && replies.len() == 1 && replies[0].picked == [1]
+    ));
+}
