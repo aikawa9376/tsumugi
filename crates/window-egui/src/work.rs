@@ -3,7 +3,7 @@
 use crate::{client::State, part::Part, sidebar::Draw};
 use eframe::egui;
 use std::collections::BTreeSet;
-use tsumugi_core::{attach::Chosen, effect::Effect, msg::Msg};
+use tsumugi_core::{effect::Effect, msg::Msg};
 use tsumugi_model::EnvironmentId;
 use tsumugi_protocol::{Answer, Ask, TerminalHostStanding};
 use tsumugi_window_shared::link::failure;
@@ -198,6 +198,9 @@ impl Part for Work {
             } if state.reaches(&environment) && !target.starts_with("http") => {
                 open(vec![target], out)
             }
+            #[cfg(target_os = "macos")]
+            Effect::BrowseFiles(_) => out.push(Msg::Notice(crate::platform::DIALOG.into())),
+            #[cfg(not(target_os = "macos"))]
             Effect::BrowseFiles(into) => browse(state, into),
             Effect::KeepAttachment { into, mime, data } => {
                 let env = state.input_environment(into);
@@ -336,6 +339,7 @@ fn kept(into: tsumugi_core::attach::Input, answer: Answer) -> Vec<Msg> {
 }
 
 /// Asks the desktop for files, and tells which were chosen.
+#[cfg(not(target_os = "macos"))]
 fn browse(state: &State, into: tsumugi_core::attach::Input) {
     state.background(async move {
         let chosen = rfd::AsyncFileDialog::new()
@@ -346,7 +350,9 @@ fn browse(state: &State, into: tsumugi_core::attach::Input) {
         for handle in chosen.unwrap_or_default() {
             let path = handle.path().to_path_buf();
             match std::fs::metadata(&path) {
-                Ok(meta) if meta.is_file() => files.push(Chosen::sized(path, meta.len())),
+                Ok(meta) if meta.is_file() => {
+                    files.push(tsumugi_core::attach::Chosen::sized(path, meta.len()))
+                }
                 Ok(_) => out.push(Msg::Notice(format!("{} is not a file", path.display()))),
                 Err(e) => out.push(Msg::Notice(format!("Cannot read {}: {e}", path.display()))),
             }

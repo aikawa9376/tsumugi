@@ -8,12 +8,13 @@ use tsumugi_model::paths;
 use tsumugi_term::Palette;
 use tsumugi_window_shared::themes::palette_of;
 
-#[cfg(target_os="macos")]
+#[cfg(target_os = "macos")]
 use platform::open_command;
-#[cfg(target_os="linux")]
+#[cfg(target_os = "linux")]
 use tsumugi_sys::desktop::open_command;
 mod a11y;
 mod board;
+#[cfg_attr(target_os = "macos", path = "platform/browser.rs")]
 mod browser;
 mod capture;
 mod chrome;

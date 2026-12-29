@@ -191,7 +191,7 @@ fn native_menu_ids_dispatch_the_actions_they_name() {
     }
 }
 
-#[cfg(target_os="macos")]
+#[cfg(target_os = "macos")]
 #[test]
 fn only_the_selected_option_key_sends_alt() {
     use tsumugi_core::settings::OptionAsAlt::*;
@@ -202,22 +202,32 @@ fn only_the_selected_option_key_sends_alt() {
     assert!(platform::as_alt(Both, Option::None));
 }
 
-#[cfg(target_os="macos")]
+#[cfg(target_os = "macos")]
 #[test]
 fn finder_reveal_keeps_the_path_as_one_argument() {
-    let cmd=platform::open_command(&["-R".into(),"/a b".into()]).unwrap();
-    assert_eq!(cmd.get_program(),"/usr/bin/open");
-    assert_eq!(cmd.get_args().collect::<Vec<_>>(), ["-R","/a b"]);
+    let cmd = platform::open_command(&["-R".into(), "/a b".into()]).unwrap();
+    assert_eq!(cmd.get_program(), "/usr/bin/open");
+    assert_eq!(cmd.get_args().collect::<Vec<_>>(), ["-R", "/a b"]);
 }
 
-#[cfg(target_os="macos")]
+#[cfg(target_os = "macos")]
 #[test]
 fn unavailable_file_dialog_and_browser_explain_the_platform() {
     use tsumugi_core::effect::Effect;
-    let mut out=Vec::new();
-    let state=client::State::default();
-    let mut part=browser::part();
-    assert!(part.effect(&state,Effect::ReopenPage{environment:tsumugi_model::EnvironmentId::default(),worktree:Default::default()},&mut out).is_none());
+    let mut out = Vec::new();
+    let state = client::State::default();
+    let mut part = browser::part();
+    assert!(
+        part.effect(
+            &state,
+            Effect::ReopenPage {
+                environment: tsumugi_model::EnvironmentId::default(),
+                worktree: Default::default()
+            },
+            &mut out
+        )
+        .is_none()
+    );
     assert!(matches!(&out[..],[Msg::Notice(text)] if text.contains("macOS")));
     assert!(platform::DIALOG.contains("macOS"));
 }

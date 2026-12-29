@@ -147,7 +147,7 @@ pub fn show_shortcuts(keymap: &Keymap) {
     });
 }
 
-use egui::{Event,Key};
+use egui::{Event, Key};
 use tsumugi_core::settings::OptionAsAlt;
 
 pub fn as_alt(setting: OptionAsAlt, side: Option<Key>) -> bool {
@@ -159,50 +159,82 @@ pub fn as_alt(setting: OptionAsAlt, side: Option<Key>) -> bool {
     }
 }
 
-pub fn option(events:&mut Vec<Event>, setting:OptionAsAlt, grid:bool) {
+pub fn option(events: &mut Vec<Event>, setting: OptionAsAlt, grid: bool) {
     thread_local! { static SIDE: std::cell::Cell<Option<Key>> = const { std::cell::Cell::new(None) }; }
-    let mut skip_text=false;
-    events.retain_mut(|event|{
-        if std::mem::take(&mut skip_text) && matches!(event,Event::Text(_)){return false;}
+    let mut skip_text = false;
+    events.retain_mut(|event| {
+        if std::mem::take(&mut skip_text) && matches!(event, Event::Text(_)) {
+            return false;
+        }
         match event {
-            Event::WindowFocused(false)=>SIDE.set(None),
-            Event::Key{key,physical_key,pressed,modifiers,..}=>{
-                let code=physical_key.unwrap_or(*key);
-                if matches!(code,Key::AltLeft|Key::AltRight){
-                    if *pressed { SIDE.set(Some(code)); } else if SIDE.get()==Some(code){SIDE.set(None);}
+            Event::WindowFocused(false) => SIDE.set(None),
+            Event::Key {
+                key,
+                physical_key,
+                pressed,
+                modifiers,
+                ..
+            } => {
+                let code = physical_key.unwrap_or(*key);
+                if matches!(code, Key::AltLeft | Key::AltRight) {
+                    if *pressed {
+                        SIDE.set(Some(code));
+                    } else if SIDE.get() == Some(code) {
+                        SIDE.set(None);
+                    }
                     return false;
                 }
                 if grid && modifiers.alt {
-                    modifiers.alt=as_alt(setting,SIDE.get());
+                    modifiers.alt = as_alt(setting, SIDE.get());
                     if modifiers.alt && *pressed {
                         // The following text contains the character composed with Option.
-                        *key=code;
-                        skip_text=true;
+                        *key = code;
+                        skip_text = true;
                     }
                 }
             }
-            _=>{}
+            _ => {}
         }
         true
     });
 }
 
-pub fn open_command(args:&[std::ffi::OsString])->Option<std::process::Command>{
-    let mut command=std::process::Command::new("/usr/bin/open");
+pub fn open_command(args: &[std::ffi::OsString]) -> Option<std::process::Command> {
+    let mut command = std::process::Command::new("/usr/bin/open");
     command.args(args);
     Some(command)
 }
 
 pub enum Clip {
     Text(String),
-    Image {mime:String,bytes:Vec<u8>},
+    Image { mime: String, bytes: Vec<u8> },
 }
 
-pub fn read_clipboard()->Result<Option<Clip>,arboard::Error>{
-    let mut clipboard=arboard::Clipboard::new()?;
-    if let Ok(text)=clipboard.get_text() && !text.is_empty(){return Ok(Some(Clip::Text(text)));}
-    let pixels=clipboard.get_image()?;
-    let mut png=std::io::Cursor::new(Vec::new());
-    if image::write_buffer_with_format(&mut png,&pixels.bytes,pixels.width as u32,pixels.height as u32,image::ExtendedColorType::Rgba8,image::ImageFormat::Png).is_err(){return Ok(None);}
-    Ok(Some(Clip::Image{mime:"image/png".into(),bytes:png.into_inner()}))
+pub fn read_clipboard() -> Result<Option<Clip>, arboard::Error> {
+    let mut clipboard = arboard::Clipboard::new()?;
+    if let Ok(text) = clipboard.get_text()
+        && !text.is_empty()
+    {
+        return Ok(Some(Clip::Text(text)));
+    }
+    let pixels = clipboard.get_image()?;
+    let mut png = std::io::Cursor::new(Vec::new());
+    if image::write_buffer_with_format(
+        &mut png,
+        &pixels.bytes,
+        pixels.width as u32,
+        pixels.height as u32,
+        image::ExtendedColorType::Rgba8,
+        image::ImageFormat::Png,
+    )
+    .is_err()
+    {
+        return Ok(None);
+    }
+    Ok(Some(Clip::Image {
+        mime: "image/png".into(),
+        bytes: png.into_inner(),
+    }))
 }
+
+pub const DIALOG: &str = "File dialogs are unavailable in the macOS egui preview.";

@@ -232,7 +232,7 @@ impl Part for Stage {
         None
     }
     fn show(&mut self, ctx: &egui::Context, draw: &mut Draw<'_>) {
-        #[cfg(any(target_os = "linux",target_os = "macos"))]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         attachments::receive(ctx, draw);
         if std::mem::take(&mut self.close) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
