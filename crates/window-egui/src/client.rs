@@ -43,6 +43,9 @@ pub fn allowed(request: &Request) -> bool {
             | Request::Snapshot
             | Request::ReadAgain
             | Request::Rename { .. }
+            | Request::TerminalOpened { .. }
+            | Request::TerminalClosed { .. }
+            | Request::Release { .. }
     )
 }
 
@@ -125,6 +128,9 @@ impl State {
     }
 
     pub fn receive(&mut self) {
+        for msg in self.terminals.receive() {
+            self.dispatch(msg);
+        }
         while let Some(event) = self.events.as_ref().and_then(|rx| rx.try_recv().ok()) {
             match &event {
                 Event::Snapshot(_) => self.problem = None,

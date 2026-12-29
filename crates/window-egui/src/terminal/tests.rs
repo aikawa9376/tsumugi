@@ -48,3 +48,11 @@ fn session_and_shell_resolve_different_namespaces() {
     );
     assert_eq!(number(&Tab::Session(env, "external".into())), None);
 }
+
+#[test]
+fn launch_and_release_do_not_grant_permission_to_end_a_session() {
+    use tsumugi_protocol::Request;
+    assert!(crate::client::allowed(&Request::Release { id: 42 }));
+    assert!(crate::client::allowed(&Request::TerminalClosed { id: 42 }));
+    assert!(!crate::client::allowed(&Request::Relist));
+}

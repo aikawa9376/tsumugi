@@ -6,6 +6,7 @@ mod media;
 #[cfg(unix)]
 mod nvim;
 mod reader;
+mod start;
 #[cfg(test)]
 mod tests;
 use crate::{client::State, pane_router};
@@ -40,10 +41,13 @@ use tsumugi_term::{Daemon, Palette, Pane, Screen, Size};
 pub struct Hub(Rc<RefCell<Store>>);
 #[derive(Default)]
 struct Store {
+    pending: Vec<start::Pending>,
+    ready: HashMap<Tab, start::Ready>,
     context: Option<Services>,
     entries: HashMap<Tab, Entry>,
 }
 struct Services {
+    link: tsumugi_window_shared::link::Link,
     gpu: RenderState,
     ctx: egui::Context,
     runtime: Handle,
@@ -89,6 +93,7 @@ impl Hub {
         if let (Some(gpu), Some(runtime), Some(link)) = (gpu, &state.runtime, &state.link) {
             s.context = Some(Services {
                 ctx: ctx.clone(),
+                link: link.clone(),
                 gpu: gpu.clone(),
                 runtime: runtime.clone(),
                 daemon: link.daemon(),
@@ -142,7 +147,12 @@ impl pane_router::Pane for Hub {
             return false;
         }
         let mut store = self.0.borrow_mut();
-        let Store { context, entries } = &mut *store;
+        let Store {
+            context,
+            entries,
+            ready,
+            ..
+        } = &mut *store;
         let Some(s) = context else { return false };
         if content::runs_nothing(&view.hosts, tab) {
             entries.remove(tab);
@@ -170,7 +180,7 @@ impl pane_router::Pane for Hub {
             entries.remove(tab);
         }
         if !entries.contains_key(tab) {
-            match Entry::new(ui.ctx(), s, n, rect, font, family) {
+            match Entry::new(ui.ctx(), s, n, rect, font, family, ready.remove(tab)) {
                 Ok(e) => {
                     entries.insert(tab.clone(), e);
                 }
@@ -194,6 +204,18 @@ impl pane_router::Pane for Hub {
             && e.error.is_none()
         {
             if p.program_exited() {
+                if let Tab::Terminal(env, id) = tab
+                    && tsumugi_core::tree::terminals(view.hosts.work(env))
+                        .iter()
+                        .any(|t| {
+                            t.id == *id && t.program != tsumugi_model::TerminalProgram::Command
+                        })
+                {
+                    out.push(Msg::ShellClosed {
+                        environment: env.clone(),
+                        id: *id,
+                    });
+                }
                 ui.label("Program exited");
                 return true;
             }
@@ -298,43 +320,52 @@ impl Entry {
         rect: Rect,
         font: f32,
         family: &str,
+        ready: Option<start::Ready>,
     ) -> Result<Self, String> {
         let mut display = gpu::Display::new(&s.gpu, font, family)?;
         let size = display.resize(rect, ctx.pixels_per_point(), font);
         let (tx, attached) = mpsc::channel();
-        let visible = Arc::new(AtomicBool::new(true));
-        let on = visible.clone();
-        let images = media::Images::default();
-        let dirty = images.dirty.clone();
-        dirty.store(true, Ordering::Relaxed);
-        let ctx = ctx.clone();
-        let daemon = s.daemon.clone();
-        let palette = s.palette.clone();
-        s.runtime.spawn(async move {
-            let wake = ctx.clone();
-            let result = Pane::attach(&daemon, id, size, &palette, move || {
-                dirty.store(true, Ordering::Relaxed);
-                if on.load(Ordering::Relaxed) {
-                    wake.request_repaint();
+        let mut images = media::Images::default();
+        let (visible, pane, palette) = if let Some(r) = ready {
+            r.pane.resize(size);
+            images.dirty = r.dirty;
+            (r.visible, Some(r.pane), r.palette)
+        } else {
+            let visible = Arc::new(AtomicBool::new(true));
+            let on = visible.clone();
+
+            let dirty = images.dirty.clone();
+            dirty.store(true, Ordering::Relaxed);
+            let ctx = ctx.clone();
+            let daemon = s.daemon.clone();
+            let palette = s.palette.clone();
+            s.runtime.spawn(async move {
+                let wake = ctx.clone();
+                let result = Pane::attach(&daemon, id, size, &palette, move || {
+                    dirty.store(true, Ordering::Relaxed);
+                    if on.load(Ordering::Relaxed) {
+                        wake.request_repaint();
+                    }
+                })
+                .await
+                .map(Arc::new)
+                .map_err(|err| err.to_string());
+                if tx.send(result).is_ok() {
+                    ctx.request_repaint();
                 }
-            })
-            .await
-            .map(Arc::new)
-            .map_err(|err| err.to_string());
-            if tx.send(result).is_ok() {
-                ctx.request_repaint();
-            }
-        });
+            });
+            (visible, None, s.palette.clone())
+        };
         Ok(Self {
             visible,
             seen: true,
             attached,
-            pane: None,
+            pane,
             error: None,
             retry: Instant::now(),
             display,
             images,
-            palette: s.palette.clone(),
+            palette,
             reader: None,
             #[cfg(unix)]
             editor: None,

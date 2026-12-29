@@ -29,11 +29,16 @@ impl Hub {
         probe.reader = e.reader.as_ref().map(reader::Reader::at);
     }
     pub fn effect(&self, view: &ViewState, effect: &Effect) -> bool {
+        if let Effect::StartTerminal(ask) = effect {
+            return self.start(view, ask);
+        }
         let Some(tab) = target(view) else {
             return false;
         };
         let mut store = self.0.borrow_mut();
-        let Store { context, entries } = &mut *store;
+        let Store {
+            context, entries, ..
+        } = &mut *store;
         let (Some(s), Some(e)) = (context, entries.get_mut(tab)) else {
             return false;
         };
