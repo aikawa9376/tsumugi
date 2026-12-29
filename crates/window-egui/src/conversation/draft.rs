@@ -252,3 +252,22 @@ fn launch(
         }
     });
 }
+
+#[test]
+fn pictures_alone_keep_a_draft_mark() {
+    assert!(written("", 1));
+    assert!(!written("", 0));
+}
+
+fn written(text: &str, pictures: usize) -> bool {
+    !text.is_empty() || pictures > 0
+}
+
+impl super::Editors {
+    pub(crate) fn has_draft(&self, tab: &Tab) -> bool {
+        self.0
+            .borrow()
+            .get(tab)
+            .is_some_and(|e| written(&e.text, e.images.len()))
+    }
+}
