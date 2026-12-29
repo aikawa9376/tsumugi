@@ -15,7 +15,6 @@ use tsumugi_core::{
 pub struct Draw<'a> {
     pub state: &'a State,
     /// None where the window has no GPU, as in a test.
-    #[expect(dead_code, reason = "the terminal pane is the first to draw with it")]
     pub gpu: Option<&'a eframe::egui_wgpu::RenderState>,
     pub theme: &'a Theme,
     pub pictures: &'a mut Pictures,

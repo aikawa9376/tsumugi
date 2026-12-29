@@ -27,8 +27,12 @@ impl App {
             pictures: &mut self.pictures,
             out: &mut out,
         };
+        draw.state
+            .terminals
+            .begin(ui.ctx(), draw.gpu, draw.state, &self.palette);
         self.sidebar.show(ui, &mut draw);
         self.tabs.show(ui, &mut draw, &mut self.router);
+        self.state.terminals.end();
         sidebar::confirm(ui.ctx(), &self.state.view, &mut out);
         if !out.is_empty() {
             for msg in out {

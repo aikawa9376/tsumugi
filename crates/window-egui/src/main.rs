@@ -45,7 +45,10 @@ impl eframe::App for App {
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
         let now = Instant::now();
         self.input.guard(&mut raw.events, now);
-        if self.demo.is_some() || self.state.view.overlays.confirm.is_some() {
+        if self.demo.is_some()
+            || self.state.view.overlays.confirm.is_some()
+            || egui::Popup::is_any_open(ctx)
+        {
             return;
         }
         let mut editing = ctx.memory(|m| {
@@ -54,9 +57,6 @@ impl eframe::App for App {
         let mut out = Vec::new();
         let mut skip_text = false;
         terminal::shortcuts(ctx, &self.state, &mut raw.events, editing);
-        if !editing && terminal::input(ctx, &mut self.state, &mut raw.events, &mut self.keys, now) {
-            return;
-        }
         raw.events.retain(|event| {
             if matches!(event, egui::Event::Text(_)) && std::mem::take(&mut skip_text) {
                 return false;
@@ -132,14 +132,7 @@ impl eframe::App for App {
                     self.state.receive();
                     self.state.timers(ui.ctx());
                     self.state.publish();
-                    self.state.terminals.begin(
-                        ui.ctx(),
-                        frame.wgpu_render_state(),
-                        &self.state,
-                        &self.palette,
-                    );
                     self.shell(ui, frame.wgpu_render_state());
-                    self.state.terminals.end();
                 }
             });
         if ui.ctx().will_discard() {
@@ -195,12 +188,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             } else {
                 (client::State::open(ctx.clone())?, None)
             };
-            let router = pane_router::Router::default().with_terminal(state.terminals.clone());
             Ok(Box::new(App {
                 state,
                 demo,
                 input: Default::default(),
-                router,
+                router: Default::default(),
                 tabs: Default::default(),
                 sidebar: Default::default(),
                 pictures: Default::default(),
