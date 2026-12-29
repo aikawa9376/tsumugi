@@ -15,8 +15,8 @@ use tsumugi_core::{
 };
 
 const NARROW: f32 = 240.;
-const GAP: f32 = 10.;
-const PAD: f32 = 10.;
+const GAP: f32 = 12.;
+const PAD: f32 = 12.;
 
 /// A choice of the board's bar, lit while it is on.
 fn chip(ui: &mut Ui, theme: &Theme, on: bool, label: &str, count: Option<usize>) -> Response {
@@ -54,7 +54,7 @@ pub(super) fn show(ui: &mut Ui, id: WindowId, tab: &Tab, changed: bool, draw: &m
     let completions = &state.view.tree.completions;
     let lanes = b.lanes_with(&state.hosts, Some(&state.readings), completions);
     egui::Frame::new()
-        .inner_margin(egui::Margin::symmetric(8, 6))
+        .inner_margin(egui::Margin::symmetric(16, 8))
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing = vec2(6., 6.);
             bar(ui, id, tab, lanes.iter().map(|l| l.cards.len()).sum(), draw);
@@ -174,7 +174,7 @@ fn column(
 ) {
     let theme = draw.theme;
     let painter = ui.painter();
-    painter.rect_filled(rect, 8., theme.var("--side"));
+    painter.rect_filled(rect, 10., theme.var("--side"));
     let y = rect.top() + 18.;
     let ink = theme.var("--text-2");
     let left = pos2(rect.left() + 12., y);
@@ -189,7 +189,7 @@ fn column(
     let font = FontId::proportional(12.);
     let count = cards.len().to_string();
     painter.text(right, Align2::RIGHT_CENTER, count, font, theme.quiet);
-    let inner = Rect::from_min_max(rect.min + vec2(8., 36.), rect.max - vec2(8., 6.));
+    let inner = Rect::from_min_max(rect.min + vec2(8., 37.), rect.max - vec2(8., 8.));
     let mut ui = ui.new_child(
         egui::UiBuilder::new()
             .id_salt(lane.label())
@@ -286,7 +286,7 @@ fn card(ui: &mut Ui, id: WindowId, c: &Card, on: bool, draw: &mut Draw<'_>) -> R
     r.widget_info(|| WidgetInfo::selected(Role::ListItem, true, on, &c.name));
     let tone = theme.tone(c.tone());
     let ground = if r.hovered() { "--select" } else { "--raised" };
-    let edge = if on {
+    let edge = if on || r.has_focus() {
         theme.accent
     } else {
         theme.var("--line")
@@ -296,7 +296,7 @@ fn card(ui: &mut Ui, id: WindowId, c: &Card, on: bool, draw: &mut Draw<'_>) -> R
     let side = Rect::from_min_size(rect.min + vec2(0., 5.), vec2(2., rect.height() - 10.));
     painter.rect_filled(side, 1., tone);
 
-    let y = rect.top() + PAD + 9.;
+    let y = rect.top() + 8. + 9.;
     let mut left = rect.left() + PAD;
     if let Some(agent) = c.agent {
         let mark = Rect::from_center_size(pos2(left + 7., y).round(), vec2(14., 14.));
@@ -319,7 +319,7 @@ fn card(ui: &mut Ui, id: WindowId, c: &Card, on: bool, draw: &mut Draw<'_>) -> R
 
     let mut pen = Pen {
         rect,
-        y: rect.top() + PAD + 24.,
+        y: rect.top() + 8. + 24.,
     };
     let (said, quiet) = (theme.var("--text-2"), theme.var("--text-3"));
     if let Some(text) = &c.last_user {
@@ -390,7 +390,7 @@ fn card(ui: &mut Ui, id: WindowId, c: &Card, on: bool, draw: &mut Draw<'_>) -> R
     let place = theme::line(&painter, &place, font, quiet, right - left);
     painter.galley(pos2(left, y - place.size().y / 2.), place, quiet);
 
-    let wrote = (y + 9. + PAD - rect.top()).ceil();
+    let wrote = (y + 9. + 8. - rect.top()).ceil();
     if (wrote - height).abs() > 0.5 {
         ui.data_mut(|d| d.insert_temp(key, wrote));
         ui.ctx().request_repaint();

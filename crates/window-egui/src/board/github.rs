@@ -452,83 +452,89 @@ impl Page {
                             theme.var("--line")
                         };
                         let frame = egui::Frame::NONE
-                            .fill(if is_selected {
-                                theme.var("--select")
-                            } else {
-                                theme.var("--raised")
-                            })
-                            .stroke((1., border))
-                            .corner_radius(6.)
-                            .inner_margin(egui::Margin::symmetric(10, 8));
+                            .fill(theme.var("--ground"))
+                            .stroke((if is_selected { 2. } else { 1. }, border))
+                            .corner_radius(6.);
                         let card_r = frame.show(ui, |ui| {
-                            ui.horizontal_wrapped(|ui| {
-                                let head_r = ui.add(
-                                    egui::Button::new(
-                                        RichText::new(format!("@{}", p.author))
-                                            .font(theme::bold(12.5)),
-                                    )
-                                    .frame(false),
-                                );
-                                if head_r.clicked() {
-                                    self.selected = Some(i);
-                                    draw.out.push(Msg::WindowFocus(id));
-                                }
-                                ui.label(
-                                    RichText::new(p.did.words())
-                                        .size(12.)
-                                        .color(theme.var("--text-3")),
-                                );
-                                if let Some(at) = parse_utc(&p.at) {
-                                    ui.label(
-                                        RichText::new(ago(now.saturating_sub(at)))
-                                            .size(11.5)
-                                            .color(theme.var("--text-3")),
-                                    );
-                                }
-                                if let Some(t) = &p.thread {
-                                    ui.label(
-                                        RichText::new(&t.path)
-                                            .monospace()
-                                            .size(11.5)
-                                            .color(theme.var("--coord")),
-                                    );
-                                    let (word, ink) = if t.resolved {
-                                        ("Resolved", theme.var("--done"))
-                                    } else {
-                                        ("Open", theme.var("--wait"))
-                                    };
-                                    ui.label(RichText::new(word).size(11.5).color(ink));
-                                }
-                                ui.with_layout(
-                                    egui::Layout::right_to_left(egui::Align::Center),
-                                    |ui| {
+                            ui.spacing_mut().item_spacing.y = 0.;
+                            egui::Frame::NONE
+                                .fill(theme.var("--raised"))
+                                .inner_margin(egui::Margin::symmetric(16, 8))
+                                .show(ui, |ui| {
+                                    ui.set_min_width(ui.available_width());
+                                    ui.horizontal_wrapped(|ui| {
+                                        let head_r = ui.add(
+                                            egui::Button::new(
+                                                RichText::new(format!("@{}", p.author))
+                                                    .font(theme::bold(12.5)),
+                                            )
+                                            .frame(false),
+                                        );
+                                        if head_r.clicked() {
+                                            self.selected = Some(i);
+                                            draw.out.push(Msg::WindowFocus(id));
+                                        }
+                                        ui.label(
+                                            RichText::new(p.did.words())
+                                                .size(12.)
+                                                .color(theme.var("--text-3")),
+                                        );
+                                        if let Some(at) = parse_utc(&p.at) {
+                                            ui.label(
+                                                RichText::new(ago(now.saturating_sub(at)))
+                                                    .size(11.5)
+                                                    .color(theme.var("--text-3")),
+                                            );
+                                        }
                                         if let Some(t) = &p.thread {
-                                            let lbl =
-                                                if t.resolved { "Unresolve" } else { "Resolve" };
-                                            let r = ui.small_button(lbl);
-                                            a11y::button(&r, lbl);
-                                            if r.clicked() {
-                                                card_action = Some((i, Github::Resolve));
-                                            }
+                                            ui.label(
+                                                RichText::new(&t.path)
+                                                    .monospace()
+                                                    .size(11.5)
+                                                    .color(theme.var("--coord")),
+                                            );
+                                            let (word, ink) = if t.resolved {
+                                                ("Resolved", theme.var("--done"))
+                                            } else {
+                                                ("Open", theme.var("--wait"))
+                                            };
+                                            ui.label(RichText::new(word).size(11.5).color(ink));
                                         }
-                                        if !p.id.is_empty() {
-                                            let r = ui.small_button("React");
-                                            a11y::button(&r, "React to post");
-                                            if r.clicked() {
-                                                card_action = Some((i, Github::React));
-                                            }
-                                        }
-                                        let r = ui.small_button("Reply");
-                                        a11y::button(&r, "Reply to post");
-                                        if r.clicked() {
-                                            card_action = Some((i, Github::Reply));
-                                        }
-                                    },
-                                );
-                            });
+                                        ui.with_layout(
+                                            egui::Layout::right_to_left(egui::Align::Center),
+                                            |ui| {
+                                                if let Some(t) = &p.thread {
+                                                    let lbl = if t.resolved {
+                                                        "Unresolve"
+                                                    } else {
+                                                        "Resolve"
+                                                    };
+                                                    let r = ui.small_button(lbl);
+                                                    a11y::button(&r, lbl);
+                                                    if r.clicked() {
+                                                        card_action = Some((i, Github::Resolve));
+                                                    }
+                                                }
+                                                if !p.id.is_empty() {
+                                                    let r = ui.small_button("React");
+                                                    a11y::button(&r, "React to post");
+                                                    if r.clicked() {
+                                                        card_action = Some((i, Github::React));
+                                                    }
+                                                }
+                                                let r = ui.small_button("Reply");
+                                                a11y::button(&r, "Reply to post");
+                                                if r.clicked() {
+                                                    card_action = Some((i, Github::Reply));
+                                                }
+                                            },
+                                        );
+                                    });
+                                });
                             if !p.body.trim().is_empty() {
-                                ui.add_space(4.);
-                                crate::details::markdown(ui, &p.body, draw);
+                                egui::Frame::NONE.inner_margin(16.).show(ui, |ui| {
+                                    crate::details::markdown(ui, &p.body, draw);
+                                });
                             }
                             if !p.reactions.is_empty() {
                                 ui.add_space(4.);
@@ -556,7 +562,7 @@ impl Page {
                             card_r.response.scroll_to_me(Some(egui::Align::Min));
                             self.follow = false;
                         }
-                        ui.add_space(6.);
+                        ui.add_space(16.);
                     }
 
                     // Pull request files with viewed toggle and coloured diff patches.

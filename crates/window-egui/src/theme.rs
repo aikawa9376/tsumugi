@@ -120,7 +120,7 @@ impl Theme {
         visuals.override_text_color = Some(color(c.text));
         visuals.hyperlink_color = color(c.accent);
         visuals.text_cursor.blink = false;
-        visuals.selection.bg_fill = var("--select");
+        visuals.selection.bg_fill = var("--raised").lerp_to_gamma(var("--accent"), 0.45);
         visuals.selection.stroke.color = color(c.text);
         visuals.extreme_bg_color = var("--raised");
         visuals.text_edit_bg_color = Some(var("--raised"));
@@ -278,6 +278,15 @@ pub fn keycap(ui: &mut egui::Ui, keys: &str, theme: &Theme) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn selected_text_stands_out_inside_the_selected_row() {
+        let ctx = egui::Context::default();
+        let theme = Theme::apply(&ctx, &Palette::default());
+        let selection = ctx.global_style().visuals.selection.bg_fill;
+        assert_ne!(selection, theme.var("--select"));
+        assert_ne!(selection, theme.var("--raised"));
+    }
 
     #[test]
     fn every_colour_this_window_names_is_one_of_the_old_windows() {

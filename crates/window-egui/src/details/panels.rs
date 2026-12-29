@@ -371,6 +371,7 @@ pub(super) fn session_head(
     details: &d::Details,
     work: Option<Work<'_>>,
     now: u64,
+    previous: &mut super::extras::Previous,
 ) {
     let state = draw.state;
     let shown = &details.shown;
@@ -431,6 +432,19 @@ pub(super) fn session_head(
             ui.label(RichText::new(&bot.name).size(12.5).strong());
         });
         bot_actions(ui, draw, &shown.environment, bot, true);
+        if s.started_as.is_none()
+            && s.home_chat
+                .as_ref()
+                .map_or_else(|| bot.is_home(s.started_dir()), |id| id == &bot.id)
+        {
+            previous.show(
+                ui,
+                draw,
+                bot,
+                Some((s.session_id.clone(), s.state.clone())),
+                now,
+            );
+        }
     }
 }
 
@@ -439,6 +453,8 @@ pub(super) fn bot_head(
     draw: &mut Draw<'_>,
     details: &d::Details,
     work: Option<Work<'_>>,
+    now: u64,
+    previous: &mut super::extras::Previous,
 ) {
     let shown = &details.shown;
     let Some(w) = work.as_deref() else {
@@ -474,6 +490,7 @@ pub(super) fn bot_head(
     rows::fact(ui, draw, "Project", project);
     rows::fact_badge(ui, draw, "Home Chat", "Not started", "idle", None, false);
     bot_actions(ui, draw, &shown.environment, bot, false);
+    previous.show(ui, draw, bot, None, now);
 }
 
 fn bot_actions(

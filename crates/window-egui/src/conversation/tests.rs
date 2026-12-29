@@ -532,3 +532,69 @@ fn secret_question_deny_picks_option_one_as_an_answer() {
         }) if session == "s1" && replies.len() == 1 && replies[0].picked == [1]
     ));
 }
+
+#[test]
+fn showing_a_prompt_preserves_the_draft_and_resets_recall() {
+    use tsumugi_core::{content::Tab, effect::Effect, state::ViewState};
+    let editors = super::Editors::default();
+    let view = ViewState::default();
+    let tab = Tab::Session(Default::default(), "a".into());
+    editors.add(&tab, "draft");
+    editors
+        .0
+        .borrow_mut()
+        .get_mut(&tab)
+        .unwrap()
+        .recall(true, vec!["first".into(), "second".into()]);
+    assert!(editors.effect(&view, &Effect::PromptShow(Some(tab.clone()))));
+    let mut all = editors.0.borrow_mut();
+    let e = all.get_mut(&tab).unwrap();
+    assert_eq!(e.text, "second");
+    e.recall(true, vec![]);
+    assert_eq!(e.text, "second");
+}
+
+#[test]
+fn completion_can_arrive_before_the_prompt_has_a_field() {
+    use tsumugi_core::{content::Tab, effect::Effect, state::ViewState};
+    let editors = super::Editors::default();
+    let mut view = ViewState::default();
+    let tab = Tab::Session(Default::default(), "a".into());
+    view.content.windows.open_tab(tab.clone());
+    for path in ["a", "b"] {
+        assert!(editors.effect(&view, &Effect::PromptRoot(Some(path.into()))));
+    }
+    assert_eq!(editors.0.borrow()[&tab].completion.len(), 1);
+}
+
+#[test]
+fn a_send_without_a_destination_retains_the_prompt() {
+    use tsumugi_core::{effect::Effect, msg::Msg};
+    let mut out = vec![];
+    assert!(
+        super::part()
+            .effect(
+                &crate::client::State::default(),
+                Effect::SendPrompt(Default::default()),
+                &mut out
+            )
+            .is_none()
+    );
+    assert!(matches!(out.as_slice(), [Msg::PromptRetained]));
+}
+
+#[test]
+fn taking_an_absent_prompt_releases_the_send() {
+    use tsumugi_core::{effect::Effect, msg::Msg};
+    let mut out = vec![];
+    assert!(
+        super::part()
+            .effect(
+                &crate::client::State::default(),
+                Effect::TakePrompt,
+                &mut out
+            )
+            .is_none()
+    );
+    assert!(matches!(out.as_slice(), [Msg::PromptEmpty]));
+}

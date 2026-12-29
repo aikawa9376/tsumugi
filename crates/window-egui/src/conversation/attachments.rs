@@ -57,8 +57,8 @@ impl Editor {
             ..Default::default()
         }
     }
-    pub fn plus(&self, ui: &mut egui::Ui, out: &mut Vec<Msg>) {
-        let button = ui.button("＋");
+    pub fn plus(&self, ui: &mut egui::Ui, out: &mut Vec<Msg>, ink: egui::Color32) {
+        let button = ui.button(egui::RichText::new("＋").color(ink));
         crate::a11y::button(&button, "Attach file or image");
         if button.clicked() {
             ui.data_mut(|d| d.insert_temp(anchor(), button.rect.left_top()));

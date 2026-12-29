@@ -18,6 +18,7 @@ use std::collections::BTreeSet;
 use std::collections::HashMap;
 use tsumugi_core::{
     content::{self, Tab, WindowId},
+    effect::Effect,
     msg::Msg,
     state::ViewState,
 };
@@ -239,7 +240,33 @@ impl Editors {
     }
     /// Carries out what the core has for the prompt shown.
     pub fn effect(&self, view: &ViewState, effect: &tsumugi_core::effect::Effect) -> bool {
-        if matches!(effect, tsumugi_core::effect::Effect::StartWriting)
+        if let Effect::PromptShow(tab) = effect {
+            // Each tab keeps its own buffer, cursor and attachments.
+            if let Some(tab) = tab
+                && let Some(editor) = self.0.borrow_mut().get_mut(tab)
+            {
+                editor.reset_recall();
+            }
+            return true;
+        }
+        if matches!(
+            effect,
+            Effect::PromptRoot(_) | Effect::PromptCommands(_) | Effect::PromptOffer(_)
+        ) {
+            if let Some(tab @ (Tab::Session(..) | Tab::Draft { .. })) = view.content.active() {
+                let mut all = self.0.borrow_mut();
+                let editor = all.entry(tab.clone()).or_default();
+                editor
+                    .completion
+                    .retain(|old| std::mem::discriminant(old) != std::mem::discriminant(effect));
+                editor.completion.push(effect.clone());
+                if let Some(field) = &editor.field {
+                    field.effect(effect);
+                }
+            }
+            return true;
+        }
+        if matches!(effect, Effect::StartWriting)
             && let Some(tab) = view.content.active()
         {
             self.start(tab);
@@ -324,7 +351,7 @@ pub fn prompt(ui: &mut egui::Ui, id: WindowId, tab: &Tab, draw: &mut Draw<'_>) -
     };
     let extra = queue + card_height + editor.extra();
     let h = (rows as f32 * cell + 48. + extra).min(rect.height() * 0.65);
-    let mut foot = rect.shrink(8.);
+    let mut foot = rect.shrink(14.);
     foot.min.y = foot.max.y - h;
     if !foot.is_positive() {
         return rect;
@@ -410,4 +437,61 @@ pub fn card_key(state: &State, event: &egui::Event) -> bool {
             .is_some_and(|editor| editor.submit_card(read));
     }
     false
+}
+
+struct Delivery;
+
+pub fn part() -> Box<dyn crate::part::Part> {
+    Box::new(Delivery)
+}
+
+impl crate::part::Part for Delivery {
+    fn effect(&mut self, state: &State, effect: Effect, out: &mut Vec<Msg>) -> Option<Effect> {
+        if matches!(effect, Effect::TakePrompt) {
+            if !state.editors.effect(&state.view, &effect) {
+                out.push(Msg::PromptEmpty);
+            }
+            return None;
+        }
+        if matches!(effect, Effect::PromptRecall { tab: None, .. }) {
+            return None;
+        }
+        let Effect::SendPrompt(taken) = effect else {
+            return Some(effect);
+        };
+        let Some(Tab::Session(env, session)) = taken.tab.as_ref() else {
+            out.push(Msg::PromptRetained);
+            return None;
+        };
+        if !state.connected_in(env) {
+            out.extend([Msg::PromptRetained, Msg::Notice("Host unavailable".into())]);
+            return None;
+        }
+        let ask = tsumugi_protocol::Ask::SubmitPrompt {
+            session: session.clone(),
+            agent: taken.agent,
+            text: taken.sent_text(),
+            images: taken.pictures(),
+            wait: None,
+        };
+        let (tx, rx) = std::sync::mpsc::channel();
+        let tab = Tab::Session(env.clone(), session.clone());
+        state
+            .editors
+            .0
+            .borrow_mut()
+            .entry(tab)
+            .or_default()
+            .submitted = Some(rx);
+        let environment = env.clone();
+        state.ask_in(&environment, ask, move |answer| {
+            if let Some(error) = tsumugi_window_shared::link::failure(answer) {
+                vec![Msg::PromptRetained, Msg::Notice(error)]
+            } else {
+                let _ = tx.send(*taken);
+                vec![Msg::PromptWent(true)]
+            }
+        });
+        None
+    }
 }
