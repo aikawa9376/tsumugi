@@ -7,6 +7,10 @@ identity and state. It never launches a host, changes settings or forwards
 keys to a session. Confirming Japanese composition consumes the confirming
 Enter. A quiet window schedules no continuous redraw.
 
+Navigate the tree, waiting sessions and Agents with Vim keys or the pointer.
+Filter the sidebar, rename sessions and arrange tabs across panes. Ending a
+session requires confirmation. Unavailable viewers identify the selected tab.
+
 ## Boundaries and parity
 
 Both windows reach work through the host socket. `window-shared` owns the
@@ -20,7 +24,7 @@ is relative to `crates/window-egui/src`.
 
 | Stage | Files | Parity check |
 | --- | --- | --- |
-| 2 | tree.rs, tabs.rs | Navigate projects, sessions, waiting work and tabs with Vim keys and the pointer. |
+| 2 | sidebar/, tabs/, pane_router.rs | Navigate projects, sessions, waiting work and tabs with Vim keys and the pointer. |
 | 3 | terminal.rs, nvim.rs | Type, resize, select and open menus over terminals and embedded Neovim. |
 | 4 | conversation.rs | Scroll streaming history and copy across offscreen rows. |
 | 5 | browser.rs | Browse pages with focus, IME and clipboard support. |
