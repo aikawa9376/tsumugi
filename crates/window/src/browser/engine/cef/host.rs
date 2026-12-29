@@ -12,6 +12,7 @@ use gtk::prelude::*;
 use tsumugi_cef::{Ask, PageId};
 
 use super::link::Link;
+mod dialogs;
 mod input;
 
 #[link(name = "gdk-3")]
@@ -497,6 +498,36 @@ impl Host {
     pub fn event(&self, event: tsumugi_cef::Surface) {
         use tsumugi_cef::Surface;
         match event {
+            Surface::Cursor(name) => {
+                if let Some(window) = self.area.window() {
+                    let display = self.area.display();
+                    let cursor = if name == "none" {
+                        gtk::gdk::Cursor::for_display(&display, gtk::gdk::CursorType::BlankCursor)
+                    } else {
+                        gtk::gdk::Cursor::from_name(&display, &name)
+                    };
+                    window.set_cursor(cursor.as_ref());
+                }
+            }
+            Surface::Tooltip(text) => self
+                .area
+                .set_tooltip_text((!text.is_empty()).then_some(text.as_str())),
+            Surface::Fullscreen(on) => {
+                if let Some(top) = self
+                    .area
+                    .toplevel()
+                    .and_then(|w| w.downcast::<gtk::Window>().ok())
+                {
+                    if on {
+                        top.fullscreen()
+                    } else {
+                        top.unfullscreen()
+                    }
+                }
+            }
+            Surface::Script { .. } | Surface::Files { .. } | Surface::Menu { .. } => {
+                dialogs::show(&self.area, &self.keys, event)
+            }
             Surface::Popup(rect) => {
                 let mut layers = self.surfaces.borrow_mut();
                 if let Some(rect) = rect {

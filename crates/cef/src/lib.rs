@@ -34,6 +34,10 @@ pub type PageId = u64;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Input {
+    Reply {
+        id: u64,
+        reply: Reply,
+    },
     Preedit {
         text: String,
         caret: u32,
@@ -191,7 +195,36 @@ pub struct Place {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Reply {
+    Text(Option<String>),
+    Files(Vec<String>),
+    Command(Option<i32>),
+}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Surface {
+    Cursor(String),
+    Tooltip(String),
+    Fullscreen(bool),
+    Script {
+        id: u64,
+        origin: String,
+        message: String,
+        alert: bool,
+        prompt: Option<String>,
+    },
+    Files {
+        id: u64,
+        title: String,
+        default: String,
+        folder: bool,
+        save: bool,
+        multiple: bool,
+    },
+    Menu {
+        id: u64,
+        at: [i32; 2],
+        items: Vec<(i32, String, bool)>,
+    },
     Popup(Option<[i32; 4]>),
     Caret([i32; 4]),
 }

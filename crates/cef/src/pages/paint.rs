@@ -145,6 +145,7 @@ pub(super) fn handler(own: Own) -> RenderHandler {
 pub(super) fn input(host: &BrowserHost, event: tsumugi_cef::Input) {
     use tsumugi_cef::{Input, Mouse};
     match event {
+        Input::Reply { .. } => {}
         Input::Commit(text) => host.ime_commit_text(Some(&CefString::from(text.as_str())), None, 0),
         Input::Preedit { text, caret } => {
             if text.is_empty() {
@@ -199,6 +200,14 @@ pub(super) fn input(host: &BrowserHost, event: tsumugi_cef::Input) {
             code,
             text,
         } => {
+            if !up && let Some(command) = dialogs::zoom(code, modifiers) {
+                host.zoom(command);
+                return;
+            }
+            if !up && code == 27 && host.is_fullscreen() != 0 {
+                host.exit_fullscreen(1);
+                return;
+            }
             let ch = text.encode_utf16().next().unwrap_or_default();
             let mut event = KeyEvent {
                 type_: if up {

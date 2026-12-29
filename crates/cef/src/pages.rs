@@ -10,6 +10,7 @@ use std::sync::{Arc, OnceLock};
 use cef::*;
 use tsumugi_cef::{Ask, PageId, Place, Tell};
 
+mod dialogs;
 mod paint;
 use crate::devtools;
 use crate::link::{Answer, Link};
@@ -21,6 +22,7 @@ pub static START: OnceLock<PathBuf> = OnceLock::new();
 
 #[derive(Default)]
 struct Page {
+    dialogs: HashMap<u64, dialogs::Pending>,
     view: paint::View,
     /// None until Chromium has made it.
     browser: Option<Browser>,
@@ -324,6 +326,10 @@ fn act(own: &Own, browser: &Browser, ask: Ask) {
     // The window knows nothing of the document a page is prepared on.
     let nowhere = own.with(|page| page.blank.is_some()) == Some(true);
     match ask {
+        Ask::Input {
+            event: tsumugi_cef::Input::Reply { id, reply },
+            ..
+        } => own.reply(id, reply),
         Ask::Input { event, .. } => paint::input(&host, event),
         Ask::Run { .. } if nowhere => {}
         Ask::Evaluate { call, .. } if nowhere => own.evaluated(call, None),
@@ -681,6 +687,9 @@ wrap_client! {
 
     impl Client {
  fn render_handler(&self)->Option<RenderHandler>{crate::wayland().then(||paint::handler(self.own.clone()))}
+        fn jsdialog_handler(&self)->Option<JsdialogHandler>{crate::wayland().then(||dialogs::Script::new(self.own.clone()))}
+        fn dialog_handler(&self)->Option<DialogHandler>{crate::wayland().then(||dialogs::Files::new(self.own.clone()))}
+        fn context_menu_handler(&self)->Option<ContextMenuHandler>{crate::wayland().then(||dialogs::Menu::new(self.own.clone()))}
         fn display_handler(&self) -> Option<DisplayHandler> {
             Some(Display::new(self.own.clone()))
         }
@@ -767,6 +776,19 @@ wrap_display_handler! {
             }
         }
 
+        fn on_cursor_change(&self,_browser:Option<&mut Browser>,_cursor:u64,kind:CursorType,_custom:Option<&CursorInfo>)->i32{
+            if !crate::wayland(){return 0}
+            self.own.surface(tsumugi_cef::Surface::Cursor(dialogs::cursor(kind).into()));
+            1
+        }
+        fn on_tooltip(&self,_browser:Option<&mut Browser>,text:Option<&mut CefString>)->i32{
+            if !crate::wayland(){return 0}
+            self.own.surface(tsumugi_cef::Surface::Tooltip(text.map(|s|s.to_string()).unwrap_or_default()));
+            1
+        }
+        fn on_fullscreen_mode_change(&self,_browser:Option<&mut Browser>,fullscreen:i32){
+            if crate::wayland(){self.own.surface(tsumugi_cef::Surface::Fullscreen(fullscreen!=0));}
+        }
         fn on_title_change(&self, _browser: Option<&mut Browser>, title: Option<&CefString>) {
             self.own.say(&Tell::Title {
                 page: self.own.page,
