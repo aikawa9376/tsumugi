@@ -3,7 +3,7 @@
 The default desktop stays available throughout migration. Run
 `tsumugi-egui` beside it to inspect the local work host, connection status,
 theme and environment and session counts. The preview has its own window
-identity and state. It never launches a host or changes settings. The focused
+identity and state. It never launches a host. The focused
 console accepts keys, selection and scrollback through its host. Confirming Japanese composition consumes the confirming
 Enter. A quiet window schedules no continuous redraw.
 
@@ -26,6 +26,10 @@ A diff shows its lines with their numbers and each comment under the line it
 ends at; one whose lines are gone is listed after the last. A comment is
 written in a box at its line. The details panel names each row with an icon in
 the colour of its kind and tells the rest at the right.
+
+Settings open in a window of their own, with the pages at its left. Each
+change is kept as it is made. On Linux it has no system frame: a thin bar
+moves it and closes it.
 
 ## Boundaries and parity
 
