@@ -303,6 +303,7 @@ fn chromium_draws_the_pages_and_comes_back_after_it_ends() {
     // Going on, back, forward, and nowhere the window refuses.
     view.load_url(&format!("{site}/two")).unwrap();
     until("the second page", || heard.loads.get() == 2);
+    if window.display().type_().name()=="GdkWaylandDisplay"{entry.grab_focus();view.focus_after_address();until("the page takes the keys after address entry",||value(&*view,"document.hasFocus()")==Some(true.into()));}
     view.evaluate_script("location.href = '/refused'").unwrap();
     until("the refusal", || heard.refused.borrow().len() == 1);
     assert_eq!(value(&*view, "location.pathname"), Some("/two".into()));

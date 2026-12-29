@@ -1201,3 +1201,10 @@ mod tests {
         }
     }
 }
+
+#[test]
+fn windowless_pages_have_an_opaque_white_default_background(){
+ let mut settings=BrowserSettings::default();
+ windowless_settings(&mut settings);
+ assert_eq!(settings.background_color,0xffffffff);
+}
