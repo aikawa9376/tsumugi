@@ -1,6 +1,6 @@
 //! Rows and actions are indexed by the core, including folded sections.
-use crate::{client::State, part::Part, pictures::Portrait, sidebar::Draw};
-use eframe::egui::{self, ScrollArea, Ui};
+use crate::{a11y, client::State, part::Part, sidebar::Draw};
+use eframe::egui::{self, RichText, ScrollArea, Ui};
 use std::{
     path::PathBuf,
     sync::mpsc,
@@ -9,22 +9,27 @@ use std::{
 use tsumugi_core::{
     chrome::panels::layout::Side,
     content::Area,
-    details::{self as d, Component, Key, Listing, Scroll},
+    details::{self as d, Component, Entry, Key, Listing, Scroll},
     effect::Effect,
     msg::Msg,
     tree::nav::Item,
 };
-use tsumugi_model::{time::now_ms, usage::Severity};
+use tsumugi_model::{github::Listing as GhListing, time::now_ms, usage::Severity};
 use tsumugi_protocol::{Answer, Ask, GitOp, ReadinessRead};
 
+mod panels;
 mod rows;
 #[cfg(test)]
 mod tests;
+
 #[derive(Default)]
 struct Stage {
     scroll: Option<Scroll>,
     cursor: Option<(usize, usize)>,
     readiness: Option<Checks>,
+    snapshots: panels::SnapshotPanel,
+    github: panels::GithubCache,
+    description_unfolded: bool,
 }
 struct Checks {
     path: PathBuf,
@@ -43,6 +48,7 @@ impl Part for Stage {
     fn effect(&mut self, state: &State, e: Effect, _: &mut Vec<Msg>) -> Option<Effect> {
         match e {
             Effect::ScrollDetails(s) => self.scroll = Some(s),
+            Effect::FocusTurnSnapshots => self.snapshots.focus_requested = true,
             Effect::Git {
                 environment,
                 worktree,
@@ -140,12 +146,14 @@ impl Part for Stage {
         }
     }
 }
+
 impl Stage {
     fn panel(&mut self, ui: &mut Ui, draw: &mut Draw<'_>) {
         let state = draw.state;
         let details = &state.view.details;
         let shown = &details.shown;
         let work = shown.joined(&state.hosts, &state.readings);
+        let now = now_ms();
         let tab = details.drill.tab();
         let tabs = shown.surface().tabs;
         if tabs.len() > 1 {
@@ -157,10 +165,11 @@ impl Stage {
                     for (i, t) in tabs.iter().enumerate() {
                         let on = i == tab;
                         let ink = draw.theme.var(if on { "--text" } else { "--text-3" });
-                        let name = egui::RichText::new(&*t.title).size(12.).color(ink);
+                        let name = RichText::new(&*t.title).size(12.).color(ink);
                         let r = ui
                             .add(egui::Button::selectable(on, name))
                             .on_hover_text(format!("{} ({})", t.title, i + 1));
+                        a11y::tab(&r, on, &t.title);
                         if r.clicked() {
                             draw.out
                                 .extend([Msg::Focus(Area::Details), Msg::DetailsTab(i)])
@@ -204,18 +213,30 @@ impl Stage {
                             });
                         }
                     }
-                    for g in d::usage(details, work, now_ms()) {
-                        let ink = draw.theme.var(match g.severity {
-                            Severity::Normal => "--run",
-                            Severity::Warning => "--wait",
-                            Severity::Critical => "--fail",
+                    let usage_left = state.view.config.settings.usage_left;
+                    for g in d::usage(details, work, now) {
+                        let ink = draw.theme.var(if g.context() {
+                            "--usage-context"
+                        } else {
+                            match g.severity {
+                                Severity::Normal => "--run",
+                                Severity::Warning => "--wait",
+                                Severity::Critical => "--fail",
+                            }
                         });
-                        let value = g.shown(false);
+                        let value = g.shown(usage_left);
                         rows::gauge(ui, draw, None, (&g.label, &value), g.used as f32, ink)
                             .on_hover_text(g.note);
                     }
                     for part in parts.iter().filter(|p| p.foot) {
-                        rows::part(ui, draw, part, selected, follow, now_ms())
+                        if part.placed.component == Component::HostProcesses {
+                            let host_proc = work
+                                .and_then(|w| w.details.system.as_ref())
+                                .and_then(|s| s.host_processes.as_ref());
+                            panels::host_processes(ui, draw, host_proc);
+                        } else {
+                            rows::part(ui, draw, part, selected, follow, now)
+                        }
                     }
                 });
         }
@@ -234,30 +255,44 @@ impl Stage {
                     _ => (),
                 }
                 if details.drill.shows_row() || details.drill.spot().is_some() {
-                    if ui.button("← Back").clicked() {
+                    let back_r = ui.button("← Back");
+                    a11y::button(&back_r, "Back");
+                    if back_r.clicked() {
                         draw.out.push(Msg::DetailsBack)
                     }
+                    let session = d::shown_session(details, work.as_deref());
                     if let Some(n) = d::opened_note(details, work) {
-                        markdown(ui, &n.body, draw)
+                        panels::opened_note(ui, draw, &n, now);
                     }
                     if let Some(p) = d::opened_prompt(details, work) {
-                        markdown(ui, &p.text, draw)
+                        panels::opened_prompt(ui, draw, &p, now);
                     }
                     if let Some(p) = d::opened_process(details, work) {
-                        ui.monospace(p.command);
+                        panels::opened_process(ui, draw, &p, session, &shown.environment);
                     }
                     if let Some(a) = d::opened_agent(details, work) {
-                        ui.strong(d::agent_title(&a));
-                        markdown(ui, &a.description, draw)
+                        panels::opened_subagent(ui, draw, &a, now);
                     }
                     if let Some(t) = d::opened_task(details, work) {
-                        ui.strong(t.task.title);
-                        for text in [t.task.description, t.task.note].into_iter().flatten() {
-                            markdown(ui, &text, draw)
-                        }
+                        panels::opened_task(ui, draw, &t);
                     }
                     if let Some(v) = d::repository(details, work) {
+                        if let Some(revision) = &v.revision {
+                            panels::revision_description(
+                                ui,
+                                draw,
+                                revision,
+                                &mut self.description_unfolded,
+                            );
+                        }
                         match v.listing {
+                            Listing::Files(files) if files.is_empty() => {
+                                ui.label(
+                                    RichText::new("No changes")
+                                        .size(12.)
+                                        .color(draw.theme.var("--text-3")),
+                                );
+                            }
                             Listing::Files(files) => {
                                 for (i, f) in files.iter().enumerate() {
                                     let line = rows::file(draw, f);
@@ -271,13 +306,20 @@ impl Stage {
                                     rows::click(ui, draw, i, line, selected, follow)
                                 }
                             }
+                            Listing::Diff(lines) if lines.is_empty() => {
+                                ui.label(
+                                    RichText::new("No changes")
+                                        .size(12.)
+                                        .color(draw.theme.var("--text-3")),
+                                );
+                            }
                             Listing::Diff(lines) => {
                                 for l in lines {
                                     crate::review::plain_line(ui, &l, draw.theme);
                                 }
                             }
                             Listing::Error(e) => {
-                                ui.label(e);
+                                ui.label(RichText::new(e).color(draw.theme.var("--fail")));
                             }
                             _ => (),
                         }
@@ -291,72 +333,108 @@ impl Stage {
                             .and_then(|w| w.tree.local_issues.iter().find(|i| i.id == id).cloned())
                     {
                         head(ui, draw, &issue.title);
-                        ui.label(issue.state.word());
-                        markdown(ui, &issue.body, draw);
+                        rows::fact_badge(
+                            ui,
+                            draw,
+                            "Status",
+                            issue.state.word(),
+                            issue_tone(issue.state),
+                            None,
+                            false,
+                        );
+                        if !issue.body.trim().is_empty() {
+                            ui.add_space(4.);
+                            markdown(ui, &issue.body, draw);
+                        }
                         ui.separator();
                     }
+                    let has_session = d::shown_session(details, work.as_deref()).is_some();
+                    let wc = d::working_copy(details, work);
+                    let outside_git = shown.worktree.as_ref().is_some_and(|path| {
+                        work.as_deref().is_some_and(|w| {
+                            tsumugi_core::tree::listed(Some(w))
+                                .workspace_of(path)
+                                .is_none()
+                        })
+                    });
                     for p in parts.iter().filter(|p| !p.foot) {
+                        let mut skip_rows = false;
                         match p.placed.component {
-                            Component::Bot => {
-                                if let Some(bot) = work.as_ref().and_then(|w| shown.bot(w)) {
-                                    ui.horizontal(|ui| {
-                                        let (rect, _) = ui.allocate_exact_size(
-                                            egui::Vec2::splat(28.),
-                                            egui::Sense::hover(),
-                                        );
-                                        draw.pictures.portrait(
-                                            ui,
-                                            state,
-                                            &Portrait::new(&shown.environment, bot),
-                                            draw.theme,
-                                            rect,
-                                        );
-                                        head(ui, draw, &bot.name);
-                                    });
-                                    markdown(ui, &bot.description, draw);
-                                }
-                            }
-                            Component::Project => {
-                                if let Some(project) = work.as_ref().and_then(|w| shown.project(w))
-                                {
-                                    head(ui, draw, &project.name);
-                                    markdown(ui, &project.description, draw)
-                                }
-                            }
+                            Component::Bot => panels::bot_head(ui, draw, details, work),
+                            Component::Project => panels::project_head(ui, draw, details, work),
                             Component::Environment => {
                                 head(ui, draw, &state.name(&shown.environment));
-                                ui.label(if state.connected() {
-                                    "Connected"
+                                let (word, tone) = if state.connected() {
+                                    ("Connected", "done")
                                 } else {
-                                    "Disconnected"
-                                });
+                                    ("Disconnected", "fail")
+                                };
+                                rows::fact_badge(ui, draw, "Status", word, tone, None, false);
                             }
                             Component::Session => {
-                                if let Some(s) = d::shown_session(details, work.as_deref()) {
-                                    head(ui, draw, &s.name);
-                                    let status = tsumugi_core::standing::of(s, None);
-                                    ui.colored_label(draw.theme.tone(status.tone), status.word)
-                                        .on_hover_text(status.tip);
-                                    for f in d::overview_facts(
+                                panels::session_head(ui, draw, details, work, now);
+                            }
+                            Component::Change => {
+                                panels::change_line(ui, draw, details, work);
+                                skip_rows = true;
+                            }
+                            Component::Readiness => self.checks(ui, draw),
+                            Component::TurnSnapshots => {
+                                if let Some(s) = d::shown_session(details, work.as_deref())
+                                    && let Some(read) = work
+                                        .and_then(|w| w.details.sessions.get(&s.id))
+                                        .and_then(|sr| sr.turn_snapshots.as_ref())
+                                    && shown.worktree.as_ref() == Some(&read.worktree)
+                                {
+                                    self.snapshots.show(
+                                        ui,
+                                        draw,
                                         s,
-                                        &d::stats(details, work).unwrap_or_default(),
-                                        s.last_input_ms,
-                                        now_ms(),
-                                        None,
-                                    ) {
-                                        rows::fact(ui, draw, f.label, &f.value);
-                                    }
-                                }
-                                if let Some(path) = &shown.worktree {
-                                    let home = &state.view.picker.home;
-                                    let path = path.strip_prefix(home).map_or_else(
-                                        |_| path.display().to_string(),
-                                        |rest| format!("~/{}", rest.display()),
+                                        read,
+                                        &shown.environment,
+                                        now,
+                                        selected == Some(p.at),
+                                        p.at,
                                     );
-                                    rows::fact(ui, draw, "Folder", &path);
+                                    skip_rows = true;
                                 }
                             }
-                            Component::Readiness => self.checks(ui, state),
+                            Component::HostProcesses => {
+                                let host_proc = work
+                                    .and_then(|w| w.details.system.as_ref())
+                                    .and_then(|s| s.host_processes.as_ref());
+                                panels::host_processes(ui, draw, host_proc);
+                                skip_rows = true;
+                            }
+                            Component::Section => {
+                                if let Some(title) = &p.placed.title {
+                                    ui.add_space(4.);
+                                    ui.horizontal(|ui| {
+                                        ui.add_space(8.);
+                                        ui.label(
+                                            RichText::new(title)
+                                                .font(crate::theme::bold(11.5))
+                                                .color(draw.theme.var("--text-3")),
+                                        );
+                                    });
+                                }
+                                skip_rows = true;
+                            }
+                            Component::Timeline => {
+                                if p.rows.is_empty() && has_session {
+                                    ui.horizontal_wrapped(|ui| {
+                                        ui.add_space(8.);
+                                        ui.label(
+                                            RichText::new(
+                                                "No timeline yet. A session's agent records the plan and progress of its work here as it goes.",
+                                            )
+                                            .size(12.)
+                                            .color(draw.theme.var("--text-3")),
+                                        );
+                                    });
+                                    skip_rows = true;
+                                }
+                            }
                             Component::Changes => {
                                 ui.horizontal_wrapped(|ui| {
                                     for (label, k) in [
@@ -365,15 +443,119 @@ impl Stage {
                                         ("Commit", Key::Commit),
                                         ("Diff", Key::OpenDiff),
                                     ] {
-                                        if ui.button(label).clicked() {
+                                        let r = ui.button(label);
+                                        a11y::button(&r, label);
+                                        if r.clicked() {
                                             draw.out.push(Msg::DetailsKey(k))
                                         }
                                     }
                                 });
+                                if let Some(v) = &wc {
+                                    if let Some(revision) = &v.revision {
+                                        panels::revision_description(
+                                            ui,
+                                            draw,
+                                            revision,
+                                            &mut self.description_unfolded,
+                                        );
+                                    }
+                                    match &v.listing {
+                                        Listing::Error(e) => {
+                                            ui.label(
+                                                RichText::new(e)
+                                                    .size(12.)
+                                                    .color(draw.theme.var("--fail")),
+                                            );
+                                        }
+                                        Listing::Files(files) if files.is_empty() => {
+                                            ui.horizontal(|ui| {
+                                                ui.add_space(8.);
+                                                ui.label(
+                                                    RichText::new("No changes")
+                                                        .size(12.)
+                                                        .color(draw.theme.var("--text-3")),
+                                                );
+                                            });
+                                        }
+                                        _ => {}
+                                    }
+                                } else if shown.worktree.is_none() {
+                                    ui.label(
+                                        RichText::new("Open a worktree to see it here")
+                                            .size(12.)
+                                            .color(draw.theme.var("--text-3")),
+                                    );
+                                } else if outside_git {
+                                    ui.label(
+                                        RichText::new("Not a Git repository")
+                                            .size(12.)
+                                            .color(draw.theme.var("--text-3")),
+                                    );
+                                }
+                            }
+                            Component::Log => {
+                                let has_commits =
+                                    p.rows.iter().any(|e| matches!(e, Entry::Commit(_)));
+                                if !has_commits {
+                                    if shown.worktree.is_none() {
+                                        ui.label(
+                                            RichText::new("Open a worktree to see it here")
+                                                .size(12.)
+                                                .color(draw.theme.var("--text-3")),
+                                        );
+                                    } else if outside_git && !d::shows(details, Component::Changes)
+                                    {
+                                        ui.label(
+                                            RichText::new("Not a Git repository")
+                                                .size(12.)
+                                                .color(draw.theme.var("--text-3")),
+                                        );
+                                    }
+                                }
+                            }
+                            c @ (Component::Github
+                            | Component::GithubShow
+                            | Component::GithubOpen
+                            | Component::GithubStart
+                            | Component::GithubConversation
+                            | Component::GithubFiles
+                            | Component::GithubChecks) => {
+                                let target = match &shown.selected {
+                                    Some(Item::GitHubItem(env, root, listing, number)) => {
+                                        Some((env.clone(), root.clone(), *listing, *number))
+                                    }
+                                    _ => d::branch_pull(details, work.as_deref()).map(
+                                        |(root, number)| {
+                                            (
+                                                shown.environment.clone(),
+                                                root,
+                                                GhListing::Pulls,
+                                                number,
+                                            )
+                                        },
+                                    ),
+                                };
+                                if let Some((env, root, listing, number)) = target {
+                                    panels::github_component(
+                                        ui,
+                                        draw,
+                                        c,
+                                        &p.placed,
+                                        &env,
+                                        &root,
+                                        listing,
+                                        number,
+                                        &mut self.github,
+                                        now,
+                                    );
+                                }
+                                skip_rows = true;
                             }
                             _ => (),
                         }
-                        rows::part(ui, draw, p, selected, follow, now_ms());
+                        if !skip_rows {
+                            rows::part(ui, draw, p, selected, follow, now);
+                        }
                         ui.add_space(6.);
                     }
                 }
@@ -382,7 +564,9 @@ impl Stage {
                 }
             });
     }
-    fn checks(&mut self, ui: &mut Ui, state: &State) {
+
+    fn checks(&mut self, ui: &mut Ui, draw: &mut Draw<'_>) {
+        let state = draw.state;
         let details = &state.view.details;
         let Some(path) = details.shown.worktree.as_ref() else {
             return;
@@ -427,17 +611,35 @@ impl Stage {
             if let Ok(Answer::Readiness(r)) = c.rx.try_recv() {
                 c.read = Some(r)
             }
-            if let Some(read) = &c.read {
-                let report = d::readiness(details, work, read, None);
-                if let Some((_, title)) = report.summary_with_warnings(read.task_overlaps.len()) {
-                    ui.collapsing(title, |ui| {
-                        for r in report.rows {
-                            ui.label(format!("{}  {}", r.label, r.text));
-                        }
+            if let Some(read) = c.read.clone() {
+                let pull_thread =
+                    d::branch_pull(details, work.as_deref()).and_then(|(root, number)| {
+                        self.github
+                            .get(
+                                ui.ctx(),
+                                state,
+                                &details.shown.environment,
+                                &root,
+                                GhListing::Pulls,
+                                number,
+                            )
+                            .and_then(|res| res.as_ref().ok())
+                            .cloned()
                     });
-                }
+                panels::readiness_rows(ui, draw, details, work, &read, pull_thread.as_ref());
             }
         }
+    }
+}
+
+fn issue_tone(state: tsumugi_model::LocalIssueState) -> &'static str {
+    use tsumugi_model::LocalIssueState;
+    match state {
+        LocalIssueState::Running | LocalIssueState::Starting | LocalIssueState::Queued => "run",
+        LocalIssueState::Waiting => "wait",
+        LocalIssueState::Done => "done",
+        LocalIssueState::Failed => "fail",
+        LocalIssueState::Open | LocalIssueState::Closed | LocalIssueState::Cancelled => "idle",
     }
 }
 
