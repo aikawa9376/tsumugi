@@ -190,3 +190,22 @@ fn native_menu_ids_dispatch_the_actions_they_name() {
         }
     }
 }
+
+#[cfg(target_os="macos")]
+#[test]
+fn only_the_selected_option_key_sends_alt() {
+    use tsumugi_core::settings::OptionAsAlt::*;
+    assert!(platform::as_alt(Left, Some(Key::AltLeft)));
+    assert!(!platform::as_alt(Left, Some(Key::AltRight)));
+    assert!(platform::as_alt(Right, Some(Key::AltRight)));
+    assert!(!platform::as_alt(None, Some(Key::AltLeft)));
+    assert!(platform::as_alt(Both, Option::None));
+}
+
+#[cfg(target_os="macos")]
+#[test]
+fn finder_reveal_keeps_the_path_as_one_argument() {
+    let cmd=platform::open_command(&["-R".into(),"/a b".into()]).unwrap();
+    assert_eq!(cmd.get_program(),"/usr/bin/open");
+    assert_eq!(cmd.get_args().collect::<Vec<_>>(), ["-R","/a b"]);
+}
