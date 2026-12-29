@@ -20,25 +20,27 @@ fn markdown_preserves_code_and_separates_cells() {
 }
 
 #[test]
-fn recalling_prompts_restores_the_unfinished_draft(){
- let mut history=super::prompt::History::default();
- history.sent("first".into());
- let mut draft="unfinished".to_string();
- history.move_by(&mut draft,true);
- assert_eq!(draft,"first");
- history.move_by(&mut draft,false);
- assert_eq!(draft,"unfinished");
+fn recalling_prompts_restores_the_unfinished_draft() {
+    let mut history = super::prompt::History::default();
+    history.sent("first".into());
+    let mut draft = "unfinished".to_string();
+    history.move_by(&mut draft, true);
+    assert_eq!(draft, "first");
+    history.move_by(&mut draft, false);
+    assert_eq!(draft, "unfinished");
 }
 
 #[test]
-fn failed_sends_keep_the_text_and_images(){
- use super::prompt::Editor;
- let mut e=Editor::default();
- e.text="retry".into();
- e.images.push("a.png".into());
- e.finish(tsumugi_protocol::Answer::Failed{text:"offline".into()});
- assert_eq!(e.text,"retry");
- assert_eq!(e.images.len(),1);
- e.finish(tsumugi_protocol::Answer::Done);
- assert!(e.text.is_empty()&&e.images.is_empty());
+fn failed_sends_keep_the_text_and_images() {
+    use super::prompt::Editor;
+    let mut e = Editor::default();
+    e.text = "retry".into();
+    e.images.push("a.png".into());
+    e.finish(tsumugi_protocol::Answer::Failed {
+        text: "offline".into(),
+    });
+    assert_eq!(e.text, "retry");
+    assert_eq!(e.images.len(), 1);
+    e.finish(tsumugi_protocol::Answer::Done);
+    assert!(e.text.is_empty() && e.images.is_empty());
 }

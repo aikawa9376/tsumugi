@@ -1,4 +1,5 @@
 mod document;
+mod prompt;
 #[cfg(test)]
 mod tests;
 mod view;
@@ -11,8 +12,12 @@ use tsumugi_core::{
     state::ViewState,
 };
 
+fn focus_key() -> egui::Id {
+    egui::Id::unique("conversation editor")
+}
 pub fn editing(ctx: &egui::Context) -> bool {
-    ctx.memory(|m| m.has_focus(egui::Id::new("conversation editor")))
+    ctx.data(|d| d.get_temp::<egui::Id>(focus_key()))
+        .is_some_and(|id| ctx.memory(|m| m.has_focus(id)))
 }
 
 pub fn key(view: &ViewState, key: Key, m: Modifiers) -> bool {
@@ -24,11 +29,13 @@ pub fn key(view: &ViewState, key: Key, m: Modifiers) -> bool {
 
 #[derive(Default)]
 pub struct Pane {
+    editors: HashMap<Tab, prompt::Editor>,
     views: HashMap<(WindowId, Tab), view::View>,
     emoji: crate::emoji::Emoji,
 }
 impl Pane {
     pub fn retain(&mut self, live: &Live) {
+        self.editors.retain(|tab,_|!matches!(tab,Tab::Session(env,id) if *env==live.environment&&!live.sessions.contains(id)));
         self.views.retain(|(_,tab),_| !matches!(tab,Tab::Session(env,id) if *env==live.environment&&!live.sessions.contains(id)));
     }
     pub fn show(
@@ -38,14 +45,38 @@ impl Pane {
         id: WindowId,
         tab: &Tab,
     ) -> bool {
-        let state = &draw.state.view;
+        let client=draw.state; let state = &client.view;
         if !state.content.conversation(tab) {
             return false;
         }
-        let Some(read) = content::conversation_read(&state.hosts, tab) else {
-            ui.spinner();
-            return true;
+        let rect = ui.available_rect_before_wrap();
+        let pending = matches!(tab,Tab::Session(env,s) if tsumugi_core::question::pending(state.hosts.whole(env),s).is_some()||tsumugi_core::held::asked_by(state.hosts.work(env),s).next().is_some());
+        let h = if pending {
+            rect.height() * 0.55
+        } else {
+            130f32.min(rect.height() * 0.45)
         };
+        let mut foot = rect;
+        foot.min.y = rect.max.y - h;
+        let mut bottom = ui.new_child(egui::UiBuilder::new().id_salt("compose").max_rect(foot));
+        bottom.shrink_clip_rect(foot);
+        egui::ScrollArea::vertical()
+            .max_height(h)
+            .show(&mut bottom, |ui| {
+                self.editors
+                    .entry(tab.clone())
+                    .or_default()
+                    .show(ui, draw, id, tab);
+            });
+        let mut body = rect;
+        body.max.y = foot.min.y - 4.;
+        if !body.is_positive() {
+            return true;
+        }
+        let mut history = ui.new_child(egui::UiBuilder::new().id_salt("history").max_rect(body));
+        history.shrink_clip_rect(body);
+        let ui = &mut history;
+        let read = content::conversation_read(&state.hosts, tab);
         ui.horizontal(|ui| {
             if ui.button("Console").clicked() {
                 draw.out.push(Msg::SessionConversation {
@@ -53,7 +84,7 @@ impl Pane {
                     shown: false,
                 })
             }
-            if let Some(messages) = content::conversation_earlier(read)
+            if let Some(messages) = read.and_then(content::conversation_earlier)
                 && ui.button("Load earlier").clicked()
             {
                 draw.out.push(Msg::ConversationEarlier {
@@ -62,6 +93,10 @@ impl Pane {
                 });
             }
         });
+        let Some(read) = read else {
+            ui.weak("Waiting for messages");
+            return true;
+        };
         let view = self.views.entry((id, tab.clone())).or_default();
         if view.thread != read.id {
             *view = view::View::new(&read.id)
