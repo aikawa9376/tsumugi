@@ -179,3 +179,14 @@ fn desktop_matches_the_installed_launcher_and_preview_stays_separate() {
     assert_eq!(desktop.icon.unwrap().rgba.len(), 128 * 128 * 4);
     assert_eq!(viewport(false).app_id.as_deref(), Some("tsumugi-egui"));
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn native_menu_ids_dispatch_the_actions_they_name() {
+    use tsumugi_window_shared::menu_bar::{Entry, action_of, sections};
+    for entry in sections().into_iter().flat_map(|s| s.entries) {
+        if let Entry::Action(action) = entry {
+            assert_eq!(action_of(&action.to_string()), Some(action));
+        }
+    }
+}
