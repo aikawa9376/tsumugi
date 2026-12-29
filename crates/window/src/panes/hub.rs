@@ -115,12 +115,15 @@ async fn next_wakeups(
 struct Frames {
     display: Signal<u64>,
     other: Signal<u64>,
+    active_only: Signal<u64>,
 }
 
 impl Frames {
     fn redraw(&mut self, active: Option<&Tab>, woke: &[Tab]) {
         if !active.is_some_and(|tab| woke.contains(tab)) {
             *self.other.write() += 1;
+        } else if woke.len() == 1 {
+            *self.active_only.write() += 1;
         }
         *self.display.write() += 1;
     }
@@ -129,17 +132,31 @@ impl Frames {
 #[derive(Clone, Copy)]
 struct ActiveFrame(Memo<u64>);
 
+#[derive(Clone, Copy)]
+struct SplitFrame(Memo<u64>);
+
 fn use_frames(display: Signal<u64>) -> Frames {
     let other = use_signal(|| 0);
     // Discount only wakeups confined to other splits. Direct writes to the
     // display frame still count, even when several redraws arrive together.
     let active = use_memo(move || display() - other());
     use_context_provider(|| ActiveFrame(active));
-    Frames { display, other }
+    let active_only = use_signal(|| 0);
+    let split = use_memo(move || display() - active_only());
+    use_context_provider(|| SplitFrame(split));
+    Frames {
+        display,
+        other,
+        active_only,
+    }
 }
 
 pub(crate) fn use_active_frame() -> Memo<u64> {
     use_context::<ActiveFrame>().0
+}
+
+pub(crate) fn use_split_frame() -> Memo<u64> {
+    use_context::<SplitFrame>().0
 }
 
 fn visible_consoles<'a>(

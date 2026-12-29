@@ -92,12 +92,12 @@ pub(crate) fn use_reader(
     };
     // Told when the console changes while it is read.
     let active_frame = crate::panes::use_active_frame();
+    let reading_frame = use_memo(move || app.console.read().reading.then(|| active_frame()));
     let console_changed = use_hook(|| Rc::new(Notify::new()));
     use_effect({
         let console_changed = console_changed.clone();
         move || {
-            let _ = active_frame();
-            if app.console.read().reading {
+            if reading_frame().is_some() {
                 console_changed.notify_one();
             }
         }

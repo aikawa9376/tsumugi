@@ -238,11 +238,20 @@ pub(crate) fn use_input_context(ui: &crate::shell::Ui, focused: Signal<bool>) {
             running.stop();
         }
     });
+    // Routing uses pane presence, never its changing cells or mouse mode.
+    let has_pane = use_memo({
+        let ui = ui.clone();
+        move || {
+            let _ = ui.local.frame.read();
+            let _ = ui.app.content.read();
+            ui.active_pane().is_some()
+        }
+    });
     use_effect({
         let ui = ui.clone();
         move || {
             let _ = (
-                ui.local.frame.read(),
+                has_pane(),
                 ui.local.attached.read(),
                 ui.consoles.nvim.read(),
                 ui.consoles.reader.read(),
