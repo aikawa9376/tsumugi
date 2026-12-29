@@ -4,7 +4,7 @@ use dioxus::prelude::*;
 
 pub use tsumugi_core::icons::*;
 
-pub use tsumugi_window_shared::menu_bar::{STROKE, rgba};
+pub use tsumugi_window_shared::menu_bar::rgba;
 
 /// An icon drawn in the text's colour, `size` pixels square.
 #[component]
