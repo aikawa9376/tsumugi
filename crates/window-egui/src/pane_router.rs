@@ -101,7 +101,8 @@ impl Router {
 
 pub fn title(view: &ViewState, tab: &Tab) -> String {
     let work = view.hosts.work(tab.environment());
-    tree::github_title(work, tab)
+    crate::browser::title(tab)
+        .or_else(|| tree::github_title(work, tab))
         .or_else(|| tree::issue_title(tree::listed_issues(work), tab))
         .unwrap_or_else(|| content::thing_name(tree::listed(work), tree::terminals(work), tab))
 }

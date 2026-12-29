@@ -68,7 +68,9 @@ impl eframe::App for App {
         );
         let mut out = Vec::new();
         let mut skip_text = false;
-        terminal::shortcuts(ctx, &self.state, &mut raw.events, editing);
+        if editing || !browser::has_keys(&self.state.view) {
+            terminal::shortcuts(ctx, &self.state, &mut raw.events, editing);
+        }
         raw.events.retain(|event| {
             if matches!(event, egui::Event::Text(_)) && std::mem::take(&mut skip_text) {
                 return false;

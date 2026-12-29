@@ -8320,7 +8320,9 @@ dependencies = [
  "image",
  "pulldown-cmark",
  "resvg",
+ "serde_json",
  "tokio",
+ "tsumugi-cef",
  "tsumugi-core",
  "tsumugi-model",
  "tsumugi-nvim",
@@ -8336,7 +8338,9 @@ dependencies = [
 name = "tsumugi-window-shared"
 version = "0.0.0"
 dependencies = [
+ "serde",
  "serde_json",
+ "sha2 0.11.1",
  "tempfile",
  "tokio",
  "tracing",

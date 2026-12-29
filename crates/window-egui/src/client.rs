@@ -155,6 +155,10 @@ impl State {
         self.hosts.name(environment)
     }
 
+    pub fn context(&self) -> Option<&egui::Context> {
+        self.home.as_ref().map(|(ctx, ..)| ctx)
+    }
+
     pub fn connected(&self) -> bool {
         self.link.as_ref().and_then(Link::writable_epoch).is_some()
     }
