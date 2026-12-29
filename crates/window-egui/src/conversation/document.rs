@@ -25,8 +25,15 @@ pub fn copy(n: usize, a: Point, b: Point, mut row: impl FnMut(usize) -> String) 
 
 #[derive(Default)]
 pub struct Document {
+    pub spans: Vec<Span>,
     pub text: String,
     pub rows: Vec<(Range<usize>, Style)>,
+}
+pub struct Span {
+    pub bytes: Range<usize>,
+    pub bold: bool,
+    pub code: bool,
+    pub url: Option<String>,
 }
 #[derive(Default, Clone, Copy)]
 pub enum Style {
@@ -56,6 +63,9 @@ pub fn parse(source: &str) -> Document {
     let mut quote = 0usize;
     let mut lists = Vec::new();
     let mut cell = 0;
+    let mut bold = 0usize;
+    let mut url = None;
+
     for e in Parser::new_ext(source, Options::ENABLE_TABLES) {
         match e {
             Event::Start(Tag::Heading { .. }) => style = Style::Heading,
@@ -89,7 +99,28 @@ pub fn parse(source: &str) -> Document {
                 }
                 cell += 1
             }
-            Event::Text(t) | Event::Code(t) | Event::Html(t) | Event::InlineHtml(t) => {
+            Event::Start(Tag::Strong) => bold += 1,
+            Event::End(TagEnd::Strong) => bold = bold.saturating_sub(1),
+            Event::Start(Tag::Link { dest_url, .. }) => {
+                url = (dest_url.starts_with("http://") || dest_url.starts_with("https://"))
+                    .then(|| dest_url.to_string());
+            }
+            Event::End(TagEnd::Link) => url = None,
+            event @ (Event::Text(_) | Event::Code(_) | Event::Html(_) | Event::InlineHtml(_)) => {
+                let code = matches!(event, Event::Code(_));
+                let t = match event {
+                    Event::Text(t) | Event::Code(t) | Event::Html(t) | Event::InlineHtml(t) => t,
+                    _ => unreachable!(),
+                };
+                if code || bold > 0 || url.is_some() {
+                    let start = doc.text.len() + usize::from(!doc.rows.is_empty()) + line.len();
+                    doc.spans.push(Span {
+                        bytes: start..start + t.len(),
+                        bold: bold > 0,
+                        code,
+                        url: url.clone(),
+                    });
+                }
                 line.push_str(&t)
             }
             Event::HardBreak | Event::SoftBreak => line.push('\n'),

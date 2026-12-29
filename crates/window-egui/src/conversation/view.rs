@@ -27,6 +27,8 @@ pub fn whole(before: usize, n: usize) -> Option<usize> {
 }
 
 struct Run {
+    links: super::inline::Links,
+    code: Option<String>,
     pos: Pos2,
     galley: Arc<Galley>,
     bytes: Vec<usize>,
@@ -58,6 +60,7 @@ pub struct View {
     width: f32,
     scale: f32,
     ink: Option<Color32>,
+    inline: super::inline::Ink,
     cache: HashMap<usize, Layout>,
     expanded: HashSet<usize>,
     anchor: Point,
@@ -121,6 +124,9 @@ impl View {
                 } else {
                     vec![line]
                 };
+                if matches!(style, Style::Code) {
+                    y += 29.;
+                }
                 let column = width / cells.len() as f32;
                 let mut start = range.start;
                 let mut height = 18f32;
@@ -130,7 +136,15 @@ impl View {
                         Style::Code => FontId::monospace(14.),
                         _ => FontId::proportional(16.),
                     };
-                    let (text, pictures) = emoji::gapped(cell);
+                    let (_, pictures) = emoji::gapped(cell);
+                    let (galley, links) = self.inline.layout(
+                        ui,
+                        cell,
+                        start,
+                        &doc.spans,
+                        font,
+                        (column - 10.).max(1.),
+                    );
                     let mut bytes = vec![];
                     for (at, g) in cell.grapheme_indices(true) {
                         if emoji::gapped(g).1.is_empty() {
@@ -142,14 +156,10 @@ impl View {
                     start += cell.len();
                     bytes.push(start);
                     start += 1;
-                    let galley = ui.painter().layout(
-                        text.into_owned(),
-                        font,
-                        ui.visuals().text_color(),
-                        (column - 10.).max(1.),
-                    );
                     height = height.max(galley.size().y);
                     runs.push(Run {
+                        links,
+                        code: matches!(style, Style::Code).then(|| cell.to_owned()),
                         galley,
                         pos: pos2(col as f32 * column, y),
                         bytes,
@@ -291,6 +301,14 @@ impl View {
         let left = bounds.center().x - width / 2.;
         let scale = ui.ctx().pixels_per_point();
         let ink = ui.visuals().text_color();
+        let inline = super::inline::Ink {
+            link: draw.theme.var("--accent"),
+            code: draw.theme.var("--raised"),
+        };
+        if self.inline != inline {
+            self.inline = inline;
+            self.cache.clear();
+        }
         if self.before != read.before {
             self.top = (self.top + self.before).saturating_sub(read.before);
             self.before = read.before;
@@ -579,8 +597,51 @@ impl View {
             for r in &l.runs {
                 let origin = (((r.pos + origin).to_vec2() * scale).round() / scale).to_pos2();
                 let rect = Rect::from_min_size(origin, r.galley.size());
-                if r.shaded {
+                if let Some(code) = &r.code {
+                    let mut block = rect.expand(4.);
+                    block.min.y -= 26.;
+                    block.max.x = l.bubble.map_or(left + width, |b| left + b.right() - 12.);
+                    painter.rect_filled(block, 6, draw.theme.var("--raised"));
+                    let button =
+                        Rect::from_min_size(block.right_top() - vec2(58., 0.), vec2(56., 24.));
+                    if ui.put(button, Button::new("Copy").frame(false)).clicked() {
+                        ui.copy_text(code.clone())
+                    }
+                } else if r.shaded {
                     painter.rect_filled(rect.expand(3.), 3, draw.theme.var("--surface-faint"));
+                }
+                if !r.links.is_empty()
+                    && let Some(p) = ui.pointer_hover_pos().filter(|p| rect.contains(*p))
+                {
+                    let cursor = r.galley.cursor_from_pos(p - origin).index.0;
+                    if let Some((range, url)) = r
+                        .links
+                        .iter()
+                        .find(|(range, _)| r.bytes.get(cursor).is_some_and(|b| range.contains(b)))
+                    {
+                        let a = r.bytes.partition_point(|b| *b < range.start);
+                        let b = r
+                            .bytes
+                            .partition_point(|b| *b < range.end)
+                            .min(r.bytes.len() - 1);
+                        for k in a..b {
+                            let start = r.galley.pos_from_cursor(CCursor::new(k)).left_bottom();
+                            let end = r.galley.pos_from_cursor(CCursor::new(k + 1)).left_bottom();
+                            if start.y == end.y {
+                                painter.line_segment(
+                                    [origin + start.to_vec2(), origin + end.to_vec2()],
+                                    (1., self.inline.link),
+                                );
+                            }
+                        }
+                        ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+                        if ui.input(|i| {
+                            i.pointer.primary_clicked()
+                                && i.pointer.press_origin().is_some_and(|q| rect.contains(q))
+                        }) {
+                            ui.ctx().open_url(OpenUrl::new_tab(url));
+                        }
+                    }
                 }
                 if self.dragging
                     && let Some(p) = pos

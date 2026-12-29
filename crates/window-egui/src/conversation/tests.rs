@@ -183,3 +183,28 @@ fn tools_share_a_fold_until_the_assistant_speaks() {
     assert!(groups.at(&messages, 2, false).is_none());
     assert_eq!(groups.at(&messages, 3, false).unwrap().range, 3..4);
 }
+
+#[test]
+fn inline_ranges_follow_list_markers_and_multibyte_text() {
+    let d = parse(
+        "- **太字** and `code`\n  - [詳細](https://example.org)\n  - [unsafe](file:///etc/passwd)",
+    );
+    assert!(d.text.contains("  • 詳細"));
+    assert!(
+        d.spans
+            .iter()
+            .any(|s| s.bold && &d.text[s.bytes.clone()] == "太字")
+    );
+    assert!(
+        d.spans
+            .iter()
+            .any(|s| s.code && &d.text[s.bytes.clone()] == "code")
+    );
+    assert_eq!(
+        d.spans
+            .iter()
+            .filter_map(|s| s.url.as_deref())
+            .collect::<Vec<_>>(),
+        ["https://example.org"]
+    );
+}

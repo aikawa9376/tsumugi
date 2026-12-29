@@ -1,5 +1,6 @@
 mod document;
 pub(crate) mod home;
+mod inline;
 mod prompt;
 mod rows;
 #[cfg(test)]
