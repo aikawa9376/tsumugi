@@ -109,6 +109,7 @@ pub fn show(ui: &mut Ui, cx: &mut Cx<'_, '_>, now: &Settings, installed: &mut Fo
         WEIGHTS.map(|(w, name)| (w, name.to_string())),
         |s, w| s.font_weight = w,
     );
+    super::neovim::show(ui, cx, "console");
     section(ui, theme, "Prompt");
     cx.number(
         ui,
@@ -124,4 +125,5 @@ pub fn show(ui: &mut Ui, cx: &mut Cx<'_, '_>, now: &Settings, installed: &mut Fo
         now.prompt_max_rows,
         |s, n| s.prompt_max_rows = n,
     );
+    super::neovim::show(ui, cx, "prompt");
 }

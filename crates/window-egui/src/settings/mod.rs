@@ -15,6 +15,7 @@ mod leader;
 mod machines;
 mod mcp;
 mod mcp_oauth;
+mod neovim;
 mod profiles;
 mod programs;
 mod serving;
@@ -22,6 +23,7 @@ mod skills;
 mod suggestions;
 mod usage_guard;
 mod values;
+mod vault;
 mod widgets;
 mod window;
 
@@ -107,7 +109,6 @@ impl Pane {
             Pane::Mcp => {
                 "Kept on this computer, for this environment. Each change is saved at once."
             }
-            Pane::Skills => "Kept on the work machine. Each change is made at once.",
             Pane::Serving => "This computer, for other computers to work on.",
             Pane::Machines => "Kept on this computer; every window lists their work.",
             Pane::Appearance => {
@@ -131,6 +132,7 @@ struct Window {
     machines: machines::Machines,
     mcp: mcp::Mcp,
     skills: skills::Skills,
+    vault: vault::Vault,
     /// Made when its page is first shown, as it reads this computer's files.
     served: Option<Box<serving::Served>>,
 }
@@ -159,6 +161,7 @@ impl Part for Stage {
                     machines: Default::default(),
                     mcp: Default::default(),
                     skills: Default::default(),
+                    vault: Default::default(),
                     served: None,
                 });
             }
@@ -362,7 +365,10 @@ impl Window {
             anything: pane == Pane::Agents,
         };
         match pane {
-            Pane::General => general::show(ui, &mut cx, &now),
+            Pane::General => {
+                general::show(ui, &mut cx, &now);
+                self.vault.show(ui, &mut cx);
+            }
             Pane::Agents => self.agents.show(ui, &mut cx, &now),
             Pane::Programs => programs::show(ui, &mut cx, &now),
             Pane::Leader => leader::show(ui, &mut cx, &now),
