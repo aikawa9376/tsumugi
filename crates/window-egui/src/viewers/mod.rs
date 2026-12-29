@@ -71,15 +71,17 @@ impl Part for Stage {
                 ui.set_width(room.x);
                 ui.horizontal(|ui| {
                     ui.label(format!("{} / {}", light.at + 1, light.images.len()));
-                    for (label, action) in [
-                        ("Previous", Action::LightboxPrev),
-                        ("Next", Action::LightboxNext),
-                        ("−", Action::LightboxZoomOut),
-                        ("Fit", Action::LightboxZoomFit),
-                        ("+", Action::LightboxZoomIn),
-                        ("Close", Action::LightboxClose),
+                    for (label, name, action) in [
+                        ("Previous", "Previous image", Action::LightboxPrev),
+                        ("Next", "Next image", Action::LightboxNext),
+                        ("−", "Zoom out", Action::LightboxZoomOut),
+                        ("Fit", "Fit image", Action::LightboxZoomFit),
+                        ("+", "Zoom in", Action::LightboxZoomIn),
+                        ("Close", "Close lightbox", Action::LightboxClose),
                     ] {
-                        if ui.button(label).clicked() {
+                        let btn = ui.button(label);
+                        crate::a11y::button(&btn, name);
+                        if btn.clicked() {
                             draw.out.push(Msg::LightboxAction(action))
                         }
                     }
@@ -113,6 +115,7 @@ impl Part for Stage {
                     ui.spinner();
                 }
             });
+        crate::a11y::dialog(&modal.response, "Image viewer");
         if modal.should_close() {
             draw.out.push(Msg::LightboxAction(Action::LightboxClose))
         }
@@ -412,9 +415,14 @@ impl pane_router::Pane for Pane {
             let is_markdown =
                 matches!(tab, Tab::Viewer(_, p) if FileKind::of(p) == FileKind::Markdown);
             if page.picture.is_some() || (is_markdown && page.text.is_some()) {
-                for (label, action) in [("−", V::ZoomOut), ("Fit", V::ZoomFit), ("+", V::ZoomIn)]
-                {
-                    if ui.button(label).clicked() {
+                for (label, name, action) in [
+                    ("−", "Zoom out", V::ZoomOut),
+                    ("Fit", "Reset zoom", V::ZoomFit),
+                    ("+", "Zoom in", V::ZoomIn),
+                ] {
+                    let btn = ui.button(label);
+                    crate::a11y::button(&btn, name);
+                    if btn.clicked() {
                         actions.push(action)
                     }
                 }

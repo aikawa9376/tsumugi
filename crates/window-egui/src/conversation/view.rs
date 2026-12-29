@@ -776,6 +776,15 @@ impl View {
             let m = &l.source;
             let origin = vec2(left, y);
             let row = Rect::from_min_size(pos2(left, y), vec2(width, l.height));
+            let speaker = if let Some((title, ..)) = &l.header {
+                title.as_str()
+            } else if m.role == tsumugi_model::conversation::Role::User {
+                "You"
+            } else {
+                "Assistant"
+            };
+            let entry = ui.interact(row, ui.make_persistent_id(("entry", index)), Sense::hover());
+            crate::a11y::entry(&entry, speaker, &m.text);
             if let Some(rect) = l.bubble {
                 painter.rect(
                     rect.translate(origin),
@@ -806,7 +815,7 @@ impl View {
                 let rect = Rect::from_min_size(row.min, vec2(width, 26.));
                 let response =
                     ui.interact(rect, ui.make_persistent_id(("fold", index)), Sense::click());
-                response.widget_info(|| WidgetInfo::labeled(Role::Button, true, title));
+                crate::a11y::button(&response, title);
                 if response.clicked() {
                     toggle = Some(i)
                 }

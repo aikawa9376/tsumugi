@@ -4,7 +4,7 @@ use crate::{
     sidebar::{Draw, filter},
     theme,
 };
-use eframe::egui::{self, Align2, FontId, Rect, Role, Sense, WidgetInfo, pos2, vec2};
+use eframe::egui::{self, Align2, FontId, Rect, Sense, pos2, vec2};
 use tsumugi_core::{
     actions::Action,
     content::{DropAt, Tab, TabKind, WindowId},
@@ -119,9 +119,7 @@ impl Bar {
                                     ui.make_persistent_id(("tab", entry.id)),
                                     Sense::click_and_drag(),
                                 );
-                                r.widget_info(|| {
-                                    WidgetInfo::selected(Role::Tab, true, selected, &entry.name)
-                                });
+                                crate::a11y::tab(&r, selected, &entry.name);
                                 if r.secondary_clicked()
                                     && let Some(at) = r.interact_pointer_pos()
                                 {
@@ -252,9 +250,7 @@ impl Bar {
                                         ui.make_persistent_id(("conversation", entry.id)),
                                         Sense::click(),
                                     );
-                                    button.widget_info(|| {
-                                        WidgetInfo::labeled(Role::Button, true, title)
-                                    });
+                                    crate::a11y::button(&button, title);
                                     draw.pictures.icon(
                                         ui,
                                         icon,
@@ -279,13 +275,7 @@ impl Bar {
                                     ui.make_persistent_id(("close", entry.id)),
                                     Sense::click(),
                                 );
-                                button.widget_info(|| {
-                                    WidgetInfo::labeled(
-                                        Role::Button,
-                                        true,
-                                        format!("Close {}", entry.name),
-                                    )
-                                });
+                                crate::a11y::button_for(&button, "Close", &entry.name);
                                 draw.pictures.icon(
                                     ui,
                                     Icon::X,

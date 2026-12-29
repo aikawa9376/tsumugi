@@ -124,6 +124,15 @@ pub fn show(ctx: &egui::Context, draw: &mut Draw<'_>) {
                 }
             });
         });
+    let label = match picking {
+        Picking::Go(_) => "Go picker",
+        Picking::Resume(_) => "Resume session",
+        Picking::Interrupted(_) => "Interrupted sessions",
+        Picking::Notices(_) => "Notices",
+        Picking::Commands(_) => "Commands",
+        Picking::CatchUp(_) => "Catch up",
+    };
+    crate::a11y::dialog(&response.response, label);
     if response.should_close() {
         draw.out.push(Msg::PickerClose);
     }

@@ -40,6 +40,7 @@ pub fn show(ui: &mut egui::Ui, view: &ViewState, out: &mut Vec<Msg>) {
             .hint_text("Find")
             .desired_width(width),
     );
+    crate::a11y::field(&response, "Filter sidebar");
     if response.gained_focus() && !on {
         out.push(Msg::SidebarPanel(view.sidebar.panel));
         out.push(focus(true));
@@ -69,6 +70,7 @@ pub fn rename(ui: &mut egui::Ui, rect: egui::Rect, edit: &Rename, out: &mut Vec<
             .id(rename_id())
             .desired_width(rect.width()),
     );
+    crate::a11y::field(&r, "Rename session");
     let environment = edit.environment.clone();
     let id = edit.id.clone();
     let place = edit.place;
