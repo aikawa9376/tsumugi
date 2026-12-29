@@ -31,6 +31,12 @@ pub struct Page {
     pub loading: bool,
     /// How many loads it has finished.
     pub loads: u64,
+    /// Whether the user has typed into it since it loaded.
+    pub edited: bool,
+    /// Where it is scrolled to, as it last said.
+    pub scroll: [f64; 2],
+    /// Where it is scrolled once it has loaded, after it was put to rest.
+    pub restore: Option<[f64; 2]>,
     pub picture: Picture,
     /// The list a field of the page dropped down.
     pub list: Picture,

@@ -26,7 +26,7 @@ use tsumugi_window_shared::browser::{
         wait,
     },
     capture::encode_as,
-    profiles, viewport,
+    profiles, retention, viewport,
 };
 
 /// What a command does on the thread of the window.
@@ -140,10 +140,14 @@ impl Pool {
             worktree: home.1.clone(),
             ..Default::default()
         });
-        if sheet.page.name == 0 {
+        if sheet.page.name != 0 {
+            // A command on it starts its idle time over.
+            retention::take(id);
+        } else {
             let at = self
                 .starts
                 .remove(&id)
+                .or_else(|| retention::saved(id).map(|saved| saved.address))
                 .or_else(|| Some(sheet.page.address.clone()).filter(|a| !a.is_empty()))
                 .unwrap_or_else(|| "about:blank".into());
             let url = if at == "about:blank" {

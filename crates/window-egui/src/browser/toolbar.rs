@@ -257,6 +257,12 @@ pub(super) fn show(
             ui.weak("Starting the browser…");
         });
     }
+    if sheet.page.restore.is_some() {
+        ui.horizontal(|ui| {
+            ui.add_space(8.);
+            ui.weak("Loading again a page that was freed to save memory");
+        });
+    }
     if !sheet.error.is_empty() {
         ui.horizontal(|ui| {
             ui.add_space(8.);
