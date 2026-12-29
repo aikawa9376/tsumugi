@@ -64,6 +64,15 @@ pub(crate) struct Edited {
     pub(crate) data_dir: Result<PathBuf, String>,
 }
 
+fn settings_builder(name: &str, scale: f64) -> WindowBuilder {
+    WindowBuilder::new()
+        .with_title(format!("Settings · {name}"))
+        .with_decorations(!cfg!(target_os = "linux"))
+        .with_maximizable(false)
+        .with_inner_size(LogicalSize::new(820.0 * scale, 580.0 * scale))
+        .with_min_inner_size(LogicalSize::new(640.0 * scale, 420.0 * scale))
+}
+
 /// Bring the Settings window forward on `edited`'s work settings, opening it
 /// when it is not open, or opening it again when it is open on another
 /// environment's; what it saves is asked of that environment's work host
@@ -91,13 +100,7 @@ pub(crate) fn open(agents: AgentsWork, hosts: Signal<Hosts>, link: Link, edited:
             "<style>{}{SETTINGS_CSS}</style>",
             crate::bundled_font::faces()
         ))
-        .with_window(
-            WindowBuilder::new()
-                .with_title(format!("Settings · {}", edited.name))
-                .with_maximizable(false)
-                .with_inner_size(LogicalSize::new(820.0 * scale, 580.0 * scale))
-                .with_min_inner_size(LogicalSize::new(640.0 * scale, 420.0 * scale)),
-        );
+        .with_window(settings_builder(&edited.name, scale));
     let _ = window().new_window(
         VirtualDom::new_with_props(SettingsWindow, SettingsWindowProps { agents, hosts })
             .with_root_context(link)
@@ -281,6 +284,17 @@ fn SettingsWindow(agents: AgentsWork, hosts: Signal<Hosts>) -> Element {
     });
     use_hook(|| {
         let me = window();
+        #[cfg(target_os = "linux")]
+        {
+            use dioxus::desktop::tao::platform::unix::WindowExtUnix;
+            use gtk::prelude::{ContainerExt, ObjectExt, WidgetExt};
+            for child in me.default_vbox().into_iter().flat_map(|b| b.children()) {
+                if child.is::<gtk::MenuBar>() {
+                    child.set_no_show_all(true);
+                    child.hide();
+                }
+            }
+        }
         OPEN.with(|o| *o.borrow_mut() = Rc::downgrade(&me));
     });
     let config = use_config();
@@ -394,6 +408,22 @@ fn SettingsWindow(agents: AgentsWork, hosts: Signal<Hosts>) -> Element {
     let root_style = root_style(&config.read());
     rsx! {
         style { "{root_style}" }
+        if cfg!(target_os = "linux") {
+            div { class: "settings-bar",
+                div {
+                    onmousedown: move |event| {
+                        if event.trigger_button() == Some(dioxus::html::input_data::MouseButton::Primary) {
+                            window().drag();
+                        }
+                    },
+                    "Settings · {edited.name}"
+                }
+                button { title: "Close window", aria_label: "Close window",
+                    onclick: move |_| window().close(),
+                    IconView { icon: Icon::X, size: 12 }
+                }
+            }
+        }
         div { class: "settings",
             nav { class: "settings-nav",
                 p { class: "settings-nav-heading", "{edited.name}" }
@@ -1080,6 +1110,13 @@ fn WindowPane(now: Settings, change: Callback<Change>) -> Element {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn settings_keeps_the_machine_title_and_uses_native_decorations_outside_linux() {
+        let attributes = settings_builder("studio", 1.0).window;
+        assert_eq!(attributes.title, "Settings · studio");
+        assert_eq!(attributes.decorations, !cfg!(target_os = "linux"));
+    }
 
     #[test]
     fn the_panes_for_every_machine_stay_editable_while_the_machine_cannot_be_reached() {
