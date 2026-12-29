@@ -113,7 +113,13 @@ pub(super) async fn send_keys(session: &str, keys: &[SessionKey]) -> Result<Answ
 
 fn text_input(text: String, submit: bool) -> Result<Vec<Input>, String> {
     tsumugi_protocol::validate_session_text(&text)?;
-    let mut input = vec![Input::Paste(text)];
+    // A dialog takes `y` or `1` as a key pressed and ignores a paste.
+    let pressed = text.len() == 1 && text.as_bytes()[0].is_ascii_graphic();
+    let mut input = vec![if pressed {
+        Input::Key(Key::new(&text))
+    } else {
+        Input::Paste(text)
+    }];
     if submit {
         input.push(Input::Key(key_of(SessionKey::Enter)));
     }
@@ -273,9 +279,16 @@ fn console_input_preserves_paste_and_optional_enter() {
     assert_eq!(key_of(SessionKey::Backspace), Key::new("Backspace"));
     assert_eq!(key_of(SessionKey::Space), Key::new(" "));
     assert_eq!(key_of(SessionKey::CtrlD), Key::new("d").ctrl());
-    for text in ["日本語", "y", "/compact", "a\nb\t"] {
+    assert_eq!(
+        text_input("y".into(), false).unwrap(),
+        [Input::Key(Key::new("y"))]
+    );
+    for text in ["日本語", "yes", "/compact", "a\nb\t"] {
         let paste = Input::Paste(text.into());
-        assert_eq!(text_input(text.into(), false).unwrap(), [paste.clone()]);
+        assert_eq!(
+            text_input(text.into(), false).unwrap(),
+            std::slice::from_ref(&paste)
+        );
         assert_eq!(
             text_input(text.into(), true).unwrap(),
             [paste, Input::Key(Key::new("Enter"))]

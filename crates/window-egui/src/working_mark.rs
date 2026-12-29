@@ -1,7 +1,8 @@
 use eframe::egui::{Color32, Id, Rect, Ui};
 use std::time::Duration;
 
-const FRAME_INTERVAL: Duration = Duration::from_millis(33);
+/// 30 a second cost 14 % of a core while anything works.
+const FRAME_INTERVAL: Duration = Duration::from_millis(50);
 
 fn phase(seconds: f64) -> f32 {
     (seconds.rem_euclid(2.) / 2.) as f32
