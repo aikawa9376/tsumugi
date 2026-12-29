@@ -1,0 +1,562 @@
+//! What every sheet and settings page is built of, so that they look alike:
+//! the frame, sections, rows, fields, choices, buttons, and the state of a
+//! change sent to the host.
+use crate::{client::State, sidebar::Draw, theme, theme::Theme};
+use eframe::egui::{self, Color32, FontId, Response, RichText, Sense, Ui, vec2};
+use std::{hash::Hash, sync::mpsc};
+use tsumugi_core::{actions::Action, keymap::Context, msg::Msg, overlay, profiles};
+use tsumugi_model::{EnvironmentId, TryAs};
+use tsumugi_protocol::{Answer, Ask};
+
+/// How a sheet takes a key: `editing` says that a field has the keys, which
+/// leaves the core those that close the sheet or attach a file.
+pub fn input(
+    editing: bool,
+    view: &tsumugi_core::state::ViewState,
+    event: &egui::Event,
+    out: &mut Vec<Msg>,
+) -> bool {
+    if editing {
+        let egui::Event::Key { key, modifiers, .. } = event else {
+            return false;
+        };
+        let code = crate::input::key(*key, *modifiers);
+        let action = overlay::holder(view)
+            .and_then(|holder| overlay::action_over(&view.chrome.keymap, holder, &code));
+        let cores = matches!(action, Some(Action::AttachMenu | Action::OverlayClose));
+        if *key != egui::Key::Escape && !cores {
+            return false;
+        }
+    }
+    crate::part::held(event, out)
+}
+
+/// A sheet over the window: its title, what it holds, which scrolls, and
+/// what stands under that, as its buttons.
+pub struct Sheet<'a> {
+    id: &'static str,
+    title: &'a str,
+    width: f32,
+}
+
+impl<'a> Sheet<'a> {
+    pub fn new(id: &'static str, title: &'a str) -> Self {
+        Self {
+            id,
+            title,
+            width: 640.,
+        }
+    }
+
+    pub fn width(mut self, width: f32) -> Self {
+        self.width = width;
+        self
+    }
+
+    /// Draws it, and says whether a press outside or on its cross closes it.
+    pub fn show(
+        self,
+        ctx: &egui::Context,
+        draw: &mut Draw<'_>,
+        body: impl FnOnce(&mut Ui, &mut Draw<'_>),
+        foot: impl FnOnce(&mut Ui, &mut Draw<'_>),
+    ) -> bool {
+        let room = ctx.content_rect().size();
+        let theme = draw.theme;
+        let frame = egui::Frame::new()
+            .fill(theme.var("--panel"))
+            .stroke((1., theme.var("--line-strong")))
+            .corner_radius(12.)
+            .inner_margin(egui::Margin::symmetric(20, 16));
+        let mut closed = false;
+        let shown = egui::Modal::new(egui::Id::unique(self.id))
+            .frame(frame)
+            .show(ctx, |ui| {
+                ui.set_width(self.width.min(room.x - 80.).max(200.));
+                ui.spacing_mut().item_spacing = vec2(8., 6.);
+                ui.horizontal(|ui| {
+                    let cross = 26.;
+                    let title = RichText::new(self.title).font(theme::bold(17.));
+                    let width = ui.available_width() - cross - 8.;
+                    ui.allocate_ui(vec2(width, cross), |ui| {
+                        ui.set_min_width(width);
+                        ui.add(egui::Label::new(title).truncate());
+                    });
+                    let icon = tsumugi_core::icons::Icon::X;
+                    let (rect, r) = ui.allocate_exact_size(vec2(cross, cross), Sense::click());
+                    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Close"));
+                    if r.hovered() {
+                        ui.painter().rect_filled(rect, 6., theme.var("--select"));
+                    }
+                    let at = egui::Rect::from_center_size(rect.center(), vec2(14., 14.));
+                    draw.pictures.icon(ui, icon, at, theme.quiet);
+                    closed = r.on_hover_text("Close (Esc)").clicked();
+                });
+                ui.add_space(4.);
+                egui::ScrollArea::vertical()
+                    .id_salt(self.id)
+                    .max_height((room.y - 200.).max(120.))
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| body(ui, draw));
+                ui.add_space(6.);
+                ui.horizontal(|ui| foot(ui, draw));
+            });
+        closed || shown.should_close()
+    }
+}
+
+/// The heading of what follows in a sheet or page.
+pub fn section(ui: &mut Ui, theme: &Theme, title: &str) {
+    ui.add_space(12.);
+    ui.label(
+        RichText::new(title)
+            .font(theme::bold(13.))
+            .color(theme.var("--text-2")),
+    );
+    ui.add_space(2.);
+}
+
+/// Quiet words that explain what they stand under.
+pub fn note(ui: &mut Ui, theme: &Theme, text: &str) {
+    ui.label(RichText::new(text).size(12.).color(theme.var("--text-3")));
+}
+
+pub fn failed(ui: &mut Ui, theme: &Theme, text: &str) {
+    ui.label(RichText::new(text).size(13.).color(theme.var("--fail")));
+}
+
+/// A setting: its name and what it does at the left, its control at the
+/// right.
+pub fn row<R>(
+    ui: &mut Ui,
+    theme: &Theme,
+    label: &str,
+    says: &str,
+    control: impl FnOnce(&mut Ui) -> R,
+) -> R {
+    let width = ui.available_width();
+    let shown = ui.horizontal(|ui| {
+        let left = (width * 0.55).floor();
+        ui.allocate_ui(vec2(left, 0.), |ui| {
+            ui.set_width(left);
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 1.;
+                ui.label(RichText::new(label).size(13.));
+                if !says.is_empty() {
+                    note(ui, theme, says);
+                }
+            });
+        });
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            control(ui)
+        })
+        .inner
+    });
+    ui.add_space(8.);
+    shown.inner
+}
+
+fn boxed(theme: &Theme) -> egui::Frame {
+    egui::Frame::new()
+        .fill(theme.var("--raised"))
+        .stroke((1., theme.var("--line-strong")))
+        .corner_radius(6.)
+        .inner_margin(egui::Margin::symmetric(9, 6))
+}
+
+/// A named field to write in, of one line or, where `lines` is over 1, of
+/// several. `editing` becomes true while it has the keys.
+pub fn field(
+    ui: &mut Ui,
+    theme: &Theme,
+    editing: &mut bool,
+    label: &str,
+    value: &mut String,
+    lines: usize,
+) -> Response {
+    let name = ui.label(RichText::new(label).size(12.).color(theme.var("--text-2")));
+    let edit = if lines > 1 {
+        egui::TextEdit::multiline(value).desired_rows(lines)
+    } else {
+        egui::TextEdit::singleline(value)
+    };
+    let edit = edit
+        .desired_width(f32::INFINITY)
+        .margin(egui::Margin::ZERO)
+        .frame(boxed(theme));
+    let response = ui.add(edit).labelled_by(name.id);
+    *editing |= response.has_focus();
+    ui.add_space(6.);
+    response
+}
+
+/// One of `options`, chosen from a list that opens; a long one is searched
+/// by typing. True once another was chosen.
+pub fn select<T: PartialEq + Clone>(
+    ui: &mut Ui,
+    theme: &Theme,
+    editing: &mut bool,
+    id: impl Hash + std::fmt::Debug,
+    value: &mut T,
+    options: impl IntoIterator<Item = (T, String)>,
+) -> bool {
+    let options: Vec<(T, String)> = options.into_iter().collect();
+    let chosen = options.iter().find(|(item, _)| item == value);
+    let text = chosen.map_or("Choose…", |(_, name)| name.as_str());
+    let id = ui.make_persistent_id(id);
+    let query_id = id.with("query");
+    let mut changed = false;
+    egui::ComboBox::from_id_salt(id)
+        .selected_text(RichText::new(text).size(13.))
+        .width(220.)
+        .height(320.)
+        .show_ui(ui, |ui| {
+            let mut query: String = ui.data_mut(|d| d.get_temp(query_id)).unwrap_or_default();
+            if options.len() > 8 {
+                let field = ui.add(
+                    egui::TextEdit::singleline(&mut query)
+                        .hint_text("Find")
+                        .margin(egui::Margin::ZERO)
+                        .frame(boxed(theme)),
+                );
+                field.request_focus();
+                *editing = true;
+                ui.data_mut(|d| d.insert_temp(query_id, query.clone()));
+            }
+            let query = query.to_lowercase();
+            for (item, name) in &options {
+                if !name.to_lowercase().contains(&query) {
+                    continue;
+                }
+                if ui.selectable_label(item == value, name).clicked() {
+                    changed = item != value;
+                    *value = item.clone();
+                    ui.data_mut(|d| d.remove::<String>(query_id));
+                    ui.close();
+                }
+            }
+        });
+    changed
+}
+
+/// A setting that is on or off, as a switch.
+pub fn switch(ui: &mut Ui, theme: &Theme, name: &str, on: &mut bool) -> bool {
+    let (rect, mut r) = ui.allocate_exact_size(vec2(34., 20.), Sense::click());
+    if r.clicked() {
+        *on = !*on;
+        r.mark_changed();
+    }
+    r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Switch, true, *on, name));
+    let ground = theme.var(if *on { "--accent" } else { "--select" });
+    let painter = ui.painter();
+    painter.rect_filled(rect, 10., ground);
+    let x = if *on {
+        rect.right() - 10.
+    } else {
+        rect.left() + 10.
+    };
+    let knob = if *on {
+        theme.var("--on-accent")
+    } else {
+        theme.var("--text-2")
+    };
+    painter.circle_filled(egui::pos2(x, rect.center().y), 7., knob);
+    if r.has_focus() {
+        let edge = (1., theme.var("--focus-line"));
+        painter.rect_stroke(rect, 10., edge, egui::StrokeKind::Outside);
+    }
+    r.changed()
+}
+
+/// A button's weight: the one thing a sheet is for, one of several, or one
+/// that takes something away.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Weight {
+    Primary,
+    Plain,
+    Danger,
+}
+
+pub fn button(ui: &mut Ui, theme: &Theme, weight: Weight, label: &str, enabled: bool) -> bool {
+    let (ink, fill) = match weight {
+        Weight::Primary => (theme.var("--on-accent"), theme.accent),
+        Weight::Plain => (theme.var("--text"), theme.var("--raised")),
+        Weight::Danger => (theme.var("--fail"), Color32::TRANSPARENT),
+    };
+    let text = RichText::new(label)
+        .font(FontId::proportional(13.))
+        .color(ink);
+    let mut button = egui::Button::new(text)
+        .fill(fill)
+        .corner_radius(6.)
+        .min_size(vec2(0., 28.));
+    if weight == Weight::Danger {
+        button = button.stroke((1., theme.var("--fail").gamma_multiply(0.5)));
+    }
+    ui.add_enabled(enabled, button).clicked()
+}
+
+/// The key that closes what is open, drawn at the end of a sheet's foot.
+pub fn closes(ui: &mut Ui, draw: &Draw<'_>) {
+    let keymap = &draw.state.view.chrome.keymap;
+    if let Some(keys) = keymap.keys_for(Context::Overlay, &Action::OverlayClose) {
+        theme::keycap(ui, &keys, draw.theme);
+        note(ui, draw.theme, "close");
+    }
+}
+
+/// A change sent to the host, until it answers.
+#[derive(Default)]
+pub struct Pending {
+    receiver: Option<mpsc::Receiver<Answer>>,
+    error: Option<String>,
+}
+
+impl Pending {
+    pub fn busy(&self) -> bool {
+        self.receiver.is_some()
+    }
+
+    pub fn send(&mut self, state: &State, env: &EnvironmentId, ask: Ask) {
+        if self.receiver.is_some() {
+            return;
+        }
+        if *env != state.view.hosts.environment || !state.connected() {
+            self.error = Some("This work host is not connected here.".into());
+            return;
+        }
+        self.error = None;
+        let (tx, rx) = mpsc::channel();
+        self.receiver = Some(rx);
+        state.ask(ask, move |answer| {
+            let _ = tx.send(answer);
+            Vec::new()
+        });
+    }
+
+    /// The host's answer, once; a refusal is kept to be shown.
+    pub fn receive(&mut self) -> Option<Answer> {
+        let answer = match self.receiver.as_ref()?.try_recv() {
+            Ok(answer) => Some(answer),
+            Err(mpsc::TryRecvError::Empty) => return None,
+            Err(mpsc::TryRecvError::Disconnected) => None,
+        };
+        self.receiver = None;
+        self.error = Some(match answer {
+            Some(Answer::Failed { text } | Answer::Unconfirmed { text }) => text,
+            Some(answer) => return Some(answer),
+            None => "The work host did not answer.".into(),
+        });
+        None
+    }
+
+    /// Whether the host just confirmed the change.
+    pub fn done(&mut self) -> bool {
+        match self.receive() {
+            Some(Answer::Done) => true,
+            Some(_) => {
+                self.error = Some("The host did not confirm this change.".into());
+                false
+            }
+            None => false,
+        }
+    }
+
+    pub fn status(&self, ui: &mut Ui, theme: &Theme) {
+        if let Some(error) = &self.error {
+            failed(ui, theme, error);
+        }
+        if self.busy() {
+            note(ui, theme, "Waiting for the work host…");
+        }
+    }
+}
+
+/// The profile, model and effort something starts with, each its default
+/// when none is chosen.
+pub fn launch(
+    ui: &mut Ui,
+    draw: &Draw<'_>,
+    editing: &mut bool,
+    env: &EnvironmentId,
+    role: &str,
+    pick: &mut TryAs,
+) -> bool {
+    use tsumugi_window_shared::launch::{effort_choices, models_of};
+    let (view, theme) = (&draw.state.view, draw.theme);
+    let settings = view.hosts.settings(env, &view.config.settings);
+    let list = profiles::startable(settings);
+    let work = view.hosts.work(env);
+    let catalog = work.map_or(&[][..], |w| w.profile_models.as_slice());
+    let default = || std::iter::once((None, String::from("Default")));
+    let mut changed = false;
+    ui.push_id(role, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            let leads = role == "Leader";
+            let choices = list
+                .iter()
+                .filter(|p| !leads || p.agent() != tsumugi_model::Agent::Generic)
+                .map(|p| (Some(p.id.to_string()), profiles::offered_as(p)));
+            let profiles = default().chain(choices);
+            if select(ui, theme, editing, "profile", &mut pick.profile, profiles) {
+                (pick.model, pick.effort) = (None, None);
+                changed = true;
+            }
+            let fallback = settings.profile_of(settings.default_agent());
+            let named = pick.profile.as_deref();
+            let profile = list.iter().find(|p| Some(p.id.as_str()) == named);
+            let profile = profile.unwrap_or(&fallback);
+            let models = models_of(catalog, &profile.id, Some(profile.agent()));
+            let models = models.iter().map(|m| (Some(m.id.clone()), m.name.clone()));
+            let models = default().chain(models);
+            if select(ui, theme, editing, "model", &mut pick.model, models) {
+                pick.effort = None;
+                changed = true;
+            }
+            let model = pick.model.as_deref().unwrap_or_default();
+            let efforts = effort_choices(catalog, &profile.id, profile.agent(), model);
+            if !efforts.is_empty() {
+                let efforts = efforts.into_iter().map(|(id, name)| (Some(id), name));
+                let efforts = default().chain(efforts);
+                changed |= select(ui, theme, editing, "effort", &mut pick.effort, efforts);
+            }
+        });
+    });
+    changed
+}
+
+/// A bot of the project `project`, or none.
+pub fn bot(
+    ui: &mut Ui,
+    draw: &Draw<'_>,
+    editing: &mut bool,
+    env: &EnvironmentId,
+    project: &str,
+    picked: &mut Option<String>,
+) -> bool {
+    let work = draw.state.view.hosts.work(env);
+    let project = work.and_then(|w| w.tree.projects.iter().find(|p| p.id == project));
+    let Some(project) = project else {
+        return false;
+    };
+    let bots = project.bots.iter();
+    let bots = bots.map(|b| (Some(b.id.clone()), crate::emoji::plain(&b.name)));
+    let options = std::iter::once((None, "No bot".into())).chain(bots);
+    select(ui, draw.theme, editing, "bot", picked, options)
+}
+
+/// The files attached to what is written in `input`, and the button that
+/// attaches more.
+pub fn attachments(ui: &mut Ui, draw: &mut Draw<'_>, input: tsumugi_core::attach::Input) {
+    let paths = tsumugi_core::attach::attached(&draw.state.view, input);
+    ui.horizontal_wrapped(|ui| {
+        if button(ui, draw.theme, Weight::Plain, "Attach…", true) {
+            draw.out.push(Msg::Perform {
+                action: Action::AttachMenu,
+                key: None,
+                probe: Box::default(),
+            });
+        }
+        for path in paths {
+            let name = path.file_name().unwrap_or(path.as_os_str());
+            ui.label(RichText::new(name.to_string_lossy()).size(12.))
+                .on_hover_text(path.display().to_string());
+        }
+        if !paths.is_empty() && button(ui, draw.theme, Weight::Plain, "Clear", true) {
+            draw.out.push(Msg::AttachClear(input));
+        }
+    });
+}
+
+/// When something runs again and again, as it is written in a sheet.
+pub struct Timing {
+    pub preset: String,
+    pub time: String,
+    pub days: String,
+    pub zone: String,
+}
+
+impl Default for Timing {
+    fn default() -> Self {
+        Self {
+            preset: "daily".into(),
+            time: "09:00".into(),
+            days: String::new(),
+            zone: "UTC".into(),
+        }
+    }
+}
+
+impl Timing {
+    /// Draws its fields, and answers the cadence and time zone they name.
+    pub fn show(
+        &mut self,
+        ui: &mut Ui,
+        theme: &Theme,
+        editing: &mut bool,
+    ) -> Option<(tsumugi_model::Cadence, String)> {
+        let presets = ["once", "every", "hourly", "daily", "weekdays", "weekly"];
+        let presets = presets.map(|p| (p.to_string(), p.to_string()));
+        select(ui, theme, editing, "repeat", &mut self.preset, presets);
+        let asks = match self.preset.as_str() {
+            "once" => "Date and time",
+            "every" => "Interval (30m, 2h)",
+            _ => "Time (HH:MM)",
+        };
+        field(ui, theme, editing, asks, &mut self.time, 1);
+        if self.preset == "weekly" {
+            field(ui, theme, editing, "Weekdays (mon,wed)", &mut self.days, 1);
+        }
+        field(ui, theme, editing, "Time zone", &mut self.zone, 1);
+        match self.cadence() {
+            Ok(cadence) if !self.zone.trim().is_empty() => Some((cadence, self.zone.clone())),
+            Ok(_) => None,
+            Err(error) => {
+                note(ui, theme, &error);
+                None
+            }
+        }
+    }
+
+    fn cadence(&self) -> Result<tsumugi_model::Cadence, String> {
+        if self.preset == "once" {
+            tsumugi_model::Cadence::once(&self.time)
+        } else {
+            tsumugi_model::Cadence::compose(&self.preset, &self.time, &self.days)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn press(key: egui::Key) -> egui::Event {
+        egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Default::default(),
+        }
+    }
+
+    #[test]
+    fn a_field_keeps_every_key_but_the_one_that_closes_the_sheet() {
+        let view = Default::default();
+        let mut out = vec![];
+        assert!(!input(true, &view, &press(egui::Key::Enter), &mut out));
+        assert!(!input(true, &view, &press(egui::Key::J), &mut out));
+        assert!(out.is_empty());
+        assert!(input(true, &view, &press(egui::Key::Escape), &mut out));
+        assert!(matches!(&out[..], [Msg::HeldKey(_)]));
+    }
+
+    #[test]
+    fn a_timing_names_a_cadence_or_says_what_is_wrong() {
+        let mut timing = Timing::default();
+        assert!(timing.cadence().is_ok());
+        timing.time = "soon".into();
+        assert!(timing.cadence().is_err());
+    }
+}
