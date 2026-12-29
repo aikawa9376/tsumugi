@@ -150,6 +150,9 @@ fn fit(size: Vec2, room: Vec2, zoom: Zoom) -> Vec2 {
     let scale = room / size;
     size * scale.x.min(scale.y).max(0.) * zoom.factor() as f32
 }
+fn markdown_size(zoom: Zoom) -> f32 {
+    (15. * zoom.factor() as f32).clamp(9., 36.)
+}
 fn log_offset(error: Option<usize>, stride: f32, height: f32) -> f32 {
     error.map_or(f32::MAX, |at| (at as f32 * stride - height / 2.).max(0.))
 }
@@ -406,7 +409,9 @@ impl pane_router::Pane for Pane {
                     actions.push(V::PageNext)
                 }
             }
-            if page.picture.is_some() {
+            let is_markdown =
+                matches!(tab, Tab::Viewer(_, p) if FileKind::of(p) == FileKind::Markdown);
+            if page.picture.is_some() || (is_markdown && page.text.is_some()) {
                 for (label, action) in [("−", V::ZoomOut), ("Fit", V::ZoomFit), ("+", V::ZoomIn)]
                 {
                     if ui.button(label).clicked() {
@@ -509,7 +514,7 @@ impl pane_router::Pane for Pane {
                         ui.add_space(side);
                         ui.vertical(|ui| {
                             ui.set_width((room.x - side * 2.).max(1.));
-                            crate::markdown::show(ui, text, 15., draw)
+                            crate::markdown::show(ui, text, markdown_size(page.zoom), draw)
                         });
                     });
                     ui.add_space(20.);
