@@ -36,3 +36,9 @@ a host. Measure frame rate and process CPU while coloured output scrolls,
 and check that an open menu covers the terminal. Prefer a shared-device
 texture if both Linux backends render correctly within the frame budget.
 Otherwise use a Wayland subsurface or X11 child window.
+
+The demo draws directly into a texture on egui's device. The Terminal menu
+can pause output to check idle load. Use `--rate N` for 1–240 lines per
+second (default 60). Logs count terminal submissions separately from UI
+passes. Frame and key timings end when the UI has been built, before display
+presentation. The demo uses no session data.

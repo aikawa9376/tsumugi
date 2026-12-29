@@ -10,12 +10,15 @@ use tsumugi_window_shared::themes::palette_of;
 
 mod client;
 mod input;
+mod terminal;
 #[cfg(test)]
 mod tests;
 pub mod theme;
 
 #[derive(Default)]
 struct Options {
+    terminal_demo: bool,
+    rate: Option<u32>,
     log: Option<std::fs::File>,
     seconds: Option<Duration>,
 }
@@ -26,6 +29,14 @@ impl Options {
         let mut args = std::env::args().skip(1);
         while let Some(arg) = args.next() {
             match arg.as_str() {
+                "--terminal-demo" => options.terminal_demo = true,
+                "--rate" => {
+                    let rate = args.next().ok_or("Expected --rate N")?.parse()?;
+                    if !(1..=240).contains(&rate) {
+                        return Err("Rate must be between 1 and 240".into());
+                    }
+                    options.rate = Some(rate);
+                }
                 "--log" => {
                     options.log = Some(std::fs::File::create(
                         args.next().ok_or("Expected --log FILE")?,
@@ -44,6 +55,7 @@ impl Options {
 }
 
 struct App {
+    demo: Option<Box<terminal::Demo>>,
     state: client::State,
     input: input::Input,
     scratch: String,
@@ -102,7 +114,7 @@ impl eframe::App for App {
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
         let now = Instant::now();
         self.input.guard(&mut raw.events, now);
-        let editing = ctx.memory(|m| m.has_focus(editor()));
+        let editing = self.demo.is_some() || ctx.memory(|m| m.has_focus(editor()));
         for event in &raw.events {
             match event {
                 egui::Event::Key {
@@ -130,7 +142,7 @@ impl eframe::App for App {
         }
     }
 
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let begin = Instant::now();
         if let Some(seconds) = self.options.seconds {
             let left = seconds.saturating_sub(self.start.elapsed());
@@ -140,9 +152,22 @@ impl eframe::App for App {
                 ui.ctx().request_repaint_after(left);
             }
         }
-        self.state.receive();
-        self.state.publish();
-        egui::CentralPanel::default().show(ui, |ui| self.shell(ui));
+        egui::CentralPanel::default().show(ui, |ui| {
+            if let Some(demo) = &mut self.demo {
+                if let Some(gpu) = frame.wgpu_render_state() {
+                    demo.show(ui, gpu, self.start.elapsed());
+                } else {
+                    ui.label("GPU is unavailable");
+                }
+            } else {
+                self.state.receive();
+                self.state.publish();
+                self.shell(ui);
+            }
+        });
+        if ui.ctx().will_discard() {
+            return;
+        }
         let end = Instant::now();
         if let Some(log) = &mut self.options.log {
             if self.first {
@@ -150,9 +175,10 @@ impl eframe::App for App {
             }
             let _ = writeln!(
                 log,
-                "elapsed_us={} frame_us={}",
+                "elapsed_us={} frame_us={} terminal_frames={}",
                 (end - self.start).as_micros(),
-                (end - begin).as_micros()
+                (end - begin).as_micros(),
+                self.demo.as_ref().map_or(0, |d| d.frames)
             );
             for key in &self.keys {
                 let _ = writeln!(log, "latency_us={}", (end - *key).as_micros());
@@ -182,9 +208,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             theme::fonts(ctx);
             let palette = Palette::default();
             let theme = theme::Theme::apply(ctx, &palette);
-            let state = client::State::open(ctx.clone())?;
+            let (state, demo) = if options.terminal_demo {
+                let gpu = cc.wgpu_render_state.as_ref().ok_or("GPU is unavailable")?;
+                let demo = terminal::Demo::new(gpu, options.rate.unwrap_or(60))?;
+                (client::State::default(), Some(Box::new(demo)))
+            } else {
+                (client::State::open(ctx.clone())?, None)
+            };
             Ok(Box::new(App {
                 state,
+                demo,
                 input: Default::default(),
                 scratch: String::new(),
                 palette,

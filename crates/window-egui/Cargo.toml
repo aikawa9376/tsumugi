@@ -11,6 +11,11 @@ name = "tsumugi-egui"
 path = "src/main.rs"
 
 [dependencies]
+felis-grid.workspace = true
+felis-protocol.workspace = true
+felis-render-core.workspace = true
+felis-render-wgpu = { path = "../../third_party/felis-render-wgpu" }
+felis-vt.workspace = true
 eframe = { version = "=0.38.1", default-features = false, features = ["default_fonts", "wgpu", "wayland", "x11", "persistence"] }
 fontdb = "0.24.0"
 tokio.workspace = true
