@@ -1058,7 +1058,7 @@ mod tests {
                 Item::Resource(here(), "p".into(), "r".into()),
                 Subject::Project,
             ),
-            (Item::Task(here(), "t1".into()), Subject::Session),
+            (Item::Task(here(), "t1".into()), Subject::LocalIssue),
             (Item::Workspace(here(), "/other".into()), Subject::Session),
             (
                 Item::Heading(here(), "/other".into(), Heading::Files),
@@ -1079,7 +1079,7 @@ mod tests {
             ),
             (
                 Item::LocalIssue(here(), "/other".into(), "t1".into()),
-                Subject::Session,
+                Subject::LocalIssue,
             ),
             (
                 Item::GitHubItem(
