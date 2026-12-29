@@ -25,7 +25,7 @@ class ConversationViewTest {
     @Test
     fun assistantRepliesKeepMarkdownAndPictures() {
         val text = "[Image #7] ![chart](plot.png)"
-        val reply = ConversationPart.Said(1u, false, text, null, listOf("/plot.png"))
+        val reply = ConversationPart.Said(1u, false, text, null, listOf("/plot.png"), emptyMap())
         val drawn = mutableListOf<String>()
         reply.drawReply({ drawn.add(it) }, { drawn.addAll(it) })
         assertEquals(listOf(text, "/plot.png"), drawn)
@@ -38,22 +38,22 @@ class ConversationViewTest {
 
     @Test
     fun a_part_is_kept_by_the_message_it_begins_at_so_a_longer_conversation_keeps_what_is_open() {
-        val said = ConversationPart.Said(4u, true, "x", null, emptyList())
-        val work = ConversationPart.Work(5u, null, emptyList(), emptyList())
+        val said = ConversationPart.Said(4u, true, "x", null, emptyList(), emptyMap())
+        val work = ConversationPart.Work(5u, null, emptyList(), emptyList(), emptyMap())
         assertEquals(listOf(4L, 5L), listOf(said, work).map(::partKey))
     }
 
     @Test
     fun a_summary_of_progress_is_kept_by_its_message_beside_the_parts_it_divides() {
         val progress = ConversationPart.Progress(6u, "Reading the module", null)
-        val work = ConversationPart.Work(5u, null, emptyList(), emptyList())
-        assertEquals(listOf(5L, 6L, 7L), listOf(work, progress, ConversationPart.Work(7u, null, emptyList(), emptyList())).map(::partKey))
+        val work = ConversationPart.Work(5u, null, emptyList(), emptyList(), emptyMap())
+        assertEquals(listOf(5L, 6L, 7L), listOf(work, progress, ConversationPart.Work(7u, null, emptyList(), emptyList(), emptyMap())).map(::partKey))
     }
 
     @Test
     fun a_run_cut_at_the_start_keeps_its_key_when_what_precedes_it_is_read() {
-        fun said(at: Int) = ConversationPart.Said(at.toUInt(), true, "x", null, emptyList())
-        fun work(at: Int) = ConversationPart.Work(at.toUInt(), null, emptyList(), emptyList())
+        fun said(at: Int) = ConversationPart.Said(at.toUInt(), true, "x", null, emptyList(), emptyMap())
+        fun work(at: Int) = ConversationPart.Work(at.toUInt(), null, emptyList(), emptyList(), emptyMap())
         val keys = PartKeys()
         assertEquals(listOf(300L, 500L, 501L), keys.of(listOf(work(300), said(500), work(501))))
         assertEquals(listOf(300L, 500L, 501L), keys.of(listOf(work(100), said(500), work(501))))

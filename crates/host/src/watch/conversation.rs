@@ -16,6 +16,31 @@ use super::{Watched, shown_sessions};
 use crate::pictures::{self, Thumbs};
 use crate::work::Seen;
 
+type ImageStamps = HashMap<PathBuf, Option<pictures::Stamp>>;
+
+fn images_changed(images: &ImageStamps) -> bool {
+    images
+        .iter()
+        .any(|(path, was)| pictures::stamp(path) != *was)
+}
+
+fn stamp_pictures(pictures: &mut [tsumugi_protocol::MessagePictures], images: &mut ImageStamps) {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    for picture in pictures {
+        picture.stamps.clear();
+        for path in &picture.paths {
+            if let Some(stamp) = images
+                .entry(path.clone())
+                .or_insert_with(|| pictures::stamp(path))
+            {
+                let mut hash = DefaultHasher::new();
+                stamp.hash(&mut hash);
+                picture.stamps.insert(path.clone(), hash.finish());
+            }
+        }
+    }
+}
+
 type Reader = Box<dyn ConversationReader>;
 
 struct Held {
@@ -24,7 +49,7 @@ struct Held {
     key: Key,
     reader: Reader,
     last: Option<Sample>,
-    images: Vec<(String, Option<pictures::Stamp>)>,
+    images: ImageStamps,
     cached: Vec<PathBuf>,
     headers: Headers,
     had_permission: bool,
@@ -132,7 +157,7 @@ pub(super) async fn watch(mut watched: Watched) {
                         key: Key::of(&s),
                         reader,
                         last: None,
-                        images: Vec::new(),
+                        images: ImageStamps::new(),
                         cached: Vec::new(),
                         headers: Headers::new(),
                         had_permission: false,
@@ -185,12 +210,7 @@ pub(super) async fn watch(mut watched: Watched) {
                 budget: budget.map(|id| (id, s.state.clone())),
                 queued: crate::queue::listed(&s.id),
             };
-            if !needs_read(held.last.as_ref(), &sample)
-                && !held
-                    .images
-                    .iter()
-                    .any(|(path, was)| pictures::stamp(Path::new(path)) != *was)
-            {
+            if !needs_read(held.last.as_ref(), &sample) && !images_changed(&held.images) {
                 // The terminal can change without a write to the transcript.
                 if reads_question {
                     let messages = question_messages(&s, || held.reader.messages());
@@ -222,6 +242,7 @@ pub(super) async fn watch(mut watched: Watched) {
                 let mut queued_ids = vec![None; queued.len()];
                 queued.extend(host_queued.0);
                 queued_ids.extend(host_queued.1.into_iter().map(Some));
+                held.images.clear();
                 let messages = transcript.then(|| {
                     let mut messages = reader.messages();
                     let mut pictures = crate::transcript_pictures::kept(
@@ -239,6 +260,7 @@ pub(super) async fn watch(mut watched: Watched) {
                         &held.session.cwd,
                         &mut held.headers,
                     );
+                    stamp_pictures(&mut pictures, &mut held.images);
                     held.cached = pictures
                         .iter()
                         .flat_map(|p| p.paths.iter().cloned())
@@ -252,17 +274,14 @@ pub(super) async fn watch(mut watched: Watched) {
                             ..Links::default()
                         };
                     }
-                    held.images = links
-                        .images
-                        .iter()
-                        .map(|f| (f.path.clone(), pictures::stamp(Path::new(&f.path))))
-                        .collect();
+                    for file in &links.images {
+                        held.images
+                            .entry(PathBuf::from(&file.path))
+                            .or_insert_with(|| pictures::stamp(Path::new(&file.path)));
+                    }
                     pictures::refresh_thumbs(&mut links.images, &mut kept);
                     links
                 });
-                if !overview {
-                    held.images.clear();
-                }
                 let asked = copy_for_question.then(|| reader.messages());
                 (
                     held, links, stats, kept, messages, asked, queued, queued_ids,
@@ -791,6 +810,7 @@ fn an_image_a_call_looked_at_is_shown_once() {
     // The transcript holds the last one itself.
     let kept = root.join("kept.png");
     let mut pictures = vec![tsumugi_protocol::MessagePictures {
+        stamps: Default::default(),
         message: 5,
         paths: vec![kept.clone()],
     }];
@@ -890,7 +910,11 @@ fn references(
                 }
             }
         } else {
-            pictures.push(MessagePictures { message, paths })
+            pictures.push(MessagePictures {
+                message,
+                paths,
+                stamps: Default::default(),
+            })
         }
     }
     pictures.sort_by_key(|p| p.message);
@@ -989,4 +1013,27 @@ fn reply_images(text: &str, cwd: &Path, headers: &mut Headers) -> Vec<PathBuf> {
         }
     }
     paths
+}
+
+#[test]
+fn overwriting_a_transcript_picture_without_an_overview_changes_every_reference() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("s.png");
+    std::fs::write(&path, b"one").unwrap();
+    let mut pictures = [0, 1].map(|message| tsumugi_protocol::MessagePictures {
+        message,
+        paths: vec![path.clone()],
+        stamps: Default::default(),
+    });
+    let mut watched = HashMap::new();
+    stamp_pictures(&mut pictures, &mut watched);
+    let first = pictures[0].stamps[&path];
+    assert!(!images_changed(&watched));
+    std::fs::write(&path, b"longer").unwrap();
+    assert!(images_changed(&watched));
+    watched.clear();
+    stamp_pictures(&mut pictures, &mut watched);
+    assert_ne!(first, pictures[0].stamps[&path]);
+    assert_eq!(pictures[0].stamps, pictures[1].stamps);
+    assert!(!images_changed(&watched));
 }

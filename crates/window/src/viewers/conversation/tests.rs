@@ -542,10 +542,12 @@ fn conversation_thumbnails_replace_broken_local_images() {
     ];
     let pictures = [
         tsumugi_protocol::MessagePictures {
+            stamps: Default::default(),
             message: 0,
             paths: vec!["/a.png".into(), "/lost.png".into()],
         },
         tsumugi_protocol::MessagePictures {
+            stamps: Default::default(),
             message: 1,
             paths: vec!["/b&c.png".into()],
         },
@@ -587,6 +589,7 @@ fn the_pictures_work_looked_at_show_under_its_line_while_it_is_folded() {
     ];
     let pictures =
         [(1, "/a.png"), (2, "/b.png")].map(|(message, path)| tsumugi_protocol::MessagePictures {
+            stamps: Default::default(),
             message,
             paths: vec![path.into()],
         });
@@ -649,6 +652,7 @@ fn incremental_parts_match_a_fresh_fragment_and_drop_removed_history() {
         at(9000, asked(None, false)),
     ];
     let pictures = [MessagePictures {
+        stamps: Default::default(),
         message: 0,
         paths: vec!["/a".into()],
     }];

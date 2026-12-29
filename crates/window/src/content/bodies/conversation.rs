@@ -65,13 +65,13 @@ pub(crate) fn ConversationScreen(
         read.read()
             .iter()
             .flat_map(|r| &r.pictures)
-            .flat_map(|p| &p.paths)
-            .cloned()
+            .flat_map(|p| p.keys())
+            .map(|(path, stamp)| (path.clone(), stamp))
             .collect::<BTreeSet<_>>()
             .into_iter()
             .collect::<Vec<_>>()
     });
-    let thumbs = crate::attach::use_thumbs(tab.environment().clone(), paths());
+    let thumbs = crate::attach::use_picture_thumbs(tab.environment().clone(), paths());
     let issue_numbers = use_memo(use_reactive((tab.environment(),), move |(environment,)| {
         app.hosts
             .read()
@@ -315,6 +315,7 @@ fn picture_path(read: &tsumugi_protocol::TranscriptRead, path: &str) -> Option<s
 fn conversation_picture_must_belong_to_this_transcript() {
     let read = tsumugi_protocol::TranscriptRead {
         pictures: vec![tsumugi_protocol::MessagePictures {
+            stamps: Default::default(),
             message: 0,
             paths: vec!["/chart.png".into()],
         }],

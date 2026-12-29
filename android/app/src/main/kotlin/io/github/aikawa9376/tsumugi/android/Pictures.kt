@@ -49,14 +49,37 @@ import androidx.compose.ui.window.DialogProperties
 import java.io.IOException
 import java.nio.ByteBuffer
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** A picture of a conversation: `whole`, or the small copy a list draws. */
-internal data class PictureKey(val machine: String?, val session: String?, val path: String, val whole: Boolean = false)
+internal data class PictureKey(
+    val machine: String?,
+    val session: String?,
+    val path: String,
+    val whole: Boolean = false,
+    val stamp: ULong? = null,
+)
+
+internal class PictureCache<V : Any>(sizeOf: (V) -> Int) {
+    private val kept = BytesCache<PictureKey, Pair<ULong?, V>>(24 * 1024 * 1024) { sizeOf(it.second) }
+
+    operator fun get(key: PictureKey): V? =
+        kept[key.copy(stamp = null)]?.takeIf { it.first == key.stamp }?.second
+
+    fun put(key: PictureKey, value: V) = kept.put(key.copy(stamp = null), key.stamp to value)
+}
 
 internal class PictureStore {
-    val bytes = BytesCache<PictureKey, ByteArray>(24 * 1024 * 1024) { it.size }
-    val thumbnails = BytesCache<PictureKey, ImageBitmap>(24 * 1024 * 1024) { it.width * it.height * 4 }
+    val bytes = PictureCache<ByteArray> { it.size }
+    val thumbnails = PictureCache<ImageBitmap> { it.width * it.height * 4 }
+
+    // Duplicate rows can start loading together. Bound the locks independently of the conversation length.
+    private val locks = Array(32) { Mutex() }
+    fun lock(key: PictureKey) = locks[key.path.hashCode() and (locks.size - 1)]
 }
 
 internal class PictureLoader(
@@ -65,22 +88,30 @@ internal class PictureLoader(
     private val store: PictureStore,
     private val fetch: suspend (PictureKey) -> ByteArray?,
 ) {
-    private fun key(path: String) = PictureKey(machine, session, path)
+    private fun key(path: String, stamp: ULong?) = PictureKey(machine, session, path, stamp = stamp)
 
-    fun cached(path: String) = store.thumbnails[key(path)]
+    fun cached(path: String, stamp: ULong?) = store.thumbnails[key(path, stamp)]
 
-    suspend fun thumbnail(path: String): ImageBitmap? {
-        val picture = key(path)
-        store.thumbnails[picture]?.let { return it }
-        val decoded = decodeFitting(bytes(picture), 512) ?: return null
-        store.thumbnails.put(picture, decoded)
-        return decoded
+    suspend fun thumbnail(path: String, stamp: ULong?): ImageBitmap? {
+        val picture = key(path, stamp)
+        return store.lock(picture).withLock {
+            store.thumbnails[picture]?.let { return it }
+            val decoded = decodeFitting(load(picture), 512) ?: return null
+            store.thumbnails.put(picture, decoded)
+            decoded
+        }
     }
 
-    suspend fun whole(path: String) = bytes(key(path).copy(whole = true))
+    suspend fun whole(path: String, stamp: ULong?) = bytes(key(path, stamp).copy(whole = true))
 
-    private suspend fun bytes(picture: PictureKey): ByteArray? =
-        store.bytes[picture] ?: fetch(picture)?.also { store.bytes.put(picture, it) }
+    internal suspend fun bytes(picture: PictureKey): ByteArray? =
+        store.lock(picture).withLock { load(picture) }
+
+    private suspend fun load(picture: PictureKey): ByteArray? =
+        store.bytes[picture] ?: fetch(picture)?.also {
+            currentCoroutineContext().ensureActive()
+            store.bytes.put(picture, it)
+        }
 }
 
 internal val LocalPictures = compositionLocalOf<PictureLoader?> { null }
@@ -148,14 +179,15 @@ internal fun decodeWhole(bytes: ByteArray): Drawable? {
 
 /** The pictures a message carried, as thumbnails that open full screen when tapped. */
 @Composable
-internal fun MessagePictures(paths: List<String>) {
+internal fun MessagePictures(paths: List<String>, stamps: Map<String, ULong>) {
     val loader = LocalPictures.current ?: return
     var shown by remember(loader) { mutableStateOf<String?>(null) }
     // Only the ones in view are asked for: a run of work may have looked at dozens.
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        itemsIndexed(paths) { index, path ->
-            val thumb by produceState(loader.cached(path), loader, path) {
-                if (value == null) value = loader.thumbnail(path)
+        itemsIndexed(paths, key = { index, path -> "$index:$path" }) { index, path ->
+            val stamp = stamps[path]
+            val thumb by produceState(loader.cached(path, stamp), loader, path, stamp) {
+                loader.thumbnail(path, stamp)?.let { value = it }
             }
             Surface(
                 modifier = Modifier.size(88.dp).clickable { shown = path },
@@ -168,17 +200,17 @@ internal fun MessagePictures(paths: List<String>) {
             }
         }
     }
-    shown?.let { PictureViewer(it, loader) { shown = null } }
+    shown?.let { PictureViewer(it, stamps[it], loader) { shown = null } }
 }
 
 /** A picture over the whole screen, which pinching zooms and a double tap zooms in or out of. */
 @Composable
-private fun PictureViewer(path: String, loader: PictureLoader, onClose: () -> Unit) {
+private fun PictureViewer(path: String, stamp: ULong?, loader: PictureLoader, onClose: () -> Unit) {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             var failed by remember { mutableStateOf(false) }
-            val picture by produceState<Drawable?>(null, loader, path) {
-                val bytes = loader.whole(path)
+            val picture by produceState<Drawable?>(null, loader, path, stamp) {
+                val bytes = loader.whole(path, stamp)
                 value = withContext(Dispatchers.Default) { bytes?.let(::decodeWhole) }
                 failed = value == null
             }

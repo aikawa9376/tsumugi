@@ -20,7 +20,7 @@ import org.junit.Test
 
 class KeptViewTest {
     // Built anew on each call, as each view the core tells is.
-    private fun said(index: Int, text: String) = ConversationPart.Said(index.toUInt(), false, text, null, emptyList())
+    private fun said(index: Int, text: String) = ConversationPart.Said(index.toUInt(), false, text, null, emptyList(), emptyMap())
 
     private fun detail(session: String, vararg texts: String) = SessionDetail(
         ports = emptyList(), session = session,

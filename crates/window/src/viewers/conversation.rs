@@ -102,14 +102,17 @@ impl ConversationRenderer {
         }
         let mut buttons = HashMap::<usize, String>::new();
         for picture in pictures {
-            for path in &picture.paths {
+            for (path, stamp) in picture.keys() {
                 if let Some(Some(url)) = thumbs.get(path)
                     && let Some(path) = path.to_str()
                 {
                     let path = escape(path);
+                    let version = stamp
+                        .map(|n| format!(r#" data-picture-stamp="{n}""#))
+                        .unwrap_or_default();
                     buttons.entry(before + picture.message).or_default().push_str(&format!(
                     "<button type=\"button\" class=\"conversation-picture\" data-conversation-picture=\"{path}\" \
-                     title=\"Enlarge picture\"><img src=\"{}\" alt=\"{path}\"></button>",
+                     title=\"Enlarge picture\"{version}><img src=\"{}\" alt=\"{path}\"></button>",
                     escape(url)
                 ));
                 }
@@ -666,6 +669,7 @@ fn reading_back_keeps_absolute_messages_folds_and_pictures_without_redrawing_the
     for before in [300, 100] {
         let draws = renderer.draws;
         let pictures = [MessagePictures {
+            stamps: Default::default(),
             message: 300 - before,
             paths: vec!["/a".into()],
         }];

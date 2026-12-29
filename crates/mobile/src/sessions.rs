@@ -1525,6 +1525,7 @@ mod tests {
                         before,
                         messages: vec![said(Role::User, "look"), said(Role::Assistant, "done")],
                         pictures: vec![tsumugi_protocol::MessagePictures {
+                            stamps: Default::default(),
                             message: 1,
                             paths: vec!["/p.png".into()],
                         }],
@@ -1970,6 +1971,7 @@ mod tests {
                         id: "now".into(),
                         messages: vec![said(Role::User, "[Image #1] look")],
                         pictures: vec![tsumugi_protocol::MessagePictures {
+                            stamps: Default::default(),
                             message: 0,
                             paths: vec!["/p/a.png".into()],
                         }],

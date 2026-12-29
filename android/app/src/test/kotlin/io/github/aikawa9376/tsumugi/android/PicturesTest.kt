@@ -9,6 +9,23 @@ import org.junit.Test
 
 class PicturesTest {
     @Test
+    fun replacingAPictureFetchesBothSizesOnceAndDropsOldBytes() = kotlinx.coroutines.runBlocking {
+        val store = PictureStore()
+        var calls = 0
+        val loader = PictureLoader("m", "s", store) { byteArrayOf((++calls).toByte()) }
+        for (whole in listOf(false, true)) {
+            val first = PictureKey("m", "s", "s.png", whole, 1uL)
+            val next = first.copy(stamp = 2uL)
+            val old = loader.bytes(first)
+            assertArrayEquals(old, loader.bytes(first))
+            val fresh = loader.bytes(next)
+            assertArrayEquals(fresh, loader.bytes(next))
+            assertNull(store.bytes[first])
+        }
+        assertEquals(4, calls)
+    }
+
+    @Test
     fun the_bytes_of_pictures_are_kept_until_they_outgrow_the_cache_and_the_oldest_go_first() {
         val cache = BytesCache<String, ByteArray>(maxBytes = 10) { it.size }
         cache.put("a", ByteArray(4))

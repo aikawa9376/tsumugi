@@ -325,7 +325,7 @@ impl TranscriptRead {
             .filter(|p| p.message >= cut)
             .map(|p| MessagePictures {
                 message: p.message - cut,
-                paths: p.paths.clone(),
+                ..p.clone()
             })
             .collect();
         Self {
@@ -346,6 +346,17 @@ pub struct MessagePictures {
     pub message: usize,
     /// The image files, on the work machine.
     pub paths: Vec<std::path::PathBuf>,
+    /// Opaque file versions by path, absent on older hosts.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub stamps: BTreeMap<PathBuf, u64>,
+}
+
+impl MessagePictures {
+    pub fn keys(&self) -> impl Iterator<Item = (&PathBuf, Option<u64>)> {
+        self.paths
+            .iter()
+            .map(|path| (path, self.stamps.get(path).copied()))
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -864,6 +875,30 @@ mod tests {
     }
 
     #[test]
+    fn a_picture_stamp_alone_updates_the_transcript() {
+        let mut picture: MessagePictures =
+            serde_json::from_str(r#"{"message":0,"paths":["s.png"]}"#).unwrap();
+        assert!(picture.stamps.is_empty());
+        let mut work = DetailsWork::default();
+        work.apply(DetailsChange::Transcript {
+            session: "a".into(),
+            transcript: TranscriptRead {
+                id: "c".into(),
+                messages: vec![said("one")],
+                pictures: vec![picture.clone()],
+                ..Default::default()
+            },
+        });
+        picture.stamps.insert("s.png".into(), 42);
+        let mut change = append("c", 1, &[]);
+        if let DetailsChange::TranscriptAppend { pictures, .. } = &mut change {
+            pictures.push(picture);
+        }
+        assert!(work.apply(change.clone()));
+        assert!(!work.apply(change));
+    }
+
+    #[test]
     fn a_transcript_without_pictures_or_a_queue_is_written_as_an_older_reader_knows_it() {
         let plain = TranscriptRead {
             id: "first".into(),
@@ -878,6 +913,7 @@ mod tests {
         assert_eq!(read, plain);
         let with = TranscriptRead {
             pictures: vec![MessagePictures {
+                stamps: Default::default(),
                 message: 2,
                 paths: vec!["/p/a.png".into()],
             }],

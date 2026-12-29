@@ -411,14 +411,15 @@ fn assistant_pictures_follow_the_said_message() {
     with_pictures(
         &mut parts,
         &[tsumugi_protocol::MessagePictures {
+            stamps: [("/plot.png".into(), 7)].into(),
             message: 1,
             paths: vec!["/plot.png".into()],
         }],
     );
     assert!(matches!(
         &parts[1],
-        ConversationPart::Said { user: false, text, pictures, .. }
-            if text == "![plot](plot.png)" && pictures == &["/plot.png"]
+        ConversationPart::Said { user: false, text, pictures, picture_stamps, .. }
+            if text == "![plot](plot.png)" && pictures == &["/plot.png"] && picture_stamps["/plot.png"] == 7
     ));
 }
 
@@ -439,6 +440,7 @@ fn a_run_of_work_tells_the_pictures_its_calls_looked_at() {
     );
     let told = [(0, "/mine.png"), (2, "/a.png"), (3, "/b.png")].map(|(message, path)| {
         tsumugi_protocol::MessagePictures {
+            stamps: [(path.into(), 9)].into(),
             message,
             paths: vec![path.into()],
         }
@@ -449,7 +451,7 @@ fn a_run_of_work_tells_the_pictures_its_calls_looked_at() {
     );
     assert!(matches!(
         &parts[1],
-        ConversationPart::Work { pictures, .. } if pictures == &["/a.png", "/b.png"]
+        ConversationPart::Work { pictures, picture_stamps, .. } if picture_stamps.len() == 2 && pictures == &["/a.png", "/b.png"]
     ));
 }
 
