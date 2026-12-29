@@ -10,6 +10,7 @@ Enter. A quiet window schedules no continuous redraw.
 Navigate the tree, waiting sessions and Agents with Vim keys or the pointer.
 Filter the sidebar, rename sessions and arrange tabs across panes. Ending a
 session requires confirmation. Unavailable viewers identify the selected tab.
+Read a session’s conversation across screen boundaries, copy selections and send prompts or answer questions there.
 
 ## Boundaries and parity
 
