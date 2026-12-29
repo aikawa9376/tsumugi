@@ -464,8 +464,13 @@ sends it again by itself.
 **Console.** The session's details sheet has a **Console** row that opens the
 terminal's screen full size, in a small monospace type that scrolls sideways
 and up and down instead of wrapping, with the colours and styles the console
-draws. It reads when it opens, when **Refresh** is tapped and periodically while
-it stays open and the app is in front. Reads slow down while the screen stays
+draws. Select part of the screen to copy it, or copy the whole screen at once.
+The phone remembers your console text size. Scroll back to inspect output
+and jump to the bottom when ready to return to the prompt.
+
+It reads when it opens, when **Refresh** is tapped and periodically while
+it stays open and the app is in front. After input or a manual refresh the
+phone checks again sooner to follow the response. Reads slow down while the screen stays
 the same or reads fail. Leaving the view or the app stops
 it at once. When the phone is disconnected or the read failed, the last screen
 stays, dimmed and marked **Out of date** with the reason; with nothing read yet
