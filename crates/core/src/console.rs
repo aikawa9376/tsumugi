@@ -6,6 +6,7 @@ mod escape;
 #[cfg(test)]
 mod input_tests;
 pub mod keys;
+pub mod picture;
 pub mod reader;
 pub mod route;
 #[cfg(test)]

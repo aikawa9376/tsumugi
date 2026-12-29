@@ -477,7 +477,7 @@ impl Store {
                 }
             }
         }
-        e.pointer(ui, rect, id, tab.environment(), out, &p, size);
+        e.pointer(ui, rect, id, tab, view, out, &p, size);
         #[cfg(unix)]
         let editor = e.editor.as_mut().and_then(|g| g.frame(size, &e.palette));
         #[cfg(not(unix))]
@@ -610,7 +610,8 @@ impl Entry {
         ui: &mut egui::Ui,
         rect: Rect,
         id: Option<WindowId>,
-        env: &EnvironmentId,
+        tab: &Tab,
+        view: &ViewState,
         out: &mut Vec<Msg>,
         p: &Pane,
         size: Size,
@@ -671,6 +672,31 @@ impl Entry {
                     }
                 }
             }
+            if r.clicked() && matches!(tab, Tab::Session(..)) {
+                let offset = self
+                    .reader
+                    .as_ref()
+                    .map_or(egui::Vec2::ZERO, reader::Reader::offset);
+                let d = pos - rect.min;
+                let point = vec2(d.x / size.cell_width as f32, d.y / size.cell_height as f32);
+                if let Some(pic) = self.images.at(point, offset)
+                    && let Some(target) = tsumugi_core::console::picture::target(
+                        tab,
+                        pic.shows,
+                        pic.size,
+                        pic.dst[1],
+                        view.hosts.whole(tab.environment()),
+                        |rows| {
+                            let screen = p.screen();
+                            rows.filter_map(|i| screen.lines.get(i).map(tsumugi_term::Line::text))
+                                .collect()
+                        },
+                    )
+                {
+                    out.push(Msg::LightboxOpen(target));
+                    return;
+                }
+            }
             if r.hovered()
                 && self.reader.is_none()
                 && ui.input(|i| i.modifiers.command)
@@ -683,7 +709,7 @@ impl Entry {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                 if r.clicked() {
                     out.push(Msg::OpenLink {
-                        environment: env.clone(),
+                        environment: tab.environment().clone(),
                         url: uri,
                         modifier: ui.input(|i| i.modifiers.shift),
                     });

@@ -667,11 +667,14 @@ them away. A program asking whether images work is answered.
 Images are drawn over the text, the later ones above the earlier, and an
 animation shows the frame the program last showed.
 
-The images a session's console drew are listed by the details panel
-of the details panel, and stay listed after the console lets them go
+Images drawn in a session's console appear in the details panel and stay listed after the console lets them go
 ([details](details.md)). A click on an image in a session's console looks at
 it in the lightbox, as a click on it in Resources does, and does not reach the
-program. Opened in a split or a new tab from Resources, one is shown in the
+program. When the text above a preview identifies an image file known to the
+session, the lightbox opens the original at full resolution. Otherwise it
+shows the image the program drew.
+
+Opened in a split or a new tab from Resources, one is shown in the
 image viewer like an image file, in a window of the content; its tab is not
 kept for the next run.
 

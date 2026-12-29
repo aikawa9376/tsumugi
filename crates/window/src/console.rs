@@ -283,7 +283,17 @@ pub fn ConsoleScreen(
                 });
                 return;
             }
-            match drawn_at(&tab, &pane.pictures(), at) {
+            let target = {
+                let hosts = app.hosts.peek();
+                let readings = app.readings.peek();
+                let work = hosts.joined(tab.environment(), &readings);
+                drawn_at(&tab, &pane.pictures(), at, work, |rows| {
+                    let screen = pane.screen();
+                    rows.filter_map(|i| screen.lines.get(i).map(tsumugi_term::Line::text))
+                        .collect()
+                })
+            };
+            match target {
                 Some(thing) => app.dispatch(Msg::LightboxOpen(thing)),
                 None => pane.click(at.0, at.1),
             }
@@ -395,25 +405,20 @@ pub fn ReaderScreen(
     }
 }
 
-/// The image of `pictures` drawn on top over the cell `at`, by column and
-/// row, as the image viewer shows the copy kept of it; only a session's
-/// images are kept.
-fn drawn_at(tab: &Tab, pictures: &[tsumugi_term::Picture], at: (usize, usize)) -> Option<Tab> {
-    let Tab::Session(environment, session) = tab else {
-        return None;
-    };
+/// The lightbox target for the topmost session picture at (column, row).
+fn drawn_at(
+    tab: &Tab,
+    pictures: &[tsumugi_term::Picture],
+    at: (usize, usize),
+    work: Option<tsumugi_core::host::Work<'_>>,
+    rows: impl FnOnce(std::ops::Range<usize>) -> Vec<String>,
+) -> Option<Tab> {
     let (x, y) = (at.0 as f32 + 0.5, at.1 as f32 + 0.5);
     let p = pictures.iter().rev().find(|p| {
         let [left, top, w, h] = p.dst;
         (left..left + w).contains(&x) && (top..top + h).contains(&y)
     })?;
-    Some(Tab::Drawn {
-        environment: environment.clone(),
-        session: session.clone(),
-        id: p.shows,
-        width: p.size[0],
-        height: p.size[1],
-    })
+    tsumugi_core::console::picture::target(tab, p.shows, p.size, p.dst[1], work, rows)
 }
 
 /// The cell, by column and row, at `x` and `y` pixels from the grid's top left.
@@ -690,6 +695,51 @@ mod tests {
         assert!(view.is_none());
     }
 
+    #[test]
+    fn a_console_picture_opens_the_known_file_above_its_top_edge() {
+        use tsumugi_model::links::{ImageFile, Links, Touch};
+        let mut work = tsumugi_protocol::WorkSnapshot::default();
+        work.details.sessions.entry("s".into()).or_default().links = Some(Links {
+            images: vec![ImageFile {
+                path: "/tmp/test.png".into(),
+                touch: Touch::Read,
+                at_ms: None,
+            }],
+            ..Default::default()
+        });
+        let tab = Tab::Session(Default::default(), "s".into());
+        let pics = [picture(7, [0., 9., 4., 8.])];
+        let result = drawn_at(
+            &tab,
+            &pics,
+            (1, 16),
+            Some(tsumugi_core::host::Work::whole(&work)),
+            |rows| {
+                assert_eq!(rows, 5..9);
+                vec!["● Read /tmp/test.png".into()]
+            },
+        );
+        assert_eq!(
+            result,
+            Some(Tab::Viewer(Default::default(), "/tmp/test.png".into()))
+        );
+    }
+
+    #[test]
+    fn a_console_picture_without_known_files_keeps_its_pixels() {
+        let tab = Tab::Session(Default::default(), "s".into());
+        let pics = [picture(7, [0., 2., 4., 3.])];
+        assert!(matches!(
+            drawn_at(&tab, &pics, (1, 4), None, |_| panic!("no metadata")),
+            Some(Tab::Drawn {
+                id: 7,
+                width: 64,
+                height: 32,
+                ..
+            })
+        ));
+    }
+
     fn picture(shows: u64, dst: [f32; 4]) -> tsumugi_term::Picture {
         tsumugi_term::Picture {
             url: "data:".into(),
@@ -723,10 +773,17 @@ mod tests {
             ((0, 2), None),
         ];
         for (at, want) in cases {
-            assert_eq!(drawn_at(&session, &pictures, at), want, "{at:?}");
+            assert_eq!(
+                drawn_at(&session, &pictures, at, None, |_| unreachable!()),
+                want,
+                "{at:?}"
+            );
         }
         let terminal = Tab::Terminal(tsumugi_model::EnvironmentId::default(), 1);
-        assert_eq!(drawn_at(&terminal, &pictures, (0, 0)), None);
+        assert_eq!(
+            drawn_at(&terminal, &pictures, (0, 0), None, |_| unreachable!()),
+            None
+        );
     }
 
     #[test]

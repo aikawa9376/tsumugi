@@ -28,6 +28,13 @@ pub(super) fn link(screen: &felis_grid::ScreenBuffer, (row, col): (u16, u16)) ->
     let uri = token.trim_matches(['(', ')', '<', '>', '"', '\'', '.', ',']);
     web(uri).then(|| uri.to_owned())
 }
+
+fn hit(pic: &Picture, at: egui::Vec2, offset: egui::Vec2) -> bool {
+    let [x, y, w, h] = pic.dst;
+    let at = at - offset;
+    (x..x + w).contains(&at.x) && (y..y + h).contains(&at.y)
+}
+
 fn crop([width, height]: [u32; 2], [x, y, w, h]: [f32; 4]) -> Rect {
     let unit = vec2(width.max(1) as f32, height.max(1) as f32);
     Rect::from_min_size((vec2(x, y) / unit).to_pos2(), vec2(w, h) / unit)
@@ -54,6 +61,13 @@ fn decode(url: &str) -> Option<egui::ColorImage> {
     ))
 }
 impl Images {
+    pub(super) fn at(&self, point: egui::Vec2, offset: egui::Vec2) -> Option<&Picture> {
+        self.pictures
+            .iter()
+            .rev()
+            .find(|pic| self.textures.contains_key(&pic.shows) && hit(pic, point, offset))
+    }
+
     pub fn show(
         &mut self,
         s: &Services,
@@ -121,6 +135,20 @@ impl Images {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn console_picture_hit_follows_reader_scroll() {
+        let pic = Picture {
+            shows: 1,
+            size: [10, 20],
+            src: [0., 0., 10., 20.],
+            dst: [3., 2., 4., 2.],
+            url: "data:".into(),
+        };
+        let offset = vec2(-2., 3.);
+        assert!(hit(&pic, vec2(1.5, 5.5), offset));
+        assert!(!hit(&pic, vec2(5., 5.5), offset));
+    }
+
     #[test]
     fn links_cannot_launch_local_programs() {
         assert!(!web("file:///etc/passwd"));
