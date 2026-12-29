@@ -57,6 +57,7 @@ pub fn show(ui: &mut Ui, cx: &mut Cx<'_, '_>, now: &Settings) {
             s.picker.roots = lines.map(str::to_string).collect();
         },
     );
+    super::usage_guard::show(ui, cx, now);
     section(ui, theme, "Details panel");
     cx.number(
         ui,

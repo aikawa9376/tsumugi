@@ -46,6 +46,7 @@ macro_rules! model_and_effort {
         let id = $profile.id.clone();
         $cx.model(
             $ui,
+            "Model",
             $says,
             $own,
             &$options.model,
@@ -178,6 +179,7 @@ pub fn show(ui: &mut Ui, cx: &mut Cx<'_, '_>, catalog: &[ProfileModels], profile
         AgentOptions::Cursor(options) => {
             cx.model(
                 ui,
+                "Model",
                 "As `agent models` lists it; empty for Cursor's own.",
                 "Cursor's own",
                 &options.model,
@@ -237,6 +239,7 @@ pub fn show(ui: &mut Ui, cx: &mut Cx<'_, '_>, catalog: &[ProfileModels], profile
         AgentOptions::OpenCode(options) => {
             cx.model(
                 ui,
+                "Model",
                 "As provider/model, the way OpenCode lists its models; empty for OpenCode's own.",
                 "OpenCode's own",
                 &options.model,

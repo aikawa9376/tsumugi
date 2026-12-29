@@ -11,8 +11,11 @@ mod agent_options;
 mod appearance;
 mod console;
 mod general;
+mod leader;
 mod profiles;
 mod programs;
+mod suggestions;
+mod usage_guard;
 mod values;
 mod widgets;
 mod window;
@@ -23,6 +26,8 @@ enum Pane {
     General,
     Agents,
     Programs,
+    Leader,
+    Suggestions,
     Appearance,
     Window,
     Console,
@@ -30,7 +35,13 @@ enum Pane {
 
 /// The pages of the machine edited, in the order they are listed under its
 /// name.
-const MACHINE: [Pane; 3] = [Pane::General, Pane::Agents, Pane::Programs];
+const MACHINE: [Pane; 5] = [
+    Pane::General,
+    Pane::Agents,
+    Pane::Programs,
+    Pane::Leader,
+    Pane::Suggestions,
+];
 /// The pages of this computer, for every machine.
 const EVERY_MACHINE: [Pane; 3] = [Pane::Appearance, Pane::Window, Pane::Console];
 
@@ -40,6 +51,8 @@ impl Pane {
             Pane::General => "General",
             Pane::Agents => "Agents",
             Pane::Programs => "Programs",
+            Pane::Leader => "Leader",
+            Pane::Suggestions => "Prompt suggestions",
             Pane::Appearance => "Appearance",
             Pane::Window => "Window",
             Pane::Console => "Console panel",
@@ -51,6 +64,8 @@ impl Pane {
             Pane::General | Pane::Window => Icon::AdjustmentsHorizontal,
             Pane::Agents => Icon::Message,
             Pane::Programs => Icon::Terminal2,
+            Pane::Leader => Icon::UsersGroup,
+            Pane::Suggestions => Icon::MessageQuestion,
             Pane::Appearance => Icon::SunMoon,
             Pane::Console => Icon::Terminal,
         }
@@ -303,11 +318,15 @@ impl Window {
             env: &self.env,
             drafts: &mut self.drafts,
             changes: Vec::new(),
+            // A profile's model may be any text its agent's --model takes.
+            anything: pane == Pane::Agents,
         };
         match pane {
             Pane::General => general::show(ui, &mut cx, &now),
             Pane::Agents => self.agents.show(ui, &mut cx, &now),
             Pane::Programs => programs::show(ui, &mut cx, &now),
+            Pane::Leader => leader::show(ui, &mut cx, &now),
+            Pane::Suggestions => suggestions::show(ui, &mut cx, &now),
             Pane::Appearance => appearance::show(ui, &mut cx, &now),
             Pane::Window => window::show(ui, &mut cx, &now),
             Pane::Console => console::show(ui, &mut cx, &now, &mut self.console),

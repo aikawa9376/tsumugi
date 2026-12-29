@@ -2,7 +2,7 @@
 use crate::{forms::parts, sidebar::Draw, theme::Theme};
 use eframe::egui::{self, Ui};
 use std::{collections::HashMap, rc::Rc};
-use tsumugi_core::settings::Settings;
+use tsumugi_core::{icons::Icon, settings::Settings};
 use tsumugi_model::{EnvironmentId, ProviderModel};
 use tsumugi_window_shared::model_pick::{self, PickRow};
 
@@ -43,6 +43,8 @@ pub struct Cx<'c, 'd> {
     pub env: &'c EnvironmentId,
     pub drafts: &'c mut Drafts,
     pub changes: Vec<Change>,
+    /// Whether a model picker takes text its provider does not list.
+    pub anything: bool,
 }
 
 impl<'d> Cx<'_, 'd> {
@@ -220,6 +222,7 @@ impl Cx<'_, '_> {
     pub fn model(
         &mut self,
         ui: &mut Ui,
+        label: &str,
         says: &str,
         own: &str,
         value: &str,
@@ -233,8 +236,8 @@ impl Cx<'_, '_> {
             None if value.is_empty() => own,
             None => value,
         };
-        parts::row(ui, theme, "Model", says, |ui| {
-            let id = ui.make_persistent_id("model");
+        parts::row(ui, theme, label, says, |ui| {
+            let id = ui.make_persistent_id(label);
             let state = id.with("find");
             let response = egui::ComboBox::from_id_salt(id)
                 .selected_text(egui::RichText::new(shown).size(13.))
@@ -262,7 +265,7 @@ impl Cx<'_, '_> {
                     if field.changed() {
                         at = None;
                     }
-                    let rows = model_pick::rows(models, &query, value, true);
+                    let rows = model_pick::rows(models, &query, value, self.anything);
                     let mut marked =
                         at.unwrap_or_else(|| model_pick::first_at(&rows, &query, value));
                     if up || down {
@@ -303,5 +306,53 @@ impl Cx<'_, '_> {
                 self.changes.push(Box::new(move |s| set(s, chosen)));
             }
         });
+    }
+}
+
+impl Cx<'_, '_> {
+    pub fn icon_button(&mut self, ui: &mut Ui, icon: Icon, name: &str, enabled: bool) -> bool {
+        let theme = self.theme();
+        let sense = if enabled {
+            egui::Sense::click()
+        } else {
+            egui::Sense::hover()
+        };
+        let (rect, r) = ui.allocate_exact_size(egui::vec2(24., 24.), sense);
+        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, name));
+        if enabled && r.hovered() {
+            ui.painter().rect_filled(rect, 4., theme.var("--select"));
+        }
+        let at = egui::Rect::from_center_size(rect.center().round(), egui::vec2(14., 14.));
+        let ink = theme.var(if enabled { "--text-2" } else { "--line-strong" });
+        self.draw.pictures.icon(ui, icon, at, ink);
+        r.on_hover_text(name).clicked()
+    }
+
+    /// A row for the `index`th of `count` things kept in order: where the
+    /// pressed button moves it, none for one that removes it.
+    pub fn order(
+        &mut self,
+        ui: &mut Ui,
+        label: &str,
+        says: &str,
+        index: usize,
+        count: usize,
+    ) -> Option<Option<usize>> {
+        let theme = self.theme();
+        let mut to = None;
+        parts::row(ui, theme, label, says, |ui| {
+            if self.icon_button(ui, Icon::X, &format!("Remove {label}"), true) {
+                to = Some(None);
+            }
+            let down = index + 1 < count;
+            if self.icon_button(ui, Icon::ChevronDown, &format!("Move {label} down"), down) {
+                to = Some(Some(index + 1));
+            }
+            let up = index > 0;
+            if self.icon_button(ui, Icon::ChevronUp, &format!("Move {label} up"), up) {
+                to = Some(index.checked_sub(1));
+            }
+        });
+        to
     }
 }
