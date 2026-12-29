@@ -4,7 +4,7 @@ use super::{Change, Listed, Then, after, edit, held, start};
 use crate::{emoji::plain, forms::parts, sidebar::Draw, theme};
 use eframe::egui::{RichText, Ui};
 use tsumugi_core::{content::Area, details::task_usage_facts, msg::Msg, tone, tree::issue_pulls};
-use tsumugi_model::{Attempt, LocalIssue, LocalIssueState, time};
+use tsumugi_model::{Attempt, EnvironmentId, LocalIssue, LocalIssueState, time};
 use tsumugi_protocol::Ask;
 use tsumugi_window_shared::issues::{
     inbox_mark, open_pull, priority_label, pull_label, tried_label,
@@ -52,11 +52,16 @@ impl Card {
             }
         } else {
             if single {
-                heading(ui, draw, listed, issue);
+                heading(ui, draw, listed.env, issue);
             }
-            crate::markdown::issue(ui, &issue.body, listed.all, draw);
+            crate::markdown::issue(ui, &issue.body, listed.env, draw);
         }
-        self.facts(ui, draw, listed, issue);
+        self.facts(ui, draw, listed.env, issue);
+        let waiting = issue.waiting_on(listed.all);
+        if !waiting.is_empty() {
+            let titles: Vec<_> = waiting.iter().map(|i| i.title.as_str()).collect();
+            parts::note(ui, draw.theme, &format!("Waits for: {}", titles.join(", ")));
+        }
         if !edited {
             let state = draw.state;
             let work = state.view.hosts.work(listed.env);
@@ -65,6 +70,70 @@ impl Card {
             }
             self.after.show(ui, draw, listed, issue, editing);
         }
+        self.history(ui, draw, listed.env, issue);
+        if edited {
+            return;
+        }
+        if matches!(
+            issue.state,
+            LocalIssueState::Open | LocalIssueState::Failed | LocalIssueState::Cancelled
+        ) {
+            let picks = self.picks.get_or_insert_with(|| start::Picks::of(issue));
+            ui.push_id(&issue.id, |ui| {
+                picks.show(ui, draw, listed.env, issue, change, editing);
+            });
+        }
+        actions(ui, draw, listed, issue, change, edit, editing);
+        ui.add_space(8.);
+    }
+
+    fn facts(&mut self, ui: &mut Ui, draw: &mut Draw<'_>, env: &EnvironmentId, issue: &LocalIssue) {
+        let state = draw.state;
+        let theme = draw.theme;
+        let work = state.view.hosts.work(env);
+        let mut directory = issue.dir.display().to_string();
+        if let Some(id) = &issue.schedule {
+            let schedule = work.and_then(|w| w.tree.schedules.iter().find(|s| s.id == *id));
+            let from = schedule.map_or_else(|| id.clone(), |s| format!("#{} {}", s.number, s.name));
+            directory = format!("{directory} · from schedule {from}");
+        }
+        parts::note(ui, theme, &directory);
+        let pulls = issue_pulls(work, &issue.id);
+        if !pulls.is_empty() {
+            ui.horizontal_wrapped(|ui| {
+                for pull in pulls {
+                    let mut label = pull_label(pull);
+                    if let Some(mark) = inbox_mark(work, &pull.key.repository, pull.key.number) {
+                        label = format!("{label} · {mark}");
+                    }
+                    let pressed = ui.link(label).on_hover_text(&pull.title).clicked();
+                    if pressed {
+                        let action = open_pull(work, env, pull.clone());
+                        let shows = matches!(action, Msg::Show { .. });
+                        draw.out.push(Msg::LocalIssuesClose);
+                        draw.out.push(action);
+                        if shows {
+                            draw.out.push(Msg::Focus(Area::Console));
+                        }
+                    }
+                }
+            });
+        }
+        let usage = work.and_then(|w| w.details.task_usage.get(&issue.id));
+        if let Some(usage) = usage {
+            for (label, value) in task_usage_facts(usage) {
+                parts::note(ui, theme, &format!("{label}: {value}"));
+            }
+        }
+    }
+
+    fn history(
+        &mut self,
+        ui: &mut Ui,
+        draw: &mut Draw<'_>,
+        env: &EnvironmentId,
+        issue: &LocalIssue,
+    ) {
         if let Some(text) = &issue.error {
             parts::failed(ui, draw.theme, text);
         }
@@ -84,66 +153,7 @@ impl Card {
             }
         }
         if !issue.attempts.is_empty() {
-            self.attempts(ui, draw, listed, issue);
-        }
-        if edited {
-            return;
-        }
-        if matches!(
-            issue.state,
-            LocalIssueState::Open | LocalIssueState::Failed | LocalIssueState::Cancelled
-        ) {
-            let picks = self.picks.get_or_insert_with(|| start::Picks::of(issue));
-            ui.push_id(&issue.id, |ui| {
-                picks.show(ui, draw, listed, issue, change, editing);
-            });
-        }
-        actions(ui, draw, listed, issue, change, edit, editing);
-        ui.add_space(8.);
-    }
-
-    fn facts(&mut self, ui: &mut Ui, draw: &mut Draw<'_>, listed: &Listed<'_>, issue: &LocalIssue) {
-        let state = draw.state;
-        let theme = draw.theme;
-        let work = state.view.hosts.work(listed.env);
-        let mut directory = issue.dir.display().to_string();
-        if let Some(id) = &issue.schedule {
-            let schedule = work.and_then(|w| w.tree.schedules.iter().find(|s| s.id == *id));
-            let from = schedule.map_or_else(|| id.clone(), |s| format!("#{} {}", s.number, s.name));
-            directory = format!("{directory} · from schedule {from}");
-        }
-        parts::note(ui, theme, &directory);
-        let pulls = issue_pulls(work, &issue.id);
-        if !pulls.is_empty() {
-            ui.horizontal_wrapped(|ui| {
-                for pull in pulls {
-                    let mut label = pull_label(pull);
-                    if let Some(mark) = inbox_mark(work, &pull.key.repository, pull.key.number) {
-                        label = format!("{label} · {mark}");
-                    }
-                    let pressed = ui.link(label).on_hover_text(&pull.title).clicked();
-                    if pressed {
-                        let action = open_pull(work, listed.env, pull.clone());
-                        let shows = matches!(action, Msg::Show { .. });
-                        draw.out.push(Msg::LocalIssuesClose);
-                        draw.out.push(action);
-                        if shows {
-                            draw.out.push(Msg::Focus(Area::Console));
-                        }
-                    }
-                }
-            });
-        }
-        let usage = work.and_then(|w| w.details.task_usage.get(&issue.id));
-        if let Some(usage) = usage {
-            for (label, value) in task_usage_facts(usage) {
-                parts::note(ui, theme, &format!("{label}: {value}"));
-            }
-        }
-        let waiting = issue.waiting_on(listed.all);
-        if !waiting.is_empty() {
-            let titles: Vec<_> = waiting.iter().map(|i| i.title.as_str()).collect();
-            parts::note(ui, theme, &format!("Waits for: {}", titles.join(", ")));
+            self.attempts(ui, draw, env, issue);
         }
     }
 
@@ -151,18 +161,15 @@ impl Card {
         &mut self,
         ui: &mut Ui,
         draw: &mut Draw<'_>,
-        listed: &Listed<'_>,
+        env: &EnvironmentId,
         issue: &LocalIssue,
     ) {
         let state = draw.state;
         let theme = draw.theme;
-        let settings = state
-            .view
-            .hosts
-            .settings(listed.env, &state.view.config.settings);
+        let settings = state.view.hosts.settings(env, &state.view.config.settings);
         parts::section(ui, theme, "Attempts");
         for attempt in &issue.attempts {
-            self.attempt(ui, draw, listed, attempt, settings);
+            self.attempt(ui, draw, env, attempt, settings);
         }
         let pair = match self.chosen.as_slice() {
             [first, second] => {
@@ -175,8 +182,8 @@ impl Card {
             parts::note(ui, theme, "What either has not committed is left out.");
             let label = format!("Compare #{} with #{}", first.number, second.number);
             if parts::button(ui, theme, parts::Weight::Plain, &label, true) {
-                let tree = tsumugi_core::tree::listed(state.view.hosts.work(listed.env));
-                match tsumugi_core::attempts::compare(listed.env, tree, first, second) {
+                let tree = tsumugi_core::tree::listed(state.view.hosts.work(env));
+                match tsumugi_core::attempts::compare(env, tree, first, second) {
                     Ok(open) => {
                         draw.out.push(Msg::LocalIssuesClose);
                         draw.out.push(open);
@@ -193,13 +200,13 @@ impl Card {
         &mut self,
         ui: &mut Ui,
         draw: &mut Draw<'_>,
-        listed: &Listed<'_>,
+        env: &EnvironmentId,
         attempt: &Attempt,
         settings: &tsumugi_core::settings::Settings,
     ) {
         let theme = draw.theme;
         let number = attempt.number;
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             let mut on = self.chosen.contains(&number);
             let text = format!("#{number} {}", tried_label(&attempt.tried_as, settings));
             let check = |ui: &mut Ui| parts::check(ui, &mut on, text);
@@ -225,16 +232,16 @@ impl Card {
         if let Some(text) = &attempt.error {
             parts::failed(ui, theme, text);
         }
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             let plain = parts::Weight::Plain;
             if let Some(session) = &attempt.session
                 && parts::button(ui, theme, plain, "Open session", true)
             {
                 draw.out.push(Msg::LocalIssuesClose);
                 let session = session.clone();
-                draw.out.push(Msg::ShowSession(listed.env.clone(), session));
+                draw.out.push(Msg::ShowSession(env.clone(), session));
             }
-            if let Some(open) = tsumugi_core::attempts::change(listed.env, attempt)
+            if let Some(open) = tsumugi_core::attempts::change(env, attempt)
                 && parts::button(ui, theme, plain, "Diff", true)
             {
                 draw.out.push(Msg::LocalIssuesClose);
@@ -244,7 +251,7 @@ impl Card {
                 && parts::button(ui, theme, parts::Weight::Danger, "Discard", true)
             {
                 draw.out.push(Msg::WorktreeDiscard {
-                    environment: listed.env.clone(),
+                    environment: env.clone(),
                     path: path.clone(),
                 });
             }
@@ -252,9 +259,9 @@ impl Card {
     }
 }
 
-fn heading(ui: &mut Ui, draw: &Draw<'_>, listed: &Listed<'_>, issue: &LocalIssue) {
+fn heading(ui: &mut Ui, draw: &Draw<'_>, env: &EnvironmentId, issue: &LocalIssue) {
     let theme = draw.theme;
-    let status = tone::issue_status(issue, draw.state.view.hosts.work(listed.env));
+    let status = tone::issue_status(issue, draw.state.view.hosts.work(env));
     ui.horizontal_wrapped(|ui| {
         if let Some(number) = issue.tag() {
             ui.colored_label(theme.quiet, number);
@@ -264,11 +271,14 @@ fn heading(ui: &mut Ui, draw: &Draw<'_>, listed: &Listed<'_>, issue: &LocalIssue
             let ago = time::ago(time::now_ms().saturating_sub(since));
             state = format!("{state} · since {ago}");
         }
-        ui.colored_label(theme.tone(status.tone), state);
-        if !issue.priority.is_normal() {
-            let ink = theme.tone(tone::priority(issue.priority));
-            ui.colored_label(ink, priority_label(issue.priority));
-        }
+        let ink = theme.tone(status.tone);
+        eframe::egui::Frame::new()
+            .fill(ink.gamma_multiply(0.14))
+            .corner_radius(4.)
+            .inner_margin(eframe::egui::Margin::symmetric(5, 2))
+            .show(ui, |ui| ui.colored_label(ink, state));
+        let ink = theme.tone(tone::priority(issue.priority));
+        ui.colored_label(ink, priority_label(issue.priority));
     });
     ui.label(RichText::new(plain(&issue.title)).font(theme::bold(17.)));
 }
@@ -312,21 +322,8 @@ fn actions(
             let session = session.clone();
             draw.out.push(Msg::ShowSession(listed.env.clone(), session));
         }
-        if matches!(issue.state, LocalIssueState::Open | LocalIssueState::Queued)
-            && parts::button(ui, theme, plain, "Cancel", free)
-        {
-            ask = Some((Ask::CancelLocalIssue { id: id.clone() }, Then::Nothing));
-        }
-        if issue.state.can_close() {
-            if parts::button(ui, theme, plain, "Done", free) {
-                ask = Some((Ask::DoneLocalIssue { id: id.clone() }, Then::Nothing));
-            }
-            if parts::button(ui, theme, plain, "Close issue", free) {
-                ask = Some((Ask::CloseLocalIssue { id: id.clone() }, Then::Nothing));
-            }
-        }
-        if issue.state.can_reopen() && parts::button(ui, theme, plain, "Reopen", free) {
-            ask = Some((Ask::ReopenLocalIssue { id: id.clone() }, Then::Nothing));
+        if let Some(action) = lifecycle(ui, draw, issue, free) {
+            ask = Some((action, Then::Nothing));
         }
         // The sheet opened on an issue that leaves the lists has nothing left.
         let alone = listed.sheet.selected.as_ref() == Some(&issue.id);
@@ -355,5 +352,145 @@ fn actions(
     });
     if let Some((ask, then)) = ask {
         change.send(draw.state, listed.env, ask, then);
+    }
+}
+
+fn lifecycle(ui: &mut Ui, draw: &Draw<'_>, issue: &LocalIssue, free: bool) -> Option<Ask> {
+    let theme = draw.theme;
+    let plain = parts::Weight::Plain;
+    let id = &issue.id;
+    let mut ask = None;
+    if matches!(issue.state, LocalIssueState::Open | LocalIssueState::Queued)
+        && parts::button(ui, theme, plain, "Cancel", free)
+    {
+        ask = Some(Ask::CancelLocalIssue { id: id.clone() });
+    }
+    if issue.state.can_close() {
+        if parts::button(ui, theme, plain, "Done", free) {
+            ask = Some(Ask::DoneLocalIssue { id: id.clone() });
+        }
+        if parts::button(ui, theme, plain, "Close issue", free) {
+            ask = Some(Ask::CloseLocalIssue { id: id.clone() });
+        }
+    }
+    if issue.state.can_reopen() && parts::button(ui, theme, plain, "Reopen", free) {
+        ask = Some(Ask::ReopenLocalIssue { id: id.clone() });
+    }
+    ask
+}
+
+#[derive(Default)]
+pub(crate) struct Overview {
+    target: Option<(EnvironmentId, String)>,
+    card: Card,
+    change: Change,
+}
+
+impl Overview {
+    pub(crate) fn show(
+        &mut self,
+        ui: &mut Ui,
+        draw: &mut Draw<'_>,
+        env: &EnvironmentId,
+        overview: &tsumugi_core::details::IssueOverview<'_>,
+    ) {
+        let issue = overview.record;
+        if self
+            .target
+            .as_ref()
+            .is_none_or(|(machine, id)| machine != env || *id != issue.id)
+        {
+            *self = Self {
+                target: Some((env.clone(), issue.id.clone())),
+                ..Default::default()
+            };
+        }
+        let theme = draw.theme;
+        self.change.pending.done();
+        let free = !self.change.busy();
+        heading(ui, draw, env, issue);
+        if let Some(bot) = overview.bot {
+            ui.horizontal(|ui| {
+                // A custom portrait would ask the work host on cursor movement.
+                let automatic = tsumugi_model::bot::Bot {
+                    picture: None,
+                    ..bot.clone()
+                };
+                let portrait = crate::pictures::Portrait::new(env, &automatic);
+                let (rect, _) = ui.allocate_exact_size(
+                    eframe::egui::Vec2::splat(20.),
+                    eframe::egui::Sense::hover(),
+                );
+                draw.pictures
+                    .portrait(ui, draw.state, &portrait, theme, rect);
+                ui.strong(&bot.name);
+            });
+        } else if let Some(id) = &issue.bot {
+            parts::note(ui, theme, id);
+        }
+        if let Some(id) = &issue.session {
+            let label = overview.session.as_ref().map_or_else(
+                || "Open session".to_owned(),
+                |s| format!("Open session · {}", s.word),
+            );
+            if ui.link(label).clicked() {
+                draw.out.extend([
+                    Msg::ShowSession(env.clone(), id.clone()),
+                    Msg::Focus(Area::Console),
+                ]);
+            }
+        }
+        ui.horizontal_wrapped(|ui| {
+            let plain = parts::Weight::Plain;
+            let open = || Msg::LocalIssueShow(env.clone(), issue.id.clone());
+            if parts::button(ui, theme, plain, "Open", true) {
+                draw.out.push(open());
+            }
+            if issue.state == LocalIssueState::Open && parts::button(ui, theme, plain, "Edit", free)
+            {
+                draw.out
+                    .extend([open(), Msg::IssueEdit(Some(issue.id.clone()))]);
+            }
+            if let Some(ask) = lifecycle(ui, draw, issue, free) {
+                self.change.send(draw.state, env, ask, Then::Nothing);
+            }
+        });
+        if matches!(
+            issue.state,
+            LocalIssueState::Open | LocalIssueState::Failed | LocalIssueState::Cancelled
+        ) {
+            let label = if issue.state == LocalIssueState::Open {
+                "Start"
+            } else {
+                "Retry"
+            };
+            ui.collapsing(label, |ui| {
+                let picks = self
+                    .card
+                    .picks
+                    .get_or_insert_with(|| start::Picks::of(issue));
+                picks.show(ui, draw, env, issue, &mut self.change, &mut false);
+            });
+        }
+        self.change.pending.status(ui, theme);
+        for dependency in &overview.after {
+            let relation = if dependency.holds_back() {
+                "Waits for"
+            } else {
+                "After"
+            };
+            let tag = dependency.tag().unwrap_or_default();
+            if ui
+                .link(format!("{relation}: {tag} {}", plain(&dependency.title)))
+                .clicked()
+            {
+                draw.out
+                    .push(Msg::LocalIssueShow(env.clone(), dependency.id.clone()));
+            }
+        }
+        ui.separator();
+        crate::markdown::issue(ui, &issue.body, env, draw);
+        self.card.facts(ui, draw, env, issue);
+        self.card.history(ui, draw, env, issue);
     }
 }

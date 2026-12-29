@@ -147,6 +147,7 @@ pub enum Subject {
     Environment,
     /// A pull request's or an issue's row selected in the tree.
     Github,
+    LocalIssue,
 }
 
 /// What a component is of, as the Settings window groups them.
@@ -1398,6 +1399,12 @@ impl DetailsLayout {
             Subject::Bot => (&self.bot, Surface::bot),
             Subject::Session => (&self.session, Surface::session),
             Subject::Environment => (&self.environment, Surface::environment),
+            Subject::LocalIssue => {
+                return Surface {
+                    foot: vec![],
+                    tabs: vec![DetailsTab::new("Overview", Icon::FilePencil, &[])],
+                };
+            }
             Subject::Github => (&self.github, Surface::github),
         };
         set.clone().unwrap_or_else(shipped)
@@ -1412,6 +1419,8 @@ impl DetailsLayout {
             Subject::Bot => self.bot = set,
             Subject::Session => self.session = set,
             Subject::Environment => self.environment = set,
+            // The issue card is fixed, outside the component editor.
+            Subject::LocalIssue => (),
             Subject::Github => self.github = set,
         }
     }

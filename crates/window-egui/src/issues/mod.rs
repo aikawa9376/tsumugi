@@ -2,6 +2,7 @@
 mod after;
 pub(crate) mod bulk;
 mod card;
+pub(crate) use card::Overview;
 mod edit;
 mod held;
 mod leader;

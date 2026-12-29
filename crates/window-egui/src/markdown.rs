@@ -247,15 +247,23 @@ fn span(line: &mut Line, text: &str, bold: bool, code: bool, math: bool, url: Op
 /// Draws `source` from the top left of what `ui` has left, its prose `size`
 /// high. A link opens as the settings say.
 pub fn show(ui: &mut Ui, source: &str, size: f32, draw: &mut Draw<'_>) {
-    render(ui, source, size, &[], draw)
+    render(ui, source, size, &[], None, draw)
 }
 
-pub fn issue(ui: &mut Ui, source: &str, all: &[tsumugi_model::LocalIssue], draw: &mut Draw<'_>) {
+pub fn issue(ui: &mut Ui, source: &str, env: &tsumugi_model::EnvironmentId, draw: &mut Draw<'_>) {
+    let all = tsumugi_core::tree::listed_issues(draw.state.view.hosts.work(env));
     let numbers: Vec<_> = all.iter().map(|i| i.number).collect();
-    render(ui, source, 14.5, &numbers, draw)
+    render(ui, source, 14.5, &numbers, Some(env), draw)
 }
 
-fn render(ui: &mut Ui, source: &str, size: f32, numbers: &[u64], draw: &mut Draw<'_>) {
+fn render(
+    ui: &mut Ui,
+    source: &str,
+    size: f32,
+    numbers: &[u64],
+    env: Option<&tsumugi_model::EnvironmentId>,
+    draw: &mut Draw<'_>,
+) {
     let diagrams_rev = diagrams::poll(ui.ctx());
     let doc = ui.memory_mut(|m| {
         let cache = m.caches.cache::<FrameCache<Arc<Doc>, Read>>();
@@ -291,7 +299,7 @@ fn render(ui: &mut Ui, source: &str, size: f32, numbers: &[u64], draw: &mut Draw
             }
             let origin = pos2(top.x + left, top.y);
             let room = (width - left).max(40.);
-            let height = paint(ui, id.with(at), block, origin, room, size, draw);
+            let height = paint(ui, id.with(at), block, origin, room, size, env, draw);
             bars(ui, block, top, above, height, draw);
             heights[at] = Some(height);
             ui.allocate_space(vec2(width, height));
@@ -326,6 +334,7 @@ fn bars(ui: &Ui, block: &Block, top: Pos2, above: f32, height: f32, draw: &Draw<
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn paint(
     ui: &mut Ui,
     id: egui::Id,
@@ -333,6 +342,7 @@ fn paint(
     origin: Pos2,
     room: f32,
     size: f32,
+    env: Option<&tsumugi_model::EnvironmentId>,
     draw: &mut Draw<'_>,
 ) -> f32 {
     let theme = draw.theme;
@@ -380,6 +390,7 @@ fn paint(
                 origin,
                 room,
                 ink,
+                env,
                 draw,
             )
             .y
@@ -387,7 +398,7 @@ fn paint(
         Kind::Heading(level, line) => {
             let font = theme::bold(size * [1.5, 1.28, 1.12, 1.][usize::from(*level) - 1]);
             let ink = theme.var("--text");
-            let height = text(ui, id, line, font, origin, room, ink, draw).y;
+            let height = text(ui, id, line, font, origin, room, ink, env, draw).y;
             if *level > 2 {
                 return height;
             }
@@ -427,7 +438,7 @@ fn paint(
             size,
             draw,
         ),
-        Kind::Table(rows) => table(ui, id, rows, origin, room, size, draw),
+        Kind::Table(rows) => table(ui, id, rows, origin, room, size, env, draw),
     }
 }
 
@@ -543,6 +554,7 @@ fn code_block(
     height
 }
 
+#[allow(clippy::too_many_arguments)]
 fn table(
     ui: &mut Ui,
     id: egui::Id,
@@ -550,6 +562,7 @@ fn table(
     origin: Pos2,
     room: f32,
     size: f32,
+    env: Option<&tsumugi_model::EnvironmentId>,
     draw: &mut Draw<'_>,
 ) -> f32 {
     let theme = draw.theme;
@@ -594,7 +607,17 @@ fn table(
             let from = pos2(x + 10., y + 5.);
             let ink = theme.var("--text");
             let id = id.with((at, col));
-            let shown = text(ui, id, cell, font(at == 0), from, wide - 16., ink, draw);
+            let shown = text(
+                ui,
+                id,
+                cell,
+                font(at == 0),
+                from,
+                wide - 16.,
+                ink,
+                env,
+                draw,
+            );
             height = height.max(shown.y);
             x += wide;
         }
@@ -630,6 +653,7 @@ fn text(
     origin: Pos2,
     room: f32,
     ink: Color32,
+    env: Option<&tsumugi_model::EnvironmentId>,
     draw: &mut Draw<'_>,
 ) -> egui::Vec2 {
     let size = font.size;
@@ -690,7 +714,9 @@ fn text(
         }
         match document::target(url, std::path::Path::new("")) {
             Some(Target::Issue(number)) => {
-                if let Some((env, issue)) = crate::chrome::issue::named(&draw.state.view, number) {
+                if let Some(env) = env
+                    && let Some(issue) = crate::chrome::issue::named(&draw.state.view, env, number)
+                {
                     r.clone().on_hover_text(&issue.title);
                     if r.clicked() {
                         draw.out

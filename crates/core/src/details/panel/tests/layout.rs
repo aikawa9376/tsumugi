@@ -586,10 +586,17 @@ fn the_task_overview_resolves_its_session_and_dependencies_from_the_snapshot() {
         task.state = tsumugi_model::LocalIssueState::Running;
         task.session = Some("a".into());
         task.after = vec!["done".into(), "open".into()];
-        w.tree.local_issues = vec![task, issue_in("done", "/w"), crate::testing::open_issue("open", "/w")];
+        w.tree.local_issues = vec![
+            task,
+            issue_in("done", "/w"),
+            crate::testing::open_issue("open", "/w"),
+        ];
     }));
     let work = run.state().hosts.own().work.as_ref().unwrap();
-    let shown = Shown { selected: Some(Item::Task(here(), "task".into())), ..Default::default() };
+    let shown = Shown {
+        selected: Some(Item::Task(here(), "task".into())),
+        ..Default::default()
+    };
     let overview = shown.issue(work).unwrap();
     assert!(overview.session.is_some());
     assert_eq!(overview.after.len(), 2);
