@@ -144,7 +144,7 @@ enum Document {
     },
     Video(formats::VideoInfo),
     Image(Vec<Frame>, usize),
-    Log(String, Option<usize>),
+    Log(String, Option<usize>, bool),
 }
 /// A picture, and how long it stands before the next where there are several.
 type Frame = (egui::ColorImage, std::time::Duration);
@@ -168,6 +168,7 @@ struct Page {
     notebook_textures: HashMap<(usize, usize), TextureHandle>,
     video: Option<(Option<f64>, Option<(u32, u32)>)>,
     start: Option<Option<usize>>,
+    log_cut: bool,
     zoom: Zoom,
     page: usize,
     pages: usize,
@@ -209,6 +210,7 @@ impl Page {
             notebook_textures: HashMap::new(),
             video: None,
             start: None,
+            log_cut: false,
             zoom: Zoom::default(),
             page: 0,
             pages: 0,
@@ -445,9 +447,10 @@ impl Page {
                     });
                 }
                 Ok(Document::Text(text)) => self.text = Some(text),
-                Ok(Document::Log(text, error)) => {
+                Ok(Document::Log(text, error, cut)) => {
                     self.text = Some(text);
-                    self.start = Some(error)
+                    self.start = Some(error);
+                    self.log_cut = cut;
                 }
                 Err(e) => self.error = Some(e),
             }
@@ -495,7 +498,9 @@ impl Page {
                 move |a| {
                     let _ = tx.send(match a {
                         Answer::CheckLog { log } => match log.log {
-                            Log::Excerpt { text, .. } => Ok(Document::Log(text, log.first_error)),
+                            Log::Excerpt { text, cut } => {
+                                Ok(Document::Log(text, log.first_error, cut))
+                            }
                             Log::Unread { why } => Err(why),
                         },
                         Answer::Failed { text } => Err(text),
@@ -618,14 +623,17 @@ impl pane_router::Pane for Pane {
             && (page.raw_mode || matches!(format, Format::Plain | Format::Html));
 
         ui.horizontal_wrapped(|ui| {
-            if let Tab::CheckLog { job, .. } = tab {
+            if let Tab::CheckLog { job, number, .. } = tab {
                 ui.strong(&job.name);
-                if job.run.is_some() {
-                    let r = ui.button("Rerun");
-                    a11y::button(&r, "Rerun failed jobs");
-                    if r.clicked() {
-                        actions.push(V::Rerun)
-                    }
+                ui.label(
+                    RichText::new(format!("PR #{number}"))
+                        .size(12.)
+                        .color(draw.theme.var("--text-3")),
+                );
+                let r = ui.button("Re-run failed jobs");
+                a11y::button(&r, "Re-run failed jobs");
+                if r.clicked() {
+                    actions.push(V::Rerun)
                 }
             }
             if has_preview_toggle && page.text.is_some() {
@@ -759,11 +767,15 @@ impl pane_router::Pane for Pane {
                 V::ScrollHalfUp => scroll += height / 2.,
                 V::ScrollTop => offset = Some(0.),
                 V::ScrollBottom => offset = Some(f32::MAX),
-                V::CopyPath => {
-                    if let Tab::Viewer(_, p) = tab {
-                        ui.ctx().copy_text(p.display().to_string())
+                V::CopyPath => match tab {
+                    Tab::Viewer(_, p) => ui.ctx().copy_text(p.display().to_string()),
+                    Tab::CheckLog { .. } => {
+                        if let Some(text) = &page.text {
+                            ui.ctx().copy_text(text.clone());
+                        }
                     }
-                }
+                    _ => {}
+                },
                 V::ZoomIn => page.zoom = page.zoom.zoom_in(),
                 V::ZoomOut => page.zoom = page.zoom.zoom_out(),
                 V::ZoomFit => page.zoom = Zoom::FIT,
@@ -787,10 +799,13 @@ impl pane_router::Pane for Pane {
                 }
                 V::Reload => *page = Page::new(),
                 V::Rerun => {
-                    if let Tab::CheckLog { job, .. } = tab
-                        && let Some(run) = job.run
-                    {
-                        draw.out.push(Msg::GitHubAsk(Write::Rerun { run }))
+                    if let Tab::CheckLog { job, .. } = tab {
+                        match job.run {
+                            Some(run) => draw.out.push(Msg::GitHubAsk(Write::Rerun { run })),
+                            None => draw.out.push(Msg::Notice(
+                                "This check's address does not name its Actions run, so its jobs cannot be run again here; open it on GitHub".into(),
+                            )),
+                        }
                     }
                 }
                 V::Close => {
@@ -921,6 +936,14 @@ impl pane_router::Pane for Pane {
         }
         page.load(ui, draw.state, tab);
         page.play(ui.ctx());
+
+        if page.log_cut {
+            ui.label(
+                RichText::new("Only the end of the log is shown; earlier lines were left out.")
+                    .size(11.5)
+                    .color(draw.theme.var("--text-3")),
+            );
+        }
 
         let mut area = ScrollArea::both().auto_shrink([false, false]);
         let row_h = 20.;

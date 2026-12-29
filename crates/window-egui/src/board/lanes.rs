@@ -19,7 +19,7 @@ const GAP: f32 = 10.;
 const PAD: f32 = 10.;
 
 /// A choice of the board's bar, lit while it is on.
-fn chip(ui: &mut Ui, theme: &Theme, on: bool, label: &str, count: Option<usize>) -> bool {
+fn chip(ui: &mut Ui, theme: &Theme, on: bool, label: &str, count: Option<usize>) -> Response {
     let font = FontId::proportional(12.);
     let ink = theme.var(if on { "--accent" } else { "--text-2" });
     let name = ui
@@ -45,7 +45,7 @@ fn chip(ui: &mut Ui, theme: &Theme, on: bool, label: &str, count: Option<usize>)
     if let Some(count) = count {
         ui.painter().galley(pos2(end + 6., y), count, ink);
     }
-    r.clicked()
+    r
 }
 
 pub(super) fn show(ui: &mut Ui, id: WindowId, tab: &Tab, changed: bool, draw: &mut Draw<'_>) {
@@ -60,20 +60,21 @@ pub(super) fn show(ui: &mut Ui, id: WindowId, tab: &Tab, changed: bool, draw: &m
             bar(ui, id, tab, lanes.iter().map(|l| l.cards.len()).sum(), draw);
             ui.horizontal_wrapped(|ui| {
                 for lane in b.columns() {
-                    if chip(ui, draw.theme, b.states.contains(&lane), lane.label(), None) {
+                    if chip(ui, draw.theme, b.states.contains(&lane), lane.label(), None).clicked()
+                    {
                         draw.out.push(Msg::BoardLane(lane))
                     }
                 }
                 ui.add_space(8.);
                 for p in b.projects(&state.hosts, completions) {
                     let on = b.projects.contains(&p.name);
-                    if chip(ui, draw.theme, on, &p.name, Some(p.count)) {
+                    if chip(ui, draw.theme, on, &p.name, Some(p.count)).clicked() {
                         draw.out.push(Msg::BoardProject(p.name))
                     }
                 }
                 let narrowed =
                     !b.states.is_empty() || !b.projects.is_empty() || !b.query.is_empty();
-                if narrowed && chip(ui, draw.theme, false, "Clear all", None) {
+                if narrowed && chip(ui, draw.theme, false, "Clear all", None).clicked() {
                     draw.out.push(Msg::Window(Action::BoardClear))
                 }
             });
@@ -100,7 +101,7 @@ fn bar(ui: &mut Ui, id: WindowId, tab: &Tab, total: usize, draw: &mut Draw<'_>) 
     let b = &draw.state.view.board;
     ui.horizontal(|ui| {
         for (tasks, label) in [(false, "Sessions"), (true, "Tasks")] {
-            if chip(ui, draw.theme, tasks == b.tasks, label, None) {
+            if chip(ui, draw.theme, tasks == b.tasks, label, None).clicked() {
                 draw.out.push(Msg::BoardTasks(tasks))
             }
         }
@@ -108,11 +109,24 @@ fn bar(ui: &mut Ui, id: WindowId, tab: &Tab, total: usize, draw: &mut Draw<'_>) 
         ui.label(total.color(draw.theme.quiet));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if !b.tasks {
-                for (on, label, action) in [
-                    (b.group, "Group by opener", Action::BoardGroup),
-                    (b.show_idle, "Show idle", Action::BoardIdle),
+                for (on, label, tip, action) in [
+                    (
+                        b.group,
+                        "Group by opener",
+                        "Fold the sessions a session opened under its card",
+                        Action::BoardGroup,
+                    ),
+                    (
+                        b.show_idle,
+                        "Show idle",
+                        "Show agents that finished and have been quiet for half an hour",
+                        Action::BoardIdle,
+                    ),
                 ] {
-                    if chip(ui, draw.theme, on, label, None) {
+                    if chip(ui, draw.theme, on, label, None)
+                        .on_hover_text(tip)
+                        .clicked()
+                    {
                         draw.out.push(Msg::Window(action))
                     }
                 }
@@ -124,6 +138,7 @@ fn bar(ui: &mut Ui, id: WindowId, tab: &Tab, total: usize, draw: &mut Draw<'_>) 
                     .hint_text("Search cards")
                     .desired_width(220.),
             );
+            crate::a11y::field(&r, "Search the agent board");
             for a in Actions::take(ui, id, tab) {
                 if a == V::Reload {
                     r.request_focus()
@@ -390,14 +405,27 @@ fn card(ui: &mut Ui, id: WindowId, c: &Card, on: bool, draw: &mut Draw<'_>) -> R
     r
 }
 
-/// What a finished task's card offers: its changes, and what is left of it.
+/// What a task's card offers: start/retry, review changes, merge/clean up,
+/// and hide off the list.
 fn task(ui: &mut Ui, key: egui::Id, pen: &mut Pen, c: &Card, draw: &mut Draw<'_>) -> bool {
     let work = draw.state.hosts.work(&c.environment);
     let Some(issue) = work.and_then(|w| w.tree.local_issues.iter().find(|i| i.id == c.id)) else {
         return false;
     };
     let ink = draw.theme.accent;
+    let quiet = draw.theme.var("--text-3");
     let mut taken = false;
+    if matches!(
+        issue.state,
+        tsumugi_model::LocalIssueState::Open
+            | tsumugi_model::LocalIssueState::Failed
+            | tsumugi_model::LocalIssueState::Cancelled
+    ) && pen.link(ui, key.with("start"), draw.theme, "▸ Start issue", ink)
+    {
+        taken = true;
+        draw.out
+            .push(Msg::LocalIssueShow(c.environment.clone(), c.id.clone()));
+    }
     if let Some(msg) = board::review(&c.environment, issue)
         && pen.link(ui, key.with("review"), draw.theme, "Review changes", ink)
     {
@@ -415,6 +443,23 @@ fn task(ui: &mut Ui, key: egui::Id, pen: &mut Pen, c: &Card, draw: &mut Draw<'_>
             draw.out
                 .push(Msg::BoardInspect(c.environment.clone(), c.id.clone()));
         }
+    }
+    if issue.state.can_hide()
+        && c.environment == draw.state.hosts.environment
+        && pen.link(ui, key.with("hide"), draw.theme, "× Hide", quiet)
+    {
+        taken = true;
+        draw.state.ask(
+            tsumugi_protocol::Ask::HideLocalIssue {
+                id: issue.id.clone(),
+                hidden: true,
+            },
+            |answer| match answer {
+                tsumugi_protocol::Answer::Failed { text }
+                | tsumugi_protocol::Answer::Unconfirmed { text } => vec![Msg::Notice(text)],
+                _ => Vec::new(),
+            },
+        );
     }
     taken
 }
