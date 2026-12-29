@@ -2539,20 +2539,20 @@ mod tests {
             ask: Box::new(ask),
         });
         let profile = crate::UsageProfile {
-        usage_limits: tsumugi_model::usage::ShownLimits {
-            models: false,
-            ..Default::default()
-        },
-        id: "claude-work".parse().unwrap(),
-        name: "Claude Work".into(),
-        default: true,
-        account: crate::Account {
-            agent: tsumugi_model::Agent::Claude,
-            home: Some("/p/w".into()),
-        },
-        poll_usage: true,
-        standing: LoginStanding::LoggedOut,
-    };
+            usage_limits: tsumugi_model::usage::ShownLimits {
+                models: false,
+                ..Default::default()
+            },
+            id: "claude-work".parse().unwrap(),
+            name: "Claude Work".into(),
+            default: true,
+            account: crate::Account {
+                agent: tsumugi_model::Agent::Claude,
+                home: Some("/p/w".into()),
+            },
+            poll_usage: true,
+            standing: LoginStanding::LoggedOut,
+        };
         let mut old = serde_json::to_value(&profile).unwrap();
         old.as_object_mut().unwrap().remove("usage_limits");
         let old: crate::UsageProfile = serde_json::from_value(old).unwrap();
