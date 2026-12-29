@@ -1,4 +1,5 @@
-use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
+use crate::diagrams::{Kind as DiagramKind, math};
+use pulldown_cmark::{CodeBlockKind, Event, Options, Tag, TagEnd};
 use std::{
     collections::{HashMap, HashSet},
     ops::Range,
@@ -39,14 +40,17 @@ pub struct Span {
     pub bytes: Range<usize>,
     pub bold: bool,
     pub code: bool,
+    pub math: bool,
     pub url: Option<String>,
 }
-#[derive(Default, Clone, Copy)]
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Style {
     #[default]
     Body,
     Heading,
     Code,
+    Mermaid,
+    Math,
     Quote,
     Table,
 }
@@ -60,17 +64,16 @@ impl Document {
         for (range, number) in tsumugi_model::issue_references(&self.text) {
             let inside = |r: &Range<usize>| r.start <= range.start && range.end <= r.end;
             if !issues.contains(&number)
-                || self
-                    .rows
-                    .iter()
-                    .any(|(r, style)| matches!(style, Style::Code) && inside(r))
+                || self.rows.iter().any(|(r, style)| {
+                    matches!(style, Style::Code | Style::Mermaid | Style::Math) && inside(r)
+                })
             {
                 continue;
             }
             let at = self.spans.partition_point(|s| s.bytes.end <= range.start);
             let around = match self.spans.get(at) {
                 Some(s) if s.bytes.start < range.end => {
-                    if s.url.is_some() || !inside(&s.bytes) {
+                    if s.url.is_some() || s.math || !inside(&s.bytes) {
                         continue;
                     }
                     self.spans.remove(at)
@@ -79,6 +82,7 @@ impl Document {
                     bytes: range.clone(),
                     bold: false,
                     code: false,
+                    math: false,
                     url: None,
                 },
             };
@@ -86,6 +90,7 @@ impl Document {
                 bytes,
                 bold: around.bold,
                 code: around.code,
+                math: around.math,
                 url,
             };
             let parts = [
@@ -125,12 +130,23 @@ pub fn parse(source: &str) -> Document {
     let mut url = None;
     let mut mark = 0;
 
-    for e in Parser::new_ext(source, Options::ENABLE_TABLES) {
+    let prepared = math::prepare(source);
+    let options = Options::ENABLE_TABLES | Options::ENABLE_MATH;
+    for e in math::events(&prepared, options) {
         match e {
             Event::Start(Tag::Heading { .. }) => style = Style::Heading,
             Event::Start(Tag::BlockQuote(_)) => quote += 1,
             Event::End(TagEnd::BlockQuote(_)) => quote = quote.saturating_sub(1),
-            Event::Start(Tag::CodeBlock(_)) => style = Style::Code,
+            Event::Start(Tag::CodeBlock(kind)) => {
+                style = match kind {
+                    CodeBlockKind::Fenced(info) => match math::fenced_kind(&info) {
+                        Some(DiagramKind::Mermaid) => Style::Mermaid,
+                        Some(DiagramKind::DisplayMath) => Style::Math,
+                        _ => Style::Code,
+                    },
+                    CodeBlockKind::Indented => Style::Code,
+                };
+            }
             Event::Start(Tag::List(n)) => lists.push(n),
             Event::End(TagEnd::List(_)) => {
                 lists.pop();
@@ -178,10 +194,37 @@ pub fn parse(source: &str) -> Document {
                         bytes: start..start + t.len(),
                         bold: bold > 0,
                         code,
+                        math: false,
                         url: url.clone(),
                     });
                 }
                 line.push_str(&t)
+            }
+            Event::InlineMath(t) => {
+                let start = doc.text.len() + usize::from(!doc.rows.is_empty()) + line.len();
+                doc.spans.push(Span {
+                    bytes: start..start + t.len(),
+                    bold: false,
+                    code: false,
+                    math: true,
+                    url: None,
+                });
+                line.push_str(&t);
+            }
+            Event::DisplayMath(t) => {
+                if !line.is_empty() {
+                    doc.item(lists.len(), &mut mark);
+                    doc.line(
+                        line.trim_end_matches('\n'),
+                        if quote > 0 { Style::Quote } else { style },
+                    );
+                    line.clear();
+                }
+                let trimmed = t.trim();
+                if !trimmed.is_empty() {
+                    doc.item(lists.len(), &mut mark);
+                    doc.line(trimmed, Style::Math);
+                }
             }
             Event::HardBreak | Event::SoftBreak => line.push('\n'),
             Event::End(
@@ -194,10 +237,14 @@ pub fn parse(source: &str) -> Document {
             ) => {
                 if !line.is_empty() {
                     doc.item(lists.len(), &mut mark);
-                    doc.line(
-                        line.trim_end_matches('\n'),
-                        if quote > 0 { Style::Quote } else { style },
-                    );
+                    let row_style = if matches!(style, Style::Mermaid | Style::Math) {
+                        style
+                    } else if quote > 0 {
+                        Style::Quote
+                    } else {
+                        style
+                    };
+                    doc.line(line.trim_end_matches('\n'), row_style);
                     line.clear()
                 }
                 style = Style::Body;

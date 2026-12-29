@@ -124,6 +124,7 @@ fn keys(ctx: &egui::Context, groups: &[Group], draw: &mut Draw<'_>) -> bool {
                     });
                 });
         });
+    crate::a11y::dialog(&modal.response, "Keyboard Shortcuts");
     modal.should_close()
 }
 
@@ -247,5 +248,6 @@ fn report(
                     }
                 });
         });
+    crate::a11y::dialog(&modal.response, &report.title);
     close || modal.should_close()
 }

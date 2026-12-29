@@ -24,7 +24,7 @@ fn perform(action: Action) -> Msg {
 
 fn button(ui: &mut egui::Ui, d: &mut Draw<'_>, icon: Icon, title: &str) -> bool {
     let (rect, r) = ui.allocate_exact_size(vec2(30., 30.), egui::Sense::click());
-    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, title));
+    crate::a11y::button(&r, title);
     if r.hovered() {
         ui.painter().rect_filled(rect, 5., d.theme.var("--select"));
     }
@@ -98,7 +98,9 @@ pub fn show(ui: &mut egui::Ui, d: &mut Draw<'_>) {
                         let max = ui.input(|i| i.viewport().maximized.unwrap_or(false));
                         ui.ctx().send_viewport_cmd(Command::Maximized(!max));
                     }
-                    if ui.button("−").on_hover_text("Minimize").clicked() {
+                    let min = ui.button("−");
+                    crate::a11y::button(&min, "Minimize");
+                    if min.on_hover_text("Minimize").clicked() {
                         ui.ctx().send_viewport_cmd(Command::Minimized(true));
                     }
                     if button(ui, d, Icon::Settings, "Settings") {

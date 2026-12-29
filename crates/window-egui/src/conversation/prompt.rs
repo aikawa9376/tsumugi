@@ -238,6 +238,7 @@ impl Editor {
                 .desired_width(f32::INFINITY)
                 .hint_text("Message"),
         );
+        crate::a11y::prompt(&response, !busy, None);
         track(ui, &response);
         if response.changed() && matches!(self.text.as_str(), "/" | "$") {
             draw.out.push(Msg::CommandsWanted);

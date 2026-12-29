@@ -1,6 +1,6 @@
 use super::{Draw, filter, summary::Count};
 use crate::{chrome, emoji, pictures::Portrait, theme};
-use eframe::egui::{self, Align2, Color32, FontId, Rect, Role, Sense, WidgetInfo, pos2, vec2};
+use eframe::egui::{self, Align2, Color32, FontId, Rect, Sense, pos2, vec2};
 use tsumugi_core::{
     actions::Action,
     icons::Icon,
@@ -154,7 +154,12 @@ impl Row {
         let view = &draw.state.view;
         let selected = self.target.selected(view);
         let response = ui.interact(rect, ui.make_persistent_id(index), Sense::click());
-        response.widget_info(|| WidgetInfo::selected(Role::TreeItem, true, selected, &self.name));
+        crate::a11y::tree_row(
+            &response,
+            selected,
+            &self.name,
+            self.status.as_ref().map(|s| s.word),
+        );
         if selected {
             crate::everyday::selected(ui, rect);
         }
@@ -245,7 +250,7 @@ impl Row {
         if let Some(item) = self.starts() {
             let plus = Rect::from_center_size(pos2(right - 6., y), vec2(22., 22.));
             let button = ui.interact(plus, response.id.with("start"), Sense::click());
-            button.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Start work here"));
+            crate::a11y::button(&button, "Start work here");
             let ink = if button.hovered() {
                 theme.accent
             } else {

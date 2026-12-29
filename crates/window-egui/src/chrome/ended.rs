@@ -17,16 +17,16 @@ pub fn show(ctx: &egui::Context, draw: &mut Draw<'_>) {
     let Some(sheet) = &state.view.overlays.ended else {
         return;
     };
+    let title = match sheet.told() {
+        Some(session) => plain(&session.name),
+        None => format!("Session {}", sheet.code),
+    };
     let room = ctx.content_rect().size();
     let modal = egui::Modal::new(egui::Id::unique("ended"))
         .frame(egui::Frame::popup(&ctx.global_style()).inner_margin(18.))
         .show(ctx, |ui| {
             ui.set_width((room.x - 80.).min(820.));
-            let title = match sheet.told() {
-                Some(session) => plain(&session.name),
-                None => format!("Session {}", sheet.code),
-            };
-            ui.label(RichText::new(title).font(theme::bold(20.)));
+            ui.label(RichText::new(&title).font(theme::bold(20.)));
             ui.separator();
             state
                 .moved
@@ -55,6 +55,7 @@ pub fn show(ctx: &egui::Context, draw: &mut Draw<'_>) {
                 actions(ui, sheet, session, draw);
             }
         });
+    crate::a11y::dialog(&modal.response, &title);
     if modal.should_close() {
         draw.out.push(Msg::EndedClose);
     }

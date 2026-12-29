@@ -8,12 +8,14 @@ use tsumugi_model::paths;
 use tsumugi_term::Palette;
 use tsumugi_window_shared::themes::palette_of;
 
+mod a11y;
 mod board;
 mod browser;
 mod chrome;
 mod client;
 mod conversation;
 mod details;
+mod diagrams;
 mod emoji;
 mod everyday;
 mod forms;

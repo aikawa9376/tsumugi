@@ -86,7 +86,7 @@ impl<'a> Sheet<'a> {
                     });
                     let icon = tsumugi_core::icons::Icon::X;
                     let (rect, r) = ui.allocate_exact_size(vec2(cross, cross), Sense::click());
-                    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Close"));
+                    crate::a11y::button(&r, "Close");
                     if r.hovered() {
                         ui.painter().rect_filled(rect, 6., theme.var("--select"));
                     }
@@ -103,6 +103,7 @@ impl<'a> Sheet<'a> {
                 ui.add_space(6.);
                 ui.horizontal(|ui| foot(ui, draw));
             });
+        crate::a11y::dialog(&shown.response, self.title);
         closed || shown.should_close()
     }
 }

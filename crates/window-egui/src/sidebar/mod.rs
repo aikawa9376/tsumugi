@@ -5,7 +5,7 @@ mod summary;
 mod tree;
 
 use crate::{client::State, pictures::Pictures, theme::Theme};
-use eframe::egui::{self, Rect, Role, Sense, WidgetInfo, vec2};
+use eframe::egui::{self, Rect, Sense, vec2};
 use row::{Row, Target};
 use tsumugi_core::{
     actions::Action, icons::Icon, keymap::Context, msg::Msg, sidebar::Panel, standing::Tone,
@@ -178,9 +178,7 @@ impl Sidebar {
                         let (rect, response) =
                             ui.allocate_exact_size(vec2(24., 24.), Sense::click());
                         let active = view.tree.active_only();
-                        response.widget_info(|| {
-                            WidgetInfo::selected(Role::Button, true, active, "Active")
-                        });
+                        crate::a11y::toggle(&response, active, "Active only");
                         if active || response.hovered() {
                             ui.painter()
                                 .rect_filled(rect, 4., ui.visuals().selection.bg_fill);
@@ -193,7 +191,7 @@ impl Sidebar {
                         }
                     }
                     let (rect, plus) = ui.allocate_exact_size(vec2(24., 24.), Sense::click());
-                    plus.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Start a session"));
+                    crate::a11y::button(&plus, "Start a session");
                     draw.pictures
                         .icon(ui, Icon::Plus, rect.shrink(4.), draw.theme.var("--text-2"));
                     if plus.on_hover_text("Start a session").clicked() {
@@ -250,7 +248,7 @@ fn switch(ui: &mut egui::Ui, panel: Panel, draw: &mut Draw<'_>) {
         let part = Rect::from_min_size(inner.min + vec2(half.x * i as f32, 0.), half);
         let on = section == panel;
         let response = ui.interact(part, ui.make_persistent_id(label), Sense::click());
-        response.widget_info(|| WidgetInfo::selected(Role::Tab, true, on, label));
+        crate::a11y::tab(&response, on, label);
         let (font, ink) = if on {
             (crate::theme::bold(13.), ui.visuals().text_color())
         } else {
@@ -319,7 +317,7 @@ pub fn confirm(ctx: &egui::Context, draw: &mut Draw<'_>) {
                         vec2(24. + label.chars().count() as f32 * 8. + size, 32.),
                         Sense::click(),
                     );
-                    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
+                    crate::a11y::button(&response, label);
                     ui.painter().rect(
                         rect,
                         6.,
@@ -362,6 +360,7 @@ pub fn confirm(ctx: &egui::Context, draw: &mut Draw<'_>) {
                 }
             });
         });
+    crate::a11y::alert_dialog(&response.response, title);
     if response.should_close() {
         out.push(Msg::ConfirmAnswer(false));
     }

@@ -71,15 +71,17 @@ impl Part for Stage {
                 ui.set_width(room.x);
                 ui.horizontal(|ui| {
                     ui.label(format!("{} / {}", light.at + 1, light.images.len()));
-                    for (label, action) in [
-                        ("Previous", Action::LightboxPrev),
-                        ("Next", Action::LightboxNext),
-                        ("−", Action::LightboxZoomOut),
-                        ("Fit", Action::LightboxZoomFit),
-                        ("+", Action::LightboxZoomIn),
-                        ("Close", Action::LightboxClose),
+                    for (label, name, action) in [
+                        ("Previous", "Previous image", Action::LightboxPrev),
+                        ("Next", "Next image", Action::LightboxNext),
+                        ("−", "Zoom out", Action::LightboxZoomOut),
+                        ("Fit", "Fit image", Action::LightboxZoomFit),
+                        ("+", "Zoom in", Action::LightboxZoomIn),
+                        ("Close", "Close lightbox", Action::LightboxClose),
                     ] {
-                        if ui.button(label).clicked() {
+                        let btn = ui.button(label);
+                        crate::a11y::button(&btn, name);
+                        if btn.clicked() {
                             draw.out.push(Msg::LightboxAction(action))
                         }
                     }
@@ -113,6 +115,7 @@ impl Part for Stage {
                     ui.spinner();
                 }
             });
+        crate::a11y::dialog(&modal.response, "Image viewer");
         if modal.should_close() {
             draw.out.push(Msg::LightboxAction(Action::LightboxClose))
         }
@@ -149,6 +152,9 @@ struct Page {
 fn fit(size: Vec2, room: Vec2, zoom: Zoom) -> Vec2 {
     let scale = room / size;
     size * scale.x.min(scale.y).max(0.) * zoom.factor() as f32
+}
+fn markdown_size(zoom: Zoom) -> f32 {
+    (15. * zoom.factor() as f32).clamp(9., 36.)
 }
 fn log_offset(error: Option<usize>, stride: f32, height: f32) -> f32 {
     error.map_or(f32::MAX, |at| (at as f32 * stride - height / 2.).max(0.))
@@ -406,10 +412,17 @@ impl pane_router::Pane for Pane {
                     actions.push(V::PageNext)
                 }
             }
-            if page.picture.is_some() {
-                for (label, action) in [("−", V::ZoomOut), ("Fit", V::ZoomFit), ("+", V::ZoomIn)]
-                {
-                    if ui.button(label).clicked() {
+            let is_markdown =
+                matches!(tab, Tab::Viewer(_, p) if FileKind::of(p) == FileKind::Markdown);
+            if page.picture.is_some() || (is_markdown && page.text.is_some()) {
+                for (label, name, action) in [
+                    ("−", "Zoom out", V::ZoomOut),
+                    ("Fit", "Reset zoom", V::ZoomFit),
+                    ("+", "Zoom in", V::ZoomIn),
+                ] {
+                    let btn = ui.button(label);
+                    crate::a11y::button(&btn, name);
+                    if btn.clicked() {
                         actions.push(action)
                     }
                 }
@@ -509,7 +522,7 @@ impl pane_router::Pane for Pane {
                         ui.add_space(side);
                         ui.vertical(|ui| {
                             ui.set_width((room.x - side * 2.).max(1.));
-                            crate::markdown::show(ui, text, 15., draw)
+                            crate::markdown::show(ui, text, markdown_size(page.zoom), draw)
                         });
                     });
                     ui.add_space(20.);

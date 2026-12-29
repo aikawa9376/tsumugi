@@ -6,15 +6,18 @@ use crate::{
         document::{self, Span, Target},
         inline::Ink,
     },
+    diagrams::{self, Kind as DiagramKind, Picture as DiagramPicture, State as DiagramState, math},
     emoji,
     sidebar::Draw,
     theme,
 };
 use eframe::egui::{
     self, Align2, Color32, FontId, Galley, Pos2, Rect, Sense, StrokeKind, Ui, cache::ComputerMut,
-    cache::FrameCache, pos2, text::CCursor, text_selection::LabelSelectionState, vec2,
+    cache::FrameCache, pos2, text::CCursor, text::LayoutJob, text::TextFormat,
+    text_selection::LabelSelectionState, vec2,
 };
-use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
+use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, Options, Tag, TagEnd};
+use std::ops::Range;
 use std::sync::{Arc, Mutex};
 use tsumugi_core::{icons::Icon, msg::Msg};
 
@@ -40,6 +43,8 @@ enum Kind {
     Prose(Line),
     Heading(u8, Line),
     Code(String),
+    Mermaid(String),
+    Math(String),
     /// Its rows, the first of which is its head.
     Table(Vec<Vec<Line>>),
     Rule,
@@ -53,8 +58,8 @@ struct Block {
     mark: Option<Mark>,
 }
 
-/// How high each block came out, for a width, size and scale.
-type Heights = ((u32, u32, u32), Vec<Option<f32>>);
+/// How high each block came out, for a width, size, scale and diagram revision.
+type Heights = ((u32, u32, u32, u64), Vec<Option<f32>>);
 
 #[derive(Default)]
 struct Doc {
@@ -74,8 +79,11 @@ impl ComputerMut<&str, Arc<Doc>> for Read {
 }
 
 fn parse(source: &str) -> Vec<Block> {
-    let options =
-        Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS | Options::ENABLE_STRIKETHROUGH;
+    let prepared = math::prepare(source);
+    let options = Options::ENABLE_TABLES
+        | Options::ENABLE_TASKLISTS
+        | Options::ENABLE_STRIKETHROUGH
+        | Options::ENABLE_MATH;
     let mut blocks: Vec<Block> = Vec::new();
     let mut line = Line::default();
     let (mut quote, mut bold) = (0usize, 0usize);
@@ -83,9 +91,9 @@ fn parse(source: &str) -> Vec<Block> {
     let mut mark = None;
     let mut url: Option<String> = None;
     let mut heading = 0;
-    let mut code: Option<String> = None;
+    let mut code: Option<(Option<DiagramKind>, String)> = None;
     let mut table: Vec<Vec<Line>> = Vec::new();
-    for event in Parser::new_ext(source, options) {
+    for event in math::events(&prepared, options) {
         let mut done = None;
         match event {
             Event::Start(Tag::Heading { level, .. }) => {
@@ -99,13 +107,20 @@ fn parse(source: &str) -> Vec<Block> {
             Event::Start(Tag::BlockQuote(_)) => quote += 1,
             Event::End(TagEnd::BlockQuote(_)) => quote = quote.saturating_sub(1),
             Event::Start(Tag::CodeBlock(kind)) => {
-                // Its language is not told: nothing is coloured by it yet.
-                let (CodeBlockKind::Fenced(_) | CodeBlockKind::Indented) = kind;
-                code = Some(String::new())
+                let diagram = match kind {
+                    CodeBlockKind::Fenced(info) => math::fenced_kind(&info),
+                    CodeBlockKind::Indented => None,
+                };
+                code = Some((diagram, String::new()))
             }
             Event::End(TagEnd::CodeBlock) => {
-                let text = code.take().unwrap_or_default();
-                done = Some(Kind::Code(text.trim_end_matches('\n').to_owned()));
+                let (diagram, text) = code.take().unwrap_or_default();
+                let trimmed = text.trim_end_matches('\n').to_owned();
+                done = Some(match diagram {
+                    Some(DiagramKind::Mermaid) => Kind::Mermaid(trimmed),
+                    Some(DiagramKind::DisplayMath) => Kind::Math(trimmed),
+                    _ => Kind::Code(trimmed),
+                });
             }
             Event::Start(Tag::List(first)) => {
                 // A tight item's own words end where a list in it begins.
@@ -152,10 +167,25 @@ fn parse(source: &str) -> Vec<Block> {
             Event::Rule => done = Some(Kind::Rule),
             Event::SoftBreak => line.text.push(' '),
             Event::HardBreak => line.text.push('\n'),
-            Event::Code(t) => span(&mut line, &t, bold > 0, true, url.clone()),
+            Event::Code(t) => span(&mut line, &t, bold > 0, true, false, url.clone()),
+            Event::InlineMath(t) => span(&mut line, &t, false, false, true, None),
+            Event::DisplayMath(t) => {
+                if !line.text.trim().is_empty() {
+                    blocks.push(Block {
+                        kind: Kind::Prose(std::mem::take(&mut line)),
+                        quote,
+                        list: lists.len(),
+                        mark: mark.take(),
+                    });
+                }
+                let trimmed = t.trim();
+                if !trimmed.is_empty() {
+                    done = Some(Kind::Math(trimmed.to_owned()));
+                }
+            }
             Event::Text(t) | Event::Html(t) | Event::InlineHtml(t) => match &mut code {
-                Some(code) => code.push_str(&t),
-                None => span(&mut line, &t, bold > 0, false, url.clone()),
+                Some((_, code)) => code.push_str(&t),
+                None => span(&mut line, &t, bold > 0, false, false, url.clone()),
             },
             Event::End(TagEnd::Heading(_)) => {
                 done = Some(Kind::Heading(heading, std::mem::take(&mut line)))
@@ -179,14 +209,15 @@ fn parse(source: &str) -> Vec<Block> {
     blocks
 }
 
-fn span(line: &mut Line, text: &str, bold: bool, code: bool, url: Option<String>) {
+fn span(line: &mut Line, text: &str, bold: bool, code: bool, math: bool, url: Option<String>) {
     let start = line.text.len();
     line.text.push_str(text);
-    if bold || code || url.is_some() {
+    if bold || code || math || url.is_some() {
         line.spans.push(Span {
             bytes: start..line.text.len(),
             bold,
             code,
+            math,
             url,
         });
     }
@@ -195,13 +226,19 @@ fn span(line: &mut Line, text: &str, bold: bool, code: bool, url: Option<String>
 /// Draws `source` from the top left of what `ui` has left, its prose `size`
 /// high. A link opens as the settings say.
 pub fn show(ui: &mut Ui, source: &str, size: f32, draw: &mut Draw<'_>) {
+    let diagrams_rev = diagrams::poll(ui.ctx());
     let doc = ui.memory_mut(|m| {
         let cache = m.caches.cache::<FrameCache<Arc<Doc>, Read>>();
         cache.get(source).clone()
     });
     let width = ui.available_width().clamp(40., MEASURE);
     let scale = ui.ctx().pixels_per_point();
-    let key = (width.to_bits(), size.to_bits(), scale.to_bits());
+    let key = (
+        width.to_bits(),
+        size.to_bits(),
+        scale.to_bits(),
+        diagrams_rev,
+    );
     let mut heights = match doc.heights.lock() {
         Ok(kept) if kept.0 == key => kept.1.clone(),
         _ => Vec::new(),
@@ -337,15 +374,102 @@ fn paint(
                 .hline(origin.x..=origin.x + room, y, (1., line));
             8.
         }
-        Kind::Code(code) => code_block(ui, id, code, origin, room, size, draw),
+        Kind::Code(code) => code_block(ui, id, code, None, origin, room, size, draw),
+        Kind::Mermaid(code) => diagram_block(
+            ui,
+            id,
+            DiagramKind::Mermaid,
+            "Diagram",
+            code,
+            origin,
+            room,
+            size,
+            draw,
+        ),
+        Kind::Math(code) => diagram_block(
+            ui,
+            id,
+            DiagramKind::DisplayMath,
+            "Formula",
+            code,
+            origin,
+            room,
+            size,
+            draw,
+        ),
         Kind::Table(rows) => table(ui, id, rows, origin, room, size, draw),
     }
 }
 
+#[allow(clippy::too_many_arguments)]
+fn diagram_block(
+    ui: &mut Ui,
+    id: egui::Id,
+    kind: DiagramKind,
+    label: &str,
+    code: &str,
+    origin: Pos2,
+    room: f32,
+    size: f32,
+    draw: &mut Draw<'_>,
+) -> f32 {
+    let scale = ui.ctx().pixels_per_point();
+    match diagrams::get(ui.ctx(), kind, code, &draw.theme.palette, size, scale) {
+        DiagramState::Ready(picture) => {
+            let fitted = diagrams::fit(picture.size, (room - 16.).max(40.));
+            let height = (fitted.y + 16.).max(28.);
+            let ground = Rect::from_min_size(origin, vec2(room, height));
+            // Keep an invisible selectable galley of the source so dragging a
+            // selection across the block copies the exact source.
+            let source_galley = ui.painter().layout(
+                code.to_owned(),
+                FontId::monospace(1.0),
+                Color32::TRANSPARENT,
+                (room - 8.).max(1.),
+            );
+            let r = ui.interact(ground, id, Sense::click_and_drag());
+            r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, label));
+            LabelSelectionState::label_text_selection(
+                ui,
+                &r,
+                origin + vec2(4., 4.),
+                source_galley,
+                Color32::TRANSPARENT,
+                egui::Stroke::NONE,
+            );
+            let img_min = pos2(origin.x + ((room - fitted.x) * 0.5).max(0.), origin.y + 8.);
+            let snapped = ((img_min.to_vec2() * scale).round() / scale).to_pos2();
+            let img_rect = Rect::from_min_size(snapped, fitted);
+            ui.painter().image(
+                picture.texture.id(),
+                img_rect,
+                Rect::from_min_max(Pos2::ZERO, pos2(1., 1.)),
+                Color32::WHITE,
+            );
+            if ui.rect_contains_pointer(ground) {
+                let button =
+                    Rect::from_min_size(ground.right_top() + vec2(-58., 4.), vec2(54., 24.));
+                let copy = egui::Button::new(egui::RichText::new("Copy").size(12.));
+                if ui.put(button, copy).clicked() {
+                    ui.copy_text(code.to_owned())
+                }
+            }
+            height
+        }
+        DiagramState::Pending => code_block(ui, id, code, None, origin, room, size, draw),
+        DiagramState::Failed(note) => {
+            let text = format!("{label} not rendered: {note}");
+            code_block(ui, id, code, Some(&text), origin, room, size, draw)
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn code_block(
     ui: &mut Ui,
     id: egui::Id,
     code: &str,
+    note: Option<&str>,
     origin: Pos2,
     room: f32,
     size: f32,
@@ -357,13 +481,28 @@ fn code_block(
     let galley = ui
         .painter()
         .layout(emoji::gapped(code).0.into_owned(), font, ink, room - 24.);
-    let height = galley.size().y + 20.;
+    let extra = if note.is_some() { 18. } else { 0. };
+    let height = galley.size().y + 20. + extra;
     let ground = Rect::from_min_size(origin, vec2(room, height));
     ui.painter().rect_filled(ground, 6., theme.var("--raised"));
     let at = origin + vec2(12., 10.);
     let r = ui.interact(ground, id, Sense::click_and_drag());
     let pictures = emoji::gapped(code).1;
     glyphs(ui, &r, at, galley, pictures, ink, size, draw);
+    if let Some(note) = note {
+        let note_galley = theme::line(
+            ui.painter(),
+            note,
+            FontId::proportional(11.5),
+            theme.quiet,
+            (room - 24.).max(1.),
+        );
+        ui.painter().galley(
+            pos2(ground.left() + 12., ground.bottom() - 16.),
+            note_galley,
+            theme.quiet,
+        );
+    }
     if ui.rect_contains_pointer(ground) {
         let button = Rect::from_min_size(ground.right_top() + vec2(-58., 4.), vec2(54., 24.));
         let copy = egui::Button::new(egui::RichText::new("Copy").size(12.));
@@ -464,12 +603,28 @@ fn text(
     draw: &mut Draw<'_>,
 ) -> egui::Vec2 {
     let size = font.size;
+    let scale = ui.ctx().pixels_per_point();
     let link = Ink {
         link: draw.theme.accent,
     };
-    let (galley, links, codes) = link.layout(ui, &line.text, 0, &line.spans, font, room);
+    let mut ready_formulas: Vec<(Range<usize>, DiagramPicture, egui::Vec2)> = Vec::new();
+    let mut failed_formulas: Vec<(Range<usize>, String)> = Vec::new();
+    let (galley, links, codes) = if line.spans.iter().any(|s| s.math) {
+        layout_line_with_math(
+            ui,
+            line,
+            font,
+            room,
+            ink,
+            link.link,
+            draw,
+            &mut ready_formulas,
+            &mut failed_formulas,
+        )
+    } else {
+        link.layout(ui, &line.text, 0, &line.spans, font, room)
+    };
     let bytes = crate::conversation::bytes(&line.text, 0);
-    let scale = ui.ctx().pixels_per_point();
     let origin = ((origin.to_vec2() * scale).round() / scale).to_pos2();
     for chip in codes
         .iter()
@@ -509,8 +664,184 @@ fn text(
     }
     let extent = galley.size();
     let pictures = emoji::gapped(&line.text).1;
+    let formula_galley =
+        (!ready_formulas.is_empty() || !failed_formulas.is_empty()).then(|| galley.clone());
     glyphs(ui, &r, origin, galley, pictures, ink, size, draw);
+    if let Some(galley) = formula_galley {
+        for (range, picture, fitted) in &ready_formulas {
+            let a = bytes.partition_point(|b| *b < range.start);
+            let b = bytes
+                .partition_point(|b| *b < range.end)
+                .min(bytes.len().saturating_sub(1));
+            let g_start = galley.pos_from_cursor(CCursor::new(a));
+            let g_end = galley.pos_from_cursor(CCursor::new(b));
+            let center_x = if g_start.top() == g_end.top() {
+                let span_w = (g_end.left() - g_start.left()).max(fitted.x);
+                g_start.left() + span_w * 0.5
+            } else {
+                g_start.left() + fitted.x * 0.5
+            };
+            let center = origin + vec2(center_x, g_start.center().y);
+            let min = ((center - *fitted * 0.5).to_vec2() * scale).round() / scale;
+            let img_rect = Rect::from_min_size(min.to_pos2(), *fitted);
+            ui.painter().image(
+                picture.texture.id(),
+                img_rect,
+                Rect::from_min_max(Pos2::ZERO, pos2(1., 1.)),
+                Color32::WHITE,
+            );
+        }
+        for (range, note) in &failed_formulas {
+            let a = bytes.partition_point(|b| *b < range.start);
+            let b = bytes
+                .partition_point(|b| *b < range.end)
+                .min(bytes.len().saturating_sub(1));
+            let mut area: Option<Rect> = None;
+            for k in a..b {
+                let start = galley.pos_from_cursor(CCursor::new(k));
+                let end = galley.pos_from_cursor(CCursor::new(k + 1));
+                let right = if end.top() == start.top() {
+                    end.left()
+                } else {
+                    start.left() + 8.
+                };
+                let seg = Rect::from_min_max(
+                    origin + pos2(start.left(), start.top()).to_vec2(),
+                    origin + pos2(right, start.bottom()).to_vec2(),
+                );
+                ui.painter().line_segment(
+                    [seg.left_bottom(), seg.right_bottom()],
+                    (1., draw.theme.quiet),
+                );
+                area = Some(area.map_or(seg, |acc| acc.union(seg)));
+            }
+            if let Some(area) = area {
+                ui.interact(area, id.with(("math-fail", range.start)), Sense::hover())
+                    .on_hover_text(format!("Formula not rendered: {note}"));
+            }
+        }
+    }
     extent
+}
+
+#[allow(clippy::too_many_arguments)]
+fn layout_line_with_math(
+    ui: &Ui,
+    line: &Line,
+    font: FontId,
+    room: f32,
+    ink: Color32,
+    link_color: Color32,
+    draw: &Draw<'_>,
+    ready: &mut Vec<(Range<usize>, DiagramPicture, egui::Vec2)>,
+    failed: &mut Vec<(Range<usize>, String)>,
+) -> (
+    Arc<Galley>,
+    crate::conversation::inline::Links,
+    crate::conversation::inline::Codes,
+) {
+    let mut job = LayoutJob::default();
+    job.wrap.max_width = room;
+    let mut plain = TextFormat::simple(font.clone(), ink);
+    let base_line = (plain.font_id.size * 1.5).round();
+    plain.line_height = Some(base_line);
+    plain.valign = egui::Align::Center;
+    let scale = ui.ctx().pixels_per_point();
+    let mut gap = 0.;
+    let mut at = 0;
+    let mut links = Vec::new();
+    let mut codes = Vec::new();
+
+    for span in &line.spans {
+        let a = span.bytes.start;
+        let b = span.bytes.end;
+        if a > at {
+            job.append(
+                &emoji::gapped(&line.text[at..a]).0,
+                std::mem::take(&mut gap),
+                plain.clone(),
+            );
+        }
+        if span.math {
+            let formula_src = &line.text[a..b];
+            match diagrams::get(
+                ui.ctx(),
+                DiagramKind::InlineMath,
+                formula_src,
+                &draw.theme.palette,
+                font.size,
+                scale,
+            ) {
+                DiagramState::Ready(picture) => {
+                    let fitted = diagrams::fit(picture.size, (room - 4.).max(1.));
+                    let chars = formula_src.chars().count().max(1);
+                    let fs = (fitted.x / (chars as f32 * 0.65)).clamp(1.0, font.size);
+                    let base_w = ui
+                        .painter()
+                        .layout_no_wrap(
+                            formula_src.to_owned(),
+                            FontId::monospace(fs),
+                            Color32::TRANSPARENT,
+                        )
+                        .size()
+                        .x;
+                    let mut format = plain.clone();
+                    format.font_id = FontId::monospace(fs);
+                    format.color = Color32::TRANSPARENT;
+                    format.line_height = Some(fitted.y.max(base_line));
+                    let pad = if chars > 1 {
+                        format.extra_letter_spacing =
+                            ((fitted.x - base_w) / (chars - 1) as f32).max(0.0);
+                        1.5
+                    } else {
+                        ((fitted.x - base_w) * 0.5).max(1.5)
+                    };
+                    // Keep the exact source text in the galley so LabelSelectionState
+                    // copies the formula source when selected.
+                    job.append(
+                        &emoji::gapped(formula_src).0,
+                        std::mem::take(&mut gap).max(pad),
+                        format,
+                    );
+                    ready.push((a..b, picture, fitted));
+                    gap = pad;
+                }
+                other => {
+                    if let DiagramState::Failed(note) = other {
+                        failed.push((a..b, note));
+                    }
+                    let mut format = plain.clone();
+                    format.font_id = FontId::monospace((font.size * 0.88).round());
+                    codes.push(a..b);
+                    gap += 5.;
+                    job.append(&emoji::gapped(formula_src).0, gap, format);
+                    gap = 5.;
+                }
+            }
+            at = b;
+            continue;
+        }
+        let mut format = plain.clone();
+        if span.bold {
+            format.font_id = theme::bold(format.font_id.size);
+        }
+        if span.code {
+            format.font_id = FontId::monospace(14.);
+            codes.push(a..b);
+            gap += 5.;
+        }
+        if let Some(url) = &span.url {
+            format.color = link_color;
+            links.push((span.bytes.clone(), url.clone()));
+        }
+        job.append(&emoji::gapped(&line.text[a..b]).0, gap, format);
+        gap = if span.code { 5. } else { 0. };
+        at = b;
+    }
+    if at < line.text.len() || job.sections.is_empty() {
+        job.append(&emoji::gapped(&line.text[at..]).0, gap, plain);
+    }
+    (ui.painter().layout_job(job), links, codes)
 }
 
 /// Draws laid out text that can be selected, and the emoji in its gaps.
@@ -566,6 +897,8 @@ mod tests {
                     Kind::Prose(line) => line.text.clone(),
                     Kind::Heading(level, line) => format!("h{level} {}", line.text),
                     Kind::Code(code) => format!("code {code}"),
+                    Kind::Mermaid(code) => format!("mermaid {code}"),
+                    Kind::Math(code) => format!("math {code}"),
                     Kind::Table(rows) => rows
                         .iter()
                         .map(|row| {
@@ -613,5 +946,37 @@ mod tests {
             .collect();
         assert_eq!(covered, ["太字", "l"]);
         assert_eq!(line.spans[1].url.as_deref(), Some("https://e.x"));
+    }
+
+    #[test]
+    fn markdown_recognises_mermaid_display_math_and_inline_math() {
+        let source = concat!(
+            "Inline $E = mc^2$ and \\(a + b\\)\n\n",
+            "$$\n\\frac{1}{2}\n$$\n\n",
+            "\\[x^2\\]\n\n",
+            "```math\ny = mx + b\n```\n\n",
+            "```mermaid\ngraph LR;\nA-->B;\n```\n",
+        );
+        let blocks = parse(source);
+        let Kind::Prose(line) = &blocks[0].kind else {
+            panic!()
+        };
+        let math: Vec<_> = line
+            .spans
+            .iter()
+            .filter(|s| s.math)
+            .map(|s| &line.text[s.bytes.clone()])
+            .collect();
+        assert_eq!(math, ["E = mc^2", "a + b"]);
+        assert_eq!(
+            told(source),
+            [
+                "00None Inline E = mc^2 and a + b",
+                "00None math \\frac{1}{2}",
+                "00None math x^2",
+                "00None math y = mx + b",
+                "00None mermaid graph LR;\nA-->B;",
+            ]
+        );
     }
 }

@@ -185,7 +185,7 @@ impl Field {
             vec2(ui.available_width(), snap(self.cell * rows as f32)),
         );
         let response = ui.allocate_rect(rect, egui::Sense::click());
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, "Prompt"));
+        crate::a11y::prompt(&response, true, self.frame.as_ref().map(|f| f.mode.0));
         let Some(gpu) = draw.gpu else { return response };
         let font = settings.font_size as f32 * scale;
         if self
