@@ -292,7 +292,7 @@ impl Form {
         let environment = self.opened.environment.clone();
         let (id, name) = (self.id.clone(), self.name.clone());
         draw.out.push(Msg::BotSheetClose);
-        if environment != draw.state.view.hosts.environment || !draw.state.connected() {
+        if !draw.state.connected_in(&environment) {
             let why = "This work host is not connected here.";
             draw.out.push(Msg::Notice(why.into()));
             return;
@@ -302,8 +302,10 @@ impl Form {
             fresh: true,
             force: false,
         };
-        draw.state
-            .ask(ask, move |answer| new_chat(environment, id, name, answer));
+        let env = environment.clone();
+        draw.state.ask_in(&env, ask, move |answer| {
+            new_chat(environment, id, name, answer)
+        });
     }
 
     fn body(&mut self, ui: &mut Ui, draw: &mut Draw<'_>, editing: &mut bool, kept: Option<&Bot>) {

@@ -2,6 +2,16 @@
 use tsumugi_model::Agent;
 use tsumugi_model::profile::LoginStanding;
 
+/// Whether a login terminal can be opened in an environment, `remote` when
+/// it is on a work machine, where the user logs in instead.
+pub fn login_terminal(remote: bool) -> Result<(), &'static str> {
+    if remote {
+        Err("log in on the work machine; login terminals are unavailable from a remote window")
+    } else {
+        Ok(())
+    }
+}
+
 /// What a profile of `agent` can do without a login, said where it shows as
 /// not logged in: OpenCode runs its free models and local ones without one.
 pub fn without_login(agent: Agent) -> Option<&'static str> {

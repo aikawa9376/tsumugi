@@ -180,8 +180,7 @@ fn report(
             of: Some(report.id),
             ..Reading::default()
         };
-        let own = sheet.environment == state.view.hosts.environment;
-        if let (true, Some(link), Some(runtime)) = (own, &state.link, &state.runtime) {
+        if let (Some(link), Some(runtime)) = (state.link_in(&sheet.environment), &state.runtime) {
             let answer = link.ask(Ask::ReadReport { id: report.id });
             let (tx, rx) = mpsc::channel();
             let ctx = ctx.clone();

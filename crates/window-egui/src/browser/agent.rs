@@ -195,7 +195,7 @@ pub(super) fn start(
     pool.failed = None;
     runtime.spawn(async move {
         let number = call.call;
-        let result = match execute(&hands, environment, call).await {
+        let result = match execute(&hands, environment.clone(), call).await {
             Ok(result) => result,
             Err(text) => BrowserResult::Failed { text },
         };
@@ -205,7 +205,7 @@ pub(super) fn start(
                     call: number,
                     result,
                 };
-                draw.state.ask(answer, |answer| {
+                draw.state.ask_in(&environment, answer, |answer| {
                     if !matches!(answer, Answer::Done) {
                         eprintln!("The work host took no browser result: {answer:?}");
                     }

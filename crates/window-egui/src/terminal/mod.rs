@@ -44,7 +44,10 @@ use tsumugi_term::{Daemon, Palette, Pane, Screen, Size};
 
 #[derive(Default, Clone)]
 pub struct Hub(Rc<RefCell<Store>>);
-type Checks = tokio::sync::watch::Sender<Option<(String, tsumugi_model::Agent)>>;
+type Checks = (
+    tokio::sync::watch::Sender<Option<(EnvironmentId, String, tsumugi_model::Agent)>>,
+    Arc<std::sync::Mutex<tsumugi_window_shared::link::Links<tsumugi_window_shared::link::Link>>>,
+);
 #[derive(Default)]
 struct Store {
     wakes: HashMap<Tab, wake::Wake>,
@@ -52,7 +55,7 @@ struct Store {
     checks: Option<Checks>,
     active: Option<Tab>,
     live: BTreeSet<(EnvironmentId, String)>,
-    typed: std::collections::BTreeMap<u128, u64>,
+    typed: std::collections::BTreeMap<EnvironmentId, std::collections::BTreeMap<u128, u64>>,
     pending: Vec<start::Pending>,
     input_errors: Vec<mpsc::Receiver<String>>,
     ready: HashMap<Tab, start::Ready>,
@@ -60,12 +63,20 @@ struct Store {
     entries: HashMap<Tab, Entry>,
 }
 struct Services {
-    link: tsumugi_window_shared::link::Link,
+    links: tsumugi_window_shared::link::Links<tsumugi_window_shared::link::Link>,
     gpu: RenderState,
     ctx: egui::Context,
     runtime: Handle,
-    daemon: Daemon,
     palette: Palette,
+}
+impl Services {
+    fn link(&self, env: &EnvironmentId) -> Option<&tsumugi_window_shared::link::Link> {
+        self.links.get(env)
+    }
+    fn daemon(&self, env: &EnvironmentId) -> Option<Daemon> {
+        self.link(env)
+            .map(tsumugi_window_shared::link::Link::daemon)
+    }
 }
 struct Entry {
     visible: Arc<AtomicBool>,
@@ -121,8 +132,10 @@ impl Hub {
         let (Some(id), Some(s)) = (number(tab), &store.context) else {
             return false;
         };
+        let Some(daemon) = s.daemon(tab.environment()) else {
+            return false;
+        };
         let (tx, rx) = mpsc::channel();
-        let daemon = s.daemon.clone();
         let ctx = s.ctx.clone();
         s.runtime.spawn(async move {
             if let Err(e) = daemon.input(id, &steps).await {
@@ -171,21 +184,31 @@ impl Hub {
         palette: &Palette,
     ) {
         let mut s = self.0.borrow_mut();
-        if let (Some(gpu), Some(runtime), Some(link)) = (gpu, &state.runtime, &state.link) {
-            if s.checks.is_none() {
+        if let (Some(gpu), Some(runtime), Some(links)) = (gpu, &state.runtime, &state.links) {
+            if let Some((_, shared)) = &s.checks {
+                *shared.lock().unwrap_or_else(|e| e.into_inner()) = links.clone();
+            } else {
                 let (tx, rx) = tokio::sync::watch::channel(None);
-                let host = link.clone();
+                let shared = Arc::new(std::sync::Mutex::new(links.clone()));
+                let hosts = shared.clone();
                 runtime.spawn(tsumugi_window_shared::dialog::dialog_checks(
                     rx,
-                    move |(session, agent)| {
-                        let req = tsumugi_protocol::Request::Redrawn { session, agent };
-                        host.send(req);
+                    move |(env, session, agent)| {
+                        let link = hosts
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .get(&env)
+                            .cloned();
+                        if let Some(link) = link {
+                            let req = tsumugi_protocol::Request::Redrawn { session, agent };
+                            link.send(req);
+                        }
                     },
                 ));
-                s.checks = Some(tx);
+                s.checks = Some((tx, shared));
             }
             let active = state.view.content.active().filter(|tab| {
-                matches!(tab,Tab::Session(env,_) if env==&state.view.hosts.environment)
+                matches!(tab, Tab::Session(env, _) if state.reaches(env))
                     && !state.view.content.conversation(tab)
             });
             if s.active.as_ref() != active
@@ -199,19 +222,18 @@ impl Hub {
                         .view
                         .hosts
                         .session(env, id)
-                        .map(|(_, session)| (id.clone(), session.agent)),
+                        .map(|(_, session)| (env.clone(), id.clone(), session.agent)),
                     _ => None,
                 });
-                if let Some(tx) = &s.checks {
+                if let Some((tx, _)) = &s.checks {
                     tx.send_replace(target);
                 }
             }
             s.context = Some(Services {
                 ctx: ctx.clone(),
-                link: link.clone(),
+                links: links.clone(),
                 gpu: gpu.clone(),
                 runtime: runtime.clone(),
-                daemon: link.daemon(),
                 palette: palette.clone(),
             });
         }
@@ -272,9 +294,7 @@ impl pane_router::Pane for Viewer {
     ) -> bool {
         self.hub = draw.state.terminals.clone();
         let Some(n) = number(tab) else { return false };
-        if draw.state.view.content.conversation(tab)
-            || tab.environment() != &draw.state.view.hosts.environment
-        {
+        if draw.state.view.content.conversation(tab) || !draw.state.reaches(tab.environment()) {
             return false;
         }
         let area = crate::conversation::prompt(ui, id, tab, draw);
@@ -353,7 +373,20 @@ impl Store {
             entries.remove(tab);
         }
         if !entries.contains_key(tab) {
-            match Entry::new(ui.ctx(), s, n, rect, font, family, ready.remove(tab)) {
+            let Some(daemon) = s.daemon(tab.environment()) else {
+                ui.label("Host unavailable");
+                return true;
+            };
+            match Entry::new(
+                ui.ctx(),
+                s,
+                daemon,
+                n,
+                rect,
+                font,
+                family,
+                ready.remove(tab),
+            ) {
                 Ok(e) => {
                     entries.insert(tab.clone(), e);
                 }
@@ -492,9 +525,11 @@ impl Store {
     }
 }
 impl Entry {
+    #[allow(clippy::too_many_arguments)]
     fn new(
         ctx: &egui::Context,
         s: &Services,
+        daemon: Daemon,
         id: u128,
         rect: Rect,
         font: f32,
@@ -518,7 +553,6 @@ impl Entry {
             let dirty = images.dirty.clone();
             dirty.store(true, Ordering::Relaxed);
             let ctx = ctx.clone();
-            let daemon = s.daemon.clone();
             let palette = s.palette.clone();
             s.runtime.spawn(async move {
                 let wake = ctx.clone();

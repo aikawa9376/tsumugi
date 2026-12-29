@@ -64,9 +64,9 @@ impl Hub {
             return false;
         };
         let env = &ask.place.environment;
-        if env != &view.hosts.environment {
+        let Some(link) = s.link(env).cloned() else {
             return false;
-        }
+        };
         let (base, script) = match (command, &ask.file) {
             (Some((label, script)), _) => (label, Some(script)),
             (None, Some(file)) => (content::file_name(file), None),
@@ -94,7 +94,6 @@ impl Hub {
             rows,
             ..Default::default()
         };
-        let link = s.link.clone();
         let ctx = s.ctx.clone();
         let palette = s.palette.clone();
         let (tx, result) = mpsc::channel();
@@ -166,7 +165,10 @@ impl Hub {
         });
         wake::receive(&mut store.wakes, &mut out);
         let mut live = BTreeSet::new();
-        let mut typed = std::collections::BTreeMap::new();
+        let mut typed: std::collections::BTreeMap<
+            EnvironmentId,
+            std::collections::BTreeMap<u128, u64>,
+        > = std::collections::BTreeMap::new();
         for (tab, e) in &store.entries {
             if let Tab::Session(env, id) = tab
                 && e.error.is_none()
@@ -176,7 +178,7 @@ impl Hub {
                 if let Some(p) = &e.pane
                     && let Some(at) = p.last_input_ms()
                 {
-                    typed.insert(p.id(), at);
+                    typed.entry(env.clone()).or_default().insert(p.id(), at);
                 }
             }
         }
@@ -189,14 +191,16 @@ impl Hub {
             store.live = live.clone();
             out.push(Msg::PanesLive(live));
         }
-        if typed != store.typed
-            && let Some(env) = store.entries.keys().next().map(|t| t.environment().clone())
-        {
-            store.typed = typed.clone();
-            out.push(Msg::Typed {
-                environment: env,
-                inputs: typed,
-            });
+        if typed != store.typed {
+            for (env, inputs) in &typed {
+                if store.typed.get(env) != Some(inputs) {
+                    out.push(Msg::Typed {
+                        environment: env.clone(),
+                        inputs: inputs.clone(),
+                    });
+                }
+            }
+            store.typed = typed;
         }
         let Store { pending, ready, .. } = &mut *store;
         pending.retain(|p| {

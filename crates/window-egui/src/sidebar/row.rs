@@ -1,5 +1,5 @@
 use super::{Draw, filter, summary::Count};
-use crate::{chrome, emoji, pictures::Portrait, theme};
+use crate::{chrome, emoji, machines::ui as machine_ui, pictures::Portrait, theme};
 use eframe::egui::{self, Align2, Color32, FontId, Rect, Sense, pos2, vec2};
 use tsumugi_core::{
     actions::Action,
@@ -11,11 +11,15 @@ use tsumugi_core::{
     state::ViewState,
     tree::nav::Item,
 };
-use tsumugi_window_shared::bot_picture;
+use tsumugi_window_shared::{
+    bot_picture,
+    connection::{Mark as ConnMark, Standing as ConnStanding},
+};
 
 pub const LINE: f32 = 28.;
 pub const CARD: f32 = 50.;
 const PROJECT: f32 = 36.;
+const ENV_HEADING: f32 = 24.;
 const PAD: f32 = 8.;
 const SLOT: f32 = 16.;
 const INDENT: f32 = 14.;
@@ -25,6 +29,7 @@ const GUIDE: f32 = 15.;
 pub enum Target {
     Tree(Item),
     Agent(NodeKey),
+    Environment(tsumugi_model::EnvironmentId),
 }
 
 impl Target {
@@ -32,6 +37,7 @@ impl Target {
         match self {
             Self::Tree(i) => view.tree.selected.as_ref() == Some(i),
             Self::Agent(k) => view.sidebar.selected.as_ref() == Some(k),
+            Self::Environment(_) => false,
         }
     }
     fn session(&self) -> Option<(&tsumugi_model::EnvironmentId, &str)> {
@@ -71,6 +77,10 @@ pub struct Row {
     pub mark: Option<(Icon, Tone)>,
     pub agent: Option<tsumugi_model::Agent>,
     pub hue: Option<&'static str>,
+    /// Name and connection standing of a remote machine on its workspace row.
+    pub remote: Option<(String, ConnStanding)>,
+    /// Connection standing of an environment heading row in the Agents panel.
+    pub env_standing: Option<ConnStanding>,
     depth: usize,
 }
 impl Row {
@@ -93,7 +103,19 @@ impl Row {
             mark: None,
             agent: None,
             hue: None,
+            remote: None,
+            env_standing: None,
             depth: depth.min(12),
+        }
+    }
+    pub fn environment_heading(
+        environment: tsumugi_model::EnvironmentId,
+        name: String,
+        standing: ConnStanding,
+    ) -> Self {
+        Self {
+            env_standing: Some(standing),
+            ..Self::new(Target::Environment(environment), name, 0)
         }
     }
     /// Where work is started by the row's `+`.
@@ -117,10 +139,13 @@ impl Row {
                 let (env, id) = self.target.session()?;
                 Some(MenuTarget::Agent(env.clone(), id.to_owned()))
             }
+            Target::Environment(_) => None,
         }
     }
     pub fn height(&self) -> f32 {
-        if self.meta.is_some() {
+        if self.env_standing.is_some() {
+            ENV_HEADING
+        } else if self.meta.is_some() {
             CARD
         } else if self.heading {
             PROJECT
@@ -147,10 +172,38 @@ impl Row {
                     });
                 }
             }
+            Target::Environment(_) => {}
         }
     }
 
     pub fn show(&self, ui: &mut egui::Ui, rect: Rect, index: usize, draw: &mut Draw<'_>) {
+        if let Some(standing) = self.env_standing {
+            let painter = ui.painter_at(rect);
+            let y = rect.center().y;
+            let mut x = rect.left() + PAD;
+            let mut right = rect.right() - PAD;
+            if standing.mark != ConnMark::Connected {
+                machine_ui::paint_dot(&painter, pos2(x + 4., y), draw.theme, standing.mark);
+                x += 12.;
+            }
+            if standing.mark == ConnMark::Stopped {
+                machine_ui::paint_tag(
+                    &painter,
+                    &mut right,
+                    y,
+                    "Last reported",
+                    draw.theme.var("--text-3"),
+                );
+            }
+            if let Some(note) = standing.note {
+                machine_ui::paint_pill(ui, &painter, &mut right, y, draw, note);
+            }
+            let font = theme::bold(11.5);
+            let ink = draw.theme.var("--text-3");
+            let label = theme::line(&painter, &self.name, font, ink, (right - x).max(1.));
+            painter.galley(pos2(x, y - label.size().y * 0.5), label, ink);
+            return;
+        }
         let view = &draw.state.view;
         let selected = self.target.selected(view);
         let response = ui.interact(rect, ui.make_persistent_id(index), Sense::click());
@@ -263,6 +316,27 @@ impl Row {
             }
             button.on_hover_text("Start work here");
             right -= 22.;
+        }
+        if let Some((machine, standing)) = &self.remote {
+            let badge_right = right;
+            if let Some(note) = standing.note {
+                machine_ui::paint_pill(ui, &painter, &mut right, y, draw, note);
+            }
+            let icon_rect = Rect::from_center_size(pos2(right - 6., y), vec2(12., 12.));
+            draw.pictures
+                .icon(ui, Icon::Server, icon_rect, theme.var("--text-3"));
+            right = icon_rect.left() - 4.;
+            if standing.mark != ConnMark::Connected {
+                machine_ui::paint_dot(&painter, pos2(right - 3.5, y), theme, standing.mark);
+                right -= 11.;
+            }
+            let badge =
+                Rect::from_min_max(pos2(right, rect.top()), pos2(badge_right, rect.bottom()));
+            ui.interact(badge, response.id.with("remote"), Sense::hover())
+                .on_hover_text(format!(
+                    "On {machine}, another machine: {}",
+                    standing.words()
+                ));
         }
         if !self.tail.is_empty() {
             let ink = theme.var("--text-3");
@@ -403,7 +477,7 @@ impl Row {
             && let Some(at) = response.interact_pointer_pos()
             && let Some(target) = self.menu()
         {
-            chrome::menu::open(at, target, draw.out);
+            chrome::menu::open_for(draw.state, at, target, draw.out);
         }
         if response.clicked() {
             self.click(

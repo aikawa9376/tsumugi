@@ -190,10 +190,16 @@ fn options(ui: &mut egui::Ui, draw: &mut Draw<'_>, tab: &Tab, profile: &ProfileI
 
 /// Asks the host to start what `start` says.
 pub fn start(state: &State, start: Start, tell: mpsc::Sender<Started>, ctx: egui::Context) {
-    let Tab::Draft { worktree, .. } = &start.draft else {
+    let Tab::Draft {
+        environment,
+        worktree,
+        ..
+    } = &start.draft
+    else {
         let _ = tell.send(Err("Only a draft starts a session".into()));
         return;
     };
+    let environment = environment.clone();
     let ask = Box::new(SessionStart {
         agent: start.taken.agent,
         profile: Some(start.profile),
@@ -214,7 +220,7 @@ pub fn start(state: &State, start: Start, tell: mpsc::Sender<Started>, ctx: egui
         rows: 40,
     });
     let draft = start.draft;
-    launch(state, *ask, ctx, move |started| {
+    launch(state, &environment, *ask, ctx, move |started| {
         let _ = tell.send(started.map(|id| (draft, id)));
     });
 }
@@ -243,7 +249,8 @@ pub fn resume(
         rows: 40,
         ..Default::default()
     };
-    launch(state, start, ctx, move |started| {
+    let env = environment.clone();
+    launch(state, &env, start, ctx, move |started| {
         let _ = tell.send(match started {
             Ok(id) => vec![
                 Msg::Relist,
@@ -261,11 +268,12 @@ pub fn resume(
 
 fn launch(
     state: &State,
+    environment: &EnvironmentId,
     start: SessionStart,
     ctx: egui::Context,
     tell: impl FnOnce(Result<String, String>) + Send + 'static,
 ) {
-    let (Some(link), Some(runtime)) = (state.link.clone(), &state.runtime) else {
+    let (Some(link), Some(runtime)) = (state.link_in(environment).cloned(), &state.runtime) else {
         return tell(Err("Not connected to the work host".into()));
     };
     let name = start.name.clone();

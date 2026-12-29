@@ -36,9 +36,12 @@ pub(super) fn show(
     if !retry {
         return;
     }
+    let Some(link) = services.link(tab.environment()) else {
+        return;
+    };
     let (tx, rx) = mpsc::channel();
     let ctx = services.ctx.clone();
-    let answer = services.link.ask(Ask::BringBack {
+    let answer = link.ask(Ask::BringBack {
         ids: vec![session.clone()],
     });
     wakes.insert(tab.clone(), Wake::Pending(rx));

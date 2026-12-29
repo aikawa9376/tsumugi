@@ -12,7 +12,9 @@ use tsumugi_model::profile::{LoginStanding, ProfileId};
 use tsumugi_protocol::{Answer, Ask};
 
 use crate::bridge::AppCtx;
-pub(crate) use tsumugi_window_shared::logins::{still_waited, waited, without_login};
+pub(crate) use tsumugi_window_shared::logins::{
+    login_terminal, still_waited, waited, without_login,
+};
 
 /// How long an answer stands before a draft shown again asks again.
 const FRESH: Duration = Duration::from_secs(60);
@@ -80,16 +82,6 @@ impl Logins {
                 }
             }
         }
-    }
-}
-
-/// Whether a login terminal can be opened in an environment, `remote` when
-/// it is on a work machine, where the user logs in instead.
-pub(crate) fn login_terminal(remote: bool) -> Result<(), &'static str> {
-    if remote {
-        Err("log in on the work machine; login terminals are unavailable from a remote window")
-    } else {
-        Ok(())
     }
 }
 

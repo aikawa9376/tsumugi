@@ -216,7 +216,7 @@ impl SignIn {
                 return;
             }
         };
-        let (Some(link), Some(runtime)) = (state.link.clone(), &state.runtime) else {
+        let (Some(link), Some(runtime)) = (state.link_in(cx.env).cloned(), &state.runtime) else {
             self.error = Some("This work host is not connected here.".into());
             return;
         };

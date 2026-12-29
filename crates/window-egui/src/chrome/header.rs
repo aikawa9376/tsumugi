@@ -1,6 +1,7 @@
-use crate::sidebar::Draw;
+use crate::{client::State, machines::ui as machine_ui, sidebar::Draw};
 use eframe::egui::{self, ViewportCommand as Command, vec2};
-use tsumugi_core::{actions::Action, icons::Icon, msg::Msg, tree};
+use tsumugi_core::{actions::Action, icons::Icon, msg::Msg, overlay::context_menu::Reach, tree};
+use tsumugi_model::EnvironmentId;
 
 #[test]
 fn switches_use_core_actions() {
@@ -151,10 +152,7 @@ pub fn show(ui: &mut egui::Ui, d: &mut Draw<'_>) {
                     }
                     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                         ui.set_clip_rect(rect.intersect(ui.clip_rect()));
-                        if !state.connected() {
-                            ui.weak("Disconnected");
-                        }
-                        ui.label(state.name(env));
+                        environment(ui, d, env);
                         if let Some(c) = tree::crumbs(
                             &showing,
                             hosts.work(env),
@@ -200,4 +198,106 @@ pub fn show(ui: &mut egui::Ui, d: &mut Draw<'_>) {
                 });
             });
         });
+}
+
+/// Shows the active environment's icon, standing dot/pill, and name — with a
+/// switcher menu whenever paired machines are linked beside this computer.
+fn environment(ui: &mut egui::Ui, d: &mut Draw<'_>, env: &EnvironmentId) {
+    let state = d.state;
+    let standing = state.standing(env);
+    let label = state.name(env);
+    machine_ui::dot(ui, d.theme, standing.mark);
+    let (slot, _) = ui.allocate_exact_size(vec2(14., 14.), egui::Sense::hover());
+    d.pictures
+        .icon(ui, standing.kind.icon(), slot, d.theme.var("--text-2"));
+    let listed: Vec<_> = state
+        .hosts
+        .each()
+        .map(|(id, _)| {
+            let standing = state.standing(id);
+            let retryable = matches!(state.reach(id), Reach::Machine { retryable: true });
+            (id.clone(), state.name(id), standing, retryable)
+        })
+        .collect();
+    if listed.len() > 1 {
+        let mut switched = None;
+        let mut retry = None;
+        let mut add = false;
+        ui.menu_button(egui::RichText::new(&label), |ui| {
+            ui.set_min_width(220.);
+            for (id, name, st, retryable) in &listed {
+                ui.horizontal(|ui| {
+                    machine_ui::dot(ui, d.theme, st.mark);
+                    let (slot, _) = ui.allocate_exact_size(vec2(14., 14.), egui::Sense::hover());
+                    d.pictures
+                        .icon(ui, st.kind.icon(), slot, d.theme.var("--text-2"));
+                    let selected = id == env;
+                    if ui.selectable_label(selected, name).clicked() {
+                        switched = Some(id.clone());
+                        ui.close();
+                    }
+                    if let Some(note) = st.note {
+                        machine_ui::pill(ui, d, note);
+                    }
+                    if *retryable && ui.small_button("Retry").clicked() {
+                        retry = Some(id.clone());
+                        ui.close();
+                    }
+                });
+            }
+            ui.separator();
+            if ui.button("Pair with a work machine…").clicked() {
+                add = true;
+                ui.close();
+            }
+        });
+        if let Some(target) = switched {
+            switch_environment(state, &target, d.out);
+        }
+        if let Some(target) = retry {
+            state.retry_remote(&target);
+        }
+        if add {
+            d.out.push(Msg::AddingOpen);
+        }
+    } else {
+        ui.label(&label);
+    }
+    if let Some(note) = standing.note {
+        machine_ui::pill(ui, d, note);
+    }
+}
+
+/// Switches focus to a tab or tree row of `target`.
+fn switch_environment(state: &State, target: &EnvironmentId, out: &mut Vec<Msg>) {
+    if let Some(tab) = state
+        .view
+        .content
+        .windows
+        .tabs()
+        .iter()
+        .find(|t| t.focused().shows.environment() == target)
+    {
+        out.push(Msg::TabReveal(tab.focused().shows.clone()));
+        return;
+    }
+    let rows = state.view.tree.rows();
+    let item = rows
+        .iter()
+        .find(|i| {
+            i.environment() == target
+                && matches!(
+                    i.own(),
+                    tree::nav::Item::Session(..) | tree::nav::Item::Workspace(..)
+                )
+        })
+        .or_else(|| rows.iter().find(|i| i.environment() == target));
+    if let Some(item) = item {
+        out.push(Msg::RowClicked(item.clone()));
+    } else {
+        out.push(Msg::Notice(format!(
+            "{} has no workspaces in the tree yet",
+            state.name(target)
+        )));
+    }
 }

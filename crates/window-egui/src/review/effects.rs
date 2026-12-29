@@ -37,7 +37,6 @@ impl Part for Stage {
         self.0.publish(ui)
     }
     fn effect(&mut self, state: &State, e: Effect, _: &mut Vec<Msg>) -> Option<Effect> {
-        let own = &state.hosts.environment;
         let (environment, worktree, rev, ask) = match e {
             Effect::Viewer { window, action, .. }
                 if matches!(
@@ -55,7 +54,7 @@ impl Part for Stage {
                 rev,
                 request,
                 generation,
-            } if &environment == own => {
+            } if state.reaches(&environment) => {
                 let ask = match generation {
                     Some(recipe) => Ask::GenerateReviewGuide {
                         worktree: worktree.clone(),
@@ -69,7 +68,8 @@ impl Part for Stage {
                         rev: rev.clone(),
                     },
                 };
-                state.ask(ask, move |answer| {
+                let env = environment.clone();
+                state.ask_in(&env, ask, move |answer| {
                     vec![Msg::ReviewGuideRead {
                         environment,
                         worktree,
@@ -89,7 +89,7 @@ impl Part for Stage {
                 worktree,
                 rev,
                 what,
-            } if &environment == own => {
+            } if state.reaches(&environment) => {
                 let scope = ReviewScope {
                     worktree: worktree.clone(),
                     rev: rev.clone(),
@@ -108,7 +108,7 @@ impl Part for Stage {
                 guide,
                 based_on,
                 position,
-            } if &environment == own => {
+            } if state.reaches(&environment) => {
                 let scope = ReviewScope {
                     worktree: worktree.clone(),
                     rev: rev.clone(),
@@ -130,7 +130,7 @@ impl Part for Stage {
                 worktree,
                 rev,
                 token,
-            } if &environment == own => {
+            } if state.reaches(&environment) => {
                 let scope = ReviewScope {
                     worktree: worktree.clone(),
                     rev: rev.clone(),
@@ -144,7 +144,8 @@ impl Part for Stage {
             }
             other => return Some(other),
         };
-        state.ask(ask, move |a| {
+        let env = environment.clone();
+        state.ask_in(&env, ask, move |a| {
             vec![Msg::ReviewResumeAnswered {
                 environment,
                 worktree,

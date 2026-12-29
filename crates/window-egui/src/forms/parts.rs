@@ -418,14 +418,14 @@ impl Pending {
         if self.receiver.is_some() {
             return;
         }
-        if *env != state.view.hosts.environment || !state.connected() {
+        if !state.connected_in(env) {
             self.error = Some("This work host is not connected here.".into());
             return;
         }
         self.error = None;
         let (tx, rx) = mpsc::channel();
         self.receiver = Some(rx);
-        state.ask(ask, move |answer| {
+        state.ask_in(env, ask, move |answer| {
             let _ = tx.send(answer);
             Vec::new()
         });

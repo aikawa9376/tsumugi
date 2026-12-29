@@ -383,7 +383,7 @@ impl Cx<'_, '_> {
         told: impl FnOnce(tsumugi_protocol::Answer) -> T + Send + 'static,
     ) {
         let send = send.clone();
-        self.draw.state.ask(ask, move |answer| {
+        self.draw.state.ask_in(self.env, ask, move |answer| {
             let _ = send.send(told(answer));
             Vec::new()
         });

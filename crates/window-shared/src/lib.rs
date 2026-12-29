@@ -7,6 +7,7 @@ pub mod browser;
 pub mod bulk_issues;
 pub mod client_keys;
 pub mod client_settings;
+pub mod connection;
 pub mod connector_callback;
 pub mod console_read;
 pub mod dialog;

@@ -17,6 +17,7 @@ use tsumugi_core::{
     viewers::{Github, ViewerAction as V},
 };
 use tsumugi_model::{
+    EnvironmentId,
     github::{Listing, Method, Outcome, PullStage, Thread, Write},
     time::{ago, now_ms, parse_utc},
 };
@@ -57,6 +58,7 @@ impl Page {
     fn fetch(
         &mut self,
         state: &State,
+        environment: &EnvironmentId,
         repository: &std::path::Path,
         listing: Listing,
         number: u64,
@@ -64,7 +66,8 @@ impl Page {
         let (tx, rx) = mpsc::channel();
         self.pending = Some(rx);
         self.next_read = Some(Instant::now() + READ_EVERY);
-        state.ask(
+        state.ask_in(
+            environment,
             Ask::GitHubThread {
                 repository: repository.to_path_buf(),
                 listing,
@@ -92,7 +95,7 @@ impl Page {
             return;
         };
         let state = draw.state;
-        if *environment != state.hosts.environment {
+        if !state.reaches(environment) {
             ui.label("This host is unavailable");
             return;
         }
@@ -109,11 +112,11 @@ impl Page {
         let force_reload = actions.contains(&V::Reload);
         if force_reload {
             self.pending = None;
-            self.fetch(state, repository, *listing, *number);
+            self.fetch(state, environment, repository, *listing, *number);
         } else if self.pending.is_none()
             && (self.read.is_none() || self.next_read.is_some_and(|at| now_inst >= at))
         {
-            self.fetch(state, repository, *listing, *number);
+            self.fetch(state, environment, repository, *listing, *number);
         }
         if let Some(rx) = self.pending.take() {
             match rx.try_recv() {
@@ -318,7 +321,7 @@ impl Page {
                 }
                 if clicked_reload {
                     self.pending = None;
-                    self.fetch(state, repository, *listing, *number);
+                    self.fetch(state, environment, repository, *listing, *number);
                 }
 
                 // Inline reviewer request bar.

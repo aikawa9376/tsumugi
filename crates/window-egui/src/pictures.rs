@@ -108,9 +108,8 @@ impl Pictures {
                 paint(ui, tex, rect, Color32::WHITE);
                 return;
             }
-            if let (Some(link), Some(runtime)) = (&state.link, &state.runtime)
-                && key.0 == state.hosts.environment
-                && bot_picture::supported(Some(&state.hosts.own().link))
+            if let (Some(link), Some(runtime)) = (state.link_in(&key.0), &state.runtime)
+                && bot_picture::supported(state.hosts.get(&key.0).map(|h| &h.link))
                 && self.cache.begin(key)
             {
                 let key = key.clone();

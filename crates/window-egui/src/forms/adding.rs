@@ -1,6 +1,5 @@
 //! Pairing with a work machine: one heard on the local network or at an
-//! address typed, then the code shown to type on it. This window reaches
-//! only this computer, so a machine paired here is listed by the old window.
+//! address typed, then the code shown to type on it.
 use super::parts::{self, Weight};
 use crate::sidebar::Draw;
 use eframe::egui::{self, RichText, Ui};
@@ -12,6 +11,7 @@ use tsumugi_core::{
     overlay::{self, Holder},
     state::ViewState,
 };
+use tsumugi_model::EnvironmentId;
 use tsumugi_window_shared::pairing::{
     self, Catalog, Environment, Heard, Next, PairingStep, Step, Target,
 };
@@ -62,7 +62,7 @@ struct Sheet {
 }
 
 impl Sheet {
-    fn new(ctx: &egui::Context) -> Self {
+    fn new(ctx: &egui::Context, again: Option<(String, String)>) -> Self {
         let mut sheet = Self {
             catalog: Catalog::load(&Catalog::path()),
             step: Step::Where,
@@ -76,7 +76,15 @@ impl Sheet {
             shown: None,
             mismatched: false,
         };
-        sheet.look(ctx);
+        if let Some((address, name)) = again {
+            sheet.step = Step::Pair {
+                address: address.clone(),
+                name,
+            };
+            sheet.pair(ctx, address);
+        } else {
+            sheet.look(ctx);
+        }
         sheet
     }
 
@@ -127,10 +135,26 @@ impl Sheet {
         self.error = None;
         match next {
             Next::Kept(kept) => done(draw, &kept),
-            Next::Keep { target, name } => match pairing::add(&Catalog::path(), &name, target) {
-                Ok(kept) => done(draw, &kept),
-                Err(why) => self.error = Some(why),
-            },
+            Next::Keep { target, name } => {
+                let path = Catalog::path();
+                let moved = Catalog::load(&path).ok().and_then(|catalog| match &target {
+                    Target::Native { server, address } => {
+                        pairing::of_machine(&catalog, |_, kept| kept == server)
+                            .filter(|kept| kept.target != target)
+                            .map(|kept| (EnvironmentId::new(&kept.id), address.clone()))
+                    }
+                    Target::Local => None,
+                });
+                match pairing::add(&path, &name, target) {
+                    Ok(kept) => {
+                        if let Some((id, address)) = moved {
+                            draw.state.move_remote(&id, &address);
+                        }
+                        done(draw, &kept);
+                    }
+                    Err(why) => self.error = Some(why),
+                }
+            }
             Next::Step(step) => {
                 if let Step::Pair { address, .. } = &step {
                     let address = address.clone();
@@ -163,6 +187,12 @@ impl Sheet {
                     };
                     match &self.catalog {
                         Ok(catalog) => {
+                            if let Target::Native { server, .. } = &target
+                                && let Some(kept) =
+                                    pairing::of_machine(catalog, |_, kept| kept == server)
+                            {
+                                draw.state.retry_remote(&EnvironmentId::new(&kept.id));
+                            }
                             let next = pairing::paired(catalog, target, name);
                             self.go(ctx, draw, next);
                         }
@@ -296,11 +326,14 @@ impl Sheet {
 }
 
 fn done(draw: &mut Draw<'_>, kept: &Environment) {
+    draw.state.refresh_catalog();
     draw.out.push(Msg::AddingPaired);
-    draw.out.push(Msg::Notice(format!(
-        "{} is paired; the old Tsumugi window shows its work",
-        kept.name
-    )));
+    if kept.archived {
+        draw.out.push(Msg::Notice(format!(
+            "{} is removed; restore it first",
+            kept.name
+        )));
+    }
 }
 
 #[derive(Default)]
@@ -318,7 +351,9 @@ impl Form {
             self.0 = None;
             return;
         }
-        let sheet = self.0.get_or_insert_with(|| Sheet::new(ctx));
+        let sheet = self
+            .0
+            .get_or_insert_with(|| Sheet::new(ctx, draw.state.take_pair_again()));
         sheet.receive(ctx, draw);
         let (title, pairing) = match &sheet.step {
             Step::Where => ("Pair with a work machine".to_owned(), None),
@@ -351,6 +386,7 @@ impl Form {
             sheet.stop();
             sheet.error = None;
             sheet.step = Step::Where;
+            sheet.look(ctx);
         }
         if cancel || closed {
             draw.out.push(Msg::AddingClose);

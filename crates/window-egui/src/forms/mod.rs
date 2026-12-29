@@ -53,8 +53,8 @@ impl Part for Stage {
             Effect::ChangeProject {
                 environment,
                 ask: ask @ Ask::DeleteBot { .. },
-            } if environment == state.view.hosts.environment => {
-                state.ask(ask, |answer| {
+            } if state.reaches(&environment) => {
+                state.ask_in(&environment, ask, |answer| {
                     failure(answer).map(Msg::Notice).into_iter().collect()
                 });
                 None

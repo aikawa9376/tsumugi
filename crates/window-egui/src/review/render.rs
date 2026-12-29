@@ -146,7 +146,11 @@ pub(super) fn file_header(
 
     // Fold chevron button.
     let fold_rect = Rect::from_center_size(pos2(left_x + 9., y), vec2(20., 20.));
-    let fold_r = ui.interact(fold_rect, ui.id().with(("fold", path)), Sense::click());
+    let fold_r = ui.interact(
+        fold_rect,
+        ui.scope_id().with(("fold", path)),
+        Sense::click(),
+    );
     a11y::button_for(&fold_r, if collapsed { "Expand" } else { "Fold" }, path);
     if fold_r.hovered() {
         painter.rect_filled(fold_rect, 4., theme.var("--raised"));
@@ -182,7 +186,11 @@ pub(super) fn file_header(
         pos2(right_x, rect.bottom() - 4.),
     );
     let viewed_r = ui
-        .interact(viewed_rect, ui.id().with(("viewed", path)), Sense::click())
+        .interact(
+            viewed_rect,
+            ui.scope_id().with(("viewed", path)),
+            Sense::click(),
+        )
         .on_hover_text("Viewed: folds the file until its diff changes (V)");
     a11y::toggle(&viewed_r, viewed, &format!("Mark {path} viewed"));
     if viewed {

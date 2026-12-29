@@ -54,13 +54,15 @@ impl Part for Stage {
                 worktree,
                 op,
                 prompt,
-            } if environment == state.hosts.environment => {
+            } if state.reaches(&environment) => {
                 let message = if let GitOp::Commit { message, .. } = &op {
                     Some(message.clone())
                 } else {
                     None
                 };
-                state.ask(
+                let env = environment.clone();
+                state.ask_in(
+                    &env,
                     Ask::Git {
                         worktree: worktree.clone(),
                         op,
@@ -364,10 +366,11 @@ impl Stage {
                             Component::Project => panels::project_head(ui, draw, details, work),
                             Component::Environment => {
                                 head(ui, draw, &state.name(&shown.environment));
-                                let (word, tone) = if state.connected() {
-                                    ("Connected", "done")
+                                let word = state.standing(&shown.environment).words();
+                                let (word, tone) = if state.connected_in(&shown.environment) {
+                                    (word, "done")
                                 } else {
-                                    ("Disconnected", "fail")
+                                    (word, "fail")
                                 };
                                 rows::fact_badge(ui, draw, "Status", word, tone, None, false);
                             }
@@ -572,9 +575,7 @@ impl Stage {
             return;
         };
         let work = details.shown.joined(&state.hosts, &state.readings);
-        if details.shown.environment != state.hosts.environment
-            || !d::has_readiness(work.as_deref(), path)
-        {
+        if !state.reaches(&details.shown.environment) || !d::has_readiness(work.as_deref(), path) {
             return;
         }
         let now = Instant::now();
@@ -584,7 +585,8 @@ impl Stage {
             .is_none_or(|c| c.path != *path || now >= c.next)
         {
             let (tx, rx) = mpsc::channel();
-            state.ask(
+            state.ask_in(
+                &details.shown.environment,
                 Ask::Readiness {
                     worktree: path.clone(),
                 },

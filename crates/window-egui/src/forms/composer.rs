@@ -154,16 +154,16 @@ fn body(
 
 /// Carries out what the sheet and the worktree it asked for need of the host.
 pub fn effect(state: &State, effect: Effect) -> Option<Effect> {
-    let own = &state.view.hosts.environment;
     match effect {
         Effect::WorktreeStarts {
             environment,
             repository,
-        } if environment == *own => {
+        } if state.reaches(&environment) => {
             let ask = Ask::WorktreeStarts {
                 repository: repository.clone(),
             };
-            state.ask(ask, move |answer| {
+            let env = environment.clone();
+            state.ask_in(&env, ask, move |answer| {
                 let result = match answer {
                     Answer::WorktreeStarts { starts } => Ok(starts),
                     other => Err(refused(other)),
@@ -181,14 +181,18 @@ pub fn effect(state: &State, effect: Effect) -> Option<Effect> {
             repository,
             id,
             new,
-        } if environment == *own => {
-            state.ask(Ask::CreateWorktree { repository, new }, move |answer| {
-                let result = match answer {
-                    Answer::Worktree { path } => Ok(path),
-                    other => Err(refused(other)),
-                };
-                vec![Msg::WorktreeMade { id, result }]
-            });
+        } if state.reaches(&environment) => {
+            state.ask_in(
+                &environment,
+                Ask::CreateWorktree { repository, new },
+                move |answer| {
+                    let result = match answer {
+                        Answer::Worktree { path } => Ok(path),
+                        other => Err(refused(other)),
+                    };
+                    vec![Msg::WorktreeMade { id, result }]
+                },
+            );
             None
         }
         Effect::WorktreeSetup {
@@ -197,13 +201,13 @@ pub fn effect(state: &State, effect: Effect) -> Option<Effect> {
             worktree,
             id,
             choice,
-        } if environment == *own => {
+        } if state.reaches(&environment) => {
             let ask = Ask::SetupWorktree {
                 repository,
                 worktree,
                 choice,
             };
-            state.ask(ask, move |answer| {
+            state.ask_in(&environment, ask, move |answer| {
                 let result = match answer {
                     Answer::WorktreeSetup { setup } => Ok(setup),
                     other => Err(refused(other)),

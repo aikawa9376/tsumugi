@@ -445,11 +445,12 @@ fn task(ui: &mut Ui, key: egui::Id, pen: &mut Pen, c: &Card, draw: &mut Draw<'_>
         }
     }
     if issue.state.can_hide()
-        && c.environment == draw.state.hosts.environment
+        && draw.state.reaches(&c.environment)
         && pen.link(ui, key.with("hide"), draw.theme, "× Hide", quiet)
     {
         taken = true;
-        draw.state.ask(
+        draw.state.ask_in(
+            &c.environment,
             tsumugi_protocol::Ask::HideLocalIssue {
                 id: issue.id.clone(),
                 hidden: true,

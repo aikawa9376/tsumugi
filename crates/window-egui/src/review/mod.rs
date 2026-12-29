@@ -160,9 +160,13 @@ fn splice_unfolded(base: &[DiffLine], unfolded_whole: &[(String, Vec<DiffLine>)]
     out
 }
 
-fn ask(state: &State, request: Ask) -> mpsc::Receiver<Answer> {
+fn ask(
+    state: &State,
+    environment: &tsumugi_model::EnvironmentId,
+    request: Ask,
+) -> mpsc::Receiver<Answer> {
     let (tx, rx) = mpsc::channel();
-    state.ask(request, move |answer| {
+    state.ask_in(environment, request, move |answer| {
         let _ = tx.send(answer);
         Vec::new()
     });
@@ -203,7 +207,6 @@ fn rebuild_comment_index(cache: &mut Prepared, local_comments: &[Judged], rev: &
         cache.numbers.as_slice().into(),
     );
     let idx = reading.index();
-    cache.standing = idx.standing;
     let count = if two { cache.rows.len() } else { lines.len() };
     let place = |i: usize| {
         if two {
@@ -236,6 +239,7 @@ fn rebuild_comment_index(cache: &mut Prepared, local_comments: &[Judged], rev: &
             cache.outdated.push(k);
         }
     }
+    cache.standing = idx.standing;
 }
 
 impl pane_router::Pane for Pane {
@@ -255,7 +259,7 @@ impl pane_router::Pane for Pane {
             return false;
         };
         let state = draw.state;
-        if environment != &state.hosts.environment {
+        if !state.reaches(environment) {
             ui.label("This host is unavailable");
             return true;
         }
@@ -372,12 +376,14 @@ impl pane_router::Pane for Pane {
             page.started = true;
             page.pending.push(ask(
                 state,
+                environment,
                 Ask::Review {
                     worktree: worktree.clone(),
                 },
             ));
             page.pending.push(ask(
                 state,
+                environment,
                 Ask::Viewed {
                     worktree: worktree.clone(),
                 },
@@ -385,6 +391,7 @@ impl pane_router::Pane for Pane {
             if matches!(rev, Rev::Branch(_) | Rev::Base(_)) {
                 page.pending.push(ask(
                     state,
+                    environment,
                     Ask::LineThreads {
                         worktree: worktree.clone(),
                     },
@@ -943,6 +950,7 @@ impl pane_router::Pane for Pane {
                                 };
                                 let rx = ask(
                                     state,
+                                    environment,
                                     Ask::Git {
                                         worktree: worktree.clone(),
                                         op: GitOp::Apply {
@@ -1076,6 +1084,7 @@ impl pane_router::Pane for Pane {
                     {
                         let rx = ask(
                             state,
+                            environment,
                             Ask::SubmitPrompt {
                                 session: s.id.clone(),
                                 agent: s.agent,
@@ -1353,6 +1362,7 @@ impl pane_router::Pane for Pane {
             };
             page.pending.push(ask(
                 state,
+                environment,
                 Ask::MarkViewed {
                     worktree: worktree.clone(),
                     mark,
@@ -1375,6 +1385,7 @@ impl pane_router::Pane for Pane {
         for change in changes {
             page.pending.push(ask(
                 state,
+                environment,
                 Ask::ChangeReview {
                     worktree: worktree.clone(),
                     change: Box::new(change),

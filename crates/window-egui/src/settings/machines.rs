@@ -97,32 +97,39 @@ impl Machines {
             let id = EnvironmentId::new(&machine.id);
             let written = self.naming.as_ref().filter(|(of, _)| *of == machine.id);
             let mut name = written.map_or_else(|| machine.name.clone(), |(_, n)| n.clone());
-            let (mut test, mut forget, mut left) = (false, false, false);
+            let (mut test, mut forget, mut retry, mut left) = (false, false, false, false);
             let checking = self.checking.as_deref() == Some(machine.id.as_str());
             let idle = self.checking.is_none();
-            let edited = parts::row(
-                ui,
-                theme,
-                &machine.name,
-                &reached_at(&machine.target),
-                |ui| {
-                    forget = button(ui, theme, Weight::Danger, "Forget…", true);
-                    let label = if checking { "Checking…" } else { "Test" };
-                    test = button(ui, theme, Weight::Plain, label, idle);
-                    let response = ui.add(
-                        egui::TextEdit::singleline(&mut name)
-                            .id_salt(&machine.id)
-                            .desired_width(180.)
-                            .margin(egui::Margin::ZERO)
-                            .frame(parts::boxed(theme)),
-                    );
-                    response.widget_info(|| {
-                        egui::WidgetInfo::labeled(egui::Role::TextInput, true, "Machine name")
-                    });
-                    left = response.lost_focus();
-                    response.changed()
-                },
+            let linked = cx.draw.state.reaches(&id);
+            let standing = linked.then(|| cx.draw.state.standing(&id));
+            let retryable = matches!(
+                cx.draw.state.reach(&id),
+                tsumugi_core::overlay::context_menu::Reach::Machine { retryable: true }
             );
+            let sub = match standing {
+                Some(standing) => format!("{} · {}", reached_at(&machine.target), standing.words()),
+                None => reached_at(&machine.target),
+            };
+            let edited = parts::row(ui, theme, &machine.name, &sub, |ui| {
+                forget = button(ui, theme, Weight::Danger, "Forget…", true);
+                if retryable {
+                    retry = button(ui, theme, Weight::Plain, "Retry", true);
+                }
+                let label = if checking { "Checking…" } else { "Test" };
+                test = button(ui, theme, Weight::Plain, label, idle);
+                let response = ui.add(
+                    egui::TextEdit::singleline(&mut name)
+                        .id_salt(&machine.id)
+                        .desired_width(180.)
+                        .margin(egui::Margin::ZERO)
+                        .frame(parts::boxed(theme)),
+                );
+                response.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::TextInput, true, "Machine name")
+                });
+                left = response.lost_focus();
+                response.changed()
+            });
             if edited {
                 self.naming = Some((machine.id.clone(), name.clone()));
             }
@@ -135,6 +142,9 @@ impl Machines {
                 self.naming = None;
                 self.said = rename(&Catalog::path(), &id, &name, seen).err().map(Err);
                 changed = true;
+            }
+            if retry {
+                cx.draw.state.retry_remote(&id);
             }
             if test {
                 self.said = None;
@@ -176,6 +186,7 @@ impl Machines {
         }
         if changed {
             self.catalog = None;
+            cx.draw.state.refresh_catalog();
         }
         match &self.said {
             Some(Ok(said)) => note(ui, theme, said),

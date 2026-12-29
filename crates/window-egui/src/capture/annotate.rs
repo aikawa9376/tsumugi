@@ -297,7 +297,7 @@ impl Annotate {
             return;
         };
         let local = state.view.hosts.is_local(&environment);
-        let link = state.link.clone();
+        let link = state.link_in(&environment).cloned();
         let (tx, rx) = mpsc::channel();
         self.loading = Some(rx);
         let ctx = ctx.clone();
@@ -353,7 +353,7 @@ impl Annotate {
         let saved = SavedEdit::new(source.original.clone(), &editor.drawing);
         let environment = draft.environment(state);
         let local = state.view.hosts.is_local(&environment);
-        let link = state.link.clone();
+        let link = state.link_in(&environment).cloned();
         let (tx, rx) = mpsc::channel();
         self.saving = Some(rx);
         let ctx = ctx.clone();

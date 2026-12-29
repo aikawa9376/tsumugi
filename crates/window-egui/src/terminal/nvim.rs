@@ -32,6 +32,9 @@ impl Editor {
         let Tab::Terminal(env, id) = tab else {
             return None;
         };
+        if !view.hosts.is_local(env) {
+            return None;
+        }
         let terminal = tsumugi_core::tree::terminals(view.hosts.work(env))
             .iter()
             .find(|t| t.id == *id && editor(t.program))?;

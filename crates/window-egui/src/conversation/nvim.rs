@@ -73,10 +73,11 @@ impl Field {
     pub fn start(
         ctx: &egui::Context,
         state: &State,
+        environment: &tsumugi_model::EnvironmentId,
         text: String,
         palette: Palette,
     ) -> Option<Self> {
-        let (link, runtime) = (state.link.clone()?, state.runtime.clone()?);
+        let (link, runtime) = (state.link_in(environment).cloned()?, state.runtime.clone()?);
         let (send, commands) = unbounded_channel();
         let (tx, updates) = mpsc::channel();
         let ctx = ctx.clone();

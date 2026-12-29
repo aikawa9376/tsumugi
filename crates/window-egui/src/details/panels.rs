@@ -157,7 +157,7 @@ impl SnapshotPanel {
                         .size(11.5)
                         .color(theme.var("--text-3")),
                 );
-                let target_id = ui.id().with(("turn-snap-target", &session.id));
+                let target_id = ui.scope_id().with(("turn-snap-target", &session.id));
                 let mut first_target_r: Option<egui::Response> = None;
                 egui::ScrollArea::vertical()
                     .id_salt(("turn-snap-list", &session.id))
@@ -207,9 +207,10 @@ impl SnapshotPanel {
                         );
                         let confirm_r = ui.add_enabled(!disabled, confirm_btn);
                         a11y::button(&confirm_r, "Confirm rewind");
-                        if confirm_r.clicked() && *environment == draw.state.hosts.environment {
+                        if confirm_r.clicked() && draw.state.reaches(environment) {
                             let (tx, rx) = mpsc::channel();
-                            draw.state.ask(
+                            draw.state.ask_in(
+                                environment,
                                 Ask::RewindTurn {
                                     session: session.id.clone(),
                                     worktree: read.worktree.clone(),
@@ -304,7 +305,7 @@ impl GithubCache {
         listing: GhListing,
         number: u64,
     ) -> Option<&Result<Thread, String>> {
-        if *environment != state.hosts.environment {
+        if !state.reaches(environment) {
             return None;
         }
         let key = (environment.clone(), root.to_path_buf(), listing, number);
@@ -318,7 +319,8 @@ impl GithubCache {
         }
         if self.next.is_none_or(|n| now >= n) && self.rx.is_none() {
             let (tx, rx) = mpsc::channel();
-            state.ask(
+            state.ask_in(
+                environment,
                 Ask::GitHubThread {
                     repository: root.to_path_buf(),
                     listing,
@@ -537,7 +539,10 @@ pub(super) fn project_head(
     }
     let folder = project.folder.display().to_string();
     if !folder.is_empty() {
-        let home = (shown.environment == draw.state.hosts.environment)
+        let home = draw
+            .state
+            .hosts
+            .is_local(&shown.environment)
             .then_some(draw.state.view.picker.home.as_path());
         let label = d::directory_drawn(&project.folder, home);
         rows::fact_with_note(ui, draw, "Folder", &label, Some(&folder));
@@ -765,10 +770,9 @@ pub(super) fn readiness_rows(
                     Some(Msg::DetailsShowComponent(Component::Changes))
                 }
                 Some(ReadinessAction::Gate(resource)) => work.as_deref().and_then(|w| {
-                    w.tree
-                        .terminals
+                    tsumugi_core::tree::terminals(Some(w))
                         .iter()
-                        .find(|t| t.resource == Some(resource))
+                        .find(|t| t.resource_id == resource)
                         .map(|t| Msg::Show {
                             thing: Tab::Terminal(environment.clone(), t.id),
                             place: None,

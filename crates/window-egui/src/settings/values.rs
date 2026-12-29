@@ -151,5 +151,5 @@ impl Values {
 
 /// Whether the work settings of `env` can be saved from this window.
 pub fn writable(state: &State, env: &EnvironmentId) -> bool {
-    *env == state.view.hosts.environment && state.connected()
+    state.connected_in(env)
 }

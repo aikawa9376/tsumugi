@@ -405,7 +405,7 @@ impl Agents {
         let theme = cx.theme();
         let agent = profile.agent();
         let key: Key = (profile.id.clone(), profile.home.clone());
-        if !self.probes.contains_key(&key) && cx.draw.state.connected() {
+        if !self.probes.contains_key(&key) && cx.draw.state.connected_in(cx.env) {
             self.probe(cx, key.clone(), None);
         }
         let known = self.probes.get(&key).cloned();
@@ -492,13 +492,13 @@ impl Agents {
                 rows: 0,
             };
             let key = key.clone();
-            cx.draw.state.ask(ask, move |answer| {
+            cx.draw.state.ask_in(cx.env, ask, move |answer| {
                 let _ = send.send(Answered::Terminal(key, answer));
                 Vec::new()
             });
         }
         if let Some(terminal) = cancel
-            && let Some(link) = &cx.draw.state.link
+            && let Some(link) = cx.draw.state.link_in(cx.env)
         {
             link.send(Request::EndTerminal { id: terminal });
         }
@@ -549,7 +549,7 @@ impl Agents {
             after,
         };
         let send = self.answers.0.clone();
-        cx.draw.state.ask(ask, move |answer| {
+        cx.draw.state.ask_in(cx.env, ask, move |answer| {
             let _ = send.send(Answered::Standing(key, after, answer));
             Vec::new()
         });

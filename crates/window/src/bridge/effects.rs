@@ -500,34 +500,7 @@ impl AppCtx {
     }
 }
 
-/// Why the window does not carry out `effect` itself, where `remote` says
-/// which environments are on a work machine: a path of such an environment
-/// is not on this computer for a local application, the Finder or a viewer
-/// to open, while an address opens from anywhere and a path of an
-/// environment on this computer still opens.
-pub(super) fn refused(
-    effect: &Effect,
-    remote: impl Fn(&EnvironmentId) -> bool,
-) -> Option<&'static str> {
-    match effect {
-        Effect::Open {
-            environment,
-            target,
-        } if remote(environment)
-            && !target.starts_with("https://")
-            && !target.starts_with("http://") =>
-        {
-            Some("Opening a remote path in a local application is unavailable")
-        }
-        Effect::Reveal { environment, .. } if remote(environment) => {
-            Some("This path is on the work machine and cannot be revealed here")
-        }
-        Effect::Viewer { environment, .. } if remote(environment) => {
-            Some("Remote file previews are unavailable")
-        }
-        _ => None,
-    }
-}
+pub(super) use tsumugi_window_shared::connection::refused;
 
 /// `/usr/bin/open` run with `args`, without waiting for it.
 pub(crate) fn open<const N: usize>(args: [String; N]) {

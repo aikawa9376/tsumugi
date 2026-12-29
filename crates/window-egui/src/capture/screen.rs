@@ -91,8 +91,11 @@ impl Capture {
             out.push(Msg::Notice("The capture of the screen is gone".into()));
             return;
         };
-        let link = state.link.clone();
-        let here = state.view.hosts.environment.clone();
+        let environment = match &keeping {
+            Keeping::Attachment(input) => state.input_environment(*input),
+            Keeping::Resource(place) => place.environment.clone(),
+        };
+        let link = state.link_in(&environment).cloned();
         let tab = state.view.content.active().cloned();
         state.background(async move {
             let png = match tokio::task::spawn_blocking(move || crop(&image, part)).await {
@@ -124,9 +127,6 @@ impl Capture {
                     }
                 }
                 Keeping::Resource(place) => {
-                    if place.environment != here {
-                        return vec![Msg::Notice("This window cannot reach that machine".into())];
-                    }
                     let Some(link) = link else {
                         return vec![Msg::Notice("Host unavailable".into())];
                     };

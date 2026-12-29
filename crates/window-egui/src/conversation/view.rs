@@ -1620,7 +1620,7 @@ impl View {
             }
 
             // Clickable conversation pictures (open in Lightbox)
-            if tab.environment() == &draw.state.hosts.environment && !l.pictures.is_empty() {
+            if draw.state.reaches(tab.environment()) && !l.pictures.is_empty() {
                 let x = match l.card {
                     Card::Bubble(r) => r.left() + 15.,
                     _ if l.work => 24.,
@@ -1631,6 +1631,7 @@ impl View {
                     let p = pos2(left + x + j as f32 * step, y + l.pictures_y);
                     if let Some(pic_rect) = pic.draw(
                         draw.state,
+                        tab.environment(),
                         &painter,
                         key,
                         p,

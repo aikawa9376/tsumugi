@@ -13,7 +13,6 @@ mod find;
 mod markup;
 #[cfg(all(test, target_os = "linux"))]
 mod native_tests;
-mod reach;
 #[cfg(all(test, target_os = "linux"))]
 mod reload_native_tests;
 mod retention;
@@ -33,7 +32,7 @@ use tsumugi_core::msg::Msg;
 use tsumugi_model::EnvironmentId;
 use tsumugi_window_shared::browser::address::{address, allowed, name_of, shown_address, target};
 pub(crate) use tsumugi_window_shared::browser::homes;
-use tsumugi_window_shared::browser::{annotations, profiles, reuse, viewport};
+use tsumugi_window_shared::browser::{annotations, profiles, reach, reuse, viewport};
 
 use crate::bridge::AppCtx;
 use crate::components::{IconButton, InlineField};

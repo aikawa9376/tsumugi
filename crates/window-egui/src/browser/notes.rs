@@ -374,7 +374,7 @@ fn deliver(
         return;
     };
     let choices = sessions(&draw.state.view.hosts, &environment, &worktree);
-    let link = draw.state.link.clone();
+    let link = draw.state.link_in(&environment).cloned();
     let runtime = draw.state.runtime.clone();
     let hands = pool.hands(ctx);
     let Some(sheet) = pool.sheets.get_mut(&id) else {

@@ -118,18 +118,20 @@ impl Pane {
     }
 
     /// Where what it changes is kept, and for what.
-    fn kept(self) -> &'static str {
+    fn kept(self, local: bool) -> &'static str {
         match self {
             Pane::About => "",
-            Pane::Mcp => {
+            Pane::Mcp if local => {
                 "Kept on this computer, for this environment. Each change is saved at once."
             }
+            Pane::Mcp => "Kept on this work machine. Each change is saved at once.",
             Pane::Serving => "This computer, for other computers to work on.",
             Pane::Machines => "Kept on this computer; every window lists their work.",
             Pane::Appearance => {
                 "Saved on this computer for all machines, and written into each one's work settings."
             }
-            _ if self.works() => "Work settings for this environment on this computer.",
+            _ if self.works() && local => "Work settings for this environment on this computer.",
+            _ if self.works() => "Work settings on this work machine.",
             _ => "Saved on this computer for all machines.",
         }
     }
@@ -266,6 +268,12 @@ impl Window {
 
     fn nav(&mut self, ui: &mut Ui, draw: &mut Draw<'_>) {
         let name = draw.state.name(&self.env);
+        let envs: Vec<_> = draw
+            .state
+            .hosts
+            .each()
+            .map(|(id, _)| (id.clone(), draw.state.name(id)))
+            .collect();
         egui::ScrollArea::vertical()
             .id_salt("settings nav")
             .auto_shrink([false, false])
@@ -274,7 +282,33 @@ impl Window {
                     .inner_margin(egui::Margin::symmetric(10, 12))
                     .show(ui, |ui| {
                         ui.spacing_mut().item_spacing.y = 2.;
-                        heading(ui, draw, &name);
+                        if envs.len() > 1 {
+                            let mut chosen = self.env.clone();
+                            egui::ComboBox::from_id_salt("settings environment")
+                                .selected_text(&name)
+                                .width(ui.available_width())
+                                .show_ui(ui, |ui| {
+                                    for (id, label) in &envs {
+                                        ui.selectable_value(&mut chosen, id.clone(), label);
+                                    }
+                                });
+                            if chosen != self.env {
+                                self.env = chosen;
+                                self.values = Values::default();
+                                self.drafts = Drafts::default();
+                                self.agents = Default::default();
+                                self.mcp = Default::default();
+                                self.skills = Default::default();
+                                self.vault = Default::default();
+                            }
+                            let standing = draw.state.standing(&self.env);
+                            if let Some(note) = standing.note {
+                                ui.add_space(2.);
+                                crate::machines::ui::pill(ui, draw, note);
+                            }
+                        } else {
+                            heading(ui, draw, &name);
+                        }
                         for pane in MACHINE {
                             self.item(ui, draw, pane);
                             if pane == Pane::Agents && self.pane == pane {
@@ -369,8 +403,9 @@ impl Window {
                         let width = ui.available_width().min(680.);
                         ui.set_width(width);
                         ui.label(RichText::new(pane.title()).font(crate::theme::bold(20.)));
-                        if !pane.kept().is_empty() {
-                            crate::forms::parts::note(ui, theme, pane.kept());
+                        let kept = pane.kept(!draw.state.is_remote(&self.env));
+                        if !kept.is_empty() {
+                            crate::forms::parts::note(ui, theme, kept);
                         }
                         self.values.status(ui, theme);
                         let enabled = !pane.works() || values::writable(draw.state, &self.env);

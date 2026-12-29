@@ -3,11 +3,12 @@
 use crate::client::State;
 use eframe::egui;
 use std::{sync::mpsc, time::Duration};
+use tsumugi_connect::environments::Catalog;
 use tsumugi_core::{chrome::follow_setting, msg::Msg, zoom};
 use tsumugi_protocol::{Ask, ConfigFile};
 use tsumugi_window_shared::{
     client_keys,
-    client_settings::{self, Poll, Written},
+    client_settings::{self, Cache, Poll, Written},
 };
 
 /// How often the files are looked at, off the window's thread.
@@ -17,14 +18,17 @@ const LOOK: Duration = Duration::from_millis(500);
 struct Read {
     keys: ConfigFile,
     chosen: Option<client_settings::Preferences>,
+    catalog: Option<Catalog>,
 }
 
 impl Read {
-    fn of(poll: &mut Poll) -> Self {
+    fn of(poll: &mut Poll, catalog: &mut Cache<Catalog>) -> Self {
         poll.begin();
+        let path = Catalog::path();
         Self {
             keys: client_keys::cached_at(&mut poll.keys, &client_keys::path()),
             chosen: poll.chosen(),
+            catalog: catalog.read(&[&path], || Catalog::load(&path)).ok(),
         }
     }
 }
@@ -41,7 +45,8 @@ impl State {
     /// Takes the preferences in, now and whenever their files change.
     pub fn follow_preferences(&mut self, ctx: egui::Context) -> std::io::Result<()> {
         let mut poll = Poll::default();
-        let first = Read::of(&mut poll);
+        let mut catalog = Cache::default();
+        let first = Read::of(&mut poll, &mut catalog);
         self.prefer(first.clone());
         let (send, changed) = mpsc::channel();
         self.preferences.changed = Some(changed);
@@ -49,7 +54,7 @@ impl State {
             let mut last = first;
             loop {
                 std::thread::sleep(LOOK);
-                let now = Read::of(&mut poll);
+                let now = Read::of(&mut poll, &mut catalog);
                 if now != last {
                     if send.send(now.clone()).is_err() {
                         return;
@@ -72,6 +77,9 @@ impl State {
     }
 
     fn prefer(&mut self, read: Read) {
+        if let Some(catalog) = &read.catalog {
+            self.follow_catalog_with(catalog);
+        }
         if self.view.config.keys.as_ref() != Some(&read.keys) {
             self.dispatch(Msg::KeysRead(read.keys));
         }
@@ -99,32 +107,45 @@ impl State {
         self.write_appearance();
     }
 
-    /// The appearance chosen here written into the host's work settings when
+    /// The appearance chosen here written into each host's work settings when
     /// those name another, asked once for each text the host last read.
     fn write_appearance(&mut self) {
-        let env = &self.view.hosts.environment;
-        let (Some(chosen), Some(work), true) = (
-            &self.preferences.chosen,
-            self.view.hosts.work(env),
-            self.connected(),
-        ) else {
+        let Some(chosen) = self.preferences.chosen.clone() else {
             return;
         };
-        let written = &mut self.preferences.written;
-        if !written.needs_check(env, &work.config, chosen) {
-            return;
-        }
-        let Ok(Some((text, expected))) = client_settings::appearance_written(&work.config, chosen)
-        else {
-            return;
+        let (links, written) = (&self.links, &mut self.preferences.written);
+        let connected = |env| {
+            let link = links.as_ref().and_then(|links| links.get(env));
+            link.and_then(|link| link.writable_epoch()).is_some()
         };
-        if written.due(env, chosen) {
-            self.ask(Ask::SaveSettingsChecked { text, expected }, |answer| {
-                if let Some(error) = tsumugi_window_shared::link::failure(answer) {
-                    eprintln!("The appearance was not written: {error}");
+        let asks: Vec<_> = self
+            .view
+            .hosts
+            .each()
+            .filter_map(|(env, host)| {
+                let work = host.work.as_ref()?;
+                if !connected(env) || !written.needs_check(env, &work.config, &chosen) {
+                    return None;
                 }
-                Vec::new()
-            });
+                let (text, expected) = client_settings::appearance_written(&work.config, &chosen)
+                    .ok()
+                    .flatten()?;
+                Some((env.clone(), text, expected))
+            })
+            .collect();
+        for (env, text, expected) in asks {
+            if self.preferences.written.due(&env, &chosen) {
+                self.ask_in(
+                    &env,
+                    Ask::SaveSettingsChecked { text, expected },
+                    |answer| {
+                        if let Some(error) = tsumugi_window_shared::link::failure(answer) {
+                            eprintln!("The appearance was not written: {error}");
+                        }
+                        Vec::new()
+                    },
+                );
+            }
         }
     }
 }

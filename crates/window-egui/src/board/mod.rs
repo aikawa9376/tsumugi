@@ -59,8 +59,10 @@ impl Part for Stage {
                 number,
                 write,
                 prompt,
-            } if environment == state.hosts.environment => {
-                state.ask(
+            } if state.reaches(&environment) => {
+                let env = environment.clone();
+                state.ask_in(
+                    &env,
                     Ask::GitHubWrite {
                         repository: repository.clone(),
                         listing,
@@ -95,8 +97,10 @@ impl Part for Stage {
                 number,
                 checks,
                 fix,
-            } if environment == state.hosts.environment => {
-                state.ask(
+            } if state.reaches(&environment) => {
+                let env = environment.clone();
+                state.ask_in(
+                    &env,
                     Ask::GitHubFixContext {
                         repository: repository.clone(),
                         number,
