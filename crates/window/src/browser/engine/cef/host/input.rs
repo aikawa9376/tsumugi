@@ -105,8 +105,16 @@ impl Keys {
         self.ask(|page| Ask::Input { page, event })
     }
     fn mouse(&self, (x, y): (f64, f64), state: M, action: Mouse) {
+        let mut at = [x.floor() as i32, y.floor() as i32];
+        if let Some(([left, top, w, h], [x, y])) = self.popup.get()
+            && (0..w).contains(&(at[0] - x))
+            && (0..h).contains(&(at[1] - y))
+        {
+            at[0] += left - x;
+            at[1] += top - y;
+        }
         self.input(Input::Mouse {
-            at: [x.floor() as i32, y.floor() as i32],
+            at,
             modifiers: modifiers(state),
             action,
         });

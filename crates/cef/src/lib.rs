@@ -192,6 +192,7 @@ pub struct Place {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Surface {
+    Popup(Option<[i32; 4]>),
     Caret([i32; 4]),
 }
 

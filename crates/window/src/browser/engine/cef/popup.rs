@@ -89,6 +89,24 @@ impl Popup {
             parent: host.window(),
             size: host.device([f64::from(width), f64::from(height)]),
         };
+        if host.window() == 0 {
+            // The popup is registered by the helper only after the opener
+            // has answered its synchronous request.
+            let starting = Rc::downgrade(link);
+            let area = host.area().downgrade();
+            gtk::glib::idle_add_local_once(move || {
+                if let (Some(link), Some(area)) = (starting.upgrade(), area.upgrade()) {
+                    link.ask(&Ask::Scale {
+                        page,
+                        scale: area.scale_factor(),
+                    });
+                    link.ask(&Ask::Focus {
+                        page,
+                        on: area.has_focus(),
+                    });
+                }
+            });
+        }
         let resizing = Rc::downgrade(link);
         host.area().connect_size_allocate(move |area, now| {
             if let Some(link) = resizing.upgrade() {

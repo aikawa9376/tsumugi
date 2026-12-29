@@ -105,6 +105,12 @@ wrap_render_handler! {
                 1
             }).unwrap_or(0)
         }
+        fn on_popup_show(&self,_browser:Option<&mut Browser>,show:i32){
+            if show==0{self.own.surface(tsumugi_cef::Surface::Popup(None));}
+        }
+        fn on_popup_size(&self,_browser:Option<&mut Browser>,rect:Option<&Rect>){
+            if let Some(r)=rect{self.own.surface(tsumugi_cef::Surface::Popup(Some([r.x,r.y,r.width,r.height])));}
+        }
         fn on_ime_composition_range_changed(&self,_browser:Option<&mut Browser>,selected:Option<&Range>,bounds:Option<&[Rect]>){
             let bounds=bounds.unwrap_or_default();
             let pos=selected.map_or(0,|r|r.to as usize);

@@ -104,6 +104,7 @@ pub(super) struct Host {
 /// Who has the keys, and whom to tell.
 #[derive(Default)]
 struct Keys {
+    popup: Cell<Option<([i32; 4], [i32; 2])>>,
     page: RefCell<Option<(Weak<Link>, PageId)>>,
     /// Whether the page was given the keys, or took them.
     held: Cell<bool>,
@@ -422,7 +423,8 @@ impl Host {
     }
 
     pub fn present(&self, frame: u64, size: [i32; 2], popup: bool, file: &std::fs::File) -> bool {
-        if self.window != 0 || !self.area.is_mapped() {
+        if self.window != 0 || !self.area.is_mapped() || (popup && self.keys.popup.get().is_none())
+        {
             return false;
         }
         let Some(len) = tsumugi_cef::pictures::bytes(size) else {
@@ -495,6 +497,21 @@ impl Host {
     pub fn event(&self, event: tsumugi_cef::Surface) {
         use tsumugi_cef::Surface;
         match event {
+            Surface::Popup(rect) => {
+                let mut layers = self.surfaces.borrow_mut();
+                if let Some(rect) = rect {
+                    layers.offset = popup_origin(
+                        [self.area.allocated_width(), self.area.allocated_height()],
+                        rect,
+                    );
+                    self.keys.popup.set(Some((rect, layers.offset)));
+                } else {
+                    self.keys.popup.set(None);
+                    if let Some(layer) = &layers.children[1] {
+                        layer.detach()
+                    }
+                }
+            }
             Surface::Caret([x, y, w, h]) => {
                 if let Some(im) = &self.im {
                     im.set_cursor_location(&gtk::gdk::Rectangle::new(x, y, w, h))
@@ -505,7 +522,14 @@ impl Host {
 }
 
 #[test]
-fn a_popup_fits_the_area_that_receives_its_clicks(){
-    assert_eq!(popup_origin([500,300],[470,230,100,120]),[400,180]);
-    assert_eq!(popup_origin([100,100],[-5,5,120,70]),[0,5]);
+fn a_popup_fits_the_area_that_receives_its_clicks() {
+    assert_eq!(popup_origin([500, 300], [470, 230, 100, 120]), [400, 180]);
+    assert_eq!(popup_origin([100, 100], [-5, 5, 120, 70]), [0, 5]);
+}
+
+fn popup_origin([w, h]: [i32; 2], [x, y, width, height]: [i32; 4]) -> [i32; 2] {
+    [
+        x.clamp(0, (w - width).max(0)),
+        y.clamp(0, (h - height).max(0)),
+    ]
 }
