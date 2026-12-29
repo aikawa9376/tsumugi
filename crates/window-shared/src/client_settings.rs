@@ -44,7 +44,7 @@ fn stamp(path: &Path) -> std::io::Result<Option<Stamp>> {
     }))
 }
 
-pub(crate) struct Cache<T> {
+pub struct Cache<T> {
     inputs: Vec<(PathBuf, Option<Stamp>)>,
     value: Option<T>,
 }
@@ -59,7 +59,7 @@ impl<T> Default for Cache<T> {
 }
 
 impl<T: Clone> Cache<T> {
-    pub(crate) fn read<E>(
+    pub fn read<E>(
         &mut self,
         paths: &[&Path],
         load: impl FnOnce() -> Result<T, E>,
@@ -89,12 +89,12 @@ impl<T: Clone> Cache<T> {
 // Same-length saves can share a timestamp on coarse filesystems.
 static SAVES: AtomicUsize = AtomicUsize::new(0);
 
-pub(crate) fn saved() {
+pub fn saved() {
     SAVES.fetch_add(1, Ordering::Release);
 }
 
 #[derive(Default)]
-pub(crate) struct Poll {
+pub struct Poll {
     saves: usize,
     pub keys: Cache<ConfigFile>,
     bound: Cache<bool>,
@@ -102,7 +102,7 @@ pub(crate) struct Poll {
 }
 
 impl Poll {
-    pub(crate) fn begin(&mut self) {
+    pub fn begin(&mut self) {
         self.after_saves(SAVES.load(Ordering::Acquire));
     }
 
@@ -114,7 +114,7 @@ impl Poll {
         }
     }
 
-    pub(crate) fn chosen(&mut self) -> Option<Preferences> {
+    pub fn chosen(&mut self) -> Option<Preferences> {
         let state = tsumugi_model::paths::instance_state();
         if !self
             .bound
@@ -128,7 +128,10 @@ impl Poll {
         }
         self.preferences
             .read(
-                &[&path(), &crate::paths::config_dir().join("settings.toml")],
+                &[
+                    &path(),
+                    &tsumugi_model::paths::config_dir().join("settings.toml"),
+                ],
                 load,
             )
             .ok()
@@ -137,7 +140,7 @@ impl Poll {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct Preferences {
+pub struct Preferences {
     auto_scale: bool,
     zoom: f64,
     font_family: String,
@@ -156,14 +159,14 @@ pub(crate) struct Preferences {
     usage_left: bool,
     #[serde(default)]
     agent_in_tree: bool,
-    pub(crate) console: ConsoleSettings,
+    pub console: ConsoleSettings,
     #[serde(default)]
     browser: BrowserSettings,
     appearance: Appearance,
     light_theme: String,
     dark_theme: String,
     #[serde(default)]
-    pub(crate) panel: DetailsLayout,
+    pub panel: DetailsLayout,
 }
 
 fn on() -> bool {
@@ -286,20 +289,20 @@ impl Preferences {
 }
 
 fn path() -> std::path::PathBuf {
-    crate::paths::config_dir().join("window.toml")
+    tsumugi_model::paths::config_dir().join("window.toml")
 }
 
 /// The preferences the work settings in this computer's configuration folder
 /// hold, which earlier versions kept them in.
 fn earlier() -> Result<Preferences, String> {
-    let legacy = crate::paths::config_dir().join("settings.toml");
+    let legacy = tsumugi_model::paths::config_dir().join("settings.toml");
     let text = tsumugi_connect::read_config(&legacy, 1024 * 1024)
         .map_err(|e| e.to_string())?
         .map_or(FileText::Missing, |text| FileText::Read { text });
     Settings::read(&ConfigFile { path: legacy, text }).map(|s| Preferences::of(&s))
 }
 
-pub(crate) fn load() -> Result<Preferences, String> {
+pub fn load() -> Result<Preferences, String> {
     let path = path();
     match tsumugi_connect::read_config(&path, 65536).map_err(|e| e.to_string())? {
         Some(text) => {
@@ -309,7 +312,7 @@ pub(crate) fn load() -> Result<Preferences, String> {
     }
 }
 
-pub(crate) fn save(settings: &Settings) -> Result<(), String> {
+pub fn save(settings: &Settings) -> Result<(), String> {
     load()?;
     tsumugi_connect::environments::write(&path(), &Preferences::of(&settings.clone().sane()))?;
     saved();
@@ -318,14 +321,14 @@ pub(crate) fn save(settings: &Settings) -> Result<(), String> {
 
 /// The preferences in force: this computer's, once it is bound to an
 /// environment and they can be read.
-pub(crate) fn chosen() -> Option<Preferences> {
+pub fn chosen() -> Option<Preferences> {
     tsumugi_connect::environments::active()
         .ok()
         .flatten()
         .and(load().ok())
 }
 
-pub(crate) fn apply(settings: &mut Settings) {
+pub fn apply(settings: &mut Settings) {
     if let Some(preferences) = chosen() {
         preferences.apply(settings);
     }
@@ -334,7 +337,7 @@ pub(crate) fn apply(settings: &mut Settings) {
 /// The work settings `work` holds with the appearance and themes of
 /// `preferences`, to be written over the text they hold now: nothing when
 /// they name these already, or cannot be read, so as not to be overwritten.
-pub(crate) fn appearance_written(
+pub fn appearance_written(
     work: &ConfigWork,
     preferences: &Preferences,
 ) -> Result<Option<(String, FileText)>, String> {
@@ -356,17 +359,17 @@ pub(crate) fn appearance_written(
 /// a save refused or failed, nor after another client wrote its own, which
 /// would have the two write over each other for ever.
 #[derive(Default)]
-pub(crate) struct Written {
+pub struct Written {
     asked: HashMap<EnvironmentId, Looks>,
     checked: HashMap<EnvironmentId, (Looks, Option<FileText>)>,
 }
 
 impl Written {
-    pub(crate) fn forget_check(&mut self, environment: &EnvironmentId) {
+    pub fn forget_check(&mut self, environment: &EnvironmentId) {
         self.checked.remove(environment);
     }
 
-    pub(crate) fn needs_check(
+    pub fn needs_check(
         &mut self,
         environment: &EnvironmentId,
         work: &ConfigWork,
@@ -388,7 +391,7 @@ impl Written {
 
     /// Whether to ask `environment`'s host to write `preferences`'
     /// appearance; once asked, not again for the same.
-    pub(crate) fn due(&mut self, environment: &EnvironmentId, preferences: &Preferences) -> bool {
+    pub fn due(&mut self, environment: &EnvironmentId, preferences: &Preferences) -> bool {
         let asked = preferences.looks();
         if self.asked.get(environment) == Some(&asked) {
             return false;

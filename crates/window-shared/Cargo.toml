@@ -19,6 +19,7 @@ tsumugi-term.workspace = true
 tsumugi-nvim.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
+toml.workspace = true
 
 [dev-dependencies]
 tsumugi-model = { workspace = true, features = ["testing"] }
