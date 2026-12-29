@@ -12,7 +12,7 @@ use tsumugi_core::{
     overlay::{confirm, hints},
     worktree::{Cleanup, cleanup_size},
 };
-use tsumugi_model::{EnvironmentId, Key, SessionId};
+use tsumugi_model::{EnvironmentId, Key};
 use tsumugi_protocol::{Answer, Ask, Request};
 use tsumugi_window_shared::worktrees::cleanup_name;
 
@@ -21,7 +21,7 @@ pub struct Form {
     cursor: usize,
     /// The sessions the question shown says deleting will stop: no other is
     /// stopped from here.
-    doomed: Vec<(EnvironmentId, SessionId)>,
+    doomed: Vec<(EnvironmentId, String)>,
 }
 
 impl Form {
