@@ -22,6 +22,9 @@ use tsumugi_model::conversation::Message;
 use tsumugi_protocol::TranscriptRead;
 use unicode_segmentation::UnicodeSegmentation;
 
+/// How far each level of a list stands in.
+const LIST: f32 = 28.;
+
 pub fn whole(before: usize, n: usize) -> Option<usize> {
     (before > 0).then(|| before.saturating_add(n))
 }
@@ -62,6 +65,8 @@ pub struct View {
     ink: Option<Color32>,
     inline: super::inline::Ink,
     cache: HashMap<usize, Layout>,
+    /// Pictures of rows laid out anew, not to be read again.
+    kept: HashMap<super::thumb::Key, super::thumb::Thumb>,
     expanded: HashSet<usize>,
     anchor: Point,
     head: Point,
@@ -73,6 +78,7 @@ pub struct View {
     working: bool,
     groups: rows::Groups,
     known: tsumugi_model::KnownCodes,
+    issues: HashSet<u64>,
 }
 
 impl View {
@@ -99,16 +105,20 @@ impl View {
             full
         };
         let known = &self.known;
+        let issues = &self.issues;
+        let kept = &mut self.kept;
         self.cache.entry(i).or_insert_with(|| {
             let hidden = group.is_some() && !expanded && first != i;
             let header = group
                 .filter(|_| first == i)
                 .map(|g| (g.title.clone(), g.icon));
-            let doc = if group.is_some() && !expanded {
+            let mut doc = if group.is_some() && !expanded {
                 document::Document::default()
             } else {
                 document::message(m, expanded)
             };
+            doc.link_issues(issues);
+            let mut listed = false;
             let mut y = if header.is_some() {
                 26f32
             } else if user {
@@ -117,7 +127,7 @@ impl View {
                 0.
             };
             let mut runs = vec![];
-            for (range, style) in doc.rows {
+            for (row, (range, style)) in doc.rows.into_iter().enumerate() {
                 let line = &doc.text[range.clone()];
                 let cells = if matches!(style, Style::Table) {
                     line.split('\t').collect::<Vec<_>>()
@@ -127,7 +137,23 @@ impl View {
                 if matches!(style, Style::Code) {
                     y += 29.;
                 }
-                let column = width / cells.len() as f32;
+                // In a list the text hangs right of its mark.
+                let list = doc.lists.get(&row).copied();
+                // Space again between a list and the text after it.
+                if std::mem::replace(&mut listed, list.is_some()) && list.is_none() {
+                    y += 6.;
+                }
+                let hang = list.map_or(0., |(depth, _)| depth as f32 * LIST);
+                let cells = match list {
+                    Some((_, mark)) if mark > 0 => vec![&line[..mark], &line[mark..]],
+                    _ => cells,
+                };
+                let marked = list.is_some_and(|(_, mark)| mark > 0);
+                let column = if list.is_some() {
+                    width - hang
+                } else {
+                    width / cells.len() as f32
+                };
                 let mut start = range.start;
                 let mut height = 18f32;
                 for (col, cell) in cells.into_iter().enumerate() {
@@ -155,19 +181,25 @@ impl View {
                     }
                     start += cell.len();
                     bytes.push(start);
-                    start += 1;
+                    // The tab between two cells; a mark runs on into its text.
+                    start += usize::from(!marked);
                     height = height.max(galley.size().y);
+                    let pos = match list {
+                        Some(_) if marked && col == 0 => pos2(hang - 6. - galley.size().x, y),
+                        Some(_) => pos2(hang, y),
+                        None => pos2(col as f32 * column, y),
+                    };
                     runs.push(Run {
                         links,
                         code: matches!(style, Style::Code).then(|| cell.to_owned()),
                         galley,
-                        pos: pos2(col as f32 * column, y),
+                        pos,
                         bytes,
                         pictures,
                         shaded: matches!(style, Style::Table | Style::Code | Style::Quote),
                     });
                 }
-                y += height + 9.;
+                y += height + if list.is_some() { 3. } else { 9. };
             }
             let last = group.filter(|_| !expanded).map_or(i, |g| g.range.end - 1);
             let pictures = if hidden {
@@ -225,7 +257,10 @@ impl View {
                 codes,
                 pictures: pictures
                     .into_iter()
-                    .map(|k| (k, Default::default()))
+                    .map(|k| {
+                        let thumb = kept.remove(&k).unwrap_or_default();
+                        (k, thumb)
+                    })
                     .collect(),
                 source: m.clone(),
                 bubble,
@@ -326,19 +361,32 @@ impl View {
             self.groups = Default::default();
             self.working = matches!(tab,Tab::Session(env,s) if draw.state.hosts.session(env,s).is_some_and(|(_,s)|matches!(s.state,tsumugi_model::State::Working|tsumugi_model::State::Waiting(_)|tsumugi_model::State::Starting)));
             let known = tsumugi_core::ended::known(&draw.state.hosts, &draw.state.readings, tab);
-            if self.known != known {
+            let issues = draw
+                .state
+                .hosts
+                .work(tab.environment())
+                .map(|work| work.tree.local_issues.iter().map(|i| i.number).collect())
+                .unwrap_or_default();
+            if self.known != known || self.issues != issues {
                 self.known = known;
-                self.cache.clear();
+                self.issues = issues;
+                self.kept
+                    .extend(self.cache.drain().flat_map(|(_, l)| l.pictures));
             }
+            let kept = &mut self.kept;
             self.cache.retain(|i, l| {
-                !l.work
+                let stays = !l.work
                     && l.duration.is_none()
                     && i + 1 < read.messages.len()
                     && read.messages.get(*i) == Some(&l.source)
                     && l.pictures
                         .iter()
                         .map(|(k, _)| k)
-                        .eq(super::thumb::keys(&read.pictures, *i).iter())
+                        .eq(super::thumb::keys(&read.pictures, *i).iter());
+                if !stays {
+                    kept.extend(l.pictures.drain(..));
+                }
+                stays
             });
         }
         let keys = std::mem::take(&mut self.keys);
@@ -488,6 +536,12 @@ impl View {
                 draw.out.push(Msg::Focus(Area::Console));
             }
         }
+        let dir = match tab {
+            Tab::Session(env, session) => draw.state.hosts.session(env, session),
+            _ => None,
+        }
+        .map(|(place, _)| place.worktree.clone())
+        .unwrap_or_default();
         let mut closest = f32::INFINITY;
         let mut hit = None;
         let mut toggle = None;
@@ -537,7 +591,10 @@ impl View {
                 if response.clicked() {
                     toggle = Some(i)
                 }
-                let ink = theme::kind(*icon).map_or(draw.theme.quiet, |name| draw.theme.var(name));
+                let ink = match icon {
+                    tsumugi_core::icons::Icon::Check => draw.theme.var("--done"),
+                    icon => theme::kind(*icon).map_or(draw.theme.quiet, |v| draw.theme.var(v)),
+                };
                 draw.pictures.icon(
                     ui,
                     *icon,
@@ -554,8 +611,14 @@ impl View {
                 );
             }
             if let Some(took) = &l.duration {
+                draw.pictures.icon(
+                    ui,
+                    tsumugi_core::icons::Icon::Clock,
+                    Rect::from_center_size(pos2(left + 7., row.bottom() - 24.), Vec2::splat(14.)),
+                    draw.theme.quiet,
+                );
                 painter.text(
-                    pos2(left, row.bottom() - 24.),
+                    pos2(left + 22., row.bottom() - 24.),
                     Align2::LEFT_CENTER,
                     took,
                     FontId::proportional(12.),
@@ -635,11 +698,30 @@ impl View {
                             }
                         }
                         ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
-                        if ui.input(|i| {
-                            i.pointer.primary_clicked()
-                                && i.pointer.press_origin().is_some_and(|q| rect.contains(q))
-                        }) {
-                            ui.ctx().open_url(OpenUrl::new_tab(url));
+                        // A click is one that did not move; egui no longer knows
+                        // where it was pressed.
+                        if ui.rect_contains_pointer(rect)
+                            && ui.input(|i| i.pointer.primary_clicked())
+                        {
+                            match document::target(url, &dir) {
+                                Some(document::Target::Web(url)) => {
+                                    ui.ctx().open_url(OpenUrl::new_tab(url));
+                                }
+                                Some(document::Target::File(path)) => draw
+                                    .out
+                                    .push(Msg::OpenFile(tab.environment().clone(), path)),
+                                Some(document::Target::Issue(number)) => {
+                                    let env = tab.environment();
+                                    let id = draw.state.hosts.work(env).and_then(|work| {
+                                        let mut issues = work.tree.local_issues.iter();
+                                        issues.find(|i| i.number == number).map(|i| i.id.clone())
+                                    });
+                                    if let Some(id) = id {
+                                        draw.out.push(Msg::LocalIssueShow(env.clone(), id));
+                                    }
+                                }
+                                None => {}
+                            }
                         }
                     }
                 }

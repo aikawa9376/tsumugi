@@ -24,7 +24,11 @@ impl Ink {
     ) -> (Arc<egui::Galley>, Links) {
         let mut job = LayoutJob::default();
         job.wrap.max_width = width;
-        let plain = TextFormat::simple(font, ui.visuals().text_color());
+        let mut plain = TextFormat::simple(font, ui.visuals().text_color());
+        plain.line_height = Some((plain.font_id.size * 1.5).round());
+        plain.valign = egui::Align::Center;
+        // Room beside a piece of code for the edge of its ground.
+        let mut room = 0.;
         let mut at = 0;
         let end = start + cell.len();
         let mut links = vec![];
@@ -35,7 +39,11 @@ impl Ink {
             let a = span.bytes.start.max(start) - start;
             let b = span.bytes.end.min(end) - start;
             if a > at {
-                job.append(&emoji::gapped(&cell[at..a]).0, 0., plain.clone())
+                job.append(
+                    &emoji::gapped(&cell[at..a]).0,
+                    std::mem::take(&mut room),
+                    plain.clone(),
+                )
             }
             let mut format = plain.clone();
             if span.bold {
@@ -44,16 +52,19 @@ impl Ink {
             if span.code {
                 format.font_id = FontId::monospace(14.);
                 format.background = self.code;
+                format.expand_bg = 3.;
+                room += 4.;
             }
             if let Some(url) = &span.url {
                 format.color = self.link;
                 links.push((span.bytes.clone(), url.clone()));
             }
-            job.append(&emoji::gapped(&cell[a..b]).0, 0., format);
+            job.append(&emoji::gapped(&cell[a..b]).0, room, format);
+            room = if span.code { 4. } else { 0. };
             at = b;
         }
         if at < cell.len() || job.sections.is_empty() {
-            job.append(&emoji::gapped(&cell[at..]).0, 0., plain)
+            job.append(&emoji::gapped(&cell[at..]).0, room, plain)
         }
         (ui.painter().layout_job(job), links)
     }

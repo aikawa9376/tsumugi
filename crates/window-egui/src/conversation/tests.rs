@@ -189,7 +189,7 @@ fn inline_ranges_follow_list_markers_and_multibyte_text() {
     let d = parse(
         "- **太字** and `code`\n  - [詳細](https://example.org)\n  - [unsafe](file:///etc/passwd)",
     );
-    assert!(d.text.contains("  • 詳細"));
+    assert!(d.text.contains("  ◦ 詳細"));
     assert!(
         d.spans
             .iter()
@@ -260,4 +260,58 @@ fn enter_is_a_new_line_and_ctrl_enter_or_ctrl_s_sends() {
     assert!(!sends(Key::Enter, Modifiers::SHIFT));
     assert!(sends(Key::Enter, Modifiers::CTRL));
     assert!(sends(Key::S, Modifiers::CTRL));
+}
+
+#[test]
+fn a_list_keeps_its_depth_and_mark_beside_the_text() {
+    let doc = parse("1. one\n   - two `x`\n\nend");
+    assert_eq!(doc.text, "1. one\n  ◦ two x\nend");
+    assert_eq!(doc.lists.get(&0), Some(&(1, "1. ".len())));
+    assert_eq!(doc.lists.get(&1), Some(&(2, "  ◦ ".len())));
+    assert_eq!(doc.lists.get(&2), None);
+}
+
+#[test]
+fn a_link_opens_a_page_or_a_file_and_nothing_else() {
+    let dir = std::path::Path::new("/r");
+    let file = |p: &str| Some(Target::File(p.into()));
+    assert_eq!(
+        target("https://a.b/c#d", dir),
+        Some(Target::Web("https://a.b/c#d".into()))
+    );
+    assert_eq!(target("/r/a.rs:12", dir), file("/r/a.rs"));
+    assert_eq!(target("/etc/passwd", dir), None);
+    assert_eq!(target("../a.rs", dir), None);
+    assert_eq!(target("issue:7", dir), Some(Target::Issue(7)));
+    assert_eq!(target("src/a.rs#L3", dir), file("/r/src/a.rs"));
+    assert_eq!(target("mailto:a@b", dir), None);
+    assert_eq!(target("#part", dir), None);
+}
+
+#[test]
+fn a_known_issue_s_number_is_a_link_also_in_code_but_not_in_a_block() {
+    let mut doc = parse("#7 `#7` **see #7** #8 [#7](https://a.b)\n\n```\n#7\n```");
+    doc.link_issues(&[7].into());
+    let linked: Vec<_> = doc
+        .spans
+        .iter()
+        .filter_map(|s| {
+            Some((
+                &doc.text[s.bytes.clone()],
+                s.bold,
+                s.code,
+                s.url.as_deref()?,
+            ))
+        })
+        .collect();
+    assert_eq!(
+        linked,
+        [
+            ("#7", false, false, "issue:7"),
+            ("#7", false, true, "issue:7"),
+            ("#7", true, false, "issue:7"),
+            ("#7", false, false, "https://a.b"),
+        ]
+    );
+    assert!(doc.spans.is_sorted_by_key(|s| s.bytes.start));
 }

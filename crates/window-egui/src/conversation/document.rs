@@ -1,5 +1,9 @@
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
-use std::ops::Range;
+use std::{
+    collections::{HashMap, HashSet},
+    ops::Range,
+    path::{Component, Path, PathBuf},
+};
 use tsumugi_model::conversation::Message;
 
 pub type Point = (usize, usize);
@@ -28,6 +32,8 @@ pub struct Document {
     pub spans: Vec<Span>,
     pub text: String,
     pub rows: Vec<(Range<usize>, Style)>,
+    /// The rows in lists: how deep, and the bytes of the mark before the text.
+    pub lists: HashMap<usize, (usize, usize)>,
 }
 pub struct Span {
     pub bytes: Range<usize>,
@@ -46,6 +52,58 @@ pub enum Style {
 }
 
 impl Document {
+    /// Has the numbers of `issues` in the text open them, code blocks apart.
+    pub fn link_issues(&mut self, issues: &HashSet<u64>) {
+        if issues.is_empty() || !self.text.contains('#') {
+            return;
+        }
+        for (range, number) in tsumugi_model::issue_references(&self.text) {
+            let inside = |r: &Range<usize>| r.start <= range.start && range.end <= r.end;
+            if !issues.contains(&number)
+                || self
+                    .rows
+                    .iter()
+                    .any(|(r, style)| matches!(style, Style::Code) && inside(r))
+            {
+                continue;
+            }
+            let at = self.spans.partition_point(|s| s.bytes.end <= range.start);
+            let around = match self.spans.get(at) {
+                Some(s) if s.bytes.start < range.end => {
+                    if s.url.is_some() || !inside(&s.bytes) {
+                        continue;
+                    }
+                    self.spans.remove(at)
+                }
+                _ => Span {
+                    bytes: range.clone(),
+                    bold: false,
+                    code: false,
+                    url: None,
+                },
+            };
+            let part = |bytes: Range<usize>, url| Span {
+                bytes,
+                bold: around.bold,
+                code: around.code,
+                url,
+            };
+            let parts = [
+                part(around.bytes.start..range.start, None),
+                part(range.clone(), Some(format!("{ISSUE}{number}"))),
+                part(range.end..around.bytes.end, None),
+            ];
+            self.spans
+                .splice(at..at, parts.into_iter().filter(|s| !s.bytes.is_empty()));
+        }
+    }
+    /// The next row stands in a list so deep, `mark` bytes of it its bullet.
+    fn item(&mut self, depth: usize, mark: &mut usize) {
+        let mark = std::mem::take(mark);
+        if depth > 0 {
+            self.lists.insert(self.rows.len(), (depth, mark));
+        }
+    }
     fn line(&mut self, text: &str, style: Style) {
         if !self.rows.is_empty() {
             self.text.push('\n')
@@ -65,6 +123,7 @@ pub fn parse(source: &str) -> Document {
     let mut cell = 0;
     let mut bold = 0usize;
     let mut url = None;
+    let mut mark = 0;
 
     for e in Parser::new_ext(source, Options::ENABLE_TABLES) {
         match e {
@@ -78,6 +137,7 @@ pub fn parse(source: &str) -> Document {
             }
             Event::Start(Tag::Item) => {
                 if !line.is_empty() {
+                    doc.item(lists.len() - 1, &mut mark);
                     doc.line(&line, style);
                     line.clear()
                 }
@@ -86,8 +146,9 @@ pub fn parse(source: &str) -> Document {
                     line.push_str(&format!("{n}. "));
                     *n += 1
                 } else {
-                    line.push_str("• ")
+                    line.push_str(if lists.len() > 1 { "◦ " } else { "• " })
                 }
+                mark = line.len();
             }
             Event::Start(Tag::TableRow | Tag::TableHead) => {
                 cell = 0;
@@ -102,8 +163,7 @@ pub fn parse(source: &str) -> Document {
             Event::Start(Tag::Strong) => bold += 1,
             Event::End(TagEnd::Strong) => bold = bold.saturating_sub(1),
             Event::Start(Tag::Link { dest_url, .. }) => {
-                url = (dest_url.starts_with("http://") || dest_url.starts_with("https://"))
-                    .then(|| dest_url.to_string());
+                url = (!dest_url.starts_with("file:")).then(|| dest_url.to_string());
             }
             Event::End(TagEnd::Link) => url = None,
             event @ (Event::Text(_) | Event::Code(_) | Event::Html(_) | Event::InlineHtml(_)) => {
@@ -133,6 +193,7 @@ pub fn parse(source: &str) -> Document {
                 | TagEnd::TableHead,
             ) => {
                 if !line.is_empty() {
+                    doc.item(lists.len(), &mut mark);
                     doc.line(
                         line.trim_end_matches('\n'),
                         if quote > 0 { Style::Quote } else { style },
@@ -169,4 +230,37 @@ pub fn message(m: &Message, expanded: bool) -> Document {
     } else {
         parse(&m.text)
     }
+}
+
+/// What starts the link of an issue's number.
+const ISSUE: &str = "issue:";
+
+#[derive(Debug, PartialEq)]
+pub enum Target {
+    Web(String),
+    File(PathBuf),
+    Issue(u64),
+}
+/// What a link opens: a page, an issue, or a file within `dir`. An agent
+/// writes the links, so a file elsewhere is not opened.
+pub fn target(url: &str, dir: &Path) -> Option<Target> {
+    if url.starts_with("http://") || url.starts_with("https://") {
+        return Some(Target::Web(url.to_owned()));
+    }
+    if let Some(number) = url.strip_prefix(ISSUE) {
+        return number.parse().ok().map(Target::Issue);
+    }
+    let path = url.split('#').next().unwrap_or_default();
+    let line = |c: char| c.is_ascii_digit() || c == ':';
+    let path = match path.find(':') {
+        Some(at) if path[at..].chars().all(line) => &path[..at],
+        Some(_) => return None,
+        None => path,
+    };
+    let whole = dir.join(path);
+    (!path.is_empty()
+        && dir.is_absolute()
+        && whole.starts_with(dir)
+        && !whole.components().any(|c| c == Component::ParentDir))
+    .then_some(Target::File(whole))
 }
