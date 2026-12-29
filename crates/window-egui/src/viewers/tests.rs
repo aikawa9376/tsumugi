@@ -89,6 +89,6 @@ fn find_matches_uses_smart_case_and_parse_line_number_clamps() {
 #[test]
 fn svg_renders_to_image_with_aspect_ratio() {
     let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect width="200" height="100" fill="red"/></svg>"#;
-    let img = formats::render_svg(svg, 400).unwrap();
+    let (img, _) = formats::render_svg(svg, 400).unwrap();
     assert_eq!(img.resolution(), [400, 200]);
 }

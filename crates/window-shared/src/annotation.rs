@@ -49,19 +49,33 @@ pub fn fonts() -> Arc<usvg::fontdb::Database> {
             if let Ok(font) = wuff::decompress_woff2(bundled) {
                 db.load_font_data(font);
             }
-            for name in [
+            // What text of a family not here, or of none named, is drawn in.
+            let bundled = "JetBrainsMono Nerd Font Mono";
+            let first = |db: &usvg::fontdb::Database, names: &[&'static str]| {
+                let here = |name: &str| {
+                    db.faces()
+                        .any(|face| face.families.iter().any(|(family, _)| family == name))
+                };
+                names.iter().copied().find(|name| here(name))
+            };
+            let sans = [
                 "Arial",
                 "Liberation Sans",
                 "DejaVu Sans",
-                "JetBrainsMono Nerd Font Mono",
-            ] {
-                if db
-                    .faces()
-                    .any(|face| face.families.iter().any(|(family, _)| family == name))
-                {
-                    db.set_sans_serif_family(name);
-                    break;
-                }
+                "Noto Sans",
+                bundled,
+            ];
+            let serif = [
+                "Times New Roman",
+                "Liberation Serif",
+                "DejaVu Serif",
+                "Noto Serif",
+            ];
+            if let Some(name) = first(&db, &sans) {
+                db.set_sans_serif_family(name);
+            }
+            if let Some(name) = first(&db, &serif).or_else(|| first(&db, &sans)) {
+                db.set_serif_family(name);
             }
             Arc::new(db)
         })

@@ -57,11 +57,16 @@ pub(super) fn pdf_width(zoom: Zoom) -> u32 {
 }
 
 /// Rasterize an SVG document into an egui `ColorImage` using `resvg` with
-/// system fonts enabled so `<text>` nodes render crisply.
-pub(super) fn render_svg(bytes: &[u8], max_side: u32) -> Result<ColorImage, String> {
+/// the system's fonts, and the size it says it is.
+pub(super) fn render_svg(
+    bytes: &[u8],
+    max_side: u32,
+) -> Result<(ColorImage, eframe::egui::Vec2), String> {
     use resvg::{tiny_skia, usvg};
-    let mut options = usvg::Options::default();
-    options.fontdb_mut().load_system_fonts();
+    let options = usvg::Options {
+        fontdb: tsumugi_window_shared::annotation::fonts(),
+        ..Default::default()
+    };
     let tree = usvg::Tree::from_data(bytes, &options).map_err(|e| e.to_string())?;
     let size = tree.size();
     let (src_w, src_h) = (size.width().max(1.), size.height().max(1.));
@@ -74,10 +79,8 @@ pub(super) fn render_svg(bytes: &[u8], max_side: u32) -> Result<ColorImage, Stri
         tiny_skia::Transform::from_scale(scale, scale),
         &mut pixmap.as_mut(),
     );
-    Ok(ColorImage::from_rgba_premultiplied(
-        [w as usize, h as usize],
-        pixmap.data(),
-    ))
+    let image = ColorImage::from_rgba_premultiplied([w as usize, h as usize], pixmap.data());
+    Ok((image, eframe::egui::vec2(size.width(), size.height())))
 }
 
 /// RFC-4180 CSV / TSV parser supporting quoted fields, doubled quotes, and

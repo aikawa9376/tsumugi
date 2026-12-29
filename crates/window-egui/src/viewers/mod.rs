@@ -134,6 +134,8 @@ type Clip = (Option<f64>, Option<(u32, u32)>);
 enum Document {
     Text(String),
     Svg {
+        /// The size it says it is.
+        size: Vec2,
         image: egui::ColorImage,
         source: String,
     },
@@ -158,6 +160,8 @@ type Read = Result<Document, String>;
 struct Page {
     waiting: Option<mpsc::Receiver<Read>>,
     picture: Option<TextureHandle>,
+    /// The size an SVG says it is: it is not drawn larger to fill the room.
+    drawing: Option<Vec2>,
     frames: Vec<Frame>,
     /// The frame shown, since when, and whether it was stopped there.
     frame: usize,
@@ -218,6 +222,7 @@ impl Page {
             page: 0,
             pages: 0,
             pdf_rendered_width: 0,
+            drawing: None,
             raw_mode: false,
             show_lines: true,
             selected_line: None,
@@ -282,7 +287,7 @@ fn picture(url: &str) -> Read {
         .decode(data)
         .map_err(|_| "Cannot decode this picture")?;
     if head.contains("image/svg+xml") {
-        let img = formats::render_svg(&bytes, 1600)?;
+        let (img, _) = formats::render_svg(&bytes, 1600)?;
         return Ok(Document::Image(vec![(img, Default::default())], 1));
     }
     image(&bytes, 1)
@@ -349,9 +354,13 @@ fn local(path: &Path, page: usize, pdf_w: u32) -> Read {
         }
         Format::Svg => {
             let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-            let image = formats::render_svg(&bytes, 1600)?;
+            let (image, size) = formats::render_svg(&bytes, 1600)?;
             let source = String::from_utf8_lossy(&bytes).into_owned();
-            Ok(Document::Svg { image, source })
+            Ok(Document::Svg {
+                image,
+                size,
+                source,
+            })
         }
         Format::Movie => {
             let metadata = std::fs::metadata(path).map_err(|e| e.to_string())?;
@@ -425,7 +434,12 @@ impl Page {
                         self.frames.clear();
                     }
                 }
-                Ok(Document::Svg { image, source }) => {
+                Ok(Document::Svg {
+                    image,
+                    size,
+                    source,
+                }) => {
+                    self.drawing = Some(size);
                     self.picture = Some(ui.ctx().load_texture(
                         "viewer-svg",
                         image,
@@ -1034,11 +1048,18 @@ impl pane_router::Pane for Pane {
         {
             area.show(ui, |ui| {
                 go(ui);
-                let size = fit(texture.resolution_vec2(), room, page.zoom);
+                let size = match page.drawing.filter(|_| format == Format::Svg) {
+                    Some(size) => fit(size, room.min(size), page.zoom),
+                    None => fit(texture.resolution_vec2(), room, page.zoom),
+                };
                 // In the middle of the room it leaves.
                 let space = (room - size).max(Vec2::ZERO) / 2.;
                 ui.add_space(space.y);
-                let picture = egui::Image::new((texture.id(), size)).sense(Sense::click());
+                let mut picture = egui::Image::new((texture.id(), size)).sense(Sense::click());
+                if format == Format::Pdf {
+                    // The paper, which a page leaves clear.
+                    picture = picture.bg_fill(egui::Color32::WHITE);
+                }
                 let row = ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 0.;
                     ui.add_space(space.x);
