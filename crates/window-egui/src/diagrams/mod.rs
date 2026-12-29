@@ -7,6 +7,10 @@ use std::sync::mpsc;
 use tsumugi_term::Palette;
 use tsumugi_window_shared::themes;
 
+#[cfg_attr(
+    not(target_os = "linux"),
+    allow(dead_code, reason = "Diagrams are drawn on Linux only.")
+)]
 mod engine;
 pub mod math;
 
@@ -67,10 +71,18 @@ impl Key {
         }
     }
 
+    #[cfg_attr(
+        not(target_os = "linux"),
+        allow(dead_code, reason = "Diagrams are drawn on Linux only.")
+    )]
     pub fn font_size(&self) -> f32 {
         f32::from(self.font_tenths) / 10.0
     }
 
+    #[cfg_attr(
+        not(target_os = "linux"),
+        allow(dead_code, reason = "Diagrams are drawn on Linux only.")
+    )]
     pub fn scale(&self) -> f32 {
         f32::from(self.scale_hundredths) / 100.0
     }

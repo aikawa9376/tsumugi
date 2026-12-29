@@ -87,7 +87,6 @@ pub fn icon(action: &Action) -> Option<MenuIcon> {
 /// Mark every entry's icon a template image, which macOS draws in the menu's
 /// text colour, light or dark and highlighted; muda leaves them as drawn,
 /// black on a dark menu.
-
 fn as_templates(bar: &Menu) {
     use muda::ContextMenu;
     use objc2_app_kit::NSMenu;

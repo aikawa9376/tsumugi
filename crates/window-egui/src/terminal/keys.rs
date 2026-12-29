@@ -191,7 +191,9 @@ pub(super) fn clipboard(k: egui::Key, m: egui::Modifiers, terminal: bool) -> Opt
             return Some(Clipboard::Copy);
         }
     }
-    if m.mac_cmd || m.ctrl && (m.shift || !terminal) {
+    // A Mac's clipboard goes by Command alone: Control is the program's.
+    let ctrl = m.ctrl && !cfg!(target_os = "macos") && (m.shift || !terminal);
+    if m.mac_cmd || ctrl {
         match k {
             C => Some(Clipboard::Copy),
             X => Some(Clipboard::Cut),
