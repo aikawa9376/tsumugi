@@ -5,51 +5,13 @@ use crate::icons::{Icon, IconView};
 use crate::prompts::Op;
 use base64::Engine;
 use dioxus::prelude::*;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::rc::Rc;
 use tsumugi_core::content::{Area, BrowserId, Tab, WindowId};
 use tsumugi_core::msg::Msg;
 use tsumugi_model::EnvironmentId;
 use tsumugi_protocol::{Answer, Ask};
-
-/// The sessions of `environment` feedback can go to, those of `worktree`
-/// first: the page hangs there, so its feedback is most likely for them. The
-/// list comes from the environment's host, never the page.
-fn sessions(app: AppCtx, environment: &EnvironmentId, worktree: &Path) -> Vec<(String, String)> {
-    let hosts = app.hosts.peek();
-    let tree = tsumugi_core::tree::listed(hosts.work(environment));
-    let mut here = Vec::new();
-    let mut elsewhere = Vec::new();
-    for w in tree.worktrees() {
-        let workspace = tree
-            .workspace_of(&w.worktree.path)
-            .map(|ws| ws.name.clone())
-            .unwrap_or_default();
-        for session in &w.sessions {
-            let row = (
-                session.id.clone(),
-                format!("{workspace} / {}", session.name),
-            );
-            if w.worktree.path == worktree {
-                here.push(row);
-            } else {
-                elsewhere.push(row);
-            }
-        }
-    }
-    here.extend(elsewhere);
-    here
-}
-
-/// What the notes are sent to: the session chosen while it is still listed,
-/// else the first session of the page's worktree.
-fn destination(choices: &[(String, String)], chosen: &str) -> Option<String> {
-    choices
-        .iter()
-        .find(|(id, _)| id == chosen)
-        .or(choices.first())
-        .map(|(id, _)| id.clone())
-}
+use tsumugi_window_shared::browser::feedback::{destination, sessions};
 
 /// What a page's feedback is doing: being sent, what went wrong, the session
 /// chosen to take it, and the notes it holds.
@@ -99,7 +61,7 @@ pub(super) fn deliver(
     if *state.busy.peek() {
         return;
     }
-    let choices = sessions(app, &environment, &worktree);
+    let choices = sessions(&app.hosts.peek(), &environment, &worktree);
     let Some(selected) = destination(&choices, &state.chosen.peek()) else {
         state
             .error
@@ -235,7 +197,7 @@ pub(super) fn Feedback(
             })
         }
     });
-    let choices = sessions(app, &environment, &worktree);
+    let choices = sessions(&app.hosts.peek(), &environment, &worktree);
     let target = destination(&choices, &chosen());
     let can_send =
         target.is_some() && !busy() && annotations::instructions(&notes.read(), details()).is_ok();

@@ -221,9 +221,10 @@ impl Editors {
         if !editor.text.is_empty() {
             editor.text.push('\n');
         }
+        // Kept here too, for the Neovim may be let go before it tells of it.
         editor.text.push_str(text);
         if let Some(field) = &editor.field {
-            field.replace(&editor.text);
+            field.append(text.lines().map(Into::into).collect());
         }
     }
     pub fn empty(&self, tab: &Tab) -> bool {

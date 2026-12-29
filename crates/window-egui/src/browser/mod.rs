@@ -3,7 +3,13 @@
 //! pictures it makes are textures here.
 use crate::{client::State, pane_router, part::Part, sidebar::Draw};
 use eframe::egui::{self, Event, Ui};
-use std::{cell::RefCell, collections::HashMap, path::PathBuf, sync::mpsc, time::Instant};
+use std::{
+    cell::RefCell,
+    collections::HashMap,
+    path::PathBuf,
+    sync::mpsc,
+    time::{Duration, Instant},
+};
 use tsumugi_cef::{Ask, PageId, Place, Tell};
 use tsumugi_core::{
     actions::Action,
@@ -17,11 +23,14 @@ use tsumugi_window_shared::browser::{
     address::{self, shown_address},
     closed::Closed,
     downloads::{self, Shelf},
-    profiles,
+    homes, profiles, retention, reuse, viewport,
 };
 
+mod agent;
 mod chromium;
 mod keys;
+mod markup;
+mod notes;
 mod page;
 mod picture;
 mod toolbar;
@@ -42,6 +51,8 @@ struct Sheet {
     find: Option<toolbar::Find>,
     /// A profile being named.
     naming: Option<String>,
+    /// Elements picked, notes on them and a still drawn on.
+    feedback: notes::Feedback,
     /// Whether the address field takes the keys when it is next drawn.
     ask_address: bool,
     /// Whether it was drawn in this frame.
@@ -83,6 +94,7 @@ struct Pool {
     pastes: u64,
     chosen: Option<(mpsc::Sender<view::Chosen>, mpsc::Receiver<view::Chosen>)>,
     calls: u64,
+    agent: agent::Agent,
     /// Fields of the toolbars drawn last.
     fields: Vec<egui::Id>,
     room: Vec<u8>,
@@ -117,7 +129,9 @@ pub fn has_keys(view: &ViewState) -> bool {
 fn scripts() -> Vec<String> {
     [
         include_str!("../../../window/assets/js/browser.js"),
+        include_str!("../../../window/assets/js/browser-annotate.js"),
         include_str!("../../../window/assets/js/browser-find.js"),
+        include_str!("../../../window/assets/js/browser-agent.js"),
     ]
     .map(Into::into)
     .into()
@@ -245,6 +259,7 @@ impl Pool {
     /// The program ended: each page opens again when it is loaded again.
     fn ended(&mut self) {
         self.popups.clear();
+        self.agent.waiting.clear();
         self.keys = None;
         for (_, (profile, url, _)) in self.running.drain() {
             self.shelves
@@ -272,7 +287,8 @@ impl Pool {
                 }
             }
             Tell::Address { page, url } => {
-                if let Some((_, sheet)) = self.sheet(page) {
+                if let Some((id, sheet)) = self.sheet(page) {
+                    reuse::at(*id, url.clone());
                     if url != "about:blank" {
                         sheet.typed.clone_from(&url);
                     }
@@ -315,29 +331,61 @@ impl Pool {
                 link.ask(&Ask::Popup { question, place });
             }
             Tell::LoadStarted { page } => {
+                // What was picked on the last document has gone with it.
+                if let Some((_, sheet)) = self.sheet(page) {
+                    sheet.feedback.selection.pending.clear();
+                }
                 if let Some(page) = self.page(page) {
                     page.loading = true;
+                    page.edited = false;
                 }
             }
             Tell::LoadFinished { page } => {
                 let keys = self.keys;
                 if let Some(page) = self.page(page) {
                     page.loading = false;
+                    page.loads += 1;
+                    if let Some([x, y]) = page.restore.take() {
+                        link.ask(&Ask::Run {
+                            page: page.name,
+                            script: format!("window.scrollTo({x}, {y})"),
+                        });
+                    }
                     // The process that drew it since knows of no focus.
                     if keys == Some(page.name) {
                         page.focus(link, false);
                     }
                 }
+                // A page that has just loaded starts without the picker.
+                if self
+                    .sheet(page)
+                    .is_some_and(|(_, sheet)| sheet.feedback.selection.armed)
+                {
+                    // The link is out of the pool while it is heard.
+                    link.ask(&Ask::Run {
+                        page,
+                        script: "window.tsumugiInspector?.set(true)".into(),
+                    });
+                }
             }
             Tell::Message { page, text } => self.message(page, &text, draw),
             Tell::Evaluated { page, call, result } => {
-                if let Some((_, sheet)) = self.sheet(page)
+                if let Some((_, waiting)) = self.agent.waiting.remove(&call) {
+                    // Nobody is told where the page could not answer.
+                    if let (agent::Waiting::Evaluated(to), Some(result)) = (waiting, result) {
+                        let _ = to.send(result);
+                    }
+                } else if let Some((_, sheet)) = self.sheet(page)
                     && let Some(find) = &mut sheet.find
                 {
                     find.answered(call, result.as_deref());
                 }
             }
-            Tell::Made { .. } => {}
+            Tell::Made { call, result, .. } => {
+                if let Some((_, agent::Waiting::Made(to))) = self.agent.waiting.remove(&call) {
+                    let _ = to.send(result);
+                }
+            }
             Tell::Downloading {
                 page,
                 question,
@@ -383,6 +431,7 @@ impl Pool {
                 }
             }
             Tell::Closed { page } => {
+                self.agent.waiting.retain(|_, (asked, _)| *asked != page);
                 if self.keys == Some(page) {
                     self.keys = Some(self.owner(page)).filter(|owner| *owner != page);
                 }
@@ -398,6 +447,17 @@ impl Pool {
             key: None,
             probe: Box::default(),
         };
+        // These are told by pages out of view too.
+        if let Some(page) = self.page(name) {
+            if text == "edited" {
+                page.edited = true;
+                return;
+            }
+            if let Some(at) = retention::scrolled(text) {
+                page.scroll = at;
+                return;
+            }
+        }
         match text {
             "workspace" => self.keys = None,
             "address" if self.keys == Some(name) => {
@@ -408,7 +468,16 @@ impl Pool {
             }
             "find" if self.keys == Some(name) => draw.out.push(perform(Action::BrowserFind)),
             "reopen" if self.keys == Some(name) => draw.out.push(perform(Action::BrowserReopen)),
-            _ => {}
+            "focus" | "blur" | "address" | "find" | "reopen" => {}
+            text => {
+                if let Some((_, sheet)) = self.sheet(name) {
+                    if text == "annotation-cancel" {
+                        sheet.feedback.selection.stop();
+                    } else {
+                        sheet.feedback.selection.receive(text);
+                    }
+                }
+            }
         }
     }
 
@@ -423,6 +492,9 @@ impl Pool {
             return;
         };
         sheet.error.clear();
+        if sheet.page.name == 0 {
+            sheet.feedback.selection.stop();
+        }
         if sheet.page.name != 0 {
             link.ask(&Ask::Load {
                 page: sheet.page.name,
@@ -435,7 +507,11 @@ impl Pool {
         };
         let profile = profiles::chosen(id);
         let folder = profiles::directory(&chromium::data(), environment, profile.as_deref());
-        let page = Page::new(link.name());
+        let mut page = Page::new(link.name());
+        // Scrolled back only where it comes back to where it was.
+        page.restore = retention::take(id)
+            .filter(|saved| saved.address == url)
+            .map(|saved| saved.scroll);
         link.ask(&Ask::Open {
             page: page.name,
             parent: 0,
@@ -445,6 +521,58 @@ impl Pool {
             scripts: scripts(),
         });
         sheet.page = page;
+    }
+
+    /// Whether the page of `id` can be let go of without losing work.
+    fn idle(&self, id: BrowserId) -> bool {
+        self.sheets.get(&id).is_some_and(|sheet| {
+            let page = &sheet.page;
+            page.name != 0
+                && sheet.feedback.idle()
+                && !page.edited
+                && !page.asks()
+                && !page.address.is_empty()
+                && page.address != "about:blank"
+                && !self.popups.iter().any(|p| p.owner == page.name)
+        })
+    }
+
+    /// Frees the page of `id`, which keeps where it was.
+    fn rest(&mut self, id: BrowserId) {
+        let Some(sheet) = self.sheets.get_mut(&id) else {
+            return;
+        };
+        let from = std::mem::take(&mut sheet.page);
+        sheet.page.address.clone_from(&from.address);
+        retention::free(
+            id,
+            retention::Saved {
+                address: from.address.clone(),
+                scroll: from.scroll,
+            },
+        );
+        if let Some(link) = &self.link {
+            link.ask(&Ask::Close { page: from.name });
+        }
+        self.agent
+            .waiting
+            .retain(|_, (asked, _)| *asked != from.name);
+        if self.keys == Some(from.name) {
+            self.keys = None;
+        }
+    }
+
+    /// Rests the pages that have gone unviewed for as long as the settings say.
+    fn sweep(&mut self, view: &ViewState, open: &[BrowserId], ctx: &egui::Context) {
+        let idle = view.config.settings.browser.memory_saver_idle();
+        let shown = |id| view.content.window_of_page(id).is_some();
+        for id in retention::due(open, shown, idle, |id| self.idle(id)) {
+            self.rest(id);
+        }
+        // Nothing draws a frame by itself once the window is left alone.
+        if idle.is_some() && open.iter().any(|id| !shown(*id) && self.idle(*id)) {
+            ctx.request_repaint_after(Duration::from_secs(60));
+        }
     }
 
     /// Closes the page of a tab that is gone.
@@ -461,6 +589,7 @@ impl Pool {
             link.ask(&Ask::Close { page: name });
         }
         self.popups.retain(|p| p.owner != name);
+        self.agent.waiting.retain(|_, (asked, _)| *asked != name);
         if self.keys == Some(name) {
             self.keys = None;
         }
@@ -521,13 +650,49 @@ impl Part for Stage {
     fn effect(&mut self, state: &State, effect: Effect, out: &mut Vec<Msg>) -> Option<Effect> {
         let here = &state.view.hosts.environment;
         match effect {
+            Effect::LookForPageHome {
+                environment,
+                path,
+                after,
+            } if environment == *here => {
+                if let (Some(ctx), Some(runtime)) = (state.context(), &state.runtime) {
+                    let hands = pool(|pool| pool.hands(ctx));
+                    let link = state.link.clone();
+                    let handle = runtime.clone();
+                    runtime.spawn(async move {
+                        tokio::time::sleep(after).await;
+                        // The look borrows the path across its asks, which a
+                        // task that moves between threads cannot.
+                        let looked = handle.clone().spawn_blocking(move || {
+                            let there = link.and_then(|link| {
+                                let ask = |ask: tsumugi_protocol::Ask| link.ask(ask);
+                                handle.block_on(homes::there(&path, ask))
+                            });
+                            (path, there)
+                        });
+                        let Ok((path, there)) = looked.await else {
+                            return;
+                        };
+                        let _ = hands
+                            .on(move |_, draw, _| {
+                                draw.out.push(Msg::PageHomeLookedFor {
+                                    environment,
+                                    path,
+                                    there,
+                                });
+                            })
+                            .await;
+                    });
+                }
+            }
             Effect::OpenAddress {
                 environment,
                 worktree,
                 url,
                 how,
             } if environment == *here => {
-                pool(|pool| pool.open_at(environment, worktree, url, how, out));
+                let open = state.view.content.pages();
+                pool(|pool| pool.open_at(&open, environment, worktree, url, how, out));
             }
             // What the settings send to the system's own browser.
             Effect::Open {
@@ -546,15 +711,23 @@ impl Part for Stage {
                 environment, url, ..
             } if environment == *here => {
                 let worktree = state.view.content.scratch().to_path_buf();
-                pool(|pool| pool.open_at(environment, worktree, url, Opening::Existing, out));
+                let open = state.view.content.pages();
+                pool(|pool| {
+                    pool.open_at(&open, environment, worktree, url, Opening::Existing, out);
+                });
             }
             Effect::ReopenPage {
                 environment,
                 worktree,
             } => pool(|pool| match pool.closed.reopen(&environment, &worktree) {
-                Some(url) => pool.open_at(environment, worktree, url, Opening::Tab, out),
+                Some(url) => pool.open_at(&[], environment, worktree, url, Opening::Tab, out),
                 None => out.push(Msg::Notice("No closed page to reopen".into())),
             }),
+            Effect::Browser { environment, call } if environment == *here => {
+                if let (Some(ctx), Some(runtime)) = (state.context(), &state.runtime) {
+                    pool(|pool| agent::start(pool, ctx, runtime, environment, call));
+                }
+            }
             Effect::FindInPage(_) => {
                 if let Some(Tab::Browser { id, .. }) = state.view.content.active() {
                     pool(|pool| {
@@ -580,13 +753,22 @@ impl Part for Stage {
                 .filter(|id| !open.iter().any(|(_, page)| page.id == **id))
                 .copied()
                 .collect();
+            let ids: Vec<_> = open.iter().map(|(_, page)| page.id).collect();
+            if !gone.is_empty() {
+                profiles::prune(&ids);
+                viewport::prune(&ids);
+            }
             for id in gone {
+                reuse::forget(id);
+                retention::forget(id);
                 if let Some(sheet) = pool.sheets.remove(&id) {
                     pool.close(sheet);
                 }
             }
             pool.fields.clear();
             pool.hear(draw, ui.ctx());
+            pool.visited(draw, ui.ctx());
+            pool.sweep(&draw.state.view, &ids, ui.ctx());
         });
     }
 
@@ -598,6 +780,13 @@ impl Part for Stage {
             let Some(link) = &pool.link else { return };
             for sheet in pool.sheets.values_mut() {
                 if !std::mem::take(&mut sheet.seen) && sheet.page.shown {
+                    // Picking ends with the page out of view.
+                    if sheet.feedback.selection.armed {
+                        sheet.feedback.selection.stop();
+                        sheet
+                            .page
+                            .input_script(link, "window.tsumugiInspector?.set(false)");
+                    }
                     sheet.page.show(link, false);
                     if pool.keys == Some(sheet.page.name) {
                         pool.keys = None;
@@ -618,27 +807,25 @@ impl Pool {
     /// another is asked for.
     fn open_at(
         &mut self,
+        open: &[(EnvironmentId, tsumugi_core::tree::nav::Page)],
         environment: EnvironmentId,
         worktree: PathBuf,
         url: String,
         how: Opening,
         out: &mut Vec<Msg>,
     ) {
-        let same = |sheet: &Sheet| {
-            sheet.environment.as_ref() == Some(&environment)
-                && sheet.worktree == worktree
-                && sheet.page.address.trim_end_matches('/') == url.trim_end_matches('/')
-        };
-        let there = self
-            .sheets
-            .iter()
-            .filter(|_| matches!(how, Opening::Existing))
-            .find(|(_, sheet)| same(sheet));
+        let there = matches!(how, Opening::Existing)
+            .then(|| {
+                reuse::existing(open, &environment, &worktree, &url, |id| {
+                    self.starts.get(&id).cloned()
+                })
+            })
+            .flatten();
         let thing = match there {
-            Some((id, _)) => Tab::Browser {
+            Some(id) => Tab::Browser {
                 environment: environment.clone(),
                 worktree: worktree.clone(),
-                id: *id,
+                id,
             },
             None => {
                 let thing = Tab::browser(environment.clone(), worktree.clone());
@@ -737,6 +924,13 @@ impl pane_router::Pane for Pane {
                 ..Default::default()
             });
             sheet.seen = true;
+            // A page put to rest comes back where it was.
+            if sheet.page.name == 0
+                && sheet.error.is_empty()
+                && let Some(saved) = retention::saved(*id)
+            {
+                pool.starts.entry(*id).or_insert(saved.address);
+            }
             if *environment != draw.state.view.hosts.environment {
                 ui.label("Pages of other machines are not in this window yet");
                 return;

@@ -1,7 +1,6 @@
 //! Browsing belongs to the client window; an environment names its profile.
 
 mod agent;
-mod annotations;
 mod capture;
 mod card;
 #[cfg(all(test, target_os = "linux"))]
@@ -11,7 +10,6 @@ mod downloads;
 mod engine;
 mod feedback;
 mod find;
-pub(crate) mod homes;
 mod markup;
 #[cfg(all(test, target_os = "linux"))]
 mod native_tests;
@@ -19,7 +17,6 @@ mod reach;
 #[cfg(all(test, target_os = "linux"))]
 mod reload_native_tests;
 mod retention;
-mod reuse;
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -35,7 +32,8 @@ use tsumugi_core::content::{BrowserId, Tab, WindowId};
 use tsumugi_core::msg::Msg;
 use tsumugi_model::EnvironmentId;
 use tsumugi_window_shared::browser::address::{address, allowed, name_of, shown_address, target};
-use tsumugi_window_shared::browser::{profiles, viewport};
+pub(crate) use tsumugi_window_shared::browser::homes;
+use tsumugi_window_shared::browser::{annotations, profiles, reuse, viewport};
 
 use crate::bridge::AppCtx;
 use crate::components::{IconButton, InlineField};

@@ -30,21 +30,7 @@ pub(super) enum Region {
     Whole([f64; 2]),
 }
 
-/// What an agent does with the log of a page's console and requests. Each
-/// gives JSON of the form the script `browser-agent.js` answers in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(
-    not(target_os = "linux"),
-    allow(dead_code, reason = "only Linux has an engine that keeps a log")
-)]
-pub(super) enum Log {
-    /// The latest entries of the console, so many at most.
-    Console(Option<usize>),
-    /// The latest requests, so many at most.
-    Network(Option<usize>),
-    /// Empty the log and go on with it, or stop it.
-    Capture(bool),
-}
+pub(super) use tsumugi_window_shared::browser::agent::Log;
 
 /// A page as its engine draws it. It is made hidden, and dropping it closes
 /// it.
