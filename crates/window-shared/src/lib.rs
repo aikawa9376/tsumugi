@@ -15,6 +15,7 @@ pub mod mcp;
 pub mod model_pick;
 pub mod neovim;
 pub mod obsidian;
+pub mod panel;
 pub mod prompt;
 pub mod qr;
 pub mod serving;

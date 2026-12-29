@@ -10,6 +10,7 @@ use widgets::{Cx, Drafts};
 mod agent_options;
 mod appearance;
 mod console;
+mod details;
 mod general;
 mod leader;
 mod machines;
@@ -40,6 +41,7 @@ enum Pane {
     Appearance,
     Window,
     Console,
+    Details,
     Serving,
     Machines,
 }
@@ -56,10 +58,11 @@ const MACHINE: [Pane; 7] = [
     Pane::Skills,
 ];
 /// The pages of this computer, for every machine.
-const EVERY_MACHINE: [Pane; 5] = [
+const EVERY_MACHINE: [Pane; 6] = [
     Pane::Appearance,
     Pane::Window,
     Pane::Console,
+    Pane::Details,
     Pane::Serving,
     Pane::Machines,
 ];
@@ -77,6 +80,7 @@ impl Pane {
             Pane::Appearance => "Appearance",
             Pane::Window => "Window",
             Pane::Console => "Console panel",
+            Pane::Details => "Details panel",
             Pane::Serving => "Accept connections",
             Pane::Machines => "Machines",
         }
@@ -93,6 +97,7 @@ impl Pane {
             Pane::Suggestions => Icon::MessageQuestion,
             Pane::Appearance => Icon::SunMoon,
             Pane::Console => Icon::Terminal,
+            Pane::Details => Icon::LayoutSidebarRight,
             Pane::Serving => Icon::UsersGroup,
             Pane::Machines => Icon::Server,
         }
@@ -133,6 +138,7 @@ struct Window {
     mcp: mcp::Mcp,
     skills: skills::Skills,
     vault: vault::Vault,
+    details: details::Details,
     /// Made when its page is first shown, as it reads this computer's files.
     served: Option<Box<serving::Served>>,
 }
@@ -162,6 +168,7 @@ impl Part for Stage {
                     mcp: Default::default(),
                     skills: Default::default(),
                     vault: Default::default(),
+                    details: Default::default(),
                     served: None,
                 });
             }
@@ -378,6 +385,7 @@ impl Window {
             Pane::Console => console::show(ui, &mut cx, &now, &mut self.console),
             Pane::Serving => self.served.get_or_insert_default().show(ui, &mut cx),
             Pane::Machines => self.machines.show(ui, &mut cx),
+            Pane::Details => self.details.show(ui, &mut cx, &now),
             Pane::Mcp => self.mcp.show(ui, &mut cx),
             Pane::Skills => self.skills.show(ui, &mut cx),
         }
