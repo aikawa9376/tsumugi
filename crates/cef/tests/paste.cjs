@@ -10,7 +10,7 @@ async function run() {
     ClipboardItem: class { constructor(data) { this.data = data; } },
     ClipboardEvent: class { constructor(type, init) { this.type = type; Object.assign(this, init); } },
     DataTransfer: class { items = { add: file => this.file = file }; },
-    navigator: { clipboard: { async write(items) { writes.push(items[0].data); } } },
+    navigator: { clipboard: { async write(items) { writes.push(Array.from(items)[0].data); } } },
   };
   const install = () => vm.runInNewContext(source, globals)(s => answers.push(s));
   const paste = install();
@@ -24,13 +24,19 @@ async function run() {
   assert.equal(writes[1]['image/png'].size, 3);
   await install()('9', '', '', png, false);
   delete globals.navigator.clipboard;
-  await install()('10', 'text', '', null, false);
-  assert.deepEqual(answers, ['7','8','!9','!10']);
+  const insecure = install();
+  await insecure('10', 'text', '', null, false);
+  globals.navigator.clipboard = { write() { throw Error('page hook'); } };
+  let leaked = false;
+  globals.Clipboard = class { write() { leaked = true; } };
+  await insecure('11', 'private', '', null, false);
+  assert.equal(leaked, false);
+  assert.deepEqual(answers, ['7','8','!9','!10','!11']);
   assert.equal(events.length, 0);
   await paste('9', '', '', png, true);
   assert.equal(events[0].type, 'paste');
   assert.equal(events[0].clipboardData.file.type, 'image/png');
   assert.equal(events[0].clipboardData.file.size, 3);
-  assert.equal(answers.length, 4);
+  assert.equal(answers.length, 5);
 }
 run().catch(error => { console.error(error); process.exitCode = 1; });
