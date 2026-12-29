@@ -1082,6 +1082,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn settings_keeps_the_machine_title_and_uses_native_decorations_outside_linux() {
+        let attributes = settings_builder("studio", 1.0).window;
+        assert_eq!(attributes.title, "Settings · studio");
+        assert_eq!(attributes.decorations, !cfg!(target_os = "linux"));
+    }
+
+
+    #[test]
     fn the_panes_for_every_machine_stay_editable_while_the_machine_cannot_be_reached() {
         for pane in Pane::EVERY_MACHINE.into_iter().chain([Pane::About]) {
             assert!(pane.available_offline(), "{pane:?} should remain available");
