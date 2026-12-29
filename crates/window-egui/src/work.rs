@@ -260,8 +260,25 @@ impl Part for Work {
                 tokio::time::sleep(after).await;
                 vec![Msg::PullLapsed(pull)]
             }),
+            Effect::SendPrompt(taken) => {
+                if let Some(tsumugi_core::content::Tab::Session(env, session)) = &taken.tab {
+                    state.ask_in(
+                        env,
+                        Ask::SubmitPrompt {
+                            session: session.clone(),
+                            agent: taken.agent,
+                            text: taken.sent_text(),
+                            images: taken.pictures(),
+                            wait: None,
+                        },
+                        submitted,
+                    );
+                } else {
+                    out.push(Msg::PromptWent(false));
+                }
+            }
             // The editor of each session keeps its own text and history.
-            Effect::PromptClose(_) | Effect::PromptSent => {}
+            Effect::PromptShow(_) | Effect::PromptClose(_) | Effect::PromptSent => {}
             // The consoles take the theme's colours each frame.
             Effect::Palette(_) => {}
             other => return Some(other),
@@ -289,6 +306,13 @@ impl Part for Work {
 }
 
 /// What a failed answer says, and nothing of one that worked.
+fn submitted(answer: Answer) -> Vec<Msg> {
+    match answer {
+        Answer::Done => vec![Msg::PromptWent(true)],
+        other => vec![Msg::PromptWent(false), Msg::Notice(unexpected(other))],
+    }
+}
+
 fn refused(answer: Answer) -> Vec<Msg> {
     failure(answer).map(Msg::Notice).into_iter().collect()
 }
@@ -396,4 +420,19 @@ fn clone(
             _ => vec![],
         }
     });
+}
+
+#[test]
+fn composed_prompt_requires_host_acknowledgement() {
+    assert!(matches!(
+        submitted(Answer::Done).as_slice(),
+        [Msg::PromptWent(true)]
+    ));
+    assert!(matches!(
+        submitted(Answer::Failed {
+            text: "offline".into()
+        })
+        .as_slice(),
+        [Msg::PromptWent(false), Msg::Notice(_)]
+    ));
 }

@@ -34,25 +34,30 @@ fn button(ui: &mut egui::Ui, d: &mut Draw<'_>, icon: Icon, title: &str) -> bool 
     r.on_hover_text(title).clicked()
 }
 
-fn brand(ui: &mut egui::Ui, d: &mut Draw<'_>) {
+pub(crate) fn logo(px: u32) -> Option<resvg::tiny_skia::Pixmap> {
     use resvg::{tiny_skia, usvg};
+    let tree = usvg::Tree::from_str(
+        include_str!("../../../../assets/logo/tsumugi-icon.svg"),
+        &usvg::Options::default(),
+    )
+    .ok()?;
+    let mut image = tiny_skia::Pixmap::new(px, px)?;
+    let scale = px as f32 / tree.size().width();
+    resvg::render(
+        &tree,
+        tiny_skia::Transform::from_scale(scale, scale),
+        &mut image.as_mut(),
+    );
+    Some(image)
+}
+
+fn brand(ui: &mut egui::Ui, d: &mut Draw<'_>) {
     let px = (23. * ui.ctx().pixels_per_point()).round() as u32;
     let id = ui.make_persistent_id(("brand", px));
     let logo = ui
         .data(|data| data.get_temp::<egui::TextureHandle>(id))
         .or_else(|| {
-            let tree = usvg::Tree::from_str(
-                include_str!("../../../../assets/logo/tsumugi-icon.svg"),
-                &usvg::Options::default(),
-            )
-            .ok()?;
-            let mut image = tiny_skia::Pixmap::new(px, px)?;
-            let scale = px as f32 / tree.size().width();
-            resvg::render(
-                &tree,
-                tiny_skia::Transform::from_scale(scale, scale),
-                &mut image.as_mut(),
-            );
+            let image = logo(px)?;
             let texture = ui.ctx().load_texture(
                 "Tsumugi",
                 egui::ColorImage::from_rgba_premultiplied([px as usize; 2], image.data()),
