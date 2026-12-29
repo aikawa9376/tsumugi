@@ -1,10 +1,13 @@
 package io.github.aikawa9376.tsumugi.android
 
+import android.content.Context
 import android.text.format.DateUtils
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,14 +18,19 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -46,20 +54,24 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
 import io.github.aikawa9376.tsumugi.core.ConsoleScreen
 import io.github.aikawa9376.tsumugi.core.ConsoleSendOutcome
 import io.github.aikawa9376.tsumugi.core.SessionEntry
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
+
+private enum class ConsoleRefresh { Open, Manual, Input }
 
 /** A terminal's own colours, which the console keeps whatever the app's theme is. */
 private const val CONSOLE_FOREGROUND = 0xD8D8DCu
@@ -67,7 +79,7 @@ private const val CONSOLE_BACKGROUND = 0x1B1B1Fu
 
 private fun rgb(value: UInt): Color = Color(0xFF000000L or value.toLong())
 
-private fun consoleText(screen: ConsoleScreen): AnnotatedString = buildAnnotatedString {
+internal fun consoleText(screen: ConsoleScreen): AnnotatedString = buildAnnotatedString {
     screen.lines.forEachIndexed { index, line ->
         if (index > 0) append('\n')
         for (span in line.spans) {
@@ -128,35 +140,54 @@ internal fun ConsoleDialog(session: SessionEntry, onClose: () -> Unit) {
     val available = console != null && console.available && source != null
     val actions = console?.actions
     var view by remember(source?.session) { mutableStateOf(ConsoleView()) }
-    var refresh by remember { mutableIntStateOf(0) }
-    val owner = LocalLifecycleOwner.current
-    LaunchedEffect(source, available, refresh) {
-        if (!available || actions == null) return@LaunchedEffect
-        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            val backoff = consoleBackoff()
-            while (true) {
-                view = view.reading()
-                val outcome = actions.read(source)
-                val changed = view.linesChanged(outcome)
-                view = view.read(outcome)
-                delay(backoff.next(changed))
+    val context = LocalContext.current
+    val preferences = remember(context) { context.getSharedPreferences("console", Context.MODE_PRIVATE) }
+    var fontSize by remember(preferences) {
+        mutableIntStateOf(consoleFontSize(preferences.getInt("fontSize", 11)))
+    }
+    fun resize(delta: Int) {
+        fontSize = consoleFontSize(fontSize + delta)
+        preferences.edit().putInt("fontSize", fontSize).apply()
+    }
+    val output = remember(view.screen?.lines) { view.screen?.let(::consoleText) }
+    val refresh = remember(source) {
+        MutableSharedFlow<ConsoleRefresh>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    }
+    if (available && source != null && actions != null) {
+        ForegroundPolling(source, actions) {
+            refresh.onStart { emit(ConsoleRefresh.Open) }.collectLatest { reason ->
+                val backoff = consoleBackoff(reason != ConsoleRefresh.Open, reason == ConsoleRefresh.Manual)
+                if (reason == ConsoleRefresh.Input) delay(CONSOLE_KEY_SETTLE_MS)
+                while (true) {
+                    view = view.reading()
+                    val outcome = try {
+                        actions.read(source)
+                    } finally {
+                        view = view.copy(reading = false)
+                    }
+                    val changed = view.linesChanged(outcome)
+                    view = view.read(outcome)
+                    delay(backoff.next(changed))
+                }
             }
         }
     }
     val scope = rememberCoroutineScope()
-    var confirming by remember { mutableStateOf(false) }
-    val send = { key: RescueKey ->
-        if (source != null && actions != null && view.canSend(available)) {
-            view = view.sending()
-            scope.launch {
-                val outcome = actions.send(source, listOf(key.key))
-                view = view.sent(outcome)
-                // What was sent may have reached the console even when unconfirmed: read it again
-                // to see, but never send it again by itself.
-                if (outcome == ConsoleSendOutcome.Sent || outcome is ConsoleSendOutcome.Unconfirmed) {
-                    delay(CONSOLE_KEY_SETTLE_MS)
-                    refresh++
-                }
+    var confirming by remember(source) { mutableStateOf<RescueKey?>(null) }
+    var draft by remember(source) { mutableStateOf("") }
+    fun send(key: RescueKey? = null, submit: Boolean = true) {
+        if (source == null || console == null || !view.canSend(available)) return
+        val text = draft
+        if (key == null && !console.allows(text)) return
+        if (key != null && !console.allows(key)) return
+        view = view.sending()
+        scope.launch {
+            val outcome = if (key != null) console.actions.send(source, listOf(key.key))
+            else console.actions.sendText(source, text, submit)
+            view = view.sent(outcome)
+            if (outcome == ConsoleSendOutcome.Sent || outcome is ConsoleSendOutcome.Unconfirmed) {
+                if (key == null && draft == text) draft = ""
+                refresh.tryEmit(ConsoleRefresh.Input)
             }
         }
     }
@@ -170,7 +201,7 @@ internal fun ConsoleDialog(session: SessionEntry, onClose: () -> Unit) {
                 ) {
                     IconButton(onClick = onClose) { WorkspaceIcon(R.drawable.ic_x, description = "Close the console") }
                     Column(Modifier.weight(1f)) {
-                        Text("Console", style = MaterialTheme.typography.titleMedium)
+                        Text("Console", style = MaterialTheme.typography.titleMedium, maxLines = 1)
                         Text(
                             session.name,
                             style = MaterialTheme.typography.bodySmall,
@@ -178,11 +209,22 @@ internal fun ConsoleDialog(session: SessionEntry, onClose: () -> Unit) {
                             maxLines = 1,
                         )
                     }
+                    IconButton(onClick = { resize(-1) }, enabled = fontSize > consoleFontSize(fontSize - 1)) {
+                        Text("A−")
+                    }
+                    IconButton(onClick = { resize(1) }, enabled = fontSize < consoleFontSize(fontSize + 1)) {
+                        Text("A+")
+                    }
+                    TextButton(
+                        onClick = { output?.let { copyToClipboard(context, it.text, "Console") } },
+                        enabled = output != null,
+                        contentPadding = PaddingValues(horizontal = 4.dp),
+                    ) { Text("Copy all", maxLines = 1) }
                     if (view.reading) {
                         CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                     }
                     IconButton(
-                        onClick = { refresh++ },
+                        onClick = { refresh.tryEmit(ConsoleRefresh.Manual) },
                         enabled = available && !view.reading,
                     ) { WorkspaceIcon(R.drawable.ic_refresh, description = "Refresh the console") }
                 }
@@ -204,7 +246,7 @@ internal fun ConsoleDialog(session: SessionEntry, onClose: () -> Unit) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                ConsoleScreenView(view.screen, view.stale(available), Modifier.weight(1f).fillMaxWidth())
+                ConsoleScreenView(output, fontSize, view.stale(available), Modifier.weight(1f).fillMaxWidth())
                 view.keyNote?.let {
                     Text(
                         it,
@@ -214,80 +256,131 @@ internal fun ConsoleDialog(session: SessionEntry, onClose: () -> Unit) {
                     )
                 }
                 HorizontalDivider()
-                RescueKeys(enabled = view.canSend(available)) { key ->
-                    if (key.confirms) confirming = true else send(key)
+                val enabled = view.canSend(available)
+                RescueKeys(console, enabled) { key ->
+                    if (key.confirms) confirming = key else send(key)
+                }
+                if (console?.inputSupported == true) {
+                    val allowed = remember(console, draft) { console.allows(draft) }
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedTextField(
+                            value = draft,
+                            onValueChange = { draft = it },
+                            modifier = Modifier.weight(1f),
+                            enabled = available,
+                            readOnly = view.sending,
+                            singleLine = true,
+                            isError = draft.isNotEmpty() && !allowed,
+                            placeholder = { Text("Input") },
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send, autoCorrectEnabled = false),
+                            keyboardActions = KeyboardActions(onSend = { send() }),
+                        )
+                        Button(onClick = { send() }, enabled = enabled && allowed, contentPadding = PaddingValues(8.dp)) {
+                            Text("Send + Enter")
+                        }
+                        FilledTonalButton(
+                            onClick = { send(submit = false) },
+                            enabled = enabled && allowed,
+                            contentPadding = PaddingValues(8.dp),
+                        ) { Text("Paste only") }
+                    }
+                    if (draft.isNotEmpty() && !allowed) {
+                        Text(
+                            "Use up to 4096 UTF-8 bytes. Only tabs and newlines may be control characters.",
+                            Modifier.padding(horizontal = 16.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                } else if (available) {
+                    Text(
+                        "Update the work machine for text and extra keys.",
+                        Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                 }
             }
         }
     }
 
-    if (confirming) {
+    confirming?.let { key ->
         AlertDialog(
-            onDismissRequest = { confirming = false },
-            title = { Text("Send Ctrl+C?") },
+            onDismissRequest = { confirming = null },
+            title = { Text("Send ${key.label}?") },
             text = {
                 Text(
-                    "This interrupts the program running in this console and can end the agent. " +
-                        "Check the screen before sending it.",
+                    if (key == RescueKey.CtrlD) "This can signal the end of input and close the agent."
+                    else "This interrupts the running program and can end the agent.",
                 )
             },
             confirmButton = {
                 TextButton(onClick = {
-                    confirming = false
-                    send(RescueKey.CtrlC)
-                }) { Text("Send Ctrl+C", color = MaterialTheme.colorScheme.error) }
+                    confirming = null
+                    send(key)
+                }) { Text("Send ${key.label}", color = MaterialTheme.colorScheme.error) }
             },
-            dismissButton = { TextButton(onClick = { confirming = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { confirming = null }) { Text("Cancel") } },
         )
     }
 }
 
 /** The rows as drawn, small and monospace; wide screens scroll sideways rather than wrap. */
 @Composable
-private fun ConsoleScreenView(screen: ConsoleScreen?, stale: Boolean, modifier: Modifier) {
+private fun ConsoleScreenView(text: AnnotatedString?, fontSize: Int, stale: Boolean, modifier: Modifier) {
     val terminal = Modifier.background(rgb(CONSOLE_BACKGROUND))
     val vertical = rememberScrollState()
     val horizontal = rememberScrollState()
-    val shown = screen != null
-    // The prompt is at the bottom; open there once, then leave the position to the reader.
+    val scope = rememberCoroutineScope()
+    val shown = text != null
     LaunchedEffect(shown) {
         if (shown) {
             withFrameNanos { }
             vertical.scrollTo(vertical.maxValue)
         }
     }
-    if (screen == null) {
-        Column(modifier.then(terminal)) {}
-        return
-    }
-    val text = remember(screen) { consoleText(screen) }
-    Column(modifier.then(terminal).verticalScroll(vertical).horizontalScroll(horizontal)) {
-        Text(
-            text,
-            Modifier.padding(8.dp),
-            style = TextStyle(
-                fontFamily = FontFamily.Monospace,
-                fontSize = 11.sp,
-                lineHeight = 14.sp,
-                color = rgb(CONSOLE_FOREGROUND).copy(alpha = if (stale) 0.55f else 1f),
-            ),
-            softWrap = false,
-        )
+    Box(modifier.then(terminal)) {
+        if (text == null) return@Box
+        Column(Modifier.fillMaxSize().verticalScroll(vertical).horizontalScroll(horizontal)) {
+            SelectionContainer {
+                Text(
+                    text,
+                    Modifier.padding(8.dp),
+                    style = TextStyle(
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = fontSize.sp,
+                        lineHeight = (fontSize + 3).sp,
+                        color = rgb(CONSOLE_FOREGROUND).copy(alpha = if (stale) 0.55f else 1f),
+                    ),
+                    softWrap = false,
+                )
+            }
+        }
+        if (vertical.canScrollForward) {
+            FilledTonalButton(
+                onClick = { scope.launch { vertical.scrollTo(vertical.maxValue) } },
+                modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp),
+            ) { Text("Bottom") }
+        }
     }
 }
 
 @Composable
-private fun RescueKeys(enabled: Boolean, onKey: (RescueKey) -> Unit) {
+private fun RescueKeys(console: SessionConsole?, enabled: Boolean, onKey: (RescueKey) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         for (key in RescueKey.entries) {
             FilledTonalButton(
                 onClick = { onKey(key) },
-                enabled = enabled,
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 2.dp),
+                enabled = enabled && remember(console, key) { console?.allows(key) == true },
+                modifier = Modifier.heightIn(min = 48.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp),
                 colors = if (key.confirms) {
                     ButtonDefaults.filledTonalButtonColors(
                         containerColor = MaterialTheme.colorScheme.errorContainer,

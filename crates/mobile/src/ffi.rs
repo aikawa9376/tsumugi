@@ -306,6 +306,7 @@ pub struct WorkView {
     /// its console. The Pause button and the console view are shown only
     /// while it does.
     pub console_supported: bool,
+    pub console_input_supported: bool,
 }
 
 /// Told on a thread of the core's: what a call carries is read there, off

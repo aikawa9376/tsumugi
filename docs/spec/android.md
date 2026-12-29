@@ -464,18 +464,26 @@ sends it again by itself.
 **Console.** The session's details sheet has a **Console** row that opens the
 terminal's screen full size, in a small monospace type that scrolls sideways
 and up and down instead of wrapping, with the colours and styles the console
-draws. It reads when it opens, when **Refresh** is tapped and periodically while
-it stays open and the app is in front. Reads slow down while the screen stays
+draws. Select part of the screen to copy it, or copy the whole screen at once.
+The phone remembers your console text size. Scroll back to inspect output
+and jump to the bottom when ready to return to the prompt.
+
+It reads when it opens, when **Refresh** is tapped and periodically while
+it stays open and the app is in front. After input or a manual refresh the
+phone checks again sooner to follow the response. Reads slow down while the screen stays
 the same or reads fail. Leaving the view or the app stops
 it at once. When the phone is disconnected or the read failed, the last screen
 stays, dimmed and marked **Out of date** with the reason; with nothing read yet
 the reason alone is shown. A work machine too old for it greys the row and says
 so.
 
-Under the screen, **Esc**, **↑**, **↓**, **Tab** and **Enter** send that key,
-and **Ctrl+C** sends it only after a confirmation that says it can end the
-agent. One batch of keys is sent at a time, the screen is read again right
-after, and keys whose delivery is unconfirmed are never sent again by the app.
+Type or paste text and send it with Enter by default, or insert it alone.
+The phone clears sent text and keeps no input history. The key strip scrolls
+sideways. Both Ctrl+C and Ctrl+D ask for confirmation because they can end
+the agent. The phone sends one input at a time and reads the screen again
+afterwards, even when delivery is uncertain. It never retries on its own.
+Older work machines that support Console keep screen reading and the original
+six keys, with a note explaining why the other controls are unavailable.
 
 ### Editing attached images
 

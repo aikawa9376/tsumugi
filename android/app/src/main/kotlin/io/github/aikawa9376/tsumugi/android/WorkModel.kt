@@ -29,6 +29,8 @@ import io.github.aikawa9376.tsumugi.core.ConnectorLoginOutcome
 import io.github.aikawa9376.tsumugi.core.ConsoleReadOutcome
 import io.github.aikawa9376.tsumugi.core.ConsoleSendOutcome
 import io.github.aikawa9376.tsumugi.core.canInterruptSession
+import io.github.aikawa9376.tsumugi.core.consoleKeyAllowed
+import io.github.aikawa9376.tsumugi.core.consoleTextAllowed
 import io.github.aikawa9376.tsumugi.core.BotProject
 import io.github.aikawa9376.tsumugi.core.QuestionChoice
 import io.github.aikawa9376.tsumugi.core.DiscoveredMachine
@@ -168,6 +170,7 @@ data class Screen(
     val reviewSupported: Boolean = false,
     /** Whether the work machine takes the asks that pause a session and read its console. */
     val consoleSupported: Boolean = false,
+    val consoleInputSupported: Boolean = false,
     val pauses: Pauses = Pauses(),
     val reviewDrafts: ReviewDrafts = ReviewDrafts(),
     val reviewBusy: Set<SessionKey> = emptySet(),
@@ -497,6 +500,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         generation = null,
         reviewSupported = false,
         consoleSupported = false,
+        consoleInputSupported = false,
         openingBot = false,
         agentLoginProfiles = null,
         usageProfiles = UsageProfiles.Asking,
@@ -1356,6 +1360,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                         board = told.board ?: screen.board,
                         reviewSupported = told.reviewSupported,
                         consoleSupported = told.consoleSupported,
+                        consoleInputSupported = told.consoleInputSupported,
                         queueSends = if (machine == null || screen.queueSends.isEmpty) screen.queueSends else screen.queueSends.prune(
                             sessions.mapTo(mutableSetOf()) { SessionKey(machine, it.session) },
                             detail?.takeIf { it.session == selected && it.queued.isEmpty() }?.let { SessionKey(machine, it.session) },
@@ -1876,6 +1881,13 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     }
 
     internal val consoleActions = ConsoleActions(
+        keyAllowed = ::consoleKeyAllowed,
+        textAllowed = ::consoleTextAllowed,
+        sendText = { source, text, submit ->
+            consoleCall(source, { ConsoleSendOutcome.NotSent(it) }) {
+                phone.sendSessionText(it, source.generation, source.session.session, text, submit)
+            }
+        },
         read = { source ->
             consoleCall(source, { ConsoleReadOutcome.Failed(it) }) {
                 phone.readSessionScreen(it, source.generation, source.session.session)

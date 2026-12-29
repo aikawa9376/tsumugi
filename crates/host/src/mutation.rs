@@ -381,6 +381,41 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn replaying_console_text_never_types_twice() {
+        let service = Service::default();
+        let request = Request::Ask {
+            asked: 1,
+            ask: Box::new(tsumugi_protocol::Ask::SendSessionText {
+                session: "a".into(),
+                text: "y".into(),
+                submit: true,
+            }),
+        };
+        assert!(request.mutates());
+        for replay in [false, true] {
+            let result = service
+                .execute(
+                    1,
+                    "one".into(),
+                    serde_json::to_vec(&request).unwrap(),
+                    request.clone(),
+                    move |_| async move {
+                        assert!(!replay);
+                        Answer::Done
+                    },
+                    Duration::from_secs(1),
+                )
+                .await;
+            assert_eq!(
+                result,
+                MutationState::Result {
+                    answer: Box::new(Answer::Done)
+                }
+            );
+        }
+    }
+
+    #[tokio::test]
     async fn replaying_a_side_chat_start_returns_the_same_session_once() {
         use tsumugi_protocol::Ask;
         for ask in [

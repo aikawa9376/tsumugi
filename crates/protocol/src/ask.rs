@@ -755,6 +755,12 @@ pub enum Ask {
         session: String,
         keys: Vec<crate::SessionKey>,
     },
+    /// Paste into a live console and optionally press Enter in the same batch.
+    SendSessionText {
+        session: String,
+        text: String,
+        submit: bool,
+    },
     /// Start a session with its program held back until the session is
     /// released.
     StartSession(Box<SessionStart>),

@@ -259,6 +259,7 @@ pub const ONCE_SCHEDULE: Version = Version(96);
 /// The first host that takes SetBotPicture and ReadBotPicture.
 pub const BOT_PICTURES: Version = Version(97);
 pub const BOT_DRAWING: Version = Version(99);
+pub const SESSION_CONSOLE_INPUT: Version = Version(100);
 
 /// An older host ignores the request to end and may reopen the chat.
 pub const TIDY_AND_END: Version = Version(84);
@@ -334,6 +335,7 @@ pub const SPOKEN: &[Version] = &[
     ONCE_SCHEDULE,
     BOT_PICTURES,
     BOT_DRAWING,
+    SESSION_CONSOLE_INPUT,
 ];
 
 /// The version two peers work in: the newest both speak, or none.
@@ -411,6 +413,12 @@ impl Hello {
 
     pub fn supports_mobile_effort(&self, negotiated: Version) -> bool {
         negotiated >= MOBILE_EFFORT && self.speaks.contains(&MOBILE_EFFORT)
+    }
+
+    pub fn supports_session_console_input(&self, negotiated: Version) -> bool {
+        self.supports_session_console(negotiated)
+            && negotiated >= SESSION_CONSOLE_INPUT
+            && self.speaks.contains(&SESSION_CONSOLE_INPUT)
     }
 
     pub fn supports_session_console(&self, negotiated: Version) -> bool {
@@ -1193,4 +1201,16 @@ fn dismissing_a_reply_wait_needs_version_95_and_an_advertisement() {
 fn one_time_schedules_are_spoken_at_version_96() {
     assert_eq!(ONCE_SCHEDULE, Version(96));
     assert!(SPOKEN.contains(&ONCE_SCHEDULE));
+}
+
+#[cfg(test)]
+#[test]
+fn console_input_needs_version_100_and_an_advertisement() {
+    let mut host = peer(SPOKEN);
+    assert_eq!(SESSION_CONSOLE_INPUT, Version(100));
+    assert!(host.supports_session_console_input(SESSION_CONSOLE_INPUT));
+    assert!(!host.supports_session_console_input(BOT_DRAWING));
+    host.speaks.retain(|v| *v != SESSION_CONSOLE_INPUT);
+    assert!(!host.supports_session_console_input(SESSION_CONSOLE_INPUT));
+    assert!(host.supports_session_console(SESSION_CONSOLE_INPUT));
 }

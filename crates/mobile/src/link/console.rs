@@ -2,8 +2,7 @@
 //! strictly gated on the host explicitly advertising protocol version 69
 //! (`SESSION_CONSOLE`).
 //!
-//! None is a mutation: each acts on the console as it is now, so each is sent
-//! as it is and never kept to be sent again.
+//! A paste can submit a command, so it needs a mutation stamp.
 
 use super::manage::{self, Sent};
 use super::*;
@@ -23,5 +22,26 @@ pub(crate) async fn send(
     ask: Ask,
     still_current: impl FnOnce() -> bool,
 ) -> Sent {
-    manage::plain_within(remote, identity, ask, supported, still_current, WAIT).await
+    let check: fn(&Hello, Version) -> bool = match &ask {
+        Ask::SendSessionText { .. } => {
+            return manage::stamped(
+                remote,
+                identity,
+                ask,
+                Hello::supports_session_console_input,
+                still_current,
+            )
+            .await;
+        }
+        Ask::SendSessionKeys { keys, .. }
+            if keys
+                .iter()
+                .copied()
+                .any(crate::console::needs_console_input) =>
+        {
+            Hello::supports_session_console_input
+        }
+        _ => supported,
+    };
+    manage::plain_within(remote, identity, ask, check, still_current, WAIT).await
 }

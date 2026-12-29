@@ -61,6 +61,10 @@ fn key_of(key: SessionKey) -> Key {
         SessionKey::Right => Key::new("ArrowRight"),
         SessionKey::Tab => Key::new("Tab"),
         SessionKey::Enter => Key::new("Enter"),
+        SessionKey::Backspace => Key::new("Backspace"),
+        SessionKey::Space => Key::new(" "),
+        SessionKey::BackTab => Key::new("Tab").shift(),
+        SessionKey::CtrlD => Key::new("d").ctrl(),
         SessionKey::CtrlC => Key::new("c").ctrl(),
     }
 }
@@ -107,6 +111,21 @@ pub(super) async fn send_keys(session: &str, keys: &[SessionKey]) -> Result<Answ
     Ok(sent(daemon::daemon().input(id, &input).await))
 }
 
+fn text_input(text: String, submit: bool) -> Result<Vec<Input>, String> {
+    tsumugi_protocol::validate_session_text(&text)?;
+    let mut input = vec![Input::Paste(text)];
+    if submit {
+        input.push(Input::Key(key_of(SessionKey::Enter)));
+    }
+    Ok(input)
+}
+
+pub(super) async fn send_text(session: &str, text: String, submit: bool) -> Result<Answer, String> {
+    let input = text_input(text, submit)?;
+    let (id, _) = reach(session).await?;
+    Ok(sent(daemon::daemon().input(id, &input).await))
+}
+
 fn sent<E: std::fmt::Display>(sent: Result<(), E>) -> Answer {
     match sent {
         Ok(()) => Answer::Done,
@@ -122,7 +141,7 @@ mod tests {
     use tsumugi_model::testing::session;
     use tsumugi_model::{Agent, Rest, Wait};
 
-    const ALL: [SessionKey; 8] = [
+    const ORIGINAL: [SessionKey; 8] = [
         SessionKey::Esc,
         SessionKey::Up,
         SessionKey::Down,
@@ -207,7 +226,7 @@ mod tests {
     #[test]
     fn every_key_of_the_set_is_named_as_a_console_takes_it() {
         // `tsumugi_term`'s own tests pin these names to keys that reach a program.
-        let named: Vec<_> = ALL.iter().map(|key| key_of(*key).key).collect();
+        let named: Vec<_> = ORIGINAL.iter().map(|key| key_of(*key).key).collect();
         assert_eq!(
             named,
             [
@@ -222,7 +241,7 @@ mod tests {
             ]
         );
         assert!(key_of(SessionKey::CtrlC).ctrl);
-        assert!(ALL.iter().filter(|key| key_of(**key).ctrl).count() == 1);
+        assert!(ORIGINAL.iter().filter(|key| key_of(**key).ctrl).count() == 1);
     }
 
     #[test]
@@ -241,9 +260,26 @@ mod tests {
     #[test]
     fn no_key_and_more_keys_than_one_ask_may_carry_are_refused() {
         assert!(presses(&[]).is_err());
-        assert!(presses(&ALL).is_ok());
-        assert_eq!(ALL.len(), MAX_SESSION_KEYS);
+        assert!(presses(&ORIGINAL).is_ok());
+        assert_eq!(ORIGINAL.len(), MAX_SESSION_KEYS);
         let many = vec![SessionKey::Tab; MAX_SESSION_KEYS + 1];
         assert!(presses(&many).is_err());
     }
+}
+
+#[test]
+fn console_input_preserves_paste_and_optional_enter() {
+    assert_eq!(key_of(SessionKey::BackTab), Key::new("Tab").shift());
+    assert_eq!(key_of(SessionKey::Backspace), Key::new("Backspace"));
+    assert_eq!(key_of(SessionKey::Space), Key::new(" "));
+    assert_eq!(key_of(SessionKey::CtrlD), Key::new("d").ctrl());
+    for text in ["日本語", "y", "/compact", "a\nb\t"] {
+        let paste = Input::Paste(text.into());
+        assert_eq!(text_input(text.into(), false).unwrap(), [paste.clone()]);
+        assert_eq!(
+            text_input(text.into(), true).unwrap(),
+            [paste, Input::Key(Key::new("Enter"))]
+        );
+    }
+    assert!(text_input("\x03".into(), true).is_err());
 }

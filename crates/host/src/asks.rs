@@ -503,6 +503,11 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
         } => permission::answer_permission(&session, agent, wait, request, answer).await,
         Ask::InterruptSession { session } => console::interrupt_session(&session).await,
         Ask::ReadSessionScreen { session } => console::read_screen(&session).await,
+        Ask::SendSessionText {
+            session,
+            text,
+            submit,
+        } => console::send_text(&session, text, submit).await,
         Ask::SendSessionKeys { session, keys } => console::send_keys(&session, &keys).await,
         Ask::StartSession(start) => start_session(watched, *start).await,
         Ask::ReadPullRequestComments { pull } => {

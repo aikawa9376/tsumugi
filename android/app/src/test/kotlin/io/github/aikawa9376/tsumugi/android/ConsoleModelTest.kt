@@ -22,6 +22,18 @@ class ConsoleModelTest {
         assertTrue(before.linesChanged(ConsoleReadOutcome.Screen(screen(3uL, "two"))))
     }
 
+    @Test
+    fun copying_the_display_preserves_blank_rows_and_spaces() {
+        assertEquals("  first  \n\n末尾", consoleText(screen(1uL, "  first  ", "", "末尾")).text)
+    }
+
+    @Test
+    fun console_type_has_a_readable_range_even_after_restoring_an_old_preference() {
+        assertEquals(9, consoleFontSize(8))
+        assertEquals(12, consoleFontSize(12))
+        assertEquals(16, consoleFontSize(17))
+    }
+
     private fun button(
         supported: Boolean = true,
         live: Boolean = true,
@@ -175,12 +187,12 @@ class ConsoleModelTest {
     }
 
     @Test
-    fun the_rescue_bar_has_the_minimal_keys_and_asks_before_ctrl_c() {
+    fun the_rescue_bar_confirms_both_control_keys() {
         assertEquals(
-            listOf("Esc", "↑", "↓", "Tab", "Enter", "Ctrl+C"),
+            listOf("Esc", "↑", "↓", "←", "→", "Tab", "Shift+Tab", "Space", "BS", "Enter", "Ctrl+C", "Ctrl+D"),
             RescueKey.entries.map { it.label },
         )
-        assertEquals(listOf(RescueKey.CtrlC), RescueKey.entries.filter { it.confirms })
+        assertEquals(listOf(RescueKey.CtrlC, RescueKey.CtrlD), RescueKey.entries.filter { it.confirms })
         assertEquals(ConsoleKey.CTRL_C, RescueKey.CtrlC.key)
         assertEquals(ConsoleKey.ESC, RescueKey.Esc.key)
     }
@@ -203,10 +215,18 @@ class ConsoleModelTest {
         val actions = ConsoleActions(
             read = { ConsoleReadOutcome.Failed("unused") },
             send = { _, _ -> ConsoleSendOutcome.Sent },
+            sendText = { _, _, _ -> ConsoleSendOutcome.Sent },
+            keyAllowed = { _, extended -> extended },
+            textAllowed = { _, extended -> extended },
         )
         val live = SessionConsole(supported = true, live = true, machine = "m", generation = "g", actions = actions)
         assertEquals(ConsoleSource(SessionKey("m", "s"), "g"), live.source("s"))
         assertTrue(live.available)
+        assertFalse(live.allows(RescueKey.Left))
+        assertFalse(live.allows("y"))
+        val modern = SessionConsole(true, true, "m", "g", actions, inputSupported = true)
+        assertTrue(modern.allows(RescueKey.Left))
+        assertTrue(modern.allows("y"))
         assertFalse(SessionConsole(true, false, "m", null, actions).available)
         assertFalse(SessionConsole(false, true, "m", "g", actions).available)
         assertNull(SessionConsole(true, true, null, "g", actions).source("s"))
