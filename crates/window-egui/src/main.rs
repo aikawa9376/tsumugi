@@ -51,6 +51,9 @@ impl eframe::App for App {
             m.has_focus(sidebar::filter::find()) || m.has_focus(sidebar::filter::rename_id())
         });
         let mut skip_text = false;
+        if !editing && terminal::input(ctx, &mut self.state, &mut raw.events) {
+            return;
+        }
         raw.events.retain(|event| {
             if matches!(event, egui::Event::Text(_)) && std::mem::take(&mut skip_text) {
                 return false;
@@ -116,7 +119,14 @@ impl eframe::App for App {
                     self.state.receive();
                     self.state.timers(ui.ctx());
                     self.state.publish();
+                    self.state.terminals.begin(
+                        ui.ctx(),
+                        frame.wgpu_render_state(),
+                        &self.state,
+                        &self.palette,
+                    );
                     self.shell(ui);
+                    self.state.terminals.end();
                 }
             });
         if ui.ctx().will_discard() {
@@ -169,11 +179,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             } else {
                 (client::State::open(ctx.clone())?, None)
             };
+            let router = pane_router::Router::default().with_terminal(state.terminals.clone());
             Ok(Box::new(App {
                 state,
                 demo,
                 input: Default::default(),
-                router: Default::default(),
+                router,
                 tabs: Default::default(),
                 sidebar: Default::default(),
                 pictures: Default::default(),

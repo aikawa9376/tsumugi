@@ -18,6 +18,7 @@ use tsumugi_window_shared::link::{Link, Route, Toward};
 
 #[derive(Default)]
 pub struct State {
+    pub terminals: crate::terminal::Hub,
     pub view: ViewState,
     pub hosts: Hosts,
     pub readings: Readings,
@@ -159,7 +160,7 @@ impl State {
         }
     }
 
-    pub fn dispatch(&mut self, msg: Msg) {
+    pub fn dispatch(&mut self, mut msg: Msg) {
         if !matches!(
             &msg,
             Msg::WindowMoveOver { .. } | Msg::WindowDragMove(_) | Msg::RenameText { .. }
@@ -172,6 +173,7 @@ impl State {
             }
             _ => None,
         };
+        self.terminals.probe_message(&self.view, &mut msg);
         for effect in step(&mut self.view, msg) {
             match effect {
                 Effect::Host {
@@ -237,6 +239,10 @@ impl State {
                     terminals,
                 }),
                 Effect::Host { request, .. } => unsupported(&request),
+                ref e @ Effect::ReadConsole(_) if self.terminals.effect(&self.view, e) => {
+                    self.dispatch(Msg::ReadingStarted)
+                }
+                ref e if self.terminals.effect(&self.view, e) => {}
                 other => unsupported(&other),
             }
         }

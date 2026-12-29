@@ -28,6 +28,7 @@ tsumugi-core.workspace = true
 tsumugi-model.workspace = true
 tsumugi-protocol.workspace = true
 tsumugi-term.workspace = true
+tsumugi-nvim.workspace = true
 tsumugi-window-shared = { path = "../window-shared" }
 
 [dev-dependencies]

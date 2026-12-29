@@ -1,0 +1,193 @@
+use super::*;
+use eframe::wgpu::FilterMode;
+use felis_grid::image_layout::ImageLayout;
+use felis_protocol::ImageId;
+use felis_render_core::{
+    ImageData, ImageSource,
+    overlay::PreeditOverlay,
+    palette::{Theme, srgb_to_linear_rgba},
+};
+use felis_render_wgpu::{Renderer, RendererConfig};
+use tsumugi_term::{GridFrame, Rgb};
+struct NoImages;
+impl ImageSource for NoImages {
+    fn image_data(&self, _: ImageId) -> Option<ImageData<'_>> {
+        None
+    }
+}
+
+fn theme(frame: &GridFrame) -> Theme {
+    let rgb = |c: Rgb| [c.r, c.g, c.b];
+    let linear = |c| srgb_to_linear_rgba(rgb(c), 1.0);
+    let palette = &frame.palette;
+    let mut theme = Theme {
+        fg: linear(palette.foreground),
+        bg: linear(palette.background),
+        cursor: Some(linear(palette.cursor)),
+        palette: [None; 256],
+    };
+    for (slot, colour) in theme.palette.iter_mut().zip(palette.ansi) {
+        *slot = Some(rgb(colour));
+    }
+    for (&index, &colour) in &frame.indexed {
+        theme.palette[usize::from(index)] = Some(rgb(colour));
+    }
+    theme
+}
+
+pub(super) struct Display {
+    gpu: RenderState,
+    renderer: Renderer,
+    texture: Option<egui::TextureId>,
+    pixels: [u32; 2],
+    font: f32,
+    pub family: String,
+    pub changed: bool,
+    previous: Option<GridFrame>,
+    focused: bool,
+    selection: Option<SelectionRange>,
+    blink: Instant,
+    visible: bool,
+}
+impl Drop for Display {
+    fn drop(&mut self) {
+        if let Some(id) = self.texture {
+            self.gpu.renderer.write().free_texture(&id);
+        }
+    }
+}
+impl Display {
+    pub fn new(gpu: &RenderState, font: f32, family: &str) -> Result<Self, String> {
+        let renderer = Renderer::new_shared(
+            gpu.device.clone(),
+            gpu.queue.clone(),
+            1,
+            1,
+            RendererConfig {
+                font_family: (!family.is_empty()).then(|| family.to_owned()),
+                font_size_physical_px: Some(font),
+                ..Default::default()
+            },
+        )
+        .map_err(|err| err.to_string())?;
+        Ok(Self {
+            gpu: gpu.clone(),
+            renderer,
+            texture: None,
+            pixels: [0; 2],
+            font,
+            family: family.into(),
+            changed: true,
+            previous: None,
+            focused: false,
+            selection: None,
+            blink: Instant::now(),
+            visible: true,
+        })
+    }
+    pub fn resize(&mut self, rect: Rect, scale: f32, font: f32) -> Size {
+        let pixels = [rect.width(), rect.height()].map(|v| (v * scale).round().max(1.) as u32);
+        self.changed = self.pixels != pixels || self.font != font;
+        if self.changed {
+            self.pixels = pixels;
+            self.previous = None;
+            if self.font != font {
+                self.renderer.reload_font_size(font);
+                self.font = font;
+            }
+            self.renderer.resize(pixels[0], pixels[1]);
+            if let Some(view) = self.renderer.sample_view() {
+                let mut painter = self.gpu.renderer.write();
+                if let Some(id) = self.texture {
+                    painter.update_egui_texture_from_wgpu_texture(
+                        &self.gpu.device,
+                        &view,
+                        FilterMode::Nearest,
+                        id,
+                    );
+                } else {
+                    self.texture = Some(painter.register_native_texture(
+                        &self.gpu.device,
+                        &view,
+                        FilterMode::Nearest,
+                    ));
+                }
+            }
+        }
+        let c = self.renderer.cell_metrics();
+        dimensions(pixels, [c.width, c.height], scale)
+    }
+    pub fn paint(
+        &mut self,
+        ui: &egui::Ui,
+        rect: Rect,
+        p: &Pane,
+        focused: bool,
+        blink: bool,
+        selection: Option<SelectionRange>,
+    ) -> Result<(), String> {
+        let force = self.focused != focused || self.selection != selection;
+        let prior = self.previous.as_ref().filter(|_| !force);
+        let next = p.take_grid(prior);
+        let dirty = next.is_some();
+        if let Some(frame) = next {
+            if prior.is_none_or(|old| old.palette != frame.palette || old.indexed != frame.indexed)
+            {
+                self.renderer.set_theme(&theme(&frame));
+            }
+            self.renderer.set_reverse_video(frame.reverse);
+            self.renderer.set_window_focused(focused);
+            self.renderer.set_selection(selection);
+            let c = frame.screen.cursor();
+            self.renderer
+                .set_preedit(
+                    (frame.viewport == 0 && !frame.composed.is_empty()).then(|| PreeditOverlay {
+                        anchor: (c.row, c.col),
+                        text: frame.composed.clone(),
+                        cursor: None,
+                    }),
+                );
+            self.previous = Some(frame);
+            self.focused = focused;
+            self.selection = selection;
+            self.blink = Instant::now();
+        }
+        let Some(frame) = &self.previous else {
+            return Ok(());
+        };
+        let mut visible = true;
+        if blink
+            && focused
+            && frame.viewport == 0
+            && frame.screen.cursor_blink()
+            && frame.screen.cursor().visible
+        {
+            let ms = self.blink.elapsed().as_millis() as u64;
+            visible = ms % 1000 < 500;
+            ui.ctx()
+                .request_repaint_after(Duration::from_millis(500 - ms % 500));
+        }
+        if dirty || visible != self.visible {
+            self.visible = visible;
+            self.renderer.set_cursor_blink_visible(visible);
+            self.renderer
+                .render(
+                    &frame.screen,
+                    &[],
+                    &NoImages,
+                    &ImageLayout::new(),
+                    frame.viewport,
+                    frame.viewport_max,
+                )
+                .map_err(|err| err.to_string())?;
+        }
+        let id = self.texture.ok_or("Terminal texture is unavailable")?;
+        ui.painter().image(
+            id,
+            rect,
+            Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.)),
+            egui::Color32::WHITE,
+        );
+        Ok(())
+    }
+}

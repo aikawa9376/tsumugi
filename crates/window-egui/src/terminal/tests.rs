@@ -1,0 +1,50 @@
+use super::*;
+
+#[test]
+fn a_split_never_requests_an_empty_or_unbounded_grid() {
+    let s = dimensions([2, 100000], [16, 32], 2.);
+    assert_eq!((s.cols, s.rows), (1, 1000));
+    assert_eq!((s.cell_width, s.cell_height), (8., 16.));
+}
+
+#[test]
+fn dragging_backwards_keeps_both_endpoints() {
+    let mut screen = tsumugi_term::Screen {
+        rows: 2,
+        cols: 4,
+        lines: vec![],
+        cursor: None,
+        caret: None,
+        background: Palette::default().background,
+    };
+    for text in ["abcd", "efgh"] {
+        screen.lines.push(tsumugi_term::Line {
+            runs: vec![tsumugi_term::Run {
+                text: text.into(),
+                width: 4,
+                wide: false,
+                apart: false,
+                style: tsumugi_term::Style {
+                    fg: Palette::default().foreground,
+                    bg: None,
+                    bold: false,
+                    italic: false,
+                    underline: false,
+                    strike: false,
+                },
+            }],
+        });
+    }
+    assert_eq!(selected(&screen, range((1, 1), (0, 2))), "cd\nef");
+}
+
+#[test]
+fn session_and_shell_resolve_different_namespaces() {
+    let env = ViewState::default().hosts.environment;
+    assert_eq!(number(&Tab::Terminal(env.clone(), 42)), Some(42));
+    assert_eq!(
+        number(&Tab::Session(env.clone(), tsumugi_model::daemon::hex(42))),
+        Some(42)
+    );
+    assert_eq!(number(&Tab::Session(env, "external".into())), None);
+}

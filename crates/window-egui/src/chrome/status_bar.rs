@@ -23,7 +23,7 @@ pub fn mode(view: &ViewState) -> String {
         direct: view.console.direct,
         next: view.console.send_next,
         answering: console::waits(view),
-        reading: None,
+        reading: view.console.reading.then_some("normal"),
         prompt: view.prompt.mode,
         repeating: view.console.repeat.is_some(),
     }
