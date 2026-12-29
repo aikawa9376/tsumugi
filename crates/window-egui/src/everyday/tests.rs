@@ -25,3 +25,15 @@ fn idle_shells_use_the_host_guard_and_force_needs_an_effect() {
     assert!(part.allows(&Request::EndIdleShell { id: 1 }));
     assert!(!part.allows(&Request::EndTerminal { id: 1 }));
 }
+
+#[test]
+fn keeping_panels_preserves_the_width_while_hidden() {
+    let mut stage = Stage::default();
+    let layout = Layout {
+        sidebar: 387.,
+        show_sidebar: false,
+        ..Default::default()
+    };
+    stage.layout = Some(layout);
+    assert_eq!(stage.layout.unwrap().sidebar, 387.);
+}

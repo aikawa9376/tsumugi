@@ -5,6 +5,7 @@ use eframe::egui;
 use std::{fs, path::PathBuf};
 use tsumugi_core::{effect::Effect, msg::Msg, overlay::context_menu::Target, tree::Organize};
 use tsumugi_protocol::{Ask, Request};
+use tsumugi_window_shared::layout::{Kept, Layout};
 
 mod alerts;
 #[cfg(test)]
@@ -12,6 +13,7 @@ mod tests;
 
 #[derive(Default)]
 struct Stage {
+    layout: Option<Layout>,
     restored: bool,
     alerts: alerts::Alerts,
     plus: Option<egui::Pos2>,
@@ -51,6 +53,7 @@ impl Part for Stage {
     }
     fn effect(&mut self, state: &State, effect: Effect, out: &mut Vec<Msg>) -> Option<Effect> {
         match effect {
+            Effect::KeepLayout(layout) => self.layout = Some(layout),
             Effect::EndShell { environment, id } if environment == state.view.hosts.environment => {
                 if let Some(link) = &state.link {
                     link.send(Request::EndTerminal { id });
@@ -137,12 +140,17 @@ impl Part for Stage {
     fn show(&mut self, ctx: &egui::Context, draw: &mut Draw<'_>) {
         #[cfg(target_os = "linux")]
         attachments::receive(ctx, draw);
+        if let Some(layout) = self.layout.take() {
+            layout.save(&path("layout.json"));
+        }
         self.alerts.show(ctx, draw.state);
         self.plus = ctx
             .data(|d| d.get_temp(attachments::anchor()))
             .or_else(|| ctx.pointer_latest_pos());
         self.anchor = ctx.data(|d| d.get_temp(anchor()));
         if !std::mem::replace(&mut self.restored, true) {
+            draw.out
+                .push(Msg::PanelsKept(Layout::load(&path("layout.json"))));
             draw.out.extend(
                 fs::read(path("notice-mutes.json"))
                     .ok()
