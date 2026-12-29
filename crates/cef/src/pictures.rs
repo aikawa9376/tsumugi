@@ -143,3 +143,28 @@ mod tests {
         assert!(copy.set_len(0).is_err());
     }
 }
+
+#[test]
+fn paste_crosses_the_link_in_one_immutable_bounded_file() {
+    use crate::{Ask, Input};
+    use std::os::unix::fs::FileExt;
+    let (mut out, input) = UnixStream::pair().unwrap();
+    let (ask, file) = paste(2, 7, "abc", "<b>", b"png").unwrap();
+    assert!(file.write_at(b"x", 0).is_err());
+    send(&mut out, &file, &ask).unwrap();
+    let mut reader = Requests::default();
+    assert_eq!(
+        reader.next(&input).unwrap(),
+        Ask::Input {
+            page: 2,
+            event: Input::Paste {
+                id: 7,
+                lengths: [3, 3, 3],
+                data: b"abc<b>png".to_vec()
+            }
+        }
+    );
+    assert!(paste_size([LIMIT, 0, 0]).is_some());
+    assert!(paste_size([LIMIT, 1, 0]).is_none());
+    assert!(paste_size([usize::MAX, 1, 0]).is_none());
+}

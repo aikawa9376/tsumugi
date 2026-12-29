@@ -379,3 +379,109 @@ mod tests {
         assert_eq!(wheel(ScrollDirection::Smooth, (0.5, -0.25)), [-60, 30]);
     }
 }
+
+#[test]
+#[ignore = "requires Wayland and CEF_PATH"]
+fn chromium_pastes_desktop_formats_into_the_focused_frame() {
+    use crate::browser::{
+        engine::{PageEvents, PageStart, testing::TestContext},
+        native_tests::pump,
+    };
+    use gtk::{
+        gdk,
+        gdk_pixbuf::{Colorspace, Pixbuf},
+    };
+    gtk::init().unwrap();
+    if gdk::Display::default().unwrap().type_().name() != "GdkWaylandDisplay" {
+        return;
+    }
+    let window = gtk::Window::new(gtk::WindowType::Toplevel);
+    window.set_default_size(800, 500);
+    let parent = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    let canvas = gtk::DrawingArea::new();
+    parent.pack_start(&canvas, true, true, 0);
+    window.add(&parent);
+    let layer = crate::native_layer::Layer::over(&canvas).unwrap();
+    window.show_all();
+    let data = tempfile::tempdir().unwrap();
+    let path = data.path().join("paste.html");
+    std::fs::write(&path,r#"<input><textarea></textarea><div contenteditable></div><iframe srcdoc="<input>"></iframe>
+    <script>
+    onload = () => {
+      const sub = frames[0].document;
+      for (const doc of [document, sub]) doc.onpaste = e => {
+        e.preventDefault();
+        const d = e.clipboardData;
+        ipc.postMessage([e.target === target, e.isTrusted,
+          d.files[0]?.type || (d.getData('text/html').includes('rich') ? 'html' : d.getData('text/plain'))].join('/'));
+      };
+      const fields = [...document.querySelectorAll('input,textarea,div'), sub.querySelector('input')];
+      window.choose = i => { window.target = fields[i]; target.focus(); ipc.postMessage('focused'); };
+      ipc.postMessage('ready');
+    };
+    </script>"#).unwrap();
+    let [context] = TestContext::chromium([data.path().join("profile")]);
+    let (tx, rx) = std::sync::mpsc::channel();
+    let view = context.page(
+        &layer,
+        PageStart {
+            url: format!("file://{}", path.display()),
+            scripts: vec![],
+        },
+        PageEvents {
+            message: Box::new(move |s| {
+                let _ = tx.send(s);
+            }),
+            ..Default::default()
+        },
+    );
+    view.set_bounds([0., 0., 640., 400.]);
+    view.set_visible(true);
+    let expect = |want: &str| {
+        let start = Instant::now();
+        loop {
+            pump();
+            if let Ok(s) = rx.try_recv() {
+                assert_eq!(s, want);
+                break;
+            }
+            assert!(start.elapsed() < Duration::from_secs(10), "missing {want}");
+        }
+    };
+    expect("ready");
+    let area = view.test_area().unwrap();
+    area.grab_focus();
+    let clipboard = gtk::Clipboard::get(&gdk::SELECTION_CLIPBOARD);
+    let image = Pixbuf::new(Colorspace::Rgb, true, 8, 2, 2).unwrap();
+    image.fill(0xff0000ff);
+    for i in 0..4 {
+        view.evaluate_script(&format!("choose({i})")).unwrap();
+        expect("focused");
+        for kind in ["plain", "html", "image/png"] {
+            match kind {
+                "plain" => clipboard.set_text(kind),
+                "html" => assert!(clipboard.set_with_data(
+                    &[gtk::TargetEntry::new(
+                        "text/html",
+                        gtk::TargetFlags::empty(),
+                        0
+                    )],
+                    |_, s, _| s.set(&gdk::Atom::intern("text/html"), 8, b"<b>rich</b>")
+                )),
+                _ => clipboard.set_image(&image),
+            }
+            let mut e = gdk::Event::new(EventType::KeyPress);
+            let raw = e.downcast_mut::<gdk::EventKey>().unwrap().as_mut();
+            raw.window = area.window().unwrap().to_glib_full();
+            raw.keyval = if i % 2 == 0 { 118 } else { 0xff63 };
+            raw.state = if i % 2 == 0 {
+                M::CONTROL_MASK
+            } else {
+                M::SHIFT_MASK
+            }
+            .bits();
+            area.event(&e);
+            expect(&format!("true/true/{kind}"));
+        }
+    }
+}
