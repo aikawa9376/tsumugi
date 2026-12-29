@@ -571,10 +571,9 @@ pub fn attachments(ui: &mut Ui, draw: &mut Draw<'_>, input: tsumugi_core::attach
                 probe: Box::default(),
             });
         }
-        for path in paths {
-            let name = path.file_name().unwrap_or(path.as_os_str());
-            ui.label(RichText::new(name.to_string_lossy()).size(12.))
-                .on_hover_text(path.display().to_string());
+        let size = egui::vec2(76., 60.);
+        if let Some(path) = crate::conversation::tiles::show(ui, draw, paths, size, true) {
+            draw.out.push(Msg::Detach { from: input, path });
         }
         if !paths.is_empty() && button(ui, draw.theme, Weight::Plain, "Clear", true) {
             draw.out.push(Msg::AttachClear(input));

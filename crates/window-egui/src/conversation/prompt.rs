@@ -105,7 +105,8 @@ impl Editor {
     }
 
     pub fn extra(&self) -> f32 {
-        self.images.len() as f32 * 24. + if self.error.is_some() { 26. } else { 0. }
+        let images = if self.images.is_empty() { 0. } else { 100. };
+        images + if self.error.is_some() { 26. } else { 0. }
     }
     pub fn recall(&mut self, back: bool, sent: Vec<String>) {
         if self.waiting.is_some() {

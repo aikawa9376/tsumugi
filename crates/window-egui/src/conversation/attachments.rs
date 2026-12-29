@@ -68,13 +68,19 @@ impl Editor {
                 draw.out.push(Msg::PromptImages(self.images.clone()));
             }
         }
-        self.images.retain(|path| {
-            !ui.add_enabled(
-                !busy,
-                egui::Button::new(format!("Remove {}", path.display())),
-            )
-            .clicked()
-        });
+        if self.images.is_empty() {
+            return;
+        }
+        let row = egui::ScrollArea::horizontal().id_salt("attached");
+        let removed = row
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    super::tiles::show(ui, draw, &self.images, egui::vec2(96., 80.), !busy)
+                })
+                .inner
+            })
+            .inner;
+        self.images.retain(|path| removed.as_ref() != Some(path));
     }
 }
 pub fn anchor() -> egui::Id {
