@@ -18,7 +18,7 @@ use tsumugi_window_shared::schedules::{INTERVAL_RANGE, Rows, destinations, refus
 #[derive(Default)]
 pub(crate) struct Editor {
     draft: Draft,
-    /// Whether a bot's sheet shows the form, which it opens on demand.
+    /// Whether the form shows, which is opened on demand.
     open: bool,
     /// The running session chosen to be woken, empty for the queue.
     code: String,
@@ -70,9 +70,8 @@ impl Editor {
         owner: Owner,
         editing: &mut bool,
     ) {
-        self.receive(&owner);
+        self.receive();
         let theme = draw.theme;
-        let folds = matches!(owner, Owner::Bot(_));
         ui.push_id("schedules", |ui| {
             if schedules.is_empty() {
                 parts::note(ui, theme, "No schedules yet.");
@@ -82,7 +81,7 @@ impl Editor {
                     self.row(ui, draw, env, schedule, place);
                 });
             }
-            if !folds || self.open {
+            if self.open {
                 self.form(ui, draw, env, owner, editing);
             } else if parts::button(
                 ui,
@@ -97,12 +96,12 @@ impl Editor {
         });
     }
 
-    fn receive(&mut self, owner: &Owner) {
+    fn receive(&mut self) {
         if let Some(answer) = answered(&mut self.saving) {
             match refusal(answer) {
                 None => {
                     self.draft = std::mem::take(&mut self.draft).next();
-                    self.open = !matches!(owner, Owner::Bot(_));
+                    self.open = false;
                 }
                 text => self.error = text,
             }
@@ -303,9 +302,7 @@ impl Editor {
         }
         let ready = free && self.draft.is_ready(&owner);
         ui.horizontal(|ui| {
-            if matches!(owner, Owner::Bot(_))
-                && parts::button(ui, theme, parts::Weight::Plain, "Cancel", free)
-            {
+            if parts::button(ui, theme, parts::Weight::Plain, "Cancel", free) {
                 self.error = None;
                 self.open = false;
             }

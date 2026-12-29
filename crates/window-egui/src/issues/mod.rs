@@ -151,6 +151,10 @@ impl Issues {
             self.blur = true;
             return true;
         }
+        if listing && !self.editing && matches!(event, egui::Event::Text(text) if text == "n") {
+            self.new.start();
+            return true;
+        }
         if listing && !self.editing && self.list.key(state, sheet, event, &mut self.bulk) {
             return true;
         }
@@ -242,6 +246,9 @@ impl Issues {
                  several ways, each in a worktree of its own. One issue runs at a time in each \
                  working directory.",
             );
+            self.new
+                .show(ui, draw, &listed, &mut self.change, &mut self.editing);
+            ui.add_space(6.);
             self.list.show(
                 ui,
                 draw,
@@ -256,8 +263,6 @@ impl Issues {
             );
             self.schedules
                 .directory(ui, draw, env, &self.new.dir, &mut self.editing);
-            self.new
-                .show(ui, draw, &listed, &mut self.change, &mut self.editing);
         }
     }
 }

@@ -26,6 +26,8 @@ pub(super) struct New {
     body: String,
     priority: Priority,
     focus: bool,
+    /// Whether its form shows; the list is read first.
+    pub shown: bool,
 }
 
 impl New {
@@ -39,7 +41,14 @@ impl New {
             body: kept.body.clone(),
             priority: Priority::default(),
             focus: true,
+            shown: !kept.title.is_empty() || !kept.body.is_empty(),
         }
+    }
+
+    /// Shows the form with the keys in its title.
+    pub fn start(&mut self) {
+        self.shown = true;
+        self.focus = true;
     }
 
     fn keep(&self, out: &mut Vec<Msg>) {
@@ -56,6 +65,7 @@ impl New {
         self.title.clear();
         self.body.clear();
         self.priority = Priority::default();
+        self.shown = false;
         self.keep(out);
         out.push(Msg::AttachClear(Input::LocalIssue));
     }
@@ -69,6 +79,15 @@ impl New {
         editing: &mut bool,
     ) {
         let theme = draw.theme;
+        if !self.shown {
+            ui.horizontal(|ui| {
+                if parts::button(ui, theme, parts::Weight::Primary, "New issue…", true) {
+                    self.start();
+                }
+                parts::note(ui, theme, "or press n");
+            });
+            return;
+        }
         parts::section(ui, theme, "New issue");
         ui.add_enabled_ui(!change.busy(), |ui| {
             parts::field(ui, theme, editing, "Working directory", &mut self.dir, 1);
@@ -91,7 +110,15 @@ impl New {
         } else {
             "Save issue"
         };
-        if parts::button(ui, draw.theme, parts::Weight::Primary, label, ready) {
+        let mut save = false;
+        ui.horizontal(|ui| {
+            save = parts::button(ui, draw.theme, parts::Weight::Primary, label, ready);
+            let free = !change.busy();
+            if parts::button(ui, draw.theme, parts::Weight::Plain, "Not now", free) {
+                self.shown = false;
+            }
+        });
+        if save {
             let new = NewLocalIssue {
                 id: self.id.clone(),
                 dir: self.dir.clone().into(),
