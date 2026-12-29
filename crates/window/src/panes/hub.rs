@@ -115,12 +115,35 @@ async fn next_wakeups(
 struct Frames {
     display: Signal<u64>,
     other: Signal<u64>,
+    active_only: Signal<u64>,
+    conversation: Signal<u64>,
 }
 
 impl Frames {
+    fn wake<'a>(
+        &mut self,
+        active: Option<&Tab>,
+        mut woke: Vec<Tab>,
+        shown: impl IntoIterator<Item = &'a Tab>,
+        conversation: impl Fn(&Tab) -> bool,
+    ) -> bool {
+        // The conversation prompt still routes keys to an agent dialog.
+        if active.is_some_and(|tab| woke.contains(tab) && conversation(tab)) {
+            *self.conversation.write() += 1;
+        }
+        visible_consoles(&mut woke, shown, conversation);
+        if woke.is_empty() {
+            return false;
+        }
+        self.redraw(active, &woke);
+        true
+    }
+
     fn redraw(&mut self, active: Option<&Tab>, woke: &[Tab]) {
         if !active.is_some_and(|tab| woke.contains(tab)) {
             *self.other.write() += 1;
+        } else if woke.len() == 1 {
+            *self.active_only.write() += 1;
         }
         *self.display.write() += 1;
     }
@@ -129,17 +152,46 @@ impl Frames {
 #[derive(Clone, Copy)]
 struct ActiveFrame(Memo<u64>);
 
+#[derive(Clone, Copy)]
+struct SplitFrame(Memo<u64>);
+
+#[derive(Clone, Copy)]
+struct ConversationWake(Signal<u64>);
+
 fn use_frames(display: Signal<u64>) -> Frames {
     let other = use_signal(|| 0);
     // Discount only wakeups confined to other splits. Direct writes to the
     // display frame still count, even when several redraws arrive together.
     let active = use_memo(move || display() - other());
     use_context_provider(|| ActiveFrame(active));
-    Frames { display, other }
+    let active_only = use_signal(|| 0);
+    let split = use_memo(move || display() - active_only());
+    use_context_provider(|| SplitFrame(split));
+    let conversation = use_signal(|| 0);
+    use_context_provider(|| ConversationWake(conversation));
+    Frames {
+        conversation,
+        display,
+        other,
+        active_only,
+    }
 }
 
 pub(crate) fn use_active_frame() -> Memo<u64> {
     use_context::<ActiveFrame>().0
+}
+
+pub(crate) fn use_split_frame() -> Memo<u64> {
+    use_context::<SplitFrame>().0
+}
+
+fn visible_consoles<'a>(
+    woke: &mut Vec<Tab>,
+    shown: impl IntoIterator<Item = &'a Tab>,
+    conversation: impl Fn(&Tab) -> bool,
+) {
+    let consoles: Vec<_> = shown.into_iter().filter(|tab| !conversation(tab)).collect();
+    woke.retain(|tab| consoles.contains(&tab));
 }
 
 /// Coalesce wakeups into at most one redraw a frame, and only for the panes
@@ -183,14 +235,16 @@ async fn redraw_woken(
                 close_shell(app, &panes, environment, *id);
             }
         }
-        let on_screen = app
-            .content
-            .peek()
-            .windows
-            .current()
-            .is_some_and(|t| t.windows().iter().any(|w| woke.contains(&w.shows)));
-        if on_screen {
-            frames.redraw(app.content.peek().active(), &woke);
+        let content = app.content.peek();
+        let Some(layout) = content.windows.current() else {
+            continue;
+        };
+        if frames.wake(
+            content.active(),
+            woke,
+            layout.windows().iter().map(|w| &w.shows),
+            |tab| content.conversation(tab),
+        ) {
             drawn.notify_one();
         }
     }
@@ -209,24 +263,85 @@ impl crate::shell::Ui {
     }
 }
 
-/// Tell the host each time the screen of the session shown is drawn anew:
-/// an agent reports no status for a dialog it opens itself, so the host
-/// looks at the screen.
+// Leave room for the next GPU wakeup at CALM before rechecking a lone
+// leading edge. The daemon may still be catching up on that first read.
+const FINAL_CHECK: Duration = Duration::from_millis(225);
+
+async fn dialog_checks<T: Clone + PartialEq>(
+    mut changes: tokio::sync::watch::Receiver<Option<T>>,
+    mut tell: impl FnMut(T),
+) {
+    use tokio::time::{Instant, sleep_until};
+
+    let mut last: Option<(T, Instant, Instant)> = None;
+    let mut due = None;
+    loop {
+        let changed = match due {
+            None => changes.changed().await,
+            Some(deadline) => tokio::select! {
+                changed = changes.changed() => changed,
+                () = sleep_until(deadline) => {
+                    if let Some((target, _, sent)) = &mut last {
+                        tell(target.clone());
+                        *sent = Instant::now();
+                    }
+                    due = None;
+                    continue;
+                }
+            },
+        };
+        if changed.is_err() {
+            return;
+        }
+        let Some(target) = changes.borrow_and_update().clone() else {
+            last = None;
+            due = None;
+            continue;
+        };
+        let now = Instant::now();
+        // Count quiet from the change itself. A trailing check must never
+        // add another interval to the GPU's own coalescing delay.
+        if let Some((previous, woke, sent)) = &mut last
+            && *previous == target
+            && now < *woke + CALM
+        {
+            *woke = now;
+            due = Some(*sent + CALM);
+        } else {
+            tell(target.clone());
+            last = Some((target, now, now));
+            due = Some(now + FINAL_CHECK);
+        }
+    }
+}
+
+/// An agent reports no status for a dialog it opens itself, so the host
+/// looks at the active session’s screen even while its conversation is shown.
 pub(crate) fn use_redraws_told(app: AppCtx) {
     let frame = use_active_frame();
-    let active = use_memo(move || app.content.read().active().cloned());
+    let conversation = use_context::<ConversationWake>().0;
+    let target = use_memo(move || {
+        let content = app.content.read();
+        let tab @ Tab::Session(..) = content.active()? else {
+            return None;
+        };
+        Some((tab.clone(), app.agent_of(Some(tab))))
+    });
+    let changes = use_hook(move || {
+        let (changes, receiver) = tokio::sync::watch::channel(None);
+        spawn(dialog_checks(receiver, move |(tab, agent)| {
+            if let Tab::Session(environment, session) = tab {
+                app.tell_host_in(
+                    &environment,
+                    tsumugi_protocol::Request::Redrawn { session, agent },
+                );
+            }
+        }));
+        changes
+    });
     use_effect(move || {
-        let _ = frame();
-        if let Some(tab @ Tab::Session(_, id)) = &*active.read() {
-            let agent = app.agent_of(Some(tab));
-            app.tell_host_in(
-                tab.environment(),
-                tsumugi_protocol::Request::Redrawn {
-                    session: id.clone(),
-                    agent,
-                },
-            );
-        }
+        let _ = (frame(), conversation());
+        changes.send_replace(target());
     });
 }
 
@@ -240,20 +355,66 @@ mod tests {
     }
 
     #[test]
+    fn a_conversation_never_counts_as_a_visible_console_even_beside_a_waking_shell() {
+        let session = Tab::Session(tsumugi_model::EnvironmentId::new("here"), "a".into());
+        let shell = tab(2);
+        let mut woke = vec![session.clone(), shell.clone(), tab(3)];
+        visible_consoles(&mut woke, [&session, &shell], |t| t == &session);
+        assert_eq!(woke, [shell]);
+        let mut woke = vec![session.clone()];
+        visible_consoles(&mut woke, [&session], |_| true);
+        assert!(woke.is_empty());
+        woke.push(session.clone());
+        visible_consoles(&mut woke, [&session], |_| false);
+        assert_eq!(woke, [session]);
+    }
+
+    #[test]
+    fn only_the_active_conversation_wakes_dialog_checks_without_drawing() {
+        let mut dom = VirtualDom::new(|| {
+            let frame = use_signal(|| 0);
+            let mut frames = use_frames(frame);
+            let session = Tab::Session(tsumugi_model::EnvironmentId::new("here"), "a".into());
+            let shell = tab(2);
+            let shown = [&session, &shell];
+            let conversation = |tab: &Tab| tab == &session;
+            assert!(!frames.wake(Some(&shell), vec![session.clone()], shown, conversation));
+            assert_eq!(*frames.conversation.peek(), 0);
+            assert!(!frames.wake(Some(&session), vec![session.clone()], shown, conversation));
+            assert_eq!(*frames.conversation.peek(), 1);
+            assert_eq!(*frames.display.peek(), 0);
+            assert_eq!(*frames.other.peek(), 0);
+            assert_eq!(*frames.active_only.peek(), 0);
+            assert!(frames.wake(
+                Some(&session),
+                vec![session.clone(), shell.clone()],
+                shown,
+                conversation
+            ));
+            assert_eq!(*frames.conversation.peek(), 2);
+            assert_eq!(*frames.display.peek(), 1);
+            assert_eq!(*frames.other.peek(), 1);
+            assert_eq!(*frames.active_only.peek(), 0);
+            rsx! {}
+        });
+        dom.rebuild_in_place();
+    }
+
+    #[test]
     fn a_shell_in_another_split_advances_the_display_but_not_dialog_or_read() {
         use std::cell::Cell;
-        type Probe = Rc<Cell<Option<(Frames, Memo<u64>)>>>;
+        type Probe = Rc<Cell<Option<(Frames, Memo<u64>, Memo<u64>)>>>;
         let probe = Probe::default();
         let mut dom = VirtualDom::new(|| {
             let frame = use_signal(|| 0);
             let frames = use_frames(frame);
-            use_context::<Probe>().set(Some((frames, use_active_frame())));
+            use_context::<Probe>().set(Some((frames, use_active_frame(), use_split_frame())));
             rsx! {}
         })
         .with_root_context(probe.clone());
         dom.rebuild_in_place();
         dom.in_runtime(|| {
-            let (mut frames, active) = probe.get().unwrap();
+            let (mut frames, active, split) = probe.get().unwrap();
             let a = Tab::Session(tsumugi_model::EnvironmentId::new("here"), "a".into());
             let b = tab(2);
             frames.redraw(Some(&a), std::slice::from_ref(&b));
@@ -269,7 +430,57 @@ mod tests {
             *frames.display.write() += 1;
             frames.redraw(Some(&a), &[b]);
             assert_eq!(*active.read(), 2);
+            assert_eq!(*split.read(), 5);
+            frames.redraw(Some(&a), std::slice::from_ref(&a));
+            assert_eq!(*active.read(), 3);
+            assert_eq!(*split.read(), 5);
         });
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn dialog_checks_lead_space_and_trail_output_without_delaying_a_quiet_key() {
+        let (wake, changes) = tokio::sync::watch::channel(None);
+        let (sent, mut checks) = mpsc::unbounded_channel();
+        let task = tokio::spawn(dialog_checks(changes, move |id| {
+            sent.send((id, Instant::now())).unwrap();
+        }));
+        let start = Instant::now();
+        wake.send_replace(Some(1));
+        assert_eq!(checks.recv().await, Some((1, start)));
+        for _ in 0..3 {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            wake.send_replace(Some(1));
+        }
+        assert_eq!(checks.recv().await, Some((1, start + CALM)));
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        wake.send_replace(Some(1));
+        assert_eq!(checks.recv().await, Some((1, start + CALM * 2)));
+        tokio::time::sleep(CALM * 3).await;
+        let now = Instant::now();
+        wake.send_replace(Some(1));
+        assert_eq!(checks.recv().await, Some((1, now)));
+        assert_eq!(checks.recv().await, Some((1, now + FINAL_CHECK)));
+        drop(wake);
+        task.await.unwrap();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn dialog_checks_switch_at_once_and_stop_outside_sessions() {
+        let (wake, changes) = tokio::sync::watch::channel(None);
+        let (sent, mut checks) = mpsc::unbounded_channel();
+        let task = tokio::spawn(dialog_checks(changes, move |id| {
+            sent.send((id, Instant::now())).unwrap();
+        }));
+        for id in [1, 2] {
+            let now = Instant::now();
+            wake.send_replace(Some(id));
+            assert_eq!(checks.recv().await, Some((id, now)));
+        }
+        wake.send_replace(None);
+        tokio::time::sleep(CALM * 3).await;
+        assert!(checks.try_recv().is_err());
+        drop(wake);
+        task.await.unwrap();
     }
 
     #[tokio::test(start_paused = true)]

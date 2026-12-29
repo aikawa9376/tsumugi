@@ -204,7 +204,14 @@ fn console_frame(
     (summary, (!native).then_some((screen, pictures)))
 }
 
-/// What the pane of `tab` shows, redrawn whenever `frame` moves.
+fn native_page(mut summary: ScreenSummary, focused: bool, ended: bool) -> (ScreenSummary, bool) {
+    if !focused {
+        summary.caret = None;
+    }
+    (summary, ended)
+}
+
+/// What the pane of `tab` shows.
 #[component]
 pub fn ConsoleScreen(
     tab: Tab,
@@ -214,19 +221,48 @@ pub fn ConsoleScreen(
     #[props(default)] active_view: bool,
 ) -> Element {
     let ch = use_cell_height();
-    let _ = frame();
+    let active = crate::panes::use_active_frame();
+    let split = crate::panes::use_split_frame();
     let hub = use_context::<Hub>();
     let app = use_context::<crate::bridge::AppCtx>();
     let remote = app.remote_status_of(tab.environment()).is_some();
     let pane = hub.panes.borrow().get(&tab).cloned();
+    let native = pane
+        .as_deref()
+        .filter(|_| active_view)
+        .and_then(|pane| crate::native_terminal::paint_size(app, &hub, &tab, pane));
+    let layered = native.is_some();
+    // The native layer consumes cells independently. Only the surrounding
+    // page, including its invisible input caret, follows this memo.
+    let page = use_memo(use_reactive(
+        (&tab, &active_view, &layered, &focused, &remote),
+        {
+            let hub = hub.clone();
+            move |(tab, active_view, layered, focused, remote)| {
+                let revision = if active_view { active() } else { split() };
+                if layered && let Some(pane) = hub.panes.borrow().get(&tab) {
+                    #[cfg(unix)]
+                    if hub.gui(&tab).is_some() {
+                        return Err(revision);
+                    }
+                    let ended = if remote {
+                        pane.program_exited()
+                    } else {
+                        pane.exited()
+                    };
+                    return Ok((pane.id(), native_page(pane.summary(), focused, ended)));
+                }
+                Err(revision)
+            }
+        },
+    ));
+    let _ = page();
+    let mut rest = use_signal(|| 0.0);
     let Some(pane) = pane else {
         return rsx! {
             EmptyState { "Attaching…" }
         };
     };
-    let native = active_view
-        .then(|| crate::native_terminal::paint_size(app, &hub, &tab, &pane))
-        .flatten();
     #[cfg(unix)]
     let gui = hub.gui(&tab);
     #[cfg(unix)]
@@ -245,7 +281,6 @@ pub fn ConsoleScreen(
     let hit_width = native.map_or(cell_width, |s| s.cell_width);
     let hit_height = native.map_or(ch, |s| s.cell_height);
     let mut frame = frame;
-    let mut rest = use_signal(|| 0.0);
     // An image the session drew is looked at whole rather than clicked
     // through to the program, which a picture gives nothing to point at.
     let onclick = {
@@ -628,6 +663,25 @@ pub fn Composer(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_page_changes_only_for_visible_caret_background_geometry_or_exit() {
+        let mut screen = ScreenSummary {
+            cols: 80,
+            rows: 25,
+            background: Palette::default().background,
+            caret: Some((3, 9)),
+        };
+        let key = native_page;
+        let before = key(screen, true, false);
+        let hidden = key(screen, false, false);
+        assert_ne!(before, key(screen, true, true));
+        screen.caret = Some((3, 10));
+        assert_ne!(before, key(screen, true, false));
+        assert_eq!(hidden, key(screen, false, false));
+        screen.rows += 1;
+        assert_ne!(hidden, key(screen, false, false));
+    }
 
     #[test]
     fn native_frames_read_only_the_summary_until_a_click() {
