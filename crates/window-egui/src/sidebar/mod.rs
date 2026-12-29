@@ -22,7 +22,7 @@ use tsumugi_core::{
 use tsumugi_model::EnvironmentId;
 use tsumugi_window_shared::{
     browser::retention,
-    bulk_issues::{KeyAction, RowSelection, Selection, TreeRows, key_action, tree_rows},
+    bulk_issues::{KeyAction, Selection, TreeRows, key_action, tree_rows},
 };
 
 /// What every part of the window draws with.
@@ -133,21 +133,13 @@ impl Sidebar {
         self.bulk_rows.reconcile(&mut self.bulk_tree);
     }
 
-    /// Selects a tree issue or task row from a menu action or shortcut.
-    #[allow(dead_code)] // Wired by chrome/menu.rs (Lane F).
-    pub fn select_row(&mut self, state: &State, item: Item, out: &mut Vec<Msg>) {
-        let rows = tree_rows(&state.view.tree, &state.view.hosts, None);
-        let Some((group, issue)) = rows.items.get(&item) else {
-            return;
-        };
-        out.push(Msg::TreeCursor(item));
-        RowSelection::Select.apply(&mut self.bulk_tree, group, &issue.id);
-        self.sync_bulk(&state.view);
+    /// Whether what to do with the rows chosen is asked: it holds the keys.
+    pub fn asking(&self) -> bool {
+        self.bulk_dialog.is_some()
     }
 
     /// Keys for sidebar multi-selection (`Space`, `*`, `Escape`, `F2`) and
     /// while the sidebar's bulk dialog is open.
-    #[allow(dead_code)] // Wired by main.rs (Lane F).
     pub fn input(&mut self, state: &State, event: &egui::Event) -> bool {
         let pressed = |wanted: egui::Key| matches!(event, egui::Event::Key { key, pressed: true, .. } if *key == wanted);
         if self.bulk_dialog.is_some() {

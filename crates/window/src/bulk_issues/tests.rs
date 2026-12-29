@@ -1,12 +1,12 @@
 use std::cell::RefCell;
+use tsumugi_window_shared::bulk_issues::Scope;
 
 use tsumugi_core::tree::nav::Item;
 use tsumugi_model::{EnvironmentId, Key, LocalIssueState as State, Priority};
 use tsumugi_protocol::{Answer, Ask};
 
 use crate::bulk_issues::{
-    Action, Group, Issue, KeyAction, Outcome, Plan, Scope, Selection, issue_item, key_action,
-    numbers,
+    Action, Group, Issue, KeyAction, Outcome, Plan, Selection, issue_item, key_action, numbers,
 };
 
 fn environment(name: &str) -> EnvironmentId {

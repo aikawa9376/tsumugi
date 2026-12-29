@@ -2,12 +2,7 @@
 //! it.
 use super::{Change, Listed, Then, after, edit, held, start};
 use crate::{emoji::plain, forms::parts, sidebar::Draw, theme};
-use eframe::egui::{
-    self, FontId, RichText, Sense, Ui,
-    text::{CCursor, LayoutJob, TextFormat},
-    text_selection::LabelSelectionState,
-};
-use std::ops::Range;
+use eframe::egui::{RichText, Ui};
 use tsumugi_core::{content::Area, details::task_usage_facts, msg::Msg, tone, tree::issue_pulls};
 use tsumugi_model::{Attempt, LocalIssue, LocalIssueState, markdown_issue_references, time};
 use tsumugi_protocol::Ask;
@@ -278,114 +273,37 @@ fn heading(ui: &mut Ui, draw: &Draw<'_>, listed: &Listed<'_>, issue: &LocalIssue
     ui.label(RichText::new(plain(&issue.title)).font(theme::bold(17.)));
 }
 
-#[derive(Debug, PartialEq, Eq)]
-enum Segment<'a> {
-    Text(&'a str),
-    Issue {
-        text: &'a str,
-        id: &'a str,
-        title: &'a str,
-    },
-}
-
-/// Splits `body` into plain runs and inline `#N` references that match a
-/// known issue in `all`.
-fn body_segments<'a>(body: &'a str, all: &'a [LocalIssue]) -> Vec<Segment<'a>> {
-    let mut out = Vec::new();
-    let mut start = 0;
-    for (range, number) in markdown_issue_references(body) {
-        if number == 0 {
-            continue;
-        }
-        let Some(target) = all.iter().find(|issue| issue.number == number) else {
-            continue;
-        };
-        if range.start > start {
-            out.push(Segment::Text(&body[start..range.start]));
-        }
-        out.push(Segment::Issue {
-            text: &body[range.clone()],
-            id: &target.id,
-            title: &target.title,
-        });
-        start = range.end;
-    }
-    if start < body.len() {
-        out.push(Segment::Text(&body[start..]));
-    }
-    out
-}
-
-/// The description, with known `#N` references clickable inline.
+/// The description, and the issues it names.
 fn request(ui: &mut Ui, draw: &mut Draw<'_>, listed: &Listed<'_>, issue: &LocalIssue) {
-    if issue.body.is_empty() {
+    crate::chrome::issue::body(ui, &issue.body, draw);
+    let named: Vec<_> = markdown_issue_references(&issue.body)
+        .into_iter()
+        .filter_map(|(_, number)| {
+            let named = listed
+                .all
+                .iter()
+                .find(|i| number != 0 && i.number == number)?;
+            Some((number, named))
+        })
+        .collect();
+    if named.is_empty() {
         return;
     }
-    let theme = draw.theme;
-    let segments = body_segments(&issue.body, listed.all);
-    let mut job = LayoutJob::default();
-    job.wrap.max_width = ui.available_width().max(40.);
-    let mut plain_fmt = TextFormat::simple(FontId::proportional(14.), theme.var("--text"));
-    plain_fmt.line_height = Some(21.);
-    let mut link_fmt = plain_fmt.clone();
-    link_fmt.color = theme.accent;
-    let mut links: Vec<(Range<usize>, String, String)> = Vec::new();
-    for segment in segments {
-        match segment {
-            Segment::Text(text) => job.append(text, 0., plain_fmt.clone()),
-            Segment::Issue { text, id, title } => {
-                let start = job.text.len();
-                job.append(text, 0., link_fmt.clone());
-                links.push((start..job.text.len(), id.to_owned(), title.to_owned()));
+    ui.horizontal_wrapped(|ui| {
+        parts::note(ui, draw.theme, "Names");
+        let mut seen = std::collections::BTreeSet::new();
+        for (number, named) in named {
+            if seen.insert(number)
+                && ui
+                    .link(format!("#{number}"))
+                    .on_hover_text(&named.title)
+                    .clicked()
+            {
+                draw.out
+                    .push(Msg::LocalIssueShow(listed.env.clone(), named.id.clone()));
             }
         }
-    }
-    let char_bytes: Vec<usize> = job
-        .text
-        .char_indices()
-        .map(|(i, _)| i)
-        .chain(std::iter::once(job.text.len()))
-        .collect();
-    let galley = ui.painter().layout_job(job);
-    let (rect, response) = ui.allocate_exact_size(galley.size(), Sense::click_and_drag());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &issue.body));
-    let over = response.hover_pos().and_then(|pos| {
-        let idx = galley.cursor_from_pos(pos - rect.min).index.0;
-        let at = *char_bytes.get(idx)?;
-        links.iter().find(|(range, _, _)| range.contains(&at))
     });
-    let mut tip = None;
-    if let Some((range, id, title)) = over {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-        let a = char_bytes.partition_point(|b| *b < range.start);
-        let b = char_bytes.partition_point(|b| *b < range.end);
-        for k in a..b.min(char_bytes.len().saturating_sub(1)) {
-            let from = galley.pos_from_cursor(CCursor::new(k)).left_bottom();
-            let to = galley.pos_from_cursor(CCursor::new(k + 1)).left_bottom();
-            if (from.y - to.y).abs() < 1. {
-                ui.painter().line_segment(
-                    [rect.min + from.to_vec2(), rect.min + to.to_vec2()],
-                    (1., theme.accent),
-                );
-            }
-        }
-        if response.clicked() {
-            draw.out
-                .push(Msg::LocalIssueShow(listed.env.clone(), id.clone()));
-        }
-        tip = Some(title.clone());
-    }
-    LabelSelectionState::label_text_selection(
-        ui,
-        &response,
-        rect.min,
-        galley,
-        theme.var("--text"),
-        egui::Stroke::NONE,
-    );
-    if let Some(tip) = tip {
-        response.on_hover_text(tip);
-    }
 }
 
 fn actions(
@@ -470,44 +388,5 @@ fn actions(
     });
     if let Some((ask, then)) = ask {
         change.send(draw.state, listed.env, ask, then);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn issue(number: u64, title: &str) -> LocalIssue {
-        serde_json::from_value(serde_json::json!({
-            "id": format!("id-{number}"), "number": number, "dir": "/r", "title": title,
-            "body": "", "state": "open", "record": null, "session": null, "error": null,
-            "schedule": null, "priority": "normal",
-        }))
-        .unwrap()
-    }
-
-    #[test]
-    fn inline_issue_references_link_only_known_numbers_and_keep_surrounding_text() {
-        let all = [issue(12, "First"), issue(34, "Second")];
-        let body = "Depends on #12, skips #99, `#34`, and opens #34.";
-        let segments = body_segments(body, &all);
-        assert_eq!(
-            segments,
-            vec![
-                Segment::Text("Depends on "),
-                Segment::Issue {
-                    text: "#12",
-                    id: "id-12",
-                    title: "First",
-                },
-                Segment::Text(", skips #99, `#34`, and opens "),
-                Segment::Issue {
-                    text: "#34",
-                    id: "id-34",
-                    title: "Second",
-                },
-                Segment::Text("."),
-            ]
-        );
     }
 }

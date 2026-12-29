@@ -280,8 +280,8 @@ pub(crate) fn sheet_checkbox(
 
 #[cfg(test)]
 mod tests {
-    use super::super::Scope;
     use super::*;
+    use tsumugi_window_shared::bulk_issues::Scope;
     #[test]
     fn modified_click_toggles_menu_and_hold_select_and_plain_click_opens() {
         let group = Group {

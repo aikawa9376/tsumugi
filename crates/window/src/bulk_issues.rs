@@ -17,8 +17,8 @@ pub(crate) use lists::{
     sheet_checkbox, tree_checkbox, tree_controls, tree_key, tree_rows,
 };
 pub(crate) use tsumugi_window_shared::bulk_issues::{
-    Action, Group, Issue, KeyAction, Outcome, Plan, Scope, Selection, SheetList, draft_text,
-    issue_item, key_action, numbers, sheet_group,
+    Action, Group, Issue, KeyAction, Outcome, Plan, Selection, SheetList, draft_text, issue_item,
+    key_action, numbers, sheet_group,
 };
 
 pub(crate) const FOCUS_SHEET_LIST: &str =

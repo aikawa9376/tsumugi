@@ -85,13 +85,6 @@ pub fn rename(ui: &mut egui::Ui, rect: egui::Rect, edit: &Rename, out: &mut Vec<
             .desired_width(rect.width()),
     );
     crate::a11y::field(&r, "Rename session");
-    if r.gained_focus()
-        && let Some(mut state) = TextEdit::load_state(ui.ctx(), r.id)
-    {
-        let range = CCursorRange::two(CCursor::new(0), CCursor::new(text.chars().count()));
-        state.cursor.set_char_range(Some(range));
-        state.store(ui.ctx(), r.id);
-    }
     let environment = edit.environment.clone();
     let id = edit.id.clone();
     let place = edit.place;
@@ -116,6 +109,10 @@ pub fn rename(ui: &mut egui::Ui, rect: egui::Rect, edit: &Rename, out: &mut Vec<
             });
         }
     } else {
+        let mut state = TextEdit::load_state(ui.ctx(), r.id).unwrap_or_default();
+        let all = CCursorRange::two(CCursor::new(0), CCursor::new(edit.text.chars().count()));
+        state.cursor.set_char_range(Some(all));
+        state.store(ui.ctx(), r.id);
         r.request_focus();
     }
 }

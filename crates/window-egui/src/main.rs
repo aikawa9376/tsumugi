@@ -86,7 +86,16 @@ impl eframe::App for App {
             terminal::shortcuts(ctx, &self.state, &mut raw.events, editing);
         }
         raw.events.retain(|event| {
-            if matches!(event, egui::Event::Text(_)) && std::mem::take(&mut skip_text) {
+            if self.sidebar.asking() && self.sidebar.input(&self.state, event) {
+                return false;
+            }
+            if let egui::Event::Text(text) = event
+                && std::mem::take(&mut skip_text)
+            {
+                // No key of its own makes it.
+                if text == "*" && !editing {
+                    self.sidebar.input(&self.state, event);
+                }
                 return false;
             }
             if self.state.view.overlays.confirm.is_some() {
@@ -149,6 +158,11 @@ impl eframe::App for App {
                     return types;
                 }
                 return true;
+            }
+            if !editing && self.sidebar.input(&self.state, event) {
+                self.keys.push(now);
+                skip_text = matches!(event, egui::Event::Key { .. });
+                return false;
             }
             if conversation::input(&self.state, event, &mut out, &mut self.paired) {
                 self.keys.push(now);

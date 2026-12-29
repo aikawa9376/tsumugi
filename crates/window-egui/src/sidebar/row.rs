@@ -438,7 +438,7 @@ impl Row {
             }
             if checkbox.clicked() {
                 draw.out.push(Msg::SidebarPanel(Panel::Tree));
-                draw.out.push(Msg::TreeCursor(item.clone()));
+                draw.out.push(Msg::TreeCursor((*item).clone()));
                 bulk.selection.toggle(group, &issue.id);
                 checkbox_clicked = true;
             }
@@ -600,7 +600,9 @@ impl Row {
             && edit.is_for(env, id, Place::Sidebar)
             && self.target.renames_here(view, selected)
         {
-            filter::rename(ui, name_rect, edit, draw.out);
+            let field =
+                Rect::from_center_size(pos2(name_rect.center().x, y), vec2(name_rect.width(), 22.));
+            filter::rename(ui, field, edit, draw.out);
             return;
         }
         let font = if self.unread || self.meta.is_some() {
@@ -660,7 +662,7 @@ impl Row {
                     match bulk.press.hold(item, pos, Instant::now()) {
                         Some(Hold::Wait(wait)) => ui.ctx().request_repaint_after(wait),
                         Some(Hold::Fired) => {
-                            draw.out.push(Msg::TreeCursor(item.clone()));
+                            draw.out.push(Msg::TreeCursor((*item).clone()));
                             RowSelection::Select.apply(bulk.selection, group, &issue.id);
                         }
                         None => {}
@@ -699,7 +701,7 @@ impl Row {
                 }
                 let mods = ui.input(|i| i.modifiers);
                 if let Some(action) = RowSelection::click(mods.ctrl, mods.mac_cmd) {
-                    draw.out.push(Msg::TreeCursor(item.clone()));
+                    draw.out.push(Msg::TreeCursor((*item).clone()));
                     action.apply(bulk.selection, group, &issue.id);
                     return;
                 }
@@ -708,7 +710,7 @@ impl Row {
                 self.fold && response.interact_pointer_pos().is_some_and(|p| p.x < x),
                 draw.out,
             );
-        } else if let (Some((item, ..)), Some(bulk)) = (&bulk_item, bulk.as_deref_mut())
+        } else if let (Some((item, ..)), Some(bulk)) = (&bulk_item, bulk)
             && !ui.input(|i| i.pointer.primary_down())
         {
             bulk.press.consume(item);

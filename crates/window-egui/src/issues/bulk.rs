@@ -37,7 +37,7 @@ enum Screen {
     Priority,
     Confirm(Plan),
     Working(mpsc::Receiver<Vec<(Issue, Outcome)>>),
-    EnteringBot(EnteringBot),
+    EnteringBot(Box<EnteringBot>),
     Results(Vec<(Issue, Outcome)>),
 }
 
@@ -360,14 +360,14 @@ impl Bulk {
         } else {
             let _ = tx.send(Err("The work connection is unavailable.".into()));
         }
-        Screen::EnteringBot(EnteringBot {
+        Screen::EnteringBot(Box::new(EnteringBot {
             project,
             bot,
             draft,
             before: state.view.content.showing(),
             before_sheet: state.view.overlays.local_issues.clone(),
             step: BotStep::Asking(rx),
-        })
+        }))
     }
 
     /// Sends the changes one after another, on the connection they were
