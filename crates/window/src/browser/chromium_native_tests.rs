@@ -1,11 +1,13 @@
 //! The pages Chromium draws, against the real program. `cargo xtask cef`
-//! builds it, `CEF_PATH` names it and the display is an X11 one.
+//! builds it, `CEF_PATH` names it and the display is X11 or Wayland.
 
 use super::engine::testing::TestContext;
 use super::native_tests::{
     block, pump, reads_and_acts, takes_turns_with_a_console, waits_reads_logs_and_photographs,
 };
 use super::*;
+use gtk::gdk::{self, EventType};
+use gtk::glib::translate::ToGlibPtr;
 use gtk::prelude::*;
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
@@ -162,13 +164,64 @@ fn a_moment() {
 /// Type `key` once X had the time to move the focus that was asked for.
 fn key_after_a_moment(key: &str) {
     a_moment();
-    xdotool(&["key", key]);
+    if !wayland() {
+        return xdotool(&["key", key]);
+    }
+    let target = gtk::Window::list_toplevels()
+        .into_iter()
+        .filter(|w| w.is_visible())
+        .find_map(|w| w.downcast::<gtk::Window>().ok()?.focused_widget())
+        .unwrap();
+    let (symbol, hardware) = match key {
+        "a" => (97, 38),
+        "b" => (98, 56),
+        "c" => (99, 54),
+        "Escape" => (0xff1b, 9),
+        _ => panic!("unknown test key"),
+    };
+    for kind in [EventType::KeyPress, EventType::KeyRelease] {
+        let mut event = gdk::Event::new(kind);
+        let raw = event.downcast_mut::<gdk::EventKey>().unwrap().as_mut();
+        raw.window = target.window().unwrap().to_glib_full();
+        raw.keyval = symbol;
+        raw.hardware_keycode = hardware;
+        raw.send_event = 1;
+        if let Some(keyboard) = target
+            .display()
+            .default_seat()
+            .and_then(|seat| seat.keyboard())
+        {
+            event.set_device(Some(&keyboard))
+        }
+        target.event(&event);
+    }
 }
 
 /// Click the page, which runs `js` for it: Chromium opens no window that the
 /// user did not ask for.
 fn click_opens(view: &dyn PageView, js: &str) {
     value(view, &format!("document.onclick = () => {{ {js} }}; 1"));
+    if wayland() {
+        let area = view.test_area().unwrap();
+        for kind in [EventType::ButtonPress, EventType::ButtonRelease] {
+            let mut event = gdk::Event::new(kind);
+            let raw = event.downcast_mut::<gdk::EventButton>().unwrap().as_mut();
+            raw.window = area.window().unwrap().to_glib_full();
+            raw.x = 100.;
+            raw.y = 100.;
+            raw.button = 1;
+            raw.send_event = 1;
+            if let Some(pointer) = area
+                .display()
+                .default_seat()
+                .and_then(|seat| seat.pointer())
+            {
+                event.set_device(Some(&pointer))
+            }
+            area.event(&event);
+        }
+        return;
+    }
     // The page is under the middle of the window from its top left corner.
     let at = value(view, "[screenX + 100, screenY + 100].map(String)").unwrap();
     let at = |n: usize| at[n].as_str().unwrap().to_owned();
@@ -237,7 +290,7 @@ fn kill(pids: &[i32]) {
 }
 
 #[test]
-#[ignore = "requires an X11 display and the CEF program CEF_PATH names"]
+#[ignore = "requires an X11 or Wayland display and the CEF program CEF_PATH names"]
 fn chromium_draws_the_pages_and_comes_back_after_it_ends() {
     gtk::init().unwrap();
     let site = site();
@@ -443,25 +496,54 @@ fn chromium(directory: PathBuf) -> TestContext {
 }
 
 #[test]
-#[ignore = "requires an X11 display and the CEF program CEF_PATH names"]
+#[ignore = "requires an X11 or Wayland display and the CEF program CEF_PATH names"]
 fn chromium_pages_are_read_and_acted_on_by_an_agent() {
     reads_and_acts(chromium);
 }
 
 #[test]
-#[ignore = "requires an X11 display and the CEF program CEF_PATH names"]
+#[ignore = "requires an X11 or Wayland display and the CEF program CEF_PATH names"]
 fn chromium_pages_are_photographed_and_printed_though_they_are_not_shown() {
     waits_reads_logs_and_photographs(chromium);
 }
 
 #[test]
-#[ignore = "requires an X11 display and the CEF program CEF_PATH names"]
+#[ignore = "requires an X11 or Wayland display and the CEF program CEF_PATH names"]
 fn chromium_pages_and_a_console_are_seen_in_turn_in_one_window() {
-    takes_turns_with_a_console(chromium);
+    gtk::init().unwrap();
+    if !wayland() {
+        return takes_turns_with_a_console(chromium);
+    }
+    // Wayland does not let the client read back a composited window.
+    let (_window, layer) = desk();
+    let data = tempfile::tempdir().unwrap();
+    let context = chromium(data.path().join("profile"));
+    let console = gtk::DrawingArea::new();
+    console.set_size_request(640, 400);
+    layer.fixed.put(&console, 0, 0);
+    let view = context.page(
+        &layer,
+        PageStart {
+            url: "data:text/html,<body style='background:orange'>".into(),
+            scripts: vec![],
+        },
+        PageEvents::default(),
+    );
+    view.set_bounds([0., 0., 640., 400.]);
+    for _ in 0..3 {
+        console.hide();
+        view.set_visible(true);
+        until("a picture on the page", || view.test_attached(false));
+        view.set_visible(false);
+        console.show();
+        until("the console uncovered", || {
+            console.is_mapped() && !view.test_attached(false)
+        });
+    }
 }
 
 #[test]
-#[ignore = "requires an X11 display and the CEF program CEF_PATH names"]
+#[ignore = "requires an X11 or Wayland display and the CEF program CEF_PATH names"]
 fn chromium_pages_are_photographed_though_they_were_never_shown() {
     let (_window, layer) = desk();
     let site = site();
@@ -498,7 +580,7 @@ fn chromium_pages_are_photographed_though_they_were_never_shown() {
 }
 
 #[test]
-#[ignore = "requires an X11 display and the CEF program CEF_PATH names"]
+#[ignore = "requires an X11 or Wayland display and the CEF program CEF_PATH names"]
 fn chromium_pages_say_how_each_of_their_downloads_ended() {
     let (_window, layer) = desk();
     let site = site();
@@ -602,7 +684,7 @@ fn chromium_pages_say_how_each_of_their_downloads_ended() {
 }
 
 #[test]
-#[ignore = "requires an X11 display and the CEF program CEF_PATH names"]
+#[ignore = "requires an X11 or Wayland display and the CEF program CEF_PATH names"]
 fn chromium_pages_pass_on_what_is_done_in_them_and_picks_and_are_searched() {
     let (_window, layer) = desk();
     let site = site();
@@ -730,7 +812,7 @@ fn requests(view: &dyn PageView) -> Vec<String> {
 }
 
 #[test]
-#[ignore = "requires an X11 display and the CEF program CEF_PATH names"]
+#[ignore = "requires an X11 or Wayland display and the CEF program CEF_PATH names"]
 fn chromium_pages_keep_a_log_of_their_frames_and_workers_and_of_what_chromium_says() {
     let (_window, layer) = desk();
     let site = site();
@@ -889,4 +971,55 @@ fn chromium_pages_keep_a_log_of_their_frames_and_workers_and_of_what_chromium_sa
     value(&*view, "console.log({back: true}); 1");
     assert_eq!(lines(&*view), ["log: {\"back\":true}"]);
     assert_eq!(asked_now(), [format!("200 GET {other}/one")]);
+}
+
+fn wayland() -> bool {
+    gdk::Display::default().is_some_and(|display| display.type_().name() == "GdkWaylandDisplay")
+}
+
+#[test]
+#[ignore = "requires a Wayland display and the CEF program CEF_PATH names"]
+fn chromium_receives_wheel_and_select_input_from_gtk() {
+    gtk::init().unwrap();
+    if !wayland() {
+        return;
+    }
+    let (_window, layer) = desk();
+    let data = tempfile::tempdir().unwrap();
+    let context = chromium(data.path().join("profile"));
+    let view = context.page(
+        &layer,
+        PageStart {
+            url: format!("{}/one", site()),
+            scripts: vec![],
+        },
+        PageEvents::default(),
+    );
+    view.set_bounds([0., 0., 640., 400.]);
+    view.set_visible(true);
+    until("the page", || {
+        view.test_attached(false)
+            && value(&*view, "!!document.getElementById('field')") == Some(true.into())
+    });
+    value(&*view, "document.body.style.height='3000px';1");
+    let area = view.test_area().unwrap();
+    let mut event = gdk::Event::new(EventType::Scroll);
+    let raw = event.downcast_mut::<gdk::EventScroll>().unwrap().as_mut();
+    raw.window = area.window().unwrap().to_glib_full();
+    raw.direction = gdk::ffi::GDK_SCROLL_DOWN;
+    raw.x = 100.;
+    raw.y = 100.;
+    area.event(&event);
+    until("a wheel step", || {
+        value(&*view, "scrollY>0") == Some(true.into())
+    });
+    value(
+        &*view,
+        "document.body.innerHTML='<select style=position:fixed;inset:50px;width:150px;height:80px><option>One</option><option>Two</option></select>';1",
+    );
+    a_moment();
+    click_opens(&*view, "");
+    until("the select list", || view.test_attached(true));
+    key_after_a_moment("Escape");
+    until("the list to go away", || !view.test_attached(true));
 }
