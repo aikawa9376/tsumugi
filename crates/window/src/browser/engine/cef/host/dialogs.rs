@@ -135,6 +135,7 @@ pub(super) fn show(area: &gtk::DrawingArea, keys: &Rc<Keys>, event: Surface) {
             let Some(window) = area.window().filter(|_| !items.is_empty()) else {
                 return respond(id, Reply::Command(None));
             };
+            let trigger = keys.menu_trigger.take();
             let menu = gtk::Menu::new();
             menu.set_attach_widget(Some(area));
             let choice = Rc::new(Cell::new(None));
@@ -168,7 +169,7 @@ pub(super) fn show(area: &gtk::DrawingArea, keys: &Rc<Keys>, event: Surface) {
                 &gdk::Rectangle::new(x, y, 1, 1),
                 gdk::Gravity::SouthWest,
                 gdk::Gravity::NorthWest,
-                None,
+                trigger.as_ref(),
             );
         }
         _ => unreachable!(),

@@ -51,6 +51,7 @@ fn virtual_key(symbol: u32) -> i32 {
         0xff50 => 36,
         0xff51..=0xff54 => 37 + (symbol - 0xff51) as i32,
         0xff63 => 45,
+        0xff67 => 93,
         0xffff => 46,
         0xffeb => 91,
         0xffec => 92,
@@ -159,6 +160,18 @@ pub(super) fn listen(area: &gtk::DrawingArea, keys: &Rc<Keys>) -> gtk::IMMultico
         context.reset();
         context.focus_out();
         target.give(false);
+        gtk::glib::Propagation::Proceed
+    });
+    // Chromium asks for a menu after GTK has finished dispatching the
+    // press. Wayland needs that press to authorize the popup grab.
+    let target = keys.clone();
+    area.connect_event(move |_, event| {
+        if matches!(
+            event.event_type(),
+            EventType::ButtonPress | EventType::KeyPress
+        ) {
+            target.menu_trigger.replace(Some(event.clone()));
+        }
         gtk::glib::Propagation::Proceed
     });
     let count = Rc::new(RefCell::new(Clicks::default()));
@@ -357,6 +370,13 @@ impl Clicks {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn menu_and_shift_f10_reach_chromium_as_context_menu_keys() {
+        assert_eq!(virtual_key(0xff67), 93);
+        assert_eq!(virtual_key(0xffc7), 121);
+        assert_eq!(modifiers(M::SHIFT_MASK), 2);
+    }
+
     #[test]
     fn shortcut_codes_follow_the_key_even_when_shift_changes_its_text() {
         assert_eq!(virtual_key(0x71), 81);

@@ -365,7 +365,7 @@ pub(super) fn input(host: &BrowserHost, event: tsumugi_cef::Input) {
 fn drag(host: &BrowserHost, event: tsumugi_cef::Drag) {
     use tsumugi_cef::Drag;
     let copy = DragOperationsMask::from(sys::cef_drag_operations_mask_t::DRAG_OPERATION_COPY);
-    let mouse = |[x, y]| MouseEvent { x, y, modifiers: 0 };
+    let mouse = |[x, y]: [i32; 2]| MouseEvent { x, y, modifiers: 0 };
     match event {
         Drag::Enter(content, at) => {
             let Some(mut data) = drag_data_create() else {

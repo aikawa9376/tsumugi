@@ -103,6 +103,7 @@ pub(super) struct Host {
 /// Who has the keys, and whom to tell.
 #[derive(Default)]
 struct Keys {
+    menu_trigger: RefCell<Option<gtk::gdk::Event>>,
     selection: RefCell<String>,
     drag: drag::Source,
     popup: Cell<Option<([i32; 4], [i32; 2])>>,
@@ -227,6 +228,7 @@ impl Host {
 
     /// The page drawn here, which is told when it has the keys.
     pub fn serve(&self, link: &Rc<Link>, page: PageId) {
+        self.keys.menu_trigger.take();
         {
             let mut s = self.surfaces.borrow_mut();
             s.children = Default::default();
