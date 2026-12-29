@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
+exclude = ["third_party/felis-render-wgpu"]
 default-members = ["crates/tsumugi"]
 
 [workspace.package]

@@ -1,3 +1,4 @@
+// Modified by Tsumugi for shared-device rendering. See README.md.
 #![recursion_limit = "256"]
 
 //! `felis-render-wgpu`: wgpu pipeline, glyph and image atlases, decorations.
@@ -345,6 +346,14 @@ struct Offscreen {
 }
 
 impl Offscreen {
+    fn sample_view(&self) -> TextureView {
+        // egui samples gamma-encoded bytes. An sRGB view would linearize them twice.
+        self.texture.create_view(&TextureViewDescriptor {
+            format: Some(TextureFormat::Rgba8Unorm),
+            ..Default::default()
+        })
+    }
+
     fn new(device: &Device, width: u32, height: u32) -> Self {
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("felis offscreen target"),
@@ -357,8 +366,10 @@ impl Offscreen {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: OFFSCREEN_FORMAT,
-            usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC,
-            view_formats: &[],
+            usage: TextureUsages::RENDER_ATTACHMENT
+                | TextureUsages::COPY_SRC
+                | TextureUsages::TEXTURE_BINDING,
+            view_formats: &[TextureFormat::Rgba8Unorm],
         });
         let view = texture.create_view(&TextureViewDescriptor::default());
         Self {
@@ -569,6 +580,35 @@ impl Renderer {
             &cfg,
             stack,
         ))
+    }
+
+    /// Draw on the caller's device without optional mapped-buffer features.
+    pub fn new_shared(
+        device: Device,
+        queue: Queue,
+        width: u32,
+        height: u32,
+        cfg: RendererConfig,
+    ) -> Result<Self, RendererError> {
+        let cfg = offscreen_config(cfg)?;
+        let stack = resolve_font_stack(None, &cfg)?;
+        Ok(Self::build_offscreen(
+            device,
+            queue,
+            UploadMode::Staged,
+            width,
+            height,
+            &cfg,
+            stack,
+        ))
+    }
+
+    /// A sampleable RGBA8 view. Obtain a fresh view after resizing.
+    pub fn sample_view(&self) -> Option<TextureView> {
+        match &self.target {
+            Target::Offscreen(target) => Some(target.sample_view()),
+            Target::Surface { .. } => None,
+        }
     }
 
     fn build_offscreen(
@@ -2116,6 +2156,23 @@ mod tests {
         renderer
             .render(grid.screen(), &[], &NoImages, &ImageLayout::new(), 0, 0)
             .expect("an offscreen render has no surface to lose");
+    }
+
+    #[test]
+    fn the_shared_target_can_be_sampled_as_gamma_encoded_bytes() {
+        let instance = noop_instance();
+        let (device, _) = warmup::block_on(async {
+            let adapter = request_adapter(&instance, None).await.expect("adapter");
+            request_device(&adapter).await.expect("device")
+        });
+        let target = Offscreen::new(&device, 80, 24);
+        assert!(
+            target
+                .texture
+                .usage()
+                .contains(TextureUsages::TEXTURE_BINDING)
+        );
+        let _ = target.sample_view();
     }
 
     #[test]
