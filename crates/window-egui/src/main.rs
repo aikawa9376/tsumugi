@@ -49,7 +49,8 @@ impl eframe::App for App {
         }
         let mut editing = ctx.memory(|m| {
             m.has_focus(sidebar::filter::find()) || m.has_focus(sidebar::filter::rename_id())
-        });
+        }) || self.router.editing(ctx);
+        let mut out = Vec::new();
         let mut skip_text = false;
         raw.events.retain(|event| {
             if matches!(event, egui::Event::Text(_)) && std::mem::take(&mut skip_text) {
@@ -57,6 +58,13 @@ impl eframe::App for App {
             }
             if self.state.view.overlays.confirm.is_some() {
                 return !matches!(event, egui::Event::Key { .. } | egui::Event::Text(_));
+            }
+            if !editing
+                && self.state.view.content.focus != tsumugi_core::content::Area::Sidebar
+                && self.router.input(&self.state, event, &mut out)
+            {
+                self.keys.push(now);
+                return false;
             }
             if let egui::Event::Key {
                 key,
@@ -90,6 +98,9 @@ impl eframe::App for App {
             }
             editing || !matches!(event, egui::Event::Text(_))
         });
+        for msg in out {
+            self.state.dispatch(msg);
+        }
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
@@ -116,7 +127,7 @@ impl eframe::App for App {
                     self.state.receive();
                     self.state.timers(ui.ctx());
                     self.state.publish();
-                    self.shell(ui);
+                    self.shell(ui, frame.wgpu_render_state());
                 }
             });
         if ui.ctx().will_discard() {
