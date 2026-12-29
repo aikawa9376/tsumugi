@@ -37,6 +37,9 @@ pub struct State {
     pub revision: u64,
     pub retain: Vec<crate::pane_router::Live>,
     preview: Option<(Instant, u64)>,
+    /// When the prompt on its way is taken back, and its number.
+    compose: Option<(Instant, u64)>,
+    started: Option<mpsc::Receiver<crate::conversation::draft::Started>>,
     notice: Option<(Instant, u64, String)>,
     state_file: Option<std::path::PathBuf>,
     events: Option<mpsc::Receiver<Event>>,
@@ -60,6 +63,7 @@ pub fn allowed(request: &Request) -> bool {
             | Request::Release { .. }
             | Request::Redrawn { .. }
             | Request::Typed { .. }
+            | Request::Compose { .. }
     )
 }
 
@@ -144,6 +148,25 @@ impl State {
     }
 
     pub fn receive(&mut self) {
+        if let Some(Ok(started)) = self.started.as_ref().map(mpsc::Receiver::try_recv) {
+            self.started = None;
+            match started {
+                Ok((draft, id)) => {
+                    let env = draft.environment().clone();
+                    self.editors.started(&draft);
+                    self.dispatch(Msg::Relist);
+                    self.dispatch(Msg::Replace {
+                        from: draft,
+                        to: content::Tab::Session(env, id),
+                    });
+                    self.dispatch(Msg::PromptWent(true));
+                }
+                Err(text) => {
+                    self.dispatch(Msg::PromptWent(false));
+                    self.dispatch(Msg::Notice(text));
+                }
+            }
+        }
         if let Some((_, _, rx)) = &self.home
             && let Ok(text) = rx.try_recv()
         {
@@ -172,6 +195,14 @@ impl State {
             if at <= now {
                 self.preview = None;
                 self.dispatch(Msg::PreviewDue(id));
+            } else {
+                ctx.request_repaint_after(at - now);
+            }
+        }
+        if let Some((at, asked)) = self.compose {
+            if at <= now {
+                self.compose = None;
+                self.dispatch(Msg::ComposeLapsed(asked));
             } else {
                 ctx.request_repaint_after(at - now);
             }
@@ -254,6 +285,19 @@ impl State {
                     path,
                     how: Opening::Existing,
                 } => self.dispatch(Msg::OpenFile(environment, path)),
+                Effect::LapseCompose { asked, after } => {
+                    self.compose = Some((Instant::now() + after, asked));
+                }
+                Effect::StartDraft(start) => {
+                    self.compose = None;
+                    if let Some((ctx, ..)) = &self.home {
+                        let (tx, rx) = mpsc::channel();
+                        crate::conversation::draft::start(self, *start, tx, ctx.clone());
+                        self.started = Some(rx);
+                    }
+                }
+                // The editor keeps what is written until it went.
+                Effect::PromptRestore { .. } => {}
                 Effect::PreviewSoon(id) => {
                     self.preview = Some((Instant::now() + Duration::from_millis(120), id))
                 }

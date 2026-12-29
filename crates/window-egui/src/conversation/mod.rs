@@ -1,5 +1,6 @@
 mod complete;
 pub mod document;
+pub mod draft;
 pub(crate) mod home;
 pub mod inline;
 mod nvim;
@@ -141,6 +142,11 @@ impl crate::pane_router::Pane for Pane {
             home::show(ui, draw, environment, project, bot);
             return true;
         }
+        if matches!(tab, Tab::Draft { .. }) {
+            let body = prompt(ui, id, tab, draw);
+            draft::show(ui, draw, tab, body);
+            return true;
+        }
         let client = draw.state;
         let state = &client.view;
         if !state.content.conversation(tab) {
@@ -211,6 +217,10 @@ impl Editors {
         }
         editor.field.as_ref().is_some_and(|f| f.effect(effect))
     }
+    /// The draft of `tab` became a session: what was written went.
+    pub fn started(&mut self, tab: &Tab) {
+        self.0.get_mut().remove(tab);
+    }
     pub fn retain(&mut self, env: &EnvironmentId, sessions: &BTreeSet<String>) {
         self.0
             .get_mut()
@@ -220,8 +230,10 @@ impl Editors {
 
 pub fn prompt(ui: &mut egui::Ui, id: WindowId, tab: &Tab, draw: &mut Draw<'_>) -> egui::Rect {
     let rect = ui.available_rect_before_wrap();
-    let Tab::Session(env, session) = tab else {
-        return rect;
+    let (env, session) = match tab {
+        Tab::Session(env, session) => (env, session.as_str()),
+        Tab::Draft { environment, .. } => (environment, ""),
+        _ => return rect,
     };
     let client = draw.state;
     let state = &client.view;
