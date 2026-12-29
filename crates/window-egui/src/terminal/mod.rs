@@ -1,0 +1,591 @@
+mod demo;
+pub use demo::Demo;
+mod gpu;
+mod keys;
+mod media;
+#[cfg(unix)]
+mod nvim;
+mod reader;
+mod start;
+#[cfg(test)]
+mod tests;
+use crate::{client::State, pane_router};
+use eframe::{
+    egui::{self, Rect, vec2},
+    egui_wgpu::RenderState,
+};
+use felis_render_core::SelectionRange;
+pub use keys::{input, shortcuts};
+use std::{
+    cell::RefCell,
+    collections::{BTreeSet, HashMap},
+    rc::Rc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
+    time::{Duration, Instant},
+};
+use tokio::runtime::Handle;
+use tsumugi_core::{
+    content::{self, Area, Tab, WindowId},
+    effect::Effect,
+    msg::Msg,
+    state::ViewState,
+};
+use tsumugi_model::EnvironmentId;
+use tsumugi_term::{Daemon, Palette, Pane, Screen, Size};
+
+#[derive(Default, Clone)]
+pub struct Hub(Rc<RefCell<Store>>);
+type Checks = tokio::sync::watch::Sender<Option<(String, tsumugi_model::Agent)>>;
+#[derive(Default)]
+struct Store {
+    frames: u64,
+    checks: Option<Checks>,
+    active: Option<Tab>,
+    live: BTreeSet<(EnvironmentId, String)>,
+    typed: std::collections::BTreeMap<u128, u64>,
+    pending: Vec<start::Pending>,
+    ready: HashMap<Tab, start::Ready>,
+    context: Option<Services>,
+    entries: HashMap<Tab, Entry>,
+}
+struct Services {
+    link: tsumugi_window_shared::link::Link,
+    gpu: RenderState,
+    ctx: egui::Context,
+    runtime: Handle,
+    daemon: Daemon,
+    palette: Palette,
+}
+struct Entry {
+    visible: Arc<AtomicBool>,
+    seen: bool,
+    output: Arc<AtomicBool>,
+    attached: mpsc::Receiver<Result<Arc<Pane>, String>>,
+    pane: Option<Arc<Pane>>,
+    error: Option<String>,
+    retry: Instant,
+    display: gpu::Display,
+    images: media::Images,
+    palette: Palette,
+    reader: Option<reader::Reader>,
+    #[cfg(unix)]
+    editor: Option<nvim::Editor>,
+    #[cfg(unix)]
+    reconnect: Option<Instant>,
+    drag: Option<(u16, u16)>,
+    selection: Option<SelectionRange>,
+    scroll: f32,
+    preedit: String,
+}
+fn number(tab: &Tab) -> Option<u128> {
+    match tab {
+        Tab::Session(_, s) => tsumugi_model::daemon::id_of(s),
+        Tab::Terminal(_, id) => Some(*id),
+        _ => None,
+    }
+}
+impl Hub {
+    pub fn frames(&self) -> u64 {
+        self.0.borrow().frames
+    }
+    pub fn visual(&self, view: &ViewState) -> bool {
+        view.console.reading
+            && view
+                .content
+                .active()
+                .and_then(|t| {
+                    self.0
+                        .borrow()
+                        .entries
+                        .get(t)
+                        .and_then(|e| e.reader.as_ref().map(|r| r.visual))
+                })
+                .unwrap_or(false)
+    }
+    pub fn begin(
+        &self,
+        ctx: &egui::Context,
+        gpu: Option<&RenderState>,
+        state: &State,
+        palette: &Palette,
+    ) {
+        let mut s = self.0.borrow_mut();
+        if let (Some(gpu), Some(runtime), Some(link)) = (gpu, &state.runtime, &state.link) {
+            if s.checks.is_none() {
+                let (tx, rx) = tokio::sync::watch::channel(None);
+                let host = link.clone();
+                runtime.spawn(tsumugi_window_shared::dialog::dialog_checks(
+                    rx,
+                    move |(session, agent)| {
+                        let req = tsumugi_protocol::Request::Redrawn { session, agent };
+                        if crate::client::allowed(&req) {
+                            host.send(req);
+                        }
+                    },
+                ));
+                s.checks = Some(tx);
+            }
+            let active = state.view.content.active().filter(|tab| {
+                matches!(tab,Tab::Session(env,_) if env==&state.view.hosts.environment)
+                    && !state.view.content.conversation(tab)
+            });
+            if s.active.as_ref() != active
+                || active
+                    .and_then(|tab| s.entries.get(tab))
+                    .is_some_and(|e| e.output.swap(false, Ordering::Relaxed))
+            {
+                s.active = active.cloned();
+                let target = active.and_then(|tab| match tab {
+                    Tab::Session(env, id) => state
+                        .view
+                        .hosts
+                        .session(env, id)
+                        .map(|(_, session)| (id.clone(), session.agent)),
+                    _ => None,
+                });
+                if let Some(tx) = &s.checks {
+                    tx.send_replace(target);
+                }
+            }
+            s.context = Some(Services {
+                ctx: ctx.clone(),
+                link: link.clone(),
+                gpu: gpu.clone(),
+                runtime: runtime.clone(),
+                daemon: link.daemon(),
+                palette: palette.clone(),
+            });
+        }
+        for e in s.entries.values_mut() {
+            e.seen = false;
+        }
+    }
+    pub fn end(&self) {
+        for e in self.0.borrow_mut().entries.values_mut() {
+            if !e.seen && e.visible.swap(false, Ordering::Relaxed) {
+                e.reader = None;
+                #[cfg(unix)]
+                {
+                    e.editor = None;
+                    e.reconnect = None;
+                }
+                e.compose(String::new());
+            }
+        }
+    }
+}
+impl pane_router::Pane for Hub {
+    fn retain(
+        &mut self,
+        env: &EnvironmentId,
+        sessions: &BTreeSet<String>,
+        terminals: &BTreeSet<u128>,
+    ) {
+        self.0.borrow_mut().entries.retain(|tab, _| {
+            tab.environment() != env
+                || match tab {
+                    Tab::Session(_, s) => sessions.contains(s),
+                    Tab::Terminal(_, n) => terminals.contains(n),
+                    _ => false,
+                }
+        });
+    }
+    fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        id: WindowId,
+        tab: &Tab,
+        draw: &mut crate::sidebar::Draw<'_>,
+    ) -> bool {
+        let (view, out) = (&draw.state.view, &mut *draw.out);
+        let Some(n) = number(tab) else { return false };
+        if view.content.conversation(tab) || tab.environment() != &view.hosts.environment {
+            return false;
+        }
+        let mut store = self.0.borrow_mut();
+        let Store {
+            context,
+            entries,
+            ready,
+            frames,
+            ..
+        } = &mut *store;
+        let Some(s) = context else { return false };
+        if content::runs_nothing(&view.hosts, tab) {
+            entries.remove(tab);
+            if let Some((message, tail)) = content::exit_of(&view.hosts, tab) {
+                ui.label(message);
+                ui.monospace(tail);
+            } else {
+                ui.label("Program unavailable");
+            }
+            return true;
+        }
+        let rect = ui.available_rect_before_wrap();
+        if !ui.is_visible() || !rect.is_positive() || !ui.is_rect_visible(rect) {
+            return true;
+        }
+        let scale = ui.ctx().pixels_per_point();
+        let snap = |p: egui::Pos2| ((p.to_vec2() * scale).round() / scale).to_pos2();
+        let rect = Rect::from_min_max(snap(rect.min), snap(rect.max));
+        let settings = &view.config.settings;
+        let font = settings.font_size as f32 * scale;
+        let family = &settings.font_family;
+        if entries.get(tab).is_some_and(|e| {
+            e.display.family != *family || e.error.is_some() && Instant::now() >= e.retry
+        }) {
+            entries.remove(tab);
+        }
+        if !entries.contains_key(tab) {
+            match Entry::new(ui.ctx(), s, n, rect, font, family, ready.remove(tab)) {
+                Ok(e) => {
+                    entries.insert(tab.clone(), e);
+                }
+                Err(err) => {
+                    ui.label(err);
+                    return true;
+                }
+            }
+        }
+        let e = entries.get_mut(tab).unwrap();
+        e.seen = true;
+        e.visible.store(true, Ordering::Relaxed);
+        if let Ok(result) = e.attached.try_recv() {
+            match result {
+                Ok(p) => e.pane = Some(p),
+                Err(err) => e.fail(err),
+            }
+        }
+        if let Some(p) = &e.pane
+            && p.exited()
+            && e.error.is_none()
+        {
+            if p.program_exited() {
+                if let Tab::Terminal(env, id) = tab
+                    && tsumugi_core::tree::terminals(view.hosts.work(env))
+                        .iter()
+                        .any(|t| {
+                            t.id == *id && t.program != tsumugi_model::TerminalProgram::Command
+                        })
+                {
+                    out.push(Msg::ShellClosed {
+                        environment: env.clone(),
+                        id: *id,
+                    });
+                }
+                ui.label("Program exited");
+                return true;
+            }
+            e.fail("Terminal disconnected".into());
+        }
+        if let Some(err) = &e.error {
+            ui.label(err.as_str());
+            ui.ctx()
+                .request_repaint_after(e.retry.saturating_duration_since(Instant::now()));
+            return true;
+        }
+        let Some(p) = e.pane.clone() else {
+            ui.label("Attaching…");
+            return true;
+        };
+        if e.palette != s.palette {
+            p.set_palette(&s.palette);
+            e.palette = s.palette.clone();
+        }
+        let focused = view.content.windows.focused_window() == Some(id)
+            && view.content.focus == Area::Console
+            && tsumugi_core::overlay::holder(view).is_none();
+        if !focused && !e.preedit.is_empty() {
+            e.compose(String::new());
+        }
+        let size = e.display.resize(rect, scale, font);
+        if e.display.changed {
+            e.images.dirty.store(true, Ordering::Relaxed);
+            p.resize(size);
+            e.selection = None;
+        }
+        if !view.console.reading || view.content.active() != Some(tab) {
+            e.reader = None;
+        }
+        #[cfg(unix)]
+        {
+            if e.editor.as_ref().is_some_and(nvim::Editor::ended) {
+                e.editor = None;
+                e.reconnect = Some(Instant::now() + Duration::from_secs(2));
+            }
+            if e.editor.is_none() {
+                if let Some(at) = e.reconnect
+                    && at > Instant::now()
+                {
+                    ui.ctx()
+                        .request_repaint_after(at.saturating_duration_since(Instant::now()));
+                } else {
+                    e.editor = nvim::Editor::attach(s, view, tab, size, e.visible.clone());
+                }
+            }
+        }
+        e.pointer(ui, rect, id, out, &p, size);
+        let mut caret = p.summary().caret;
+        #[cfg(unix)]
+        let editor = e
+            .editor
+            .as_mut()
+            .and_then(|g| g.show(ui, rect, size, &e.palette, &e.preedit));
+        #[cfg(not(unix))]
+        let editor = None;
+        if let Some(cursor) = editor {
+            caret = cursor;
+        } else if let Some(reader) = &mut e.reader {
+            reader.show(ui, rect, size, out, &mut caret, &e.preedit);
+        } else if let Err(err) = e.display.paint(
+            ui,
+            rect,
+            &p,
+            focused,
+            settings.console.cursor_blink,
+            e.selection,
+        ) {
+            e.fail(err);
+            ui.ctx().request_repaint();
+        }
+        if editor.is_none() && e.reader.is_none() {
+            e.images.show(s, ui, rect, size, &p);
+        }
+        *frames += std::mem::take(&mut e.display.submissions);
+        if focused && let Some((row, col)) = caret {
+            let origin = rect.min
+                + vec2(
+                    col as f32 * size.cell_width as f32,
+                    row as f32 * size.cell_height as f32,
+                );
+            ui.ctx().output_mut(|o| {
+                o.ime = Some(egui::output::IMEOutput {
+                    purpose: egui::IMEPurpose::Normal,
+                    rect,
+                    cursor_rect: Rect::from_min_size(origin, vec2(1., size.cell_height as f32)),
+                    should_interrupt_composition: false,
+                })
+            });
+        }
+        true
+    }
+}
+impl Entry {
+    fn new(
+        ctx: &egui::Context,
+        s: &Services,
+        id: u128,
+        rect: Rect,
+        font: f32,
+        family: &str,
+        ready: Option<start::Ready>,
+    ) -> Result<Self, String> {
+        let mut display = gpu::Display::new(&s.gpu, font, family)?;
+        let size = display.resize(rect, ctx.pixels_per_point(), font);
+        let (tx, attached) = mpsc::channel();
+        let mut images = media::Images::default();
+        let output = Arc::new(AtomicBool::new(true));
+        let (visible, pane, palette) = if let Some(r) = ready {
+            r.pane.resize(size);
+            images.dirty = r.dirty;
+            (r.visible, Some(r.pane), r.palette)
+        } else {
+            let visible = Arc::new(AtomicBool::new(true));
+            let on = visible.clone();
+            let changed = output.clone();
+
+            let dirty = images.dirty.clone();
+            dirty.store(true, Ordering::Relaxed);
+            let ctx = ctx.clone();
+            let daemon = s.daemon.clone();
+            let palette = s.palette.clone();
+            s.runtime.spawn(async move {
+                let wake = ctx.clone();
+                let result = Pane::attach(&daemon, id, size, &palette, move || {
+                    dirty.store(true, Ordering::Relaxed);
+                    changed.store(true, Ordering::Relaxed);
+                    if on.load(Ordering::Relaxed) {
+                        wake.request_repaint();
+                    }
+                })
+                .await
+                .map(Arc::new)
+                .map_err(|err| err.to_string());
+                if tx.send(result).is_ok() {
+                    ctx.request_repaint();
+                }
+            });
+            (visible, None, s.palette.clone())
+        };
+        Ok(Self {
+            visible,
+            seen: true,
+            output,
+            attached,
+            pane,
+            error: None,
+            retry: Instant::now(),
+            display,
+            images,
+            palette,
+            reader: None,
+            #[cfg(unix)]
+            editor: None,
+            #[cfg(unix)]
+            reconnect: None,
+            drag: None,
+            selection: None,
+            scroll: 0.,
+            preedit: String::new(),
+        })
+    }
+    fn fail(&mut self, error: String) {
+        self.error = Some(error);
+        self.retry = Instant::now() + Duration::from_secs(2);
+    }
+    fn compose(&mut self, text: String) {
+        if let Some(p) = &self.pane {
+            p.compose(text.clone());
+        }
+        self.preedit = text;
+    }
+    fn pointer(
+        &mut self,
+        ui: &mut egui::Ui,
+        rect: Rect,
+        id: WindowId,
+        out: &mut Vec<Msg>,
+        p: &Pane,
+        size: Size,
+    ) {
+        let r = ui.interact(
+            rect,
+            ui.make_persistent_id("console"),
+            egui::Sense::click_and_drag(),
+        );
+        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, "Terminal"));
+        let cell = |pos: egui::Pos2| {
+            let d = pos - rect.min;
+            (
+                ((d.y / size.cell_height as f32) as u16).min(size.rows - 1),
+                ((d.x / size.cell_width as f32) as u16).min(size.cols - 1),
+            )
+        };
+        if r.clicked() || r.drag_started() {
+            out.extend([Msg::WindowFocus(id), Msg::Focus(Area::Console)]);
+            self.selection = None;
+        }
+        if r.drag_started() {
+            self.drag = ui.input(|i| i.pointer.press_origin()).map(cell);
+        }
+        if let Some(pos) = ui.input(|i| i.pointer.interact_pos()) {
+            let at = cell(pos);
+            let (col, row) = (at.1 as usize, at.0 as usize);
+            #[cfg(unix)]
+            if let Some(gui) = self.editor.as_ref().filter(|g| g.ready()) {
+                if r.clicked() {
+                    gui.click(col, row);
+                }
+                if r.hovered() {
+                    self.scroll +=
+                        ui.input(|i| i.smooth_scroll_delta().y) / size.cell_height as f32;
+                    let lines = self.scroll.trunc() as i32;
+                    self.scroll -= lines as f32;
+                    if lines != 0 {
+                        gui.wheel(lines, col, row);
+                    }
+                }
+                return;
+            }
+            if r.hovered() {
+                self.scroll += ui.input(|i| i.smooth_scroll_delta().y) / size.cell_height as f32;
+                let lines = self.scroll.trunc() as i32;
+                self.scroll -= lines as f32;
+                if lines != 0 {
+                    self.selection = None;
+                    if let Some(reader) = &self.reader {
+                        reader.scroll(lines, p)
+                    } else {
+                        p.wheel(lines, col, row)
+                    }
+                }
+            }
+            if r.hovered()
+                && self.reader.is_none()
+                && ui.input(|i| i.modifiers.command)
+                && let Some(uri) = self
+                    .display
+                    .previous
+                    .as_ref()
+                    .and_then(|f| media::link(&f.screen, at))
+            {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                if r.clicked() {
+                    ui.ctx().open_url(egui::OpenUrl::new_tab(uri));
+                    return;
+                }
+            }
+            if r.clicked() && p.takes_mouse() {
+                if let Some(r) = &self.reader {
+                    r.click(p, col, row)
+                } else {
+                    p.click(col, row);
+                }
+            }
+            if let Some(from) = self.drag
+                && (r.dragged() || r.drag_stopped())
+                && self.reader.is_none()
+            {
+                self.selection = Some(range(from, at));
+            }
+        }
+        if r.drag_stopped() {
+            self.drag = None;
+            if let Some(range) = self.selection {
+                ui.ctx().copy_text(selected(&p.screen(), range));
+            }
+        }
+    }
+}
+fn range(a: (u16, u16), b: (u16, u16)) -> SelectionRange {
+    SelectionRange {
+        start: a.min(b),
+        end: a.max(b),
+        rectangle: false,
+    }
+}
+fn selected(screen: &Screen, s: SelectionRange) -> String {
+    (s.start.0..=s.end.0)
+        .filter_map(|row| {
+            let line = screen.lines.get(row as usize)?;
+            let text = line.text();
+            let mut start = if row == s.start.0 {
+                s.start.1 as usize
+            } else {
+                0
+            };
+            if start > 0 && line.wide_at(start - 1) {
+                start -= 1;
+            }
+            let end = if row == s.end.0 {
+                line.byte_at(s.end.1 as usize + 1)
+            } else {
+                text.len()
+            };
+            Some(text[line.byte_at(start)..end].trim_end().to_owned())
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+fn dimensions([w, h]: [u32; 2], [x, y]: [u32; 2], scale: f32) -> Size {
+    Size {
+        cols: (w / x.max(1)).clamp(1, 1000) as u16,
+        rows: (h / y.max(1)).clamp(1, 1000) as u16,
+        cell_width: x as f64 / scale as f64,
+        cell_height: y as f64 / scale as f64,
+    }
+}

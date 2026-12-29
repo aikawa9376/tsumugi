@@ -1,0 +1,103 @@
+use super::*;
+
+#[test]
+fn a_split_never_requests_an_empty_or_unbounded_grid() {
+    let s = dimensions([2, 100000], [16, 32], 2.);
+    assert_eq!((s.cols, s.rows), (1, 1000));
+    assert_eq!((s.cell_width, s.cell_height), (8., 16.));
+}
+
+#[test]
+fn dragging_backwards_keeps_both_endpoints() {
+    let mut screen = tsumugi_term::Screen {
+        rows: 2,
+        cols: 4,
+        lines: vec![],
+        cursor: None,
+        caret: None,
+        background: Palette::default().background,
+    };
+    for text in ["abcd", "efgh"] {
+        screen.lines.push(tsumugi_term::Line {
+            runs: vec![tsumugi_term::Run {
+                text: text.into(),
+                width: 4,
+                wide: false,
+                apart: false,
+                style: tsumugi_term::Style {
+                    fg: Palette::default().foreground,
+                    bg: None,
+                    bold: false,
+                    italic: false,
+                    underline: false,
+                    strike: false,
+                },
+            }],
+        });
+    }
+    assert_eq!(selected(&screen, range((1, 1), (0, 2))), "cd\nef");
+}
+
+#[test]
+fn session_and_shell_resolve_different_namespaces() {
+    let env = ViewState::default().hosts.environment;
+    assert_eq!(number(&Tab::Terminal(env.clone(), 42)), Some(42));
+    assert_eq!(
+        number(&Tab::Session(env.clone(), tsumugi_model::daemon::hex(42))),
+        Some(42)
+    );
+    assert_eq!(number(&Tab::Session(env, "external".into())), None);
+}
+
+#[test]
+fn launch_and_release_do_not_grant_permission_to_end_a_session() {
+    use tsumugi_protocol::Request;
+    assert!(crate::client::allowed(&Request::Release { id: 42 }));
+    assert!(crate::client::allowed(&Request::TerminalClosed { id: 42 }));
+    assert!(!crate::client::allowed(&Request::Relist));
+}
+
+#[test]
+fn vim_control_letters_stay_keys_and_shift_uses_clipboard() {
+    use egui::{Key, Modifiers};
+    for key in [Key::C, Key::V, Key::X] {
+        assert!(keys::clipboard(key, Modifiers::CTRL, true).is_none());
+        assert!(keys::clipboard(key, Modifiers::CTRL | Modifiers::SHIFT, true).is_some());
+        assert!(keys::clipboard(key, Modifiers::CTRL, false).is_some());
+    }
+}
+
+#[test]
+fn one_terminal_keystroke_consumes_its_text_without_selecting_a_tab() {
+    let mut state = State::default();
+    let env = state.view.hosts.environment.clone();
+    state
+        .view
+        .content
+        .windows
+        .open_tab(Tab::Terminal(env.clone(), 1));
+    let shown = Tab::Terminal(env, 2);
+    state.view.content.windows.open_tab(shown.clone());
+    state.view.content.focus = Area::Console;
+    let mut events = vec![
+        egui::Event::Key {
+            key: egui::Key::Num1,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Default::default(),
+        },
+        egui::Event::Text("1".into()),
+    ];
+    let mut times = Vec::new();
+    assert!(input(
+        &egui::Context::default(),
+        &mut state,
+        &mut events,
+        &mut times,
+        Instant::now()
+    ));
+    assert!(events.is_empty());
+    assert_eq!(times.len(), 1);
+    assert_eq!(state.view.content.active(), Some(&shown));
+}

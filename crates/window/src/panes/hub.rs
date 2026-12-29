@@ -73,9 +73,9 @@ pub(crate) fn use_hub(app: AppCtx, local: Local) -> Hub {
 /// The longest a console's redraws are held back: one frame.
 pub(crate) const FRAME: Duration = Duration::from_millis(16);
 
-/// How often the page follows a console the GPU layer draws by itself: for
-/// where the caret is, and for what the host is told of the screen.
-const CALM: Duration = Duration::from_millis(200);
+#[cfg(test)]
+use tsumugi_window_shared::dialog::FINAL_CHECK;
+use tsumugi_window_shared::dialog::{CALM, dialog_checks};
 
 /// The tabs woken for the next redraw. A wakeup after a quiet frame is
 /// answered at once, so a key's echo is not held back; wakeups that follow
@@ -254,58 +254,6 @@ impl crate::shell::Ui {
         }
         let mut signal = self.hub.palette;
         signal.set(palette);
-    }
-}
-
-// Leave room for the next GPU wakeup at CALM before rechecking a lone
-// leading edge. The daemon may still be catching up on that first read.
-const FINAL_CHECK: Duration = Duration::from_millis(225);
-
-async fn dialog_checks<T: Clone + PartialEq>(
-    mut changes: tokio::sync::watch::Receiver<Option<T>>,
-    mut tell: impl FnMut(T),
-) {
-    use tokio::time::{Instant, sleep_until};
-
-    let mut last: Option<(T, Instant, Instant)> = None;
-    let mut due = None;
-    loop {
-        let changed = match due {
-            None => changes.changed().await,
-            Some(deadline) => tokio::select! {
-                changed = changes.changed() => changed,
-                () = sleep_until(deadline) => {
-                    if let Some((target, _, sent)) = &mut last {
-                        tell(target.clone());
-                        *sent = Instant::now();
-                    }
-                    due = None;
-                    continue;
-                }
-            },
-        };
-        if changed.is_err() {
-            return;
-        }
-        let Some(target) = changes.borrow_and_update().clone() else {
-            last = None;
-            due = None;
-            continue;
-        };
-        let now = Instant::now();
-        // Count quiet from the change itself. A trailing check must never
-        // add another interval to the GPU's own coalescing delay.
-        if let Some((previous, woke, sent)) = &mut last
-            && *previous == target
-            && now < *woke + CALM
-        {
-            *woke = now;
-            due = Some(*sent + CALM);
-        } else {
-            tell(target.clone());
-            last = Some((target, now, now));
-            due = Some(now + FINAL_CHECK);
-        }
     }
 }
 

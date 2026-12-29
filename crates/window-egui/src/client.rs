@@ -20,6 +20,7 @@ use tsumugi_window_shared::link::{Link, Route, Toward};
 pub struct State {
     pub recalls: std::cell::Cell<Vec<crate::conversation::Recall>>,
     home: Option<(egui::Context, mpsc::Sender<String>, mpsc::Receiver<String>)>,
+    pub terminals: crate::terminal::Hub,
     pub view: ViewState,
     pub hosts: Hosts,
     pub readings: Readings,
@@ -46,6 +47,11 @@ pub fn allowed(request: &Request) -> bool {
             | Request::History { .. }
             | Request::CommandsWanted
             | Request::Rename { .. }
+            | Request::TerminalOpened { .. }
+            | Request::TerminalClosed { .. }
+            | Request::Release { .. }
+            | Request::Redrawn { .. }
+            | Request::Typed { .. }
     )
 }
 
@@ -135,6 +141,9 @@ impl State {
         {
             self.problem = Some(text);
         }
+        for msg in self.terminals.receive() {
+            self.dispatch(msg);
+        }
         while let Some(event) = self.events.as_ref().and_then(|rx| rx.try_recv().ok()) {
             match &event {
                 Event::Snapshot(_) => self.problem = None,
@@ -170,7 +179,7 @@ impl State {
         }
     }
 
-    pub fn dispatch(&mut self, msg: Msg) {
+    pub fn dispatch(&mut self, mut msg: Msg) {
         if !matches!(
             &msg,
             Msg::WindowMoveOver { .. } | Msg::WindowDragMove(_) | Msg::RenameText { .. }
@@ -190,6 +199,7 @@ impl State {
             }
             _ => None,
         };
+        self.terminals.probe_message(&self.view, &mut msg);
         for effect in step(&mut self.view, msg) {
             match effect {
                 Effect::Host {
@@ -277,6 +287,10 @@ impl State {
                     }
                 }
                 Effect::Host { request, .. } => unsupported(&request),
+                ref e @ Effect::ReadConsole(_) if self.terminals.effect(&self.view, e) => {
+                    self.dispatch(Msg::ReadingStarted)
+                }
+                ref e if self.terminals.effect(&self.view, e) => {}
                 other => unsupported(&other),
             }
         }

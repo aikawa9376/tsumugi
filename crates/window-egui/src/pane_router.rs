@@ -68,6 +68,10 @@ macro_rules! viewers {
 viewers!(conversation);
 
 impl Router {
+    pub fn with_terminal(mut self, pane: crate::terminal::Hub) -> Self {
+        self.panes.insert(0, Box::new(pane));
+        self
+    }
     pub fn retain(&mut self, live: Live) {
         for pane in &mut self.panes {
             pane.retain(&live.environment, &live.sessions, &live.terminals);

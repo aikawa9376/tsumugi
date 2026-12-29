@@ -53,6 +53,10 @@ impl eframe::App for App {
         }) || self.router.editing(ctx);
         let mut out = Vec::new();
         let mut skip_text = false;
+        terminal::shortcuts(ctx, &self.state, &mut raw.events, editing);
+        if !editing && terminal::input(ctx, &mut self.state, &mut raw.events, &mut self.keys, now) {
+            return;
+        }
         raw.events.retain(|event| {
             if matches!(event, egui::Event::Text(_)) && std::mem::take(&mut skip_text) {
                 return false;
@@ -128,7 +132,14 @@ impl eframe::App for App {
                     self.state.receive();
                     self.state.timers(ui.ctx());
                     self.state.publish();
+                    self.state.terminals.begin(
+                        ui.ctx(),
+                        frame.wgpu_render_state(),
+                        &self.state,
+                        &self.palette,
+                    );
                     self.shell(ui, frame.wgpu_render_state());
+                    self.state.terminals.end();
                 }
             });
         if ui.ctx().will_discard() {
@@ -144,7 +155,9 @@ impl eframe::App for App {
                 "elapsed_us={} frame_us={} terminal_frames={}",
                 (end - self.start).as_micros(),
                 (end - begin).as_micros(),
-                self.demo.as_ref().map_or(0, |d| d.frames)
+                self.demo
+                    .as_ref()
+                    .map_or_else(|| self.state.terminals.frames(), |d| d.frames)
             );
             for key in &self.keys {
                 let _ = writeln!(log, "latency_us={}", (end - *key).as_micros());
@@ -160,6 +173,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let options = Options::read()?;
     let native = eframe::NativeOptions {
         renderer: eframe::Renderer::Wgpu,
+        clipboard_shortcuts: false,
         viewport: egui::ViewportBuilder::default()
             .with_app_id("tsumugi-egui")
             .with_inner_size([1200., 800.]),
@@ -181,11 +195,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             } else {
                 (client::State::open(ctx.clone())?, None)
             };
+            let router = pane_router::Router::default().with_terminal(state.terminals.clone());
             Ok(Box::new(App {
                 state,
                 demo,
                 input: Default::default(),
-                router: Default::default(),
+                router,
                 tabs: Default::default(),
                 sidebar: Default::default(),
                 pictures: Default::default(),

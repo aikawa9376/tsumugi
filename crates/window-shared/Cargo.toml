@@ -13,6 +13,7 @@ tsumugi-core.workspace = true
 tsumugi-model.workspace = true
 tsumugi-protocol = { workspace = true, features = ["client"] }
 tsumugi-term.workspace = true
+tsumugi-nvim.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 
