@@ -346,6 +346,18 @@ impl Drop for View {
 }
 
 impl PageView for View {
+    #[cfg(test)]
+    fn test_area(&self) -> Option<gtk::DrawingArea> {
+        Some(self.page.place.borrow().as_ref()?.1.area().clone())
+    }
+    #[cfg(test)]
+    fn test_attached(&self, popup: bool) -> bool {
+        self.page
+            .place
+            .borrow()
+            .as_ref()
+            .is_some_and(|(_, h)| h.attached(popup))
+    }
     fn focus_after_address(&self) {
         if let Some((_, host)) = &*self.page.place.borrow()
             && host.window() == 0

@@ -427,6 +427,12 @@ impl Host {
         }
     }
 
+    #[cfg(test)]
+    pub fn attached(&self, popup: bool) -> bool {
+        self.surfaces.borrow().children[popup as usize]
+            .as_ref()
+            .is_some_and(Child::attached)
+    }
     pub fn present(&self, frame: u64, size: [i32; 2], popup: bool, file: &std::fs::File) -> bool {
         if self.window != 0 || !self.area.is_mapped() || (popup && self.keys.popup.get().is_none())
         {

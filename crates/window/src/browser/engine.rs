@@ -49,6 +49,14 @@ pub(super) enum Log {
 /// A page as its engine draws it. It is made hidden, and dropping it closes
 /// it.
 pub(super) trait PageView {
+    #[cfg(test)]
+    fn test_area(&self) -> Option<gtk::DrawingArea> {
+        None
+    }
+    #[cfg(test)]
+    fn test_attached(&self, _popup: bool) -> bool {
+        false
+    }
     /// The address of the page, empty or `about:blank` for none.
     fn url(&self) -> Result<String, String>;
     fn load_url(&self, url: &str) -> Result<(), String>;

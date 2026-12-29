@@ -40,6 +40,8 @@ delegate_noop!(DispatchState: WlRegion);
 delegate_noop!(DispatchState: ignore WlSurface);
 
 pub(crate) struct Child {
+    #[cfg(test)]
+    attached: std::cell::Cell<bool>,
     state: DispatchState,
     shm: Option<wl_shm::WlShm>,
     globals: wayland_client::globals::GlobalList,
@@ -98,6 +100,8 @@ impl Child {
         };
         Ok((
             Self {
+                #[cfg(test)]
+                attached: Default::default(),
                 queue,
                 globals,
                 state: DispatchState::default(),
@@ -162,7 +166,13 @@ impl Child {
         Ok(child)
     }
 
+    #[cfg(test)]
+    pub(crate) fn attached(&self) -> bool {
+        self.attached.get()
+    }
     pub(crate) fn detach(&self) {
+        #[cfg(test)]
+        self.attached.set(false);
         self.surface.attach(None, 0, 0);
         self.surface.commit();
     }
@@ -177,6 +187,8 @@ impl Child {
         let buffer = pool.create_buffer(0, w, h, w * 4, wl_shm::Format::Argb8888, &q, id);
         pool.destroy();
         self.surface.attach(Some(&buffer), 0, 0);
+        #[cfg(test)]
+        self.attached.set(true);
         self.surface.damage(0, 0, w, h);
         self.surface.commit();
     }
