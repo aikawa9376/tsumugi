@@ -16,10 +16,8 @@ fn tasks_open_the_issue_and_sessions_take_the_keys() {
 fn replies_are_composed_before_any_write() {
     let mut thread = Thread::default();
     thread.body.body = "A question".into();
-    let mut page = github::Page {
-        selected: Some(0),
-        ..Default::default()
-    };
+    let mut page = github::Page::default();
+    page.selected = Some(0);
     let mut out = Vec::new();
     page.action(Github::Reply, &thread, &mut out);
     assert!(matches!(out.as_slice(), [Msg::GitHubCompose(_)]));

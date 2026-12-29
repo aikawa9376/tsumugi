@@ -7,7 +7,7 @@ use tsumugi_connect::{Target, environments::Environment};
 use tsumugi_model::EnvironmentId;
 
 pub(crate) use tsumugi_window_shared::environments::{
-    Following, active_name, archive, follow, rename, work_data_dir,
+    active_name, archive, follow, rename, work_data_dir,
 };
 pub(crate) use tsumugi_window_shared::pairing::{add, of_machine};
 
@@ -210,7 +210,10 @@ mod tests {
             linked(["own", "there"], &catalog),
             &EnvironmentId::new("own"),
         );
-        assert_eq!(following, Following::default());
+        assert_eq!(
+            following,
+            tsumugi_window_shared::environments::Following::default()
+        );
     }
 
     #[test]

@@ -314,7 +314,7 @@ impl State {
                         continue;
                     }
                     if environment == self.view.hosts.environment {
-                        match &event {
+                        match &*event {
                             Event::Snapshot(_) => self.problem = None,
                             Event::Told(Told::Failure { text }) => {
                                 self.problem = Some(text.clone())
@@ -325,7 +325,10 @@ impl State {
                             _ => {}
                         }
                     }
-                    self.dispatch(Msg::Host { environment, event });
+                    self.dispatch(Msg::Host {
+                        environment,
+                        event: *event,
+                    });
                 }
             }
         }

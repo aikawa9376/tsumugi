@@ -389,10 +389,12 @@ pub(super) fn diff_line(
     };
 
     if matches!(of.kind, DiffKind::Added | DiffKind::Removed) && !marks.is_empty() {
-        let mut job = LayoutJob::default();
-        job.wrap = TextWrapping {
-            max_width: f32::INFINITY,
-            max_rows: 1,
+        let mut job = LayoutJob {
+            wrap: TextWrapping {
+                max_width: f32::INFINITY,
+                max_rows: 1,
+                ..Default::default()
+            },
             ..Default::default()
         };
         let highlight = ink.gamma_multiply(0.32);

@@ -18,11 +18,11 @@ use tsumugi_core::overlay::context_menu::Reach;
 use tsumugi_model::profile::LoginStanding;
 use tsumugi_model::time::now_ms;
 use tsumugi_model::{Agent, EnvironmentId};
-pub(crate) use tsumugi_window_shared::connection::{
-    Kind, Machine, Mark, Note, Standing, label, reach, ssh_destination, standing, work_machine,
-};
 #[cfg(test)]
-use tsumugi_window_shared::connection::{machine_in, ssh_destination_in};
+use tsumugi_window_shared::connection::{Kind, Machine, machine_in, ssh_destination_in};
+pub(crate) use tsumugi_window_shared::connection::{
+    Mark, Note, Standing, label, reach, ssh_destination, standing, work_machine,
+};
 
 use crate::bridge::AppCtx;
 use crate::components::{AgentIcon, Button, CopyValue, IconButton, PlacedButton, Spacer};

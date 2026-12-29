@@ -105,12 +105,17 @@ fn build_prefix_y(
     folds: &HashMap<usize, u32>,
     two: bool,
 ) -> Vec<f32> {
-    let count = if two { rows.len() } else { lines.len() };
-    let mut prefix = Vec::with_capacity(count + 1);
+    let whole;
+    let rows = if two {
+        rows
+    } else {
+        whole = (0..lines.len()).map(Row::Whole).collect::<Vec<_>>();
+        &whole
+    };
+    let mut prefix = Vec::with_capacity(rows.len() + 1);
     let mut y = 0.;
     prefix.push(y);
-    for at in 0..count {
-        let row = if two { rows[at] } else { Row::Whole(at) };
+    for &row in rows {
         let mut h = LINE_H;
         if let Row::Whole(i) = row {
             if folds.contains_key(&i) {

@@ -128,6 +128,9 @@ impl Part for Stage {
     }
 }
 
+/// How long a video is in seconds, and its size.
+type Clip = (Option<f64>, Option<(u32, u32)>);
+
 enum Document {
     Text(String),
     Svg {
@@ -166,7 +169,7 @@ struct Page {
     csv_rows: Option<Vec<Vec<String>>>,
     notebook: Option<formats::Notebook>,
     notebook_textures: HashMap<(usize, usize), TextureHandle>,
-    video: Option<(Option<f64>, Option<(u32, u32)>)>,
+    video: Option<Clip>,
     start: Option<Option<usize>>,
     log_cut: bool,
     zoom: Zoom,

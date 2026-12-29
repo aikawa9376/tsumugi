@@ -48,6 +48,7 @@ pub(super) struct SnapshotPanel {
 }
 
 impl SnapshotPanel {
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn show(
         &mut self,
         ui: &mut Ui,

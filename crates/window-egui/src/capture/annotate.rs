@@ -117,6 +117,8 @@ impl Source {
 struct Note {
     index: usize,
     text: String,
+    /// Not drawn yet: it takes the keys as it is.
+    fresh: bool,
 }
 
 struct LiveStroke {
@@ -637,6 +639,9 @@ impl Annotate {
                                     .desired_width((width - 140.).max(160.)),
                             );
                             crate::a11y::field(&resp, "Pin note");
+                            if std::mem::take(&mut note.fresh) {
+                                resp.request_focus();
+                            }
                             if resp.has_focus() {
                                 self.editing_note = true;
                             }
@@ -780,7 +785,11 @@ impl Annotate {
                                 .note()
                                 .unwrap_or_default()
                                 .to_owned();
-                            editor.note = Some(Note { index, text });
+                            editor.note = Some(Note {
+                                index,
+                                text,
+                                fresh: true,
+                            });
                         }
                     }
                     tool => {

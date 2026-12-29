@@ -2,7 +2,7 @@ use dioxus::prelude::*;
 use tsumugi_core::content::kept_text;
 use tsumugi_core::details::Scroll;
 
-use super::{Action, Answer, AppCtx, Ask, Effect, EnvironmentId, HostLink, Key, Links, Msg, Rc};
+use super::{Action, Answer, AppCtx, Ask, Effect, HostLink, Key, Links, Msg, Rc};
 use crate::layout::Kept as _;
 
 /// How long the sidebar's cursor stays on a row before the row is shown:

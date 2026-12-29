@@ -42,7 +42,7 @@ const REMOTE_LOOK: Duration = Duration::from_millis(500);
 
 /// Sent from each environment's host listener task to [`State::receive`].
 pub(crate) enum HostSignal {
-    Event(EnvironmentId, u64, Event),
+    Event(EnvironmentId, u64, Box<Event>),
     Changed,
 }
 
@@ -284,7 +284,7 @@ impl State {
                         } else {
                             failure = None;
                         }
-                        if tx.send(HostSignal::Event(environment.clone(), generation, event)).is_err() {
+                        if tx.send(HostSignal::Event(environment.clone(), generation, Box::new(event))).is_err() {
                             break;
                         }
                     }
@@ -621,6 +621,7 @@ mod tests {
     #[test]
     fn pair_again_is_consumed_once() {
         let mut state = State::default();
+        *state.parts.borrow_mut() = vec![crate::forms::part()];
         state.pair_again("box.local:47130".into(), "Box".into());
         assert!(state.view.overlays.adding);
         assert_eq!(

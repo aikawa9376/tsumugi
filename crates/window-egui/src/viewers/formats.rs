@@ -416,10 +416,12 @@ pub(super) fn highlighted_line(
     ink: Color32,
     highlight_bg: Color32,
 ) -> LayoutJob {
-    let mut job = LayoutJob::default();
-    job.wrap = TextWrapping {
-        max_width: f32::INFINITY,
-        max_rows: 1,
+    let mut job = LayoutJob {
+        wrap: TextWrapping {
+            max_width: f32::INFINITY,
+            max_rows: 1,
+            ..Default::default()
+        },
         ..Default::default()
     };
     let expanded = line.replace('\t', "    ");
