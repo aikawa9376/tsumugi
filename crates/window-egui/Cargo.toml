@@ -1,0 +1,24 @@
+[package]
+name = "tsumugi-window-egui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[[bin]]
+name = "tsumugi-egui"
+path = "src/main.rs"
+
+[dependencies]
+eframe = { version = "=0.38.1", default-features = false, features = ["default_fonts", "wgpu", "wayland", "x11", "persistence"] }
+fontdb = "0.24.0"
+tokio.workspace = true
+tsumugi-core.workspace = true
+tsumugi-model.workspace = true
+tsumugi-protocol.workspace = true
+tsumugi-term.workspace = true
+tsumugi-window-shared = { path = "../window-shared" }
+
+[dev-dependencies]
+tsumugi-protocol = { workspace = true, features = ["testing"] }
