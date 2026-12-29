@@ -99,8 +99,11 @@ impl Bar {
                                     pos2(rect.right() - 24., rect.top()),
                                     rect.max,
                                 );
-                                let body =
-                                    Rect::from_min_max(rect.min, pos2(close.left(), rect.bottom()));
+                                let tab = &windows.tabs()[i].focused().shows;
+                                let turn = matches!(tab, Tab::Session(..))
+                                    .then(|| close.translate(vec2(-24., 0.)));
+                                let end = turn.unwrap_or(close).left();
+                                let body = Rect::from_min_max(rect.min, pos2(end, rect.bottom()));
                                 let r = ui.interact(
                                     body,
                                     ui.make_persistent_id(("tab", entry.id)),
@@ -109,12 +112,7 @@ impl Bar {
                                 r.widget_info(|| {
                                     WidgetInfo::selected(Role::Tab, true, selected, &entry.name)
                                 });
-                                crate::conversation::switch(
-                                    &r,
-                                    view,
-                                    &windows.tabs()[i].focused().shows,
-                                    draw.out,
-                                );
+                                crate::conversation::switch(&r, view, tab, draw.out);
                                 if r.clicked() {
                                     draw.out.push(Msg::TabShow(i));
                                 }
@@ -202,6 +200,40 @@ impl Bar {
                                         ink,
                                         label.width(),
                                     );
+                                }
+                                if let Some(turn) = turn {
+                                    let shown = view.content.conversation(tab);
+                                    let (icon, title) = if shown {
+                                        (Icon::Terminal2, "Show console")
+                                    } else {
+                                        (Icon::Message, "Read conversation")
+                                    };
+                                    let button = ui.interact(
+                                        turn,
+                                        ui.make_persistent_id(("conversation", entry.id)),
+                                        Sense::click(),
+                                    );
+                                    button.widget_info(|| {
+                                        WidgetInfo::labeled(Role::Button, true, title)
+                                    });
+                                    draw.pictures.icon(
+                                        ui,
+                                        icon,
+                                        Rect::from_center_size(turn.center(), vec2(14., 14.)),
+                                        if button.hovered() {
+                                            draw.theme.accent
+                                        } else {
+                                            draw.theme.quiet
+                                        },
+                                    );
+                                    if button.clicked() {
+                                        draw.out.push(Msg::TabShow(i));
+                                        draw.out.push(Msg::SessionConversation {
+                                            tab: tab.clone(),
+                                            shown: !shown,
+                                        });
+                                    }
+                                    button.on_hover_text(title);
                                 }
                                 let button = ui.interact(
                                     close,
