@@ -412,6 +412,7 @@ impl Store {
     ) -> Result<()> {
         let transaction =
             rusqlite::Transaction::new_unchecked(&self.connection, TransactionBehavior::Immediate)?;
+        let mut consult = None;
         for _ in 0..limit {
             let Some(message) = waiting_message(&transaction, recipient, &self.reservations)?
             else {
@@ -431,8 +432,15 @@ impl Store {
                 [id.to_string()],
             )?;
             super::budget::note_delivery(&transaction, recipient)?;
+            consult = super::messages::consultation(&transaction, id)?;
+            if consult.is_some() {
+                break;
+            }
         }
         transaction.commit()?;
+        if let Some(sender) = consult {
+            super::messages::begin_consult(recipient, sender);
+        }
         Ok(())
     }
 }

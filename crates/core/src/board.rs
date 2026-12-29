@@ -727,7 +727,7 @@ fn group(hosts: &Hosts, cards: Vec<Card>) -> Vec<(Card, Vec<Card>)> {
             if let Some(id) = session.delegation {
                 delegated.insert((environment.clone(), id), key.clone());
             }
-            if let Some(parent) = session.parent {
+            if let Some(parent) = session.grouping_parent() {
                 parents.insert(key, parent);
             }
         }
@@ -741,14 +741,15 @@ fn group(hosts: &Hosts, cards: Vec<Card>) -> Vec<(Card, Vec<Card>)> {
     }
     let root_of = |key: &Key| {
         let mut at = key.clone();
-        // A loop of openers ends where it began.
         for _ in 0..opener.len() {
-            match opener.get(&at) {
-                Some(up) if up != key => at = up.clone(),
-                _ => break,
-            }
+            let Some(up) = opener.get(&at) else { return at };
+            at = up.clone();
         }
-        at
+        if opener.contains_key(&at) {
+            key.clone()
+        } else {
+            at
+        }
     };
     let mut families: BTreeMap<Key, Vec<Card>> = BTreeMap::new();
     let mut roots = Vec::new();

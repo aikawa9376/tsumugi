@@ -838,6 +838,7 @@ fn a_session_subscriber_sees_only_changes_to_the_states_that_can_notify() {
                 requester: None,
                 question: None,
                 question_agent: None,
+                consulting_for: None,
                 home_chat: None,
                 started_as: None,
             }]),
@@ -1151,6 +1152,7 @@ fn a_client_of_the_version_before_requesters_is_agreed_with_and_reads_the_states
         requester: None,
         question: None,
         question_agent: None,
+        consulting_for: None,
         home_chat: None,
         started_as: None,
     };

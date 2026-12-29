@@ -261,8 +261,8 @@ pub struct SessionEntry {
     pub prompt: Prompt,
     pub last_user: Option<String>,
     pub last_agent: Option<String>,
-    /// The listed session that opened this one, which its turn ending
-    /// reports to; none for one the user started or whose opener is gone.
+    /// The listed session to group under. For a Home Chat this is only
+    /// the session consulting it during the current turn.
     pub parent: Option<String>,
     /// The name of that session.
     pub parent_name: Option<String>,
@@ -448,7 +448,11 @@ pub(crate) fn sessions_with_questions(
                 .and_then(|_| work.details.sessions.get(&session.id)?.permission.as_ref());
             // A task's leader is folded into the session that holds its
             // reports, and not into the one that opened it.
-            let opener = listed.tree.reports_to(session);
+            let opener = if session.home_chat.is_some() {
+                listed.tree.consulting_for(session)
+            } else {
+                listed.tree.reports_to(session)
+            };
             let project = work.tree.project_of(session);
             let bot = tsumugi_model::bot::running_as(
                 &work.tree.projects,
@@ -538,7 +542,11 @@ fn reported(entry: &SessionState) -> bool {
 
 pub fn notification_sessions(states: &[SessionState]) -> Vec<SessionEntry> {
     let opener = |entry: &SessionState| {
-        let id = entry.parent.as_deref()?;
+        let id = if entry.home_chat.is_some() {
+            entry.consulting_for.as_deref()?
+        } else {
+            entry.parent.as_deref()?
+        };
         states.iter().find(|other| other.id == id)
     };
     states
@@ -1859,6 +1867,7 @@ mod tests {
             }),
             question: None,
             question_agent: None,
+            consulting_for: None,
             home_chat: None,
             started_as: None,
         };
@@ -1886,6 +1895,7 @@ mod tests {
             requester: None,
             question: None,
             question_agent: None,
+            consulting_for: None,
             home_chat: None,
             started_as: None,
         };
@@ -2140,6 +2150,7 @@ mod tests {
             requester: None,
             question: None,
             question_agent: None,
+            consulting_for: None,
             home_chat: None,
             started_as: None,
         };
@@ -2675,6 +2686,22 @@ mod tests {
             Prompt::Question { .. }
         ));
     }
+    #[test]
+    fn a_home_chat_notification_ignores_a_legacy_parent_and_follows_a_consult() {
+        let mut states: Vec<SessionState> = serde_json::from_value(serde_json::json!([
+            {"id":"lead", "name":"Lead", "state":"Working", "rest":null, "wait":null},
+            {"id":"chat", "name":"Chat", "state":"Working", "rest":null, "wait":null,
+             "parent":"lead", "home_chat":{"project":"p", "bot":"b"}}
+        ]))
+        .unwrap();
+        assert_eq!(notification_sessions(&states)[1].parent, None);
+        states[1].consulting_for = Some("lead".into());
+        assert_eq!(
+            notification_sessions(&states)[1].parent.as_deref(),
+            Some("lead")
+        );
+    }
+
     #[test]
     fn a_notification_entry_names_the_bot_of_a_home_chat() {
         let state: SessionState = serde_json::from_value(serde_json::json!({

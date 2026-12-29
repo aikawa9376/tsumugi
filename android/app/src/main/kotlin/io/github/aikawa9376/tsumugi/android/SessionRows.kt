@@ -94,6 +94,9 @@ internal class SessionRows(
     }
 }
 
+internal fun chipOrder(workers: List<SessionEntry>): List<SessionEntry> =
+    workers.sortedByDescending { sessionStatus(it).tone == StatusTone.Working }
+
 /** What the workers of a row are, in a line of chips that opens them when tapped. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -112,7 +115,7 @@ private fun WorkerStrip(workers: List<SessionEntry>, open: Boolean, onToggle: ()
             verticalArrangement = Arrangement.spacedBy(4.dp),
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
-            for (worker in workers.take(MOST_CHIPS)) WorkerChip(worker, Modifier)
+            for (worker in chipOrder(workers).take(MOST_CHIPS)) WorkerChip(worker, Modifier)
             if (workers.size > MOST_CHIPS) {
                 Text(
                     "+${workers.size - MOST_CHIPS}", style = MaterialTheme.typography.labelMedium,

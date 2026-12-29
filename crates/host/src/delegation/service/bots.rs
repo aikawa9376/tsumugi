@@ -234,7 +234,7 @@ pub(super) async fn bot_chat(
             }
         }
     } else {
-        crate::bots::open_chat(&context.watched, bot.id.clone(), false, Some(caller.id)).await?
+        crate::bots::open_chat(&context.watched, bot.id.clone(), false, None).await?
     };
     let chat = opened.session;
     if let Some(message) = asked.message.filter(|m| !m.trim().is_empty()) {

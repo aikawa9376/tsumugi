@@ -190,6 +190,9 @@ pub struct Session {
     pub code: Option<crate::SessionCode>,
     /// The session that opened this one; none for one the user started.
     pub parent: Option<SessionId>,
+    /// The session whose consultation this Home Chat is handling this turn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub consulting_for: Option<SessionId>,
     /// Whether the session that opened it asked that it be shown to the user.
     #[serde(default)]
     pub show: bool,
@@ -377,12 +380,26 @@ impl Session {
             .filter(|e| !e.trim().is_empty() && !stats.is_some_and(|s| s.model_changed))
     }
 
+    /// Grouping never grants a consultant the rights of an opener.
+    pub fn grouping_parent(&self) -> Option<SessionId> {
+        if self.home_chat.is_none() {
+            return self.parent;
+        }
+        self.consulting_for.filter(|_| {
+            self.rest.is_none()
+                && matches!(
+                    self.state,
+                    State::Starting | State::Working | State::Background
+                )
+        })
+    }
+
     /// Whether it is a worker: another session opened it for its work, and
     /// its turns that end are reported to that session. The leader of a task
     /// a session queued is none, as its turn that ended still waits for the
     /// user's word about merging.
     pub fn is_worker(&self) -> bool {
-        self.parent.is_some() && self.requester.is_none()
+        self.home_chat.is_none() && self.parent.is_some() && self.requester.is_none()
     }
 
     /// The directory it started in, which its conversation is read and

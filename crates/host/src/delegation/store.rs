@@ -24,7 +24,7 @@ mod terminals;
 pub use terminals::KeptTerminal;
 mod messages;
 use super::now_ms;
-pub(crate) use messages::{EXCHANGE_LIMIT, EXCHANGE_WINDOW_MS};
+pub(crate) use messages::{EXCHANGE_LIMIT, EXCHANGE_WINDOW_MS, clear_consult, follow_consults};
 use messages::{
     MESSAGE_COLUMNS, insert_kind, insert_notice, insert_tick, read_message, waiting_message,
 };

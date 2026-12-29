@@ -110,6 +110,14 @@ impl Tree {
             .find(|other| other.id != session.id && other.delegation == Some(parent))
     }
 
+    pub fn consulting_for(&self, session: &Session) -> Option<&Session> {
+        session.home_chat.as_ref()?;
+        let id = session.grouping_parent()?;
+        self.sessions().map(|(_, other)| other).find(|other| {
+            other.id != session.id && other.delegation == Some(id) && other.rest.is_none()
+        })
+    }
+
     /// The listed session that holds the reports of the task `session` leads,
     /// by what the work host named as its requester's holder.
     pub fn holder(&self, session: &Session) -> Option<&Session> {

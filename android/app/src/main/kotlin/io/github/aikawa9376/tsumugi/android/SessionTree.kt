@@ -12,7 +12,7 @@ internal fun needsUser(session: SessionEntry): Boolean = when (session.prompt) {
     is Prompt.Question, is Prompt.AtWindow, is Prompt.Permission -> true
     // A task's leader answers to the user as the session the user started does; the host has
     // already left a turn that only reported out of Reply.
-    is Prompt.Reply -> session.parent == null || session.requestedBy != null
+    is Prompt.Reply -> session.homeChat != null || session.parent == null || session.requestedBy != null
     else -> false
 }
 
@@ -22,19 +22,24 @@ internal class SessionTree(sessions: List<SessionEntry>) {
     private val byId = sessions.associateBy { it.session }
     private val byOpener by lazy { all.groupBy { opener(it)?.session } }
 
+    // Rust supplies only the current consultation as a Home Chat's display parent.
+    private fun parentOf(session: SessionEntry): SessionEntry? {
+        if (session.homeChat != null && sessionStatus(session).tone != StatusTone.Working) return null
+        return session.parent?.let(byId::get)
+    }
+
     /**
      * The listed session that opened [session], unless that would make it its own opener. A bot's
      * Home Chat outlives what it was asked and is the user's to talk to, so it has an opener only
      * while it works.
      */
     fun opener(session: SessionEntry): SessionEntry? {
-        if (session.homeChat != null && sessionStatus(session).tone != StatusTone.Working) return null
-        val opener = session.parent?.let(byId::get) ?: return null
+        val opener = parentOf(session) ?: return null
         var next: SessionEntry? = opener
         val seen = mutableSetOf(session.session)
         while (next != null) {
             if (!seen.add(next.session)) return null
-            next = next.parent?.let(byId::get)
+            next = parentOf(next)
         }
         return opener
     }

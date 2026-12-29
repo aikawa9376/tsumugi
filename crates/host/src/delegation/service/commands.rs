@@ -1508,6 +1508,13 @@ pub(super) async fn lifecycle(
 /// Note that the hook of the caller's agent told `told`, and have the sessions
 /// listed again at once; nothing for a session with no terminal.
 pub(super) fn tells(context: &Context, caller: &Session, told: crate::hooked::Told) {
+    // A short turn can start and finish between two listings.
+    if matches!(
+        told,
+        crate::hooked::Told::TurnEnded | crate::hooked::Told::Failed
+    ) {
+        crate::delegation::store::clear_consult(caller.id);
+    }
     if let Some(terminal) = caller.terminal {
         crate::hooked::tell(&tsumugi_model::daemon::hex(terminal), told);
         context.watched.relist();

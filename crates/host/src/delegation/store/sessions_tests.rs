@@ -884,7 +884,7 @@ fn a_home_chat_consults_for_one_sender_per_delivered_turn() {
     follow_consults(&mut shown);
     assert_eq!(shown[2].consulting_for, Some(a));
     assert!(store.take_next(chat).unwrap().is_none());
-    shown[2].state = State::Done;
+    shown[2].state = State::Idle;
     follow_consults(&mut shown);
     assert_eq!(shown[2].consulting_for, None);
     store.take_next(chat).unwrap().unwrap();
@@ -897,6 +897,14 @@ fn a_home_chat_consults_for_one_sender_per_delivered_turn() {
     shown[2].last_input_ms = None;
     let reply = store.send(a, chat, "reply").unwrap();
     store.delivered(reply).unwrap();
+    follow_consults(&mut shown);
+    assert_eq!(shown[2].consulting_for, None);
+    let short = store.consult(a, chat, "short").unwrap();
+    store.delivered(short).unwrap();
+    follow_consults(&mut shown);
+    shown[2].state = State::Done;
+    follow_consults(&mut shown);
+    shown[2].state = State::Working;
     follow_consults(&mut shown);
     assert_eq!(shown[2].consulting_for, None);
     let again = store.consult(a, chat, "again").unwrap();
