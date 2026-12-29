@@ -20,6 +20,7 @@ use tsumugi_window_shared::browser::{
     profiles,
 };
 
+mod agent;
 mod chromium;
 mod keys;
 mod page;
@@ -83,6 +84,7 @@ struct Pool {
     pastes: u64,
     chosen: Option<(mpsc::Sender<view::Chosen>, mpsc::Receiver<view::Chosen>)>,
     calls: u64,
+    agent: agent::Agent,
     /// Fields of the toolbars drawn last.
     fields: Vec<egui::Id>,
     room: Vec<u8>,
@@ -118,6 +120,7 @@ fn scripts() -> Vec<String> {
     [
         include_str!("../../../window/assets/js/browser.js"),
         include_str!("../../../window/assets/js/browser-find.js"),
+        include_str!("../../../window/assets/js/browser-agent.js"),
     ]
     .map(Into::into)
     .into()
@@ -245,6 +248,7 @@ impl Pool {
     /// The program ended: each page opens again when it is loaded again.
     fn ended(&mut self) {
         self.popups.clear();
+        self.agent.waiting.clear();
         self.keys = None;
         for (_, (profile, url, _)) in self.running.drain() {
             self.shelves
@@ -323,6 +327,7 @@ impl Pool {
                 let keys = self.keys;
                 if let Some(page) = self.page(page) {
                     page.loading = false;
+                    page.loads += 1;
                     // The process that drew it since knows of no focus.
                     if keys == Some(page.name) {
                         page.focus(link, false);
@@ -331,13 +336,22 @@ impl Pool {
             }
             Tell::Message { page, text } => self.message(page, &text, draw),
             Tell::Evaluated { page, call, result } => {
-                if let Some((_, sheet)) = self.sheet(page)
+                if let Some((_, waiting)) = self.agent.waiting.remove(&call) {
+                    // Nobody is told where the page could not answer.
+                    if let (agent::Waiting::Evaluated(to), Some(result)) = (waiting, result) {
+                        let _ = to.send(result);
+                    }
+                } else if let Some((_, sheet)) = self.sheet(page)
                     && let Some(find) = &mut sheet.find
                 {
                     find.answered(call, result.as_deref());
                 }
             }
-            Tell::Made { .. } => {}
+            Tell::Made { call, result, .. } => {
+                if let Some((_, agent::Waiting::Made(to))) = self.agent.waiting.remove(&call) {
+                    let _ = to.send(result);
+                }
+            }
             Tell::Downloading {
                 page,
                 question,
@@ -383,6 +397,7 @@ impl Pool {
                 }
             }
             Tell::Closed { page } => {
+                self.agent.waiting.retain(|_, (asked, _)| *asked != page);
                 if self.keys == Some(page) {
                     self.keys = Some(self.owner(page)).filter(|owner| *owner != page);
                 }
@@ -461,6 +476,7 @@ impl Pool {
             link.ask(&Ask::Close { page: name });
         }
         self.popups.retain(|p| p.owner != name);
+        self.agent.waiting.retain(|_, (asked, _)| *asked != name);
         if self.keys == Some(name) {
             self.keys = None;
         }
@@ -555,6 +571,11 @@ impl Part for Stage {
                 Some(url) => pool.open_at(environment, worktree, url, Opening::Tab, out),
                 None => out.push(Msg::Notice("No closed page to reopen".into())),
             }),
+            Effect::Browser { environment, call } if environment == *here => {
+                if let (Some(ctx), Some(runtime)) = (state.context(), &state.runtime) {
+                    pool(|pool| agent::start(pool, ctx, runtime, environment, call));
+                }
+            }
             Effect::FindInPage(_) => {
                 if let Some(Tab::Browser { id, .. }) = state.view.content.active() {
                     pool(|pool| {
@@ -587,6 +608,7 @@ impl Part for Stage {
             }
             pool.fields.clear();
             pool.hear(draw, ui.ctx());
+            pool.visited(draw, ui.ctx());
         });
     }
 

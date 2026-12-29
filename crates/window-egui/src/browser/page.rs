@@ -29,6 +29,8 @@ pub struct Page {
     /// Where it is, as the program last said.
     pub address: String,
     pub loading: bool,
+    /// How many loads it has finished.
+    pub loads: u64,
     pub picture: Picture,
     /// The list a field of the page dropped down.
     pub list: Picture,
