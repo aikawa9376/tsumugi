@@ -476,7 +476,7 @@ mod tests {
         e.preventDefault();
         const d = e.clipboardData;
         ipc.postMessage([e.target === target, e.isTrusted,
-          d.files[0]?.type || (d.getData('text/html').includes('rich') ? 'html' : d.getData('text/plain'))].join('/'));
+          [d.getData('text/plain'), d.getData('text/html').includes('rich') && 'html', d.files[0]?.type].filter(Boolean).join('+')].join('/'));
       };
       const fields = [...document.querySelectorAll('input,textarea,div'), sub.querySelector('input')];
       window.choose = i => { window.target = fields[i]; target.focus(); ipc.postMessage('focused'); };
@@ -520,7 +520,7 @@ mod tests {
         for i in 0..4 {
             view.evaluate_script(&format!("choose({i})")).unwrap();
             expect("focused");
-            for kind in ["plain", "html", "image/png"] {
+            for kind in ["plain", "html", "image/png", "html+image/png"] {
                 match kind {
                     "plain" => clipboard.set_text(kind),
                     "html" => assert!(clipboard.set_with_data(
@@ -531,7 +531,23 @@ mod tests {
                         )],
                         |_, s, _| s.set(&gdk::Atom::intern("text/html"), 8, b"<b>rich</b>")
                     )),
-                    _ => clipboard.set_image(&image),
+                    "image/png" => clipboard.set_image(&image),
+                    _ => {
+                        let png = image.clone();
+                        assert!(clipboard.set_with_data(
+                            &[
+                                gtk::TargetEntry::new("text/html", gtk::TargetFlags::empty(), 0),
+                                gtk::TargetEntry::new("image/png", gtk::TargetFlags::empty(), 1),
+                            ],
+                            move |_, s, format| {
+                                if format == 0 {
+                                    s.set(&gdk::Atom::intern("text/html"), 8, b"<b>rich</b>");
+                                } else {
+                                    assert!(s.set_pixbuf(&png));
+                                }
+                            }
+                        ));
+                    }
                 }
                 let mut e = gdk::Event::new(EventType::KeyPress);
                 let raw = e.downcast_mut::<gdk::EventKey>().unwrap().as_mut();

@@ -248,4 +248,11 @@ mod tests {
         assert!(paste_size([LIMIT, 1, 0]).is_none());
         assert!(paste_size([usize::MAX, 1, 0]).is_none());
     }
+
+    #[test]
+    fn oversized_paste_drops_png_before_html() {
+        assert_eq!(offered([1, 2, LIMIT - 3]), [1, 2, LIMIT - 3]);
+        assert_eq!(offered([1, 2, LIMIT - 2]), [1, 2, 0]);
+        assert_eq!(offered([1, LIMIT, 1]), [1, 0, 0]);
+    }
 }
