@@ -2,21 +2,28 @@
 //! (#542).
 use crate::{client::State, part::Part, sidebar::Draw};
 use eframe::egui;
-use tsumugi_core::{effect::Effect, msg::Msg, overlay::Holder, state::ViewState};
-use tsumugi_protocol::Ask;
+use tsumugi_core::{effect::Effect, host::Link, msg::Msg, overlay::Holder, state::ViewState};
+use tsumugi_protocol::{Ask, Version};
 use tsumugi_window_shared::link::failure;
 
 mod bot;
+mod project;
 // Its sheets arrive one by one.
 #[allow(dead_code)]
 pub(crate) mod parts;
 mod read;
+
+/// Whether the work host of `link` speaks `version`.
+fn speaks(link: &Link, version: Version) -> bool {
+    matches!(link, Link::Ready { version: spoken } if *spoken >= version)
+}
 
 #[derive(Default)]
 struct Stage {
     /// Whether a field of the sheet had the keys in the last frame.
     editing: bool,
     bot: Option<bot::Form>,
+    project: Option<project::Form>,
 }
 
 impl Part for Stage {
@@ -37,7 +44,7 @@ impl Part for Stage {
     }
 
     fn draws(&self, _view: &ViewState, holder: Holder) -> bool {
-        matches!(holder, Holder::BotSheet)
+        matches!(holder, Holder::BotSheet | Holder::ProjectSheet)
     }
 
     fn input(&mut self, state: &State, event: &egui::Event, out: &mut Vec<Msg>) -> bool {
@@ -54,6 +61,16 @@ impl Part for Stage {
             self.bot = asked.cloned().map(bot::Form::new);
         }
         if let Some(form) = &mut self.bot {
+            form.show(ctx, draw, &mut self.editing);
+        }
+        let asked = draw.state.view.overlays.project_sheet.as_ref();
+        if self.project.as_ref().map(|form| &form.opened) != asked {
+            if self.project.take().is_some() {
+                project::forget(ctx);
+            }
+            self.project = asked.cloned().map(project::Form::new);
+        }
+        if let Some(form) = &mut self.project {
             form.show(ctx, draw, &mut self.editing);
         }
     }
