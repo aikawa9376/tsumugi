@@ -435,7 +435,7 @@ fn profile(
 /// Opens local files and addresses through the desktop's own handlers.
 fn open<const N: usize>(args: [&str; N]) {
     let args = args.map(std::ffi::OsString::from);
-    let Some(mut command) = tsumugi_sys::desktop::open_command(&args) else {
+    let Some(mut command) = crate::open_command(&args) else {
         return;
     };
     if let Ok(mut child) = command.spawn() {

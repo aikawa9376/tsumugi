@@ -48,3 +48,4 @@ objc2-app-kit.workspace = true
 objc2.workspace = true
 objc2-foundation.workspace = true
 objc2-pdf-kit.workspace = true
+arboard = { version = "=3.7.0", default-features = false, features = ["image-data"] }

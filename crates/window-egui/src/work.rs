@@ -313,7 +313,7 @@ fn note(standing: &TerminalHostStanding) -> Option<String> {
 /// Hands `args` to the desktop, as `open` of a Mac takes them.
 fn open(args: Vec<String>, out: &mut Vec<Msg>) {
     let args: Vec<std::ffi::OsString> = args.into_iter().map(Into::into).collect();
-    let Some(mut command) = tsumugi_sys::desktop::open_command(&args) else {
+    let Some(mut command) = crate::open_command(&args) else {
         return;
     };
     match command.stdin(std::process::Stdio::null()).spawn() {

@@ -8779,6 +8779,7 @@ dependencies = [
 name = "tsumugi-window-egui"
 version = "0.0.0"
 dependencies = [
+ "arboard",
  "arto-frontend",
  "base64 0.23.1",
  "eframe",

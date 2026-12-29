@@ -135,10 +135,13 @@ pub fn keep(state: &State, asks: impl IntoIterator<Item = Ask>) {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux",target_os = "macos"))]
 mod clipboard {
     use super::*;
     use base64::{Engine, engine::general_purpose::STANDARD};
+    #[cfg(target_os="macos")]
+    use crate::platform::{Clip,read_clipboard};
+    #[cfg(target_os="linux")]
     use tsumugi_sys::desktop::{Clip, read_clipboard};
     #[derive(Clone)]
     struct Paste(Tab, Option<Result<String, (String, String)>>);
@@ -180,7 +183,7 @@ mod clipboard {
         }
     }
 }
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux",target_os = "macos"))]
 pub use clipboard::{paste, receive};
 
 impl Editor {
