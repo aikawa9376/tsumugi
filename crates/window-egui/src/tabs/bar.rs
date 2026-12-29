@@ -5,15 +5,17 @@ use crate::{
     theme,
 };
 use eframe::egui::{self, Align2, FontId, Rect, Sense, pos2, vec2};
+use std::collections::HashSet;
 use tsumugi_core::{
     actions::Action,
-    content::{DropAt, Tab, TabKind, WindowId},
+    content::{BrowserId, DropAt, Tab, TabKind, WindowId},
     icons::Icon,
     msg::Msg,
     overlay::{context_menu::Target as MenuTarget, rename::Place},
     standing::Tone,
     state::ViewState,
 };
+use tsumugi_window_shared::browser::retention;
 
 const HEIGHT: f32 = 26.;
 const WIDTH: f32 = 208.;
@@ -25,9 +27,10 @@ struct Entry {
     icon: Icon,
     portrait: Option<Portrait>,
     tone: Option<Tone>,
+    freed: bool,
 }
 
-fn entry(view: &ViewState, id: WindowId, tab: &Tab) -> Entry {
+fn entry(view: &ViewState, id: WindowId, tab: &Tab, freed: &HashSet<BrowserId>) -> Entry {
     let portrait = Portrait::of_tab(view, tab);
     let icon = match tab.kind() {
         TabKind::Session => Icon::Message,
@@ -36,6 +39,7 @@ fn entry(view: &ViewState, id: WindowId, tab: &Tab) -> Entry {
         TabKind::Browser => Icon::World,
         TabKind::Other => Icon::LayoutDashboard,
     };
+    let is_freed = matches!(tab, Tab::Browser { id, .. } if freed.contains(id));
     Entry {
         id,
         code: match tab {
@@ -50,6 +54,7 @@ fn entry(view: &ViewState, id: WindowId, tab: &Tab) -> Entry {
         icon,
         portrait,
         tone: pane_router::status(view, tab).map(|s| s.tone),
+        freed: is_freed,
     }
 }
 
@@ -57,6 +62,7 @@ fn entry(view: &ViewState, id: WindowId, tab: &Tab) -> Entry {
 pub(super) struct Bar {
     entries: Vec<Entry>,
     revision: Option<u64>,
+    freed: HashSet<BrowserId>,
     shown: Option<WindowId>,
 }
 
@@ -70,14 +76,16 @@ impl Bar {
     ) {
         let view = &draw.state.view;
         let windows = &view.content.windows;
-        if self.revision != Some(draw.state.revision) {
+        let freed = retention::freed();
+        if self.revision != Some(draw.state.revision) || self.freed != freed {
             self.revision = Some(draw.state.revision);
+            self.freed = freed;
             self.entries.clear();
             self.entries.extend(
                 windows
                     .tabs()
                     .iter()
-                    .map(|t| entry(view, t.focused().id, &t.focused().shows)),
+                    .map(|t| entry(view, t.focused().id, &t.focused().shows, &self.freed)),
             );
         }
         let shown = windows.focused_window();
@@ -119,7 +127,12 @@ impl Bar {
                                     ui.make_persistent_id(("tab", entry.id)),
                                     Sense::click_and_drag(),
                                 );
-                                crate::a11y::tab(&r, selected, &entry.name);
+                                let a11y_name = if entry.freed {
+                                    format!("{} (Freed)", entry.name)
+                                } else {
+                                    entry.name.clone()
+                                };
+                                crate::a11y::tab(&r, selected, &a11y_name);
                                 if r.secondary_clicked()
                                     && let Some(at) = r.interact_pointer_pos()
                                 {
@@ -177,8 +190,12 @@ impl Bar {
                                     draw.pictures
                                         .portrait(ui, draw.state, portrait, draw.theme, slot);
                                 } else {
-                                    let ink = theme::kind(entry.icon)
-                                        .map_or(draw.theme.quiet, |hue| draw.theme.var(hue));
+                                    let ink = if entry.freed {
+                                        draw.theme.var("--text-3")
+                                    } else {
+                                        theme::kind(entry.icon)
+                                            .map_or(draw.theme.quiet, |hue| draw.theme.var(hue))
+                                    };
                                     draw.pictures.icon(ui, entry.icon, slot, ink);
                                 }
                                 if let Some(tone) = entry.tone {
@@ -217,6 +234,23 @@ impl Bar {
                                         draw.theme.accent,
                                     );
                                 }
+                                if entry.freed {
+                                    let ink = draw.theme.var("--text-3");
+                                    let tag = ui.painter().layout_no_wrap(
+                                        "Freed".into(),
+                                        FontId::proportional(11.),
+                                        ink,
+                                    );
+                                    let left = (label.max.x - tag.size().x - 4.).max(label.min.x);
+                                    if left > label.min.x + 16. {
+                                        ui.painter().galley(
+                                            pos2(left, y - tag.size().y * 0.5),
+                                            tag,
+                                            ink,
+                                        );
+                                        label.max.x = left - 6.;
+                                    }
+                                }
                                 if let Some(edit) = &view.overlays.rename
                                     && let Tab::Session(env, id) =
                                         &windows.tabs()[i].focused().shows
@@ -224,7 +258,7 @@ impl Bar {
                                 {
                                     filter::rename(ui, label, edit, draw.out);
                                 } else {
-                                    let (font, ink) = if selected {
+                                    let (font, ink) = if selected && !entry.freed {
                                         (theme::bold(13.), ui.visuals().text_color())
                                     } else {
                                         (FontId::proportional(13.), draw.theme.var("--text-3"))
@@ -291,7 +325,15 @@ impl Bar {
                                     draw.out.push(Msg::Window(Action::TabClose));
                                 }
                                 button.on_hover_text("Close tab");
-                                r.on_hover_text(emoji::plain(&entry.name));
+                                let tip = if entry.freed {
+                                    format!(
+                                        "{} · Freed (loads again when shown)",
+                                        emoji::plain(&entry.name)
+                                    )
+                                } else {
+                                    emoji::plain(&entry.name)
+                                };
+                                r.on_hover_text(tip);
                             }
                             if let Some((i, rect)) = indicator {
                                 let slot = ui.ctx().animate_value_with_time(
@@ -309,5 +351,27 @@ impl Bar {
                         });
                     });
             });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+    use tsumugi_model::EnvironmentId;
+
+    #[test]
+    fn browser_tab_entry_tracks_freed_pages() {
+        let view = ViewState::default();
+        let id = BrowserId::new();
+        let tab = Tab::Browser {
+            environment: EnvironmentId::new("local"),
+            worktree: PathBuf::from("/repo"),
+            id,
+        };
+        assert!(!entry(&view, WindowId::default(), &tab, &HashSet::new()).freed);
+        let mut freed = HashSet::new();
+        freed.insert(id);
+        assert!(entry(&view, WindowId::default(), &tab, &freed).freed);
     }
 }

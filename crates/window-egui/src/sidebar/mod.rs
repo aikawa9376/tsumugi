@@ -7,9 +7,10 @@ mod tree;
 use crate::{client::State, forms::parts, issues::bulk::Bulk, pictures::Pictures, theme::Theme};
 use eframe::egui::{self, Rect, Sense, vec2};
 use row::{IssuePress, Row, Target, TreeBulk};
+use std::collections::HashSet;
 use tsumugi_core::{
     actions::Action,
-    content::{Area, shown_environment_of},
+    content::{Area, BrowserId, shown_environment_of},
     icons::Icon,
     keymap::Context,
     msg::Msg,
@@ -19,8 +20,9 @@ use tsumugi_core::{
     tree::nav::Item,
 };
 use tsumugi_model::EnvironmentId;
-use tsumugi_window_shared::bulk_issues::{
-    KeyAction, RowSelection, Selection, TreeRows, key_action, tree_rows,
+use tsumugi_window_shared::{
+    browser::retention,
+    bulk_issues::{KeyAction, RowSelection, Selection, TreeRows, key_action, tree_rows},
 };
 
 /// What every part of the window draws with.
@@ -104,6 +106,7 @@ impl List {
 #[derive(Default)]
 pub struct Sidebar {
     revision: Option<u64>,
+    freed: HashSet<BrowserId>,
     main: List,
     waiting: List,
     counts: (String, Vec<(Icon, Tone, String)>),
@@ -218,13 +221,16 @@ impl Sidebar {
                         .rows()
                         .iter()
                         .filter(|i| !matches!(i, Item::Waiting(..)))
-                        .map(|i| tree::row(state, i)),
+                        .map(|i| tree::row(state, i, &self.freed)),
                 );
                 self.waiting.replace(
                     view,
                     view.tree.narrowed_waiting().iter().map(|(env, it)| {
-                        let mut row =
-                            tree::row(state, &Item::Waiting(env.clone(), it.session.id.clone()));
+                        let mut row = tree::row(
+                            state,
+                            &Item::Waiting(env.clone(), it.session.id.clone()),
+                            &self.freed,
+                        );
                         row.meta = Some(format!("{} · {}", it.workspace, it.words()));
                         row
                     }),
@@ -258,9 +264,11 @@ impl Sidebar {
 
     pub fn show(&mut self, ui: &mut egui::Ui, draw: &mut Draw<'_>) {
         let view = &draw.state.view;
-        let changed = self.revision != Some(draw.state.revision);
+        let freed = retention::freed();
+        let changed = self.revision != Some(draw.state.revision) || self.freed != freed;
         draw.pictures.receive(ui.ctx(), draw.state, changed);
         if changed {
+            self.freed = freed;
             self.refresh(draw.state);
             self.revision = Some(draw.state.revision);
         }

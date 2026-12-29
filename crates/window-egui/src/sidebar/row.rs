@@ -130,6 +130,7 @@ pub struct Row {
     pub unread: bool,
     pub since: Option<u64>,
     pub heading: bool,
+    pub dim: bool,
     pub fold: bool,
     pub counts: Vec<Count>,
     /// How many rows a heading has.
@@ -160,6 +161,7 @@ impl Row {
             unread: false,
             since: None,
             heading: false,
+            dim: false,
             fold: false,
             counts: Vec::new(),
             total: None,
@@ -283,7 +285,10 @@ impl Row {
             &response,
             selected,
             &self.name,
-            self.status.as_ref().map(|s| s.word),
+            self.status
+                .as_ref()
+                .map(|s| s.word)
+                .or_else(|| (self.tail == "Freed").then_some("Freed")),
         );
         if selected {
             crate::everyday::selected(ui, rect);
@@ -398,9 +403,13 @@ impl Row {
         } else if !self.fold && self.portrait.is_some() && mark.is_none() {
             painter.circle_filled(center, 3., theme.var("--text-3"));
         } else {
-            let ink = match (mark, self.hue.or_else(|| theme::kind(self.icon))) {
-                (None, Some(hue)) => theme.var(hue),
-                _ => colour,
+            let ink = if self.dim {
+                theme.var("--text-3")
+            } else {
+                match (mark, self.hue.or_else(|| theme::kind(self.icon))) {
+                    (None, Some(hue)) => theme.var(hue),
+                    _ => colour,
+                }
             };
             draw.pictures.icon(ui, mark.unwrap_or(self.icon), icon, ink);
         }
@@ -547,7 +556,7 @@ impl Row {
         } else {
             FontId::proportional(14.)
         };
-        let ink = if self.heading && !selected {
+        let ink = if (self.heading || self.dim) && !selected {
             theme.var("--text-3")
         } else {
             ui.visuals().text_color()
@@ -636,7 +645,15 @@ impl Row {
         {
             bulk.press.consume(item);
         }
-        response.on_hover_text(emoji::plain(&self.name));
+        let tip = if self.dim && self.tail == "Freed" {
+            format!(
+                "{} · Freed (loads again when shown)",
+                emoji::plain(&self.name)
+            )
+        } else {
+            emoji::plain(&self.name)
+        };
+        response.on_hover_text(tip);
     }
 }
 

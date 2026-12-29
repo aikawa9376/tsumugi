@@ -3,8 +3,9 @@ use super::{
     summary,
 };
 use crate::{client::State, pictures::Portrait};
+use std::collections::HashSet;
 use tsumugi_core::{
-    content::file_name,
+    content::{BrowserId, Tab, file_name},
     icons::Icon,
     standing::{self, Tone},
     tree::{
@@ -16,6 +17,7 @@ use tsumugi_model::{LocalIssue, LocalIssueState};
 use tsumugi_protocol::WorkSnapshot;
 use tsumugi_window_shared::{
     bot_picture,
+    browser::{address, retention},
     summary::{heading_total, session_meta},
 };
 
@@ -37,7 +39,7 @@ fn issue_mark(issue: &LocalIssue, work: Option<&WorkSnapshot>) -> (Icon, Tone) {
     (icon, status.tone)
 }
 
-pub fn row(state: &State, item: &Item) -> Row {
+pub fn row(state: &State, item: &Item, freed: &HashSet<BrowserId>) -> Row {
     let view = &state.view;
     let env = item.environment();
     let work = view.hosts.work(env);
@@ -129,7 +131,21 @@ pub fn row(state: &State, item: &Item) -> Row {
                 Icon::Message,
             )
         }
-        Item::Browser(..) => ("Browser".into(), Icon::World),
+        Item::Browser(env, worktree, id) => {
+            let page = Tab::Browser {
+                environment: env.clone(),
+                worktree: worktree.clone(),
+                id: *id,
+            };
+            let name = crate::browser::title(&page)
+                .or_else(|| retention::saved(*id).map(|saved| address::name_of(&saved.address)))
+                .unwrap_or_else(|| "New page".into());
+            if freed.contains(id) {
+                row.dim = true;
+                row.tail = "Freed".into();
+            }
+            (name, Icon::World)
+        }
         Item::GitHub(_, _, listing) => (listing.name().into(), arrow),
         Item::GitHubItem(_, root, listing, n) => {
             let title = tree::github(work, root)
@@ -178,4 +194,27 @@ pub fn row(state: &State, item: &Item) -> Row {
     row.counts = summary::heading(view, item);
     row.total = heading_total(view.hosts.own().work.as_ref(), work, item.own());
     row
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+    use tsumugi_model::EnvironmentId;
+
+    #[test]
+    fn freed_browser_row_is_dimmed_and_marked_freed() {
+        let state = State::default();
+        let id = BrowserId::new();
+        let item = Item::Browser(EnvironmentId::new("local"), PathBuf::from("/repo"), id);
+        let live = row(&state, &item, &HashSet::new());
+        assert!(!live.dim);
+        assert!(live.tail.is_empty());
+
+        let mut freed = HashSet::new();
+        freed.insert(id);
+        let rested = row(&state, &item, &freed);
+        assert!(rested.dim);
+        assert_eq!(rested.tail, "Freed");
+    }
 }
