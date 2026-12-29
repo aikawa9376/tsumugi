@@ -47,7 +47,9 @@ pub struct State {
     pub moved: crate::chrome::sheets::Moved,
     pub glimpse: std::cell::RefCell<crate::chrome::lists::Glimpse>,
     /// Asks of the host still to be answered, each with what it leads to.
-    asks: Vec<mpsc::Receiver<Vec<Msg>>>,
+    asks: std::cell::RefCell<Vec<mpsc::Receiver<Vec<Msg>>>>,
+    /// What each stage adds; empty in a test.
+    pub parts: std::cell::RefCell<Vec<Box<dyn crate::part::Part>>>,
     notice: Option<(Instant, u64, String)>,
     state_file: Option<std::path::PathBuf>,
     events: Option<mpsc::Receiver<Event>>,
@@ -63,6 +65,7 @@ pub fn allowed(request: &Request) -> bool {
             | Request::Watch(_)
             | Request::Snapshot
             | Request::ReadAgain
+            | Request::Relist
             | Request::History { .. }
             | Request::CommandsWanted
             | Request::Rename { .. }
@@ -80,6 +83,7 @@ impl State {
         let (tx, rx) = mpsc::channel();
         let mut state = Self {
             home: Some((ctx.clone(), tx, rx)),
+            parts: crate::part::all().into(),
             own: tsumugi_window_shared::environments::active_name(),
             ..Self::default()
         };
@@ -181,7 +185,7 @@ impl State {
             ]);
             ctx.request_repaint();
         });
-        self.asks.push(rx);
+        self.asks.borrow_mut().push(rx);
     }
 
     /// Runs, keeps or deletes a saved command; whether this window can.
@@ -218,7 +222,7 @@ impl State {
     }
 
     /// Asks the host, and does what `then` makes of its answer.
-    fn ask(&mut self, ask: HostAsk, then: impl FnOnce(Answer) -> Vec<Msg> + Send + 'static) {
+    pub fn ask(&self, ask: HostAsk, then: impl FnOnce(Answer) -> Vec<Msg> + Send + 'static) {
         if let (Some(link), Some(runtime), Some((ctx, ..))) =
             (&self.link, &self.runtime, &self.home)
         {
@@ -228,13 +232,13 @@ impl State {
                 let _ = tx.send(then(answer.await));
                 ctx.request_repaint();
             });
-            self.asks.push(rx);
+            self.asks.borrow_mut().push(rx);
         }
     }
 
     pub fn receive(&mut self) {
         let mut told = Vec::new();
-        self.asks.retain(|rx| match rx.try_recv() {
+        self.asks.borrow_mut().retain(|rx| match rx.try_recv() {
             Ok(msgs) => {
                 told.extend(msgs);
                 false
@@ -343,8 +347,20 @@ impl State {
             probe.inserting = self.view.prompt.mode.0.starts_with("insert");
         }
         // Not drawn yet: `]]` would take the keys where nothing shows them.
-        self.view.chrome.panels.layout.show_details = false;
+        if !self.parts.borrow().iter().any(|p| p.details()) {
+            self.view.chrome.panels.layout.show_details = false;
+        }
         for effect in step(&mut self.view, msg) {
+            let mut out = Vec::new();
+            let left = self
+                .parts
+                .borrow_mut()
+                .iter_mut()
+                .try_fold(effect, |effect, part| part.effect(self, effect, &mut out));
+            for msg in out {
+                self.dispatch(msg);
+            }
+            let Some(effect) = left else { continue };
             match effect {
                 Effect::Host {
                     environment,
@@ -410,7 +426,7 @@ impl State {
                         let (tx, rx) = mpsc::channel();
                         let ctx = ctx.clone();
                         crate::conversation::draft::resume(self, environment, past, fork, tx, ctx);
-                        self.asks.push(rx);
+                        self.asks.borrow_mut().push(rx);
                     }
                 }
                 Effect::BringBack { environment, ids }
@@ -559,7 +575,8 @@ impl State {
     fn put_away_unseen(&mut self) -> bool {
         let read = crate::chrome::issue::open(&self.view).is_some();
         let picking = crate::chrome::picker::open(&self.view).is_some();
-        let view = &mut self.view;
+        let parts = self.parts.borrow();
+        let view = &self.view;
         let unseen = overlay::holding(&view.overlays, &view.picker, &view.chrome)
             .into_iter()
             .any(|h| match h {
@@ -573,8 +590,9 @@ impl State {
                 Holder::LocalIssues => !read,
                 Holder::Picker => !picking,
                 _ => true,
-            });
+            } && !parts.iter().any(|p| p.draws(view, h)));
         if unseen {
+            let view = &mut self.view;
             let old = std::mem::take(&mut view.overlays);
             view.overlays = overlay::Overlays {
                 menu: old.menu,
@@ -596,7 +614,9 @@ impl State {
     }
 
     fn can_send(&self, environment: &EnvironmentId, request: &Request) -> bool {
-        self.link.is_some() && environment == &self.view.hosts.environment && allowed(request)
+        self.link.is_some()
+            && environment == &self.view.hosts.environment
+            && (allowed(request) || self.parts.borrow().iter().any(|p| p.allows(request)))
     }
 
     pub fn publish(&mut self) {

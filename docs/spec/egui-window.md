@@ -27,12 +27,17 @@ is relative to `crates/window-egui/src`.
 | --- | --- | --- |
 | 2 | sidebar/, tabs/, pane_router.rs | Navigate projects, sessions, waiting work and tabs with Vim keys and the pointer. |
 | 3 | terminal/ | Type, resize, select and open menus over terminals and embedded Neovim. |
-| 4 | conversation.rs | Scroll streaming history and copy across offscreen rows. |
-| 5 | browser.rs | Browse pages with focus, IME and clipboard support. |
-| 6 | viewers.rs | Read documents, previews and diffs. |
-| 7 | settings.rs | Edit settings and see theme changes. |
-| 8 | dialogs.rs, menus.rs | Complete commands, prompts and remote workflows. |
+| 4 | conversation/ | Scroll streaming history and copy across offscreen rows. |
+| 5 | browser/ | Browse pages with focus, IME and clipboard support. |
+| 6 | details/, review/, viewers/, board/ | Read documents, previews, diffs and GitHub. |
+| 7 | settings/ | Edit settings and see theme changes. |
+| 8 | chrome/, everyday/, issues/, forms/ | Complete commands, prompts and remote workflows. |
 | 9 | main.rs | Verify restored windows, accessibility, input and performance on Wayland, X11 and macOS. |
+
+A stage adds what it draws from its own folder. Tabs are a `Pane` listed in
+`pane_router.rs`; requests, effects, overlays and the details panel are a
+`Part` (`part.rs`). An overlay nobody draws is closed and the user is told,
+so it never holds the keys unseen.
 
 ## Terminal check
 

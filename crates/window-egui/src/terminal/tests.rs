@@ -54,7 +54,7 @@ fn launch_and_release_do_not_grant_permission_to_end_a_session() {
     use tsumugi_protocol::Request;
     assert!(crate::client::allowed(&Request::Release { id: 42 }));
     assert!(crate::client::allowed(&Request::TerminalClosed { id: 42 }));
-    assert!(!crate::client::allowed(&Request::Relist));
+    assert!(!crate::client::allowed(&Request::EndIdleShell { id: 42 }));
 }
 
 #[test]

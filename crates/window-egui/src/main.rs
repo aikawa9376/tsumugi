@@ -8,13 +8,22 @@ use tsumugi_model::paths;
 use tsumugi_term::Palette;
 use tsumugi_window_shared::themes::palette_of;
 
+mod board;
+mod browser;
 mod chrome;
 mod client;
 mod conversation;
+mod details;
 mod emoji;
+mod everyday;
+mod forms;
+mod issues;
 mod options;
 mod pane_router;
+mod part;
 mod pictures;
+mod review;
+mod settings;
 mod shell;
 mod sidebar;
 use options::Options;
@@ -24,6 +33,7 @@ mod terminal;
 #[cfg(test)]
 mod tests;
 pub mod theme;
+mod viewers;
 
 struct App {
     /// The next text belongs to the key just pressed.
@@ -76,6 +86,16 @@ impl eframe::App for App {
                     out.push(Msg::HeldKey(input::key(*key, *modifiers)));
                 }
                 return !matches!(event, egui::Event::Key { .. } | egui::Event::Text(_));
+            }
+            if let Some(holder) = tsumugi_core::overlay::holder(&self.state.view)
+                && let Some(part) = self
+                    .state
+                    .parts
+                    .borrow_mut()
+                    .iter_mut()
+                    .find(|p| p.draws(&self.state.view, holder))
+            {
+                return !part.input(&self.state, event, &mut out);
             }
             // A menu and a sheet being read hold the keys.
             let over = &self.state.view.overlays;

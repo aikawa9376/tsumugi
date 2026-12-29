@@ -55,10 +55,11 @@ fn vim_keys_keep_case_modifiers_and_dom_arrow_names() {
 }
 
 #[test]
-fn preview_keeps_relisting_out_of_the_request_allowlist() {
+fn ending_an_environment_s_sessions_is_no_free_request() {
     use tsumugi_protocol::Request;
     assert!(client::allowed(&Request::Snapshot));
-    assert!(!client::allowed(&Request::Relist));
+    assert!(client::allowed(&Request::Relist));
+    assert!(!client::allowed(&Request::EndIdleShell { id: 42 }));
 }
 
 #[test]

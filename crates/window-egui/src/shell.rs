@@ -34,17 +34,24 @@ impl App {
             .begin(ui.ctx(), draw.gpu, draw.state, &self.palette);
         let whole = ui.available_rect_before_wrap();
         self.sidebar.show(ui, &mut draw);
+        for part in draw.state.parts.borrow_mut().iter_mut() {
+            part.side(ui, &mut draw);
+        }
         let center = ui.available_rect_before_wrap();
         self.tabs.show(ui, &mut draw, &mut self.router);
         // A thin line around the panel that has the keys.
         let keys = match draw.state.view.content.focus {
             Area::Sidebar => whole.with_max_x(center.left()),
+            Area::Details => whole.with_min_x(center.right()),
             _ => center,
         };
         let line = (1., draw.theme.var("--focus-frame"));
         ui.painter()
             .rect_stroke(keys, 0., line, egui::StrokeKind::Inside);
         self.state.terminals.end();
+        for part in draw.state.parts.borrow_mut().iter_mut() {
+            part.show(ui.ctx(), &mut draw);
+        }
         chrome::issue::show(ui.ctx(), &mut draw);
         chrome::sheets::show(ui.ctx(), &mut draw);
         chrome::ended::show(ui.ctx(), &mut draw);

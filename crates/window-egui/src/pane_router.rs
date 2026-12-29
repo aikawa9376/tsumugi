@@ -65,7 +65,7 @@ macro_rules! viewers {
         }
     };
 }
-viewers!(terminal, conversation);
+viewers!(terminal, conversation, review, viewers, board, browser);
 
 impl Router {
     pub fn retain(&mut self, live: Live) {
